@@ -87,6 +87,40 @@ fn put(f: &mut Fold, p: i64, q: i64) -> [u8; 32] {
     key
 }
 
+/// loud-keeper: the wide land's turns count. The rings went on while every
+/// wide Province stood still, and the world read `ok`.
+#[test]
+fn wide_provinces_that_stand_still_are_late() {
+    let mut f = fold();
+    let turn = 500u32;
+    {
+        let se = f.season.as_mut().unwrap();
+        (se.genesis_ts, se.end_bell) = (0, u32::MAX);
+        se.status = fclient::abi::status::RUNNING;
+    }
+    f.live = Some((1, i64::from(turn) * 600 + 10));
+    f.whole_at = f.live.map(|l| l.1);
+    let near = put(&mut f, 1, 0);
+    let far: Vec<[u8; 32]> = (0..3).map(|i| put(&mut f, 10_000 + i, 0)).collect();
+    let mut settle = |key: &[u8; 32], next: u32| {
+        let d = &mut f.st.accounts.get_mut(key).unwrap().data;
+        d[P::RESOLVED_NEXT..P::RESOLVED_NEXT + 4].copy_from_slice(&next.to_le_bytes());
+        crate::settling::settling(&f).unwrap()
+    };
+    settle(&near, turn - 1);
+    for key in &far {
+        settle(key, turn - 1);
+    }
+    let s = settle(&near, turn - 1);
+    assert_eq!((s.provinces, s.late, s.lag()), (4, 0, 1));
+    settle(&far[0], 20);
+    settle(&far[1], 20);
+    let s = settle(&far[2], 21);
+    assert_eq!((s.provinces, s.late, s.through()), (4, 3, 20));
+    assert_eq!(s.pace, fclient::settling::Pace::Behind);
+    assert_eq!(s.worst.0.to_string(), "wide (10000,0)");
+}
+
 fn route(f: &Fold, at: &str) -> Value {
     route_json(f, &parse_route(at).unwrap()).unwrap()
 }

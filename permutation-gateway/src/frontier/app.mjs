@@ -35,8 +35,9 @@ import { addressBucket, FundsGuard, RateLimiter, ReplayCache } from '../guards.m
 import { errorResponse, RouteError } from '../routes/errors.mjs';
 import { BlockhashBook } from '../send.mjs';
 import { ChainView } from './chain.mjs';
+import { newSecret, tagOf } from './address-tags.mjs';
 import { QuotaBook } from './quota.mjs';
-import { JoinSponsorBook, sponsorJoinLimits } from './join-sponsor.mjs';
+import { forgetAddresses, JoinSponsorBook, sponsorJoinLimits } from './join-sponsor.mjs';
 import { DEVNET_SPONSORED_ACT_ROUTE, DEVNET_SPONSORED_MARCH_ROUTE } from '../../../permutation-server/web/frontier/fsponsored-act.mjs';
 import { signTalk as signEd25519 } from '../../client/src/talk-node.mjs';
 import { keeperRoutes } from './routes/keeper.mjs';
@@ -208,6 +209,7 @@ export function createFrontierContext({ cfg, connection, pool, keeper = null, in
   log = console.log, limiter, funds, blockhashes, expeditionPreview, expeditionPrepare, expeditionDepartPrepare, devnetPlay, joinSponsor }) {
   const addresses = new FrontierAddresses({ programId: cfg.programId, seasonId: BigInt(cfg.seasonId) });
   const sponsorBook = joinSponsor !== undefined ? joinSponsor : (lim => (lim ? new JoinSponsorBook({ limits: lim, store, now, log }) : null))(sponsorJoinLimits(cfg));
+  if (!sponsorBook) forgetAddresses(store.state);
   return {
     cfg, connection, pool, keeper, invites, gateKey, faucetKey, store, log, now, addresses,
     expeditionPreview: expeditionPreview === undefined ? createExpeditionPreview({ cfg, season: addresses.season }) : expeditionPreview,
@@ -217,7 +219,7 @@ export function createFrontierContext({ cfg, connection, pool, keeper = null, in
     prize: cfg.prizeProgram ? prizeAddresses({ prizeProgram: cfg.prizeProgram, gameProgram: addresses.programId, seasonId: BigInt(cfg.seasonId), mint: cfg.prizeMint, epoch: cfg.prizeEpoch ?? null }) : null,
     programId: addresses.programId,
     chain: new ChainView({ connection, addresses, now }),
-    quota: new QuotaBook({ store }),
+    quota: new QuotaBook({ store, now }),
     /** item25-1: the operator's daily caps and per-key limits of sponsored Joins (join-sponsor.mjs), or null (no --sponsor-join). */
     joinSponsor: sponsorBook,
     limiter: limiter ??= new RateLimiter({ now }),
@@ -229,13 +231,12 @@ export function createFrontierContext({ cfg, connection, pool, keeper = null, in
     /** Devnet gap P1: the wallet-paid devnet play flow (devnet-play-act.mjs), or null (no --devnet-play). */
     // (item25-actions: with --sponsor-acts it also takes the fee-paid act — the book above and the relay pool's payers;
     //  the pool's keys stay here: the flow sees only `sign(address, message)`)
-    devnetPlay: devnetPlay !== undefined ? devnetPlay : cfg.devnetPlay ? createDevnetPlayAct({ cfg, sponsor: sponsorOf(cfg, sponsorBook, pool), ...devnetPlayRpc(cfg, log) }) : null,
+    devnetPlay: devnetPlay !== undefined ? devnetPlay : cfg.devnetPlay ? createDevnetPlayAct({ cfg, store, log, sponsor: sponsorOf(cfg, sponsorBook, pool), ...devnetPlayRpc(cfg, log) }) : null,
     /** Signatures this relay sent → {lastValidBlockHeight, kind}; the oldest forgotten past 10,000. */
     sent: boundedMap(10_000),
   };
 }
 
-/** item25-actions: the fee-paid act's sponsor `{book, payers}` (devnet-play-act.mjs), or null without --sponsor-acts. */
 /**
  * (G-2) The devnet play routes' rpc with --rpc-fallback: reads may go to the next URL on a transport failure, every
  * send — and every read that settles one (getSignatureStatuses, getLatestBlockhash, … PRIMARY_ONLY_READS) — goes to
@@ -246,6 +247,7 @@ export function devnetPlayRpc(cfg, log = () => {}) {
   return { rpc: readFallbackRpc({ urls: [cfg.rpc, ...cfg.rpcFallback], call: fetchRpc, onFallback: fallbackLogger(log), health: rpcHealthOf(cfg, { log }) }) };
 }
 
+/** item25-actions: the fee-paid act's sponsor `{book, payers}` (devnet-play-act.mjs), or null without --sponsor-acts. */
 export function sponsorOf(cfg, book, pool) {
   if (!cfg.sponsorActs || !book?.limits?.acts || !pool) return null;
   return Object.freeze({ book, payers: Object.freeze({
@@ -254,6 +256,28 @@ export function sponsorOf(cfg, book, pool) {
     cosign: (a, message) => { const kp = pool.keypair(a); if (!kp) throw new Error('not a pool payer'); return signEd25519(message, kp); },
   }) });
 }
+
+/**
+ * → what the gateway does every minute (server.mjs), also when nobody plays: the counts by address of a day that is over go,
+ * from the saved file too, with the secret they were tagged with; and the request limits forget who has been quiet. The first
+ * time it writes the file in any case (an older gateway's names the addresses themselves). A write that fails throws, and is
+ * tried again the next time.
+ */
+export function everyMinute({ store, joinSponsor, quota, limiter }) {
+  let onFile = null;
+  return () => {
+    joinSponsor?.ledger();
+    quota.forgetAddresses();
+    limiter.prune();
+    const days = `${store.state.sponsorJoin?.day} ${store.state.quotaSecret?.at}`;
+    if (days === onFile) return;
+    store.save();
+    onFile = days;
+  };
+}
+
+/** The request limits' names for addresses: tags too, of this process (their counts are in memory only, for minutes). */
+const LIMITER_SECRET = newSecret();
 
 function boundedMap(max) {
   const m = new Map();
@@ -304,7 +328,7 @@ export function createFrontierHandler(ctx, { surface = 'operator', routes = FRON
       if (pub && who.unattributed) ctx.keeperGuard.count('unattributed_client', true);
       if (pub && FRONTIER_IP_LIMITS[key] && !who.exempt) {
         try {
-          ctx.limiter.check(`f-ip:${key}:${who.unattributed ? 'unattributed' : addressBucket(ip)}`, FRONTIER_IP_LIMITS[key]);
+          ctx.limiter.check(`f-ip:${key}:${who.unattributed ? 'unattributed' : tagOf(LIMITER_SECRET, addressBucket(ip))}`, FRONTIER_IP_LIMITS[key]);
         } catch (e) {
           if (key === 'POST /f/reveal' || key === 'POST /f/nudge') ctx.keeperGuard.count(`${key.split('/').at(-1)}_limited_ip`, true);
           throw e;

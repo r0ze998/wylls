@@ -355,6 +355,7 @@ async fn a_damaged_archive_does_not_take_the_page_down() {
     let archive = data.join("findex/archive");
     std::fs::write(archive.join("manifest.json"), b"{").unwrap();
     let before = common::tree(&archive);
+    assert!(before.contains(&("manifest.json".into(), b"{".to_vec())));
     let web = data.join("web");
     std::fs::create_dir_all(&web).unwrap();
     std::fs::write(web.join("index.html"), "<title>PAGE</title>").unwrap();

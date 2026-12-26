@@ -63,7 +63,7 @@ test('E1 read, no key: the bot\'s CLI reads the world in its own process; discov
     assert.ok(s.mcp.requests.every(q => !q.authorization));
     assert.ok(s.world.seen.every(q => q.method === 'GET' && q.path.startsWith('/h/')), JSON.stringify(s.world.seen));
 
-    // discovery: the fourteen read tools, all read-only; no play tool while the operator's switch is off
+    // discovery: the fifteen read tools, all read-only; no play tool while the operator's switch is off
     const c = createMcpClient({ url: s.mcp.url, fetch: s.fetch });
     const opened = await c.initialize();
     assert.equal(opened.serverInfo.name, 'wylls-mcp-public'); assert.match(opened.instructions, /read-only/);
@@ -165,10 +165,11 @@ test('E5 the session cap: the order over it is refused with a code, nothing is s
     assert.deepEqual(acts.map(c => [c.status, c.code]), [[200, null], [200, 'SessionCap'], [200, 'SessionCap'], [200, 'SessionCap']]);
     assert.deepEqual(s.mcp.gate.metrics.refusedHere, { SessionCap: 3 });
     assert.deepEqual([s.world.posts().length, s.world.state.acts.length, s.mcp.gate.metrics.accepted], [3, 1, 3], 'the gateway saw the three accepted writes and nothing of the refused ones');
-    // the server's own advice (`initialize` a new session) works: a second run of the bot is a second session
+    // the server's own advice (`initialize` a new session) works: a second run of the bot is a second session, and it takes
+    // the playing place of the first one (the same player from the same address: a client that started again)
     const again = await bot(s, ['--mode', 'play', '--once'], { fetch: s.shim });
     assert.deepEqual([again.code, play(again.ticks[0]).sent, play(again.ticks[0]).outcome], [0, true, 'landed']);
-    assert.deepEqual([s.mcp.gate.view().sessions.playing, s.world.state.acts.length], [2, 2]);
+    assert.deepEqual([s.mcp.gate.view().sessions.playing, s.world.state.acts.length], [1, 2]);
   } finally { await finish(s); }
 });
 
@@ -216,7 +217,8 @@ test('E7 the endpoint\'s own limits: a rate the bot cannot wait out, a wait it c
     const caps = capabilities(await client.listTools());
     const r = await tick({ client, caps, opts: { mode: 'observe', nation: null, dryRun: false } });
     assert.deepEqual([r.ok, r.missing, r.world.turn, r.ranking.length], [true, [], 30, 6]);
-    assert.deepEqual(waits, [4000, 4000, 4000, 4000], 'bounded: one wait of twice the Retry-After per read');
+    // (the clock costs 1 unit, 2 s; the others 2 units: since 2026-12-25 the server names the wait for the whole cost, 4 s)
+    assert.deepEqual(waits, [4000, 8000, 8000, 8000], 'bounded: one wait of twice the Retry-After per read');
   } finally { await finish(b); }
 
   // (c) 10 units a day: the quota runs out inside the second tick; the bot skips what would fail the same way and stops itself

@@ -7,7 +7,7 @@
 //! | SettleDeparture (`settle-departure`) | the origin resolved past `depart_bell` | SettleDeparture | D |
 //! | Gather (`gather`) | window closed, the ArrivalDay bit set, every present arrival's transit in state ≥ 2 | GatherClash parts (a clear bit after a `NotQuiet` skip: one part) | D |
 //! | Resolve (`resolve`) | all positions gathered, `resolved_next == b`, the seed of THE anchor | ResolveFromInputs | D |
-//! | Skip (`skip`) | closed windows with clear bits from `resolved_next` | SkipQuiet over ≤ 24 bells: as soon as the run of closed quiet bells covers the province's **target bell** (a nudge: at once; a pending change or `Leave`: its bell; a departure to settle: its bell; an arrival ahead: the bell before it; W6-C), once 24 bells are due (≤ 6 per idle province-day), or when it reaches the season's end. CU limit `90k + 30k` per bell with pending ops (I-50, v1.7), capped at 1.4M; a committed prefix is re-planned; running out of CU is `NotQuiet` (gather and resolve) | D |
+//! | Skip (`skip`) | closed windows with clear bits from `resolved_next` | SkipQuiet over ≤ 24 bells: as soon as the run of closed quiet bells covers the province's **target bell** (a nudge: at once; a pending change or `Leave`: its bell; a departure to settle: its bell; an arrival ahead: the bell before it; W6-C), once 24 bells are due (≤ 6 per idle province-day), or when it reaches the season's end. CU limit `90k + 30k` per bell with pending ops (I-50, v1.7), capped at 1.4M; a committed prefix is re-planned; running out of CU is `NotQuiet` (gather and resolve). Runs of one region over the same bells share a transaction (keeper-pace, `pack_skips`) | D |
 //! | Returns (`settle-departure`) | a `Leave` entry whose bell resolved (§21) | the return settle: SettleDeparture with `transit_slot = 0xFF` per (province, Holding) (W4-A's choice) | D |
 //! | Settle (`settle`) | `close + 600` passed and the destination resolved past `arrive` | SettleTransit for every transit incl. refused, displaced, unrevealed and bad seals, with the **logged** commitment and seal | D |
 //! | Closes (`close`) | slots settled and past the claim grace (or claimed), days whose province resolved past the day, inputs resolved, settled and past `clash_close_grace` | CloseArrivalSlot / CloseArrivalDay / CloseClashInputs | N |
@@ -34,15 +34,80 @@ use fclient::seal;
 use permutation_rules::frontier::clash::SlotEntry;
 
 use crate::beacon::AnchorInfo;
-use crate::engine::{BuildCtx, CancelReason, Engine, Outcome, WriteSpec};
+use crate::engine::{payer_short, BuildCtx, CancelReason, Engine, Outcome, WriteSpec};
 use crate::journal::Journal;
 use crate::playindex::{DepartRec, PlayIndex};
+use crate::reads::fetch;
 use crate::rounds::Rounds;
 use crate::seeds::SeedFinder;
 use crate::{Shared, Tick};
 
 /// Slots before `A + W` after which no Reveal version is sent (§8.2: ε = 2 slots).
 pub const REVEAL_EPSILON_SLOTS: i64 = 2;
+
+/// How long a slot takes, from the Clock readings of the passes.
+///
+/// keeper-pace: a slot was taken for 0.4 s at the least, and devnet's take
+/// 0.24 s (2026-12). A Reveal's deadline is a slot, so it came when 60 % of
+/// the time left had passed: a march whose first version was lost got no
+/// other one in the last two minutes of its window, and was given up.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SlotRate {
+    /// The reading the next rate is measured from.
+    from: Option<(u64, i64)>,
+    secs: Option<f64>,
+    /// A length far from the known one, until the next reading confirms it.
+    odd: Option<f64>,
+}
+
+impl SlotRate {
+    /// The nominal length, until a rate is measured.
+    const NOMINAL: f64 = 0.4;
+    /// The Clock counts whole seconds: over less than this it says little.
+    const OVER_SECS: i64 = 20;
+
+    /// Takes the Clock's reading at `slot`.
+    pub fn observe(&mut self, slot: u64, now: i64) {
+        if let Some((s0, n0)) = self.from.filter(|&(s, n)| slot > s && now >= n) {
+            if now - n0 < Self::OVER_SECS {
+                return;
+            }
+            let x = (now - n0) as f64 / (slot - s0) as f64;
+            let near = |known: f64| (0.5..2.0).contains(&(x / known));
+            // One reading across a stop of the chain says minutes a slot.
+            // Taken at once, no window had the two slots left that a Reveal
+            // needs, and open ones were given up. (Two readings say the
+            // same when a test world's clock is sped up.)
+            if near(self.secs()) {
+                self.secs = Some(self.secs.map_or(x, |s| 0.8 * s + 0.2 * x));
+                self.odd = None;
+            } else if self.odd.is_some_and(near) {
+                self.secs = Some(x);
+                self.odd = None;
+            } else {
+                self.odd = Some(x);
+            }
+        }
+        self.from = Some((slot, now));
+    }
+
+    /// Seconds a slot takes.
+    pub fn secs(&self) -> f64 {
+        self.secs.map_or(Self::NOMINAL, |s| s.max(0.05))
+    }
+
+    /// [`REVEAL_EPSILON_SLOTS`] in the Clock's seconds.
+    pub fn epsilon(&self) -> i64 {
+        (REVEAL_EPSILON_SLOTS as f64 * self.secs()).ceil() as i64
+    }
+
+    /// The slot a Reveal is given up at, seen from `slot` at `now`, when its
+    /// window closes at `close`.
+    pub fn deadline(&self, slot: u64, now: i64, close: i64) -> u64 {
+        let left = ((close - now) as f64 / self.secs()).floor() as i64;
+        slot + (left - REVEAL_EPSILON_SLOTS).max(0) as u64
+    }
+}
 /// `Keeper::tick` currently returns a string. This marker distinguishes a
 /// lost/corrupt Reveal journal from transient RPC errors at the binary loop.
 pub const FATAL_JOURNAL_MARKER: &str = "FatalRevealJournal:";
@@ -52,6 +117,12 @@ pub const SLOT_MOVED_RETRIES: u8 = 4;
 const PROVINCE_READ_SLOTS: u64 = 8;
 /// Bells per SkipQuiet at most.
 const SKIP_MAX: u32 = 24;
+/// Bytes of log the SkipQuiets of one transaction may leave, each counted at
+/// its worst ([`skip_log_bytes`]). The runtime cuts a transaction's log at
+/// 10,000 bytes, the compute budget's own lines included, and a cut log
+/// blocks the feed and with it every automatic write
+/// ([`crate::feedguard`]).
+const SKIP_LOG_MAX: usize = 9_300;
 /// Missing anchors the play duty keeps asking the beacon for, at most
 /// (keeper-skip-fix; about one per province is the steady state).
 const ANCHOR_WANTED_MAX: usize = 4_096;
@@ -88,6 +159,10 @@ pub struct TransitState {
     /// A finalized Reveal status may arrive before the slot feed catches up.
     /// Do not mark that march missed or plan another Reveal in the gap.
     pub reveal_done: bool,
+    /// keeper-marches: at the last look it stood in one of its nation's
+    /// places: its Reveal has landed, whoever sent it. (Such a read is not
+    /// final: the next look asks again.)
+    pub stands: bool,
     pub slot_moved: u8,
     /// From the last Holding read: transit slot index, state, faction,
     /// citizen tag, rent payer.
@@ -108,22 +183,103 @@ pub struct TransitState {
     pub holding_read_slot: u64,
 }
 
+/// keeper-marches: on a public node the reveals are planned again every few
+/// seconds until all have landed. The villages stay as they are meanwhile:
+/// they are read again after so many slots, about ten seconds.
+const VILLAGE_SLOTS: u64 = 40;
+
+/// The key of the Reveal of the march `k`.
+fn reveal_key(k: (u64, u32)) -> String {
+    format!("reveal:{}", rkey(k))
+}
+
+/// No turn from this one on has an anchor: they have not ended yet, or the
+/// season ends before them.
+pub(crate) fn no_anchor_from(t: &Tick<'_>) -> u32 {
+    let now = t.clock.bell_at(t.now).unwrap_or(0);
+    now.min(t.season.end_bell)
+}
+
+/// The provinces a clash write names (`kind:p,q:bell…`; a transaction of
+/// several skips names each of its own: `skip:p,q:p,q:bell:n`).
+fn provinces_of(key: &str) -> impl Iterator<Item = (i16, i16)> + '_ {
+    key.split(':').skip(1).map_while(parse_pq)
+}
+
 /// The provinces with a gather, resolve, skip or fast-forward pending in
-/// `engine` (their keys are `kind:p,q:bell…`, as `clashes` writes them).
+/// `engine` (their keys as `clashes` writes them).
 fn in_flight_provinces(engine: &Engine) -> BTreeSet<(i16, i16)> {
+    let clash = |k: &&String| {
+        let kind = k.split(':').next();
+        matches!(kind, Some("gather" | "resolve" | "skip" | "ff"))
+    };
     engine
         .pending_keys()
         .iter()
-        .filter_map(|k| {
-            let (kind, rest) = k.split_once(':')?;
-            if !matches!(kind, "gather" | "resolve" | "skip" | "ff") {
-                return None;
-            }
-            let (pq, _) = rest.split_once(':')?;
-            let (p, q) = pq.split_once(',')?;
-            Some((p.parse().ok()?, q.parse().ok()?))
-        })
+        .filter(clash)
+        .flat_map(|k| provinces_of(k))
         .collect()
+}
+
+/// The closed, clear bells one province can pass now.
+#[derive(Clone, Debug)]
+struct SkipRun {
+    pq: (i16, i16),
+    region: u8,
+    /// Its first bell and THE anchor of each.
+    b: u32,
+    srcs: Vec<AnchorSource>,
+    /// The most compute and the most bytes of log its SkipQuiet can use.
+    cu: u32,
+    log: usize,
+    /// Not with others: a transaction of several from this bell was refused.
+    alone: bool,
+    /// It goes now for an urgent fold alone.
+    for_a_fold: bool,
+}
+
+/// keeper-pace: which `runs` share a transaction. World 4 sent one skip per
+/// province and turn, the largest part of its keeper's calls (each one costs
+/// a `sendTransaction` and, on the way back, a `getTransaction`). SkipQuiet
+/// only has to be top level, so one transaction can hold several, and the
+/// provinces of a region name the same anchors. They fit while the wire, the
+/// compute and the log do, each at its worst: eight at one turn a time, four
+/// at twelve. (Loaded account data needs no check: 24 archives, what
+/// SkipQuiet's own limit allows for, weigh more than any such set.)
+fn pack_skips(runs: Vec<SkipRun>) -> Vec<Vec<SkipRun>> {
+    let mut out: Vec<Vec<SkipRun>> = vec![];
+    for r in runs {
+        let joins = out.iter().position(|g| {
+            let first = &g[0];
+            let cu: u32 = g.iter().map(|x| x.cu).sum();
+            let log: usize = g.iter().map(|x| x.log).sum();
+            !(r.alone || first.alone)
+                && (first.region, first.b, &first.srcs) == (r.region, r.b, &r.srcs)
+                && skip_wire_bytes(g.len() + 1, r.srcs.len()) <= abi::PACKET
+                && cu + r.cu <= abi::CU_MAX
+                && log + r.log <= SKIP_LOG_MAX
+        });
+        match joins {
+            Some(i) => out[i].push(r),
+            None => out.push(vec![r]),
+        }
+    }
+    out
+}
+
+/// Bytes on the wire of `k` SkipQuiets over the same `n` anchors, with the
+/// compute budget's four instructions (a heap frame is the retry ladder's).
+const fn skip_wire_bytes(k: usize, n: usize) -> usize {
+    266 + 32 * n + k * (110 + n)
+}
+
+/// The most bytes of log a SkipQuiet of `n` bells leaves: its frame (three
+/// lines), its SKIP, a camp on each of two days, a keep taken (KEEP, RETIRE)
+/// and one CONQUEST a bell. In a province where nobody stands (`residents`
+/// false) only an hour's first bell has a CONQUEST, its snapshot.
+const fn skip_log_bytes(residents: bool, n: usize) -> usize {
+    let conquests = if residents { n } else { n / 6 + 1 };
+    800 + 259 * conquests
 }
 
 /// MC (§5.6): the home Holding of a transit whose host id names the
@@ -265,6 +421,9 @@ pub struct PlayDuty {
     days: BTreeMap<(i16, i16, u32), DayRead>,
     /// Province-bells a skip found not quiet: gathered and resolved instead.
     pub not_quiet: BTreeSet<(i16, i16, u32)>,
+    /// Province-bells a refused transaction of several skips began at: each
+    /// goes by itself, so that the next refusal names its province.
+    skip_alone: BTreeSet<(i16, i16, u32)>,
     /// Nudged provinces → the bell a player wants to act at (§8.2 `/v1/nudge`).
     nudged: BTreeMap<(i16, i16), u32>,
     /// The bell each nudge was taken at: it expires
@@ -281,9 +440,8 @@ pub struct PlayDuty {
     /// so the stack report can tell a nudged province-day from an idle one,
     /// §13.4 A1 as amended in v1.13).
     nudge_log: BTreeSet<(i16, i16, u32)>,
-    /// Estimated game seconds per slot (from the Clock samples).
-    pub slot_secs: f64,
-    last_clock: Option<(u64, i64)>,
+    /// Game seconds a slot takes.
+    pub rate: SlotRate,
     pub stats: PlayStats,
     /// Owner material by `(host, arrive)`.
     owner: BTreeMap<(u64, u32), OwnerMat>,
@@ -304,9 +462,22 @@ pub struct PlayDuty {
     dead_closes: BTreeMap<String, Option<(u64, [u8; 32])>>,
     /// `accounts()` calls of the closes duty (the tick log, W6T-2).
     pub closes_reads: u64,
+    /// keeper-silent: the marches lost since the keeper last took these: when
+    /// the window of each closed (`None`: just now).
+    pub lost: Vec<Option<i64>>,
+    /// When the first window closed of those whose Reveal can still turn out
+    /// to have landed.
+    pub undecided: Option<i64>,
     /// The keeper already read this tick's feed pages into the index (one
     /// read for the land and play indexes, W6T-2); reset by the plan.
     pub feed_read: bool,
+    /// keeper-marches: what is known is from before, or from another process
+    /// ([`crate::Keeper`], `known_marches`). A march whose window is closed may
+    /// have been revealed since: that is judged when the history is read.
+    pub stale: bool,
+    /// keeper-marches: how many marches are still to be revealed: their
+    /// window is open, and at the last look they did not stand in their place.
+    pub to_reveal: usize,
     /// Liveness findings `(slot, detail)`.
     pub findings: Vec<(u64, String)>,
     /// MC (CQ2-D, contract §8.2): the conquest duties and their view of the
@@ -344,13 +515,39 @@ pub fn departure_unsettled(a: Option<&Account>, program: &Address, host: u64, be
 }
 
 /// A Reveal refusal that may pass on a later try: the slot moved (re-read
-/// and retried), THE anchor not posted yet, too early. Anything else the
-/// program answers is final for that arrival (wave-4 review, W4-C blocker).
+/// and retried), THE anchor not posted yet, too early, the day's account not
+/// as it was read. Anything else the program answers is final for that arrival
+/// (wave-4 review, W4-C blocker). keeper-marches: a wallet that cannot pay
+/// says nothing about the march, which lost half its troops for it.
 fn reveal_transient(code: u32) -> bool {
     matches!(
         code,
-        abi::err::SLOT_MOVED | abi::err::NO_ANCHOR | abi::err::TOO_EARLY
-    )
+        abi::err::SLOT_MOVED
+            | abi::err::NO_ANCHOR
+            | abi::err::TOO_EARLY
+            | abi::err::NEED_ARRIVAL_DAY
+    ) || payer_short("reveal", Some(code))
+}
+
+/// Whether `bell`'s bit is set in the ArrivalDay it is in.
+fn day_has(bits: &[u8; 18], bell: u32) -> bool {
+    let j = (bell % abi::BELLS_PER_DAY) as usize;
+    bits[j / 8] & (1 << (j % 8)) != 0
+}
+
+/// Whether the season takes the play duties' writes: it runs, or it has
+/// ended and is being settled.
+pub(crate) fn plays(t: &Tick<'_>) -> bool {
+    let eff = t.season.effective_status(t.now);
+    eff == status::RUNNING || eff == status::ENDED
+}
+
+/// Where a SkipQuiet from bell `b` ends at the latest: a whole batch, the
+/// season's end, the running bell.
+fn run_end(t: &Tick<'_>, b: u32, now_bell: u32) -> u32 {
+    b.saturating_add(SKIP_MAX)
+        .min(t.season.end_bell)
+        .min(now_bell)
 }
 
 fn present(a: &Option<Account>, program: &Address) -> bool {
@@ -554,8 +751,9 @@ impl PlayDuty {
                     Some(abi::err::SLOT_MOVED) => {
                         self.stats.slot_moved += 1;
                         ts.slot_moved += 1;
-                        if ts.slot_moved > SLOT_MOVED_RETRIES {
+                        if ts.slot_moved > SLOT_MOVED_RETRIES && !ts.refused {
                             ts.refused = true;
+                            self.lost.push(None);
                         }
                     }
                     // A deterministic program refusal (`Path`, `ArrivalBell`,
@@ -593,12 +791,21 @@ impl PlayDuty {
                     _ => {}
                 }
             }
+            // keeper-pace: the deadline is a slot, reckoned when the write
+            // was planned, and a keeper that has just started takes devnet's
+            // slots for longer than they are. The next plan looks at the
+            // window itself: it sends again, or counts the march as missed.
+            ("reveal", Outcome::Dead { reason, .. }) if reason == "deadline" => {}
             ("reveal", Outcome::Dead { code, .. }) => {
                 let Some(k) = k else { return tracks };
+                if self.transits.get(&k).is_some_and(|ts| ts.stands) {
+                    return tracks; // (somebody else's Reveal put it there)
+                }
                 if let Some(ts) = self.transits.get_mut(&k) {
                     if !ts.missed {
                         ts.missed = true;
                         self.stats.reveals_missed += 1;
+                        self.lost.push(None);
                     }
                 }
                 if let Some(ok) = ok {
@@ -627,7 +834,20 @@ impl PlayDuty {
                     }
                 }
             }
-            ("skip", Outcome::Landed { .. }) => self.stats.skips += 1,
+            ("skip", Outcome::Landed { .. }) => {
+                self.stats.skips += provinces_of(key).count() as u64;
+            }
+            // keeper-pace: several skips in one transaction fail together,
+            // and the refusal is one province's.
+            ("skip", Outcome::Failed { .. } | Outcome::Dead { .. })
+                if provinces_of(key).nth(1).is_some() =>
+            {
+                let b0 = key.rsplit(':').nth(1).and_then(|b| b.parse::<u32>().ok());
+                if let Some(b0) = b0 {
+                    let each = provinces_of(key).map(|(p, q)| (p, q, b0));
+                    self.skip_alone.extend(each);
+                }
+            }
             // key ff:P,Q:b0:to — the Province is at `to` (or nearer, if the
             // proof stopped earlier): read it again before planning more.
             ("ff", Outcome::Landed { .. }) => {
@@ -869,20 +1089,6 @@ impl PlayDuty {
         rand::rngs::OsRng.gen_range(0..=j)
     }
 
-    fn observe_clock(&mut self, slot: u64, now: i64) {
-        if let Some((s0, n0)) = self.last_clock {
-            if slot > s0 && now >= n0 {
-                let x = (now - n0) as f64 / (slot - s0) as f64;
-                self.slot_secs = if self.slot_secs == 0.0 {
-                    x
-                } else {
-                    0.8 * self.slot_secs + 0.2 * x
-                };
-            }
-        }
-        self.last_clock = Some((slot, now));
-    }
-
     /// THE anchor of `(bell, region)`: from the beacon duty, else read.
     async fn anchor<P: ChainPort>(
         &mut self,
@@ -902,110 +1108,57 @@ impl PlayDuty {
             self.anchors.insert(k, s);
             return Ok(Some(s));
         }
-        if let Some(a) = self.anchors.get(&k) {
-            return Ok(Some(*a));
-        }
-        if self.anchor_tried.get(&k).is_some_and(|&s| t.slot < s + 2) {
-            return Ok(None);
-        }
-        self.anchor_tried.insert(k, t.slot);
-        let got = port
-            .accounts(
-                &[
-                    t.addrs.anchor(bell, region),
-                    t.addrs.archive(region, fclient::addr::archive_part(bell)),
-                ],
-                0,
-            )
-            .await?;
-        // THE anchor of this season, bell and region only: a stale or
-        // wrong read is no anchor (⑱; the beacon duty checks the same).
-        if let Some(an) = got[0]
-            .as_ref()
-            .filter(|a| a.owner == t.addrs.program)
-            .and_then(|a| BellAnchor::decode(&a.data).ok())
-            .filter(|an| {
-                an.bell == bell && an.region == region && an.season_id == t.addrs.season_id
-            })
-        {
-            let s = AnchorSeen {
-                a: an.a,
-                slot: Some(an.slot),
-                archived: false,
-            };
-            self.anchors.insert(k, s);
-            return Ok(Some(s));
-        }
-        if let Some(ar) = got[1]
-            .as_ref()
-            .filter(|a| a.owner == t.addrs.program)
-            .and_then(|a| AnchorArchive::decode(&a.data).ok())
-        {
-            if ar.is_archived(bell) {
-                let e = ar.entries[bell as usize % ar.entries.len()];
-                let s = AnchorSeen {
-                    a: t.clock.genesis_ts + (bell as i64 + 1) * BELL_SECS + e.a_off as i64,
-                    slot: None,
-                    archived: true,
-                };
-                self.anchors.insert(k, s);
-                return Ok(Some(s));
-            }
-        }
-        Ok(None)
+        self.read_anchors(t, port, beacon, [k]).await?;
+        Ok(self.anchors.get(&k).copied())
     }
 
-    /// keeper-skip-fix: the anchors of `region`'s bells `[from, to)` not
-    /// known yet, read in ONE call (each bell's BellAnchor and the
-    /// AnchorArchive of every half day the range touches) instead of one
-    /// [`Self::anchor`] call per bell: a province far behind needs 24 per
-    /// SkipQuiet, and on a paced public RPC the per-bell reads alone cost
-    /// minutes a batch. A bell with neither is marked tried (as `anchor`
-    /// does), so the next `anchor` call does not read it again at once.
-    async fn prefetch_anchors<P: ChainPort>(
+    /// The anchors of `of` (`(bell, region)`) not known yet, read together:
+    /// each bell's BellAnchor and every AnchorArchive one of them may be in.
+    /// keeper-skip-fix read a province's run of bells in one call (one call
+    /// per bell cost minutes a batch on a paced public RPC), keeper-marches
+    /// the arrival bells of every march. A bell with neither is marked tried
+    /// and not read again at once.
+    async fn read_anchors<P: ChainPort>(
         &mut self,
         t: &Tick<'_>,
         port: &P,
         beacon: &BTreeMap<(u32, u8), AnchorInfo>,
-        region: u8,
-        from: u32,
-        to: u32,
+        of: impl IntoIterator<Item = (u32, u8)>,
     ) -> PortResult<()> {
-        let bells: Vec<u32> = (from..to)
-            .filter(|&b| {
-                let k = (b, region);
-                !beacon.contains_key(&k)
-                    && !self.anchors.contains_key(&k)
-                    && self.anchor_tried.get(&k).is_none_or(|&s| t.slot >= s + 2)
-            })
+        let tried = |k: &(u32, u8)| {
+            let last = self.anchor_tried.get(k);
+            last.is_some_and(|&s| t.polled() || t.slot < s + 2)
+        };
+        let want: Vec<(u32, u8)> = of
+            .into_iter()
+            .filter(|k| !beacon.contains_key(k) && !self.anchors.contains_key(k) && !tried(k))
             .collect();
-        if bells.len() < 2 {
-            return Ok(()); // `anchor` reads a single bell itself
-        }
-        let parts: Vec<u32> = bells
+        let parts: Vec<(u8, u32)> = want
             .iter()
-            .map(|&b| fclient::addr::archive_part(b))
-            .collect::<BTreeSet<u32>>()
+            .map(|&(b, r)| (r, fclient::addr::archive_part(b)))
+            .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
-        let mut keys: Vec<Address> = bells.iter().map(|&b| t.addrs.anchor(b, region)).collect();
-        keys.extend(parts.iter().map(|&p| t.addrs.archive(region, p)));
-        let got = port.accounts(&keys, 0).await?;
-        let (an_got, ar_got) = got.split_at(bells.len());
-        let archives: BTreeMap<u32, AnchorArchive> = parts
+        let mut keys: Vec<Address> = want.iter().map(|&(b, r)| t.addrs.anchor(b, r)).collect();
+        keys.extend(parts.iter().map(|&(r, part)| t.addrs.archive(r, part)));
+        let got = fetch(port, &keys).await?;
+        let (an_got, ar_got) = got.split_at(want.len());
+        let archives: BTreeMap<(u8, u32), AnchorArchive> = parts
             .iter()
             .zip(ar_got)
-            .filter_map(|(&p, a)| {
+            .filter_map(|(&(region, part), a)| {
                 let ar = a
                     .as_ref()
                     .filter(|a| a.owner == t.addrs.program)
                     .and_then(|a| AnchorArchive::decode(&a.data).ok())?;
-                (ar.region == region && ar.part == p && ar.season_id == t.addrs.season_id)
-                    .then_some((p, ar))
+                (ar.region == region && ar.part == part && ar.season_id == t.addrs.season_id)
+                    .then_some(((region, part), ar))
             })
             .collect();
-        for (&b, acct) in bells.iter().zip(an_got) {
+        for (&(b, region), acct) in want.iter().zip(an_got) {
             let k = (b, region);
+            // THE anchor of this season, bell and region only: a stale or
+            // wrong read is no anchor (⑱; the beacon duty checks the same).
             if let Some(an) = acct
                 .as_ref()
                 .filter(|a| a.owner == t.addrs.program)
@@ -1024,7 +1177,7 @@ impl PlayDuty {
                 );
                 continue;
             }
-            match archives.get(&fclient::addr::archive_part(b)) {
+            match archives.get(&(region, fclient::addr::archive_part(b))) {
                 Some(ar) if ar.is_archived(b) => {
                     let e = ar.entries[b as usize % ar.entries.len()];
                     self.anchors.insert(
@@ -1078,19 +1231,78 @@ impl PlayDuty {
             .get(&k)
             .is_some_and(|(_, at)| close.is_some_and(|c| *at >= c));
         if !fresh {
-            let got = port
-                .accounts(&[t.addrs.arrival_day(pq.0 as i32, pq.1 as i32, day)], 0)
-                .await?;
-            let bits = got[0]
-                .as_ref()
-                .filter(|a| a.owner == t.addrs.program)
-                .and_then(|a| ArrivalDay::decode(&a.data).ok())
-                .map(|d| d.bits);
-            self.days.insert(k, (bits, t.now));
+            self.read_days(t, port, &[k]).await?;
         }
         let bits = self.days.get(&k).and_then(|x| x.0);
-        let j = (bell % abi::BELLS_PER_DAY) as usize;
-        Ok(bits.is_some_and(|b| b[j / 8] & (1 << (j % 8)) != 0))
+        Ok(bits.is_some_and(|b| day_has(&b, bell)))
+    }
+
+    /// Reads the ArrivalDays `(P, Q, day)` in one call.
+    async fn read_days<P: ChainPort>(
+        &mut self,
+        t: &Tick<'_>,
+        port: &P,
+        days: &[(i16, i16, u32)],
+    ) -> PortResult<()> {
+        let keys: Vec<Address> = days
+            .iter()
+            .map(|&(p, q, day)| t.addrs.arrival_day(p as i32, q as i32, day))
+            .collect();
+        for (&(p, q, day), a) in days.iter().zip(fetch(port, &keys).await?) {
+            self.take_day(t, (p, q), day * abi::BELLS_PER_DAY, a.as_ref());
+        }
+        Ok(())
+    }
+
+    /// Takes in the ArrivalDay just read of the day `bell` is in, and says
+    /// whether `bell`'s bit is set.
+    fn take_day(&mut self, t: &Tick<'_>, pq: (i16, i16), bell: u32, a: Option<&Account>) -> bool {
+        let bits = a
+            .filter(|a| a.owner == t.addrs.program)
+            .and_then(|a| ArrivalDay::decode(&a.data).ok())
+            .map(|d| d.bits);
+        let day = bell / abi::BELLS_PER_DAY;
+        self.days.insert((pq.0, pq.1, day), (bits, t.now));
+        bits.is_some_and(|b| day_has(&b, bell))
+    }
+
+    /// keeper-pace: reads together every ArrivalDay that planning `due`
+    /// will ask [`Self::day_bit`] for: the days of each province's run of
+    /// closed bells. One at a time they were one call per province and
+    /// turn, and on a public RPC 67 provinces spent a minute and a half of
+    /// every turn on them.
+    async fn prefetch_days<P: ChainPort>(
+        &mut self,
+        t: &Tick<'_>,
+        port: &P,
+        beacon: &BTreeMap<(u32, u8), AnchorInfo>,
+        due: &[(i16, i16)],
+        now_bell: u32,
+    ) -> PortResult<()> {
+        let mut want: BTreeSet<(i16, i16, u32)> = BTreeSet::new();
+        for pq in due {
+            let s = &self.provinces[pq];
+            for b in s.rn..run_end(t, s.rn, now_bell) {
+                let k = (b, s.region);
+                let seen = self.anchors.get(&k).map(|a| a.a);
+                let Some(a) = beacon.get(&k).map(|a| a.a).or(seen) else {
+                    break;
+                };
+                let close = t.clock.reveal_close(b, a);
+                if t.now < close {
+                    break;
+                }
+                let day = (pq.0, pq.1, b / abi::BELLS_PER_DAY);
+                if self.days.get(&day).is_none_or(|(_, at)| *at < close) {
+                    want.insert(day);
+                }
+            }
+        }
+        if want.is_empty() {
+            return Ok(());
+        }
+        let want: Vec<_> = want.into_iter().collect();
+        self.read_days(t, port, &want).await
     }
 
     /// Reads provinces due (touched, or not read for a while).
@@ -1268,23 +1480,29 @@ impl PlayDuty {
     }
 
     /// Reads the Holdings of transits not settled (slot index, state,
-    /// faction, citizen tag, rent payer).
-    async fn read_holdings<P: ChainPort>(&mut self, t: &Tick<'_>, port: &P) -> PortResult<()> {
+    /// faction, citizen tag, rent payer), each one again after `again` slots
+    /// (0: now).
+    async fn read_holdings<P: ChainPort>(
+        &mut self,
+        t: &Tick<'_>,
+        port: &P,
+        again: u64,
+        of: impl Fn(&(u64, u32)) -> bool,
+    ) -> PortResult<()> {
         let want: Vec<((u64, u32), Address)> = self
             .index
             .departs
             .iter()
-            .filter(|(k, _)| !self.index.settled.contains_key(k))
+            .filter(|(k, _)| !self.index.settled.contains_key(k) && of(k))
             .filter(|(k, _)| {
-                self.transits
-                    .get(k)
-                    .is_none_or(|s| s.holding_read_slot == 0 || t.slot >= s.holding_read_slot + 4)
+                let read = self.transits.get(k).map_or(0, |s| s.holding_read_slot);
+                again == 0 || read == 0 || t.slot >= read + again
             })
             .filter_map(|(k, d)| t.addrs.holding_of_host(d.host).ok().map(|h| (*k, h)))
             .collect();
         for chunk in want.chunks(100) {
             let keys: Vec<Address> = chunk.iter().map(|x| x.1).collect();
-            let got = port.accounts(&keys, 0).await?;
+            let got = fetch(port, &keys).await?;
             for ((k, _), a) in chunk.iter().zip(got) {
                 let st = self.transits.entry(*k).or_default();
                 st.holding_read_slot = t.slot.max(1);
@@ -1347,8 +1565,8 @@ impl PlayDuty {
         self.housekeeping(t, port, engine, beacon).await
     }
 
-    /// The duties a bell's latency waits on: decrypt, reveals, departures
-    /// and returns, gathers, resolves and skips, settlements.
+    /// The duties a bell's latency waits on: [`Self::plan_marches`], then
+    /// [`Self::plan_rest`].
     #[allow(clippy::too_many_arguments)]
     pub async fn plan_core<P: ChainPort, D: DrandPort>(
         &mut self,
@@ -1363,13 +1581,42 @@ impl PlayDuty {
         journal: Option<&Journal>,
         opened: &[(i32, i32)],
     ) -> PortResult<()> {
+        self.plan_marches(t, port, drand, rounds, engine, beacon, shared, journal)
+            .await?;
+        self.plan_rest(t, port, engine, beacon, seeds, journal, opened)
+            .await
+    }
+
+    /// keeper-marches: anchors that were not there may be now: a pass begins,
+    /// or some were sent. In between a public node is not asked for them again:
+    /// after a stop hundreds are missing.
+    pub fn new_anchors(&mut self) {
+        self.anchor_tried.clear();
+    }
+
+    /// keeper-marches: takes in the feed and what players handed over, then
+    /// decrypts and plans the Reveals. They have the minutes of a reveal
+    /// window, the other duties have hours: the keeper plans this part first
+    /// in its pass and sends it before anything else reads.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn plan_marches<P: ChainPort, D: DrandPort>(
+        &mut self,
+        t: &Tick<'_>,
+        port: &P,
+        drand: &D,
+        rounds: &mut Rounds,
+        engine: &mut Engine,
+        beacon: &BTreeMap<(u32, u8), AnchorInfo>,
+        shared: &mut Shared,
+        journal: Option<&Journal>,
+    ) -> PortResult<()> {
+        self.to_reveal = 0;
         if self.index.feed.blocked().is_some() {
             self.index.feed.gate(engine, journal)?;
             return Ok(());
         }
-        self.observe_clock(t.slot, t.now);
-        let eff = t.season.effective_status(t.now);
-        if !(eff == status::RUNNING || eff == status::ENDED) {
+        self.rate.observe(t.slot, t.now);
+        if !plays(t) {
             return Ok(());
         }
         if !std::mem::take(&mut self.feed_read) {
@@ -1392,16 +1639,95 @@ impl PlayDuty {
             self.conquest.on_log(&log, slot, journal);
         }
         self.conquest.logs_dropped = self.index.cq_dropped;
-        self.read_provinces(t, port, opened).await?;
-        self.conquest.refresh_captured(t, port).await?;
-        self.read_holdings(t, port).await?;
         if t.cfg.has_role("reveal") || t.cfg.has_role("settle") {
             self.decrypt(t, drand, rounds, journal).await?;
         }
         if t.cfg.has_role("reveal") {
+            // (the holdings of the others can wait: after a long stop
+            // hundreds of marches are in the air, and few windows are open)
+            let open = self.anchored(t, port, beacon).await?;
+            let again = if t.polled() { VILLAGE_SLOTS } else { 4 };
+            self.read_holdings(t, port, again, |k| open.contains(k))
+                .await?;
             self.reveals(t, port, drand, rounds, engine, beacon, shared)
                 .await?;
         }
+        Ok(())
+    }
+
+    /// Whether the march `k` needs no look any more: its Reveal is final, or
+    /// will never be.
+    fn over(&self, k: &(u64, u32)) -> bool {
+        self.index.settled.contains_key(k)
+            || self
+                .transits
+                .get(k)
+                .is_some_and(|s| s.refused || s.missed || s.reveal_done)
+    }
+
+    /// Whether nothing is left to reveal of the march `k`, as it stands now.
+    fn revealed(&self, k: &(u64, u32)) -> bool {
+        self.over(k) || self.transits.get(k).is_some_and(|s| s.stands)
+    }
+
+    /// How many marches wait for the anchor of each bell.
+    pub fn waiting(&self) -> BTreeMap<u32, usize> {
+        let mut n = BTreeMap::new();
+        for (k, d) in &self.index.departs {
+            if !self.revealed(k) {
+                *n.entry(d.arrive).or_default() += 1;
+            }
+        }
+        n
+    }
+
+    /// The marches whose turn has its anchor (their windows are open, or
+    /// were) and whose Reveal is not final yet: a landing can be taken back.
+    async fn anchored<P: ChainPort>(
+        &mut self,
+        t: &Tick<'_>,
+        port: &P,
+        beacon: &BTreeMap<(u32, u8), AnchorInfo>,
+    ) -> PortResult<BTreeSet<(u64, u32)>> {
+        let mut turns: BTreeMap<(u32, u8), Vec<(u64, u32)>> = BTreeMap::new();
+        for (k, d) in &self.index.departs {
+            if self.over(k) || d.arrive >= no_anchor_from(t) {
+                continue;
+            }
+            if let Some((plain, _, _)) = self.material(d) {
+                let p = seal::unpack(&plain);
+                let region = ix::region_of(p.dest_p as i32, p.dest_q as i32);
+                turns.entry((d.arrive, region)).or_default().push(*k);
+            }
+        }
+        let of = turns.keys().copied();
+        self.read_anchors(t, port, beacon, of).await?;
+        turns.retain(|k, _| beacon.contains_key(k) || self.anchors.contains_key(k));
+        Ok(turns.into_values().flatten().collect())
+    }
+
+    /// The rest of [`Self::plan_core`]: reads the provinces and plans
+    /// departures and returns, gathers, resolves and skips, settlements.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn plan_rest<P: ChainPort>(
+        &mut self,
+        t: &Tick<'_>,
+        port: &P,
+        engine: &mut Engine,
+        beacon: &BTreeMap<(u32, u8), AnchorInfo>,
+        seeds: &mut SeedFinder,
+        journal: Option<&Journal>,
+        opened: &[(i32, i32)],
+    ) -> PortResult<()> {
+        if !self.index.feed.gate(engine, journal)? || !plays(t) {
+            return Ok(());
+        }
+        // (on a public node minutes have passed since the reveals were
+        // planned, and what they looked at has changed)
+        let again = if t.polled() { 0 } else { 4 };
+        self.read_holdings(t, port, again, |_| true).await?;
+        self.read_provinces(t, port, opened).await?;
+        self.conquest.refresh_captured(t, port).await?;
         if t.cfg.has_role("settle-departure") {
             self.settle_departures(t, port, engine).await?;
             self.returns(t, engine);
@@ -1563,6 +1889,11 @@ impl PlayDuty {
                 continue;
             }
             let Some(b) = rounds.get(drand, r, t.slot).await else {
+                // keeper-marches: it is out, and served in a moment. (A pass
+                // that took this for "nothing to reveal" came back minutes
+                // later.)
+                let sealed = t.cfg.has_role("reveal") && self.material(&d).is_none();
+                self.to_reveal += usize::from(sealed);
                 continue;
             };
             let o = play::open_march(&d.seal, &d.commit, &b.sig48, d.host, d.arrive);
@@ -1614,6 +1945,8 @@ impl PlayDuty {
     ) -> PortResult<()> {
         // Groups of revealable arrivals.
         type G = (i16, i16, u32, u8);
+        // One whose window is open: its members, and when the window closes.
+        type Open = (G, Vec<(u64, u32)>, Option<i64>);
         let mut groups: BTreeMap<G, Vec<(u64, u32)>> = BTreeMap::new();
         // One Reveal write per march `(host, arrive)`, whichever source
         // (opened seal, owner material) holds its plaintext (W6T-2).
@@ -1624,8 +1957,8 @@ impl PlayDuty {
             }
             // No anchor exists at or after the season's end: such an
             // arrival can never be revealed (W6T-2; 27 Reveals refused
-            // `WrongStatus` in the w6-s7 drain).
-            if d.arrive >= t.season.end_bell {
+            // `WrongStatus` in the w6-s7 drain). Nor before its turn ended.
+            if d.arrive >= no_anchor_from(t) {
                 continue;
             }
             let Some(st) = self.transits.get(k) else {
@@ -1659,16 +1992,23 @@ impl PlayDuty {
                 .or_default()
                 .push(*k);
         }
+        // keeper-marches: what the groups are looked at for is read together.
+        // One group after the other, a turn with 60 marches took 120 calls,
+        // and on a public RPC the windows closed before the last was planned.
+        let turns: BTreeSet<(u32, u8)> = groups
+            .keys()
+            .map(|g| (g.2, ix::region_of(g.0 as i32, g.1 as i32)))
+            .collect();
+        self.read_anchors(t, port, beacon, turns).await?;
+        let mut open: Vec<Open> = vec![];
         for ((dp, dq, arrive, faction), members) in groups {
             // THE anchor first, even for a group in flight: `guard_reveals`
             // cancels by it (a keeper whose only role is `reveal` otherwise
             // never learns A while its versions escalate; wave-4 review).
             let region = ix::region_of(dp as i32, dq as i32);
             let anchor = self.anchor(t, port, beacon, arrive, region).await?;
-            if members
-                .iter()
-                .any(|k| engine.is_pending(&format!("reveal:{}", rkey(*k))))
-            {
+            let sent = |k: &(u64, u32)| engine.is_pending(&reveal_key(*k));
+            if !t.polled() && members.iter().any(sent) {
                 continue;
             }
             // Secrecy before T(arrive) (⑱): no Reveal before THE anchor.
@@ -1690,13 +2030,22 @@ impl PlayDuty {
                 .await
                 .is_none()
             {
+                let left = members.iter().filter(|k| !self.revealed(k));
+                self.to_reveal += left.count(); // (as in `decrypt`)
                 continue;
             }
             let close = anchor.map(|a| t.clock.reveal_close(arrive, a.a));
-            let eps = (REVEAL_EPSILON_SLOTS as f64 * self.slot_secs.max(0.4)).ceil() as i64;
+            let eps = self.rate.epsilon();
             if let Some(c) = close {
                 if t.now + eps >= c {
+                    if self.stale {
+                        continue;
+                    }
                     for k in &members {
+                        // (what was sent can still land: `guard_reveals`)
+                        if sent(k) || self.transits.get(k).is_some_and(|s| s.stands) {
+                            continue;
+                        }
                         if let Some(st) = self.transits.get_mut(k) {
                             if !st.missed {
                                 st.missed = true;
@@ -1704,6 +2053,7 @@ impl PlayDuty {
                                 // be revealed: not a liveness finding.
                                 if !st.outranked {
                                     self.stats.reveals_missed += 1;
+                                    self.lost.push(Some(c));
                                     self.findings.push((
                                         t.slot,
                                         format!("ValidSealUnrevealed host {} arrive {arrive}", k.0),
@@ -1723,17 +2073,27 @@ impl PlayDuty {
             if self.provinces.get(&(dp, dq)).is_some_and(|s| s.rn > arrive) {
                 continue;
             }
-            let mut keys: Vec<Address> = (0..4u8)
-                .map(|i| {
-                    t.addrs
-                        .arrival_slot(dp as i32, dq as i32, arrive, faction, i)
-                })
-                .collect();
-            keys.push(t.addrs.clash_inputs(dp as i32, dq as i32, arrive));
-            let got = port.accounts(&keys, 0).await?;
+            open.push(((dp, dq, arrive, faction), members, close));
+        }
+        // The nation's four places in that turn, the turn's ClashInputs and
+        // the ArrivalDay.
+        const OF_GROUP: usize = 6;
+        let mut keys: Vec<Address> = Vec::with_capacity(open.len() * OF_GROUP);
+        for &((dp, dq, arrive, faction), _, _) in &open {
+            let (p, q) = (dp as i32, dq as i32);
+            keys.extend((0..4u8).map(|i| t.addrs.arrival_slot(p, q, arrive, faction, i)));
+            keys.push(t.addrs.clash_inputs(p, q, arrive));
+            keys.push(t.addrs.arrival_day(p, q, arrive / abi::BELLS_PER_DAY));
+        }
+        let accounts = fetch(port, &keys).await?;
+        for (((dp, dq, arrive, faction), members, close), got) in
+            open.into_iter().zip(accounts.chunks(OF_GROUP))
+        {
+            let region = ix::region_of(dp as i32, dq as i32);
             if present(&got[4], &t.addrs.program) {
                 continue;
             }
+            let day_set = self.take_day(t, (dp, dq), arrive, got[5].as_ref());
             let mut slots: [Option<SlotEntry>; 4] = [None; 4];
             for (i, a) in got[..4].iter().enumerate() {
                 if let Some(s) = a
@@ -1766,33 +2126,45 @@ impl PlayDuty {
             cands.sort_by_key(|(e, _)| play::rank(dp as i32, dq as i32, arrive, e));
             let mut all: Vec<SlotEntry> = slots.iter().flatten().copied().collect();
             all.extend(cands.iter().map(|c| c.0));
+            let n_c = cands.len() as u64;
+            let mut waits = false;
+            cands.retain(|(e, k)| {
+                let stands = slots.iter().flatten().any(|s| s.host_id == e.host_id);
+                // Outranked as the group stands now: not revealed this
+                // plan, but not refused for good either — a member
+                // ranked above may still leave the group (a program
+                // refusal), and then this one belongs to the final set
+                // (wave-4 review).
+                let outranked =
+                    !stands && !play::in_final_set(dp as i32, dq as i32, arrive, &all, e);
+                if let Some(st) = self.transits.get_mut(k) {
+                    self.stats.reveals_refused += u64::from(outranked && !st.outranked);
+                    (st.stands, st.outranked) = (stands, outranked);
+                }
+                let key = reveal_key(*k);
+                engine.set_seen(&key, stands);
+                waits |= !stands && engine.is_pending(&key);
+                !stands && !outranked
+            });
+            self.to_reveal += cands.len();
+            // keeper-marches: one is on its way (on a public node only). Its
+            // place is known when it stands there.
+            if waits {
+                continue;
+            }
             // Every final-set member at once, each at the index it will
             // take when the ones ranked above it land first; a small bid
             // bonus by rank makes a block land them in that order (a
             // different order is a `SlotMoved`, re-read and retried).
-            let n_c = cands.len() as u64;
+            //
+            // keeper-marches: a public node lands them one by one, in any
+            // order, and says 13 s later (a status counts once it is final)
+            // which were refused. Three marches of a nation took three
+            // passes, and the last one's window was over. There one goes
+            // out, and the next when it is seen in its place, about three
+            // seconds later.
             let mut rank_i = 0u64;
             for (e, k) in cands {
-                if slots.iter().flatten().any(|s| s.host_id == e.host_id) {
-                    continue;
-                }
-                if !play::in_final_set(dp as i32, dq as i32, arrive, &all, &e) {
-                    // Outranked as the group stands now: not revealed this
-                    // plan, but not refused for good either — a member
-                    // ranked above may still leave the group (a program
-                    // refusal), and then this one belongs to the final set
-                    // (wave-4 review).
-                    if let Some(st) = self.transits.get_mut(&k) {
-                        if !st.outranked {
-                            st.outranked = true;
-                            self.stats.reveals_refused += 1;
-                        }
-                    }
-                    continue;
-                }
-                if let Some(st) = self.transits.get_mut(&k) {
-                    st.outranked = false;
-                }
                 let tgt = play::target(dp as i32, dq as i32, arrive, &slots, e);
                 let Some(i) = tgt.index() else {
                     if let Target::Refused(_) = tgt {
@@ -1819,7 +2191,6 @@ impl PlayDuty {
                         .push((t.slot, format!("path not revealable host {}", d.host)));
                     continue;
                 };
-                let day_set = self.day_bit(t, port, (dp, dq), arrive, None).await?;
                 let (hp, hq, hs, _, _) = match fclient::addr::host_parts(d.host) {
                     Ok(x) => x,
                     Err(_) => continue,
@@ -1843,11 +2214,8 @@ impl PlayDuty {
                     path_provinces: path,
                 };
                 let a = t.addrs.clone();
-                let deadline = close.map(|c| {
-                    let slots_left = ((c - t.now) as f64 / self.slot_secs.max(0.4)).floor() as i64;
-                    t.slot + (slots_left - REVEAL_EPSILON_SLOTS).max(0) as u64
-                });
-                let key = format!("reveal:{}", rkey(k));
+                let deadline = close.map(|c| self.rate.deadline(t.slot, t.now, c));
+                let key = reveal_key(k);
                 let jitter = self.jitter(t);
                 if engine.ensure(
                     WriteSpec {
@@ -1864,16 +2232,23 @@ impl PlayDuty {
                     },
                     t.slot,
                 ) {
-                    engine.set_bid_bonus(&format!("reveal:{}", rkey(k)), n_c - rank_i);
+                    engine.set_bid_bonus(&reveal_key(k), n_c - rank_i);
                     self.stats.reveals_sent += 1;
                     for (t, v) in self.owner_state_set((k.0, arrive), json!({"state": "sent"})) {
                         shared.tracks.insert(t, v);
                     }
+                } else if engine.holds_back(&reveal_key(k), t.slot) {
+                    // keeper-marches: for longer than a moment. The others go
+                    // on as if it were not there: they have one window, too.
+                    continue;
                 } else {
                     // Not sent (a backoff after a transient refusal): the
                     // members ranked below it cannot know their index until
                     // it lands or leaves the group; the group waits for the
                     // next plan (wave-4 review).
+                    break;
+                }
+                if t.polled() {
                     break;
                 }
                 slots[i as usize] = Some(e);
@@ -1886,7 +2261,8 @@ impl PlayDuty {
     /// Cancels Reveal writes whose window is within ε of its close (the
     /// engine's deadline slot is an estimate; this is the Clock's rule).
     pub fn guard_reveals(&mut self, t: &Tick<'_>, engine: &mut Engine) {
-        let eps = (REVEAL_EPSILON_SLOTS as f64 * self.slot_secs.max(0.4)).ceil() as i64;
+        let eps = self.rate.epsilon();
+        self.undecided = None;
         for key in engine.pending_keys() {
             let Some(rest) = key.strip_prefix("reveal:") else {
                 continue;
@@ -1907,16 +2283,25 @@ impl PlayDuty {
             let p = seal::unpack(&plain);
             let region = ix::region_of(p.dest_p as i32, p.dest_q as i32);
             if let Some(a) = self.anchors.get(&(d.arrive, region)) {
-                if t.now + eps >= t.clock.reveal_close(d.arrive, a.a) {
+                let close = t.clock.reveal_close(d.arrive, a.a);
+                if t.now + eps >= close {
                     if !engine.cancel_at_cutoff(&key) {
                         // The old signature can still land. The engine will
                         // deliver Landed or Dead after it is definitive.
+                        self.undecided = self.undecided.into_iter().chain([close]).min();
+                        continue;
+                    }
+                    if self.stale {
                         continue;
                     }
                     if let Some(st) = self.transits.get_mut(&(h, b)) {
+                        if st.stands {
+                            continue; // (somebody else's Reveal put it there)
+                        }
                         st.missed = true;
                     }
                     self.stats.reveals_missed += 1;
+                    self.lost.push(Some(close));
                     self.findings.push((
                         t.slot,
                         format!(
@@ -2265,50 +2650,88 @@ impl PlayDuty {
         if let Some(only) = only {
             pqs.retain(|pq| only.contains(pq));
         }
+        // keeper-stall2: a skip or fast-forward from a bell a Province has
+        // already resolved past landed (or another keeper's did): it can only
+        // fail `OutOfOrder` now, yet while it is pending the Province plans
+        // nothing. Its status may take hours on a public RPC (World 3, 12-08:
+        // skips re-sent 11 times, all OutOfOrder). One such Province is
+        // enough for a transaction of several (keeper-pace), and the others
+        // of it are planned again below.
+        for k in engine.pending_keys() {
+            let past = provinces_of(&k).any(|pq| {
+                let pk = format!("{},{}", pq.0, pq.1);
+                let s = self.provinces.get(&pq);
+                s.is_some_and(|s| stale_progress_key(&k, &pk, s.rn))
+            });
+            if past {
+                engine.cancel(&k, CancelReason::ChainStateObserved);
+                self.stats.stale_cancelled += 1;
+            }
+        }
+        self.skip_alone.retain(|&(p, q, b)| {
+            let s = self.provinces.get(&(p, q));
+            s.is_some_and(|s| s.rn <= b)
+        });
+        let busy = in_flight_provinces(engine);
+        // keeper-pace: first the provinces with a closed bell to work (and
+        // the anchors of their runs), then the ArrivalDays of all of them
+        // in one read, then the plans, one province after the other.
+        let mut due: Vec<((i16, i16), AnchorSeen)> = vec![];
         for pq in pqs {
             let s = self.provinces[&pq].clone();
             if s.rn >= t.season.end_bell || s.rn >= now_bell || s.read_slot == 0 {
                 continue;
             }
-            let pk = format!("{},{}", pq.0, pq.1);
-            // keeper-stall2: a skip or fast-forward from a bell the Province
-            // has already resolved past landed (or another keeper's did): it
-            // can only fail `OutOfOrder` now, yet while it is pending this
-            // Province plans nothing. Its status may take hours on a public
-            // RPC (World 3, 12-08: skips re-sent 11 times, all OutOfOrder).
-            for k in engine.pending_keys() {
-                if stale_progress_key(&k, &pk, s.rn) {
-                    engine.cancel(&k, CancelReason::ChainStateObserved);
-                    self.stats.stale_cancelled += 1;
-                }
-            }
-            if engine.pending_keys().iter().any(|k| {
-                k.contains(&format!(":{pk}:"))
-                    && (k.starts_with("gather")
-                        || k.starts_with("resolve")
-                        || k.starts_with("skip")
-                        || k.starts_with("ff"))
-            }) {
+            if busy.contains(&pq) {
                 continue;
             }
             let b = s.rn;
             // keeper-skip-fix: the run's anchors in one read.
-            let run_to = b
-                .saturating_add(SKIP_MAX)
-                .min(t.season.end_bell)
-                .min(now_bell);
-            self.prefetch_anchors(t, port, beacon, s.region, b, run_to)
-                .await?;
+            let run = (b..run_end(t, b, now_bell)).map(|b| (b, s.region));
+            self.read_anchors(t, port, beacon, run).await?;
             let Some(an) = self.anchor(t, port, beacon, b, s.region).await? else {
                 // No anchor on chain nor archived for an ended bell: nothing
                 // can move this province past it until one is posted.
                 self.want_anchor(b, s.region, now_bell);
                 continue;
             };
-            let close = t.clock.reveal_close(b, an.a);
-            if t.now < close {
-                continue;
+            if t.now >= t.clock.reveal_close(b, an.a) {
+                due.push((pq, an));
             }
+        }
+        let at: Vec<(i16, i16)> = due.iter().map(|d| d.0).collect();
+        self.prefetch_days(t, port, beacon, &at, now_bell).await?;
+        let mut runs = vec![];
+        let planned = self
+            .plan_due(
+                t, port, engine, beacon, seeds, only, now_bell, due, &mut runs,
+            )
+            .await;
+        // (the runs found before a read failed go out all the same)
+        self.plan_skips(t, engine, runs);
+        planned
+    }
+
+    /// The gathers, resolves and fast-forwards of the `due` provinces (with
+    /// THE anchor of the bell each stands at), and the `runs` of those that
+    /// can skip.
+    #[allow(clippy::too_many_arguments)]
+    async fn plan_due<P: ChainPort>(
+        &mut self,
+        t: &Tick<'_>,
+        port: &P,
+        engine: &mut Engine,
+        beacon: &BTreeMap<(u32, u8), AnchorInfo>,
+        seeds: &mut SeedFinder,
+        only: Option<&BTreeSet<(i16, i16)>>,
+        now_bell: u32,
+        due: Vec<((i16, i16), AnchorSeen)>,
+        runs: &mut Vec<SkipRun>,
+    ) -> PortResult<()> {
+        for (pq, an) in due {
+            let s = self.provinces[&pq].clone();
+            let b = s.rn;
+            let close = t.clock.reveal_close(b, an.a);
             let bit = self.day_bit(t, port, pq, b, Some(close)).await?;
             if bit
                 || s.contested
@@ -2362,8 +2785,6 @@ impl PlayDuty {
             if !turn_scoring && !fold_driven && !self.skip_now(t.season.end_bell, pq, &s, b, n) {
                 continue;
             }
-            let a = t.addrs.clone();
-            let key = format!("skip:{pk}:{b}:{n}");
             // §5.5 v1.7: 90k + 30k per recomputed bell (the kernel quiet
             // test of a non-trivial roster at the first bell included).
             let cu = frontier_abi::budgets::cu_gate(
@@ -2371,7 +2792,35 @@ impl PlayDuty {
                 recomputed.max(1),
             )
             .min(abi::CU_MAX);
-            let dest = (pq.0 as i32, pq.1 as i32);
+            runs.push(SkipRun {
+                pq,
+                region: s.region,
+                b,
+                cu,
+                log: skip_log_bytes(s.active, srcs.len()),
+                srcs,
+                alone: self.skip_alone.contains(&(pq.0, pq.1, b)),
+                for_a_fold: fold_driven && !self.skip_now(t.season.end_bell, pq, &s, b, n),
+            });
+        }
+        Ok(())
+    }
+
+    /// Plans the SkipQuiets of `runs`, several to a transaction.
+    fn plan_skips(&mut self, t: &Tick<'_>, engine: &mut Engine, runs: Vec<SkipRun>) {
+        for group in pack_skips(runs) {
+            let (region, b, srcs) = (group[0].region, group[0].b, group[0].srcs.clone());
+            let n = srcs.len() as u32;
+            let pks: Vec<String> = group
+                .iter()
+                .map(|r| format!("{},{}", r.pq.0, r.pq.1))
+                .collect();
+            let key = format!("skip:{}:{b}:{n}", pks.join(":"));
+            let dests: Vec<(i32, i32)> = group
+                .iter()
+                .map(|r| (r.pq.0 as i32, r.pq.1 as i32))
+                .collect();
+            let a = t.addrs.clone();
             if engine.ensure(
                 WriteSpec {
                     key: key.clone(),
@@ -2379,9 +2828,12 @@ impl PlayDuty {
                     tag: tag::SKIP_QUIET,
                     class: Class::D,
                     bell: Some(b),
-                    region: Some(s.region),
+                    region: Some(region),
                     build: Arc::new(move |c: &BuildCtx| {
-                        vec![ix::skip_quiet(&a, c.payer, dest, b, n as u8, &srcs)]
+                        dests
+                            .iter()
+                            .map(|&d| ix::skip_quiet(&a, c.payer, d, b, n as u8, &srcs))
+                            .collect::<Vec<_>>()
                     }),
                     deadline_slot: None,
                     not_before_slot: t.slot + self.jitter(t),
@@ -2389,14 +2841,12 @@ impl PlayDuty {
                 },
                 t.slot,
             ) {
-                engine.set_cu_limit(&key, cu);
-                self.stats.skipped_bells += n as u64;
-                if fold_driven && !self.skip_now(t.season.end_bell, pq, &s, b, n) {
-                    self.conquest.stats.fold_skips += 1;
-                }
+                engine.set_cu_limit(&key, group.iter().map(|r| r.cu).sum());
+                self.stats.skipped_bells += n as u64 * group.len() as u64;
+                let folds = group.iter().filter(|r| r.for_a_fold).count();
+                self.conquest.stats.fold_skips += folds as u64;
             }
         }
-        Ok(())
     }
 
     /// Map growth (`KeeperConfig::rest`, `docs/frontier/map-growth/
@@ -2685,7 +3135,7 @@ impl PlayDuty {
 
     /// The slot at which the Clock reaches `ts` (estimate from the rate).
     fn slot_at(&self, t: &Tick<'_>, ts: i64) -> u64 {
-        let d = ((t.now - ts) as f64 / self.slot_secs.max(0.4)).round() as i64;
+        let d = ((t.now - ts) as f64 / self.rate.secs()).round() as i64;
         (t.slot as i64 - d).max(0) as u64
     }
 
@@ -2707,6 +3157,18 @@ impl PlayDuty {
             .collect();
         let delay = t.cfg.backup_delay_slots as u64;
         let mut eligible: BTreeSet<String> = BTreeSet::new();
+        // keeper-marches: what they are looked at for is read together. With a
+        // call for each march a public node was asked for nothing else for
+        // minutes, after a turn of many.
+        struct Due {
+            k: (u64, u32),
+            key: String,
+            d: DepartRec,
+            st: TransitState,
+            dest: (i16, i16),
+            region: u8,
+        }
+        let mut due: Vec<Due> = vec![];
         for k in keys {
             let key = format!("settle:{}", rkey(k));
             if engine.is_pending(&key) {
@@ -2756,6 +3218,21 @@ impl PlayDuty {
                     ix::region_of(dest.0 as i32, dest.1 as i32)
                 }
             };
+            due.push(Due {
+                k,
+                key,
+                d,
+                st,
+                dest,
+                region,
+            });
+        }
+        let turns: BTreeSet<(u32, u8)> = due.iter().map(|x| (x.d.arrive, x.region)).collect();
+        self.read_anchors(t, port, beacon, turns).await?;
+        let mut asks: Vec<Address> = vec![];
+        let mut ready: Vec<(Due, bool)> = vec![];
+        for x in due {
+            let (d, st, region) = (&x.d, &x.st, x.region);
             let Some(an) = self.anchor(t, port, beacon, d.arrive, region).await? else {
                 continue;
             };
@@ -2767,22 +3244,31 @@ impl PlayDuty {
             let holding = t.addrs.holding_of_host(d.host).ok();
             let reread = delay > 0 && holding.is_some();
             if reread {
-                eligible.insert(key.clone());
-                let first = *self.eligible.entry(key.clone()).or_insert(t.slot);
+                eligible.insert(x.key.clone());
+                let first = *self.eligible.entry(x.key.clone()).or_insert(t.slot);
                 if t.slot < first + delay {
                     continue;
                 }
             }
-            let (dp, dq) = (dest.0 as i32, dest.1 as i32);
-            let mut keys: Vec<Address> = (0..4u8)
-                .map(|i| t.addrs.arrival_slot(dp, dq, d.arrive, st.faction, i))
-                .collect();
-            keys.push(t.addrs.clash_inputs(dp, dq, d.arrive));
-            keys.push(t.addrs.anchor(d.arrive, region));
-            if let (true, Some(h)) = (reread, holding) {
-                keys.push(h);
-            }
-            let got = port.accounts(&keys, 0).await?;
+            let (dp, dq) = (x.dest.0 as i32, x.dest.1 as i32);
+            asks.extend((0..4u8).map(|i| t.addrs.arrival_slot(dp, dq, d.arrive, st.faction, i)));
+            asks.push(t.addrs.clash_inputs(dp, dq, d.arrive));
+            asks.push(t.addrs.anchor(d.arrive, region));
+            asks.extend(holding.filter(|_| reread));
+            ready.push((x, reread));
+        }
+        let mut found = fetch(port, &asks).await?.into_iter();
+        for (x, reread) in ready {
+            let Due {
+                k,
+                key,
+                d,
+                st,
+                dest: (dp, dq),
+                region,
+            } = x;
+            let (dp, dq) = (dp as i32, dq as i32);
+            let got: Vec<Option<Account>> = found.by_ref().take(6 + usize::from(reread)).collect();
             if reread {
                 let state = got[6]
                     .as_ref()
@@ -3332,18 +3818,19 @@ fn parse_pq(s: &str) -> Option<(i16, i16)> {
 /// keeper-stall2: whether pending write `key` of Province `pk` (`"P,Q"`)
 /// can no longer do anything at the Province's `resolved_next` `rn`
 /// (which never goes back): a skip `skip:P,Q:b0:n` from `b0 < rn` (the
-/// program takes a SkipQuiet only at `b0 == resolved_next`: `OutOfOrder`),
-/// or a fast-forward `ff:P,Q:b0:to` with `to <= rn` (`AlreadyDone`; one
-/// with `to > rn` still moves the Province and is kept).
+/// program takes a SkipQuiet only at `b0 == resolved_next`: `OutOfOrder`,
+/// and with it fails every other of a `skip:P,Q:P,Q:b0:n`), or a
+/// fast-forward `ff:P,Q:b0:to` with `to <= rn` (`AlreadyDone`; one with
+/// `to > rn` still moves the Province and is kept).
 fn stale_progress_key(key: &str, pk: &str, rn: u32) -> bool {
     let f: Vec<&str> = key.split(':').collect();
-    let [kind, p, b0, last] = f[..] else {
+    let [kind, pks @ .., b0, last] = &f[..] else {
         return false;
     };
-    if p != pk {
+    if !pks.contains(&pk) {
         return false;
     }
-    match kind {
+    match *kind {
         "skip" => b0.parse::<u32>().is_ok_and(|b0| b0 < rn),
         "ff" => last.parse::<u32>().is_ok_and(|to| to <= rn),
         _ => false,
@@ -3645,11 +4132,16 @@ mod review_tests {
     }
 
     #[test]
-    fn reveal_refusals_are_final_but_three() {
+    fn reveal_refusals_are_final_but_these() {
         for c in [
             abi::err::SLOT_MOVED,
             abi::err::NO_ANCHOR,
             abi::err::TOO_EARLY,
+            abi::err::NEED_ARRIVAL_DAY,
+            // A wallet that cannot pay: the program's answer, and the System
+            // program's.
+            abi::err::INSUFFICIENT,
+            1,
         ] {
             assert!(reveal_transient(c));
         }
@@ -5178,6 +5670,87 @@ mod w6t_tests {
             assert_eq!(d.anchor_wanted, [(54, r)].into_iter().collect());
         }
 
+        /// keeper-pace (World 4, 12-21): the ArrivalDays of every province with
+        /// a closed bell are one read, both days of a run that crosses
+        /// midnight included. An arrival still ends the run before it and
+        /// goes to the clash path, and a day read before a bell's window
+        /// closed is read again for that bell.
+        #[tokio::test]
+        async fn the_arrival_days_of_every_due_province_are_one_read() {
+            let mut e = env(&["skip"], 100_000);
+            e.season = testkit::season_v2(G, 100_000, &quicknet_info());
+            let at = [(2, 0), (3, 0), (4, 0)];
+            let put = |e: &mut Env, p: i32, rn: u32| {
+                let data = testkit::province(rn, &[]);
+                e.port
+                    .put(e.addrs.province(p, 0), testkit::acct(program(), data));
+            };
+            for (p, _) in at {
+                put(&mut e, p, 140);
+            }
+            let r = Province::decode(&testkit::province(140, &[]))
+                .unwrap()
+                .region;
+            for b in 140..201 {
+                let a = G + (b as i64 + 1) * BELL_SECS + 5;
+                e.port.put(
+                    e.addrs.anchor(b, r),
+                    testkit::acct(program(), testkit::bell_anchor(7, b, r, a, 1)),
+                );
+            }
+            // `(P, 0)` has an arrival at `bell`, of day 1.
+            let arrive = |e: &mut Env, p: i32, bell: u32| {
+                let j = (bell - abi::BELLS_PER_DAY) as usize;
+                let mut d = testkit::arrival_day();
+                d[fclient::abi::layout::arrival_day::BITS + j / 8] |= 1 << (j % 8);
+                e.port
+                    .put(e.addrs.arrival_day(p, 0, 1), testkit::acct(program(), d));
+            };
+            // The day keys of each call that named any.
+            let day_reads = |e: &Env| -> Vec<Vec<(i32, u32)>> {
+                let of = |k: &Address| {
+                    at.iter()
+                        .flat_map(|&(p, _)| [(p, 0), (p, 1)])
+                        .find(|&(p, d)| e.addrs.arrival_day(p, 0, d) == *k)
+                };
+                e.port
+                    .take_calls()
+                    .iter()
+                    .map(|c| c.iter().filter_map(of).collect::<Vec<_>>())
+                    .filter(|c| !c.is_empty())
+                    .collect()
+            };
+            arrive(&mut e, 3, 150);
+            let now = G + 200 * BELL_SECS + 10;
+            let mut d = PlayDuty::default();
+            e.port.take_calls();
+            e.plan(&mut d, 100, now, None, &at).await;
+            assert_eq!(
+                day_reads(&e),
+                [[(2, 0), (2, 1), (3, 0), (3, 1), (4, 0), (4, 1)]]
+            );
+            for k in ["skip:2,0:140:24", "skip:3,0:140:10", "skip:4,0:140:24"] {
+                assert!(e.engine.is_pending(k), "{:?}", e.engine.pending_keys());
+            }
+
+            // One turn later: (3,0) stands at its arrival; the other two at
+            // bell 198, and one of them got an arrival at 199, whose window
+            // was still open at the first read.
+            put(&mut e, 2, 198);
+            put(&mut e, 3, 150);
+            put(&mut e, 4, 198);
+            arrive(&mut e, 4, 199);
+            for s in d.provinces.values_mut() {
+                s.read_slot = 0;
+            }
+            e.plan(&mut d, 120, now + BELL_SECS, None, &at).await;
+            assert_eq!(day_reads(&e), [[(2, 1), (4, 1)]]);
+            let mut skips = e.engine.pending_keys();
+            skips.retain(|k| k.starts_with("skip:"));
+            skips.sort();
+            assert_eq!(skips, ["skip:2,0:198:2", "skip:4,0:198:1"]);
+        }
+
         /// keeper-stall2 (World 3, 12-08): a skip landed but its status was not
         /// read for hours on the public RPC; every re-send failed `OutOfOrder`
         /// and, while it stayed pending, its Province planned nothing. Once the
@@ -5229,8 +5802,228 @@ mod w6t_tests {
             assert_eq!(d.stats.stale_cancelled, 1);
         }
 
+        /// keeper-pace (World 4, 12-21): one skip per province and turn was
+        /// the largest part of the keeper's calls. The provinces of a region
+        /// that stand at the same bell share one transaction. Refused, each
+        /// goes by itself, and only the one that is not quiet is gathered.
+        /// Once one of them reads past the bell, the transaction can only
+        /// fail: it is dropped and the others are planned in the same pass.
+        #[tokio::test]
+        async fn quiet_provinces_of_a_region_share_a_transaction() {
+            let mut e = env(&["skip"], 100_000);
+            e.season = testkit::season_v2(G, 100_000, &quicknet_info());
+            // (region 0 is what `testkit::province` writes)
+            let at = [(11, 0), (15, 0), (38, 0)];
+            assert!(at.iter().all(|&(p, q)| ix::region_of(p, q) == 0));
+            let put = |e: &mut Env, d: &mut PlayDuty, p: i32, rn: u32| {
+                let data = testkit::province(rn, &[]);
+                e.port
+                    .put(e.addrs.province(p, 0), testkit::acct(program(), data));
+                if let Some(s) = d.provinces.get_mut(&(p as i16, 0)) {
+                    s.read_slot = 0;
+                }
+            };
+            let skips = |e: &Env| {
+                let mut keys = e.engine.pending_keys();
+                keys.retain(|k| k.starts_with("skip:"));
+                keys.sort();
+                keys
+            };
+            let mut d = PlayDuty::default();
+            for (p, _) in at {
+                put(&mut e, &mut d, p, 50);
+            }
+            for b in 50..56 {
+                let a = G + (b as i64 + 1) * BELL_SECS + 5;
+                e.port.put(
+                    e.addrs.anchor(b, 0),
+                    testkit::acct(program(), testkit::bell_anchor(7, b, 0, a, 1)),
+                );
+            }
+            // Turns 50 to 53 are closed.
+            let now = G + 55 * BELL_SECS + 10;
+            e.plan(&mut d, 100, now, None, &at).await;
+            let all = "skip:11,0:15,0:38,0:50:4";
+            assert_eq!(skips(&e), [all]);
+            assert_eq!(d.stats.skipped_bells, 12);
+            // Each province's own instruction, over the same anchors.
+            let payer = Address::new_from_array([9; 32]);
+            let (_, _, ixs) = e.engine.preview(all, payer).unwrap();
+            assert_eq!(ixs.len(), 3);
+            for (x, (p, q)) in ixs.iter().zip(at) {
+                assert_eq!(x.accounts[2].pubkey, e.addrs.province(p, q));
+                assert_eq!(x.accounts[5..], ixs[0].accounts[5..]);
+            }
+
+            // One of them is not quiet: the transaction fails as a whole.
+            let refused = Outcome::Failed {
+                code: Some(abi::err::NOT_QUIET),
+                err: String::new(),
+                slot: 110,
+            };
+            e.engine.cancel(all, CancelReason::StaleBell);
+            d.on_outcome(all, &refused);
+            assert!(d.not_quiet.is_empty(), "nobody knows which one yet");
+            e.plan(&mut d, 120, now, None, &at).await;
+            assert_eq!(
+                skips(&e),
+                ["skip:11,0:50:4", "skip:15,0:50:4", "skip:38,0:50:4"]
+            );
+            let one = "skip:15,0:50:4";
+            e.engine.cancel(one, CancelReason::StaleBell);
+            d.on_outcome(one, &refused);
+            assert_eq!(d.not_quiet, [(15, 0, 50)].into_iter().collect());
+
+            // The other two went on: from bell 54 they share again.
+            put(&mut e, &mut d, 11, 54);
+            put(&mut e, &mut d, 38, 54);
+            e.plan(&mut d, 140, now + BELL_SECS, None, &at).await;
+            assert_eq!(skips(&e), ["skip:11,0:38,0:54:1"]);
+            assert!(d.skip_alone.iter().all(|x| x.0 == 15), "{:?}", d.skip_alone);
+            // An earlier version for (38,0) alone landed late.
+            put(&mut e, &mut d, 38, 55);
+            e.plan(&mut d, 160, now + BELL_SECS, None, &at).await;
+            assert_eq!(skips(&e), ["skip:11,0:54:1"]);
+        }
+
+        /// keeper-pace: what [`pack_skips`] counts is what the builder and the
+        /// record formats make of it, and no transaction it packs can pass the
+        /// wire's 1,232 bytes or the runtime's 10,000 bytes of log.
+        #[test]
+        fn packed_skips_fit_the_wire_and_the_log() {
+            use frontier_abi::log::Kind;
+            use frontier_abi::v2::log::{AnyKind, CqKind};
+            let a = Addresses::new(program(), 7);
+            let payer = Address::new_from_array([9; 32]);
+            let budget = fclient::tx::TxBudget {
+                cu_limit: abi::CU_MAX,
+                cu_price: 1,
+                loaded_limit: 64 << 20,
+                heap: Some(64 << 10),
+            };
+            // Eight provinces of one region: they name the same anchors.
+            let near: Vec<(i32, i32)> = (-40..40)
+                .flat_map(|p| (-40..40).map(move |q| (p, q)))
+                .filter(|&(p, q)| ix::region_of(p, q) == 1)
+                .take(8)
+                .collect();
+            let wire = |k: usize, n: usize| {
+                let srcs = vec![AnchorSource::Anchor; n];
+                let ixs: Vec<_> = near[..k]
+                    .iter()
+                    .map(|&d| ix::skip_quiet(&a, payer, d, 50, n as u8, &srcs))
+                    .collect();
+                let hash = solana_hash::Hash::default();
+                fclient::tx::shape(&fclient::tx::message(&ixs, &budget, &payer, &hash))
+            };
+            // The line of a record, its tail one link (the Province's).
+            let line = |k: AnyKind| {
+                let body = vec![0u8; k.body_len() + 1 + 41];
+                fclient::log::log_line(&body).len()
+            };
+            let id = "1".repeat(44);
+            let frame = format!("Program {id} invoke [1]Program {id} success").len()
+                + format!("Program {id} consumed 1400000 of 1400000 compute units").len();
+            let once = frame
+                + line(AnyKind::V1(Kind::SKIP))
+                + 2 * line(AnyKind::V1(Kind::CAMP))
+                + line(AnyKind::Cq(CqKind::KEEP))
+                + line(AnyKind::Cq(CqKind::RETIRE));
+            let each = line(AnyKind::Cq(CqKind::CONQUEST));
+            let budget_lines = 4 * format!("Program {id} invoke [1]Program {id} success").len();
+            assert!(SKIP_LOG_MAX + budget_lines < 10_000);
+
+            let run = |p: usize, n: usize, residents: bool| SkipRun {
+                pq: (p as i16, 0),
+                region: 1,
+                b: 50,
+                srcs: vec![AnchorSource::Anchor; n],
+                cu: 120_000,
+                log: skip_log_bytes(residents, n),
+                alone: false,
+                for_a_fold: false,
+            };
+            let mut most = vec![];
+            for residents in [false, true] {
+                for n in 1..=SKIP_MAX as usize {
+                    let conquests = if residents { n } else { n.div_ceil(6) };
+                    let log = once + conquests * each;
+                    assert!(log <= skip_log_bytes(residents, n), "{n} turns: {log}");
+                    let groups = pack_skips((0..20).map(|p| run(p, n, residents)).collect());
+                    assert_eq!(groups.iter().map(Vec::len).sum::<usize>(), 20);
+                    let k = groups[0].len();
+                    let shape = wire(k, n);
+                    assert_eq!(shape.bytes, skip_wire_bytes(k, n), "{k} skips of {n}");
+                    assert!(shape.bytes <= abi::PACKET && shape.locks <= 64);
+                    if [1, 2, 6, 12, 24].contains(&n) {
+                        most.push(k);
+                    }
+                }
+            }
+            assert_eq!(most, [8, 8, 6, 4, 1, 8, 7, 3, 2, 1]);
+            // Another region, another first bell or a run of its own.
+            let mut other = vec![run(0, 1, true); 4];
+            other[1].region = 2;
+            other[2].b = 51;
+            other[3].alone = true;
+            assert_eq!(pack_skips(other).len(), 4);
+            // The compute of every member counts.
+            let mut heavy = vec![run(0, 1, true); 3];
+            for r in &mut heavy {
+                r.cu = 600_000;
+            }
+            let groups: Vec<usize> = pack_skips(heavy).iter().map(Vec::len).collect();
+            assert_eq!(groups, [2, 1]);
+        }
+
+        /// A window of 300 s, 60 of them gone. Devnet's slots: the deadline is
+        /// at its end, not 97 s before.
+        #[test]
+        fn a_reveals_deadline_follows_the_slots_the_cluster_makes() {
+            let left = |r: &SlotRate| r.deadline(1_251, 60, 300) - 1_251;
+            let mut r = SlotRate::default();
+            assert_eq!((left(&r), r.epsilon()), (598, 1), "nothing measured yet");
+            r.observe(1_000, 0);
+            r.observe(1_004, 1);
+            assert_eq!(left(&r), 598, "four slots say nothing");
+            r.observe(1_251, 60);
+            let secs = left(&r) as f64 * 0.239;
+            assert!((239.0..240.0).contains(&secs), "{secs}");
+            assert_eq!(r.epsilon(), 1);
+            // Slots become half as long again: followed within ten readings.
+            for i in 1..=10 {
+                r.observe(1_251 + 100 * i, 60 + 36 * i as i64);
+            }
+            assert!((0.34..0.36).contains(&r.secs()), "{}", r.secs());
+            // A test world's clock is sped up to 30 s a slot: the second
+            // reading says so, too.
+            r.observe(2_253, 480);
+            assert_eq!(r.epsilon(), 1);
+            r.observe(2_255, 540);
+            assert_eq!((r.deadline(2_255, 60, 300), r.epsilon()), (2_255 + 6, 60));
+            // The Clock went back (another node): measured anew from there.
+            r.observe(2_260, 100);
+            assert_eq!(r.secs(), 30.0);
+            r.observe(2_261, 130);
+            assert_eq!(r.secs(), 30.0);
+            // The chain stood still for an hour: that reading says nothing.
+            let mut r = SlotRate::default();
+            for (slot, now) in [(1_000, 0), (1_084, 20), (1_104, 3_620), (1_188, 3_640)] {
+                r.observe(slot, now);
+                assert_eq!(r.epsilon(), 1, "{slot}");
+            }
+            assert!((0.23..0.24).contains(&r.secs()), "{}", r.secs());
+        }
+
         #[test]
         fn stale_progress_keys() {
+            // (any of several provinces, whatever its place)
+            let three = "skip:2,0:-3,0:12,0:50:24";
+            for pk in ["2,0", "-3,0", "12,0"] {
+                assert!(stale_progress_key(three, pk, 51));
+                assert!(!stale_progress_key(three, pk, 50));
+            }
+            assert!(!stale_progress_key(three, "3,0", 99));
             assert!(stale_progress_key("skip:2,0:50:24", "2,0", 51));
             assert!(!stale_progress_key("skip:2,0:50:24", "2,0", 50));
             assert!(!stale_progress_key("skip:2,0:50:24", "-2,0", 99));
@@ -5634,6 +6427,167 @@ mod reveal_secrecy_keyfree_tests {
             .await
         }
 
+        /// keeper-marches: the part of a pass that has only minutes.
+        async fn try_marches(
+            &mut self,
+            d: &mut PlayDuty,
+            slot: u64,
+            now: i64,
+            journal: &Journal,
+        ) -> PortResult<()> {
+            self.port.set_clock(slot, now);
+            let t = Tick {
+                slot,
+                now,
+                season: &self.season,
+                clock: SeasonClock::from_season(&self.season),
+                addrs: &self.addrs,
+                cfg: &self.cfg,
+            };
+            d.plan_marches(
+                &t,
+                &self.port,
+                &self.drand,
+                &mut self.rounds,
+                &mut self.engine,
+                &self.beacon,
+                &mut self.shared,
+                Some(journal),
+            )
+            .await
+        }
+
+        /// The cutoff of what was sent, as the keeper sees to it after each
+        /// look at the open windows.
+        fn guard(&mut self, d: &mut PlayDuty, slot: u64, now: i64) {
+            let t = Tick {
+                slot,
+                now,
+                season: &self.season,
+                clock: SeasonClock::from_season(&self.season),
+                addrs: &self.addrs,
+                cfg: &self.cfg,
+            };
+            d.guard_reveals(&t, &mut self.engine);
+        }
+
+        /// The chain is behind a public node.
+        fn public() -> KEnv {
+            let mut e = KEnv::new();
+            e.cfg.feed = crate::config::FeedSource::Rpc;
+            e
+        }
+
+        /// A march of the first village of `home` within its own province
+        /// that arrives in turn `arrive`: in the index, on chain, and its
+        /// plan in the journal. Returns the village.
+        fn march_from(
+            &self,
+            d: &mut PlayDuty,
+            j: &Journal,
+            home: (i16, i16),
+            arrive: u32,
+        ) -> Address {
+            let host = self.march_of(d, j, home, 1, arrive, 10);
+            self.addrs.holding_of_host(host).unwrap()
+        }
+
+        /// The same with `troops` of the village `site`, whose Citizen has no
+        /// other. Returns the march's host.
+        fn march_of(
+            &self,
+            d: &mut PlayDuty,
+            j: &Journal,
+            home: (i16, i16),
+            site: u8,
+            arrive: u32,
+            troops: u32,
+        ) -> u64 {
+            let (p, q) = (home.0 as i32, home.1 as i32);
+            let host = fclient::addr::host_id(p, q, site, 1, 5).unwrap();
+            let plain = seal::pack(&seal::Plain {
+                version: 1,
+                host_id: host,
+                arrive_bell: arrive,
+                dest_p: home.0,
+                dest_q: home.1,
+                dest_tile: 5,
+                stance: 1,
+                ..Default::default()
+            });
+            let (salt, dep) = ([3; 32], arrive - 3);
+            j.save_plaintext(host, arrive, &plain, &salt).unwrap();
+            let mut x = self.duty().index.departs[&(self.host, self.dep)].clone();
+            (x.host, x.origin, x.depart_bell, x.arrive) = (host, home, dep, arrive);
+            (x.commit, x.dep_mass) = (seal::commit(&plain, &salt), troops);
+            d.index.departs.insert((host, dep), x);
+            let mut data = testkit::holding(1, 0, (1, host, dep, arrive, [0; 32]));
+            let owner = abi::layout::holding::OWNER_CITIZEN;
+            testkit::put(&mut data, owner, &host.to_le_bytes());
+            let village = self.addrs.holding(p, q, site);
+            self.port.put(village, testkit::acct(program(), data));
+            host
+        }
+
+        /// Three marches of one nation to one place, the largest first; THE
+        /// anchor of their turn is on chain.
+        fn nation(&self, d: &mut PlayDuty, j: &Journal) -> [u64; 3] {
+            self.chain_anchor(SEASON, ARRIVE, program());
+            [(2, 30), (3, 20), (1, 10)]
+                .map(|(site, troops)| self.march_of(d, j, ORIGIN, site, ARRIVE, troops))
+        }
+
+        /// The march of `host` stands in place `i` of its nation, or does not.
+        fn stands(&self, d: &PlayDuty, host: u64, i: u8, there: bool) {
+            use abi::layout::arrival_slot as s;
+            let (p, q) = (ORIGIN.0 as i32, ORIGIN.1 as i32);
+            let at = self.addrs.arrival_slot(p, q, ARRIVE, 1, i);
+            if !there {
+                self.port.accounts.lock().unwrap().remove(&at);
+                return;
+            }
+            let mut x = testkit::arrival_slot(host, false);
+            let troops = d.index.departs[&(host, ARRIVE - 3)].dep_mass;
+            testkit::put(&mut x, s::CITIZEN_TAG, &host.to_le_bytes());
+            testkit::put(&mut x, s::DEP_MASS, &troops.to_le_bytes());
+            self.port.put(at, testkit::acct(program(), x));
+        }
+
+        /// What is pending goes out, and the program refuses it with `code`.
+        async fn refused(
+            &mut self,
+            d: &mut PlayDuty,
+            payers: &mut crate::pools::Payers<testkit::FakeSigner>,
+            slot: u64,
+            code: u32,
+        ) {
+            let before = self.port.sent.lock().unwrap().len();
+            let mut r = crate::engine::StepReport::default();
+            self.engine
+                .send(&self.port, payers, None, slot, &mut r)
+                .await;
+            let sent = self.port.sent.lock().unwrap()[before..].to_vec();
+            for t in &sent {
+                let status = fclient::ports::Status {
+                    slot,
+                    err: Some(format!("InstructionError(3, Custom({code}))")),
+                    code: Some(code),
+                };
+                let mut all = self.port.statuses.lock().unwrap();
+                all.insert(fclient::tx::signature(t), status);
+            }
+            let seen = self.engine.poll(&self.port, None, slot).await;
+            for (key, o) in seen.outcomes {
+                self.outcome(d, &key, o);
+            }
+        }
+
+        /// The marches whose Reveal is pending.
+        fn pending(&self, of: &[u64]) -> Vec<u64> {
+            let is = |h: &&u64| self.engine.is_pending(&reveal_key((**h, ARRIVE - 3)));
+            of.iter().filter(is).copied().collect()
+        }
+
         /// Nothing reached the RPC: no Reveal write pending, nothing
         /// simulated or sent.
         fn assert_nothing_out(&self, why: &str) {
@@ -5818,6 +6772,309 @@ mod reveal_secrecy_keyfree_tests {
         assert!(e.engine.is_pending(&e.key()));
     }
 
+    /// keeper-marches: forty marches to forty places are looked at in five
+    /// reads (one place after the other took eighty, while the windows ran),
+    /// and a read that fails is made again and does not end the pass.
+    #[tokio::test]
+    async fn fkc_marches_the_marches_of_a_turn_are_read_together() {
+        use permutation_rules::frontier::geometry::ring_provinces;
+        for fails in [0, 2] {
+            let mut e = KEnv::new();
+            let mut d = PlayDuty::default();
+            let j = Journal::open(std::path::Path::new(":memory:")).unwrap();
+            for c in (2..5).flat_map(ring_provinces).take(40) {
+                e.march_from(&mut d, &j, (c.p as i16, c.q as i16), ARRIVE);
+            }
+            for r in 0..abi::REGIONS {
+                let x = testkit::bell_anchor(SEASON, ARRIVE, r, bell_end() + 2, ROUND);
+                let at = e.addrs.anchor(ARRIVE, r);
+                e.port.put(at, testkit::acct(program(), x));
+            }
+            e.port.fail_first.store(fails, Ordering::SeqCst);
+            e.try_marches(&mut d, 50, bell_end() + 10, &j)
+                .await
+                .unwrap();
+            assert_eq!(e.reveal_writes(), 40);
+            assert_eq!(e.port.take_calls().len() as u64, 5 * (fails + 1));
+        }
+    }
+
+    /// keeper-marches: a march whose turn has no anchor yet is not looked at
+    /// in the part of a pass that has only minutes (after a stop hundreds of
+    /// them are in the air). It is counted: that anchor opens its window.
+    #[tokio::test]
+    async fn fkc_marches_only_open_windows_are_looked_at() {
+        let mut e = KEnv::new();
+        let mut d = PlayDuty::default();
+        let j = Journal::open(std::path::Path::new(":memory:")).unwrap();
+        let due = e.march_from(&mut d, &j, ORIGIN, ARRIVE);
+        let later = e.march_from(&mut d, &j, (0, 2), ARRIVE + 1);
+        e.chain_anchor(SEASON, ARRIVE, program());
+        e.try_marches(&mut d, 50, bell_end() + 10, &j)
+            .await
+            .unwrap();
+        assert_eq!(e.reveal_writes(), 1);
+        assert_eq!(e.port.reads_of(&due), 1);
+        assert_eq!(e.port.reads_of(&later), 0);
+        for r in 0..abi::REGIONS {
+            // (that turn has not ended)
+            assert_eq!(e.port.reads_of(&e.addrs.anchor(ARRIVE + 1, r)), 0);
+        }
+        assert_eq!(d.waiting(), [(ARRIVE, 1), (ARRIVE + 1, 1)].into());
+        let key = e.engine.pending_keys().remove(0);
+        e.outcome(&mut d, &key, landed(51));
+        assert_eq!(d.waiting(), [(ARRIVE + 1, 1)].into());
+    }
+
+    /// keeper-marches: on a public node the marches of one nation to one place
+    /// go out one after the other, the largest first: the next when the last
+    /// one stands in its place, ten seconds before its status is final. All at
+    /// once they landed in any order, most were refused (`SlotMoved`), and
+    /// that was known when the pass had gone on.
+    #[tokio::test]
+    async fn fkc_marches_of_one_nation_go_one_by_one_on_a_public_node() {
+        let mut e = KEnv::public();
+        let mut d = PlayDuty::default();
+        let j = Journal::open(std::path::Path::new(":memory:")).unwrap();
+        let m = e.nation(&mut d, &j);
+        let [first, second, third] = m;
+        // After each look: which stands where (or no longer does), which are
+        // pending, how many are still to be revealed.
+        type Look<'a> = (Option<(u64, u8, bool)>, &'a [u64], usize);
+        let looks: [Look; 7] = [
+            (None, &[first], 3),
+            (None, &[first], 3),
+            (Some((first, 0, true)), &[first, second], 2),
+            // (the fork it stood on is gone, then it is there again)
+            (Some((first, 0, false)), &[first, second], 3),
+            (Some((first, 0, true)), &[first, second], 2),
+            (Some((second, 1, true)), &m, 1),
+            (Some((third, 2, true)), &m, 0),
+        ];
+        for (i, (change, pending, left)) in looks.into_iter().enumerate() {
+            if let Some((host, place, there)) = change {
+                e.stands(&d, host, place, there);
+            }
+            let (slot, now) = (50 + 8 * i as u64, bell_end() + 10 + 2 * i as i64);
+            e.try_marches(&mut d, slot, now, &j).await.unwrap();
+            assert_eq!(e.pending(&m), pending, "look {i}");
+            assert_eq!(d.to_reveal, left, "look {i}");
+        }
+        assert!(d.waiting().is_empty());
+
+        // On a chain of its own all go at once, each to its place.
+        let (mut e, mut d) = (KEnv::new(), PlayDuty::default());
+        let m = e.nation(&mut d, &j);
+        e.try_marches(&mut d, 50, bell_end() + 10, &j)
+            .await
+            .unwrap();
+        assert_eq!(e.pending(&m), m);
+    }
+
+    /// keeper-marches: when a window closes, a march that stands in its place
+    /// is not lost, though the feed has not shown it yet; and of one that was
+    /// sent the chain will say what became of it.
+    #[tokio::test]
+    async fn fkc_marches_only_what_was_not_sent_is_missed_at_once() {
+        let mut e = KEnv::public();
+        let mut d = PlayDuty::default();
+        let j = Journal::open(std::path::Path::new(":memory:")).unwrap();
+        let [first, second, third] = e.nation(&mut d, &j);
+        e.try_marches(&mut d, 50, bell_end() + 10, &j)
+            .await
+            .unwrap();
+        e.stands(&d, first, 0, true);
+        let mut payers = testkit::fake_payers(&e.cfg, &Budgets::canonical());
+        for a in payers.reveal.addresses() {
+            payers.set_balance(a, 1_000_000_000_000);
+        }
+        for (slot, secs) in [(58, 12), (9_000, 700)] {
+            e.try_marches(&mut d, slot, bell_end() + secs, &j)
+                .await
+                .unwrap();
+            e.guard(&mut d, slot, bell_end() + secs);
+            // (what is pending goes out, and nothing is heard of it)
+            let mut r = crate::engine::StepReport::default();
+            e.engine
+                .send(&e.port, &mut payers, None, slot, &mut r)
+                .await;
+        }
+        let missed = [first, second, third].map(|h| d.transits[&(h, ARRIVE - 3)].missed);
+        assert_eq!(missed, [false, false, true]);
+        assert_eq!((d.stats.reveals_missed, d.to_reveal), (1, 0));
+        let (close, clock) = (bell_end() + 602, SeasonClock::from_season(&e.season));
+        assert_eq!(clock.reveal_close(ARRIVE, bell_end() + 2), close);
+        assert_eq!(
+            (d.lost.clone(), d.undecided),
+            (vec![Some(close)], Some(close))
+        );
+        // (one of them was somebody else's, the other never landed)
+        for host in [first, second] {
+            let dead = Outcome::Dead {
+                reason: "reveal cutoff".into(),
+                code: None,
+            };
+            e.outcome(&mut d, &reveal_key((host, ARRIVE - 3)), dead);
+        }
+        assert_eq!(d.stats.reveals_missed, 2);
+        assert!(!d.transits[&(first, ARRIVE - 3)].missed);
+        assert_eq!(d.lost, [Some(close), None]);
+    }
+
+    /// keeper-silent: another keeper's Reveals took a march's place each time
+    /// it was sent. It is not sent any more, and that is said.
+    #[tokio::test]
+    async fn fkc_marches_one_refused_too_often_counts_as_lost() {
+        let mut e = KEnv::public();
+        let mut d = PlayDuty::default();
+        let j = Journal::open(std::path::Path::new(":memory:")).unwrap();
+        let [first, ..] = e.nation(&mut d, &j);
+        e.try_marches(&mut d, 50, bell_end() + 10, &j)
+            .await
+            .unwrap();
+        for n in 1..=SLOT_MOVED_RETRIES + 3 {
+            let moved = Outcome::Failed {
+                code: Some(abi::err::SLOT_MOVED),
+                err: "SlotMoved".into(),
+                slot: 60,
+            };
+            e.outcome(&mut d, &reveal_key((first, ARRIVE - 3)), moved);
+            assert_eq!(d.lost.len(), usize::from(n > SLOT_MOVED_RETRIES));
+        }
+    }
+
+    /// keeper-marches: a wallet that cannot pay for what a Reveal creates, and
+    /// what that says about the march: nothing. It was given up at the first
+    /// refusal. Now it goes out again, and refused for the third time it holds
+    /// the others of its nation back no longer.
+    #[tokio::test]
+    async fn fkc_marches_a_wallet_that_is_short_costs_no_march() {
+        for code in [abi::err::INSUFFICIENT, 1] {
+            let mut e = KEnv::public();
+            let mut d = PlayDuty::default();
+            let j = Journal::open(std::path::Path::new(":memory:")).unwrap();
+            let [first, second, third] = e.nation(&mut d, &j);
+            let mut payers = testkit::fake_payers(&e.cfg, &Budgets::canonical());
+            for a in payers.reveal.addresses() {
+                payers.set_balance(a, 1_000_000_000_000);
+            }
+            let mut went = vec![];
+            for slot in (50..85).step_by(7) {
+                let now = bell_end() + slot as i64 / 4;
+                e.try_marches(&mut d, slot, now, &j).await.unwrap();
+                assert_eq!(d.to_reveal, 3, "{code}");
+                went.push(e.pending(&[first, second, third]));
+                e.refused(&mut d, &mut payers, slot, code).await;
+            }
+            // (after the third refusal it waits for eight slots)
+            let want = [[first], [first], [first], [second], [first]];
+            assert_eq!(went, want, "{code}");
+            assert!(d.transits.values().all(|s| !s.refused));
+        }
+    }
+
+    /// keeper-marches: drand has published the round of an open window and
+    /// does not serve it yet. The keeper took that for "nothing to reveal" and
+    /// went on to duties that take minutes.
+    #[tokio::test]
+    async fn fkc_marches_a_round_not_served_yet_is_waited_for() {
+        let mut e = KEnv::public();
+        let mut d = PlayDuty::default();
+        let j = Journal::open(std::path::Path::new(":memory:")).unwrap();
+        e.nation(&mut d, &j);
+        let held = e.drand.rounds.remove(&ROUND).unwrap();
+        // (and one whose plan this keeper's journal does not have)
+        let other = Journal::open(std::path::Path::new(":memory:")).unwrap();
+        e.march_of(&mut d, &other, (0, 2), 4, ARRIVE, 40);
+        let at = bell_end() + 10;
+        e.try_marches(&mut d, 50, at, &j).await.unwrap();
+        assert_eq!((d.to_reveal, e.reveal_writes()), (4, 0));
+        e.drand.rounds.insert(ROUND, held);
+        e.try_marches(&mut d, 58, at + 2, &j).await.unwrap();
+        assert_eq!((d.to_reveal, e.reveal_writes()), (3, 1));
+    }
+
+    /// keeper-marches: a keeper that has not read what happened since does not
+    /// count a march as missed whose window is closed: it was revealed, and
+    /// its place is gone. Once the history is read, that is judged.
+    #[tokio::test]
+    async fn fkc_marches_what_is_known_from_before_misses_no_march() {
+        let mut e = KEnv::public();
+        let mut d = PlayDuty::default();
+        let j = Journal::open(std::path::Path::new(":memory:")).unwrap();
+        e.nation(&mut d, &j);
+        for (slot, stale, missed) in [(50, true, 0), (60, false, 3)] {
+            d.stale = stale;
+            e.try_marches(&mut d, slot, bell_end() + 1_000, &j)
+                .await
+                .unwrap();
+            assert_eq!(d.stats.reveals_missed, missed);
+            assert_eq!((d.to_reveal, e.reveal_writes()), (0, 0));
+        }
+    }
+
+    /// keeper-marches: forty marches are settled with the reads of one: what
+    /// each is looked at for was a call of its own.
+    #[tokio::test]
+    async fn fkc_marches_the_marches_of_a_turn_are_settled_together() {
+        use permutation_rules::frontier::geometry::ring_provinces;
+        let mut calls = vec![];
+        for n in [1, 40] {
+            let mut e = KEnv::public();
+            e.cfg.roles = vec!["settle".into()];
+            let mut d = PlayDuty::default();
+            let j = Journal::open(std::path::Path::new(":memory:")).unwrap();
+            for c in (2..5).flat_map(ring_provinces).take(n) {
+                let home = (c.p as i16, c.q as i16);
+                let village = e.march_from(&mut d, &j, home, ARRIVE);
+                let mut data = e.port.accounts.lock().unwrap()[&village].data.clone();
+                data[abi::layout::holding::TRANSIT + abi::layout::transit::STATE] = 2;
+                e.port.put(village, testkit::acct(program(), data));
+                let province = testkit::province(ARRIVE + 1, &[]);
+                let at = e.addrs.province(c.p, c.q);
+                e.port.put(at, testkit::acct(program(), province));
+                d.index.touched.insert(home);
+            }
+            for r in 0..abi::REGIONS {
+                let x = testkit::bell_anchor(SEASON, ARRIVE, r, bell_end() + 2, ROUND);
+                let at = e.addrs.anchor(ARRIVE, r);
+                e.port.put(at, testkit::acct(program(), x));
+            }
+            // (the window of ten minutes, and ten more)
+            for (slot, secs, settled) in [(50, 1_190, 0), (5_000, 1_210, n)] {
+                e.port.take_calls();
+                let now = bell_end() + secs;
+                e.try_plan(&mut d, slot, now, Some(&j)).await.unwrap();
+                let keys = e.engine.pending_keys();
+                let of = keys.iter().filter(|k| k.starts_with("settle:"));
+                assert_eq!(of.count(), settled);
+            }
+            calls.push(e.port.take_calls().len());
+        }
+        // (240 accounts, a hundred in a call)
+        assert_eq!(calls[1], calls[0] + 2, "{calls:?}");
+    }
+
+    /// keeper-marches: an anchor that is not there is asked for once, until
+    /// there may be new ones: the looks are two seconds apart, and after a
+    /// stop hundreds of anchors are missing.
+    #[tokio::test]
+    async fn fkc_marches_a_missing_anchor_is_asked_for_once_a_pass() {
+        let mut e = KEnv::public();
+        let mut d = PlayDuty::default();
+        let j = Journal::open(std::path::Path::new(":memory:")).unwrap();
+        e.march_from(&mut d, &j, ORIGIN, ARRIVE);
+        let anchor = e.addrs.anchor(ARRIVE, KEnv::region());
+        for (i, asked) in [1, 1, 2, 2].into_iter().enumerate() {
+            if i == 2 {
+                d.new_anchors();
+            }
+            let (slot, now) = (50 + 8 * i as u64, bell_end() + 10 + 2 * i as i64);
+            e.try_marches(&mut d, slot, now, &j).await.unwrap();
+            assert_eq!(e.port.reads_of(&anchor), asked);
+        }
+    }
+
     /// The journal's owner material cannot be read (a journal opened whole
     /// whose table is gone at the first tick; `Journal::open_existing`
     /// refuses one already missing it at start): the tick fails before
@@ -5985,7 +7242,7 @@ mod reveal_secrecy_keyfree_tests {
             &mut d,
             &format!("reveal:{h2}:{dep2}"),
             Outcome::Dead {
-                reason: "deadline".into(),
+                reason: "reveal cutoff".into(),
                 code: None,
             },
         );
@@ -6003,6 +7260,35 @@ mod reveal_secrecy_keyfree_tests {
         );
         for t in ["t1", "t2", "t3"] {
             assert_eq!(e.track(t), want, "{t}: a landed march is not expired after");
+        }
+    }
+
+    /// keeper-pace: a write whose reckoned deadline came while the window
+    /// was open. The march was counted as missed and never tried again.
+    #[tokio::test]
+    async fn fkc_pace_a_march_past_its_reckoned_deadline_is_sent_again() {
+        let mut e = KEnv::new();
+        let mut d = e.duty();
+        e.owner_callback("t1");
+        e.chain_anchor(SEASON, ARRIVE, program());
+        let close = SeasonClock::from_season(&e.season).reveal_close(ARRIVE, bell_end() + 2);
+        let key = e.key();
+        for (slot, now) in [(50, close - 240), (650, close - 97), (1_000, close - 13)] {
+            e.try_plan(&mut d, slot, now, None).await.unwrap();
+            assert!(e.engine.is_pending(&key), "{} s left", close - now);
+            assert_eq!(e.track("t1")["state"], "sent");
+            // (the engine lets go of the write and says so)
+            e.engine.cancel(&key, CancelReason::ChainStateObserved);
+            let (reason, code) = ("deadline".into(), None);
+            e.outcome(&mut d, &key, Outcome::Dead { reason, code });
+            assert_eq!(d.stats.reveals_missed, 0);
+        }
+        // The window has closed: missed, once.
+        for (slot, now) in [(1_100, close + 1), (1_150, close + 13)] {
+            e.try_plan(&mut d, slot, now, None).await.unwrap();
+            assert!(!e.engine.is_pending(&key));
+            assert_eq!(d.stats.reveals_missed, 1);
+            assert_eq!(e.track("t1")["state"], "expired");
         }
     }
 

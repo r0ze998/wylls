@@ -27,16 +27,29 @@ use std::path::Path;
 
 /// Every lib test `-- ci_keyfree::` selects (module path as `cargo test`
 /// prints it). ci.yml's `--min` must equal this length.
-const SELECTED: [&str; 9] = [
+const SELECTED: [&str; 22] = [
     "beacon::tests::ci_keyfree::backfill_posts_missing_anchors_behind_the_window",
     "beacon::tests::ci_keyfree::multi_keys_parse",
     "beacon::tests::ci_keyfree::backfill_is_bounded_per_tick",
+    "beacon::tests::ci_keyfree::a_catch_up_goes_in_steps_after_the_feed",
+    "beacon::tests::ci_keyfree::a_slow_pass_posts_no_anchor_before_the_feed",
+    "beacon::tests::ci_keyfree::no_more_windows_are_opened_than_can_be_served",
+    "beacon::tests::ci_keyfree::an_anchor_that_landed_late_is_said",
+    "beacon::tests::ci_keyfree::a_seed_behind_the_window_is_posted_once_it_is_asked_for",
+    "beacon::tests::ci_keyfree::refused_anchors_hold_no_later_bell_back",
+    "beacon::tests::ci_keyfree::old_seeds_are_posted_in_steps_and_the_ones_waited_for_first",
+    "beacon::tests::ci_keyfree::a_seed_still_to_be_posted_is_not_searched_for",
     "engine::tests::ci_keyfree::game_writes_go_first_and_housekeeping_is_capped_per_call",
+    "engine::tests::ci_keyfree::armies_go_home_after_what_a_turn_waits_for",
     "engine::tests::ci_keyfree::a_landing_the_feed_saw_ends_the_write_without_a_status_read",
     "engine::tests::ci_keyfree::an_adopted_orphan_the_feed_saw_is_settled_without_rpc",
     "play::w6t_tests::ci_keyfree::a_missing_old_anchor_is_asked_for_and_the_run_is_read_at_once",
     "play::w6t_tests::ci_keyfree::a_skip_the_province_resolved_past_is_dropped_and_the_next_planned",
+    "play::w6t_tests::ci_keyfree::a_reveals_deadline_follows_the_slots_the_cluster_makes",
+    "play::w6t_tests::ci_keyfree::packed_skips_fit_the_wire_and_the_log",
+    "play::w6t_tests::ci_keyfree::quiet_provinces_of_a_region_share_a_transaction",
     "play::w6t_tests::ci_keyfree::stale_progress_keys",
+    "play::w6t_tests::ci_keyfree::the_arrival_days_of_every_due_province_are_one_read",
 ];
 
 /// (file, enclosing test module line, module path prefix).

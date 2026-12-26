@@ -23,11 +23,12 @@ import { existsSync, appendFileSync } from 'node:fs';
 import { chainSecondsOf } from '../examples/external-resident/public.mjs';
 import { bellOf } from '../../../../permutation-gateway/src/frontier/local-play-operator-policy.mjs';
 import { createObserver } from '../../../13-citizens/resident/local/observe.mjs';
+import { createStateStore } from '../../../../permutation-gateway/src/state-store.mjs';
 import { openState, settleIntendedOnOpen, blockedWhy } from '../../../13-citizens/resident/local/journal.mjs';
 import { localStep } from '../../../13-citizens/resident/local/runner.mjs';
 import { localCandidates, localRule, LOCAL_LIMITS } from '../../../13-citizens/resident/local/brain.mjs';
 import { discoverDevnet, createDevnetTransport, createBudget, createSigMap, heraldGetJson, WORST_LAMPORTS } from '../../../13-citizens/resident/devnet/transport.mjs';
-import { SHIM_BASE, BRIDGE_INFO, SERVER_PLAY_TOOLS, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, gatewayShim, heraldUrl } from './play-remote.mjs';
+import { SHIM_BASE, BRIDGE_INFO, SERVER_PLAY_TOOLS, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, DRY_RUN_SAYS, DRY_RUN_AHEAD, nationNote, nationOf, storeName, gatewayShim, heraldUrl, mayAct, saidCode, NOT_OFFERED, DRY_RUN_OUTCOME } from './play-remote.mjs';
 
 export * from './play-remote.mjs';
 
@@ -62,8 +63,12 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       const info = await remote.call('get_play_info', {});
       const base = herald ?? (info.ok && info.value?.worldUrl ? heraldUrl(info.value.worldUrl, 'the server\'s world address') : null);
       if (!base) throw Object.assign(new Error('the world\'s public address is not known: pass --herald https://<the world\'s host>'), { code: 'NoHerald' });
-      const n = Number.isInteger(nation) ? nation : Number(BigInt(`0x${Buffer.from(keys.wallet.address).toString('hex').slice(0, 12)}`) % 6n);
-      const store = openState({ dir, wallet: keys.wallet.address, goal: 'village-first', nation: n });
+      const own = Number(BigInt(`0x${Buffer.from(keys.wallet.address).toString('hex').slice(0, 12)}`) % 6n);
+      const file = createStateStore(path.join(dir, 'state.json')), kept = file.load();
+      const n = nationOf({ state: kept, asked: Number.isInteger(nation) ? nation : null, own });
+      // (a player that has not entered yet may still choose: the first start keeps a nation before anyone could say one)
+      if (kept && kept.nation !== n && kept.wallet === keys.wallet.address) { kept.nation = n; file.save(); }
+      const store = openState({ dir, wallet: keys.wallet.address, goal: 'village-first', nation: n, store: file });
       settleIntendedOnOpen(store.state); store.save();
       const budget = createBudget({ dir, maxSends: limits.maxSendsDay ?? 48, maxLamports: limits.maxLamportsDay ?? 20_000_000, minGapMs: limits.minGapMs ?? 20_000, now });
       const getJson = deps.getJson ?? heraldGetJson(base);
@@ -88,14 +93,14 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     if (!obs || obs.unreadable) throw Object.assign(new Error(`the world could not be read now: ${obs?.unreadable ?? 'no answer'}`), { code: 'WorldUnreadable', retryable: true });
     return { W, obs };
   }
+  /** The server's own view (mode, paused, what is left today), read again: it changes while the bridge lives. */
+  const refresh = async W => { const fresh = await remote.call('get_play_info', {}).catch(() => null); if (fresh?.ok) W.server = fresh.value; };
   const status = async () => {
     const { W, obs } = await look();
-    // (the server's own view — mode, paused, what is left today — is read again: it changes while the bridge lives)
-    const fresh = await remote.call('get_play_info', {}).catch(() => null);
-    if (fresh?.ok) W.server = fresh.value;
+    await refresh(W);
     const st = W.store.state, sv = W.server?.server ?? null;
-    return { you: { address: keys.wallet.address, sessionAddress: keys.session.address, nation: W.nation, entered: obs.joined === true, village: obs.holding ?? null,
-      stores: obs.stores ? obs.stores.map(s => ({ resource: s.resource, value: Math.floor(Number(s.value)), perHour: s.perHour, cap: s.cap })) : null },
+    return { ...(sv?.mode === 'dry-run' ? { dryRun: DRY_RUN_AHEAD } : {}), you: { address: keys.wallet.address, sessionAddress: keys.session.address, nation: W.nation, entered: obs.joined === true, village: obs.holding ?? null,
+      stores: obs.stores ? obs.stores.map(s => ({ resource: storeName(s.resource), value: Math.floor(Number(s.value)), perHour: s.perHour, cap: s.cap })) : null },
     world: { program: W.w.identity.programId, cluster: 'devnet', turn: obs.bell, turnSecs: 600, address: W.base },
     operatorPays: W.server?.operatorPays ?? null, server: sv ? { mode: sv.mode, paused: sv.paused, today: sv.today } : null,
     mySendsToday: W.budget.view(), myLimits: W.budget.limits, lastOrders: journalTail(st), dryRunsSeen: dryRuns,
@@ -103,18 +108,23 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
   };
   const options = async () => {
     const { W, obs } = await look();
+    await refresh(W);
     const st = W.store.state;
     const c = localCandidates(obs, st, { limits: lim });
     const blocked = blockedWhy(st, obs.bell, now());
     const rule = localRule({ candidates: c.candidates });
     const wait = W.budget.check(WORST_LAMPORTS.act);
-    return { turn: obs.bell, canActNow: !blocked && !(wait && wait.untilMs > now()), ...(blocked ? { blocked } : {}), ...(wait && wait.untilMs > now() ? { myLimit: { why: wait.why, until: new Date(wait.untilMs).toISOString() } } : {}),
-      options: c.candidates.map(offer), suggested: rule.choice, suggestedWhy: rule.why, notes: c.why ?? [], oneOrderPerTurn: true };
+    return { ...(W.server?.server?.mode === 'dry-run' ? { dryRun: DRY_RUN_AHEAD } : {}), turn: obs.bell, ...mayAct({ halted: isHalted(), blocked, wait, now: now() }),
+      options: c.candidates.map(offer), suggested: rule.choice, suggestedWhy: rule.why, notes: [...(obs.joined === true ? [] : [nationNote(W.nation)]), NOT_OFFERED, ...(c.why ?? [])], oneOrderPerTurn: true };
   };
   const act = async ({ choice }) => {
     const W = await world();
     const st = W.store.state;
-    const from = lines.length;
+    // (while the bridge itself waits, its gap between two sends or a rest after a limit, nothing is asked for: an order refused
+    //  by that wait would be held back for turns as if the world had refused it)
+    const rest = mayAct({ wait: W.budget.check(WORST_LAMPORTS.act), now: now() });
+    if (!rest.canActNow && !blockedWhy(st, (await look()).obs.bell, now())) return { did: 'wait', turn: null, sent: false, why: `not sent: this bridge waits (${rest.myLimit.why}); ask again after ${rest.myLimit.until}`, until: rest.myLimit.until };
+    const from = lines.length, dryBefore = dryRuns;
     // (the client asked now: the brain's own idle back-off does not put its explicit choice to sleep)
     st.nextDecisionBell = -1;
     let offered = null, picked = null;
@@ -128,12 +138,15 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     const said = lines.slice(from).filter(l => ['decide', 'act', 'send', 'budget', 'reconcile', 'stop'].includes(l.step)).slice(-6);
     const decide = said.find(l => l.step === 'decide'), acted = said.find(l => l.step === 'act');
     const res = { did: r.did, turn: r.bell ?? null, ...(r.why ? { why: r.why } : {}), ...(r.until !== undefined ? { until: r.until } : {}) };
-    if (r.did === 'act') Object.assign(res, { order: r.order, outcome: r.outcome, sent: !['refused', 'not-sent'].includes(r.outcome), code: acted?.code ?? null, detail: acted?.detail ?? null });
+    if (r.did === 'act') Object.assign(res, { order: r.order, outcome: r.outcome, sent: !['refused', 'not-sent'].includes(r.outcome), code: saidCode(acted?.code, acted?.detail), detail: acted?.detail ?? null });
     else if (r.did === 'wait') Object.assign(res, { sent: false, why: decide?.by === 'refused' ? `not sent: ${decide.why}` : (decide?.why || 'nothing was chosen'), ...(offered && !offered.some(x => x.id === picked) ? { offered: offered.map(x => x.id) } : {}) });
     else Object.assign(res, { sent: false });
+    // (a dry run is refused for the transport — nothing left — but for the player it is a rehearsal that worked: say so)
+    if (dryRuns > dryBefore) Object.assign(res, { dryRun: true, outcome: DRY_RUN_OUTCOME, code: null, why: DRY_RUN_SAYS });
     return { ...res, log: said };
   };
 
+  const isHalted = () => existsSync(path.join(dir, 'HALT'));
   // one tool call at a time: a second play_act never overlaps the first one's signing and journal
   const serial = fn => { const p = busy.then(fn, fn); busy = p.catch(() => {}); return p; };
   const text = o => ({ content: [{ type: 'text', text: JSON.stringify(o) }], structuredContent: o, isError: false });
@@ -156,7 +169,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       if (SERVER_PLAY_TOOLS.includes(name)) return failed(Object.assign(new Error('use play_act: this bridge signs and sends for you'), { code: 'BadRequest' }));
       try { return await remote.passthrough(name, args ?? {}); } catch (e) { return failed(Object.assign(new Error(`the public server did not answer: ${String(e?.message ?? e).slice(0, 200)}`), { code: 'ServerUnavailable' })); }
     },
-    halted: () => existsSync(path.join(dir, 'HALT')),
+    halted: isHalted,
     close() { if (globalThis.fetch === patched) globalThis.fetch = realFetch; liveBridge = false; },
   };
 }

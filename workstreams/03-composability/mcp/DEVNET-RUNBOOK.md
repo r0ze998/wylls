@@ -4,7 +4,7 @@
 tunnel only for this devnet MCP; report the URL before announcing it anywhere"). Policy, threat model and the owner's
 earlier decisions (MCP-1..11): PUBLIC-EXPOSURE.md. Code wins over this text.
 
-*(2026-12-23: §0–§6 describe World 3's deployment, which is unchanged. World 4's — reads without a key, eight more read
+*(2026-12-23: §0–§6 describe World 3's deployment, which is unchanged. World 4's — reads without a key, nine more read
 tools, play through the sponsored relay, each by its own env line — is §7.)*
 
 ## 0. What runs
@@ -106,7 +106,16 @@ code 2 at start = a setting, the pin (another world) or the herald not answering
 
 - **Read the audit log** (MCP-8: keep the defaults, read the log): per key, calls and refusals —
   `python3 -c 'import json,collections,sys; c=collections.Counter((r.get("who",{}).get("id"),r.get("outcome")) for r in map(json.loads,open(sys.argv[1]))); print(c.most_common(20))' ~/wylls-devnet-mcp/audit.jsonl`
+  A line with `route: "(summary)"` stands for requests over the log's line budget: `leftOut` of them, by outcome, and the
+  callers that sent most (PUBLIC-EXPOSURE.md §6). Add its numbers to the counts.
 - **429s** for a key: its own rate; `reason: "global"`: the whole server (raise nothing before reading who).
+- **An office, a school or an event says that its AIs are told to wait all the time**: they share one address. The limits stay;
+  the address is listed (r0ze, 2026-12-26). Ask for the public address of their connection (the log cannot tell you: it holds
+  salted hashes only) and add one line to the file of `WYLLS_MCP_PUBLIC_SHARED_RANGES`, with who it is and until when:
+  `203.0.113.7   # <who>, until <date>`. No restart: within a minute of the next request `mcp.log` says
+  `shared addresses: the list was read, <n> ranges`, or which line it left out. Take the line out when the date is over; when
+  it was the last one, leave a comment line in the file. This is for reads: how many it carries, and why it lets no more people
+  *enter* the world, is in PUBLIC-EXPOSURE.md §4.1.
 - **Herald cost**: each tool call is one loopback GET of the herald's public `/h/*` (the MCP server itself makes no
   Solana RPC call and holds no RPC URL); the world record is reused for 15 s.
 - **World change** (World 4 on devnet): edit `EXPECT_PROGRAM/_WORLD`, restart; the audit salt changes with the world
@@ -128,9 +137,14 @@ needs a domain the operator owns (§3). Until then no document names one.
 
 1. `mkdir -m 700 ~/wylls-devnet-mcp-w4 && cp deploy/devnet/world4-mcp.env.example ~/wylls-devnet-mcp-w4/world4-mcp.env`,
    edit the `EDIT` lines (port free? `lsof -nP -iTCP:41246 -sTCP:LISTEN`; the https origin; the world's public address;
-   the halt file and audit paths).
+   the halt file and audit paths). Set the list of shared addresses too, from the first start on, so that a later line needs no
+   restart: `echo '# one address or range a line   # who, until when' > ~/wylls-devnet-mcp-w4/shared-ranges.txt`, then the ranges
+   of the hosted AI connectors (the example file names where they are published). The file holds lines, or one provider's JSON
+   list and nothing else. To turn such a list into lines:
+   `… | python3 -c 'import json,sys; [print(p.get("ipv4Prefix") or p["ipv6Prefix"], "  # <provider>") for p in json.load(sys.stdin)["prefixes"]]' >> <the file>`
 2. In the checkout the server runs from: `(cd permutation-gateway && npm ci)` is **not** needed by the server; the MCP
-   package's own `npm ci` is (as §1). The play bridge on a player's machine needs the gateway's (`README.md`).
+   package's own `npm ci` is (as §1: the start script asks for it). The play bridge on a player's machine needs neither
+   (`README.md`).
 3. `deploy/devnet/run-devnet-mcp.sh ~/wylls-devnet-mcp-w4/world4-mcp.env --check` → "… reads without a key: on; play: dry-run".
    The script refuses: `WYLLS_MCP_PUBLIC_ANONYMOUS` without `WYLLS_MCP_DEVNET_OPEN_READS=1`; play without the gateway's
    loopback public listener, a halt file or `WYLLS_MCP_PUBLIC_TRUST_PROXY=1`; writes without a key without the open-reads line.
@@ -138,14 +152,34 @@ needs a domain the operator owns (§3). Until then no document names one.
    `/public/mcp`). `mcp.log` says `play: dry-run (nothing is forwarded); world gateway http://127.0.0.1:41233; …`.
 5. Check with any MCP client (README "Connect"), or by hand: `initialize` (keep the `Mcp-Session-Id`), `tools/call
    get_play_info` → `operatorPays` all true, `server.mode` `dry-run`.
-6. **Dry-run first** (Q-P1MCP-3): a bridge's `play_act` then answers `refused … McpDryRun`, the audit log shows
+   Then the whole pass (no key, no npm package; exit 0 when nothing failed):
+
+   ```sh
+   node e2e/world4-smoke.mjs --url http://127.0.0.1:41246 --expect-cluster devnet --max-behind 3 \
+        --expect-program <the world's program> --expect-world <the world's id> --out /tmp/world4-smoke.json
+   ```
+
+   `--max-behind 3`: turns settle a little after they end, up to 3 behind is usual. A world that stands still fails here, and
+   that is the answer wanted before it is shown to anyone. The turns gone by since the data server last read the chain's clock
+   count too: from 10 minutes on that is a warning, and a data server that has read nothing for 30 minutes fails with any
+   number, and without the option. A world that is not open yet, or has not settled its first turn, fails with this command
+   as well ("not known"): run it again once the first turn is settled. If this machine's clock and the server's lie more than
+   two minutes apart, the pass says so and fails: put the wrong one right first.
+
+   It submits only while the server itself says `dry-run`, and only made-up bytes; that uses 1 entry and 3 orders of the
+   server's day. `--reads-only` leaves the play tools out. Without `--max-behind` a world that is behind is only a warning
+   (exit 0, and the last line says so: for a look at a server whose world is known to stand). Callers without a key are
+   limited, so a pass can take some tens of seconds: it waits as it is told.
+6. **Dry-run first** (Q-P1MCP-3): a bridge's `play_act` then answers `dryRun: true`, `outcome: "dry-run"`, the audit log shows
    `submit_signed_…:ok`, and the gateway's log shows **no** Join / relay / act from `127.0.0.1` at those times. To go live:
    set `WYLLS_MCP_PUBLIC_PLAY=on` and restart the supervisor — only after r0ze's OK.
 7. **Pause at once**: `touch <the halt file>` (every write answers `WritesPaused`, reads go on); `rm` it to resume.
    **Stop play for good**: remove the `WYLLS_MCP_PUBLIC_PLAY*` and `WYLLS_MCP_PUBLIC_GATEWAY` lines and restart.
 8. **Watch**: the audit log per tool and outcome (`PlayDailyCap`, `PlayRateLimited`, `SessionCap`, `TooManySessions`,
-   `WritesPaused`); the gateway's sponsor book (`GET /f/sponsor/join` on its public listener: `available`), whose caps
-   are the money bound. This server's caps live in memory: a restart starts its UTC day again.
+   `WritesPaused`), and `<state>/mcp.log` for `audit: … lines could not be written` (a full disk; `mcp.log` usually lies
+   on it too, and that line is then lost: once there is room, `audit: lines are written again; … were lost` comes, so look for
+   both, and at `df`); the gateway's sponsor book
+   (`GET /f/sponsor/join` on its public listener: `available`), whose caps are the money bound. This server's caps live in memory: a restart starts its UTC day again.
 9. The gateway must keep `--herald-peer 127.0.0.1` (default) and `--public-proxy xff`: it then takes this server's single
    `X-Forwarded-For` value as the caller's address for its per-network sponsor limits. This server needs **no** gateway
    restart and no gateway file change.

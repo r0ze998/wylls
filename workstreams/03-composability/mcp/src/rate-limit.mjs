@@ -4,6 +4,8 @@
 // older per-address limiter clears the whole table at 10 000 addresses; it is left as it was, see PUBLIC-EXPOSURE.md).
 //
 // TokenBuckets: `burst` calls at once, then one every `everySecs` per key (the same shape as http.mjs and server.mjs).
+// `giveBack` returns what a caller took for something that did not count (never above the burst); `left` and `wait` only
+// look.
 // DailyQuota: at most `perDay` units per key per UTC day.
 // Both take a `cost` (whole units ≥ 1): a heavier tool spends more of the allowance.
 
@@ -34,20 +36,44 @@ export class TokenBuckets {
     this.burst = burst; this.everySecs = everySecs; this.now = now; this.keys = new Lru(maxKeys);
   }
 
-  /** Spend `cost` for `key`: {ok: true} or {ok: false, retryAfterSecs} (nothing spent when refused). */
-  take(key, cost = 1) {
-    const c = unitCost(cost);
+  #now(key) {
     const t = this.now() / 1000;
     const b = this.keys.get(key) ?? { tokens: this.burst, t };
     b.tokens = Math.min(this.burst, b.tokens + (t - b.t) / this.everySecs);
     b.t = t;
+    return b;
+  }
+  #wait(b, cost) { return b.tokens < cost ? Math.max(1, Math.ceil((cost - b.tokens) * this.everySecs)) : 0; }
+
+  /** Spend `cost` for `key`: {ok: true} or {ok: false, retryAfterSecs} (nothing spent when refused). */
+  take(key, cost = 1) {
+    const c = unitCost(cost), b = this.#now(key), retryAfterSecs = this.#wait(b, c);
     this.keys.set(key, b);
-    if (b.tokens < c) return { ok: false, retryAfterSecs: Math.max(1, Math.ceil((c - b.tokens) * this.everySecs)) };
+    if (retryAfterSecs) return { ok: false, retryAfterSecs };
     b.tokens -= c;
     return { ok: true };
   }
 
+  /** What `key` could spend now, and the seconds until it could spend `cost` (0: now). Nothing is spent or remembered. */
+  left(key) { return this.#now(key).tokens; }
+  wait(key, cost = 1) { return this.#wait(this.#now(key), unitCost(cost)); }
+
+  /** Returns `cost` to `key`, never above the burst (a forgotten key has it all already). */
+  giveBack(key, cost = 1) {
+    const b = this.keys.get(key);
+    if (b) b.tokens = Math.min(this.burst, b.tokens + unitCost(cost));
+  }
+
   get size() { return this.keys.size; }
+}
+
+/**
+ * The wider network of a limit bucket (audit.mjs addressBucket): an IPv6 /64 belongs to its /48, the largest block that
+ * one site commonly holds (65,536 of the /64s); an IPv4 address stands alone (its neighbours are strangers).
+ */
+export function wideNetwork(bucket) {
+  const m = /^([0-9a-f]{1,4}:[0-9a-f]{1,4}:[0-9a-f]{1,4}):[0-9a-f]{1,4}::\/64$/.exec(String(bucket));
+  return m ? `${m[1]}::/48` : String(bucket);
 }
 
 const DAY_MS = 86_400_000;
@@ -71,4 +97,15 @@ export class DailyQuota {
     this.keys.set(key, { day, used: used + c });
     return { ok: true, remaining: perDay - used - c, resetAt };
   }
+}
+
+/** (2026-12-26) A log that callers cannot fill: `burst` lines at once, then one every `everySecs`; the next line that is written says how many were left out. */
+export function limitedLog(log, { burst = 40, everySecs = 60, now = Date.now } = {}) {
+  const lines = new TokenBuckets({ burst, everySecs, now, maxKeys: 1 });
+  let left = 0;
+  return m => {
+    if (!lines.take('all').ok) { left++; return; }
+    const n = left; left = 0;
+    log(n ? `${m} (${n} lines before this one were left out)` : m);
+  };
 }

@@ -25,13 +25,27 @@
 //   halt            a file the operator touches: every write answers WritesPaused until it is removed (no restart)
 //   sessions        a write needs the Mcp-Session-Id this server issued at `initialize`; a session writes for ONE player
 //                   address, at most `sessionWrites` accepted writes and `sessionAttempts` tries, for `sessionTtlSecs`
-//                   (idle `sessionIdleSecs`); at most `sessionsPerAddress` writing sessions per client address and
-//                   `maxSessions` in all
-//   rates           per session, per client address and the whole server (token buckets; never given back)
-//   day caps        per client address and the whole server, writes and entries (Joins) apart; given back only when the
-//                   gateway answered a refusal before it sent anything
+//                   (idle `sessionIdleSecs`); at most `sessionsPerAddress` playing sessions per client address and
+//                   `maxSessions` in all. A session holds a playing place once a write of it was taken, and before that
+//                   only while its try is in flight: a refused try keeps none
+//   newcomers       (2026-12-25, launch) sessions that have not played yet, an honest AI's first write or a stranger's junk:
+//                   a small room of their own (`newcomerTries` in flight, `newcomerTriesPerAddress` of one address), and a
+//                   wait after refused tries (`refusedPerSession`, `refusedPerAddress`). A session that plays is never
+//                   held back by them
+//   rates           per session, per client address (never given back) and the whole server (taken last; given back when
+//                   the write was refused before anything was sent). What may reach the gateway in all, refused tries
+//                   included, has its own wider bucket (`triesFactor`): newcomers leave the last quarter of it to sessions
+//                   that play, networks with refused tries behind them the last half
+//   day caps        per client address and the whole server, writes and entries (Joins) apart; held while a try is in
+//                   flight, counted once the gateway took it or may have, given back when it refused before sending
+//   wider networks  everything per client address (an IPv6 one counts by its /64) also holds for the IPv6 /48 around it,
+//                   `wideFactor` times as large: one holder of a /48 is not 65,536 callers. (Some providers put many
+//                   customers in one /48, and those share it: the factor is a setting)
 //   input           closed schemas; a transaction is ≤ 1,232 bytes of base64, parses as a legacy transaction, is signed by
 //                   more than its fee payer, and (acts) the declared player is not its fee payer
+//   dry-run         (2026-12-26) nothing is forwarded, so nothing tells a stranger's made-up write from an honest rehearsal, and
+//                   nothing is spent: the limits that belong to everybody together (the day of the whole server, its rate, its
+//                   playing places) are counted and shown, and stop nobody. Each caller's own limits hold as in `on`
 //   world           the gateway must serve the same program / cluster / world id as the herald this server is pinned to
 // Every refusal here happens before anything reaches the gateway, and says so (`sent: false`).
 import { randomBytes } from 'node:crypto';
@@ -39,7 +53,7 @@ import { existsSync } from 'node:fs';
 import { parseTransaction, PACKET_BYTES } from '../../../../permutation-server/web/sdk/solana-tx.mjs';
 import { PUBLIC_SCOPE } from './api-keys.mjs';
 import { PublicError } from './public-tools.mjs';
-import { TokenBuckets } from './rate-limit.mjs';
+import { TokenBuckets, wideNetwork } from './rate-limit.mjs';
 
 export const PLAY_MODES = Object.freeze(['off', 'dry-run', 'on']);
 /** The gateway's own schema names (permutation-server/web/frontier/fsponsored-act.mjs, devnet-play-act.mjs; pinned by test W9). */
@@ -63,7 +77,22 @@ export const PLAY_DEFAULTS = Object.freeze({
   globalWritesPerDay: 600, globalEntriesPerDay: 20,
   // the play READS (context, status): cheap for the gateway but not free — per session, never given back
   readRate: Object.freeze({ burst: 20, everySecs: 1 }),
+  // (2026-12-25, launch) NEWCOMERS, sessions no write of which was taken yet (a stranger's junk looks the same): their tries
+  // in flight at once, in all and per client address; their refused tries, per session and per client address (a wait of 30 s
+  // at most: the local bridge waits that out, src/play-remote.mjs; a longer one it takes for a pause of half an hour)
+  newcomerTries: 8, newcomerTriesPerAddress: 2,
+  refusedPerSession: Object.freeze({ burst: 3, everySecs: 30 }),
+  refusedPerAddress: Object.freeze({ burst: 10, everySecs: 30 }),
+  // (2026-12-26) a network is "known" for this long after a refused try of a newcomer there, or until one there gets in: its newcomers then get half of
+  // the room, and all such networks together this rate, so that a slow gateway is not kept busy by strangers
+  knownSecs: 3600, knownRate: Object.freeze({ burst: 8, everySecs: 2 }),
+  // everything "per client address" also holds for the IPv6 /48 around it, this many times as large
+  wideFactor: 3,
+  // every write that goes to the gateway, refused or not: this many times `globalRate`, at once and per second (never given back)
+  triesFactor: Object.freeze({ burst: 3, rate: 5 }),
 });
+/** What a caller is told to wait when only writes still in flight are in its way (the gateway answers within 30 s). */
+const BUSY_SECS = 10;
 export const MAX_GATEWAY_ANSWER = 64 * 1024;
 const TX_B64_MAX = Math.ceil(PACKET_BYTES / 3) * 4;
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -163,70 +192,176 @@ export function readSigned(b64) {
   return { feePayer: t.signers[0], player: t.signers[who], signers: t.signers, bytes: wire.length };
 }
 
-/** A per-UTC-day counter with a way back (a reservation refunded when the gateway sent nothing). Bounded, LRU. */
+/** A per-UTC-day counter with a way back, and units held for a try in flight. Bounded, LRU. */
 export class DayCounts {
-  constructor({ now = Date.now, maxKeys = 10_000 } = {}) { this.now = now; this.max = maxKeys; this.m = new Map(); }
+  /** `pinned`: keys never forgotten (the whole server's own counts: a crowd of networks must not start its day again). */
+  constructor({ now = Date.now, maxKeys = 10_000, pinned = [] } = {}) { this.now = now; this.max = maxKeys; this.m = new Map(); this.pinned = new Map(pinned.map(k => [k, null])); }
   #slot(key) {
-    const day = Math.floor(this.now() / DAY_MS);
-    let s = this.m.get(key);
-    if (!s || s.day !== day) s = { day, used: 0 };
-    this.m.delete(key); this.m.set(key, s);
+    const day = Math.floor(this.now() / DAY_MS), m = this.pinned.has(key) ? this.pinned : this.m;
+    let s = m.get(key);
+    if (!s || s.day !== day) s = { day, used: 0, held: 0 };
+    m.delete(key); m.set(key, s);
     while (this.m.size > this.max) this.m.delete(this.m.keys().next().value);
     return s;
   }
-  used(key) { return this.#slot(key).used; }
-  take(key, cap, n = 1) { const s = this.#slot(key); if (s.used + n > cap) return false; s.used += n; return true; }
+  /** Counted today, and held by a try in flight. */
+  used(key) { const s = this.#slot(key); return s.used + s.held; }
+  take(key, cap, n = 1) { const s = this.#slot(key); if (s.used + s.held + n > cap) return false; s.used += n; return true; }
   giveBack(key, n = 1) { const s = this.#slot(key); s.used = Math.max(0, s.used - n); }
+  /**
+   * One unit for a try in flight: `{ok: true, keep(), drop()}`, or `{ok: false, full}` — `full`: today's units are used up
+   * (until midnight UTC); not full: only tries in flight hold the rest. A hold ends on the day it began.
+   */
+  hold(key, cap) {
+    const s = this.#slot(key);
+    if (s.used + s.held >= cap) return { ok: false, full: s.used >= cap };
+    s.held++;
+    return { ok: true, keep() { s.held--; s.used++; }, drop() { s.held--; } };
+  }
   resetAt() { return (Math.floor(this.now() / DAY_MS) + 1) * DAY_MS; }
 }
 
 /**
+ * The sessions that hold no playing place: given out at `initialize`, or back from a refused first try. Bounded: past `max`
+ * the oldest goes when it is older than a session may be; else the network that holds the most, if that is more than `few`,
+ * loses its oldest (a flood of `initialize` pushes out its own and nobody else's); else the oldest of all.
+ */
+class OpenSessions {
+  constructor({ now, ttlMs, max = 10_000, few = 20 }) { this.now = now; this.ttlMs = ttlMs; this.max = max; this.few = few; this.ids = new Map(); this.nets = new Map(); }
+  get size() { return this.ids.size; }
+  has(id) { return this.ids.has(id); }
+  get(id) { return this.ids.get(id); }
+  set(id, s) {
+    this.delete(id);
+    this.ids.set(id, { ...s, at: this.now() });
+    if (!this.nets.has(s.net)) this.nets.set(s.net, new Set());
+    this.nets.get(s.net).add(id);
+    if (this.ids.size <= this.max) return;
+    const [oldest, o] = this.ids.entries().next().value;
+    if (this.now() - o.at > this.ttlMs) { this.delete(oldest); return; }
+    let most = null;
+    for (const ids of this.nets.values()) if (!most || ids.size > most.size) most = ids;
+    this.delete(most.size > this.few ? most.values().next().value : oldest);
+  }
+  delete(id) {
+    const s = this.ids.get(id);
+    if (!s) return;
+    this.ids.delete(id);
+    const ids = this.nets.get(s.net);
+    ids.delete(id);
+    if (!ids.size) this.nets.delete(s.net);
+  }
+}
+
+/**
  * The gate in front of every play write (and the session book). Pure but for `halted()`.
- * `admit({sessionId, addr, tool, player})` → a ticket `{accepted(), refused(), unknown()}`, or throws PublicError
- * (`sent: false`). The ticket's three ends: the gateway accepted (counted), refused before sending (the day caps are given
- * back; the tries and the rate tokens are not), or did not answer (it may have sent: everything stays counted).
+ * `admit({sessionId, addr, tool, player})` → a ticket `{accepted(), refused({fault}), unknown(), dryRun()}`, or throws
+ * PublicError (`sent: false`). The ticket's ends: the gateway accepted (counted); refused before sending (the place, the
+ * day's units and the server-wide token are given back; the session's and the address's own tokens and tries are not;
+ * `fault`: the caller's own mistake, which a newcomer can make only so often); did not answer (it may have sent: everything
+ * stays counted); dry-run (counted like an accepted one).
  */
 export class PlayGate {
   constructor({ mode = 'off', limits = {}, now = Date.now, halted = () => false, anonymousWrites = false } = {}) {
     if (!PLAY_MODES.includes(mode)) throw new Error('PlayGate: mode off, dry-run or on');
     this.mode = mode; this.L = Object.freeze({ ...PLAY_DEFAULTS, ...limits }); this.now = now; this.halted = halted; this.anonymousWrites = anonymousWrites;
-    /** issued at initialize, not yet writing: id → {addr, at}; least recently issued forgotten past 10,000 */
-    this.issued = new Map();
-    /** writing sessions: id → {addr, player, accepted, attempts, firstAt, lastAt} */
+    /** sessions without a playing place: id → {addr, net, accepted: 0, attempts} */
+    this.issued = new OpenSessions({ now, ttlMs: this.L.sessionTtlSecs * 1000 });
+    /** sessions with one: those that play (`accepted` > 0), and a newcomer while its try is in flight */
     this.writers = new Map();
-    this.sessionBuckets = new TokenBuckets({ ...this.L.sessionRate, now });
-    this.addressBuckets = new TokenBuckets({ ...this.L.addressRate, now });
-    this.globalBucket = new TokenBuckets({ ...this.L.globalRate, now, maxKeys: 1 });
-    this.readBuckets = new TokenBuckets({ ...this.L.readRate, now });
-    this.day = new DayCounts({ now });
+    const L = this.L, wide = r => ({ burst: r.burst * L.wideFactor, everySecs: r.everySecs / L.wideFactor });
+    const buckets = (r, o = {}) => new TokenBuckets({ ...r, now, ...o });
+    this.sessionBuckets = buckets(L.sessionRate);
+    this.addressBuckets = buckets(L.addressRate);
+    this.wideBuckets = buckets(wide(L.addressRate));
+    this.globalBucket = buckets(L.globalRate, { maxKeys: 1 });
+    this.triesBucket = buckets({ burst: L.globalRate.burst * L.triesFactor.burst, everySecs: L.globalRate.everySecs / L.triesFactor.rate }, { maxKeys: 1 });
+    this.readBuckets = buckets(L.readRate);
+    this.refusedTries = { session: buckets(L.refusedPerSession), address: buckets(L.refusedPerAddress), wide: buckets(wide(L.refusedPerAddress)) };
+    /** Networks with a refused try of a newcomer in the last `knownSecs`; and the tries of all of them together. */
+    this.known = { address: buckets({ burst: 1, everySecs: L.knownSecs }), wide: buckets({ burst: L.wideFactor, everySecs: L.knownSecs / L.wideFactor }) };
+    this.knownBucket = buckets(L.knownRate, { maxKeys: 1 });
+    this.day = new DayCounts({ now, pinned: ['w:all', 'e:all'] });
     this.metrics = { issued: 0, writers: 0, accepted: 0, refusedHere: {}, refusedByGateway: 0, unknown: 0, dryRun: 0 };
   }
 
   get on() { return this.mode !== 'off'; }
+  /** Nothing is forwarded: what is shared by all callers is counted, never refused. */
+  get rehearsal() { return this.mode === 'dry-run'; }
 
   /** A new session id for `initialize` (always issued; a write later needs it). */
   open(addr) {
     const id = randomBytes(16).toString('hex');
-    this.issued.set(id, { addr, at: this.now() });
-    while (this.issued.size > 10_000) this.issued.delete(this.issued.keys().next().value);
+    this.issued.set(id, { addr, net: wideNetwork(addr), accepted: 0, attempts: 0 });
     this.metrics.issued++;
     return id;
   }
 
   #sweep() {
     const t = this.now();
-    for (const [id, w] of this.writers) if (t - w.lastAt > this.L.sessionIdleSecs * 1000 || t - w.firstAt > this.L.sessionTtlSecs * 1000) this.writers.delete(id);
+    for (const [id, w] of this.writers) if (!w.inFlight && (t - w.lastAt > this.L.sessionIdleSecs * 1000 || t - w.firstAt > this.L.sessionTtlSecs * 1000)) this.writers.delete(id);
+  }
+
+  /** The rehearsing session that has been quiet for the longest gives its place back (it stays open, and may go on). */
+  #rest() {
+    let id = null, quiet = null;
+    for (const [k, w] of this.writers) if (!w.inFlight && (!quiet || w.lastAt < quiet.lastAt)) { id = k; quiet = w; }
+    if (!quiet) return;
+    this.writers.delete(id);
+    this.issued.set(id, { addr: quiet.addr, net: quiet.net, accepted: 0, attempts: quiet.attempts });
   }
 
   #no(code, message, extra = {}) {
     this.metrics.refusedHere[code] = (this.metrics.refusedHere[code] ?? 0) + 1;
     return fail(code, message, extra);
   }
+  #wait(message, retryAfterSecs) { return this.#no('PlayRateLimited', message, { retryAfterSecs, retryable: true }); }
+
+  /** Another session of the same player from the same address, with nothing in flight. */
+  #earlier(w, player, addr) { return w.accepted > 0 && !w.inFlight && w.player === player && w.addr === addr; }
 
   /** A play READ of the gateway: the play read bucket of the session (or the address when no session was sent). */
   admitRead({ sessionId = null, addr }) {
     const r = this.readBuckets.take(sessionId && (this.issued.has(sessionId) || this.writers.has(sessionId)) ? `s:${sessionId}` : `a:${addr}`, 1);
-    if (!r.ok) throw this.#no('PlayRateLimited', 'too many play reads; slow down', { retryAfterSecs: r.retryAfterSecs, retryable: true });
+    if (!r.ok) throw this.#wait('too many play reads; slow down', r.retryAfterSecs);
+  }
+
+  /**
+   * A NEWCOMER's try (no write of its session was taken yet). Whether it is an honest AI's first write or a stranger's junk
+   * only the gateway can tell, so such tries get a small room of their own: a few in flight at once, and after some refused
+   * ones a wait. What they hold while in flight is given back with the refusal. → `charged`: the refused-tries buckets to
+   * charge; `leave`: how much of the server's tries it must leave to others.
+   */
+  #newcomer({ sessionId, addr, net, player, needsPlace }) {
+    const L = this.L, R = this.refusedTries;
+    const charged = [[R.session, sessionId], [R.address, addr], ...(net === addr ? [] : [[R.wide, net]])];
+    const [own, ...around] = charged.map(([b, k]) => b.wait(k));
+    if (own) throw this.#wait('this session\'s last tries were all refused: read the refusals, then wait before the next one', own);
+    if (Math.max(...around)) throw this.#wait('the last first tries from this network were all refused; wait before the next one (a session that already plays is not held back)', Math.max(...around));
+    const scope = (of, places, tries, full) => {
+      let playing = 0, holding = 0, trying = 0, free = Infinity;
+      for (const w of this.writers.values()) if (of(w)) {
+        // (a client that started again: its player's earlier session gives its place up when this one is taken, `played`)
+        if (this.#earlier(w, player, addr)) continue;
+        holding++;
+        if (w.accepted) { playing++; free = Math.min(free, w.lastAt + L.sessionIdleSecs * 1000, w.firstAt + L.sessionTtlSecs * 1000); } else trying += w.inFlight;
+      }
+      if (needsPlace && playing >= places) {
+        const secs = Math.max(1, Math.ceil((free - this.now()) / 1000) + 1);
+        throw this.#no('TooManySessions', `${full}; a place is free in ${Math.ceil(secs / 60)} minutes if its session stays quiet`, { retryable: true, retryAfterSecs: secs });
+      }
+      return { trying, busy: trying >= tries || (needsPlace && holding >= places) };
+    };
+    const network = n => `${n} playing sessions are already open from this network`;
+    const all = scope(() => true, this.rehearsal ? Infinity : L.maxSessions, L.newcomerTries, 'this server\'s playing sessions are all in use; try later');
+    const here = scope(w => w.addr === addr, L.sessionsPerAddress, L.newcomerTriesPerAddress, network(L.sessionsPerAddress));
+    const wide = net === addr ? here : scope(w => w.net === net, L.sessionsPerAddress * L.wideFactor, L.newcomerTriesPerAddress * L.wideFactor, network(L.sessionsPerAddress * L.wideFactor));
+    // half of the room is kept for networks with no refused try behind them
+    const K = this.known, clean = K.address.left(addr) >= 1 && (net === addr || K.wide.left(net) >= 1);
+    const later = clean || this.rehearsal ? 0 : this.knownBucket.wait('all');
+    if (later) throw this.#wait('other first tries are still being checked; try again in a moment', Math.max(later, BUSY_SECS));
+    if (all.busy || here.busy || wide.busy || (!clean && all.trying >= Math.ceil(L.newcomerTries / 2))) throw this.#wait('other first tries are still being checked; try again in a moment', BUSY_SECS);
+    return { charged, clean, leave: Math.ceil(this.triesBucket.burst / (clean ? 4 : 2)) };
   }
 
   admit({ sessionId, addr, tool, player, principal = { kind: 'key' } }) {
@@ -236,52 +371,82 @@ export class PlayGate {
     if (principal.kind === 'anonymous' && !this.anonymousWrites) throw this.#no('KeyRequired', 'a play write needs a Wylls public key on this server (Authorization: Bearer wylls_pk_…); reads do not');
     if (typeof sessionId !== 'string' || !/^[0-9a-f]{32}$/.test(sessionId)) throw this.#no('SessionRequired', 'a play write needs the Mcp-Session-Id this server answered to `initialize`');
     this.#sweep();
+    const net = wideNetwork(addr);
     let w = this.writers.get(sessionId);
-    if (!w) {
-      if (!this.issued.has(sessionId)) throw this.#no('SessionUnknown', 'this session is not known or has ended: `initialize` again and use the new Mcp-Session-Id');
-      if (this.writers.size >= L.maxSessions) throw this.#no('TooManySessions', 'this server\'s playing sessions are all in use; try later', { retryable: true });
-      let mine = 0;
-      for (const x of this.writers.values()) if (x.addr === addr) mine++;
-      if (mine >= L.sessionsPerAddress) throw this.#no('TooManySessions', `${L.sessionsPerAddress} playing sessions are already open from this network`, { retryable: true });
-    } else {
-      if (w.player !== player) throw this.#no('SessionPlayer', 'this session already plays for another address: one session, one player');
-      if (w.accepted >= L.sessionWrites) throw this.#no('SessionCap', `this session has used its ${L.sessionWrites} writes; \`initialize\` a new session later`, { retryable: true });
-      if (w.attempts >= L.sessionAttempts) throw this.#no('SessionCap', `this session has used its ${L.sessionAttempts} tries`, { retryable: true });
-    }
-    // rates (never given back): session, then address, then the whole server — a caller over its own rate spends nothing wider
+    const known = w ?? this.issued.get(sessionId);
+    if (!known) throw this.#no('SessionUnknown', 'this session is not known or has ended: `initialize` again and use the new Mcp-Session-Id');
+    if (w && w.player !== player) throw this.#no('SessionPlayer', 'this session already plays for another address: one session, one player');
+    if (known.accepted >= L.sessionWrites) throw this.#no('SessionCap', `this session has used its ${L.sessionWrites} writes; \`initialize\` a new session later`, { retryable: true });
+    if (known.attempts >= L.sessionAttempts) throw this.#no('SessionCap', `this session has used its ${L.sessionAttempts} tries`, { retryable: true });
+    const { charged, leave, clean = true } = known.accepted ? { charged: [], leave: 0 } : this.#newcomer({ sessionId, addr, net, player, needsPlace: !w });
+    const crowded = this.rehearsal ? 0 : this.triesBucket.wait('all', leave + 1);
+    if (crowded) throw this.#wait('the server is busy with play writes', crowded);
+    // the caller's own rates (never given back): session, then address, then the IPv6 /48 around it
     const rs = this.sessionBuckets.take(sessionId, 1);
-    if (!rs.ok) throw this.#no('PlayRateLimited', 'this session writes too fast', { retryAfterSecs: rs.retryAfterSecs, retryable: true });
+    if (!rs.ok) throw this.#wait('this session writes too fast', rs.retryAfterSecs);
     const ra = this.addressBuckets.take(addr, 1);
-    if (!ra.ok) throw this.#no('PlayRateLimited', 'too many play writes from this network', { retryAfterSecs: ra.retryAfterSecs, retryable: true });
-    const rg = this.globalBucket.take('all', 1);
-    if (!rg.ok) throw this.#no('PlayRateLimited', 'the server is busy with play writes', { retryAfterSecs: rg.retryAfterSecs, retryable: true });
-    // day caps (reserved now; given back when the gateway refused before sending)
-    const taken = [];
-    const take = (key, cap, code, message) => {
-      if (!this.day.take(key, cap)) { for (const k of taken) this.day.giveBack(k); throw this.#no(code, message, { retryAt: Math.floor(this.day.resetAt() / 1000), retryable: true }); }
-      taken.push(key);
+    if (!ra.ok) throw this.#wait('too many play writes from this network', ra.retryAfterSecs);
+    const rn = net === addr ? { ok: true } : this.wideBuckets.take(net, 1);
+    if (!rn.ok) throw this.#wait('too many play writes from this network', rn.retryAfterSecs);
+    // the day's caps: held now, counted when the gateway took the write (or may have), given back when it refused
+    const holds = [];
+    const back = () => { for (const h of holds) h.drop(); };
+    const hold = (key, cap, message) => {
+      const h = this.day.hold(key, cap);
+      if (h.ok) { holds.push(h); return; }
+      back();
+      if (h.full) throw this.#no('PlayDailyCap', message, { retryAt: Math.floor(this.day.resetAt() / 1000), retryable: true });
+      throw this.#wait('the rest of today\'s allowance is held by writes still in flight; try again in a moment', BUSY_SECS);
     };
-    take(`w:a:${addr}`, L.addressWritesPerDay, 'PlayDailyCap', `${L.addressWritesPerDay} play writes came from this network today (UTC)`);
-    take('w:all', L.globalWritesPerDay, 'PlayDailyCap', 'this server\'s play writes for today (UTC) are used up');
+    const wideCap = cap => cap * L.wideFactor;
+    hold(`w:a:${addr}`, L.addressWritesPerDay, `${L.addressWritesPerDay} play writes came from this network today (UTC)`);
+    if (net !== addr) hold(`w:n:${net}`, wideCap(L.addressWritesPerDay), `${wideCap(L.addressWritesPerDay)} play writes came from this wider network (IPv6 /48) today (UTC)`);
+    const shared = cap => (this.rehearsal ? Infinity : cap);
+    hold('w:all', shared(L.globalWritesPerDay), 'this server\'s play writes for today (UTC) are used up');
     if (tool.entry) {
-      take(`e:a:${addr}`, L.addressEntriesPerDay, 'PlayDailyCap', `${L.addressEntriesPerDay} entries came from this network today (UTC)`);
-      take('e:all', L.globalEntriesPerDay, 'PlayDailyCap', 'this server\'s entries for today (UTC) are used up');
+      hold(`e:a:${addr}`, L.addressEntriesPerDay, `${L.addressEntriesPerDay} entries came from this network today (UTC)`);
+      if (net !== addr) hold(`e:n:${net}`, wideCap(L.addressEntriesPerDay), `${wideCap(L.addressEntriesPerDay)} entries came from this wider network (IPv6 /48) today (UTC)`);
+      hold('e:all', shared(L.globalEntriesPerDay), 'this server\'s entries for today (UTC) are used up');
     }
+    // the whole server's rate last: only a write that every other rule lets through takes from it, a refused one gives it back
+    const rg = this.globalBucket.take('all', 1);
+    if (!rg.ok && !this.rehearsal) { back(); throw this.#wait('the server is busy with play writes', rg.retryAfterSecs); }
+    this.triesBucket.take('all', 1);
+    if (!clean) this.knownBucket.take('all', 1);
+    for (const [b, k] of charged) b.take(k, 1);
     if (!w) {
       this.issued.delete(sessionId);
-      w = { addr, player, accepted: 0, attempts: 0, firstAt: t, lastAt: t };
+      if (this.rehearsal && this.writers.size >= L.maxSessions) this.#rest();
+      w = { addr, net, player, accepted: 0, attempts: known.attempts, inFlight: 0, firstAt: t, lastAt: t };
       this.writers.set(sessionId, w);
-      this.metrics.writers++;
     }
-    w.attempts++; w.lastAt = t;
+    w.attempts++; w.inFlight++; w.lastAt = t;
     let done = false;
-    const end = f => () => { if (done) return; done = true; f(); };
+    const end = f => o => { if (done) return; done = true; w.inFlight--; f(o); };
+    const forgive = () => { for (const [b, k] of charged) b.giveBack(k, 1); };
+    const played = metric => end(() => {
+      for (const h of holds) h.keep();
+      forgive();
+      if (w.accepted++ === 0) {
+        this.metrics.writers++;
+        // (only now: the gateway took it, so it is signed by that player)
+        if (metric === 'accepted') { this.known.address.giveBack(addr); if (net !== addr) this.known.wide.giveBack(net); }
+        if (metric !== 'unknown') for (const [id, o] of this.writers) if (o !== w && this.#earlier(o, player, addr)) this.writers.delete(id);
+      }
+      this.metrics[metric]++;
+    });
     return {
       session: w,
-      accepted: end(() => { w.accepted++; this.metrics.accepted++; }),
-      refused: end(() => { for (const k of taken) this.day.giveBack(k); this.metrics.refusedByGateway++; }),
-      unknown: end(() => { w.accepted++; this.metrics.unknown++; }),
-      dryRun: end(() => { w.accepted++; this.metrics.dryRun++; }),
+      accepted: played('accepted'), unknown: played('unknown'), dryRun: played('dryRun'),
+      refused: end(({ fault = false } = {}) => {
+        back();
+        this.globalBucket.giveBack('all', 1);
+        if (!fault) forgive();
+        else if (charged.length) { this.known.address.take(addr, 1); if (net !== addr) this.known.wide.take(net, 1); }
+        this.metrics.refusedByGateway++;
+        // a session that has not played keeps no place
+        if (!w.accepted && !w.inFlight && this.writers.get(sessionId) === w) { this.writers.delete(sessionId); this.issued.set(sessionId, { addr, net, accepted: 0, attempts: w.attempts }); }
+      }),
     };
   }
 
@@ -289,12 +454,14 @@ export class PlayGate {
   view() {
     this.#sweep();
     const L = this.L;
+    let playing = 0;
+    for (const w of this.writers.values()) if (w.accepted) playing++;
     return { mode: this.mode, paused: this.mode !== 'off' && this.halted(), anonymousWrites: this.anonymousWrites,
       limits: { sessionWrites: L.sessionWrites, sessionTtlSecs: L.sessionTtlSecs, sessionIdleSecs: L.sessionIdleSecs, sessionsPerAddress: L.sessionsPerAddress,
         sessionRate: L.sessionRate, addressWritesPerDay: L.addressWritesPerDay, addressEntriesPerDay: L.addressEntriesPerDay,
         globalWritesPerDay: L.globalWritesPerDay, globalEntriesPerDay: L.globalEntriesPerDay },
       today: { writesLeft: Math.max(0, L.globalWritesPerDay - this.day.used('w:all')), entriesLeft: Math.max(0, L.globalEntriesPerDay - this.day.used('e:all')), resetsAt: Math.floor(this.day.resetAt() / 1000) },
-      sessions: { playing: this.writers.size, max: L.maxSessions } };
+      sessions: { playing, max: L.maxSessions } };
   }
 }
 
@@ -339,6 +506,22 @@ export function createGatewayClient({ base, fetch: f = (...a) => globalThis.fetc
 }
 
 /**
+ * How the gateway's answer to a write ends its ticket. 2xx: it took the write (its answer may still say `unknown`). 4xx and
+ * its own coded 503: refused BEFORE its send. Every other 5xx may come after it: 504 RelayOutcomeUnknown
+ * (routes/relay.mjs), 502 LocalActSendRefused (devnet-play-act.mjs: "the send WAS called"), an uncoded 500.
+ */
+export function writeEnd({ status, body }) {
+  if (status >= 200 && status < 300) return 'accepted';
+  return status < 500 || (status === 503 && typeof body?.code === 'string') ? 'refused' : 'unknown';
+}
+/** The refusals that say the write itself was wrong (a bad signature, a wrong shape, an act this player may not make): not
+ *  a rate, a cap or a busy relay, and of the 409s not the ones an honest AI meets when it was late or sent twice (the act
+ *  route answers 409 LocalActMessageMismatch to bytes that are no act at all). */
+const CALLERS_FAULT = new Set([400, 401, 403, 404, 409, 413, 422]);
+const NOBODYS_FAULT = new Set(['Duplicate', 'AlreadyProcessed', 'BlockhashExpired', 'LocalActMessageUsed', 'ResidentAlreadyActed']);
+export const callersFault = ({ status, body }) => CALLERS_FAULT.has(status) && !(status === 409 && NOBODYS_FAULT.has(body?.code));
+
+/**
  * The runners of the play tools. `reader`: the server's PublicReader (the pinned world); `gateway`: createGatewayClient;
  * `gate`: PlayGate. Each runner takes `(args, ctx)` with `ctx = {sessionId, addr, forward, principal}` (`addr`: the
  * limit bucket of the caller; `forward`: its address for X-Forwarded-For, or null) and answers plain JSON
@@ -370,16 +553,15 @@ export function createPlay({ reader, gateway, gate, worldTtlMs = 15_000, now = D
     if (gate.mode === 'dry-run') { ticket.dryRun(); return { dryRun: true, sent: false, wouldForward: { route: would, player, bytes: args.bytes }, note: 'dry-run: checked and counted, nothing was forwarded' }; }
     let r;
     try { r = await send(); } catch (e) { if (e instanceof PublicError && e.extra?.sent === false) ticket.refused(); else ticket.unknown(); throw e; }
-    // (2xx: the relay took it and co-signed; anything else is the gateway's refusal BEFORE its send — except a 5xx that is
-    //  not its own coded refusal, which may have left)
-    if (r.status >= 200 && r.status < 300) ticket.accepted();
-    else if (r.status < 500 || typeof r.body?.code === 'string') ticket.refused();
-    else ticket.unknown();
+    const end = writeEnd(r);
+    if (end === 'refused') ticket.refused({ fault: callersFault(r) }); else ticket[end]();
     return answer(r);
   }
 
   return {
     tools: PLAY_TOOLS, gate, argsError: playArgsError, instructions: PLAY_INSTRUCTIONS,
+    /** Did this play tool's answer (or the error it threw) take a write, or perhaps send one? The audit keeps those in full (not a rehearsed one: nothing is taken, and a crowd's rehearsals would fill the log). */
+    counted: (name, out, error = null) => byName[name]?.kind === 'write' && (error ? error.extra?.sent === null : out?.dryRun !== true && writeEnd(out) !== 'refused'),
     runners: {
       async get_play_info(_a, ctx) {
         gate.admitRead(ctx);

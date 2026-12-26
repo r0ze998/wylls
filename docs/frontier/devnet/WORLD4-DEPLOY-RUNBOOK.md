@@ -34,8 +34,10 @@
 > authority-world4（`8e987ys…`、upgrade と season の authority）、program-world4（`Eei9CDj…`）、buffer-world4（`9ciFP6u…`）。
 > world 3 の `authority.json`・`deployer.json`・program id はどの手順にも出てきません。
 
-Status: **not run.** Every step below needs r0ze's go for that exact step (deploy, announce, create, keeper start,
-public URL). Nothing here was sent to devnet by world4-build. Numbers are measured locally unless marked otherwise.
+Status on 2026-12-26: **World 4 exists.** Its world record was created on devnet on 2026-12-20; what runs today is in the
+state paragraph of [WORLD4-LAUNCH-CHECKLIST.md](WORLD4-LAUNCH-CHECKLIST.md). This page is the plan as it was written before
+that (2026-12-18; world4-build sent nothing to devnet), not a record of what was sent. To do a step again needs r0ze's go
+for that exact step (deploy, announce, create, keeper start, public URL). Numbers are measured locally unless marked otherwise.
 Evidence: `~/Projects/wylls-grok-state/evidence/world4-build/`. Background: `WORLD4-DRYRUN.md` (dry run),
 `NEW-WORLD-RUNBOOK.md` (how world 3 was made; the same steps, a second time, on a second program).
 
@@ -183,7 +185,7 @@ All under `~/wylls-devnet-run/world4/` (new directory), each a copy of world 3's
 | script (copy) | changes |
 |---|---|
 | `run-keeper-w4.sh` | `cd $R/world4`; `bin/frontier-keeper --config keeper-a/keeper.toml`; log `logs/devnet-keeper-a-w4.log` |
-| `world4/keeper-a/keeper.toml` | `program = "<new id>"`, `season = 4`, `api = "127.0.0.1:41250"`, **a NEW `master_seed_file` / `token_file` / `journal`** (in `world4/keeper-a/`: the payer keys come from the master seed and do not depend on the season id, so reusing world 3's seed would make both keepers spend from the same payers), roles = the profile's 18 (incl. `territory` and `research`: world4-research-driver, settle + apply of research, `research_per_bell = 24` default; build keeper A with `--features playable-lane`), the same rings duty and floors as world 3 |
+| `world4/keeper-a/keeper.toml` | `program = "<new id>"`, `season = 4`, `api = "127.0.0.1:41250"`, **a NEW `master_seed_file` / `token_file` / `journal`** (in `world4/keeper-a/`: the payer keys come from the master seed and do not depend on the season id, so reusing world 3's seed would make both keepers spend from the same payers), roles = the profile's 18 (incl. `territory` and `research`: world4-research-driver, settle + apply of research, `research_per_bell = 24` default; build keeper A with `--features playable-lane`), the same rings duty as world 3; **no `reveal_floor` and no `send_spare_lamports` line** (§6b) |
 | `run-herald-w4.sh` | `--data $R/world4/herald-4 --program <new id> --season 4 --listen 127.0.0.1:41240 --relay 127.0.0.1:41233 --public-host $(cat $R/world4/public-host)` |
 | `run-gateway-w4.sh` | `--program <new id> --season 4 --port 41230 --public-port 41233 --herald http://127.0.0.1:41240 --keeper http://127.0.0.1:41250 --keeper-token-file $R/world4/keeper-a/keeper.token`, a fresh `world4/relay/` (master seed, invite secret, state), `--devnet-play-ruleset-hash` = world 4's own (the herald's `/h/season` rulesetHash, read after the create; `world4/ruleset-hash`), and **`--devnet-play-research`** (world4-research-driver: the page's ResearchPledge / ResearchApply acts, wallet-paid, and the research card's read — one getMultipleAccounts of 9 accounts shared for 15 s by every page; world 3's gateway never gets this flag) |
 | `run-tunnel-w4.sh` | a second public URL → 127.0.0.1:41240 (**Q-W4BLD-2**: which public URL world 4 gets) |
@@ -197,8 +199,76 @@ second keeper + herald on the same endpoint can starve world 3 again (11-30 inci
 world 4's services with world 3's settings and watch world 3's health (`keeper.landed`) for the first hours; a
 dedicated RPC is r0ze's choice (account/key) — **Q-W4BLD-3**.
 
+**The keeper's file for the herald:** give the herald `--keeper-health <keeper A's journal>.health.json` (§6a).
+
 Health / verifier: `scripts/devnet/health.mjs --profile scripts/devnet/devnet-world4-profile.json` (a second health
 loop, its own state dir), and a second verifier watch only after r0ze's OK (it costs RPC).
+
+## 6a. Is the keeper paid and on time? (loud-keeper)
+
+> **日本語：** keeper は、お金が足りないときと、ターンの決着が遅れたときに、自分から言います。起動の前に
+> `--check-funding` で「何日もつか・いくら足せばよいか」が分かります（読むだけで、送金も記録もしません）。動いている間は、
+> 毎ターン 1 行をログに出し、足りないと `WARNING:` で始まります。同じ内容が herald の `/h/status` にも出ます。
+
+A keeper short of money starts and keeps running (money sent to its funders revives it without a restart), but it never
+does so quietly.
+
+| where | what |
+|---|---|
+| `frontier-keeper --config keeper-a/keeper.toml --check-funding` | reads the Season, the rent, the wallets, how far the inner provinces are settled and the last two days' anchors once and prints each pool (wallets, how many can pay, SOL now / when filled / missing), what the turns that are behind cost, the days the money lasts after them and what to add to the funders for 7 and for 30 days. Signs, sends and writes nothing, takes no lock: run it before the first start and beside a running keeper. Exit code 0 enough, 3 not enough, 2 could not read |
+| the log | one line at the start and one per turn: `turn 120: settled through 118, lag 1, 67 provinces, 6.0 turns an hour (the clock: 6) \| money ok: about 8.4 days left at 1.142 SOL a day (measured); SOL: funders …, turn wallets … (32 of 32 can pay), march wallets … (150 of 150 can pay)`. It begins with `WARNING:` when the money is low or a province is late, comes at once when a state changes, and again every five minutes while the money is critical |
+| `/v1/status` (token) | `funding` and `settling`: the same numbers |
+| `/metrics` | `frontier_keeper_pool_lamports{pool=…}`, `_unpaid_writes`, `_money_days_left`, `_money_level` (0 ok, 1 low, 2 critical, 3 empty), `_turns_behind`, `_provinces_late` |
+| the herald's `/h/status` | `settling`: from the chain alone, so it is right when the keeper is dead (also in `/h/season`, which the page reads). It is judged at `asOf`, the chain time up to which the herald has read everything; `null` while a herald just started is still reading what it missed; `keeper`: the keeper's own report, copied number by number from its health file (`report` is `silent` when the file is older than 15 minutes) |
+
+| state | means | do |
+|---|---|---|
+| money `low` | fewer than `funding_warn_days` (default 3) days left | add what `--check-funding` says, to the **funders** |
+| money `critical` | under a day left, or the funders cannot fill the wallets below their floor | the same, now |
+| money `empty` | writes are waiting that no wallet can pay for; turns stop | the same; the keeper goes on by itself once the money is there |
+| settling `behind` | the middle province is more than 3 turns behind the clock | look at the money first, then at the RPC (429 in the log) |
+| settling `stopped` | behind, and no province has moved for 3 turns | the keeper is dead, unpaid or cut off |
+
+The days left are what remains once the turns that are behind are paid for. A turn is counted at what it costs for
+good: an estimate from the rent and World 4's fees, or, once the keeper has settled twelve turns, its own spending if
+that is more (by turns, not by hours: a keeper that stood still has spent nothing and has everything still to pay; the
+samples are in the journal and survive a restart). The rent of anchors and seed caches comes back after two days: it is
+counted as locked, not as spent. `keeper.toml`: `funding_warn_days = 3`, `health_file = "…"` (default
+`<journal>.health.json`, `"off"` for none; numbers and words only, no address, key or path).
+
+## 6b. What the keeper's wallets need (keeper-reserve)
+
+> **日本語：** 進軍用の財布に多く入れすぎる古い設定が 2 行あり、送ったお金の大半が使われずに眠っていました。
+> `reveal_floor` と `send_spare_lamports` の行は書かないでください。必要な額は keeper が自分で計算します。
+> 足す先は、いつも funders（配る役の財布）だけです。
+
+Send money to the **funders** only; payer care fills the other wallets from them. With `r99_reveals = 150`,
+`delay_floor = 50000000`, a wide world and devnet's 2,575 lamports per byte (2026-12):
+
+| wallets | number | each filled to | together | they pay for |
+|---|---|---|---|---|
+| march (`reveal_pool`) | 150 | 0.0082 SOL (computed) | 1.2 SOL | the reveals of 150 marches in one turn |
+| turn (`delay_pool`) | 32 | 0.075 SOL (`delay_floor` and a half) | 2.4 SOL | anchors, seeds, beacon logs, quiet turns, archives |
+| funders | 4 | what you send | the rest | the top-ups of the others |
+
+What a world of 16 regions and 67 provinces spends, as `--check-funding` estimates it before the keeper has measured
+its own:
+
+- about **1.2 SOL a day**: 0.7 in fees and 0.5 in anchor archives, whose rent is held until the season is closed;
+- about **6.5 SOL once, over the first two days**, for anchors and seed caches. Their rent comes back when they are
+  archived two days later, and pays for the next ones from then on.
+
+`--check-funding` prints what to add for 7 and for 30 days (§6a): use its numbers, they follow the cluster's rent.
+
+**The two lines to leave out.** `reveal_floor = 36000000` fills each march wallet to 0.054 SOL, 8.1 SOL in all, more
+than six times what every march needs. `send_spare_lamports = 31861760` keeps the rent of one anchor archive in *every*
+wallet, also in those that never pay for one. Each write now keeps back what it may take itself, so a wallet that
+cannot pay for an archive still pays for a quiet turn. The keeper names either line in its log at the start and in
+`--check-funding`. Taking them out needs a restart; the march wallets then give the surplus back to the funders by
+themselves.
+
+Raise `r99_reveals` (the marches that arrive in the busiest one turn of a hundred) before more people march than that:
+the march wallets are filled for it, and a march that is not revealed in its window loses half its troops.
 
 ## 7. Research (era 2/3 V2) on devnet (world4-research-driver, Q-W4BLD-1 b)
 

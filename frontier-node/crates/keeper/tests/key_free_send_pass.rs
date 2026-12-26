@@ -21,7 +21,7 @@ use std::path::Path;
 const PREFIXES: [&str; 4] = ["tg6_", "fkc_", "v290_", "test_gaps_6_"];
 
 /// Every lib test the filter selects (module path as `cargo test` prints it).
-const SELECTED: [&str; 15] = [
+const SELECTED: [&str; 129] = [
     "engine::tests::tg6_hundred_send_pass_refreshes_every_16_sends",
     "engine::tests::tg6_send_pass_refreshes_after_15_seconds",
     "engine::tests::tg6_sent_reveal_requests_32000_cu_per_lane",
@@ -37,13 +37,161 @@ const SELECTED: [&str; 15] = [
     "tests::test_gaps_6_first_tick_care_is_sent_in_that_tick",
     "tests::test_gaps_6_proven_dropped_care_does_not_cost_a_whole_tick",
     "tests::test_gaps_6_care_top_ups_go_out_before_the_feed_pull",
+    // loud-keeper: what the keeper says about its money and its pace
+    "health::tests::fkc_health_spending_is_what_the_balances_fell_by",
+    "health::tests::fkc_health_a_deposit_does_not_hide_the_spending_and_returned_rent_lowers_it",
+    "health::tests::fkc_health_samples_keep_a_day_and_survive_a_restart",
+    "health::tests::fkc_health_days_left_count_the_rent_a_young_world_still_locks",
+    "health::tests::fkc_health_a_world_whose_floors_ask_for_more_than_it_has_is_critical_at_once",
+    "health::tests::fkc_health_levels_warn_well_before_the_money_is_gone",
+    "health::tests::fkc_health_unpaid_writes_are_empty_when_no_top_up_can_come_or_none_came",
+    "health::tests::fkc_health_one_line_a_turn_and_one_at_every_change",
+    "health::tests::fkc_health_the_seasons_end_counts",
+    "health::tests::fkc_health_another_user_can_read_the_file",
+    "health::tests::fkc_health_the_file_is_whole_and_names_no_wallet",
+    "tests::fkc_loud_short_money_is_said_before_the_first_write",
+    "tests::fkc_loud_unpaid_writes_are_said_until_money_comes",
+    "tests::fkc_loud_settled_turns_and_the_lag_are_said_every_turn",
+    "tests::fkc_loud_during_a_long_first_tick",
+    "tests::fkc_loud_during_a_long_send_pass",
+    "engine::tests::fkc_loud_a_long_send_pass_is_watched",
+    "engine::tests::fkc_loud_a_write_held_for_an_answer_is_not_unpaid",
+    "engine::tests::fkc_loud_a_write_left_out_is_not_unpaid_once_a_wallet_can_pay",
+    "engine::tests::fkc_loud_the_claim_key_pays_for_more_than_one_claim",
+    "health::tests::fkc_health_time_the_keeper_was_down_is_not_time_it_spent_little",
+    "health::tests::fkc_health_a_node_a_little_behind_does_not_wipe_the_samples",
+    "tests::fkc_loud_the_measured_spending_survives_a_restart",
+    "tests::fkc_loud_check_funding_only_reads",
+    "tests::fkc_loud_check_funding_counts_the_turns_behind",
+    "tests::fkc_loud_the_rent_of_the_last_two_days_is_known",
+    "health::tests::fkc_health_the_days_left_are_the_days_that_are_left",
+    "health::tests::fkc_health_a_catch_up_does_not_look_cheap",
+    "health::tests::fkc_health_the_turns_behind_are_paid_first",
+    // keeper-reserve: a top-up reaches the writes that need it
+    "health::tests::fkc_reserve_money_taken_out_is_not_money_spent",
+    "health::tests::fkc_health_a_keeper_that_gets_nothing_done_says_why",
+    "health::tests::fkc_health_a_lost_march_is_said_once",
+    "health::tests::fkc_health_after_a_catch_up_the_days_count_until_the_rent_is_back",
+    "health::tests::fkc_health_turns_nobody_has_looked_at_hold_their_rent_if_settled",
+    "front::tests::fkc_reserve_the_old_spare_was_the_archives_rent",
+    "front::tests::fkc_reserve_every_write_kind_is_listed",
+    "tests::fkc_reserve_money_sent_later_is_seen_without_a_restart",
+    "tests::fkc_reserve_a_top_up_nobody_can_send_is_planned_again",
+    "tests::fkc_reserve_a_march_is_revealed_while_any_wallet_can_pay",
+    "tests::fkc_reserve_a_keeper_that_only_reveals_reads_the_rent",
+    "tests::fkc_reserve_each_write_keeps_back_what_it_creates",
+    "tests::fkc_reserve_only_the_first_archive_of_a_half_day_needs_a_full_wallet",
+    "tests::fkc_reserve_money_on_its_way_is_not_missing",
+    "tests::fkc_reserve_the_sweeps_of_a_restart_do_not_wait_for_the_feed",
+    "tests::fkc_reserve_a_wallet_at_its_floor_can_pay",
+    "tests::fkc_reserve_the_same_money_lasts_days_without_the_old_lines",
+    "tests::fkc_marches_a_turn_opens_at_its_end_if_its_marches_are_known",
+    "tests::fkc_marches_a_lost_anchor_goes_out_again_in_the_same_pass",
+    "tests::fkc_pace_the_last_send_of_a_pass_posts_no_anchor",
+    "tests::fkc_loud_passes_that_all_fail_are_said",
+    "tests::fkc_loud_a_restart_is_no_reason_for_a_warning",
+    "tests::fkc_marches_a_reveal_goes_on_after_a_restart",
+    "tests::fkc_marches_open_windows_do_not_wait_for_other_anchors",
+    "tests::fkc_marches_the_wide_land_asks_for_the_turn_it_waits_for",
+    "tests::fkc_marches_a_failed_look_does_not_count_as_served",
+    "tests::fkc_loud_a_lost_march_is_counted_by_one_process",
+    // keeper-pace: the whole keeper against a model of the public node
+    "pace::fkc_pace_67_provinces_are_settled_every_turn",
+    "pace::fkc_pace_a_stop_of_100_turns_is_caught_up",
+    "archive::tests::fkc_pace_an_archive_waits_until_it_is_full",
+    "archive::tests::fkc_pace_a_pass_plans_few_archives",
+    "archive::tests::fkc_pace_one_refused_close_does_not_hold_the_others",
+    "archive::tests::fkc_pace_a_region_refused_for_good_takes_its_share_only",
+    "play::reveal_secrecy_keyfree_tests::fkc_pace_a_march_past_its_reckoned_deadline_is_sent_again",
+    "archive::tests::fkc_pace_eight_closes_fit_in_one_transaction",
+    "pace::fkc_pace_wallets_filled_after_hours_open_no_window_in_vain",
+    "pace::fkc_pace_a_catch_up_on_a_failing_node_loses_no_march",
+    "pace::fkc_pace_the_keeper_finds_its_share_of_the_node",
+    "engine::tests::fkc_pace_the_oldest_turn_of_each_duty_goes_first",
+    "engine::tests::fkc_pace_a_dear_write_that_never_lands_is_planned_again",
+    // keeper-marches: every march is revealed while its window is open
+    "engine::tests::fkc_marches_the_window_that_closes_first_goes_first",
+    "engine::tests::fkc_marches_what_stands_on_chain_is_not_sent_again",
+    "engine::tests::fkc_marches_a_reveal_is_repeated_when_it_could_have_landed",
+    "engine::tests::fkc_loud_sends_that_fail_are_remembered_until_one_works",
+    "reads::tests::fkc_marches_a_failed_read_is_made_again",
+    "play::reveal_secrecy_keyfree_tests::fkc_marches_the_marches_of_a_turn_are_read_together",
+    "play::reveal_secrecy_keyfree_tests::fkc_marches_only_open_windows_are_looked_at",
+    "play::reveal_secrecy_keyfree_tests::fkc_marches_of_one_nation_go_one_by_one_on_a_public_node",
+    "play::reveal_secrecy_keyfree_tests::fkc_marches_only_what_was_not_sent_is_missed_at_once",
+    "play::reveal_secrecy_keyfree_tests::fkc_marches_a_missing_anchor_is_asked_for_once_a_pass",
+    "play::reveal_secrecy_keyfree_tests::fkc_marches_a_wallet_that_is_short_costs_no_march",
+    "play::reveal_secrecy_keyfree_tests::fkc_marches_a_round_not_served_yet_is_waited_for",
+    "play::reveal_secrecy_keyfree_tests::fkc_marches_what_is_known_from_before_misses_no_march",
+    "play::reveal_secrecy_keyfree_tests::fkc_marches_the_marches_of_a_turn_are_settled_together",
+    "play::reveal_secrecy_keyfree_tests::fkc_marches_one_refused_too_often_counts_as_lost",
+    "pace::fkc_pace_60_marches_a_turn_are_revealed_in_time",
+    "pace::fkc_pace_a_stop_with_600_marches_in_the_air_loses_none",
+    "pace::fkc_pace_a_keeper_that_dies_in_a_window_reveals_its_marches",
+    "pace::fkc_pace_a_catch_up_in_which_the_keeper_dies_loses_no_march",
+    "pace::fkc_pace_the_stored_history_comes_before_the_rest",
+    "pace::fkc_pace_late_landings_lose_no_march",
+    "pace::fkc_pace_open_windows_are_served_between_the_parts_of_a_pass",
+    "pace::fkc_pace_a_keeper_of_anchors_alone_goes_on_after_a_restart",
+    "expeditions::tests::fkc_exp_a_march_is_revealed_while_its_home_is_behind",
+    "expeditions::tests::fkc_exp_marches_of_one_nation_take_their_places_in_order",
+    "expeditions::tests::fkc_exp_the_four_places_go_to_the_four_largest",
+    "expeditions::tests::fkc_exp_a_lost_reveal_goes_out_again",
+    "expeditions::tests::fkc_exp_every_march_of_a_turn_is_revealed",
+    "expeditions::tests::fkc_exp_every_march_has_its_turn",
+    "expeditions::tests::fkc_exp_a_refused_reveal_leaves_the_other_steps",
+    "expeditions::tests::fkc_exp_a_march_destroyed_at_its_origin_does_not_stop_its_destination",
+    "expeditions::tests::fkc_exp_what_a_node_does_not_show_yet_is_waited_for",
+    "expeditions::tests::fkc_exp_a_march_is_lost_when_its_window_closes",
+    "expeditions::tests::fkc_exp_a_reveal_that_landed_is_remembered",
+    "expeditions::tests::fkc_exp_the_next_march_from_a_village_starts_afresh",
+    "expeditions::tests::fkc_exp_marches_of_one_nation_go_one_by_one_on_a_public_node",
+    "expeditions::tests::fkc_exp_marches_are_counted_before_their_windows_open",
+    "expeditions::tests::fkc_exp_a_step_not_supported_for_one_march_stops_that_march_only",
+    "expeditions::tests::fkc_exp_a_destination_asks_for_the_turn_it_waits_for",
+    "expeditions::tests::fkc_exp_a_wallet_that_is_short_costs_no_march",
+    "expeditions::tests::fkc_exp_the_last_marches_of_a_season_are_revealed_after_its_end",
+    "expeditions::tests::fkc_exp_a_place_opened_too_late_takes_no_march",
+    "expeditions::tests::fkc_exp_a_round_not_served_yet_is_waited_for",
+    "expeditions::tests::fkc_exp_the_record_of_the_last_march_is_not_kept",
+    "expeditions::tests::fkc_exp_what_is_known_from_before_loses_no_march",
 ];
 
+/// The files the selected tests live in and their module paths.
+const FILES: [(&str, &str); 9] = [
+    ("engine.rs", "engine::tests::"),
+    ("lib.rs", "tests::"),
+    ("health.rs", "health::tests::"),
+    ("front.rs", "front::tests::"),
+    ("pace.rs", "pace::"),
+    ("archive.rs", "archive::tests::"),
+    ("play.rs", "play::reveal_secrecy_keyfree_tests::"),
+    ("expeditions.rs", "expeditions::tests::"),
+    ("reads.rs", "reads::tests::"),
+];
+
+/// The file and the name of a test path (`health::tests::x` → `health.rs`,
+/// `x`).
+fn place(test: &str) -> (&'static str, &str) {
+    let name = test.rsplit("::").next().unwrap();
+    let module = &test[..test.len() - name.len()];
+    let file = FILES
+        .iter()
+        .find(|(_, m)| *m == module)
+        .map(|(f, _)| *f)
+        .unwrap_or_else(|| panic!("{test}: its file is not in FILES"));
+    (file, name)
+}
+
 /// Helpers the selected tests build their keeper or payers with.
-const HELPERS: [(&str, &str); 3] = [
+const HELPERS: [(&str, &str); 7] = [
     ("engine.rs", "fn key_free_payers"),
     ("lib.rs", "pub fn keeper(port: CarePort"),
     ("lib.rs", "fn tg6_keeper(journal"),
+    ("pace.rs", "fn keeper("),
+    ("archive.rs", "async fn passes("),
+    ("expeditions.rs", "fn new() -> World"),
+    ("expeditions.rs", "fn depart(&mut self, n: u8"),
 ];
 
 const KEY_PATHS: [&str; 10] = [
@@ -114,8 +262,7 @@ fn selected(file: &str, module: &str) -> Vec<String> {
 
 #[test]
 fn ci_filter_selects_exactly_the_reviewed_key_free_tests() {
-    let mut got = selected("engine.rs", "engine::tests::");
-    got.extend(selected("lib.rs", "tests::"));
+    let got: Vec<String> = FILES.iter().flat_map(|(f, m)| selected(f, m)).collect();
     // Helpers under the prefixes (not tests) are allowed but are checked too.
     let helpers: Vec<String> = got
         .iter()
@@ -126,12 +273,7 @@ fn ci_filter_selects_exactly_the_reviewed_key_free_tests() {
         assert!(got.iter().any(|g| g == want), "{want} is not in the source");
     }
     for h in &helpers {
-        let name = h.rsplit("::").next().unwrap();
-        let file = if h.starts_with("engine::") {
-            "engine.rs"
-        } else {
-            "lib.rs"
-        };
+        let (file, name) = place(h);
         let s = src(file);
         let b = body(&s, &format!("fn {name}"));
         // A helper is never itself a test.
@@ -171,7 +313,7 @@ fn src_files(dir: &Path, rel: &str, out: &mut Vec<String>) {
 
 /// verify-pr296: `cargo test -- tg6_ …` selects every test whose full path
 /// CONTAINS a prefix, in any module of the lib, not only the names in
-/// engine.rs / lib.rs that start with one. So no `fn` or `mod` anywhere in
+/// [`FILES`] that start with one. So no `fn` or `mod` anywhere in
 /// `src/` may contain a prefix unless it is one of the names the two tests
 /// above review (a key-deriving `care::tests::seeded_fkc_probe` would
 /// otherwise run in PR CI unchecked).
@@ -180,8 +322,6 @@ fn no_other_lib_item_matches_the_ci_filter() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = vec![];
     src_files(&root, "", &mut files);
-    let mut reviewed: Vec<String> = selected("engine.rs", "engine::tests::");
-    reviewed.extend(selected("lib.rs", "tests::"));
     let mut bad = vec![];
     for f in &files {
         let s = src(f);
@@ -205,11 +345,11 @@ fn no_other_lib_item_matches_the_ci_filter() {
             if !PREFIXES.iter().any(|p| name.contains(p)) {
                 continue;
             }
+            // (reviewed by the two tests around this one)
             let ok = kind == "fn"
-                && (f == "engine.rs" || f == "lib.rs")
-                && reviewed
-                    .iter()
-                    .any(|r| r.rsplit("::").next() == Some(&name));
+                && FILES.iter().any(|(file, m)| {
+                    file == f && selected(file, m).contains(&format!("{m}{name}"))
+                });
             if !ok {
                 bad.push(format!("{f}: {kind} {name}"));
             }
@@ -224,10 +364,7 @@ fn no_other_lib_item_matches_the_ci_filter() {
 #[test]
 fn selected_tests_and_their_helpers_use_no_key() {
     for t in SELECTED {
-        let (file, name) = match t.strip_prefix("engine::tests::") {
-            Some(n) => ("engine.rs", n),
-            None => ("lib.rs", t.strip_prefix("tests::").unwrap()),
-        };
+        let (file, name) = place(t);
         let s = src(file);
         let b = body(&s, &format!("fn {name}("));
         for k in KEY_PATHS {

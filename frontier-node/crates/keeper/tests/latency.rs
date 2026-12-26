@@ -210,17 +210,12 @@ async fn status_answers_during_a_long_tick() {
     // One feed read for the land and play indexes: their cursors agree.
     assert!(k.index.cursor.0 > 0);
     assert_eq!(k.index.cursor, k.play.index.cursor);
-    // The API on a port of this unit's range (41100-41999).
+    // (any free port: a fixed one can belong to a world running here)
     let token = "s".repeat(32);
-    let mut running = None;
-    for port in 41_151..41_199u16 {
-        let a: std::net::SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
-        if let Ok(r) = keeper_core::api::serve(a, k.shared.clone(), token.clone()).await {
-            running = Some(r);
-            break;
-        }
-    }
-    let running = running.expect("a free port in 41151-41198");
+    let any = "127.0.0.1:0".parse().unwrap();
+    let running = keeper_core::api::serve(any, k.shared.clone(), token.clone())
+        .await
+        .unwrap();
     let addr = running.addr;
     let (ok, v) = get_status(addr, &token).await;
     assert!(ok && v["slot"].as_u64().is_some(), "status before: {v}");
