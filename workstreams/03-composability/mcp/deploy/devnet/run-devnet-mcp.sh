@@ -113,6 +113,8 @@ stop() {
 trap stop TERM INT HUP
 backoff=10
 while true; do
+  # one older log is kept; the server itself writes a bounded number of lines
+  if [ "$(wc -c < "$log" 2>/dev/null || echo 0)" -gt 10485760 ]; then mv -f "$log" "$log.1"; fi
   printf '%s server start (port %s, origin %s)\n' "$(date '+%F %T %Z')" "$(get WYLLS_MCP_PUBLIC_PORT)" "$(get WYLLS_MCP_PUBLIC_ORIGIN)" >> "$log"
   started=$(date +%s)
   env -i PATH="$PATH" HOME="$HOME" "${srvargs[@]}" "$node" "$pkg/bin/wylls-mcp-public.mjs" >> "$log" 2>&1 &
