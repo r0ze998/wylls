@@ -97,14 +97,17 @@ test('P2b the remote client against scripted answers: 429 waited out, quota and 
   await assert.rejects(remote.call('submit_signed_act', {}), /fetch failed/);
   script.push(res(502, null));
   await assert.rejects(remote.call('submit_signed_act', {}), /HTTP 502/);
-  // somebody stops it while it waits: it is not asked again, though there may be room by then; nor in a session that had to be opened anew
+  // somebody stops it while it waits: it is not asked again, though there may be room by then; nor is a write sent in a session that had to be opened anew
   let asked = seen.length; waits.length = 0;
   script.push(res(429, { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'rate limited', data: { reason: 'rate' } } }, { 'retry-after': '9' }));
   const late = await remote.call('submit_signed_act', {}, { stopped: () => waits.length === 2 });
   assert.deepEqual([late.ok, late.error.code, late.error.sent, waits.length, seen.length - asked], [false, 'RateLimited', false, 2, 1]);
   asked = seen.length; script.push(res(200, { jsonrpc: '2.0', id: 9, result: { isError: true, structuredContent: { ok: false, error: { code: 'SessionUnknown', message: 'open a new one' } } } }));
-  const ended = await remote.call('submit_signed_act', {}, { stopped: () => true });
-  assert.deepEqual([ended.ok, ended.error, seen.slice(asked).map(x => x.m.method)], [false, { code: 'SessionUnknown', message: 'open a new one', retryAfterSecs: 1, sent: false }, ['tools/call', 'initialize', 'notifications/initialized']]);
+  const ended = await remote.call('submit_signed_act', {}, { stopped: () => seen.length > asked, write: true });
+  assert.deepEqual([ended.ok, ended.error, seen.slice(asked).map(x => x.m.method)], [false, { code: 'Stopped', message: 'stopped before it left', sent: false, retryAfterSecs: 1 }, ['tools/call', 'initialize', 'notifications/initialized']]);
+  // (what became of an order that left is asked for all the same)
+  script.push(res(200, { jsonrpc: '2.0', id: 9, result: { isError: false, structuredContent: { status: 200, body: { state: 'landed' } } } }));
+  assert.equal((await remote.call('get_play_transaction', {}, { stopped: () => true })).value.body.state, 'landed');
 });
 
 test('P3 the gateway shim: one route, one tool; refusals keep their meaning; nothing else is fetched', async () => {

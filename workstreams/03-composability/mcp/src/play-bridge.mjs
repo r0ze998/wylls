@@ -88,7 +88,7 @@ function villageNow(obs) {
  * `dir`: an absolute directory of this player (state, journal, budget, decision log). `herald`: the world's public
  * herald origin, or null to take the one the server names (`get_play_info.worldUrl`). → `{listTools(), callTool(name, args, {signal}), close()}`
  * (`signal`: the client gave the call up; an order that has not left by then does not leave).
- * The transport's requests are made through `shim` (default: gatewayShim over `remote`), installed for SHIM_BASE on
+ * The transport's requests are made through `shim` (gatewayShim over `remote`), installed for SHIM_BASE on
  * `globalThis.fetch` while the bridge lives (the page's own modules call the global fetch).
  */
 export function createBridge({ remote, keys, dir, herald = null, nation = null, limits = {}, now = () => Date.now(), deps = {}, log = () => {} }) {
@@ -99,7 +99,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
   /** Asked while an order is under way (`act`): throws when it shall not go any more. */
   let going = null;
   const stopped = () => { try { going?.(); return false; } catch { return true; } };
-  const shim = deps.shim ?? gatewayShim(remote, { onDryRun: () => { dryRuns++; }, onRefused: (_name, e) => { refusal = e; }, stopped, now, ...(deps.wait ? { wait: deps.wait } : {}) });
+  const shim = gatewayShim(remote, { onDryRun: () => { dryRuns++; }, onRefused: (_name, e) => { refusal = e; }, stopped, now, ...(deps.wait ? { wait: deps.wait } : {}) });
   let dryRuns = 0, refusal = null, up = null, busy = Promise.resolve();
   /** The marches this player was shown: `march:<army>` → where it would go (play-march.mjs aimOf). */
   const shown = new Map();
@@ -117,8 +117,8 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
   function world() {
     up ??= (async () => {
       const w = await discoverDevnet({ gateway: SHIM_BASE, wallet: keys.wallet.address, fetch: shim });
-      const info = await remote.call('get_play_info', {});
-      const base = herald ?? (info.ok && info.value?.worldUrl ? heraldUrl(info.value.worldUrl, 'the server\'s world address') : null);
+      const info = shim.info();   // (what the server has just answered; asked a second time at once, it may be short of room)
+      const base = herald ?? (info?.worldUrl ? heraldUrl(info.worldUrl, 'the server\'s world address') : null);
       if (!base) throw Object.assign(new Error('the world\'s public address is not known: pass --herald https://<the world\'s host>'), { code: 'NoHerald' });
       const own = Number(BigInt(`0x${Buffer.from(keys.wallet.address).toString('hex').slice(0, 12)}`) % 6n);
       // (a call whose turn went to another client writes nothing into the journal any more; and every order is written down before it is sent)
@@ -144,7 +144,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       const transport = createDevnetTransport({ gateway: SHIM_BASE, world: w, wallet: keys.wallet, session: keys.session, budget, sigs, hasHolding: () => !!lastObs?.holding, marches, log: out, now, fetch: shim,
         ...(deps.followTries !== undefined ? { followTries: deps.followTries, followEveryMs: 0 } : {}), ...(deps.relayPendingWaitMs !== undefined ? { relayPendingWaitMs: deps.relayPendingWaitMs } : {}) });
       const bellNow = async () => bellOf(lastObs?.genesisTs, chainSecondsOf(await getJson(`${base}/h/status`)));
-      return { w, base, store, budget, observe, transport, marches, bellNow, nation: n, server: info.ok ? info.value : null };
+      return { w, base, store, budget, observe, transport, marches, bellNow, nation: n, server: info };
     })();
     up.catch(() => { up = null; });
     return up;
@@ -251,7 +251,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       return { choice: picked, why: 'chosen by the MCP client' };
     } };
     // (a stop counts until the order leaves: a throw when it is signed, and nothing is submitted; a signed one that waits for
-    //  room at the server is not asked again. It is told as a stop, and holds nothing back as a refusal does)
+    //  room at the server is not sent any more. It is told as a stop, and holds nothing back as a refusal does)
     let left = false;   // (signed and written down: from here on it may be on its way)
     let late = null;
     const send = async (order, o) => {
@@ -259,7 +259,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       const r = await W.transport.send(order, { ...o, onSigned: async sig => { try { go(); } catch (e) { stop = e; throw e; } await o.onSigned(sig); left = true; } });
       if (stop) throw stop;
       if (r.outcome !== 'refused') return r;
-      try { go(); return r; } catch (e) { late = e; return { ...r, passing: true, holdNotSent: false }; }
+      try { go(); return r; } catch (e) { late = e; return { ...r, code: e.code, passing: true, holdNotSent: false }; }
     };
     const war = W.marches ? chosenWar({ port: { look: obs => warOf(W, obs) }, choice, shown, places: () => placesOf(W) }) : null;
     let r; going = go;

@@ -28,6 +28,7 @@ test('T1 one at a time, whoever asks; a call that failed gives the turn back; th
   assert.deepEqual(seen, Array(12).fill(1));
   assert.deepEqual(r.map(x => x.status === 'fulfilled' ? x.value : x.reason.message), Array.from({ length: 12 }, (_, i) => (i % 4 === 3 ? `call ${i}` : i)));
   assert.deepEqual(readdirSync(dir), [], 'nothing is left in the folder');
+  await assert.rejects(call(clients[0], 3), /^Error: call 3$/); assert.deepEqual(readdirSync(dir), [], 'nor by a call that failed');
 }));
 
 test('T2 what another client of the player wrote is told to this one, once; its own writes are not; a first call is told to read everything', () => folder(async dir => {

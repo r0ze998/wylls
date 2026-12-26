@@ -12,12 +12,13 @@
 //   A9 to look costs the other client nothing     A10 a HALT file, and a client that gives the call up, stop an order until it leaves
 //   A11 a client that stood still until another one went on sends nothing more, or says that it does not know     A12 so does one that cannot write any more
 //   A13 a call that waited behind another one of its own client has waited: it does not begin its 30 seconds anew     A14 the world does not answer: every play tool says so
+//   A15 the call after one that was given up waits for room at the server as ever
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { marchWorld } from '../e2e/march-world.mjs';
-import { createStdioHandler } from '../src/play-bridge.mjs';
+import { createStdioHandler, BRIDGE_TOOLS } from '../src/play-bridge.mjs';
 import { NEVER_OFFERED } from '../src/play-march.mjs';
 import { playerTurn } from '../src/player-turn.mjs';
 
@@ -169,6 +170,8 @@ test('A7 two clients of one player on one computer: each knows what the other di
   assert.deepEqual(g.acts.map(a => a.turn), [0, 1, 2].map(i => g.acts[0].turn + i), 'one a turn, and three in the day');
   const [a, b] = [await tell(one, 'play_status'), await tell(two, 'play_status')];
   assert.deepEqual([a.mySendsToday.sends, a.lastOrders.length, a.lastOrders], [3, 3, b.lastOrders]);
+  // (an AI that finds orders it did not give is told where they come from)
+  assert.match(BRIDGE_TOOLS.find(t => t.name === 'play_status').description, /`lastOrders`: [^)]*one that you did not give was given in another window of your AI program/);
 }));
 
 test('A8 two clients of one player at the same moment: one order goes, and the other client is told why its own does not', () => run({}, async g => {
@@ -209,6 +212,17 @@ const MOMENTS = [
   ['while the operator is asked for what is to be signed', 1, 30, (g, _p, stop, ask) => { when(g, /\/context$/, stop); return ask(); }],
   // (it is signed by then; the server's own refusal says that it did not leave)
   ['while it waits for room at the server', 0, 30, (g, _p, stop, ask) => { full(g); g.waited = async () => { g.waited = null; await stop(); g.clock.t += 1; }; return ask(); }],
+  // (the server was started again: it does not know the session any more, and the order goes to it once more in a new one)
+  ['while the connection to the server is made anew', 0, 30, (g, _p, stop, ask) => {
+    const inner = globalThis.fetch; let gone = false;
+    globalThis.fetch = async (url, init) => {
+      const m = new URL(String(url)).pathname === '/public/mcp' ? JSON.parse(init.body) : null;
+      if (m?.params?.name === 'submit_signed_act' && !gone) { gone = true; return json(200, { jsonrpc: '2.0', id: m.id, result: { isError: true, structuredContent: { ok: false, error: { code: 'SessionUnknown', message: 'open a new one' } } } }); }
+      if (gone && m?.method === 'initialize') { globalThis.fetch = inner; await stop(); }
+      return inner(url, init);
+    };
+    return ask();
+  }],
 ];
 for (const [moment, sends, gap, begin] of MOMENTS) {
   test(`A10 an order stops, ${moment}: by a HALT file, or when the client gives the call up; the same turn can still be used`, () => run({}, async g => {
@@ -217,10 +231,12 @@ for (const [moment, sends, gap, begin] of MOMENTS) {
     const halted = JSON.parse(await begin(g, p, async () => writeFileSync(halt, ''), () => order(1))).result;
     assert.equal(halted.isError, true); const { error } = JSON.parse(halted.content[0].text);
     assert.deepEqual([error.code, error.sent, g.handed], ['Halted', false, []]); assert.match(error.message, /until it is removed$/);
-    rmSync(halt); assert.equal((await tell(b, 'play_status')).mySendsToday.sends, sends); g.clock.t += gap;
+    rmSync(halt); const now = await tell(b, 'play_status'), late = gap > 0 && sends === 0;   // (signed by then: its line says who stopped it)
+    assert.deepEqual([now.mySendsToday.sends, late ? now.lastOrders[0].code : null], [sends, late ? 'Halted' : null]); g.clock.t += gap;
     const given = await begin(g, p, () => say('{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":2,"reason":"stopped"}}'), () => order(2));
     assert.deepEqual([given, g.handed], [null, []], 'no answer, and nothing left'); g.clock.t += gap;
     const { lastOrders } = await tell(b, 'play_status'); assert.ok(lastOrders.every(o => o.state === 'not-sent'), JSON.stringify(lastOrders));   // (where the tool's text sends a client that got no answer)
+    if (late) assert.equal(lastOrders[0].code, 'Cancelled');
     const r = await tell(b, 'play_act', { choice }); assert.deepEqual([r.outcome, g.handed.length], ['landed', 1], JSON.stringify(r));
   }));
 }
@@ -288,4 +304,13 @@ test('A14 the world does not answer just then: each play tool says so and that n
     assert.match(error.message, /^the world could not be read now \(.*fetch failed.*\): nothing was sent, ask again in a moment$/, name);
   }
   assert.deepEqual(g.handed, []); g.op.fetch = fetch; assert.equal((await tell(b, 'play_act', { choice })).outcome, 'landed');
+}));
+
+test('A15 the call after an order that was given up is not stopped with it: it waits for room at the server as ever', () => run({}, async g => {
+  const b = g.bridge(g.player('a', RICH)), choice = await act(g), stop = new AbortController(), reads = g.server.gate.readBuckets; let waited = 0;
+  when(g, /\/context$/, () => stop.abort());
+  assert.equal((await b.callTool('play_act', { choice }, { signal: stop.signal })).structuredContent.error.code, 'Cancelled');
+  for (const k of [...reads.keys.m.keys()]) reads.drain(k, 1_000);
+  g.waited = async ms => { waited += ms; g.clock.t += ms / 1000; };
+  const s = await tell(b, 'play_status'); assert.equal(s.you?.entered, true, JSON.stringify(s)); assert.ok(waited >= 1000, `${waited} ms`);
 }));

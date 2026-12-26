@@ -48,8 +48,8 @@ export function heraldUrl(text, name = '--herald') {
  * `call(name, args)` → `{ok: true, value}` (the tool's structured answer) | `{ok: false, error: {code, message, sent, …}}`
  * (`sent`: false — nothing reached the gateway; null — not known). Throws only when no answer came at all.
  * A 429 is waited out (`retry-after`, at most `maxWaitSecs`, four times); an ended session is opened again once.
- * `call`'s `stopped()`: true when nobody wants this call any more; then it is not asked again, and the refusal in hand is the
- * answer (one that ends in a moment).
+ * `call`'s `stopped()`: true when nobody wants this call any more. Then no wait for room goes on (the refusal in hand is the
+ * answer), and a write is not sent at all.
  */
 export function createRemote({ url, token = null, fetch: f = (...a) => globalThis.fetch(...a), wait = sleep, maxWaitSecs = 20, timeoutMs = 45_000 }) {
   let session = null, version = PROTOCOL_VERSIONS[0], id = 0, opening = null, serverInfo = null, instructions = null;
@@ -102,16 +102,17 @@ export function createRemote({ url, token = null, fetch: f = (...a) => globalThi
       const e = refusal(r) ?? { code: 'ServerRefused', message: `HTTP ${r.status}`, sent: false };
       return { isError: true, content: [{ type: 'text', text: JSON.stringify({ ok: false, error: e }) }], structuredContent: { ok: false, error: e } };
     },
-    async call(name, args, { stopped = () => false } = {}) {
+    async call(name, args, { stopped = () => false, write = false } = {}) {
       await open();
       for (let again = 0; ; again++) {
+        if (write && stopped()) return { ok: false, error: { code: 'Stopped', message: 'stopped before it left', sent: false, retryAfterSecs: 1 } };
         const r = await rpc('tools/call', { name, arguments: args ?? {} }, stopped);
         if (r.status === 200 && r.body?.result) {
           const res = r.body.result, v = res.structuredContent;
           if (!res.isError) return { ok: true, value: v };
-          const e = { ...(v?.error ?? { code: 'ServerRefused', message: 'refused' }) };
+          const e = v?.error ?? { code: 'ServerRefused', message: 'refused' };
           // (the session ended or the server restarted: nothing was sent — open a new one and ask once more)
-          if (['SessionUnknown', 'SessionRequired'].includes(e.code) && again === 0) { opening = null; session = null; await open(); if (!stopped()) continue; e.retryAfterSecs = 1; }
+          if (['SessionUnknown', 'SessionRequired'].includes(e.code) && again === 0) { opening = null; session = null; await open(); continue; }
           return { ok: false, error: { ...e, sent: e.sent === undefined ? false : e.sent } };
         }
         const e = refusal(r);
@@ -165,7 +166,8 @@ export function marchRefusal({ code, message = '' }) {
  * its own words (marchRefusal). Any other URL: refused (the bridge sends nothing anywhere else here).
  * `onRefused(name, {code, message})`: what the server refused, and what the world's gateway refused of a march or for this
  * network, in their own words (the transport and the march flow pass on a code alone).
- * `stopped()`: the order under way shall not go any more; while it waits for room at the server it is not asked again then.
+ * `stopped()`: the order under way shall not go any more (`createRemote.call`). The function's own `info()`: what the server
+ * last said of itself and of its world (`get_play_info`), or null.
  */
 export function gatewayShim(remote, { onDryRun = () => {}, onRefused = () => {}, stopped = () => false, wait = sleep, maxWaitSecs = 30, now = () => Date.now() } = {}) {
   const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -173,7 +175,7 @@ export function gatewayShim(remote, { onDryRun = () => {}, onRefused = () => {},
   async function via(name, args, { write = false, march = false } = {}) {
     let r;
     for (let i = 0; ; i++) {
-      try { r = await remote.call(name, args, { stopped }); } catch (e) { if (write) throw new TypeError('no answer from the MCP server'); return json(503, { code: 'Unavailable', error: `the MCP server did not answer: ${String(e?.message ?? e).slice(0, 120)}` }); }
+      try { r = await remote.call(name, args, { stopped, write }); } catch (e) { if (write) throw new TypeError('no answer from the MCP server'); return json(503, { code: 'Unavailable', error: `the MCP server did not answer: ${String(e?.message ?? e).slice(0, 120)}` }); }
       // (a SHORT rate limit of the server — its buckets refill in seconds — is waited out here, twice at most: nothing was
       //  sent, and answering it as the gateway's RateLimited would leave the order to another call of the player)
       const e = r.ok ? null : r.error;
@@ -206,7 +208,7 @@ export function gatewayShim(remote, { onDryRun = () => {}, onRefused = () => {},
     return json(status, { ...body, error, retryAt: Math.min(body.retryAt, rested) });
   };
   const sent = x => { if (!(x instanceof Response) && writeEnd(x.tool) === 'unknown') throw new TypeError(`the gateway answered HTTP ${x.tool.status}: it is not known whether the transaction left`); return out(x); };
-  return async function shimFetch(url, init = {}) {
+  return Object.assign(async function shimFetch(url, init = {}) {
     const u = String(url);
     if (!u.startsWith(`${SHIM_BASE}/`)) throw new TypeError('not a play route of this bridge');
     const p = u.slice(SHIM_BASE.length), method = init.method ?? 'GET';
@@ -237,14 +239,14 @@ export function gatewayShim(remote, { onDryRun = () => {}, onRefused = () => {},
       return out(x);
     }
     return json(404, { code: 'NotFound', error: 'this bridge forwards no such route' });
-  };
+  }, { info: () => infoCache });
 }
 
 const noArgs = { type: 'object', properties: {}, additionalProperties: false };
 /** The bridge's own tools (the server's read tools are listed after them, unchanged). */
 export const BRIDGE_TOOLS = Object.freeze([
   { name: 'play_status', title: 'Play: me in this world',
-    description: 'Who you are in this world (your public address, nation), whether you have entered and have a village, your village\'s stores, works under way and reserve (troops at home that are in no army), your armies (where each stands, or when it arrives), the turn now, what the operator pays, your own sends today, your last orders (`lastOrders`: what became of each; one that you did not give came from another window of your player\'s AI program, which plays the same resident), and how your last marches ended. Reads only. Test network (devnet): no money value.',
+    description: 'Who you are in this world (your public address, nation), whether you have entered and have a village, your village\'s stores, works under way and reserve (troops at home that are in no army), your armies (where each stands, or when it arrives), the turn now, what the operator pays, your own sends today, your last orders (`lastOrders`: what became of each; one that you did not give was given in another window of your AI program: it plays the same resident), and how your last marches ended. Reads only. Test network (devnet): no money value.',
     inputSchema: noArgs, annotations: { title: 'Play: me in this world', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true } },
   { name: 'play_options', title: 'Play: what I may do this turn',
     description: 'Every order you may ask for this turn (enter the world, place your first village, harvest, build, train, muster, claim a tile…), each with an id, why, and what holds it back if anything; plus the built-in rule\'s suggestion ("wait" when nothing is worth an order now). Where marches are open: at most one march (or one defence) for an army of yours, to the keep that the war rule picks. One order per turn (a turn is 10 minutes). Reads only.',
