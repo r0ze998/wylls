@@ -84,15 +84,17 @@ Nothing on this Mac deletes a log: neither the `launchd-w4-*.log` files nor thos
 
 **Before you stop a program that you started by hand** (because its job takes over, or for the move), look where it writes: `lsof -a -p <its process number> -d 1,2` names the file. After that nobody looks there any more. World 4's gateway writes to `~/Projects/wylls-grok-state/logs/devnet-gateway-w4.log`, which is neither `logDir` nor the run directory, so the lines below do not find it; its herald, keeper and tunnel write beside it. Note such files, and delete them after the move by their full names, never by a pattern: other records lie in that folder.
 
-After the move, look at what is there (first and third line), then delete it (second and fourth: everything that the line before has named). `<log directory>` is `logDir` of your settings; the run directory has some too. World 4's jobs still write one line into their logs at each login, so those go whatever their age. Any other log goes if nothing has written to it for a day (`-mtime +1`): another world's that still runs stays. Keep the `-maxdepth 1`: further down, `seg-….log` files are no logs but what the keeper and the herald have read of the chain.
+**Nothing is deleted before the owner has seen the list of files and said yes:** it cannot be undone. What goes, what stays and who looks first: `docs/frontier/devnet/WORLD4-LAUNCH-CHECKLIST.md`, chapter 8. The lines below only show what is there; delete afterwards each file on the list by its full name, never by a pattern. `<log directory>` is `logDir` of your settings; the run directory has some logs too.
 
-The MCP server deletes lines older than 14 days only while it runs. So once it is stopped here for good, its record goes by hand, together with the `.salt.` file beside it: with both, somebody could work out the callers' addresses. `<audit file>` is `WYLLS_MCP_PUBLIC_AUDIT` in its settings file. (No MCP server here: leave out the last two lines.)
+- Take World 4's jobs out first ("To take all of them out", above): they still write one line into their logs at each login.
+- Another world that still runs needs its logs and its state file. They stay.
+- `seg-….log` files stay, whatever their age. They are no logs but what the keeper and the herald have read of the chain.
+- The MCP server deletes lines older than 14 days only while it runs. Once it is stopped here for good, its record is on the list too, together with the `.salt.` file beside it: with both, somebody could work out the callers' addresses. `<audit file>` is `WYLLS_MCP_PUBLIC_AUDIT` in its settings file. (No MCP server here: leave out the last line.)
 
 ```
-find <log directory> <run directory> -maxdepth 1 \( -name 'launchd-w4-*.log' -o -name '*.log' -mtime +1 \)
-find <log directory> <run directory> -maxdepth 1 \( -name 'launchd-w4-*.log' -o -name '*.log' -mtime +1 \) -delete
+find <log directory> <run directory> -maxdepth 1 -name '*.log' -exec ls -l {} +
+find <run directory> -name '*relay-state*' -exec ls -l {} +
 ls -l <audit file>*
-rm <audit file>*
 ```
 
 ## Test

@@ -78,14 +78,17 @@ test('the guide\'s own command for whom the watch tells, in a real terminal: not
   const before = fs.readFileSync(f, 'utf8'); assert.equal((await sit(['\r', '\r', '\r', '\r'])).code, 0); assert.equal(fs.readFileSync(f, 'utf8'), before, 'a second time, Enter alone: what a person filled in stays');
 });
 
-test('the guide\'s own commands that delete the logs after a move: World 4\'s go, also one that its job wrote a line into at the last login, and the MCP server\'s record goes with the value behind its codes. What another world still writes to stays, and so does what the keeper has read of the chain, whose files end in .log too', slow, async () => {
+test('the guide\'s own commands about old records make a list and delete nothing: World 4\'s logs, every copy of the gateway\'s state, the MCP server\'s record with the value behind its codes. What the keeper has read of the chain is not on it, although those files end in .log too', slow, async () => {
   const dir = mk('logs'), at = (...p) => path.join(dir, ...p), salt = `mcp/audit.jsonl.salt.${'P'.repeat(43)}.${'W'.repeat(43)}`;
-  const go = ['logs/launchd-w4-keeper.log', 'logs/by-hand-gateway.log', 'run/judge.log', 'logs/launchd-w4-gateway.log', 'mcp/audit.jsonl', 'mcp/audit.jsonl.1', salt], fresh = ['logs/launchd-w4-gateway.log', 'logs/launchd-w3-herald.log'];
+  const go = ['logs/launchd-w4-keeper.log', 'logs/by-hand-gateway.log', 'run/judge.log', 'logs/launchd-w4-gateway.log', 'mcp/audit.jsonl', 'mcp/audit.jsonl.1', salt, 'run/relay/relay-state.json', 'run/deploy-backup-1/relay/relay-state.backup.json'], fresh = ['logs/launchd-w4-gateway.log', 'logs/launchd-w3-herald.log'];
   const stay = ['logs/launchd-w3-herald.log', 'run/keeper-a/keeper.journal.sqlite.feed/seg-000001.log', 'run/world-goals-4/archive-w4.jsonl', 'mcp/keys.json'], old = new Date(Date.now() - 3 * 86_400_000);
   for (const f of [...go, ...stay]) { fs.mkdirSync(path.dirname(at(f)), { recursive: true }); fs.writeFileSync(at(f), 'x'); if (!fresh.includes(f)) fs.utimesSync(at(f), old, old); }
-  const block = fs.readFileSync(path.join(MAC, 'README.md'), 'utf8').split('```').find((b) => b.includes('-delete')); assert.ok(block, 'the guide has it');
+  const block = fs.readFileSync(path.join(MAC, 'README.md'), 'utf8').split('```').find((b) => b.startsWith('\nfind ')); assert.ok(block, 'the guide has it');
   put(at('guide.sh'), block.replaceAll('<log directory>', at('logs')).replaceAll('<run directory>', at('run')).replaceAll('<audit file>', at('mcp/audit.jsonl'))); const c = run(at('guide.sh'), []); assert.equal(await c.done, 0, c.out);
-  assert.deepEqual([...go, ...stay].filter((f) => fs.existsSync(at(f))), stay); for (const f of go) assert.ok(c.out.includes(at(f)), `${f} is named first`);
+  // the owner sees the list first: the lines name every file that may go, and none is gone; no line of either guide deletes by a pattern
+  for (const f of [...go, ...stay]) assert.ok(fs.existsSync(at(f)), `${f} is still there`); for (const f of go) assert.ok(c.out.includes(at(f)), `${f} is on the list`);
+  for (const f of stay.slice(1)) assert.ok(!c.out.includes(at(f)), `${f} is not on the list`);
+  for (const f of [path.join(MAC, 'README.md'), path.join(MAC, '../bootstrap/README.md')]) assert.doesNotMatch(fs.readFileSync(f, 'utf8'), /find [^`\n]*-delete|rm [^`\n]*\*/, f);
 });
 
 test('mac-job.sh: who only reads or edits a loop file does not keep its program from starting; one that runs it does', slow, async () => {
