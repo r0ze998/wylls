@@ -211,9 +211,9 @@ test('it never left: the message is over and the herald, having read past that m
   assert.ok(plan(HOST, TURN + 4)); await press(); assert.equal(FS.notice?.ok, true, `${said()} ${FS.notice?.code}`); assert.equal(gate.marches.length, n + 2);
 });
 
-test('refused before the send: a day\'s limit, a turn that just changed, the operator\'s purse — the card stays with the reason, in plain words', async () => {
+test('refused before the send: the player\'s limit (with the time from which it is worth another press), a turn that just changed, the operator\'s purse — the card stays with the reason, in plain words', async () => {
   chain.transits = []; await later();
-  for (const [code, http, extra, words] of [['SponsorMarchWalletLimit', 429, { retryAt: 1_796_655_600 }, /今日あなたが送れる数を使い切りました/], ['LocalActRejected', 422, { detail: { program_code: 26 } }, /前のターンの決着がまだでした/], ['OperatorLowFunds', 503, {}, /いまは送れませんでした/]]) {
+  for (const [code, http, extra, words] of [['SponsorMarchWalletLimit', 429, { retryAt: 1_796_003_600 }, /あなたが費用なしで出せる進軍は、いまは残っていません。.+ を過ぎたら、もう一度押してください。/], ['LocalActRejected', 422, { detail: { program_code: 26 } }, /前のターンの決着がまだでした/], ['OperatorLowFunds', 503, {}, /いまは送れませんでした/]]) {
     gate.march = () => refusal(http, { ok: false, code, error: code, ...extra });
     assert.ok(plan(OTHER), code); await press();
     const text = toast(); assert.match(text, words, code); assert.match(text, /進軍は送られていません/, code); assert.doesNotMatch(text, /署名|ウォレット|undefined/, code);
