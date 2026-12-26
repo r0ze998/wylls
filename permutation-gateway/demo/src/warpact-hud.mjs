@@ -40,6 +40,8 @@ export const TEXT = {
     ally: 'Ally', truce: 'Truce', joint: 'Joint attack', gift: 'Gift', betray: 'Betray',
     jointWhat: (c, k) => `${c}'s castle, arriving in ${k} turns`,
     giftWhat: g => `${g} food`,
+    // (lane6, playtest problem 2: a gift the village's stores cannot pay was offered, and refused at the press)
+    giftShort: (g, have) => `Needs ${g} food: your village has ${have}`,
     status: {
       ally: (left, share) => `Allied — ${left} turn${left === 1 ? '' : 's'} left${share ? ` · share ${share}%` : ''}`,
       truce: (left) => `Truce — ${left} turn${left === 1 ? '' : 's'} left`,
@@ -95,6 +97,7 @@ export const TEXT = {
     ally: '同盟', truce: '停戦', joint: '共同攻撃', gift: '贈る', betray: '裏切る',
     jointWhat: (c, k) => `${c}の旗城・${k}ターン後に到着`,
     giftWhat: g => `食料 ${g}`,
+    giftShort: (g, have) => `食料が ${g} 必要です（いま ${have}）`,
     status: {
       ally: (left, share) => `同盟中 — あと${left}ターン${share ? `・取り分${share}%` : ''}`,
       truce: (left) => `停戦中 — あと${left}ターン`,
@@ -196,7 +199,8 @@ export function pactCardModel(g, to, { name = n => String(n), l = 'en', choosing
   const jc = jointTarget(g, me, to), minLead = (st.rules.jointMinLead ?? 3) + 1;
   const end = st.posted !== null && st.posted !== undefined ? st.posted + st.matchBells - 1 : Infinity;
   const arrive = Math.max(bell + minLead, Math.min(bell + JOINT_LEAD, end));
-  const goods = Math.min(GIFT_GOODS, st.rules.giftGoodsMax);
+  const goods = Math.min(GIFT_GOODS, st.rules.giftGoodsMax), food = g.diplomacy?.village?.[0];
+  if (o.gift.ok && Number.isFinite(food) && food < goods) o.gift = { ok: false, code: 'NoGoods', why: { en: TEXT.en.giftShort(goods, Math.floor(food)), ja: TEXT.ja.giftShort(goods, Math.floor(food)) } };
   const why = x => (x.ok ? '' : x.why?.[l] ?? x.why?.en ?? x.code);
   // (Pot PR 2) the Ally button sends nothing itself: it turns the row into the three shares (`shares`, below), whose press sends
   const buttons = [

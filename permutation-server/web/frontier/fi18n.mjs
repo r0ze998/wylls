@@ -9,6 +9,7 @@
 import { s1On } from './fs1.mjs';
 import { L, lazyTable, fmtNum } from '../lang.mjs';
 import { CIV_NAMES } from '../i18n.mjs';
+import { pastWarTurns } from './clock.mjs';
 import { NATION_FILL } from './palette.mjs';
 import { RESOURCE_ORDER } from './resources.mjs';
 import { ERRORS } from './abi.mjs';
@@ -247,7 +248,10 @@ const CLIENT_TEXT = {
   RelayOutcomeUnknown: () => L`取引が送られた可能性があります。署名の結果を確認するまで再送しないでください。`,
   SendOutcomeUnknown: () => L`取引が送られた可能性があります。署名の結果を確認するまで再送しないでください。`,
   UseRevealRoute: () => L`開封は取引ではなく開封の材料として送ります`,
-  QuotaExceeded: () => L`今日送れる操作の回数を使い切りました。ゲーム内の日付が変わると、また送れます。`,
+  // (lane6: in the walletless War the game day never turns before the match is over — `turns` until it does, from the demo's
+  //  world —: no more come in this match, and what needs none of them still works)
+  QuotaExceeded: r => (pastWarTurns(r?.turns) ? L`この戦争で送れる操作の回数を使い切りました。科学・隊商・協定・投票は、まだできます。`
+    : L`今日送れる操作の回数を使い切りました。ゲーム内の日付が変わると、また送れます。`),
   InviteRequired: () => L`この世界に参加するには招待が必要です`,
   // (item25-1: the operator-paid Join's own refusals, permutation-gateway src/frontier/join-sponsor.mjs)
   SponsorJoinOff: () => L`今は運営が参加の手数料を立て替えていません。`,
