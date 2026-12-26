@@ -80,22 +80,14 @@ It is over when the command says so (`http://127.0.0.1:41240/h/status`: `"settli
 
 ## Logs
 
-Nothing on this Mac deletes a log: neither the `launchd-w4-*.log` files nor those of loops that you started by hand. And a gateway whose code does not know `quotaSecret` yet writes visitors' addresses into its log. The privacy page says that logs are kept for about 30 days and that the gateway writes no address. So the page comes out after the move, and once these logs are gone.
+Nothing on this Mac deletes a log: neither the `launchd-w4-*.log` files nor those of loops that you started by hand. And a gateway whose code does not know `quotaSecret` yet writes visitors' addresses into its log. The privacy page says that logs are kept for about 30 days and that the gateway writes no address. So the page comes out after the move, and once the old records are gone.
 
-**Before you stop a program that you started by hand** (because its job takes over, or for the move), look where it writes: `lsof -a -p <its process number> -d 1,2` names the file. After that nobody looks there any more. World 4's gateway writes to `~/Projects/wylls-grok-state/logs/devnet-gateway-w4.log`, which is neither `logDir` nor the run directory, so the lines below do not find it; its herald, keeper and tunnel write beside it. Note such files, and delete them after the move by their full names, never by a pattern: other records lie in that folder.
+**The old records are deleted only by the step for them in the launch checklist** (`docs/frontier/devnet/WORLD4-LAUNCH-CHECKLIST.md`, chapter 8; the step comes with the privacy page): after the move, each file by its name, and only when the owner has seen the list and said yes. Until that step stands there, delete nothing. What helps to make the list complete:
 
-**Nothing is deleted before the owner has seen the list of files and said yes:** it cannot be undone. What goes, what stays and who looks first: `docs/frontier/devnet/WORLD4-LAUNCH-CHECKLIST.md`, chapter 8. The lines below only show what is there; delete afterwards each file on the list by its full name, never by a pattern. `<log directory>` is `logDir` of your settings; the run directory has some logs too.
-
-- Take World 4's jobs out first ("To take all of them out", above): they still write one line into their logs at each login.
-- Another world that still runs needs its logs and its state file. They stay.
-- `seg-….log` files stay, whatever their age. They are no logs but what the keeper and the herald have read of the chain.
-- The MCP server deletes lines older than 14 days only while it runs. Once it is stopped here for good, its record is on the list too, together with the `.salt.` file beside it: with both, somebody could work out the callers' addresses. `<audit file>` is `WYLLS_MCP_PUBLIC_AUDIT` in its settings file. (No MCP server here: leave out the last line.)
-
-```
-find <log directory> <run directory> -maxdepth 1 -name '*.log' -exec ls -l {} +
-find <run directory> -name '*relay-state*' -exec ls -l {} +
-ls -l <audit file>*
-```
+- **Before you stop a program that you started by hand** (because its job takes over, or for the move), look where it writes: `lsof -a -p <its process number> -d 1,2` names the file. After that nobody looks there any more. World 4's gateway writes to `~/Projects/wylls-grok-state/logs/devnet-gateway-w4.log`, which is neither `logDir` of your settings nor the run directory; its herald, keeper and tunnel write beside it, and so do programs that have nothing to do with World 4.
+- World 4's jobs write one line into their logs at each login. Take them out first ("To take all of them out", above).
+- The MCP server drops lines older than 14 days only while it runs. Once it is stopped here for good, its record belongs on the list, together with the `.salt.` file beside it: with both, somebody could work out the callers' addresses. The file is `WYLLS_MCP_PUBLIC_AUDIT` in its settings file.
+- `seg-….log` files do not belong on it, whatever their age. They are no logs but what the keeper and the herald have read of the chain.
 
 ## Test
 

@@ -309,6 +309,14 @@ test('who sets this up is asked for both addresses, by every guide and every too
   assert.match(text('mac/mac-jobs.mjs'), /fileHoles\(/); assert.match(text('vps-release.mjs'), /\bholes\(/); assert.match(text('bootstrap/world-move.mjs'), /\bholes\(/);
 });
 
+test('no guide deletes old records by itself: the launch checklist has the step, in which the owner sees the list first', () => {
+  for (const f of ['mac/README.md', 'bootstrap/README.md']) {
+    const t = fs.readFileSync(path.join(PROD, f), 'utf8'), list = /`(docs\/[^`]*LAUNCH-CHECKLIST\.md)`, chapter 8/.exec(t)?.[1];
+    assert.ok(list && fs.existsSync(path.join(PROD, '../../..', list)), `${f} names no checklist, or one that is not there: ${list}`);
+    assert.doesNotMatch(t, /-delete\b|(-exec|xargs)[^\n`]*\brm\b|\brm [^\n`]*[*?]/, `${f}: a pattern takes other programs' files with it`);
+  }
+});
+
 test('the last resort alert needs no release file, and never speaks beside the watch', () => {
   const svc = parseUnit(fs.readFileSync(path.join(UNITS, 'wylls-alert@.service'), 'utf8')).sections.Service;
   assert.ok(svc.ExecStart.every((l) => !l.includes('/opt/wylls')), 'it must work when the release does not');
