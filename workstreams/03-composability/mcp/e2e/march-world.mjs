@@ -31,11 +31,11 @@ export const onlyKeeps = (w, keep) => { for (const v of w.provinces()) v.keep.tr
 
 /**
  * → `{w, op, clock, server, player, bridge, ask, until, pass, close}`. `clock.t`: the world's time in seconds (nothing moves by
- * itself); `op`: the operator (`op.over`: its switches, `op.seen.marches`: what it was asked); `mode`, `limits`: the server's
+ * itself; half a second is in it from the start on, as no real clock stands at a whole one); `op`: the operator (`op.over`: its switches, `op.seen.marches`: what it was asked); `mode`, `limits`: the server's
  * play settings, `worldUrl`: the world's address as it names it; `keeper()`: seconds after a turn's end until a province is resolved.
  */
 export async function marchWorld({ seed = 'w4', turn = FIRST_TURN + 1, into = 400, keeper = null, mode = 'on', limits = {}, worldUrl = HOST } = {}) {
-  const real = globalThis.fetch, clock = { t: GENESIS_TS + TURN_SECS * turn + into };
+  const real = globalThis.fetch, clock = { t: GENESIS_TS + TURN_SECS * turn + into + 0.5 };
   const w = await createW4({ seed, now: () => clock.t, ...(keeper ? { resolveAfter: keeper } : {}) }), op = operatorOf(w, clock);
   const landed = new Map(), acts = [];
   function act(body) {

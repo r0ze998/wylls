@@ -820,20 +820,20 @@ test('A39 a player that entered long ago and has no village yet: its first one i
 
 for (const [what, begin, route, cap] of ORDERS) {
   test(`A40 ${what} that did not leave for a reason that passes: the answer says from when on it can go, and in how many seconds where that is still in this turn; what the world refused is not asked for again`, () => run({ into: 5 }, async g => {
-    const choice = await begin(g), at = () => Math.floor(g.clock.t), order = async says => { g.says = says; return g.ask('play_act', { choice }); }, again = r => [r.outcome, r.sent, r.until, r.askAgainInSecs];
+    const choice = await begin(g), at = () => g.clock.t, order = async says => { g.says = says; return g.ask('play_act', { choice }); }, again = r => [r.outcome, r.sent, r.until, r.askAgainInSecs];
     let r = await order(() => json(503, { code: 'WorldUnavailable', error: 'the world cannot be read just now; nothing was sent', retryIn: 45 })); assert.deepEqual(again(r), ['not-sent', false, iso(at() + 45), 45], JSON.stringify(r));
     // (asked for too early: the same)
     const looks = async (until, secs) => { const o = await g.ask('play_options'); assert.deepEqual([o.canActNow, o.blocked, o.myLimit?.until, o.askAgainInSecs], [until === undefined, undefined, until, secs], JSON.stringify(o)); };
     g.clock.t += 5; r = await g.ask('play_act', { choice }); assert.deepEqual([r.did, r.sent, r.until, r.askAgainInSecs, g.handed.length], ['wait', false, iso(at() + 40), 40, 1], JSON.stringify(r)); await looks(iso(at() + 40), 40);
-    g.clock.t += 40; await looks(); r = await order(() => json(429, { code: cap, error: 'x', retryAt: at() + 1_200 })); assert.deepEqual(again(r), ['not-sent', false, iso(at() + 1_200), undefined], JSON.stringify(r)); await looks(iso(at() + 1_200));
+    g.clock.t += 40; await looks(); r = await order(() => json(429, { code: cap, error: 'x', retryAt: Math.floor(at()) + 1_200 })); assert.deepEqual(again(r), ['not-sent', false, iso(Math.floor(at()) + 1_200), undefined], JSON.stringify(r)); await looks(iso(Math.floor(at()) + 1_200));
     g.clock.t += 1_201; g.w.settle(); r = await order(() => json(422, { code: 'LocalActRejected', error: 'x' })); assert.deepEqual([r.did, r.sent, r.until, r.askAgainInSecs], ['act', false, undefined, undefined], JSON.stringify(r)); assert.ok(g.handed.every(x => x === route));
   }));
 }
 
 for (const [into, soon] of [[575, 10], [580, undefined]]) {
-  test(`A40b a refusal that takes 12 seconds to come, ${600 - into} seconds before the turn's end, and is over 10 seconds later: ${soon ? 'still in this turn' : 'in the next turn, and not told as still in this one'}`, () => run({ into }, async g => {
-    const b = g.bridge(g.player('a', RICH)), choice = await act(g); g.says = () => { g.clock.t += 12; return json(503, { code: 'WorldUnavailable', error: 'x', retryIn: 10 }); };
-    const r = await tell(b, 'play_act', { choice }); assert.deepEqual([r.outcome, r.sent, r.until, r.askAgainInSecs], ['not-sent', false, iso(Math.floor(g.clock.t) + 10), soon], JSON.stringify(r));
+  test(`A40b a refusal that takes 12.3 seconds to come, ${600 - into} seconds before the turn's end, and is over 10 seconds later: ${soon ? 'still in this turn' : 'in the next turn, and not told as still in this one'}`, () => run({ into }, async g => {
+    const b = g.bridge(g.player('a', RICH)), choice = await act(g); g.says = () => { g.clock.t += 12.3; return json(503, { code: 'WorldUnavailable', error: 'x', retryIn: 10 }); };
+    const r = await tell(b, 'play_act', { choice }); assert.deepEqual([r.outcome, r.sent, r.until, r.askAgainInSecs], ['not-sent', false, iso(g.clock.t + 10), soon], JSON.stringify(r));
   }));
 }
 
@@ -843,7 +843,7 @@ test('A41 a first village whose place another player took a moment ago: nothing 
   const p = g.citizen('a'), turn = g.w.turn(), tried = []; let b = g.bridge(p);
   for (let n = 0; n < 5; n++) {
     if (n === 3) { b.close(); b = g.bridge(p); }   // (also for a client that starts again)
-    const o = await tell(b, 'play_options'), at = Math.floor(g.clock.t); assert.deepEqual([o.turn, o.canActNow, o.options.some(x => x.held), tried.includes(o.suggested)], [turn, true, false, false], JSON.stringify(o)); tried.push(o.suggested);
+    const o = await tell(b, 'play_options'), at = g.clock.t; assert.deepEqual([o.turn, o.canActNow, o.options.some(x => x.held), tried.includes(o.suggested)], [turn, true, false, false], JSON.stringify(o)); tried.push(o.suggested);
     g.says = placeTaken; const r = await tell(b, 'play_act', { choice: 'suggested' });
     assert.deepEqual([r.order, r.outcome, r.sent, r.code, r.until, r.askAgainInSecs], ['PlaceHome', 'refused', false, 'TicketState', iso(at + 20), 20], JSON.stringify(r)); assert.match(r.next, /another village took this place.*in this same turn/i);
     assert.equal((await tell(b, 'play_status')).lastOrders[0].state, 'not-sent'); g.clock.t += 20;

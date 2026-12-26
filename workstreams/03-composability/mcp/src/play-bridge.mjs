@@ -161,8 +161,8 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       let lastObs = null, lastAt = 0;
       const observeRaw = (deps.createObserver ?? createObserver)({ base, wallet: keys.wallet.address, wide: false, identity: w.identity, war: true, orderKey: true, deps: { getJson } });   // (`war`: with the player's own record, its armies are in it)
       const observe = async () => { const x = await observeRaw(); if (x && !x.unreadable) { lastObs = x; lastAt = now(); } return x; };
-      /** The chain's time (seconds) at a moment of this computer's clock, which may be set wrong: counted from the last look. */
-      const chainAt = ms => lastObs.nowSecs + (ms - lastAt) / 1000;
+      /** The chain's time (whole seconds, as a turn is counted in) at a moment of this computer's clock, which may be set wrong: counted from the last look. */
+      const chainAt = ms => lastObs.nowSecs + Math.floor((ms - lastAt) / 1000);
       const transport = createDevnetTransport({ gateway: SHIM_BASE, world: w, wallet: keys.wallet, session: keys.session, budget, sigs, hasHolding: () => !!lastObs?.holding, marches, log: out, now, fetch: shim,
         ...(deps.followTries !== undefined ? { followTries: deps.followTries, followEveryMs: 0 } : {}), ...(deps.relayPendingWaitMs !== undefined ? { relayPendingWaitMs: deps.relayPendingWaitMs } : {}) });
       const bellNow = async () => bellOf(lastObs?.genesisTs, chainSecondsOf(await getJson(`${base}/h/status`)));
