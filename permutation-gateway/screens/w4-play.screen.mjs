@@ -31,6 +31,8 @@ after(async () => { globalThis.fetch = realFetch; await browser?.close(); rmSync
 // The player: nation 4, a village at (2,1). The resident: nation 3, at (3,0). The castle of nation 3 at (3,1) stands three tiles from
 // the player's village and seven from the resident's.
 const PLAYER = { nation: 4, p: 2, q: 1, site: 0 }, RESIDENT = { nation: 3, p: 3, q: 0, site: 0 }, CASTLE = { p: 3, q: 1 }, NEXT = { p: 1, q: 3 };
+/** The herald tells of an order a few seconds after the chain took it, as the real one does (ms): what the page knows of its own armies is that old. */
+const BEHIND = 3_000;
 const VIEWS = { desktop: { viewport: { width: 1440, height: 900 } }, phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } };
 
 /** Where a tile of the map is on the screen now, once the map stands still. */
@@ -76,7 +78,7 @@ const DEBUG = process.env.W4_SAY === '1';
  * `keyEnds`: the order key works for so many seconds more (else 30 days, and the player's clock is this machine's); `ordersADay`: w4/server.mjs.
  */
 async function play(view, scene, act, { keyEnds = null, ordersADay = null } = {}) {
-  const s = await startW4({ turn: 31, ordersADay }), w = s.world, ctx = await browser.newContext({ ...VIEWS[view], locale: 'ja-JP', timezoneId: 'Asia/Tokyo' }), ahead = () => Math.round(s.clock.t * 1000 - Date.now());
+  const s = await startW4({ turn: 31, ordersADay, behind: BEHIND }), w = s.world, ctx = await browser.newContext({ ...VIEWS[view], locale: 'ja-JP', timezoneId: 'Asia/Tokyo' }), ahead = () => Math.round(s.clock.t * 1000 - Date.now());
   await ctx.addInitScript(() => { for (const [k, v] of Object.entries({ 'ps-lang': 'ja', 'ps-fintro:v1': '1', 'wylls-bgm:v1': '{"v":1,"on":false}', 'ps-ffx:v1': '{"muted":true}' })) localStorage.setItem(k, v); });
   if (keyEnds !== null) await ctx.addInitScript(ms => { const wall = Date.now; globalThis.__ahead = ms; Date.now = () => wall() + globalThis.__ahead; }, ahead());
   const page = await ctx.newPage(), errors = [], marches = [], refused = [];
@@ -149,6 +151,10 @@ for (const view of Object.keys(VIEWS)) {
     const arrive = await g.depart();
     // ---- on its way, then the battle with the castle's guard
     await g.live(arrive - 1, 420); await g.seesTurn(arrive - 1); await g.shot('on-its-way');
+    // (its line in the list of marches: the castle by its nation, as on the order card, and nothing of a wallet)
+    await page.locator('#tabs [data-tab="marches"]').click(); await page.locator('.marches .march-to').first().waitFor({ state: 'visible' }); await g.shot('marches');
+    const line = await page.locator('.marches').first().innerText(); assert.match(line, /ダンマールの砦へ/); assert.doesNotMatch(line, /ウォレット/);
+    await page.locator('#tabs [data-tab="map"]').click();
     await g.live(arrive + 1, 420); await g.seesTurn(arrive + 1);
     assert.ok(w.battles.has(`${CASTLE.p},${CASTLE.q},${arrive}`)); assert.equal(castle().contender, PLAYER.nation);
     await g.shot('castle-held-map'); await g.raise();
@@ -176,6 +182,12 @@ for (const view of Object.keys(VIEWS)) {
     assert.equal(w.villages().find(v => v.p === PLAYER.p && v.q === PLAYER.q).reserve[0], Number(of) - lost, 'the others are back in the village');
     // (the page reads a province again every so often: until then it still lists the army where it last saw it)
     await until('the page lists the army at the castle no longer', () => page.evaluate(async () => (await import('/frontier/screens/host.mjs')).hostRows((await import('/frontier/fstate.mjs')).FS).length === 0));
+    // ---- opened again: "while you were away" is told to a player who has only this browser
+    await g.open();
+    await until('the summary speaks of this browser', () => page.evaluate(async () => /^このブラウザには/.test((await import('/frontier/fstate.mjs')).FS.feed?.find(x => x.kind === 'away')?.text ?? '')));
+    if (view === 'phone') await page.locator('#away-entry').tap();
+    await g.says('and stands on the screen so', /このブラウザには、この世界で確認した記録がまだありません/); await g.shot('opened-again');
+    assert.doesNotMatch(await g.text(), /ウォレット/);
   }));
 
   test(`${view}: out and home again: the army stands on open land, rests, and the player sends it back to the village`, { timeout: 280_000 }, () => play(view, 'home', async g => {

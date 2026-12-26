@@ -114,8 +114,18 @@ export function arrivalWindow(season, departBell, earliest = null) {
 }
 
 // ------------------------------------------------------------------ the holding's transits
-/** The first free transit record (state 0), or null. */
-export const freeTransitSlot = holding => { const i = holding.transit.findIndex(t => t.state === 0); return i < 0 ? null : i; };
+/** The first free transit record (state 0), or null. `left`: those that marches took since this holding was read (leftSlots below): named only when it shows no other. */
+export const freeTransitSlot = (holding, left = []) => {
+  const free = holding.transit.flatMap((t, i) => (t.state === 0 ? [i] : []));
+  return free.find(i => !left.includes(i)) ?? free[0] ?? null;
+};
+/**
+ * The transit records of this village that its OTHER armies took with marches of this browser whose arrival turn is not over, by its own book.
+ * (launch-lane3 2026-12-26: a second army sent within seconds of the first named the record the first had just taken — the holding is read
+ * again 1.5 s after a march has landed, from a herald that is a moment behind the chain — and was refused, `TransitState`. The same army is
+ * not among them: a second press for it is the same march still, which the book refuses as already sent.)
+ */
+const leftSlots = (entries, m) => entries.filter(e => e.state !== 'failed' && e.arriveBell >= m.nowBell && e.holding === m.holdingAddress && e.host !== String(BigInt(m.host.id))).map(e => e.transitSlot);
 /** Whether a host appears in a transit record in state 1–3 (I-44: it cannot Depart, Dissolve or Explore until settled). */
 export const hostInTransit = (holding, hostId) => holding.transit.some(t => t.state >= 1 && t.state <= 3 && BigInt(t.hostId) === BigInt(hostId));
 
@@ -283,7 +293,7 @@ export async function sendMarch(m, deps) {
   if (problems.length) return { ok: false, step: 'check', code: problems[0], problems, earliest: m.earliest ?? null };
   let plain;
   try { plain = plaintextOf(m); } catch (e) { return { ok: false, step: 'check', code: 'BadPlaintext', error: e.message }; }
-  const transitSlot = freeTransitSlot(m.holding);
+  const transitSlot = freeTransitSlot(m.holding, leftSlots(book.loadBook(deps.storage, deps.bookKey), m));
   step('sealing');
   let s;
   try {

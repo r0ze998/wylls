@@ -3646,18 +3646,22 @@ function awayTake() {
   const sc = awayScopeNow();
   const out = awayQueue.splice(0).filter(x => sc !== null && x.scope === sc);
   awayPump();
-  return out;
+  return out.map(awayWorded);
 }
 /** One item of the away summary as a notice; `awayOf` keeps the item so that a change of language words it again. */
 const awayItem = i => ({ id: `aw:${i.seq}`, kind: i.battle ? 'battle' : 's1', bell: i.bell, text: returnWords.itemText(i), hint: returnWords.itemDetail(i) || undefined, awayOf: i, ...(i.at ? { p: i.at.p, q: i.at.q, ...(Number.isInteger(i.at.tile) ? { tile: i.at.tile } : {}) } : {}), ...(i.battle ? { battle: i.battle } : {}) });
+/** The summary's own notice, in the words of this moment: the page's language, and whether this player has a wallet (`FS.guest`). */
+const awayWorded = x => (x.away?.summary ? { ...x, text: awayHeadText(x.away.summary, x.away.saved) } : x);
 /** The away notices in the page's language (they are kept as words; the language may change after they were told). */
 // (B11, loop-play2: and every other notice, by the words it keeps in every language — hud/words.mjs)
-const reword = () => { if (FS.feed?.some(x => x.awayOf || x.away || x.words)) FS.feed = FS.feed.map(x => (x.awayOf ? { ...x, text: returnWords.itemText(x.awayOf), hint: returnWords.itemDetail(x.awayOf) || undefined } : x.away?.summary ? { ...x, text: awayHeadText(x.away.summary, x.away.saved) } : reworded(x))); };
+const reword = () => { if (FS.feed?.some(x => x.awayOf || x.away || x.words)) FS.feed = FS.feed.map(x => (x.awayOf ? { ...x, text: returnWords.itemText(x.awayOf), hint: returnWords.itemDetail(x.awayOf) || undefined } : x.away?.summary ? awayWorded(x) : reworded(x))); };
 onLangChange(() => { reword(); try { renderFeed(); } catch { /* before the page is built */ } });
-let feedBell = null;
+let feedBell = null, feedGuest;
 /** Compare what the page knows with the last tick's; new changes become notifications; a new bell folds the last one into a summary. */
 function tickFeed() {
   if (FS.mode !== 'play' || !FS.citizen || !FS.chronicle) return;
+  // (launch-lane3: whether this player has a wallet is known only after the gateway's answer, and the record is read before it: what was told until then is worded again — and awayTake words what still waits)
+  if (feedGuest !== FS.guest) { feedGuest = FS.guest; reword(); invalidate('panel'); }
   const snap = feed.snapshot(FS, undefined, feedPrev);
   let fresh = [...feed.diffFeed(feedPrev, snap), ...(!s1On() ? [] : awayTake())];
   // (fix-loop22, LP22-4: the viewer's own clashes outlive their march rows — the report list, "Other → Battles", the guide)

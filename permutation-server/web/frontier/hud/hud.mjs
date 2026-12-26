@@ -29,7 +29,7 @@ import { displayName } from '../people/identity.mjs';
 import { sigilPath, FACTION_FILL, FACTION_DARK, FACTION_ON } from '../people/avatar.mjs';
 import { icon, RESOURCE_ICON } from './icons.mjs';
 import { plateLines as protoPlateLines } from './proto.mjs';
-import { tileWhat, provinceName } from './place.mjs';
+import { tileWhat, keepName, provinceName } from './place.mjs';
 import { viewerState } from './drawer.mjs';
 import { notOpenText } from '../world-not-open.mjs';
 import { conquestEnabled, renderStandings as renderConquestStandings } from '../screens/conquest.mjs';
@@ -139,7 +139,7 @@ export function attentionItems(FS) {
   }
   for (const m of FS.marches ?? []) {
     if (!m.facts?.settleReady || !m.dest) continue;
-    const to = (Number.isInteger(m.dest.tile) ? tileWhat(FS, m.dest.p, m.dest.q, m.dest.tile).name : null) ?? provinceName(FS, m.dest.p, m.dest.q);
+    const to = (Number.isInteger(m.dest.tile) ? keepName(FS, m.dest.p, m.dest.q, m.dest.tile) ?? tileWhat(FS, m.dest.p, m.dest.q, m.dest.tile).name : null) ?? provinceName(FS, m.dest.p, m.dest.q);
     out.push({ kind: 'settle', p: m.dest.p, q: m.dest.q, tab: 'marches', short: L`進軍の結果`, text: L`${to}への進軍の結果を受け取れます` });
   }
   if (FS.compose && !FS.compose.sending) {
