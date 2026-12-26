@@ -313,11 +313,9 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
 const SAY = {
   // (the words of fguest-act.mjs guestMarchClosedText; that file is not imported here: see SPONSORED_MARCH_PARTS there)
   closed: () => againTexts.marchShut?.() ?? L`いまは送れませんでした。`,
-  // (the operator's limits: whose it is, and from when marches can be sent again — fagain-text.mjs WHY_NOW)
+  // (what every order of this player can be refused with — whose limit it is and until when, the key, the costs: fagain-text.mjs)
   limit: r => failureText({ ...r, guest: true }),
   later: r => { const again = againTexts.againText?.(r); return again ? L`いまは送れませんでした。${again}` : L`いまは送れませんでした。少し待ってから、もう一度押してください。`; },
-  otherKey: () => L`この村は、いまは別の鍵で動いています。このブラウザからは送れません。`,
-  expired: () => L`この村を動かす鍵の期限が切れました。このブラウザからは、もう命令を送れません。`,
   village: () => L`村の記録が、このページの表示と合いませんでした。少し待ってから、もう一度確かめてください。`,
   reload: () => L`このページが古くなっているようです。読み込み直してから、もう一度送ってください。`,
   keep: () => L`このブラウザに進軍の控えを残せなかったので、送りませんでした。読み込み直してから、もう一度押してください。`,
@@ -328,14 +326,12 @@ const SAY = {
 };
 const GROUPS = Object.freeze({
   closed: ['SponsorMarchOff', 'SponsorActOff', 'NotFound'],
-  limit: ['SponsorMarchDailyCount', 'SponsorActDailyCount', 'SponsorActDailySol', 'SponsorMarchWalletLimit', 'SponsorActWalletLimit', 'SponsorActIpLimit'],
+  limit: ['SponsorMarchDailyCount', 'SponsorActDailyCount', 'SponsorActDailySol', 'SponsorMarchWalletLimit', 'SponsorActWalletLimit', 'SponsorActIpLimit', 'SponsorActNotSession', 'SponsorActSessionExpired', 'SponsorMarchOverCost'],
   later: ['RateLimited', 'OperatorLowFunds', 'LocalMarchRpcUnavailable', 'LocalActRpcUnavailable', 'SponsorActBookUnavailable', 'SponsorActPayer', 'BadLocalMarchContext',
     'LocalMarchNoAnswer', 'LocalActNoAnswer', 'LocalMarchChanged', 'LocalMarchRefused', 'LocalMarchFailed'],
-  otherKey: ['SponsorActNotSession'],
-  expired: ['SponsorActSessionExpired'],
   village: ['LocalMarchCitizen', 'LocalMarchHolding', 'LocalMarchProvince', 'LocalMarchNotYourHost', 'LocalMarchWideHolding'],
   reload: ['LocalMarchInvalid', 'LocalMarchNotAllowed', 'LocalMarchSeal', 'LocalMarchSigner', 'LocalMarchMessageMismatch', 'LocalMarchIdentity', 'LocalMarchShape', 'LocalMarchTooLarge',
-    'LocalMarchGate', 'SponsorMarchTip', 'SponsorMarchOverCost', 'NoWallet', 'DevnetPlayOff', 'DevnetPlayResident'],
+    'LocalMarchGate', 'SponsorMarchTip', 'NoWallet', 'DevnetPlayOff', 'DevnetPlayResident'],
   keep: ['NoIndexedDB', 'NotSaved'],
   held: ['LocalMarchHeld', 'AlreadySent'],
   stopped: ['MarchStopped'],
@@ -413,14 +409,18 @@ export function guestMarchAnswer(r, said = null) {
 
 /**
  * The order card (hud/marchcard.mjs, written for every devnet page) as this player reads it: its one sentence about a
- * wallet replaced, and only the tip the operator pays — the Season's minimum, "Standard" — left to choose; once its order
- * is signed (`left`), a card that says so and offers to close, not to cancel. `card`: the card's markup as a string;
- * anything it does not know is left as it was.
+ * wallet replaced — by the reason, when the order cannot be sent as it stands —, and only the tip the operator pays — the
+ * Season's minimum, "Standard" — left to choose; once its order is signed (`left`), a card that says so and offers to close,
+ * not to cancel. `card`: the card's markup as a string; anything it does not know is left as it was.
  */
 export function guestOrderCard(card, { tip, left = false } = {}) {
-  const rule = left ? L`命令を送っています。もう取り消せません。このカードを閉じても、軍勢は出発します。` : L`州のターンの決着が遅れていても、押せば待ちます。整いしだい、この命令を1回だけ送ります。待っているあいだは何も送りません。`;
-  return String(card)
-    .replace(/(<p class="order-irrev order-devnet-rule">[\s\S]*?<span>)[^<]*(<\/span><\/p>)/, (_, a, b) => `${a}${esc(rule)}${b}`)
+  const text = String(card);
+  // (a main button that cannot be pressed: beside it the first reason of the card's own list, which stands far up in the
+  //  scrolled part. Not while the order waits for its turn or is being sent: the card says that itself)
+  const why = !left && /data-act="march-send-wait" disabled/.test(text) && !/class="(order-pending|send-track)"/.test(text) ? /<ul class="problems"><li>([^<]+)</.exec(text)?.[1] : null;
+  const rule = why ?? esc(left ? L`命令を送っています。もう取り消せません。このカードを閉じても、軍勢は出発します。` : L`州のターンの決着が遅れていても、押せば待ちます。整いしだい、この命令を1回だけ送ります。待っているあいだは何も送りません。`);
+  return text
+    .replace(/(<p class="order-irrev order-devnet-rule">[\s\S]*?<span>)[^<]*(<\/span><\/p>)/, (_, a, b) => `${a}${rule}${b}`)
     .replace(/<input type="radio" name="tip" data-bind="tip" value="(\d+)"/g, (all, v) => (v === String(tip) ? all : `${all} disabled`))
     .replace(/(<button [^>]*data-act="compose-close">)[^<]*(?=<\/button>)/g, (all, a) => (left ? `${a}${esc(L`閉じる`)}` : all));
 }

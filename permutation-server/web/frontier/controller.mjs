@@ -519,7 +519,7 @@ function orderUnconfirmed(o, signature, code = 'LocalActUnconfirmed') {
   const { say: _say, ...payload } = rec;
   fxEmit('order:unconfirmed', payload);
 }
-const localActUnconfirmedText = signature => () => L`この命令は送信済みですが、まだ確認できていません。同じ命令は送り直しません。もう一度押すと結果を確認します。署名 ${signature}`;
+const localActUnconfirmedText = signature => () => FS.guest ? failureText({ code: 'LocalActUnconfirmed' }) : L`この命令は送信済みですが、まだ確認できていません。同じ命令は送り直しません。もう一度押すと結果を確認します。署名 ${signature}`;
 const localMarchUnconfirmedText = signature => () => L`進軍は送信済みですが、まだ確認できていません。同じ進軍は送り直しません。しばらく自動で確かめます（「もう一度」でも確認できます）。署名 ${signature}`;
 /** (2026-11-19) The reason a march the runner rejected was not taken: the program's own words for its code (NotResident: the turn changed under the send), else the relay's. */
 // (loop-play15 LP15-1: the program answers a refused tile claim with shared error numbers — Cooldown 29 for "one tile a

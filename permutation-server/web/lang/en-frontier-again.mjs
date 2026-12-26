@@ -22,6 +22,18 @@ export default {
   'サーバーが応じませんでした。': 'The server did not answer.',
   'いまは、準備なしの参加の空きがありません。遅くとも {0} には、また空きます。': 'No place to join without any setup is free right now. Places open again by {0} at the latest.',
   '準備なしで参加できるか、確かめられませんでした。少したつと、自動でもう一度確かめます。': 'Could not check whether you can join without any setup. This page checks again by itself shortly.',
+  // (fagain-text.mjs GUEST: to a player without a wallet)
+  '運営は、いま命令の手数料を払っていません。また払うようになるまで、この村への命令は送れません。': 'The operator is not paying the fees of orders right now. Until it does again, this village cannot take orders.',
+  'この進軍は、運営が払う費用の上限を超えるので、送れませんでした。': 'This march costs more than the operator pays, so it was not sent.',
+  'この村は、いまは別の鍵で動いています。このブラウザからは送れません。': 'This village is run with another key now, so this browser cannot send its orders.',
+  'この村を動かす鍵の期限が切れています。': 'The key that runs this village has run out.',
+  '少し待ってから、もう一度押してください。': 'Wait a little, then press again.',
+  '命令が世界に届いたかどうかは、まだわかりません。': 'Whether the order reached the world is not known yet.',
+  '届いていれば、少したつと画面に出ます。出なければ、もう一度押してください。': 'If it did, it shows here in a moment; if it does not, press again.',
+  'この命令は、世界に受け付けられませんでした。何も変わっていません。': 'The world did not accept this order, and nothing has changed.',
+  '画面を見直してから、もう一度押してください。': 'Look at the page once more, then press again.',
+  'このページが古くなっているようです。': 'This page seems to be out of date.',
+  '読み込み直してから、もう一度送ってください。': 'Reload it, then send again.',
   // (fagain-text.mjs marchShut: this world does not pay marches yet)
   'この世界の進軍は、まだ開放されていません。開放されたら、ここからそのまま出せます。収穫・建設・訓練・編成は、いまもできます。': 'Marches are not open in this world yet. Once they open, you can send them from here. Harvesting, building, training and forming up all work now.',
 };

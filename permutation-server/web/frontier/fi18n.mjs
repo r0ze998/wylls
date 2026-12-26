@@ -631,14 +631,14 @@ export function failureText(r) {
   // (launch-lane3: a refusal that names when to ask again, and the operator's limits told to a player without a wallet, in the
   //  words of fagain-text.mjs. Should that file not have come: no "today" beside another time, and no way to pay for a player who has none)
   const now = againTexts.refusedNow ? againTexts.refusedNow(r, c => CLIENT_TEXT[c]())
-    : (r.guest ? /^Sponsor(Village|Act|March)(Daily|WalletL|IpL|Used|GuestU)/ : waitNamed(r) ? /^Sponsor(Daily|IpL|Act|March)/ : /^$/).test(code) ? L`いまは送れませんでした。` : null;
+    : (r.guest ? /^Sponsor(Village|Act|March)(?!Book)/ : waitNamed(r) ? /^Sponsor(Daily|IpL|Act|March)/ : /^$/).test(code) ? L`いまは送れませんでした。` : null;
   if (now) return now;
   if (code && CLIENT_TEXT[code]) return CLIENT_TEXT[code](r);
   const m = /^HTTP(\d{3})$/.exec(String(code ?? ''));
   const status = m ? +m[1] : r.httpStatus;
   if (status === 429) return CLIENT_TEXT.QuotaExceeded();
   if (status >= 500) return CLIENT_TEXT.Unavailable();
-  return L`不明なエラー（${code ?? status ?? '?'}）`;
+  return L`不明なエラー（${code ?? status ?? r.programCode ?? '?'}）`;
 }
 
 /**

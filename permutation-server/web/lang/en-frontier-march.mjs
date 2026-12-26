@@ -5,8 +5,6 @@ export default {
   'いまは送れませんでした。少し待ってから、もう一度押してください。': 'It could not be sent just now. Wait a little, then press again.',
   'いまは送れませんでした。{0}': 'It could not be sent just now. {0}',
   '進軍の命令が世界に届いたかどうかを、まだ確かめられていません。自動で確かめています。送り直す必要はありません。': 'Whether the march order reached the world is not known yet. This page keeps checking by itself; there is no need to send it again.',
-  'この村は、いまは別の鍵で動いています。このブラウザからは送れません。': 'This village is run with another key now, so this browser cannot send its orders.',
-  'この村を動かす鍵の期限が切れました。このブラウザからは、もう命令を送れません。': 'The key that runs this village has expired, so this browser can no longer send its orders.',
   '村の記録が、このページの表示と合いませんでした。少し待ってから、もう一度確かめてください。': "The village's record did not match what this page shows. Wait a little, then check again.",
   'このページが古くなっているようです。読み込み直してから、もう一度送ってください。': 'This page seems to be out of date. Reload it, then send again.',
   'このブラウザに進軍の控えを残せなかったので、送りませんでした。読み込み直してから、もう一度押してください。': 'This browser could not keep a copy of the march, so it was not sent. Reload, then press again.',

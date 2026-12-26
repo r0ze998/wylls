@@ -95,6 +95,7 @@ import { setBoardCharacters, landingAge } from './people/onboard.mjs';
 import { placeName, villageLine } from './map/names.mjs';
 import { lastWalletName } from '../wallet.mjs';
 import { SEASON_STATUS_TEXT, clientText, factionName, TIERS, BUILDINGS, FATES, unitCount } from './fi18n.mjs';
+import { againTexts } from './fagain.mjs';
 import { L, fmtNum, mountLangToggle, onLangChange, lang, t as tKey, EN, normalizeKey } from '../lang.mjs';
 import { toHex } from '../sdk/bytes.mjs';
 import { html, raw, setHtml } from '../util.mjs';
@@ -3750,7 +3751,7 @@ function statusNow() {
   // (fix-opening, Q-LP86-1 (a): a "done" held while the first village's sheet is up — hud/feed.mjs openingHold — is told
   //  in full once the sheet is down: its time counts from then)
   if (openingWaits() && n?.ok) noticeSeen.at = Date.now();
-  const st = status.statusOf(FS, { age: Date.now() - noticeSeen.at, canRetry: !!FS.lastAct });
+  const st = status.statusOf(FS, { age: Date.now() - noticeSeen.at, canRetry: !!FS.lastAct && againTexts.pressHelps?.(n) !== false });
   // a hook for effects and sound (they are another track's): `wylls:status` {state: busy | done | refused | null, act} when it changes
   const key = st?.state ?? null;
   if (key !== statusShown) {

@@ -19,6 +19,7 @@ import { devnetPlayOf } from '../../permutation-server/web/frontier/fdevnetplay.
 import { createSponsoredMarchSender, SPONSORED_MARCH_NOT_SENT, GUEST_LOOK_EVERY_MS, GUEST_OVER_FROM_MS, GUEST_UNSEEN_MS,
   GUEST_MARCH_CLOSED, guestMarchAnswer, guestMarchText, guestHeldText, guestLookText, guestLookNotice, guestLookAnswer, guestLookGone, guestOrderCard, guestSend, use } from '../../permutation-server/web/frontier/fguest-march.mjs';
 import { TRANSIT_OUTCOMES } from '../../permutation-server/web/frontier/flog.mjs';
+import { failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
 import { statusOf, renderStatus } from '../../permutation-server/web/frontier/hud/status.mjs';
 import { createDevnetPlayAct, CITIZEN_SESSION, SEASON_MARCH, DEVNET_BLOCKHASH_SHARE_MS } from '../src/frontier/devnet-play-act.mjs';
 import { LOCAL_MARCH_PRESEND_REFUSALS } from '../src/frontier/local-play-march.mjs';
@@ -619,14 +620,31 @@ test('a limit says when marches can be sent again, in the reader\'s own time —
 
 // ------------------------------------------------------------------ the order card
 const CARD_SEASON = { programVersion: 3, layoutVersion: 2, endBell: 96, bellSecs: 600, dormantAfterSecs: 86400, releaseAfterSecs: 172800, minLead: 2, maxLead: 72, minRevealPriorityMilli: 1000, revealCuLimit: 200000, revealLoadedLimit: 64000, marchFee: 0n, sealBond: 0n };
-function cardOf(over = {}) {
+function cardOf(over = {}, now = {}, compose = {}) {
   const id = hostId({ p: 2, q: 0, site: 2, gen: 0, seq: 1 }), entry = { id, unit: 0, state: 1, tile: 20, troops: 500000, staminaValue: 120, staminaBell: 10, readyBell: 10, pendOp: 0, fromBell: 10 };
-  const home = { p: 2, q: 0, site: 2, gen: 0, tile: 20, faction: 0, state: 2, order: 1, tier: 0, flags: 0, production: baseProduction(0), upkeep: Array(8).fill(0n), stores: [], reserve: Array(8).fill(0), queue: [], transit: [{ state: 0 }], explore: { state: 0 }, lastOwnerAction: 1000n, finalTs: 1n, shieldUntil: 0n };
+  const home = { p: 2, q: 0, site: 2, gen: 0, tile: 20, faction: 0, state: 2, order: 1, tier: 0, flags: 0, production: baseProduction(0), upkeep: Array(8).fill(0n), stores: [], reserve: Array(8).fill(0), queue: [], transit: [{ state: 0 }, ...(now.away ? [{ state: 1, hostId: id, arriveBell: 12 }] : [])], explore: { state: 0 }, lastOwnerAction: 1000n, finalTs: 1n, shieldUntil: 0n };
   const FS = { mode: 'play', season: CARD_SEASON, citizen: { faction: 0 }, holdings: [home], nowBell: 10, chain: { now: () => 1000 }, land: { stage: 'final' }, inFlight: 0, provinces: new Map([['2,0', { province: { p: 2, q: 0, resolvedNext: 10, entries: [entry], ticketCohorts: [] } }]]),
     devnetPlay: { relay: ORIGIN, seasonId: '4' }, marchWaitOn: true, localPlay: null, ...over };
-  FS.compose = { holding: home, host: { ...entry, troops: 500 }, origin: { p: 2, q: 0 }, stance: 1, retreat: 'never', ratio: null, tip: String(tipOptions(CARD_SEASON)[0].lamports), quick: [], dest: { p: 4, q: -1, tile: 60 }, route: { hexes: 13, dirs: [0], provinces: [{ p: 2, q: 0 }, { p: 4, q: -1 }], secs: 1800 }, earliest: 12, arriveBell: 12 };
+  FS.compose = { holding: home, host: { ...entry, troops: 500, ...now.host }, origin: { p: 2, q: 0 }, stance: 1, retreat: 'never', ratio: null, tip: String(tipOptions(CARD_SEASON)[0].lamports), quick: [], dest: { p: 4, q: -1, tile: 60 }, route: { hexes: 13, dirs: [0], provinces: [{ p: 2, q: 0 }, { p: 4, q: -1 }], secs: 1800 }, earliest: 12, arriveBell: 12, ...compose };
   return String(marchCard(FS));
 }
+test('a card that cannot be sent says why beside its grey button, not that pressing waits; one that waits for its turn, or can be sent, keeps its rule', () => {
+  const rule = c => /<p class="order-irrev order-devnet-rule">[\s\S]*?<span>([^<]*)<\/span>/.exec(c)?.[1], grey = c => /data-act="march-send-wait" disabled/.test(c), tip = String(tipOptions(CARD_SEASON)[0].lamports);
+  for (const l of ['ja', 'en']) {
+    setLang(l);
+    const says = (...x) => { const c = guestOrderCard(cardOf(...x), { tip }); return [grey(c), rule(c)]; }, waits = says()[1];
+    assert.match(waits, l === 'ja' ? /押せば待ちます/ : /pressing waits/);
+    // an army that has just left, and one that rests
+    assert.deepEqual(says({}, { away: true }), [true, failureText({ code: 'HostInTransit' })]);
+    assert.deepEqual(says({}, { host: { readyBell: 40 } }), [true, failureText({ code: 'Cooldown' })]);
+    // the turn before it is not finished: a press waits, and while it does the card says what it waits for
+    const lag = { provinces: new Map([['2,0', { province: { p: 2, q: 0, resolvedNext: 8, entries: [], ticketCohorts: [] } }]]) };
+    assert.deepEqual(says(lag), [false, waits]); assert.deepEqual(says(lag, {}, { pending: { untilBell: 12 } }), [true, waits]); assert.deepEqual(says({}, {}, { sending: true }), [true, waits]);
+    assert.equal(rule(guestOrderCard(cardOf({}, { away: true }), { tip, left: true })), l === 'ja' ? '命令を送っています。もう取り消せません。このカードを閉じても、軍勢は出発します。' : 'The order is being sent. It can no longer be taken back. The host leaves even if you close this card.');
+  }
+  setLang('ja');
+});
+
 const TIPS = m => [...m.matchAll(/<input type="radio" name="tip" data-bind="tip" value="(\d+)"([^>]*)>/g)].map(x => [x[1], /disabled/.test(x[2]), /checked/.test(x[2])]);
 
 test('the order card as this player reads it: no word of a wallet, only the tip the operator pays; everything else as it is', () => {

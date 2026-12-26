@@ -52,12 +52,44 @@ const WHY_NOW = {
 };
 
 /**
+ * (launch-lane3, 2026-12-26) A player without a wallet: the refusals whose ordinary text speaks of a wallet, a signature, a
+ * transaction or a relay, in the words of somebody who has a village and a browser. One row for all that end the same way
+ * for them: the codes, the reason, and what to do when the refusal itself names no time.
+ */
+const GUEST = Object.fromEntries([
+  ['SponsorActNotAllowed SponsorActPaysRent', own => own('BrowserKeyNotPaid')],
+  ['SponsorActOff', () => L`運営は、いま命令の手数料を払っていません。また払うようになるまで、この村への命令は送れません。`],
+  ['SponsorMarchOff', () => marchShut()],
+  ['SponsorMarchOverCost', () => L`この進軍は、運営が払う費用の上限を超えるので、送れませんでした。`],
+  ['SponsorActNotSession', () => L`この村は、いまは別の鍵で動いています。このブラウザからは送れません。`],
+  ['SponsorActSessionExpired', () => L`この村を動かす鍵の期限が切れています。`, () => L`少し待ってから、もう一度押してください。`],
+  // (nothing went out, or it can no longer arrive: the next press starts afresh)
+  ['SponsorActPayer BlockhashExpired Expired SimulationIncomplete BadRelayAnswer', () => L`いまは送れませんでした。`, () => L`少し待ってから、もう一度押してください。`],
+  ['RelayPending', () => WHY_NOW.RelayPending(), () => L`少し待ってから、もう一度押してください。`],
+  // (it may have got through)
+  ['RelayOutcomeUnknown SendOutcomeUnknown RelayMessageChanged Unconfirmed TxUnqueryable Duplicate AlreadyProcessed', () => L`命令が世界に届いたかどうかは、まだわかりません。`, () => L`届いていれば、少したつと画面に出ます。出なければ、もう一度押してください。`],
+  // (the world's own rules)
+  ['LocalActRejected TransactionFailed SimulationFailed ProgramError InvalidTransaction', () => L`この命令は、世界に受け付けられませんでした。何も変わっていません。`, () => L`画面を見直してから、もう一度押してください。`],
+  // (a page that no longer fits its world)
+  ['RelayRejected BadSignature MessageRefused BuildFailed SignFailed TooLarge', () => L`このページが古くなっているようです。`, () => L`読み込み直してから、もう一度送ってください。`],
+].flatMap(([codes, ...say]) => codes.split(' ').map(c => [c, say])));
+
+/** What no press of a player without a wallet changes: who pays, whose key it is, one free village each. */
+const NO_PRESS = ['SponsorActNotAllowed', 'SponsorActPaysRent', 'BrowserKeyNotPaid', 'SponsorActNotSession', 'SponsorActOff', 'SponsorMarchOff', 'SponsorMarchOverCost', 'SponsorVillageUsed', 'SponsorVillageGuestUsed'];
+/**
+ * Whether the same press again can bring anything now, for the notice `n` of a refusal (app.mjs statusNow: its 「もう一度」): not
+ * before the time it names — but for a first village with a wallet, whose next press the wallet pays —, and not for NO_PRESS.
+ */
+export const pressHelps = (n, now = Date.now()) => !(n?.guest && NO_PRESS.includes(n.code)) && (!(againAt(n, now) > now / 1000) || (!n.guest && /^SponsorVillage/.test(n.code)));
+
+/**
  * The reason as it is now (WHY_NOW) and what to do about it, for a refusal that names when to ask again (fagain.mjs), and
  * for every one of the operator's limits told to a player without a wallet (`guest`): their key holds nothing to pay
  * with, so no sentence about the operator's gifts may offer that way. null: the code's ordinary text stands. `own(code)`: that text.
  */
 export function refusedNow(r, own) {
-  const why = WHY_NOW[r.code], again = againText(r), at = againAt(r), join = (...x) => x.filter(Boolean).join(lang() === 'en' ? ' ' : '');
+  const why = WHY_NOW[r.code], again = againText(r), at = againAt(r), join = (...x) => x.filter(Boolean).join(lang() === 'en' ? ' ' : ''), g = r.guest ? GUEST[r.code] : null;
+  if (g) return join(g[0](own), again || g[1]?.());
   if (!why) return null;
   // (a first village and a wallet: no wait — the next press is paid by the wallet itself, r0ze Q-VPR562-1 (b), until the
   //  operator can pay again; controller.mjs firstVillageVia)
