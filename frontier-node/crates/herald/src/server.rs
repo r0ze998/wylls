@@ -123,9 +123,6 @@ pub struct App {
     /// Opt-in local-play bootstrap provenance (`/h/status.localPlay`);
     /// `None` (and no such key) for every other herald.
     pub local_play: Option<Value>,
-    /// loud-keeper: the keeper's health file (`--keeper-health`,
-    /// `/h/status.keeper`; `crate::settling`). `None`: no such key.
-    pub keeper_health: Option<PathBuf>,
     /// The hosts `Host` (and a WS `Origin`) may name (B13).
     pub hosts: HostPolicy,
     /// Nation chat (`crate::chat`; `--chat-dir`), or `None`: `GET /h/chat/info` answers 200 `{ok:false, code:"ChatOff"}`, every
@@ -136,9 +133,6 @@ pub struct App {
     ws_clients: Mutex<std::collections::HashMap<IpAddr, usize>>,
     /// v1-load-test: the per-address limit on the `/h/*` reads (`crate::readlimit`; `--read-limit`).
     pub reads: crate::readlimit::ReadLimiter,
-    /// This herald has no world to show (its archive is damaged): the code every `/h/*` read is refused with. The
-    /// page itself is served, so a visitor is told, instead of finding a dead address.
-    pub down: Option<&'static str>,
     /// v1-herald-harden: the accept loop's header timeout and connection cap (`crate::conn`;
     /// `--header-timeout`, `--max-connections`).
     pub conn: crate::conn::ConnCfg,
@@ -280,9 +274,8 @@ impl HostPolicy {
     }
 }
 
-/// `(fold version, live clock, unread seconds)`: what a cached season answer
-/// depends on.
-type SeasonKey = (u64, Option<(u64, i64)>, Option<u64>);
+/// `(fold version, live clock)`: what a cached season answer depends on.
+type SeasonKey = (u64, Option<(u64, i64)>);
 /// A season answer: body and ETag.
 type SeasonAnswer = Arc<(Vec<u8>, String)>;
 /// A territory answer (`/h/world/wide/territory`): gzip, JSON and ETag.
@@ -320,13 +313,11 @@ impl App {
             ws: WsCfg::default(),
             ws_stats: Arc::new(WsStats::default()),
             local_play: None,
-            keeper_health: None,
             hosts: HostPolicy::default(),
             chat: None,
             cache: Mutex::new(LiveCache::default()),
             ws_clients: Mutex::new(std::collections::HashMap::new()),
             reads: crate::readlimit::ReadLimiter::new(Some(crate::readlimit::READ_LIMIT_DEFAULT)),
-            down: None,
             conn: crate::conn::ConnCfg::default(),
         }
     }
@@ -384,7 +375,6 @@ pub fn router(app: Shared) -> Router {
         .route("/gw", any(gw))
         .route("/gw/{*path}", any(gw))
         .fallback(|| async { err(StatusCode::NOT_FOUND, "NotFound") })
-        .layer(middleware::from_fn_with_state(app.clone(), down_guard))
         .layer(middleware::from_fn_with_state(reads, read_guard))
         .layer(middleware::from_fn_with_state(guard, host_guard))
         .layer(middleware::from_fn(security_headers))
@@ -424,16 +414,6 @@ async fn read_guard(State(app): State<Shared>, req: Request, next: Next) -> Resp
         }
     }
     next.run(req).await
-}
-
-/// `503` with [`App::down`]'s code for every `/h/*` read of a herald without a world.
-async fn down_guard(State(app): State<Shared>, req: Request, next: Next) -> Response {
-    match app.down {
-        Some(code) if req.uri().path().starts_with("/h/") => {
-            err(StatusCode::SERVICE_UNAVAILABLE, code)
-        }
-        _ => next.run(req).await,
-    }
 }
 
 /// Serves `router(app)` on `listener` until the future is dropped, with
@@ -629,11 +609,9 @@ fn read_fold(app: &App) -> std::sync::RwLockReadGuard<'_, Fold> {
 async fn season(State(app): State<Shared>, h: HeaderMap) -> Response {
     let entry = {
         let f = read_fold(&app);
-        // (`unreadSecs` goes on while nothing else does)
-        let key = (f.version, f.live, crate::settling::unread_secs(&f));
         let mut c = app.cache.lock().unwrap_or_else(|e| e.into_inner());
         match &c.season {
-            Some((v, e)) if *v == key => e.clone(),
+            Some((v, e)) if *v == (f.version, f.live) => e.clone(),
             _ => {
                 let Some(v) = views::season_json(&f, &app.season) else {
                     return err(StatusCode::SERVICE_UNAVAILABLE, "NoSeasonYet");
@@ -641,7 +619,7 @@ async fn season(State(app): State<Shared>, h: HeaderMap) -> Response {
                 let body = serde_json::to_vec(&v).unwrap_or_default();
                 let etag = format!("\"{}\"", &hex::encode(Sha256::digest(&body))[..32]);
                 let e = Arc::new((body, etag));
-                c.season = Some((key, e.clone()));
+                c.season = Some(((f.version, f.live), e.clone()));
                 e
             }
         }
@@ -678,10 +656,6 @@ async fn season(State(app): State<Shared>, h: HeaderMap) -> Response {
 }
 
 async fn status(State(app): State<Shared>) -> Response {
-    let keeper = app
-        .keeper_health
-        .as_ref()
-        .map(|p| crate::settling::read_file(p));
     let f = read_fold(&app);
     let a = f.st.alarms;
     let mut v = json!({
@@ -702,13 +676,6 @@ async fn status(State(app): State<Shared>) -> Response {
     let ss = crate::views::season_state(&f);
     if !ss.is_empty() {
         v["season"] = Value::Object(ss.into_iter().map(|(k, x)| (k.to_string(), x)).collect());
-    }
-    // loud-keeper: whether the turns are being settled (from the chain), and the keeper's own money and pace
-    v["settling"] = crate::settling::settling_json(&f);
-    v["unreadSecs"] = json!(crate::settling::unread_secs(&f));
-    if let Some(file) = keeper {
-        let now = f.live.map_or(f.st.last_time, |l| l.1);
-        v["keeper"] = crate::settling::keeper_json(file.as_deref(), now);
     }
     json_answer(&v, "no-store")
 }
