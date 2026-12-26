@@ -2136,7 +2136,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     const ap = R.applyOutcome(pv, { bell: b, residents: built.args.residents, arrivals, garrisons, arrPos, camp }, outcome, { withdrawalRestarts: !!proto });
     PACT?.after(pv, b, pactSnap, recs);
     if (DIP && DIP.start !== null) diploClash(b, built.args.residents, built.args.arrivals, outcome.fighters);
-    if (STOOD) for (const { tile, ...x } of stoodOf({ residents: built.args.residents, arrivals, fighters: outcome.fighters, foes: (m, n) => m !== n && !atPeace(m, n, b) })) {
+    if (STOOD) for (const { tile, ...x } of stoodOf({ residents: built.args.residents, arrivals, fighters: outcome.fighters, foes: (m, n) => m !== n && !atPeace(m, n, b) && !PACT?.state.over.some(x => (x.a === m && x.b === n) || (x.a === n && x.b === m)) })) {   // (nor one whose pact ran out as this turn began: it held for this battle — pactworld.mjs `over`)
       const at = { p: pv.p, q: pv.q, tile }, id = hostParts(BigInt(x.host));
       STOOD.push({ ...x, village: `${id.p},${id.q},${id.site}`, bell: b, told: bellOf(t), at, ...whatAt(at) });
     }
