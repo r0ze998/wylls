@@ -57,6 +57,18 @@ case $1 in
       cargo test --locked -p keeper --lib -- --exact "pace::$t" --include-ignored --nocapture > "$out/$t.$n" 2>&1 &
     done; done; wait
     for f in "$out"/*; do echo "##### $f"; grep -E "passes, p50|the longest pass|transactions a turn|marches: |turns behind|turns settled|caught up|the slowest: march|^test |panicked" "$f" | cut -c1-900; done ;;
+  knobs-*) # <shared>-<limit>-<gap>: the measuring copy of the model (knobs.py): World 4's repair and the hard cases
+    IFS=- read -r _ SHARED LIMIT GAP <<< "$1"; export SHARED LIMIT GAP; [[ $LIMIT == 10 ]] && unset LIMIT; [[ $GAP == 400 ]] && unset GAP
+    cargo test --locked -p keeper --lib --no-run || exit 1
+    out=$RUNNER_TEMP/said; mkdir -p "$out"; a=0; b=0; c=0
+    for x in table_of_the_repair:774 table_of_the_repair:1049 table_of_the_repair:1337 table_of_marches:1 table_of_stops:1 \
+      fkc_pace_a_stop_of_100_turns_is_caught_up:1 fkc_pace_a_stop_of_100_turns_is_caught_up:2 fkc_pace_a_stop_with_600_marches_in_the_air_loses_none:1 \
+      fkc_pace_a_stop_with_600_marches_in_the_air_loses_none:2 fkc_pace_67_provinces_are_settled_every_turn:1 fkc_pace_60_marches_a_turn_are_revealed_in_time:1; do
+      while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n; done
+      STOP=${x#*:} cargo test --locked -p keeper --lib -- --exact "pace::${x%:*}" --include-ignored --nocapture > "$out/${x/:/.}" 2>&1 &
+    done; wait
+    for f in "$out"/*; do echo "##### $f"; grep -vE '^frontier-keeper|^fclient' "$f" | grep -E "REPAIR|passes, p50|the longest pass|seconds a turn|calls a turn|transactions a turn|marches: |turns behind|turns settled|caught up|taken from|^test |panicked" | cut -c1-900; done ;;
+  rehearsecompile) cargo test --locked -p keeper --features playable-lane --lib --no-run; a=$?; b=0; c=0 ;;
   stoptrace) # a quiet world that stood still for 761 turns, step by step
     a=0; b=0; c=0; sed -i 's/for (turns, orders) in \[(300, 0), (761, 0), (300, ORDERS)\]/for (turns, orders) in [(761, 0)]/' crates/keeper/src/pace.rs
     cargo test --locked -p keeper --lib -- --exact pace::table_of_stops --include-ignored --nocapture 2>&1 | grep -vE 'throttled|money ok|^ *(Compiling|Finished|Running)' | cut -c1-900 ;;
