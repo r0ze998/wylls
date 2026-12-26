@@ -1,5 +1,6 @@
-// The three shell scripts that keep a world on a Mac going, run as programs: mac-tunnel.sh, mac-job.sh, world-watch-loop.sh. The herald, the
-// tunnel, launchctl, `ps` and Node are made up; nothing of a real world is asked, no network, no key. (The jobs themselves: mac-lib.test.mjs.)
+// The three shell scripts that keep a world on a Mac going, run as programs: mac-tunnel.sh, mac-job.sh, world-watch-loop.sh; and the commands
+// that the guide gives to a person. The herald, the tunnel, launchctl, `ps`, Node and the channel are made up; nothing of a real world is asked,
+// no network, no key. (The jobs themselves: mac-lib.test.mjs. The questions of ask-secrets.mjs: ask-secrets.test.mjs.)
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -46,12 +47,35 @@ test('mac-tunnel.sh: an error line is no name, and the same name again leaves th
   await go('INF | https://made-up-name.trycloudflare.com |'); assert.deepEqual([lines(kicks).length, asked], [1, 1]);
 });
 
-test('the guide\'s own command for alert.env, done a second time: what a person filled in stays', slow, async () => {
-  const home = mk('home'), f = path.join(home, '.wylls-watch/world-4/alert.env'), guide = fs.readFileSync(path.join(MAC, 'README.md'), 'utf8');
-  const block = guide.split('```').find((b) => b.includes('mkdir -p') && b.includes('alert.env.example')); assert.ok(block, 'the guide has it');
-  put(path.join(home, 'guide.sh'), `cd "${path.resolve(DEVNET, '../..')}"\n${block}`); const go = async () => { const c = run(path.join(home, 'guide.sh'), [], { HOME: home }); await c.done; return c.out; };
-  await go(); assert.equal(fs.statSync(f).mode & 0o777, 0o600); assert.equal(fs.readFileSync(f, 'utf8'), fs.readFileSync(path.join(DEVNET, 'production/env/alert.env.example'), 'utf8'));
-  fs.writeFileSync(f, 'WYLLS_ALERT_FORMAT=slack\n'); await go(); assert.equal(fs.readFileSync(f, 'utf8'), 'WYLLS_ALERT_FORMAT=slack\n');
+/** A person at a real terminal (a pseudo-terminal of Python's): one answer at each "  > ", then what the screen holds and the exit code. */
+const TERMINAL = `import json, os, pty, select, sys, time
+o = json.loads(sys.argv[1]); pid, fd = pty.fork()
+if pid == 0: os.execve('/bin/sh', ['/bin/sh', '-c', o['script']], o['env'])
+seen, asked, end = b'', 0, time.time() + 40
+while time.time() < end:
+    if not select.select([fd], [], [], 0.2)[0]: continue
+    try: more = os.read(fd, 65536)
+    except OSError: break
+    if not more: break
+    seen += more
+    while seen.count(b'  > ') > asked and asked < len(o['answers']):
+        os.write(fd, o['answers'][asked].encode()); asked += 1
+print(json.dumps({'screen': seen.decode('utf-8', 'replace'), 'asked': asked, 'code': os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])}))
+`;
+test('the guide\'s own command for whom the watch tells, in a real terminal: nothing that is typed stands on the screen, the file is right, and the terminal is as it was', slow, async () => {
+  const home = mk('home'), f = path.join(home, '.wylls-watch/world-4/alert.env'), got = [];
+  const s = http.createServer((q, r) => { got.push(`${q.method} ${q.url.slice(0, 9)}`); r.writeHead(204).end(); q.resume(); }); servers.push(s); await new Promise((r) => { s.listen(0, '127.0.0.1', r); });
+  const block = fs.readFileSync(path.join(MAC, 'README.md'), 'utf8').split('```').find((b) => b.includes('ask-secrets.mjs')); assert.ok(block, 'the guide has it'); put(path.join(home, 'terminal.py'), TERMINAL);
+  const at = `http://127.0.0.1:${s.address().port}`, HOOK = `${at}/a/SECRET-${'x'.repeat(1500)}`, BEAT = `${at}/b/SECRET-b`; // (a line of an ordinary terminal ends after 1,024 characters)
+  const sit = async (answers) => {
+    const o = { script: `cd "${path.resolve(DEVNET, '../..')}" && ${block.trim()}; code=$?; stty -a; exit $code`, answers, env: { PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`, HOME: home, TERM: 'xterm' } };
+    const c = spawn('python3', [path.join(home, 'terminal.py'), JSON.stringify(o)], { env: { PATH: '/usr/bin:/bin:/usr/local/bin' }, detached: true, stdio: ['ignore', 'pipe', 'inherit'] }); started.push(c); let out = ''; c.stdout.on('data', (d) => { out += d; }); await new Promise((r) => { c.on('close', r); });
+    const r = JSON.parse(out); assert.equal(r.asked, answers.length, r.screen); assert.doesNotMatch(r.screen, /SECRET/); assert.match(r.screen, /[\s;]echo\b/, 'keys are shown again'); assert.doesNotMatch(r.screen, /-echo\b|-icanon\b/); return r;
+  };
+  const stopped = await sit(['4\r', `${HOOK}\r`, '\x03']); assert.equal(stopped.code, 130, stopped.screen); assert.deepEqual([got, fs.existsSync(f)], [[], false]);
+  const r = await sit(['4\r', `${HOOK}\r`, 'none\r', `${BEAT}\r`]); assert.equal(r.code, 0, r.screen); assert.match(r.screen, /受け取りました（1\d{3}文字、127\.0\.0\.1）/); assert.deepEqual(got, ['POST /a/SECRET', 'GET /b/SECRET']);
+  assert.equal(fs.statSync(f).mode & 0o777, 0o600); for (const l of [`WYLLS_ALERT_URL=${HOOK}`, `WYLLS_HEARTBEAT_URL=${BEAT}`]) assert.ok(lines(f).includes(l), l.slice(0, 20));
+  const before = fs.readFileSync(f, 'utf8'); assert.equal((await sit(['\r', '\r', '\r', '\r'])).code, 0); assert.equal(fs.readFileSync(f, 'utf8'), before, 'a second time, Enter alone: what a person filled in stays');
 });
 
 test('the guide\'s own commands that delete the logs after a move: World 4\'s go, also one that its job wrote a line into at the last login, and the MCP server\'s record goes with the value behind its codes. What another world still writes to stays, and so does what the keeper has read of the chain, whose files end in .log too', slow, async () => {

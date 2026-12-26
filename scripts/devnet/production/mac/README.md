@@ -28,20 +28,15 @@ The watch asks about the world, and also whether the MCP server answers and whet
 ## Putting them in (a person does this)
 
 1. Copy `mac.example.json` to a place outside the repository, fill it in, then: `node scripts/devnet/production/mac/mac-jobs.mjs --settings <file> --out <directory>`. The jobs hold the path of this checkout and of the others you name: they must stay where they are.
-2. **Say whom the watch tells.** Without this file it writes what it finds into its own log, and nobody hears of it. The addresses are secrets, so they stand in no repository and in no other settings file:
+2. **Say whom the watch tells.** Without this it writes what it finds into its own log, and nobody hears of it. In a terminal window, in the folder of this checkout:
 
     ```
-    mkdir -p -m 700 ~/.wylls-watch/world-4
-    [ -e ~/.wylls-watch/world-4/alert.env ] || install -m 600 scripts/devnet/production/env/alert.env.example ~/.wylls-watch/world-4/alert.env
+    node scripts/devnet/production/ask-secrets.mjs alert --world 4
     ```
 
-    (A file that is there already stays as it is.) Fill in two things; the file says how. `WYLLS_ALERT_FORMAT` with `WYLLS_ALERT_URL` is your channel (Discord, Slack, ntfy). `WYLLS_HEARTBEAT_URL` is an outside service that tells you when the pings from here stop: nothing else notices that this Mac sleeps, is off or has no network. Write `none` there if you do without it. Then send yourself a test, and look whether it arrives:
+    It asks (in Japanese; `--en` for English) and shows nothing of what you paste. It wants two addresses. `WYLLS_ALERT_URL` is your channel: a Discord or Slack webhook, or an ntfy topic. `WYLLS_HEARTBEAT_URL` is an outside service that tells you when the pings from here stop: nothing else notices that this Mac sleeps, is off or has no network. Answer `none` if you do without it. Then it sends a test message: look whether it arrives. Only after that it writes `~/.wylls-watch/world-4/alert.env`, which nobody but you can read. The addresses are secrets, so they stand in no repository and in no other settings file.
 
-    ```
-    node scripts/devnet/alert.mjs --test --env-file ~/.wylls-watch/world-4/alert.env
-    ```
-
-    `mac-jobs.mjs` says WARN as long as one of the two is missing.
+    To change one later, start it again: Enter keeps a value. To send a test by itself: `node scripts/devnet/alert.mjs --test --env-file ~/.wylls-watch/world-4/alert.env`. `mac-jobs.mjs` says WARN as long as one of the two is missing.
 3. Read the files. Then `cp <directory>/*.plist ~/Library/LaunchAgents/`.
 4. They start at your next login. To load one now: `launchctl bootstrap gui/$UID ~/Library/LaunchAgents/<label>.plist`. What runs already, started by hand, goes on; its job stays away until the next restart.
 5. Look: `launchctl print gui/$UID/<label>`, and the `launchd-w4-*.log` files in your log directory.

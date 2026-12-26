@@ -191,17 +191,18 @@ async function ping(url, fetch) {
   try { const r = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(10_000) }); await r.text?.().catch(() => {}); return r.status < 300 ? 'ok' : `HTTP ${r.status}`; } catch (e) { return netError(e, 10).en; }
 }
 
-/** --test: a message to the channel, a ping to the outside heartbeat, and what is still open. → {code: 0 | 1 not taken | 2 no channel, lines} */
+/** --test: a message to the channel, a ping to the outside heartbeat, and what is still open. → {code: 0 | 1 not taken | 2 no channel, lines,
+ *  refused: why the channel did not take it, beat: 'ok' or why not}, null where there was nothing to ask */
 export async function tryOut(env, { fetch = globalThis.fetch } = {}) {
-  const ch = channelOf(env), lines = [];
+  const ch = channelOf(env), lines = []; let refused = null, beat = null;
   let code = ch.format === 'none' ? 2 : 0;
   if (!code) {
-    const why = await deliver(ch, { title: 'WYLLS watch: test', text: ch.lang === 'ja' ? 'これは試しの知らせです。届いていれば設定は正しいです。' : 'This is a test. If you can read it, the channel works.', urgent: false }, [], fetch);
+    const why = refused = await deliver(ch, { title: 'WYLLS watch: test', text: ch.lang === 'ja' ? 'これは試しの知らせです。届いていれば設定は正しいです。' : 'This is a test. If you can read it, the channel works.', urgent: false }, [], fetch);
     lines.push(why ? `the test message was NOT taken (${why})` : `the ${ch.format} channel took the test message; look whether it arrived`);
     if (why) code = 1;
   }
-  if (ch.heartbeat) { const how = await ping(ch.heartbeat, fetch); lines.push(how === 'ok' ? 'the outside heartbeat took a ping; look whether that service shows it' : `the outside heartbeat did NOT take the ping (${how})`); if (how !== 'ok') code ||= 1; }
-  return { code, lines: [...lines, ...holes(env).map((h) => `WARN ${h.text}`)] };
+  if (ch.heartbeat) { const how = beat = await ping(ch.heartbeat, fetch); lines.push(how === 'ok' ? 'the outside heartbeat took a ping; look whether that service shows it' : `the outside heartbeat did NOT take the ping (${how})`); if (how !== 'ok') code ||= 1; }
+  return { code, lines: [...lines, ...holes(env).map((h) => `WARN ${h.text}`)], refused, beat };
 }
 
 /** One run: read, decide, send, remember. `io` = {fetch, now}. → {code, state, message} */
@@ -222,10 +223,12 @@ export async function run({ reportText, state, env, dryRun = false }, { fetch = 
   return { code: error ? 1 : 0, message, state: { ...base, lastError: error ?? (ch.format !== 'none' && !message ? state?.lastError ?? null : null), lastSentAt: message && !error && ch.format !== 'none' ? now : state?.lastSentAt ?? null, heartbeat: beat, outside: outsideOf(env), ...told } };
 }
 
-/** KEY=VALUE lines (no quotes, no expansion, as systemd's EnvironmentFile=). Only its owner may read the file. */
+/** KEY=VALUE lines (no quotes, no expansion, as systemd's EnvironmentFile=). */
+export const envOf = (text) => Object.fromEntries(String(text).split('\n').map((l) => /^([A-Z_]+)=(.*)$/.exec(l.trim())).filter(Boolean).map((m) => [m[1], m[2]]));
+/** The settings file. Only its owner may read it. (production/ask-secrets.mjs asks for what stands in it.) */
 export function readEnvFile(file) {
   if (fs.statSync(file).mode & 0o077) throw new Error('the alert settings file can be read by others: chmod 600 it');
-  return Object.fromEntries(fs.readFileSync(file, 'utf8').split('\n').map((l) => /^([A-Z_]+)=(.*)$/.exec(l.trim())).filter(Boolean).map((m) => [m[1], m[2]]));
+  return envOf(fs.readFileSync(file, 'utf8'));
 }
 
 // (realpath: a server starts this through the link /opt/wylls/current, and import.meta.url is always the real path)
