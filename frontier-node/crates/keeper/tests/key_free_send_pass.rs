@@ -21,7 +21,7 @@ use std::path::Path;
 const PREFIXES: [&str; 4] = ["tg6_", "fkc_", "v290_", "test_gaps_6_"];
 
 /// Every lib test the filter selects (module path as `cargo test` prints it).
-const SELECTED: [&str; 122] = [
+const SELECTED: [&str; 130] = [
     "engine::tests::tg6_hundred_send_pass_refreshes_every_16_sends",
     "engine::tests::tg6_send_pass_refreshes_after_15_seconds",
     "engine::tests::tg6_sent_reveal_requests_32000_cu_per_lane",
@@ -69,6 +69,10 @@ const SELECTED: [&str; 122] = [
     "health::tests::fkc_health_the_turns_behind_are_paid_first",
     // keeper-reserve: a top-up reaches the writes that need it
     "health::tests::fkc_reserve_money_taken_out_is_not_money_spent",
+    "health::tests::fkc_health_after_a_catch_up_the_days_count_until_the_rent_is_back",
+    "health::tests::fkc_health_turns_nobody_has_looked_at_hold_their_rent_if_settled",
+    "health::tests::fkc_health_a_keeper_that_gets_nothing_done_says_why",
+    "health::tests::fkc_health_a_lost_march_is_said_once",
     "front::tests::fkc_reserve_the_old_spare_was_the_archives_rent",
     "front::tests::fkc_reserve_every_write_kind_is_listed",
     "tests::fkc_reserve_money_sent_later_is_seen_without_a_restart",
@@ -84,11 +88,13 @@ const SELECTED: [&str; 122] = [
     "tests::fkc_marches_a_turn_opens_at_its_end_if_its_marches_are_known",
     "tests::fkc_marches_a_lost_anchor_goes_out_again_in_the_same_pass",
     "tests::fkc_pace_the_last_send_of_a_pass_posts_no_anchor",
+    "tests::fkc_loud_passes_that_all_fail_are_said",
     "tests::fkc_loud_a_restart_is_no_reason_for_a_warning",
     "tests::fkc_marches_a_reveal_goes_on_after_a_restart",
     "tests::fkc_marches_open_windows_do_not_wait_for_other_anchors",
     "tests::fkc_marches_the_wide_land_asks_for_the_turn_it_waits_for",
     "tests::fkc_marches_a_failed_look_does_not_count_as_served",
+    "tests::fkc_loud_a_lost_march_is_counted_by_one_process",
     "tests::fkc_pace_a_pass_sends_what_it_has_planned",
     // keeper-pace: the whole keeper against a model of the public node
     "pace::fkc_pace_67_provinces_are_settled_every_turn",
@@ -108,6 +114,7 @@ const SELECTED: [&str; 122] = [
     "engine::tests::fkc_marches_the_window_that_closes_first_goes_first",
     "engine::tests::fkc_marches_what_stands_on_chain_is_not_sent_again",
     "engine::tests::fkc_marches_a_reveal_is_repeated_when_it_could_have_landed",
+    "engine::tests::fkc_loud_sends_that_fail_are_remembered_until_one_works",
     "reads::tests::fkc_marches_a_failed_read_is_made_again",
     "play::reveal_secrecy_keyfree_tests::fkc_marches_the_marches_of_a_turn_are_read_together",
     "play::reveal_secrecy_keyfree_tests::fkc_marches_only_open_windows_are_looked_at",
@@ -118,6 +125,7 @@ const SELECTED: [&str; 122] = [
     "play::reveal_secrecy_keyfree_tests::fkc_marches_a_round_not_served_yet_is_waited_for",
     "play::reveal_secrecy_keyfree_tests::fkc_marches_what_is_known_from_before_misses_no_march",
     "play::reveal_secrecy_keyfree_tests::fkc_marches_the_marches_of_a_turn_are_settled_together",
+    "play::reveal_secrecy_keyfree_tests::fkc_marches_one_refused_too_often_counts_as_lost",
     "pace::fkc_pace_60_marches_a_turn_are_revealed_in_time",
     "pace::fkc_pace_a_stop_with_600_marches_in_the_air_loses_none",
     "pace::fkc_pace_a_keeper_that_dies_in_a_window_reveals_its_marches",

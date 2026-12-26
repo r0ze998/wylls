@@ -156,6 +156,7 @@ pub fn season_json(f: &Fold, s: &SeasonStatic) -> Option<Value> {
     // loud-keeper: whether the turns are being settled (the page says so
     // when they are not; it reads this record once a turn).
     v["settling"] = crate::settling::settling_json(f);
+    v["unreadSecs"] = json!(crate::settling::unread_secs(f));
     Some(v)
 }
 

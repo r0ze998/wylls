@@ -726,6 +726,8 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             // The spending seen by earlier processes of this keeper.
             health.money_log =
                 health::MoneyLog::decode(&j.cursor(health::SAMPLES_CURSOR)?.unwrap_or_default());
+            let judged = j.cursor(health::JUDGED_CURSOR)?;
+            health.judged = judged.and_then(|at| at.parse().ok());
         }
         Ok(Keeper {
             addrs: Addresses::new(cfg.program, cfg.season_id),
@@ -1043,6 +1045,13 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
     /// last read (no RPC call), says what is new in the log and rewrites the
     /// health file. `fresh`: the balances were just read from the chain.
     fn beat(&mut self, fresh: bool) {
+        for closed in std::mem::take(&mut self.play.lost) {
+            self.health.march_lost(closed, false);
+        }
+        #[cfg(feature = "playable-lane")]
+        for closed in std::mem::take(&mut self.expeditions.lost) {
+            self.health.march_lost(closed, true);
+        }
         self.see_world();
         self.health
             .beat_from(fresh, &self.engine, &self.payers, self.journal.as_ref());
@@ -1090,7 +1099,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         let wide = std::iter::empty();
         let provinces = rings.chain(wide).collect();
         let regions = self.cfg.regions.len().max(1);
-        self.health.world = health::World {
+        let mut world = health::World {
             genesis: self.season.as_ref().map(|s| s.genesis_ts),
             end: self
                 .season
@@ -1098,7 +1107,8 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 .map(|s| s.end_bell)
                 .filter(|b| *b != u32::MAX),
             archive_turns,
-            locked: self.beacon.bells_held(turn, archive_turns),
+            back: BTreeMap::new(),
+            unread: self.beacon.unread(turn, archive_turns),
             archived: self.archive.archived_bells * 1_000 / regions as u64,
             regions: if self.cfg.has_role("beacon") {
                 self.cfg.regions.len() as u64
@@ -1111,6 +1121,10 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 .map_or(frontier_abi::layout::RENT_PER_BYTE, |r| r.per_byte()),
             provinces,
         };
+        for a in self.beacon.anchors.values().filter(|a| !a.archived) {
+            world.holds(a.a, 1);
+        }
+        self.health.world = world;
     }
 
     /// The Season as far as the money needs it. (A pass reads it itself, with
@@ -1129,10 +1143,11 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
     }
 
     /// What `--check-funding` has to know of the world besides its money,
-    /// in four reads: how far the first six rings are settled (at most 91
-    /// Provinces; the turns behind cost money too), and how many of the last
-    /// two days' turns are on chain, by the anchors of one region (what they
-    /// hold comes back, what is not there yet is still to be locked).
+    /// in seven reads: how far the first six rings are settled (at most 91
+    /// Provinces; the turns behind cost money too), and by the anchors of one
+    /// region what the turns hold and when that comes back. (Turns that were
+    /// settled after a stop hold it for longer: the four days before the first
+    /// unsettled turn are looked at.)
     async fn look_at_world(&mut self, now: i64) -> fclient::ports::PortResult<()> {
         use permutation_rules::frontier::geometry::{ring_provinces, ProvinceCoord};
         let w = &mut self.health.world;
@@ -1154,12 +1169,19 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 w.provinces.push((at, p.resolved_next));
             }
         }
-        let last = turn.saturating_sub(w.archive_turns)..turn;
+        let settled = w.provinces.iter().map(|p| p.1).min().unwrap_or(turn);
+        let last = settled.min(turn).saturating_sub(2 * w.archive_turns)..turn;
         let keys: Vec<_> = last.map(|b| self.addrs.anchor(b, region)).collect();
         if !keys.is_empty() {
+            let regions = self.cfg.regions.len() as u64;
             let got = self.port.accounts(&keys, 0).await?;
-            w.locked = got.into_iter().filter_map(ours).count() as u32;
+            for a in got.into_iter().filter_map(ours) {
+                if let Ok(anchor) = fclient::decode::BellAnchor::decode(&a.data) {
+                    w.holds(anchor.a, regions);
+                }
+            }
         }
+        w.unread = 0..0; // (these are looked at now)
         Ok(())
     }
 
@@ -1504,7 +1526,24 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
     }
 
     /// One slot of work. Returns early (idle) when the slot has not moved.
+    ///
+    /// keeper-silent: a pass that fails is remembered, and said once every
+    /// pass has failed for a while: the duties say nothing then. (A long
+    /// history is read in parts, and each part ends its pass.)
     pub async fn tick(&mut self) -> Result<TickReport, String> {
+        let r = self.pass().await;
+        match &r {
+            Err(why) if !why.contains(clusterfeed::IN_CHUNKS) => {
+                self.health.saw_pass(Some(why));
+                self.beat(false);
+            }
+            Ok(rep) if rep.idle && !self.season_closed => {}
+            _ => self.health.saw_pass(None),
+        }
+        r
+    }
+
+    async fn pass(&mut self) -> Result<TickReport, String> {
         let clock = self.port.clock().await.map_err(|e| e.to_string())?;
         let (slot, now) = (clock.slot, clock.unix_timestamp);
         self.health.saw_clock(now);
@@ -1575,9 +1614,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             self.play.new_anchors();
         }
         let mut t_phase = crate::clock::now();
-        crate::clock::trace("pass".into());
         let mut phase = |rep: &mut TickReport, name: &'static str, reads: u64| {
-            crate::clock::trace(format!("  {name} took {} s", t_phase.elapsed().as_secs()));
             rep.phases
                 .push((name, t_phase.elapsed().as_millis() as u64, reads));
             t_phase = crate::clock::now();
@@ -1868,7 +1905,6 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             // catch-up. No game write is sent until this shared gate runs.
             let feed_from = self.health.now();
             let result = self.refresh_discovery(None).await;
-            crate::clock::trace(format!("  feed read in {:?} s: {:?}", self.health.now().zip(feed_from).map(|(a, b)| a - b), result.as_ref().err()));
             // keeper-stall2: the feed just read names this engine's own
             // landings (finalized); end them now, with no RPC read, so this
             // tick's duties plan on them instead of on a write still "sent".
@@ -2405,7 +2441,6 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             }
         }
         self.beacon.marches = self.waiting();
-        crate::clock::trace(format!("    late anchors: marches wait {:?}", self.beacon.marches));
         let planned = self
             .beacon
             .plan_late(
@@ -2424,7 +2459,6 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         // One that landed after the last look: its window is running. Its
         // marches first, then new anchors.
         let running = std::mem::take(&mut self.beacon.found) > 0;
-        crate::clock::trace(format!("    planned {:?}, running {running}, to send {:?}", planned.is_ok(), self.engine.send_candidates(Some(&ANCHOR_KINDS)).len()));
         if running && t.polled() {
             self.play.new_anchors();
         }
@@ -2626,6 +2660,10 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             }
             let sent = r.sent;
             failed = self.plan_reveals(t).await?;
+            if failed.is_empty() && !self.play.stale {
+                self.health.judged_to = Some(t.now);
+                self.health.undecided = self.undecided();
+            }
             self.send_reveals(t.slot, r).await;
             served = self.to_reveal() == 0 && failed.is_empty();
             if !t.polled() || served || began.elapsed() >= MARCHES_FOR {
@@ -2640,16 +2678,6 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             self.beat(false);
             tokio::time::sleep(LOOK_AFTER).await;
             self.play.feed_read = true; // (this pass has read it)
-        }
-        crate::clock::trace(format!("    marches took {} s: served {served}, left {}, failed {failed:?}, held {:?}", began.elapsed().as_secs(), self.to_reveal(), self.engine.held_keys().len()));
-        let bell = t.clock.bell_at(t.now).unwrap_or(0);
-        for (k, d) in self.play.index.departs.iter().filter(|(_, d)| d.arrive < bell) {
-            let st = self.play.transits.get(k).map(|s| (s.tstate, s.transit_slot, s.slot_moved, s.stands, s.refused, s.missed, s.reveal_done, s.outranked));
-            if st.is_some_and(|s| s.3 || s.6) || self.play.index.settled.contains_key(k) {
-                continue;
-            }
-            let open: Vec<u8> = self.beacon.anchors.keys().filter(|a| a.0 == d.arrive).map(|a| a.1).collect();
-            crate::clock::trace(format!("      open {k:?} of turn {} (anchors held of {} regions): {st:?}", d.arrive, open.len()));
         }
         for why in failed {
             self.alert(t.slot, "marches", format!("not planned, retried: {why}"));
@@ -2732,7 +2760,6 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         }
         self.play.feed_read = true;
         self.known_only(shut);
-        crate::clock::trace(format!("  known marches: they wait {:?}", self.waiting()));
         let served = self.marches(t, r).await;
         self.known_only(false);
         if shut {
@@ -2741,6 +2768,15 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             self.engine.set_feed_ready(false);
         }
         served
+    }
+
+    /// [`health::Health::undecided`].
+    fn undecided(&self) -> Option<i64> {
+        #[cfg(feature = "playable-lane")]
+        let wide = self.expeditions.undecided;
+        #[cfg(not(feature = "playable-lane"))]
+        let wide = None;
+        self.play.undecided.into_iter().chain(wide).min()
     }
 
     fn known_only(&mut self, stale: bool) {
@@ -2764,7 +2800,6 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         r: &mut crate::engine::StepReport,
     ) -> Result<(), String> {
         let kept = self.port.feed_kept().await;
-        crate::clock::trace(format!("  left open? {kept:?} kept, held {:?}", self.engine.held_keys().len()));
         // (a read that fails is made again in the next part)
         if kept == Cursor(0) || self.refresh_discovery(Some(kept)).await.is_err() {
             return Ok(());
@@ -3270,6 +3305,8 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             // loud-keeper: the money and the pace in one place each.
             "funding": self.health.funding.as_ref().map(health::Funding::json),
             "settling": self.health.settling.as_ref().map(health::settling_json),
+            "stuck": self.health.stuck_json(),
+            "lost": self.health.lost.json(),
             "refusals": self.refusals_status(slot),
             "kinds": kinds,
             "pools": {
@@ -3464,6 +3501,13 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         if let Some(s) = &self.health.settling {
             line("frontier_keeper_turns_behind", s.lag().to_string());
             line("frontier_keeper_provinces_late", s.late.to_string());
+        }
+        let stuck = self.health.stuck_json()["secs"].as_u64().unwrap_or(0);
+        line("frontier_keeper_stuck_seconds", stuck.to_string());
+        let lost = self.health.lost;
+        for (kind, n) in [("ordinary", lost.ordinary), ("wide", lost.wide)] {
+            let name = format!("frontier_keeper_marches_lost{{kind=\"{kind}\"}}");
+            line(&name, n.to_string());
         }
         line(
             "frontier_keeper_contested_bells",
@@ -5547,6 +5591,72 @@ mod tests {
         assert!(sent(&"log:6:0".into()));
     }
 
+    /// keeper-silent: a node that answers no read: every pass ended with a
+    /// bare `tick: …` in the log and nothing in the health file.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_loud_passes_that_all_fail_are_said() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let mut k = ksp_keeper(0, 750_000_000);
+        k.start().await.unwrap();
+        let said = |k: &fkc::FkcKeeper, w: &str| k.health.lines.iter().any(|l| l.contains(w));
+        k.port.inner.fail_reads.store(true, SeqCst);
+        for i in 0..70 {
+            k.port
+                .inner
+                .set_clock(fkc::SLOT + 1 + i, 1_000_000 + i as i64);
+            assert!(k.tick().await.is_err());
+            let by = &k.status_json(fkc::SLOT, 1_000_000, None)["stuck"]["by"];
+            assert_eq!(by == "pass", i >= 60, "after {i} s: {by}");
+            assert_eq!(said(&k, "every pass fails"), i >= 60);
+            // (the ticks within a slot do nothing, and end well)
+            assert!(k.tick().await.unwrap().idle);
+            tokio::time::advance(Duration::from_secs(1)).await;
+        }
+        assert!(k
+            .metrics_text(fkc::SLOT, None)
+            .contains("frontier_keeper_stuck_seconds 70\n"));
+        k.port.inner.fail_reads.store(false, SeqCst);
+        for i in 100..102 {
+            k.port.inner.set_clock(fkc::SLOT + i, 1_000_000 + i as i64);
+            k.tick().await.unwrap();
+        }
+        assert!(said(&k, "it works again"));
+        assert!(k.health.stuck_json().is_null());
+        // The history holds a record this program does not know: from then on
+        // it leaves the game alone, for good.
+        k.engine.block_feed(feedguard::FeedBlock {
+            seq: 9,
+            slot: 1,
+            signature: "5x".into(),
+            reason: "unsupported".into(),
+        });
+        for secs in [0, 20] {
+            tokio::time::advance(Duration::from_secs(secs)).await;
+            k.beat(false);
+            let want = json!({"by": "feed", "secs": secs, "times": 1});
+            assert_eq!(k.health.stuck_json(), want);
+        }
+    }
+
+    /// keeper-silent: up to when the marches are judged is kept for the next
+    /// process: not before a march that has been counted (its window closes a
+    /// moment later), and not after one that can still turn out to have landed.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_loud_a_lost_march_is_counted_by_one_process() {
+        for (undecided, want) in [(None, 1_000_002), (Some(999_950), 999_949)] {
+            let mut k = ksp_keeper(0, 750_000_000);
+            k.start().await.unwrap();
+            k.beat(false);
+            k.health.judged_to = Some(1_000_000);
+            k.health.undecided = undecided;
+            k.play.lost.push(Some(1_000_002));
+            k.beat(false);
+            assert_eq!(k.health.lost.ordinary, 1);
+            let kept = k.journal.as_ref().unwrap().cursor(health::JUDGED_CURSOR);
+            assert_eq!(kept.unwrap(), Some(want.to_string()));
+        }
+    }
+
     /// keeper-marches: on a public node a pass sends what it has planned, for
     /// five minutes and what is left of a part. (Every send takes a second
     /// here.) On a chain of its own it stays with one part.
@@ -5821,15 +5931,16 @@ mod tests {
                 k.port.inner.put(at, ours(data));
             }
             for b in 762 - anchors..762 {
-                k.port.inner.put(k.addrs.anchor(b, 0), ours(vec![0; 144]));
+                let posted = i64::from(b + 1) * 600 + 40;
+                let data = crate::testkit::bell_anchor(7, b, 0, posted, 1);
+                k.port.inner.put(k.addrs.anchor(b, 0), ours(data));
             }
             let (_, lines) = k.check_funding().await.unwrap();
             let f = k.health.funding.clone().unwrap();
-            assert_eq!(
-                (f.behind, k.health.world.locked),
-                (761 - next, anchors),
-                "{lines:?}"
-            );
+            // (each turn's 16 anchors come back 288 turns after the next one)
+            let back: Vec<_> = (762 - anchors..762).map(|b| (b + 289, 16)).collect();
+            assert_eq!(k.health.world.back, back.into_iter().collect());
+            assert_eq!(f.behind, 761 - next, "{lines:?}");
             let behind = lines.iter().filter(|l| l.contains("760 turns behind"));
             assert_eq!(behind.count(), usize::from(next == 1), "{lines:?}");
             asked.push(f.to_add(60));
@@ -5846,7 +5957,10 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn fkc_loud_a_restart_is_no_reason_for_a_warning() {
         use fclient::abi::layout::season as ls;
-        for (turn, locked, want) in [(762, 288, health::Level::Ok), (1, 1, health::Level::Low)] {
+        for (turn, unread, want) in [
+            (762, 474..762, health::Level::Ok),
+            (1, 0..1, health::Level::Low),
+        ] {
             let mut k = reserve_keeper(2_500_000_000);
             k.cfg.feed = FeedSource::Rpc;
             k.port.inner.set_clock(fkc::SLOT, turn * 600);
@@ -5855,7 +5969,8 @@ mod tests {
             k.port.inner.put(k.addrs.season, s);
             k.start().await.unwrap();
             let f = k.health.funding.as_ref().unwrap();
-            assert_eq!((k.health.world.locked, f.level), (locked, want), "{f:?}");
+            let known = k.health.world.unread.clone();
+            assert_eq!((known, f.level), (unread, want), "{f:?}");
         }
     }
 
@@ -5879,7 +5994,7 @@ mod tests {
         k.archive.archived_bells = 40;
         k.see_world();
         let w = &k.health.world;
-        assert_eq!((w.locked, w.archived), (2, 2_500));
+        assert_eq!((w.back.values().sum(), w.archived), (32, 2_500));
         assert_eq!(w.archive_turns, health::ARCHIVE_TURNS, "no season read");
     }
 

@@ -434,10 +434,17 @@ async fn the_bill_of_a_steady_restart() {
 #[tokio::test]
 async fn on_a_public_node_a_restart_reads_the_old_bells_in_parts() {
     let mut x = steady(public);
-    let held = |x: &Fx| x.duty.bells_held(Some(B_NOW), 288);
+    // (what holds rent: the bells whose anchors are known, and those nobody
+    // has looked at yet)
+    let held = |x: &Fx| {
+        let known = x.duty.anchors.keys().map(|k| k.0);
+        let all = known.chain(x.duty.unread(Some(B_NOW), 288));
+        let all: std::collections::BTreeSet<u32> = all.collect();
+        all.range(B_NOW - 288..).count()
+    };
     assert_eq!(held(&x), 288, "those not read yet hold their rent, too");
-    assert_eq!(x.duty.bells_held(Some(3), 288), 3, "a young world");
-    assert_eq!(x.duty.bells_held(None, 288), 0, "no season read");
+    assert_eq!(x.duty.unread(Some(3), 288), 0..3, "a young world");
+    assert_eq!(x.duty.unread(None, 288), 0..0, "no season read");
     let (first, _) = x.plan().await;
     assert_eq!((first, x.duty.anchors.len()), (2, 6 * 16));
     assert_eq!(x.duty.next_bell, Some(B_NOW));
@@ -446,7 +453,7 @@ async fn on_a_public_node_a_restart_reads_the_old_bells_in_parts() {
     while x.duty.float_scan.is_some_and(|(next, to)| next < to) {
         parts.push(x.behind().await.0);
         assert_eq!(x.plan().await.0, 0, "nothing at the start of a pass");
-        assert!(held(&x) >= 288 && parts.len() < 30, "{parts:?}");
+        assert!(held(&x) == 288 && parts.len() < 30, "{parts:?}");
     }
     let all: usize = parts.iter().sum();
     println!("steady restart on a public node: {first} getMultipleAccounts in the first pass, then {parts:?}, {all} in all");
