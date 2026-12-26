@@ -1,5 +1,5 @@
-// KEEPING A VILLAGE STARTED WITHOUT A KEY APP (launch-lane3 2026-12-25). Its key lives in this browser only and cannot be
-// copied (fbrowserkey.mjs: by design). What this module does needs no key and changes nothing about it: it asks the browser
+// KEEPING A VILLAGE STARTED WITHOUT A KEY APP (launch-lane3 2026-12-25). Its key lives in this browser only; the one way out of it is
+// the recovery file (frecovery.mjs). What this module does needs no key and changes nothing about it: it asks the browser
 // not to throw the page's data away, says so where a browser does it by itself, and warns inside another app's screen, whose
 // data an ordinary browser never sees.
 // This is the part of the first load; what the start screen says of it is fkeepvillage-text.mjs. No key, no chain.

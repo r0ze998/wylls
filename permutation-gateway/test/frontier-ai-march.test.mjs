@@ -387,7 +387,8 @@ test('without --marches nothing changes: the same orders turn for turn as while 
 // ------------------------------------------------------------------ when it goes, and where it does not
 test('a keeper that is late: the turn is kept for the march until the province lets the army leave, and it is not refused once', async () => {
   let late = 375;
-  const g = await start({ keeper: () => late }), { w, op } = g, r = await settle(g, { nation: 2, home: homeFor(w, 2, x => castles(w, x, 2).length > 0) }), did = [];
+  // (stores for more than one order: in every turn it could do something else, and that is what the turn is kept from)
+  const g = await start({ keeper: () => late }), { w, op } = g, r = await settle(g, { nation: 2, home: homeFor(w, 2, x => castles(w, x, 2).length > 0), village: { stores: [900, 900, 900, 900, 0, 900, 0, 0] } }), did = [];
   await live(g, [r], { turn: w.turn() + 1 });
   late = 800;   // (a turn is finished 200 s into the next but one)
   assert.ok(await live(g, [r], { turn: w.turn() + 8, every: 40, until: () => r.posts().length > 0, seen: x => did.push([w.turn(), into(g), x.did]) }));
@@ -404,6 +405,14 @@ test('a sleeping resident wakes for a march it can order', async () => {
   const at = w.turn(), until = last.until;
   w.stand({ wallet: r.wallet, p: home.p, q: home.q, tile: r.H.tile });
   assert.ok(await live(g, [r], { turn: until, until: () => r.posts().length > 0 }), `before turn ${until}`); assert.ok(r.posts()[0].turn <= at + 1);
+});
+
+test('a resident whose orders of the day are used up is woken by a march once a turn, and not at every look', async () => {
+  const g = await start(), { w } = g, r = await settle(g, { nation: 2, home: homeFor(w, 2, x => castles(w, x, 2).length > 0) }), thought = new Map(), sent = () => r.posts().length + r.acts.length;
+  await r.step(); r.parts.store.state.day.acts = 10_000; const before = sent();
+  await live(g, [r], { turn: w.turn() + 12, seen: x => { if (x.did === 'wait') thought.set(w.turn(), (thought.get(w.turn()) ?? 0) + 1); } });
+  assert.equal(sent(), before, 'nothing is sent any more today'); assert.equal(r.log.filter(l => l.step === 'war').at(-1).ready, 1, 'but its army could go');
+  assert.ok(thought.size >= 8, `woken in ${thought.size} of twelve turns: it does not sleep them away`); assert.ok(Math.max(...thought.values()) <= 2, 'ten looks a turn: one decision of its own, and one for the march');
 });
 
 // (World 4's six had stopped after some days: the local resident's allowance of 500 decisions was theirs too, and nobody can

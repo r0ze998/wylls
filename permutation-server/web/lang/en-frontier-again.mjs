@@ -22,6 +22,9 @@ export default {
   'サーバーが応じませんでした。': 'The server did not answer.',
   'いまは、準備なしの参加の空きがありません。遅くとも {0} には、また空きます。': 'No place to join without any setup is free right now. Places open again by {0} at the latest.',
   '準備なしで参加できるか、確かめられませんでした。少したつと、自動でもう一度確かめます。': 'Could not check whether you can join without any setup. This page checks again by itself shortly.',
+  // (fagain-text.mjs noAnswer, asking: the gateway has not answered since the page was opened)
+  'いまは、参加の受付から返事がありません。このページが自分で確かめ続けるので、読み込み直さなくて大丈夫です。': 'The entrance is not answering right now. This page keeps checking by itself, so there is no need to reload.',
+  '先に、サーバーの返事を待っています…': 'First waiting for the server to answer…',
   // (fagain-text.mjs GUEST: to a player without a wallet)
   '運営は、いま命令の手数料を払っていません。また払うようになるまで、この村への命令は送れません。': 'The operator is not paying the fees of orders right now. Until it does again, this village cannot take orders.',
   'この進軍は、運営が払う費用の上限を超えるので、送れませんでした。': 'This march costs more than the operator pays, so it was not sent.',

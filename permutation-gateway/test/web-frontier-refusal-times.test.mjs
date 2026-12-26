@@ -9,20 +9,23 @@ import { readFileSync } from 'node:fs';
 import { encode } from '../client/src/base58.mjs';
 import * as io from '../../permutation-server/web/frontier/fchainio.mjs';
 import { failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
-import { againTexts, keptRefusal, waitNamed } from '../../permutation-server/web/frontier/fagain.mjs';
+import { againTexts, askUntil, keptRefusal, waitNamed } from '../../permutation-server/web/frontier/fagain.mjs';
 import { loadAgainTexts } from '../../permutation-server/web/frontier/fagain-load.mjs';
 import { submitSponsoredAct, postSponsoredAct } from '../../permutation-server/web/frontier/fguest-act.mjs';
-import { submitLocalAct, postLocalAct, devnetLane, DEVNET_ACT_CONTEXT_PATH } from '../../permutation-server/web/frontier/flocalplay-act.mjs';
-import { devnetIdentityOf } from '../../permutation-server/web/frontier/fdevnetplay.mjs';
+import { submitLocalAct, postLocalAct, devnetLane, DEVNET_ACT_CONTEXT_PATH, DEVNET_ACT_INFO_SCHEMA, DEVNET_ACT_NAMES } from '../../permutation-server/web/frontier/flocalplay-act.mjs';
+import { devnetIdentityOf, readDevnetPlay } from '../../permutation-server/web/frontier/fdevnetplay.mjs';
 import { seasonAddresses } from '../../permutation-server/web/frontier/faddr.mjs';
 import { rulesetFor } from '../../permutation-server/web/sdk/frontier/profile.mjs';
 import * as RW from '../../permutation-server/web/frontier/realworld.mjs';
-import { headText, confirmedText } from '../../permutation-server/web/frontier/hud/returnwords.mjs';
+import * as returnWords from '../../permutation-server/web/frontier/hud/returnwords.mjs';
 import { renderNameForm } from '../../permutation-server/web/frontier/people/ui.mjs';
-import { guestJoin } from '../../permutation-server/web/frontier/screens/join.mjs';
+import { guestJoin, render as joinScreen } from '../../permutation-server/web/frontier/screens/join.mjs';
+import { renderVillageOrders } from '../../permutation-server/web/frontier/screens/villageorders.mjs';
+import { turnModel } from '../../permutation-server/web/frontier/hud/turnlist.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 import { scanForbidden } from '../../scripts/ci/first5-audit-lib.mjs';
 
+const { headText, confirmedText } = returnWords;
 const NOW = Date.UTC(2026, 11, 26, 8, 0, 0);   // 17:00 in Japan, 03:00 in New York
 const at = (h, m = 0, s = 0) => Date.UTC(2026, 11, 26, h, m, s) / 1000;
 const MIDNIGHT = at(15);   // the operator's midnight: 00:00 of the 27th in Japan, 10:00 of the 26th in New York
@@ -171,6 +174,34 @@ test('… nor where nothing was refused: the card "while you were away" and the 
   assert.ok(app.includes('${returnWords.headText(s, FS.guest)} ${saved === undefined ? returnWords.confirmText(s) : returnWords.confirmedText(saved, FS.guest)}')); assert.equal(app.match(/returnWords\.(headText|confirmedText)\(/g).length, 2);
 });
 
+test('… also when the page learns only after its first look at the record that this player has no wallet: the card\'s words are made again, on the way to the list and in it', async () => {
+  const app = readFileSync(new URL('../../permutation-server/web/frontier/app.mjs', import.meta.url), 'utf8'), end = '\n}\n';
+  const from = app.indexOf('const awayHeadText = '), to = app.indexOf(end, app.indexOf('function tickFeed() {')) + end.length; assert.ok(from > 0 && to > from);
+  const open = () => {   // (a page that has just opened: `tick` is its second, `read` the herald's answer to the first look, `FS.guest` what the gateway's answer tells)
+    const FS = { mode: 'play', citizen: { faction: 1 }, chronicle: {}, guest: false, feed: [] }, effects = [], drawn = [];
+    let answered; const look = new Promise(r => { answered = r; }), reader = { scope: null, start: q => { reader.scope = q.scope; return look; }, more: () => new Promise(() => {}) }, no = () => null;
+    const summary = { mode: 'firstOnDevice', since: null, windowFrom: 3, items: [], read: { n: 0, toSeq: '9' }, confirm: { ok: true, toBell: 12 } };
+    const use = { FS, returnWords, awayReader: reader, awayBusy: false, awayBook: null, awaySent: null, awayQueue: [], heraldRef: {}, s1On: () => true, awayScopeNow: () => 'here', awayWho: () => ({ season: '4', wallet: 'W1' }), awayStore: no, awayWorld: () => 'w4', awayMe: no,
+      awayEnds: no, caravanWatchOf: () => ({ reset: no }), returnSum: { loadMarks: no, loadLast: no, summarize: () => summary }, returnRead: { AWAY_REACH: 4000 }, S1_NEWS: new Set(), onLangChange: no, renderFeed: no, reworded: x => x,
+      feedPrev: null, feed: { snapshot: () => ({ bell: 12 }), diffFeed: () => [], ownClashesFrom: x => x, bellSummary: no, pushFeed: (old, items) => [...items, ...old] }, clashTold: no, demoEnded: no, BATTLE_SPEEDS: {}, PHASE: {}, feedTile: no,
+      fxEmit: (what, x) => effects.push(...x.fresh), recordMarks: () => [], layAftermath: no, protoNews: () => [], invalidate: k => drawn.push(k) };
+    const { tickFeed } = new Function(...Object.keys(use), `${app.slice(from, to)}\nreturn { tickFeed };`)(...Object.values(use));
+    return { FS, effects, drawn, tick: tickFeed, read: async () => { answered({ scope: 'here', records: [], after: '0', complete: true }); await new Promise(r => setImmediate(r)); }, card: () => FS.feed.find(x => x.kind === 'away').text };
+  };
+  const own = headText({ mode: 'firstOnDevice', since: null, windowFrom: 3, read: { n: 0 } }, true); assert.match(own, /^このブラウザには/);
+  // the record, the gateway, then the page's next second
+  const a = open(); a.tick(); await a.read(); a.FS.guest = true; a.tick();
+  assert.ok(a.card().startsWith(own), a.card()); assert.ok(a.effects[0].text.startsWith(own), 'what the turn plays has the same words');
+  // the card stands in the list already when the gateway answers
+  const b = open(); b.tick(); await b.read(); b.tick(); assert.match(b.card(), /ウォレット/, 'not known yet'); b.drawn.length = 0;
+  b.FS.guest = true; b.tick(); assert.ok(b.card().startsWith(own), b.card()); assert.deepEqual(b.drawn, ['panel'], 'and the list is drawn again');
+  // … with the answer to "seen" that it may show by then
+  const saved = { moved: true, lastSaved: false, marks: { confirmedBell: 12 } }, d = open(); d.tick(); await d.read(); d.tick(); d.FS.feed = d.FS.feed.map(x => (x.kind === 'away' ? { ...x, away: { ...x.away, ok: false, saved } } : x));
+  d.FS.guest = true; d.tick(); assert.equal(d.card(), `${own} ${confirmedText(saved, true)}`);
+  // a player with a wallet keeps their words, and nothing is made anew every second
+  const c = open(); c.tick(); await c.read(); c.tick(); const was = c.FS.feed; c.tick(); c.tick(); assert.equal(c.FS.feed, was); assert.match(c.card(), /ウォレット/);
+});
+
 test('「もう一度」 stands only where a press can bring something: not before the time a refusal names, not for what no press of this player changes; it comes back by itself', () => {
   const helps = (n, now = NOW) => againTexts.pressHelps(n, now), no = { ok: false, code: 'SponsorActWalletLimit', retryAt: at(9, 12), guest: true };
   assert.deepEqual([helps(no), helps(no, at(9, 12) * 1000 - 1), helps(no, at(9, 12) * 1000)], [false, false, true], 'the day\'s limit');
@@ -206,6 +237,20 @@ test('a refused order of a player without a wallet carries the time: refused at 
   // an order that was perhaps sent is no refusal: it names no time to press again
   const lost = await ja(() => submitSponsoredAct(HARVEST, order({ send: async () => { throw new Error('gone'); } })));
   assert.deepEqual([lost.code, lost.sent, 'retryAt' in lost, 'retryIn' in lost], ['SponsoredActNoAnswer', true, false, false]);
+});
+
+test('where a refused order is listed — in the village and in the turn\'s list — a player without a wallet reads its reason in their own words, in the language of the moment', () => {
+  const at = CTL.indexOf('function orderAnswered('), src = CTL.slice(at, CTL.indexOf('\n}\n', at) + 3), HOME = { p: 2, q: 1, tile: 5, tier: 0 };
+  const listed = (code, guest, extra = {}) => {
+    const FS = { guest, nowBell: 7, orders: [] }, order = { id: 'o1', kind: 'harvest', name: 'Harvest', turn: 7, tile: { p: 2, q: 1, tile: 5 } };
+    new Function('FS', 'orderHere', 'ORDERS_MAX', 'fxEmit', 'failureText', `${src}\nreturn orderAnswered;`)(FS, () => true, 20, () => {}, failureText)(order, false, { code, sent: false, ...extra });
+    return () => [String(renderVillageOrders(FS, HOME, 1_000)).replace(/<[^>]+>/g, ' '), turnModel(FS, { now: 1_000 }).orders[0].why];
+  };
+  for (const code of TO_A_GUEST) { const read = listed(code, true); for (const say of [ja, en]) for (const text of say(read)) assert.doesNotMatch(text, /ウォレット|自分で払|wallet|yourself|undefined|不明なエラー|Unknown error/i, `${code}: ${text}`); }
+  const moved = listed('SponsorActNotSession', true); for (const text of ja(moved)) assert.match(text, /この村は、いまは別の鍵で動いています。このブラウザからは送れません。/); for (const text of en(moved)) assert.match(text, /This village/, 'the other language, at once');
+  for (const none of [null, undefined]) assert.equal(ja(listed(none, true))[1], '', 'no reason is known: none is made up');
+  // a player with a wallet, and a reason that was given with the order: as before
+  assert.match(ja(listed('SponsorActNotSession', false))[1], /ウォレットで鍵を設定し直してください/); assert.equal(ja(listed('Off', true, { why: 'its own words' }))[1], 'its own words');
 });
 
 test('the same for an order a player\'s own wallet pays', async () => {
@@ -283,7 +328,7 @@ test('the first village\'s card keeps the refusal itself, and the notice that sa
 });
 
 test('the controller tells who the refusal is for, and the village card says the refusal itself — not "could not confirm" — with its time', () => {
-  assert.match(CTL, /Object\.defineProperty\(FS, 'guest', \{ configurable: true, enumerable: false, get: \(\) => browserKeyNow\(\) !== null \}\);/);
+  assert.match(CTL, /Object\.defineProperty\(FS, 'guest', \{ configurable: true, enumerable: false, get: \(\) => \{ const k = currentBrowserKey\(\); return !!k && !localPlay && FS\.wallet\?\.address === k\.address; \} \}\);/);
   const failed = CTL.slice(CTL.indexOf('const failed = r => {'), CTL.indexOf('\n};', CTL.indexOf('const failed = r => {')));
   assert.match(failed, /FS\.guest/);
   // an order that was sent and is not known yet: no transaction's name for them, nor "press again to confirm"
@@ -353,4 +398,117 @@ test('asking again: the old answer stays until a new one is there, a read that f
     await tick(0); await tick(3_600_000); assert.equal(asks.length, 2, 'open: no more questions');
     FS.sponsor = full; await tick(0); FS.wallet = { address: 'W1' }; await tick(3_600_000); assert.equal(asks.length, 2);
   } finally { Date.now = was; }
+});
+
+// ------------------------------------------------------------------ what the page asks the gateway once, at its start (launch-lane3, 2026-12-27; found by the lane's checker)
+/** `askUntil` (fagain.mjs) with a clock and timers of the test's own. `answers`: what each question brings, the last one again and again. */
+async function asking(answers, run, { random = () => 0.5, start = true } = {}) {
+  const was = Date.now, c = { now: NOW, timers: [], asked: [], hidden: false }, next = () => new Promise(r => setImmediate(r)), left = [...answers];
+  Date.now = () => c.now;
+  try {
+    c.g = askUntil(async () => { c.asked.push((c.now - NOW) / 1000); const a = left.length > 1 ? left.shift() : left[0]; return typeof a === 'function' ? a() : a; }, { hidden: () => c.hidden, random, timer: (f, ms) => { c.timers.push({ at: c.now + ms, f }); } });
+    c.press = async () => { c.g.now(); await next(); };
+    c.on = async secs => { await next(); for (const end = c.now + secs * 1000; ;) { const t = c.timers.filter(x => x.at <= end).sort((a, b) => a.at - b.at)[0]; if (!t) { c.now = end; return; } c.timers.splice(c.timers.indexOf(t), 1); c.now = Math.max(c.now, t.at); t.f(); await next(); } };
+    if (start) await c.press();
+    await run(c);
+  } finally { Date.now = was; }
+}
+const gaps = c => c.asked.slice(1).map((x, i) => x - c.asked[i]);
+
+test('no answer at the start: the page asks again by itself, soon at first, then about every half minute, until it is answered; a "no" is an answer', async () => {
+  await asking([null], async c => { await c.on(155); assert.deepEqual(c.asked, [0, 2, 6, 14, 30, 60, 90, 120, 150]); assert.equal(c.g.open(), true); });
+  await asking([null, { code: 'RateLimited' }, true], async c => { await c.on(3_600); assert.deepEqual([c.asked, c.g.open(), c.g.long(), c.timers.length], [[0, 2, 6], false, false, 0], 'after two failures: answered, and never asked again'); await c.press(); assert.equal(c.asked.length, 3); });
+  await asking([true], async c => { await c.on(3_600); assert.deepEqual([c.asked, c.timers.length], [[0], 0]); });
+  // (what the question itself throws is no answer either)
+  await asking([() => { throw new Error('x'); }, true], async c => { await c.on(10); assert.deepEqual([c.asked, c.g.open()], [[0, 2], false]); });
+  // a late answer: one question, however long it takes and however often it is pressed
+  let come; await asking([() => new Promise(r => { come = r; })], async c => { await c.on(20); await c.press(); await c.press(); assert.deepEqual([c.asked, c.timers.length, c.g.open()], [[0], 0, true]); come(true); await c.on(600); assert.deepEqual([c.asked, c.g.open()], [[0], false]); });
+});
+
+test('a hall full of phones does not ask in step: each page has its own moment, never far from half a minute', async () => {
+  const all = [];
+  for (const random of [() => 0, () => 0.3, () => 0.999]) await asking([null], async c => { await c.on(400); all.push(c.asked); const g = gaps(c); assert.ok(g[0] >= 1.5 && g[0] <= 2.5, 'soon at first'); for (const x of g.slice(4)) assert.ok(x >= 22.5 && x <= 37.5, String(x)); }, { random });
+  for (let i = 1; i < 9; i++) assert.equal(new Set(all.map(a => a[i])).size, 3, `question ${i + 1}`);
+  // (refused together with the same wait: they come back one after the other as well)
+  const back = []; for (const random of [() => 0, () => 0.5, () => 0.999]) await asking([{ retryIn: 40 }, true], async c => { await c.on(100); back.push(c.asked[1]); }, { random });
+  assert.equal(new Set(back).size, 3); assert.ok(Math.min(...back) >= 40, 'and none before it');
+});
+
+test('the wait a refusal names is kept, by a press too; without one the page\'s own times stand', async () => {
+  await asking([{ code: 'RateLimited', retryIn: 20 }, { code: 'RateLimited', retryAt: NOW / 1000 + 200 }, { code: 'RateLimited' }, true], async c => {
+    await c.on(5); await c.press(); await c.on(14.9); await c.press(); assert.deepEqual(c.asked, [0], 'not before the 20 seconds');
+    await c.on(20); assert.equal(c.asked.length, 2); assert.ok(c.asked[1] >= 20 && c.asked[1] <= 25, String(c.asked[1]));
+    await c.on(100); await c.press(); assert.equal(c.asked.length, 2, 'not before the moment it named'); await c.on(110); assert.equal(c.asked.length, 4); assert.ok(c.asked[2] >= 200 && c.asked[2] <= 245, String(c.asked[2]));
+    assert.ok(c.asked[3] - c.asked[2] <= 10, 'no wait named: soon'); assert.equal(c.g.open(), false);
+  });
+  await asking([{ code: 'RateLimited', retryIn: 1 }, true], async c => { await c.on(3); assert.deepEqual(c.asked, [0, 2]); });
+  // (a "time" in the year 50000, or one long past, is none: a timer that long would end at once, and the page would never ask again)
+  for (const retryAt of [NOW, 9e15, 0, -5, NOW / 1000 - 60]) await asking([{ code: 'RateLimited', retryAt }, true], async c => { await c.on(3); assert.deepEqual([c.asked, c.g.open()], [[0, 2], false], String(retryAt)); });
+});
+
+test('a press asks at once and makes the page ask soon again; a hidden page asks nothing, and at once when it is looked at again', async () => {
+  await asking([null], async c => { await c.on(50); const n = c.asked.length; await c.press(); assert.equal(c.asked.at(-1), 50); await c.on(66); assert.deepEqual(c.asked.slice(n), [50, 52, 56, 64, 80, 110], 'and what was planned before the press is not asked as well'); });
+  await asking([null], async c => { c.hidden = true; await c.on(900); assert.deepEqual(c.asked, [0]); c.hidden = false; await c.on(2); assert.equal(c.asked.length, 2); });
+  // "for about a minute": counted from the first question, over when it is answered
+  await asking([null, null, null, null, null, true], async c => { assert.equal(c.g.long(), false); await c.on(40); assert.equal(c.g.long(), false); await c.on(19); assert.equal(c.g.long(), true); await c.on(5); assert.deepEqual([c.g.open(), c.g.long()], [false, false]); });
+  await asking([null], async c => { await c.on(600); assert.deepEqual([c.asked, c.g.long(), c.g.open()], [[], false, true], 'not asked yet'); }, { start: false });
+});
+
+test('what is no answer of the gateway, and what is one: lost, cut off, a page of the café\'s network, a restart, too many questions — asked again; "not here" and another world\'s answer are its word', async () => {
+  const PROGRAM = encode(new Uint8Array(32).fill(0x61)), SEASON = encode(new Uint8Array(32).fill(0x62)), HASH = 'e9'.repeat(32), pin = { cluster: 'devnet', programId: PROGRAM, seasonId: '4', addresses: { season: SEASON } };
+  const info = { schema: DEVNET_ACT_INFO_SCHEMA, cluster: 'devnet', program: PROGRAM, season: SEASON, season_id: '4', ruleset_hash: HASH, commands: [...DEVNET_ACT_NAMES] };
+  const ask = async (fetch, more = {}) => { const lost = []; let asked = 0; const dp = await readDevnetPlay({ origin: 'https://world.example', pin, rulesetHash: HASH, post: (o, p, b) => { asked++; return postLocalAct(o, p, b, { fetch }); }, lost: e => lost.push(e), ...more }); return { plays: dp?.seasonId ?? null, lost: lost.length, wait: lost[0]?.retryIn ?? null, asked }; };
+  const NOT = (wait = null, asked = 1) => ({ plays: null, lost: 1, wait, asked }), NO = { plays: null, lost: 0, wait: null, asked: 1 };
+  assert.deepEqual(await ask(answer(200, info)), { plays: '4', lost: 0, wait: null, asked: 1 });
+  assert.deepEqual(await ask(async () => { throw new TypeError('Failed to fetch'); }), NOT());
+  assert.deepEqual(await ask(async () => new Response('<!doctype html><title>Free Wi-Fi</title>', { status: 200 })), NOT());
+  for (const [status, body] of [[502, { code: 'RelayUnavailable' }], [504, { code: 'RelayTimeout' }], [503, 'x'], [500, { code: 'Internal' }], [429, { code: 'RateLimited' }]]) assert.deepEqual(await ask(answer(status, body)), NOT(), String(status));
+  assert.deepEqual(await ask(answer(429, { code: 'RateLimited' }, { 'retry-after': '7' })), NOT(7));
+  for (const [status, body] of [[404, { code: 'NotFound' }], [403, { code: 'Forbidden' }], [503, { code: 'NoRelay' }], [200, { ...info, season_id: '3' }], [200, {}]]) assert.deepEqual(await ask(answer(status, body)), NO, JSON.stringify([status, body.code]));
+  // the world itself is not read yet: nothing to compare an answer with, so it is not asked for, and that is not a "no"
+  assert.deepEqual(await ask(answer(200, info), { rulesetHash: undefined }), NOT(null, 0));
+  // (whoever does not ask what was lost gets what they always got)
+  assert.equal(await readDevnetPlay({ origin: 'https://world.example', pin, rulesetHash: HASH, post: async () => { throw new Error('lost'); } }), null);
+});
+
+test('the start of the page: without an answer nothing is taken for a "no"; when it comes, late too, everything that hangs on it is done once', async () => {
+  const src = CTL.slice(CTL.indexOf('  gateway = askUntil(async () => {'), CTL.indexOf('\n  });\n', CTL.indexOf('  gateway = askUntil(async () => {')) + 6); assert.ok(src.length > 200);
+  const run = async (answers, { fails = false } = {}) => {
+    const out = [], FS = { season: { rulesetHash: 'h' }, rent: { source: 'default' } }, errors = [], was = console.error; console.error = (...x) => errors.push(x.join(' '));
+    const names = { cfg: { herald: 'https://w' }, FS, io: { pinned: () => 'pin' }, askUntil: f => ({ now: f }), devnetPlayMod: { readDevnetPlay: async q => { assert.deepEqual([q.origin, q.pin, q.rulesetHash], ['https://w', 'pin', 'h']); const a = answers.shift(); if (a.lost) { q.lost(a.lost); return null; } return a.dp; }, devnetResearchOn: d => d.research === true },
+      askSponsorOnce: () => out.push('sponsor'), prizeFeedState: () => 'ask', refreshPrize: async () => { out.push('prize'); }, invalidate: () => {}, refresh: async () => { out.push(`read with ${FS.devnetPlay?.name}`); if (fails) throw new Error('the world is silent'); }, devnetResearch: { installDevnetResearch: () => out.push('research') }, localAct: {}, console };
+    try {
+      const p = new Function(...Object.keys(names), `let gateway = null, devnetPlay = null, devnetFeedsPending = true, marchPays = [], ordersPaid = true, marchPaysAt = 0;\n${src}\nreturn { ask: () => gateway.now(), waits: () => devnetFeedsPending, pays: () => [marchPays, ordersPaid] };`)(...Object.values(names)), said = [];
+      while (answers.length) said.push([await p.ask(), p.waits(), FS.devnetPlay === undefined ? 'not known' : FS.devnetPlay?.name ?? null]);
+      return { said, out, errors, pays: p.pays(), rent: FS.rent };
+    } finally { console.error = was; }
+  };
+  const dp = { name: 'World 4', sponsoredMarches: ['Depart'], sponsoredActs: ['Harvest'], research: true }, LOST = { code: 'RateLimited', retryIn: 1 };
+  const r = await run([{ lost: LOST }, { lost: {} }, { dp }]);
+  assert.deepEqual(r.said, [[LOST, true, 'not known'], [{}, true, 'not known'], [true, false, 'World 4']]); assert.deepEqual(r.out, ['sponsor', 'read with World 4', 'research']); assert.deepEqual([r.pays, r.rent, r.errors], [[['Depart'], true], null, []]);
+  // a clear "no": known, as ever
+  const no = await run([{ dp: null }]); assert.deepEqual([no.said, no.out, no.pays], [[[true, false, null]], ['sponsor', 'prize'], [[], true]]);
+  // the reading right after it fails: that is no reason to ask the gateway again
+  const f = await run([{ dp }], { fails: true }); assert.deepEqual([f.said, f.out, f.errors.length], [[[true, false, 'World 4']], ['sponsor', 'read with World 4', 'research'], 1]);
+  // it is asked also when the first reading of the world failed; a page of another kind of world has nothing to wait for
+  const places = ["  } catch (e) { console.error('frontier first read:', e); }\n", '\n  gateway = askUntil(async () => {\n', "\n  if (io.pinned()?.cluster === 'devnet' && !localPlay) await Promise.race([gateway.now(), new Promise(r => setTimeout(r, 5_000))]); else devnetFeedsPending = false;\n", '\n  walletEventsReady = true;\n'].map(x => { assert.equal(CTL.split(x).length, 2, x); return CTL.indexOf(x); });
+  assert.deepEqual(places, [...places].sort((a, b) => a - b), 'after the first reading and outside of its "try"; the rest of the start waits a moment for it, not for ever');
+  assert.equal((CTL.match(/readDevnetPlay\(/g) ?? []).length, 2, 'the start, and the march\'s switch');
+});
+
+test('the start screen while the gateway is silent: it prepares; after about a minute that nobody answers and the page goes on asking — never "no wallet found", never "not open"; whoever has a wallet app keeps their button', () => {
+  const base = { mode: 'play', season: { programVersion: 2 }, chain: { now: () => 1_000 }, clock: { genesisTs: 0 }, land: null, overviews: new Map(), provinces: new Map(), walletList: [], joinDraft: { faction: 2 } };
+  const page = (say, pending, more = {}) => say(() => String(joinScreen({ ...base, devnetPlayPending: pending, ...more })));
+  const WAITS = [[ja, /参加の準備をしています…/, /参加の受付から返事がありません。このページが自分で確かめ続けるので、読み込み直さなくて大丈夫です。/], [en, /Preparing to join…/, /The entrance is not answering right now\. This page keeps checking by itself, so there is no need to reload\./]];
+  for (const [say, soon, long] of WAITS) for (const [who, more] of [['a visitor', {}], ['a visitor from the demo', { arrival: { from: 'demo', nation: 2, lang: 'ja' } }], ['one with only this browser\'s key', { walletList: [{ name: RW.BROWSER_KEY_NAME, why: null }] }]]) {
+    const now = page(say, true, more), later = page(say, 'long', more);
+    assert.match(now, soon, who); assert.doesNotMatch(now, long); assert.match(later, long, who); assert.doesNotMatch(later, soon);
+    for (const p of [now, later]) { assert.match(p, /data-guest-entry="pending"/, who); assert.doesNotMatch(p, /ウォレットが見つかりません|No wallet found|まだ開いていません|not open yet|data-act="connect"|自分の鍵|鍵アプリ|own key|key app|手数料|\bfees?\b/i, who); assert.doesNotMatch(p, /data-act="guest-join" >/, 'nothing to press yet'); assert.deepEqual(scanForbidden([p]).map(h => h.match), [], who); }
+  }
+  const app = page(ja, 'long', { walletList: [{ name: 'Lantern', why: null }] }); assert.match(app, /data-act="connect" data-i="0" >Lantern</); assert.doesNotMatch(app, /data-guest-entry/);
+  assert.doesNotMatch(app, /手数料/, 'who signs and who pays is not known yet'); assert.match(page(ja, false, { walletList: [{ name: 'Lantern', why: null }] }), /手数料/);
+  assert.match(page(ja, false), /ウォレットが見つかりません/, 'a clear "no": as it was');
+  // a player who has joined and has no village yet is not told that their key is missing
+  const joined = { wallet: { address: 'w' }, citizen: { faction: 2, flags: 0 }, land: { stage: 'joined' }, homeChoice: { candidates: [] } };
+  for (const p of [true, 'long']) assert.doesNotMatch(page(ja, p, joined), /鍵を作り直す/); assert.match(page(ja, false, joined), /鍵を作り直す/);
 });

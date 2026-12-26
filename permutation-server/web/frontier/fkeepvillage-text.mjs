@@ -45,7 +45,8 @@ export function keepHtml(g) {
   return html`
     ${g.open ? html`<p class="nc-early nc-guest-key">${onIcon ? L`あなたの鍵は、この画面が作って覚えておきます。次も同じアイコンから開けば、続きから遊べます。` : L`あなたの鍵は、このブラウザが作って覚えておきます。同じブラウザで開けば、続きから遊べます。`}</p>` : ''}
     ${onIcon ? html`<p class="nc-early nc-guest-safari" role="status">${L`ブラウザで始めた村は、ここには出ません。始めたブラウザ（Safari など）で開いてください。`}</p>` : ''}
-    ${g.open ? html`<p class="nc-early nc-guest-keep">${onIcon ? L`この村を開けるのは、アイコンから開いた、この画面だけです。データを消すと、村には戻れません。`
+    ${g.open && keepNotes.file?.() === true ? html`<p class="nc-early nc-guest-keep" data-keep="file">${L`村ができたら、別のブラウザや端末からも戻れるように、復元ファイルを保存できます。ファイルがないままデータを消すと、村には戻れません。`}${forgetsUnused() && !insideAnApp() ? L`このブラウザは、しばらくさわらないページのデータを自動で消すことがあります。週に一度は開いて、どこかを押してください。` : ''}</p>`
+      : g.open ? html`<p class="nc-early nc-guest-keep">${onIcon ? L`この村を開けるのは、アイコンから開いた、この画面だけです。データを消すと、村には戻れません。`
       : forgetsUnused() && !insideAnApp() ? L`この村を開けるのは、このブラウザだけです。閲覧データを消すと、村には戻れません。このブラウザは、しばらくさわらないページのデータを自動で消すことがあります。週に一度は開いて、どこかを押してください。`
       : L`この村を開けるのは、このブラウザだけです。閲覧データを消すと、村には戻れません。長く開かないと、データを自動で消すブラウザもあります。`}</p>` : ''}`;
 }
@@ -91,7 +92,7 @@ export function appHtml(g) {
 /** Called once this file and its English are here (fkeepvillage.mjs loadKeepNotes), with what it uses of the page. */
 export function arrive(notes, ...page) {
   [html, icon] = page; keepNotes = notes;
-  keepNotes.html = keepHtml; keepNotes.above = appHtml;
+  Object.assign(keepNotes, { html: keepHtml, above: appHtml, forgetsUnused, fromAnIcon, insideAnApp });   // (the three: what the recovery file asks of this browser, frecovery-ui.mjs)
   if (!globalThis.document?.head || !insideAnApp()) return;
   // (the live page's CSP takes no style element: its own sheet, as devnetnotice.mjs)
   const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = new URL('fkeepvillage.css', import.meta.url).href; document.head.append(link);

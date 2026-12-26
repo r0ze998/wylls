@@ -137,10 +137,12 @@ test('N4: the controller asks the pool only when the feed may be there — off: 
   assert.match(fn, /return devnetPlay\?\.feeds\?\.prize === false \? 'off' : 'ask';/, 'only an explicit "no pool" turns it off');
   const refresh = ctl.slice(ctl.indexOf('export async function refreshPrize('), ctl.indexOf('export async function refreshPrize(') + 400);
   assert.match(refresh, /^export async function refreshPrize\(\{ force = false, at = Date\.now\(\) \} = \{\}\) \{\n  if \(!force && prizeFeedState\(\) !== 'ask'\) return;\n/, 'the first line: the paid Join and the refresh button (force) still ask');
-  // the mark is set when the start begins, and cleared on every way out of the first read
+  // the mark is set when the start begins, and cleared by the gateway's own word (launch-lane3, 2026-12-27: an answer that was
+  // lost is none — the page asks again until it is there, web-frontier-refusal-times.test.mjs), or where there is no gateway to ask
   assert.match(ctl, /devnetFeedsPending = !localPlay;/);
-  assert.match(ctl, /\} catch \(e\) \{ console\.error\('frontier first read:', e\); \} finally \{ devnetFeedsPending = false; \}/);
-  assert.match(ctl, /try \{ devnetPlay = await devnetPlayMod\.readDevnetPlay\([^\n]*\); \} finally \{ devnetFeedsPending = false; \}/);
+  assert.match(ctl, /if \(none\) return none;\n    devnetPlay = dp; devnetFeedsPending = false;/);
+  assert.match(ctl, /; else devnetFeedsPending = false;\n/);
+  assert.equal((ctl.match(/devnetFeedsPending = /g) ?? []).length, 4, 'made, set, and cleared in these two places');
   assert.match(ctl, /if \(prizeFeedState\(\) === 'ask' && !devnetPlay\) refreshPrize\(\)\.catch\(\(\) => null\);/, 'no info read: asked now, as it was at the start');
   // and the gateway says it from its own configuration
   assert.match(read('../src/frontier/devnet-play-act.mjs'), /feeds: \{ prize: !!cfg\.prizeProgram \} \}\),/);

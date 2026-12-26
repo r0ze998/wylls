@@ -94,9 +94,11 @@ test('the controller: only this browser\'s own registered key, the same key agai
   const at = CTL.indexOf('const keyRenewal = createKeyRenewal('), made = CTL.slice(at, CTL.indexOf('\n});', at));
   assert.ok(at > 0);
   assert.match(made, /ends: \(\) => \{ const k = browserKeyNow\(\), c = FS\.citizen; return k && c && devnetPlay\.sponsoredActs\.length && registeredKey\(c\) === k\.session\.address \? \{ key: k\.session\.address, at: Number\(c\.sessionExpiry\) \} : null; \}/);
-  assert.match(made, /tx\.submit\(\{ name: 'SetSession', accounts: accountsFor\('SetSession', ctx\(\)\), fields: \{ session: fromBase58\(key\), expiry: BigInt\(at\) \}, signer: \{ wallet: wallet\.connected\(\) \} \}\)/);
-  assert.match(made, /key = browserKeyNow\(\)\.session\.address, at = Math\.floor\(now\(\)\) \+ SESSION_DAYS - 600/, 'as at the Join: ten minutes inside the program\'s 30 days');
-  assert.doesNotMatch(made, /openBrowserKey|localStorage|indexedDB|setNotice|failed\(/, 'by itself it tells nobody, and keeps nothing');
+  assert.match(made, /renew: \(\) => nameOrderKey\(browserKeyNow\(\)\.session\.address\),/, 'the key that is registered already, and no other');
+  const i = CTL.indexOf('async function nameOrderKey(from) {'), name = CTL.slice(i, CTL.indexOf('\n}\n', i)); assert.ok(i > 0);
+  assert.match(name, /tx\.submit\(\{ name: 'SetSession', accounts: accountsFor\('SetSession', ctx\(\)\), fields: \{ session: fromBase58\(key\), expiry: BigInt\(at\) \}, signer: \{ wallet: wallet\.connected\(\) \} \}\)/);
+  assert.match(name, /k = browserKeyNow\(\), key = k\.session\.address, [^\n]* at = Math\.floor\(now\(\)\) \+ SESSION_DAYS - 600/, 'as at the Join: ten minutes inside the program\'s 30 days');
+  for (const x of [made, name]) assert.doesNotMatch(x, /openBrowserKey|localStorage|indexedDB|setNotice|failed\(/, 'by itself it tells nobody, and keeps nothing');
   // when: after the player's own record is read
   assert.match(CTL, /if \(me\.ok\) await guestMarchLook\(me\.record\);\n    keyRenewal\.look\(\);/);
   // an order, and only one the operator pays: whose it is, in which world and through which relay is taken before the wait

@@ -1,11 +1,13 @@
 // (launch-lane3 2026-12-25) A village started without a key app lives in one browser. What the page does about it without touching
 // the key: it says so before the start, warns inside another app's screen, and asks the browser to keep the data.
 // KEY-FREE: fkeepvillage.mjs is a leaf, the start screen is rendered from plain state, the controller is read as text.
+// The last two tests read what README and the guides say of it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { askToKeep, keepNotes, loadKeepNotes } from '../../permutation-server/web/frontier/fkeepvillage.mjs';
-import { guestJoin, renderNations } from '../../permutation-server/web/frontier/screens/join.mjs';
+import { guestJoin, renderGrant, renderNations } from '../../permutation-server/web/frontier/screens/join.mjs';
+import { html } from '../../permutation-server/web/util.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)';
@@ -152,12 +154,95 @@ test('the warning\'s own sheet: every text on it stands out from what is painted
   for (const sel of ['.nations > .nc-app', '.nc-app .btn']) assert.ok(least(rule(sel)) >= 4.5, `${sel}: ${least(rule(sel))}`);
 });
 
+test('the recovery file on the start screen and on the first card (frecovery-ui.mjs): its quiet button below the start, a chosen file in place of it; until it is here, all is as it was', t => {
+  const own = Object.getOwnPropertyDescriptor(globalThis, 'navigator'), as = (ua, more = {}) => Object.defineProperty(globalThis, 'navigator', { value: { userAgent: ua, ...more }, configurable: true }), was = keepNotes.file;
+  t.after(() => { own ? Object.defineProperty(globalThis, 'navigator', own) : delete globalThis.navigator; keepNotes.file = was; setLang('ja'); });
+  const FS = { mode: 'play', season: { programVersion: 3, conquestParams: { heartlandMaxRing: 3 } }, wallet: null, walletList: [], joinDraft: { faction: 2 }, inFlight: 0, devnetPlay: { relay: 'x', sponsoredVillage: true }, sponsor: { open: true, left: 5, code: null } }, draw = recovery => String(renderNations({ ...FS, ...(recovery ? { recovery } : {}) }));
+  as(CHROME); const usual = draw(null), empty = s => s.replace(/\s+/g, ' ');
+  assert.equal(empty(draw({})), empty(usual), 'its part has not come yet'); assert.match(usual, /data-act="guest-join" ?>/);
+  const quiet = draw({ panel: () => null, way: () => html`<i>WAY</i>` }); assert.ok(quiet.indexOf('data-act="guest-join"') > 0 && quiet.indexOf('data-act="guest-join"') < quiet.indexOf('<i>WAY</i>')); assert.equal(empty(quiet.replace('<i>WAY</i>', '')), empty(usual));
+  const file = draw({ panel: () => html`<i>FILE</i>`, way: () => html`<i>WAY</i>` }); assert.match(file, /<div class="nc-go"><i>FILE<\/i>/); assert.doesNotMatch(file, /data-act="guest-join"|WAY/, 'one thing to decide at a time'); assert.match(file, /class="banners"/);
+  // what loses the village: with the file there is a way back, and it is said once it can be offered
+  for (const [offered, says, not] of [[true, /復元ファイルを保存できます。ファイルがないままデータを消すと、村には戻れません。/, /開けるのは、このブラウザだけです|長く開かないと/], [false, /この村を開けるのは、このブラウザだけです。閲覧データを消すと、村には戻れません。/, /復元ファイル/], [undefined, /この村を開けるのは、このブラウザだけです。/, /復元ファイル/]]) {
+    keepNotes.file = offered === undefined ? undefined : () => offered; assert.match(draw(null), says, String(offered)); assert.doesNotMatch(draw(null), not, String(offered));
+  }
+  keepNotes.file = () => true; as(SAFARI, { vendor: APPLE, standalone: false }); assert.match(draw(null), /村には戻れません。このブラウザは、しばらくさわらないページのデータを自動で消すことがあります。週に一度は開いて、/);
+  setLang('en'); assert.match(draw(null).replace(/<[^>]+>/g, ' '), /you cannot get back to the village\. This browser may clear the data/); assert.doesNotMatch(/<p class="nc-early nc-guest-keep"[^>]*>([\s\S]*?)<\/p>/.exec(draw(null))[1], /[\u3040-\u30ff\u4e00-\u9fff]/); setLang('ja');
+  assert.doesNotMatch(String(guestJoin({}, { show: true, nation: null, asking: false, open: false, why: 'SponsorClosed', walletShown: false, arrived: false, wallets: 0 }, { faction: 2, name: 'X' })), /nc-guest-keep/, 'no start is open: nothing to lose yet');
+  // the first card of the village
+  const grant = { season: { programVersion: 3 }, citizen: { faction: 5 }, homeGrant: { p: 2, q: -2, site: 0, state: 2, stores: [] } }, plain = String(renderGrant(grant)), more = String(renderGrant({ ...grant, recovery: { first: () => html`<i>FIRST</i>` } }));
+  assert.ok(more.indexOf('data-act="home-begin"') > 0 && more.indexOf('data-act="home-begin"') < more.indexOf('<i>FIRST</i>'), 'after the card\'s own button'); assert.equal(empty(more.replace('<i>FIRST</i>', '')), empty(plain)); assert.equal(empty(String(renderGrant({ ...grant, recovery: {} }))), empty(plain));
+});
+
 test('source: asked after the key is made, and at a return with a kept key; neither is waited for, and no key goes into it', () => {
   const ctl = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8');
   const i = ctl.indexOf("'guest-join': async () => {"), body = ctl.slice(i, ctl.indexOf('\n  },\n', i));
   assert.ok(body.indexOf('askToKeep({ first: true });') > body.indexOf("openBrowserKey({ cluster: 'devnet', scope: scopeNow })"));
+  // whether the copy for the recovery file is made is said right before, by the gateway's own word: only a clear "there is a prize" makes none
+  assert.match(body, /\n      keepCopies\(devnetPlay\.feeds\?\.prize !== true\);[^\n]*\n      try \{ key = await openBrowserKey\(/); assert.equal(ctl.split('keepCopies(').length, 2);
   assert.match(ctl, /create: false \}\)\)\?\.announce\(\); \} catch [^\n]+\n\s+if \(currentBrowserKey\(\)\) askToKeep\(\);\n/);
   assert.doesNotMatch(ctl, /await askToKeep/);
   assert.equal((ctl.match(/  loadKeepNotes\(\(\) => invalidate\('panel'\)\);/g) ?? []).length, 2, 'as the page starts, and at the start screen\'s question');
   assert.deepEqual([...readFileSync(new URL('../../permutation-server/web/frontier/fkeepvillage.mjs', import.meta.url), 'utf8').matchAll(/^import .*from '([^']+)';$/gm)].map(m => m[1]), ['./flate.mjs', '../util.mjs', './hud/icons.mjs']);
+});
+
+// (lane 9, 2026-12-27) What README, the two play guides and the operator's documents say of all this. They are read here against the
+// page and the settings they speak of, so that neither changes without the other.
+const repo = f => readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8'), WEB = 'permutation-server/web/', DOCS = 'docs/frontier/';
+/** A document without its line breaks: Japanese breaks anywhere, English at a space. */
+const prose = f => (/\.ja\.md$/.test(f) ? repo(f).replace(/\s+/g, '') : repo(f).replace(/\s+/g, ' '));
+const [README, GUIDE, GUIDE_JA, LIST, PAID] = ['README.md', `${DOCS}PLAY-DEVNET.md`, `${DOCS}PLAY-DEVNET.ja.md`, `${DOCS}devnet/WORLD4-LAUNCH-CHECKLIST.md`, `${DOCS}devnet/SPONSORED-JOIN-RUNBOOK.md`];
+const says = (f, words) => assert.ok(prose(f).includes(f === GUIDE_JA ? words.replace(/\s+/g, '') : words), `${f} says: ${words}`);
+
+test('the play guides quote only words that the page has, and the same ones in both languages for a village without a wallet', async () => {
+  // (web-lang.test.mjs: every entry of these lists is a text of the page, and every text of the page has one)
+  const LANG = new URL(`../../${WEB}lang/`, import.meta.url), EN = {};
+  for (const f of readdirSync(LANG).filter(f => /^en-.*\.mjs$/.test(f))) for (const [k, v] of Object.entries((await import(new URL(f, LANG))).default)) if (typeof v === 'string') EN[k] = v;
+  const plain = (s, gap) => s.replace(/\s+/g, gap).trim(), words = { [GUIDE_JA]: Object.keys(EN).map(k => plain(k, '')), [GUIDE]: Object.values(EN).map(v => plain(v, ' ')) };
+  const WALLETS = ['Testnet Mode', 'テストネットモード', 'Devnet'];   // (the wallets' own menus)
+  for (const [f, quote] of [[GUIDE_JA, /「([^」]+)」/g], [GUIDE, /"([^"]+)"/g]]) {
+    const quotes = [...prose(f).matchAll(quote)].map(m => m[1]).filter(q => !WALLETS.includes(q)); assert.ok(quotes.length >= 25, `${f}: ${quotes.length} quotations`);
+    // ("…" at the end of a quotation: the page's text goes on; "<nation>": what the page puts in)
+    for (const q of quotes) { const is = q.replace(/<[^>]+>/g, '{0}'), begin = / ?…$/.test(is) ? is.replace(/ ?…$/, '') : null; assert.ok(words[f].some(w => w === is || begin !== null && w.startsWith(begin)), `${f} quotes what the page does not say: ${q}`); }
+  }
+  const first = (s, end) => s.slice(0, s.indexOf(end) + 1);
+  for (const ja of ['この村の鍵', '復元ファイルで戻る', 'この端末で動かす', '参加の準備をしています…']) { says(GUIDE_JA, `「${ja}」`); says(GUIDE, `"${EN[ja]}"`); }
+  for (const from of ['いまは、参加の受付から返事がありません。このページが', 'この世界の進軍は、まだ開放されていません。開放されたら', 'この村は、いま別の端末（または別のブラウザ）から動かされています。見ることは']) {
+    const ja = Object.keys(EN).find(k => k.startsWith(from)); assert.ok(ja, `the page says: ${from}`); says(GUIDE_JA, `「${first(ja, '。')}…」`); says(GUIDE, `"${first(EN[ja], '.')} …"`);
+  }
+});
+
+test('README, the guides and the operator\'s documents: the way back, the key\'s 30 days, and what a player without a wallet can send', () => {
+  const page = f => repo(`${WEB}frontier/${f}`);
+  // the recovery file: the only way back, a danger in other hands (said before every save), and to be opened once
+  says(README, 'Its one backup is a recovery file that the player saves and keeps: once both are gone, the village can no longer be played');
+  for (const w of ['only this file brings you back', '**Whoever has the file can command the village.** The page says so before every save.', 'nobody can stop that later', 'Then open the saved file once in the page to check it', 'Keep it in another place too, not only on the same device', 'The operator never asks for it', 'cannot make it again if you lose it']) says(GUIDE, w);
+  for (const w of ['その村へ戻れるのは、このファイルだけです', '**ファイルを持っている人は、だれでもその村を動かせます。** ページも、保存の前にいつもそう言います。', 'あとから止めることはできません', '保存したら、そのファイルをページで一度開いて、確かめてください', '同じ端末の中だけに置かず、別の場所にも置いてください', '運営がファイルを求めることはありません', '運営には作り直せません']) says(GUIDE_JA, w);
+  assert.equal(page('frecovery-ui.mjs').split('L`持っている人は、だれでもこの村を動かせます。だれにも送らないでください。あとから止めることはできません。`').length, 2, 'the page\'s own warning');
+  assert.match(page('frecovery-ui.mjs'), /\bDAY_MS = 86_400_000\b[\s\S]* > DAY_MS \? html`<p class="callout" data-recovery-remind=/, 'reminded after a day'); says(GUIDE, 'from the second day on'); says(GUIDE_JA, '2 日目から');
+  says(LIST, "only the player's own recovery file, if one was saved, opens it at another");
+  // the 30 days, and the week in which the page renews the key by itself
+  const days = Number(/^const SESSION_DAYS = (\d+) \* 86_400;$/m.exec(page('controller.mjs'))?.[1]); assert.match(page('fkeyrenew.mjs'), /^export const RENEW_FROM_S = 7 \* 86_400,/m, 'a week');
+  says(README, `The key works for ${days} days at a time, and the page renews it by itself while it is open.`);
+  says(GUIDE, `The key works for ${days} days after you join. From a week before the end the page renews it by itself while it is open`); says(GUIDE_JA, `参加してから ${days} 日間です。終わりの 1 週間前から、ページを開いているあいだに、ページが自分でのばします`);
+  // … which the operator pays as it pays an order: only while it pays for orders at all, and World 4's settings do
+  const WORLD4 = repo('scripts/devnet/production/env/world4/gateway.env.example'), on = flag => new RegExp(`^GATEWAY_SPONSOR_ARGS=.*${flag}(?![\\w-])`, 'm').test(WORLD4);
+  assert.ok(on('--sponsor-acts'), 'World 4 pays for orders'); assert.match(page('controller.mjs'), /\n  ends: \(\) => \{[^\n]* devnetPlay\.sponsoredActs\.length && /);
+  says(GUIDE, 'The operator pays the fee for it; while that is switched off, the key cannot be renewed.'); says(GUIDE_JA, '手数料は運営が払い、払っていないあいだはのばせません。');
+  // a march goes out while the operator pays for it: World 4's settings say whether that is so today
+  const paid = on('--sponsor-marches');
+  for (const [f, off] of [[README, "World 4's settings leave that off today"], [GUIDE, "World 4's settings leave it off today"], [GUIDE_JA, 'World4の設定では、今は切ってあります'], [LIST, 'off by default and off in `env/world4`'], [LIST, '(`--sponsor-marches`, off in World 4)']]) {
+    assert.equal(prose(f).includes(off), !paid, `${f}: "${off}"; the settings ${paid ? 'pay' : 'do not pay'} for marches`);
+  }
+  says(README, 'can march **only while the operator pays for marches too**'); says(GUIDE, '**Marches: only while the operator pays for them too.**'); says(GUIDE_JA, '**進軍は、運営がその費用も払っているあいだだけできます。**'); says(PAID, 'The page calls the route for a player who started without a wallet');
+  // … but only the ordinary march: the keeps that count for a world goal lie in the wide land, which only an expedition reaches
+  assert.match(page('fguest-march.mjs'), /check\(req\?\.name === 'Depart', 'LocalMarchNotAllowed'\);/); assert.match(repo('permutation-gateway/src/frontier/wide-flags.mjs'), /every keep of a wide Province \(ring ≥ 129/);
+  says(README, 'so flag keeps and science below cannot be worked on that way yet'); says(GUIDE, 'the keeps that count lie in the wide land'); says(GUIDE_JA, '数えられる砦は広い土地にある'); says(LIST, 'paid marches can bring at most the unexplored marker within reach'); says(PAID, 'never an ExpeditionDepart');
+  // … and the marker is posted once, on the outermost ring of that moment (the judge's own words): in the wide land, if that is open by then
+  assert.match(repo('permutation-gateway/src/frontier/devnet-world4-judges.mjs'), /the outermost ring among the Provinces read, once the wide land is opened its outer ring/, 'where the marker is posted: the checklist and both guides say it');
+  says(LIST, 'if it is posted after the wide land has opened, it stands there, where only an expedition goes'); says(GUIDE, 'The unexplored marker needs at least a march, and an expedition if it stands in the wide land.'); says(GUIDE_JA, '未踏の印には、少なくとも進軍が要ります。印が広い土地にあるときは、遠征が要ります。');
+  // an AI resident marches only when it is told to
+  assert.match(repo('workstreams/13-citizens/resident/devnet/client.mjs'), /flags = new Set\(\['new-key', 'marches'\]\)/); says(README, 'They march only when they are started with `--marches`'); says(LIST, 'It marches only when it is started with `--marches`');
+  // what was true before, and is not any more
+  for (const f of [README, GUIDE, GUIDE_JA, LIST, PAID]) assert.doesNotMatch(prose(f), /no backup|no way to renew|\*\*not march\*\*|none of the three goals|cannot send one|does not call the route|nothing carries it|鍵の控えはありません|のばす方法がありません|進軍はできません/, f);
 });

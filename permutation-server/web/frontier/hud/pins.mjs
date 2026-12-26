@@ -54,14 +54,24 @@ export function paintPins(ctx, pins, zoom) {
 
 /**
  * A pin's name: the place by what stands there (`FS` gives the provinces and the terrain), else its province in
- * words; the coordinates follow in brackets (a pin is a bookmark: two of the same name must be told apart).
+ * words; the coordinates follow in brackets (a pin is a bookmark: two of the same name must be told apart). Province
+ * 0,0 has no other name than its coordinates: they are said once.
  */
-export const pinName = (x, FS = null) => (x.tile === null ? L`${provinceName(FS, x.p, x.q)}（${provinceCoords(x.p, x.q)}）` : tilePlace(FS, x.p, x.q, x.tile));
+export function pinName(x, FS = null) {
+  if (x.tile !== null) return tilePlace(FS, x.p, x.q, x.tile);
+  const name = provinceName(FS, x.p, x.q), at = provinceCoords(x.p, x.q);
+  return name === at ? name : L`${name}（${at}）`;
+}
+/** The name as the list draws it: 「州」 / "Province" and its coordinates stay on one line (a no-break space between them). */
+const drawnName = (x, FS) => pinName(x, FS).replace(/ (?=-?\d+,-?\d+)/g, '\u00a0');
 
-/** The list (More): each pin goes there or comes off. */
+/**
+ * The list (More): each pin goes there or comes off. `plate-text` (frontier.css) lets a long name take two lines beside its
+ * icon, not under it; `village-read` (people/leaders.css) keeps Japanese words whole.
+ */
 export function renderPins(pins, FS = null) {
-  return html`<section aria-labelledby="pins-title"><h3 id="pins-title">${L`ピン`}</h3>
-    ${pins.length ? html`<ul class="list pins">${pins.map(x => html`<li><button type="button" class="btn small" data-act="goto-pin" data-p="${x.p}" data-q="${x.q}" data-tile="${x.tile ?? ''}">${icon('pin')}${pinName(x, FS)}</button>
+  return html`<section class="village-read" aria-labelledby="pins-title"><h3 id="pins-title">${L`ピン`}</h3>
+    ${pins.length ? html`<ul class="list pins">${pins.map(x => html`<li><button type="button" class="btn small" data-act="goto-pin" data-p="${x.p}" data-q="${x.q}" data-tile="${x.tile ?? ''}">${icon('pin')}<span class="plate-text">${drawnName(x, FS)}</span></button>
       <button type="button" class="btn small quiet" data-act="pin-toggle" data-p="${x.p}" data-q="${x.q}" data-tile="${x.tile ?? ''}" aria-label="${L`ピンを外す`}">${icon('close')}</button></li>`)}</ul>`
       : html`<p class="muted">${L`地図でマスや州を選び、「ピンを立てる」で印を付けられます（この端末に保存）。`}</p>`}</section>`;
 }

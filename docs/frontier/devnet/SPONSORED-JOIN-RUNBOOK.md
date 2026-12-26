@@ -295,7 +295,7 @@ wallet-only too (`proc/rights.rs`). The payer is any signer. Of the devnet page'
 | TerritoryClaim | yes, unless the simulation shows rent | a first claim creates the territory records from the payer → `SponsorActPaysRent` |
 | PlaceHome, FileTicket, FileOutpost, WideClaim | no: `SponsorActPaysRent` | the payer funds a Holding's rent or the ticket escrow (first village sponsoring is a separate PR, Q-I25-1-2) |
 | Join | no: `SponsorActNotAllowed` | its own route, POST /f/join (§1) |
-| SetSession | no: `SponsorActNotAllowed` | the program takes it from the wallet only |
+| SetSession | not on this route: `SponsorActNotAllowed` | the program takes it from the wallet only. It goes by POST /f/relay, as one act in the book (§7.1); the page renews the key of a player without a wallet that way |
 | Depart, ExpeditionDepart | not on this route | their own wallet-paid routes; not changed in this slice |
 
 ### 7.3 Checks, in order (each refusal before the send costs nobody anything)
@@ -420,8 +420,9 @@ resume.
 
 ### 8.4 Turning it on (approved 2026-12-19 r0ze Q-I25-D-1 a)
 
-Add `--sponsor-marches` (it needs `--sponsor-acts`) to the §7.5 command. The page on main does not call the route yet
-(2026-12-26). As with §7's acts, a player without a wallet signs with the session key the page keeps in the browser.
+Add `--sponsor-marches` (it needs `--sponsor-acts`) to the §7.5 command. The page calls the route for a player who
+started without a wallet, after it has asked whether marches are paid for. It sends a Depart that way, never an
+ExpeditionDepart. As with §7's acts, that player signs with the session key the page keeps in the browser.
 
 ### 8.5 Tests
 
@@ -436,6 +437,9 @@ Every `POST /f/join` and `POST /f/relay` is written to the state file before its
 the chain's answer is final (`landed`, `failed`) or it is proven that it can never land (`expired`: past its lifetime, and
 the RPC shows it holds the history of that time and has no such transaction). Time alone closes nothing.
 
+- If the record cannot be written (a full disk), nothing is sent or counted, and the answer says so: 503
+  `SponsorBookUnavailable`, `SponsorVillageBookUnavailable` or `SponsorActBookUnavailable`, on the operator's own listener
+  too. The same transaction may be sent again.
 - An open record holds back **its own payer** only (503 `RelayPending`). `GET /f/relay` hands out another payer meanwhile,
   and starts one shared status read (at most every 10 s) that closes what has become final.
 - A record from before 2026-12-21 names no payer and holds back **all** of them while it is open. It closes the same way.

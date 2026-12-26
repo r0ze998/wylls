@@ -32,5 +32,34 @@ export const againAt = (r, now = Date.now()) => (whole(r?.retryAt) !== null && M
 /** Whether a refusal names when to ask again at all. */
 export const waitNamed = r => againAt(r) !== null || (whole(r?.retryIn) ?? 0) > 0 && r.retryIn <= FAR_S;
 
+/** The longest pause between two questions that got no answer (ms), and after how long without one the page says so. */
+const PAUSE_MS = 30_000, LONG_MS = 50_000;
+/**
+ * ASKED UNTIL IT IS ANSWERED (launch-lane3, 2026-12-27; found by the lane's checker). The page asks its gateway once, at its
+ * start, what it carries in this world; when that one answer was lost — a gateway that starts anew, a weak phone network, a
+ * hall full of people behind one address (429) — it told every visitor for good that they need a wallet. `ask()`: the
+ * question → true once it is answered (a clear "no" too), else what came in its place, which may name a wait (againOf).
+ * Asked again soon at first, then about every half minute, each page at a moment of its own; never before the wait that was
+ * named, never two at a time, not while nobody looks at the page (`hidden`).
+ * → `now()`: ask at once (the start, or a press: soon again after it, too); `open()`: no answer yet; `long()`: for about a minute.
+ */
+export function askUntil(ask, { hidden = () => !!globalThis.document?.hidden, random = Math.random, timer = (f, ms) => setTimeout(f, ms) } = {}) {
+  let pause = 0, turn = 0, asking = false, open = true, first = 0, from = 0;
+  const later = ms => { const mine = ++turn; timer(() => { if (mine === turn) hidden() ? later(2_000) : one(); }, ms); };
+  async function one() {
+    const t = Date.now();
+    if (!open || asking || t < from) return;
+    asking = true; turn++; first ||= t;
+    let r = null; try { r = await ask(); } catch (e) { console.error('frontier gateway:', e); }
+    asking = false; open = r !== true;
+    if (!open) return r;
+    const some = random(), named = r?.retryIn ? r.retryIn * 1000 : Math.max(0, (againAt(r) ?? 0) * 1000 - Date.now());
+    from = Date.now() + named; pause = Math.min(PAUSE_MS, pause * 2 || 2_000);
+    later(Math.max(named * (1 + some / 4), pause * (0.75 + some / 2)));
+    return r;
+  }
+  return { now: () => { pause = 0; return one(); }, open: () => open, long: () => open && first > 0 && Date.now() - first > LONG_MS };
+}
+
 /** What fagain-text.mjs says, once it is here (fagain-load.mjs); until then every text is the one the code had before. */
 export const againTexts = {};

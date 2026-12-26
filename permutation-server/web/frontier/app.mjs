@@ -521,7 +521,7 @@ export function myReports(FS) {
  */
 export function recentClashes(FS) {
   const out = [];
-  for (const x of [...myReports(FS), ...reportScreen.clashesFrom(shownChronicle() ?? [])]) if (!out.some(y => y.p === x.p && y.q === x.q && y.bell === x.bell)) out.push(x);
+  for (const x of [...myReports(FS), ...reportScreen.clashesFrom(shownChronicle() ?? [])]) if (ownEngagements(FS, x.p, x.q, x.bell) !== 0 && !out.some(y => y.p === x.p && y.q === x.q && y.bell === x.bell)) out.push(x);
   return out.sort((a, b) => b.bell - a.bell).slice(0, 12);
 }
 
@@ -676,16 +676,16 @@ export function panelMarkup(FS, d = drawerOf(FS)) {
   if (d.kind === 'nation') return [...parts, joinScreen.render(FS)];
   if (d.kind === 'wait' || d.kind === 'join') return [...parts, joinScreen.render(FS)];
   // a dock tab keeps one line of the selection (the inspector itself opens from the map)
-  if (FS.selected) parts.push(inspect.renderBrief(FS, terrainRef));
+  if (FS.selected) parts.push(inspect.renderBrief(FS, terrainRef)); if (d.kind === 'holding') parts.push(FS.recovery?.top?.() ?? '');   // (launch-lane3: a village without a wallet: which device moves it, and last, below, its key; frecovery-ui.mjs)
   // (fix-lp85-advice, owner Q-LP85-2 ★a: while the guide runs the village drawer repeats its current step on top, and the
   //  card that does it stands first — screens/onboarding.mjs guideStepNow; after 6/6 or dismissed, as before)
-  if (d.kind === 'holding') { const g = onboardingCard.guideStepNow(FS); parts.push(onboardingCard.renderGuideRepeat(FS, g), holdingScreen.render(FS, { guideStep: g?.id ?? null })); }
+  if (d.kind === 'holding') { const g = onboardingCard.guideStepNow(FS); parts.push(onboardingCard.renderGuideRepeat(FS, g), holdingScreen.render(FS, { guideStep: g?.id ?? null })); } if (d.kind === 'holding') parts.push(FS.recovery?.card?.() ?? '');
   // (fix-loop5, L5-10: the exploration card only where there is a scout or an exploration to speak of)
   else if (d.kind === 'hosts') parts.push(hostScreen.render(FS), exploreScreen.exploreRelevant(FS, hostScreen.hostRows(FS)) ? exploreScreen.render(FS) : '');
   else if (d.kind === 'marches') {
     // a warning of arrivals stands first; with none, its quiet line closes the screen
     const warned = (FS.incoming ?? []).length > 0;
-    parts.push(warned ? incomingScreen.render(FS) : '', marchScreen.render(FS), trackerScreen.render(FS), reportScreen.renderLinks(myReports(FS), L`あなたの衝突の報告`, { FS }), warned ? '' : incomingScreen.render(FS));
+    parts.push(warned ? incomingScreen.render(FS) : '', marchScreen.render(FS), trackerScreen.render(FS), reportScreen.renderLinks(myReports(FS).filter(c => ownEngagements(FS, c.p, c.q, c.bell) !== 0), L`あなたの衝突の報告`, { FS }), warned ? '' : incomingScreen.render(FS));
   }
   else parts.push(feed.renderCentre(FS.feed ?? [], FS.feedFilter ?? 'all'), chronicleScreen.render(FS), coopTitles.render(FS, coopTitles.current()), reportScreen.renderLinks(recentClashes(FS), L`最近の衝突`, { FS }),
     settingsMarkup(FS), notifyMarkup(FS), ...surveyHelpWithProto(), moreFolds(FS), detailsMarkup(FS));
@@ -3646,18 +3646,22 @@ function awayTake() {
   const sc = awayScopeNow();
   const out = awayQueue.splice(0).filter(x => sc !== null && x.scope === sc);
   awayPump();
-  return out;
+  return out.map(awayWorded);
 }
 /** One item of the away summary as a notice; `awayOf` keeps the item so that a change of language words it again. */
 const awayItem = i => ({ id: `aw:${i.seq}`, kind: i.battle ? 'battle' : 's1', bell: i.bell, text: returnWords.itemText(i), hint: returnWords.itemDetail(i) || undefined, awayOf: i, ...(i.at ? { p: i.at.p, q: i.at.q, ...(Number.isInteger(i.at.tile) ? { tile: i.at.tile } : {}) } : {}), ...(i.battle ? { battle: i.battle } : {}) });
+/** The summary's own notice, in the words of this moment: the page's language, and whether this player has a wallet (`FS.guest`). */
+const awayWorded = x => (x.away?.summary ? { ...x, text: awayHeadText(x.away.summary, x.away.saved) } : x);
 /** The away notices in the page's language (they are kept as words; the language may change after they were told). */
 // (B11, loop-play2: and every other notice, by the words it keeps in every language — hud/words.mjs)
-const reword = () => { if (FS.feed?.some(x => x.awayOf || x.away || x.words)) FS.feed = FS.feed.map(x => (x.awayOf ? { ...x, text: returnWords.itemText(x.awayOf), hint: returnWords.itemDetail(x.awayOf) || undefined } : x.away?.summary ? { ...x, text: awayHeadText(x.away.summary, x.away.saved) } : reworded(x))); };
+const reword = () => { if (FS.feed?.some(x => x.awayOf || x.away || x.words)) FS.feed = FS.feed.map(x => (x.awayOf ? { ...x, text: returnWords.itemText(x.awayOf), hint: returnWords.itemDetail(x.awayOf) || undefined } : x.away?.summary ? awayWorded(x) : reworded(x))); };
 onLangChange(() => { reword(); try { renderFeed(); } catch { /* before the page is built */ } });
-let feedBell = null;
+let feedBell = null, feedGuest;
 /** Compare what the page knows with the last tick's; new changes become notifications; a new bell folds the last one into a summary. */
 function tickFeed() {
   if (FS.mode !== 'play' || !FS.citizen || !FS.chronicle) return;
+  // (launch-lane3: whether this player has a wallet is known only after the gateway's answer, and the record is read before it: what was told until then is worded again — and awayTake words what still waits)
+  if (feedGuest !== FS.guest) { feedGuest = FS.guest; reword(); invalidate('panel'); }
   const snap = feed.snapshot(FS, undefined, feedPrev);
   let fresh = [...feed.diffFeed(feedPrev, snap), ...(!s1On() ? [] : awayTake())];
   // (fix-loop22, LP22-4: the viewer's own clashes outlive their march rows — the report list, "Other → Battles", the guide)

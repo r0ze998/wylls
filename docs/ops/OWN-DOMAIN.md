@@ -21,9 +21,10 @@ host, the answer is `world4.<DOMAIN>`, although the template's placeholder begin
 **A world keeps its name as long as it runs, and no other world ever gets it.** The key of a player without a wallet is made
 by the browser and kept under the page's address; a page at another address cannot find it (`browserKeyScope` in
 [fbrowserkey.mjs](../../permutation-server/web/frontier/fbrowserkey.mjs)). If the next world took over the name, there would
-be no page left at which the old world's villages can be opened. With a name for each world, both can run side by side. For
-AI players that takes one thing more: `mcp.<DOMAIN>` leads to one world only. If the old world goes on when that name moves to
-the next one, its MCP server gets a name with its number on the same day (`mcp4.<DOMAIN>`), or its AI players have no way in.
+be no page left at which the old world's villages can be opened; at another address only a player's own recovery file opens a
+village, and not everybody saves one. With a name for each world, both can run side by side. For AI players that takes one
+thing more: `mcp.<DOMAIN>` leads to one world only. If the old world goes on when that name moves to the next one, its MCP
+server gets a name with its number on the same day (`mcp4.<DOMAIN>`), or its AI players have no way in.
 
 - One part in front of the domain, never two (`world4.<DOMAIN>`, not `4.world.<DOMAIN>`): Cloudflare's free certificate covers
   the domain and [one level below it][cf-ssl].

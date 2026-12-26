@@ -268,6 +268,17 @@ pub fn bridge_transit<R: Fn(&Address) -> Option<Account>>(
     holding: &Address,
     slot: u8,
 ) -> Result<Option<(Address, WideTransit)>, String> {
+    Ok(bridge_of(read, a, holding, slot)?.map(|(x, b)| (x, b.transit())))
+}
+
+/// [`bridge_transit`] whole, with the Citizen it departed under: a nation's
+/// places take one march of each.
+pub fn bridge_of<R: Fn(&Address) -> Option<Account>>(
+    read: &R,
+    a: &Addresses,
+    holding: &Address,
+    slot: u8,
+) -> Result<Option<(Address, OwnedBridgeTransit)>, String> {
     let ctx = ctx_of(a);
     let external = external_of(a, holding, slot);
     let Some(acc) = read(&external).filter(|x| x.owner == a.program) else {
@@ -275,7 +286,7 @@ pub fn bridge_transit<R: Fn(&Address) -> Option<Account>>(
     };
     let b = OwnedBridgeTransit::from_bytes(&ctx, &acc.data)
         .map_err(|e| format!("transit slot {slot}: {e:?}"))?;
-    Ok(Some((external, b.transit())))
+    Ok(Some((external, b)))
 }
 
 /// The revealed arrival of `holding`'s transit `slot`, verified against its
@@ -291,7 +302,6 @@ pub fn arrival_of<R: Fn(&Address) -> Option<Account>>(
     slot: u8,
     e: &Evidence,
 ) -> Result<Option<Arrival>, String> {
-    let ctx = ctx_of(a);
     let Some((external, t)) = bridge_transit(read, a, holding, slot)? else {
         return Ok(None);
     };
@@ -301,7 +311,23 @@ pub fn arrival_of<R: Fn(&Address) -> Option<Account>>(
     if e.reveal.is_none() {
         return Ok(None);
     }
-    let (dest, target, commit, seal) = verify_evidence(&t, e)?;
+    admitted(read, a, slot, external, &t, e).map(Some)
+}
+
+/// [`arrival_of`] whatever became of the march at its origin. One that was
+/// revealed and then destroyed there keeps its place at the destination, and
+/// the destination's turn is resolved only after that place is gathered (as
+/// a march of no troops).
+pub fn admitted<R: Fn(&Address) -> Option<Account>>(
+    read: &R,
+    a: &Addresses,
+    slot: u8,
+    external: Address,
+    t: &WideTransit,
+    e: &Evidence,
+) -> Result<Arrival, String> {
+    let ctx = ctx_of(a);
+    let (dest, target, commit, seal) = verify_evidence(t, e)?;
     let dest_key = adr(province_address(&ctx, dest.coord()));
     let pacc = read(&dest_key).ok_or("the revealed destination Province does not exist")?;
     if pacc.owner != a.program {
@@ -335,7 +361,7 @@ pub fn arrival_of<R: Fn(&Address) -> Option<Account>>(
     {
         return Err("the ArrivalSlot is not this transit's admission".into());
     }
-    Ok(Some(Arrival {
+    Ok(Arrival {
         transit_slot: slot,
         external,
         host: t.host,
@@ -348,7 +374,7 @@ pub fn arrival_of<R: Fn(&Address) -> Option<Account>>(
         slot: slot_key,
         commit,
         seal,
-    }))
+    })
 }
 
 /// The next ungathered position of a ClashInputs mask (`None`: all scanned).

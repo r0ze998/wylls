@@ -49,13 +49,20 @@ export async function openKeyStore({ idb = globalThis.indexedDB, db: name = KEYS
   const get = async (store, key) => { const tx = db.transaction(store, 'readonly'); const v = await req(tx.objectStore(store).get(key)); await done(tx); return v ?? null; };
   const put = async (store, key, value) => { const tx = db.transaction(store, 'readwrite'); tx.objectStore(store).put(value, key); await done(tx); };
   const del = async (store, key) => { const tx = db.transaction(store, 'readwrite'); tx.objectStore(store).delete(key); await done(tx); };
-  /** (two tabs) Put `value` only if `is(what is kept now, or null)`: one transaction, so no other tab's write comes in between. → whether it was put. */
-  const swap = async (store, key, is, value) => {
-    const tx = db.transaction(store, 'readwrite'), s = tx.objectStore(store), end = done(tx), r = s.get(key); let put = false;
-    r.onsuccess = () => { if ((put = is(r.result ?? null))) s.put(value, key); };
-    await end; return put;
+  /**
+   * (launch-lane3) Several records in ONE transaction, so no other tab's write comes in between and none of them is ever written alone:
+   * `f(what is kept under each of `keys` now, or null)` → `{[key]: value}` to put (null: take that one away), or null to leave all as it is. → whether anything was written.
+   */
+  const change = async (store, keys, f) => {
+    const tx = db.transaction(store, 'readwrite'), s = tx.objectStore(store), end = done(tx), asked = keys.map(k => s.get(k)); let put = null;
+    asked.at(-1).onsuccess = () => {
+      try { put = f(asked.map(r => r.result ?? null)); for (const [k, v] of Object.entries(put ?? {})) if (v === null) s.delete(k); else s.put(v, k); } catch { tx.abort(); }
+    };
+    await end; return !!put;
   };
-  return Object.freeze({ get, put, del, swap, close: () => db.close() });
+  /** (two tabs) Put `value` only if `is(what is kept now, or null)`. → whether it was put. */
+  const swap = (store, key, is, value) => change(store, [key], ([v]) => (is(v) ? { [key]: value } : null));
+  return Object.freeze({ get, put, del, change, swap, close: () => db.close() });
 }
 
 /** The scope of one launcher's persisted test wallet: its page origin (`http://localhost:<port>`), exactly. */

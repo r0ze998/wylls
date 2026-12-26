@@ -8,6 +8,8 @@ export default {
   "ブラウザで始めた村は、ここには出ません。始めたブラウザ（Safari など）で開いてください。": "A village started in the browser does not appear here. Open the page in the browser you started it in (such as Safari).",
   "この村を開けるのは、アイコンから開いた、この画面だけです。データを消すと、村には戻れません。": "Only this screen, opened from its icon, can open this village. If you clear its data, you cannot get back to the village.",
   "ほかのアプリの中の画面で開いているようです。ここで始めた村は、ふだんのブラウザでは開けません。始める前に、アドレスをコピーし、Safari や Chrome を開いて貼り付けてください。": "This page seems to be open inside another app. A village started here cannot be opened in your usual browser. Before you start, copy the address, open Safari or Chrome, and paste it there.",
+  "村ができたら、別のブラウザや端末からも戻れるように、復元ファイルを保存できます。ファイルがないままデータを消すと、村には戻れません。": "Once your village stands you can save a recovery file, to come back from another browser or device. If you clear the data without having that file, you cannot get back to the village.",
+  "このブラウザは、しばらくさわらないページのデータを自動で消すことがあります。週に一度は開いて、どこかを押してください。": " This browser may clear the data of a page you do not touch for a while. Open it at least once a week and press something.",
   "アドレスをコピー": "Copy the address",
   "アドレスをコピーしました。Safari や Chrome を開いて、アドレスの欄に貼り付けてください。": "The address is copied. Open Safari or Chrome and paste it into the address bar.",
   "コピーできませんでした。下のアドレスを長く押してコピーし、Safari や Chrome を開いて貼り付けてください。": "It could not be copied. Press and hold the address below to copy it, then open Safari or Chrome and paste it there.",
