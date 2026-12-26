@@ -259,8 +259,16 @@ export function createDevnetTransport({ gateway, world, wallet, session, budget,
         return { outcome: 'refused', code: 'RelayPending', signature: provisional, notSent: true, passing: true, waitMs: relayPendingWaitMs,
           detail: `another relay send (${String(r.signature).slice(0, 100)}) has no finalized outcome yet: nothing of mine was sent` };
       }
-      // (a refusal the relay answered before sending: nothing reached the chain; a signature made and no answer: unknown)
-      if (provisional && !r.httpStatus && !['MessageRefused', 'BuildFailed', 'TooLarge', 'NoPin'].includes(r.code)) return { outcome: 'unknown', code: r.code ?? 'RelayNoAnswer', signature: provisional, detail: r.error ?? null };
+      // (a refusal the relay answered before sending: nothing reached the chain; a signature made and no answer: unknown.
+      //  launch-lane3, 2026-12-26: and so is a server error. The relay says 504 RelayOutcomeUnknown once the bytes may have
+      //  left, and names the transaction; a server in between gives up without a code. Only the relay's own coded 503 comes
+      //  before its send. A name that is not the payer's signature of this very message is not followed.)
+      const mayHaveLeft = r.httpStatus ? r.httpStatus >= 500 && !(r.httpStatus === 503 && r.code !== 'Unavailable') : !['MessageRefused', 'BuildFailed', 'TooLarge', 'NoPin'].includes(r.code);
+      if (provisional && mayHaveLeft) {
+        const tx = typeof r.signature === 'string' && await feePayerSigned(signedMessage, r.signature) ? r.signature : null;
+        if (tx) sigs.set(provisional, tx);
+        return { outcome: 'unknown', code: r.code ?? 'RelayNoAnswer', signature: provisional, ...(tx ? { txSignature: tx } : {}), detail: r.error ? String(r.error).slice(0, 300) : null };
+      }
       return { outcome: 'refused', code: r.code ?? 'RelayRefused', signature: provisional, detail: r.error ? String(r.error).slice(0, 300) : null, holdNotSent: !provisional && !operatorsReason(r.code), notSent: true, ...againPart(r) };
     }
     sigs.set(provisional, r.signature);

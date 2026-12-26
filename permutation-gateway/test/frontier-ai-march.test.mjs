@@ -209,19 +209,20 @@ test('the gateway\'s own node is busy and it names the wait: nothing was sent, n
 });
 
 test('an order of the village: the gateway\'s wait is kept, the longest or the shortest; bytes that were posted before are followed by the name the gateway gives them, never called refused', async () => {
-  const g = await start(), { op, clock } = g, r = await settle(g), session = { address: r.parts.session, signMessage: bytes => standIn(r.name, bytes) }, wallet = { address: r.wallet, signMessage: () => { throw new Error('the wallet signs no act'); } };
-  let answer = null, n = 0; const asked = op.fetch, landed = [];
+  const g = await start(), { w, op, clock } = g, r = await settle(g), session = { address: r.parts.session, signMessage: bytes => standIn(r.name, bytes) }, wallet = { address: r.wallet, signMessage: () => { throw new Error('the wallet signs no act'); } };
+  let answer = null, relayInfo = null, n = 0; const asked = op.fetch, landed = [];
   globalThis.fetch = async (url, init) => {
     const p = new URL(String(url)).pathname;
-    if (p.endsWith('/act/sponsored') || p.endsWith('/f/relay')) { const { status, headers = {}, ...body } = answer; return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } }); }
+    if (relayInfo && p.endsWith('/f/relay') && (init?.method ?? 'GET') === 'GET') return new Response(JSON.stringify(relayInfo), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (p.endsWith('/act/sponsored') || p.endsWith('/f/relay') || p.endsWith('/f/join')) { const { status, headers = {}, html = null, ...body } = answer; return new Response(html ?? JSON.stringify(body), { status, headers: { 'content-type': html ? 'text/html' : 'application/json', ...headers } }); }
     if (p.includes('/f/tx/')) { landed.push(decodeURIComponent(p.split('/').at(-1))); return new Response(JSON.stringify({ state: 'landed', slot: 9 }), { status: 200, headers: { 'content-type': 'application/json' } }); }
     return asked(url, init);
   };
   const HARVEST = { name: 'Harvest', v: { holding: r.home }, fields: {} }, JOIN = { name: 'Join', v: { faction: 0 }, fields: { faction: 0, session_expiry: BigInt(clock.t + 86_400) } };
-  const send = async (a, order = HARVEST) => {
-    answer = a; const folder = join(dir, `act-${++n}`); mkdirSync(folder);
+  const send = async (a, order = HARVEST, o = {}) => {
+    answer = a; relayInfo = o.relayInfo ?? null; const folder = join(dir, `act-${++n}`); mkdirSync(folder);
     const now = () => clock.t * 1000, budget = createBudget({ dir: folder, minGapMs: 0, now }), world = await discoverDevnet({ gateway: GATEWAY, wallet: r.wallet });
-    const t = createDevnetTransport({ gateway: GATEWAY, world, wallet, session, budget, sigs: createSigMap(folder), hasHolding: () => true, now, followTries: 1, followEveryMs: 0 });
+    const t = createDevnetTransport({ gateway: GATEWAY, world, wallet: o.wallet ?? wallet, session, budget, sigs: createSigMap(folder), hasHolding: () => true, now, followTries: 1, followEveryMs: 0 });
     const x = await t.send(order, { onSigned: async () => {} });
     return { x, wait: ((budget.check(10_000)?.untilMs ?? now()) - now()) / 1000, sends: budget.view().sends, follow: () => t.follow(x.signature) };
   };
@@ -233,6 +234,16 @@ test('an order of the village: the gateway\'s wait is kept, the longest or the s
   op.over.context = () => ({ ...busy, retryIn: 20 });
   const read = await send(null); assert.deepEqual([read.x.outcome, read.x.signature, read.x.passing, read.x.holdNotSent, read.wait, read.sends], ['refused', null, true, false, 20, 0]);
   op.over.context = null;
+  // (the relay itself: signed, and then its own word that the outcome is not known, or a server in between that gave up —
+  //  the bytes may be on the chain, so it is no refusal and is not asked again as a new order; a coded 503 of the relay came
+  //  before its send)
+  const signing = { ...wallet, signMessage: bytes => standIn(r.name, bytes) }, info = { feePayer: address('the operator\'s pool payer'), blockhash: address('a blockhash'), lastValidBlockHeight: 100, program: w.program, programId: w.program };
+  for (const [a, outcome, sends] of [[{ status: 500 }, 'unknown', 1], [{ status: 502, html: '<html>bad gateway</html>' }, 'unknown', 1], [{ status: 503, html: 'no backend' }, 'unknown', 1], [{ status: 504, code: 'RelayOutcomeUnknown', signature: encode(standIn('payer', new Uint8Array(4))) }, 'unknown', 1],
+    [{ status: 503, code: 'OperatorLowFunds' }, 'refused', 0], [{ status: 503, code: 'GateUnavailable' }, 'refused', 0], [{ status: 422, code: 'SimulationFailed' }, 'refused', 0]]) {
+    const s = await send(a, JOIN, { wallet: signing, relayInfo: info });
+    assert.deepEqual([s.x.outcome, s.x.notSent ?? false, s.sends, typeof s.x.signature, s.x.code], [outcome, outcome === 'refused', sends, 'string', a.code ?? (a.status === 503 ? 'Unavailable' : `HTTP${a.status}`)], JSON.stringify(a));
+    if (outcome === 'unknown') assert.deepEqual([s.x.txSignature, await s.follow()], [undefined, null], 'a name that is not the payer\'s signature of this very message is not followed');
+  }
   const joins = await send({ ...fast, headers: { 'Retry-After': '5' } }, JOIN); assert.deepEqual([joins.x.outcome, joins.x.signature, joins.x.passing, joins.x.holdNotSent, joins.wait, joins.sends], ['refused', null, true, false, 5, 0]);
   const name = encode(standIn('payer', new Uint8Array(4)));
   for (const a of [{ status: 409, code: 'LocalActMessageUsed', detail: { signature: name } }, { status: 409, code: 'LocalActMessageUsed', detail: { signature: name, sent: false } }, { status: 502, code: 'LocalActSendRefused', detail: { signature: name } }]) {
