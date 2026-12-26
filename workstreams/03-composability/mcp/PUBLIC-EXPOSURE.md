@@ -89,7 +89,7 @@ are unchanged. Full terms and privacy text wait for legal review (stage (c)).
 | public, per anonymous address (if on) | 10 at once, then 1 every 3 s; 500 units / day | `WYLLS_MCP_PUBLIC_ANON_RATE`, `_ANON_PER_DAY` |
 | public, IPv6 /48 around an anonymous address | 3 times the line above (an IPv6 address counts by its /64) | `WYLLS_MCP_PUBLIC_ANON_WIDE_FACTOR` |
 | public, a **shared** address the operator listed (§4.1) | 60 at once, then 10 a second; 50 000 units / day; each session of it what one anonymous address may | `WYLLS_MCP_PUBLIC_SHARED_RANGES`, `_SHARED_RATE`, `_SHARED_PER_DAY` |
-| public, whole server | 200 at once, then 50 a second (protects the herald); callers without a key leave the last quarter to key holders, when the server has keys | `WYLLS_MCP_PUBLIC_GLOBAL_RATE` |
+| public, whole server | 200 at once, then 50 a second (protects the herald); callers without a key leave the last quarter to key holders, when the server has keys. A caller without a key that asks without pause (more than 40 requests, then more than 3 a minute) leaves one more quarter to those who ask for little (test R15) | `WYLLS_MCP_PUBLIC_GLOBAL_RATE` |
 | public, connecting (`initialize`, its notification, `tools/list`) once one of the lines above is used up | 15 messages at once (five clients), then 1 every 2 s, per key, address or IPv6 /48; for a shared address 60, then 5 a second, and each session of it no more than one address; for the whole server 150, then 20 a second | — |
 | public, answer size | ≤ 64 KB, else `ResultTooLarge` (never cut silently); request body ≤ 16 KB | — |
 | owner, unauthenticated routes that keep state | 20 at once, then 1 every 2 s per address (existing) | createHandler `rateLimit` |
@@ -121,19 +121,35 @@ anonymous addresses cannot push a key's count out (audit L-10, closed 2026-12-25
 Memory is bounded per table (least-recently-used key forgotten, never the whole table). The herald is
 public directly, so these limits do not protect it from direct scraping: the reverse proxy must limit `/h/*` too (§7).
 
-### 4.1 Addresses that many people share (hosted AI connectors)
+### 4.1 Addresses that many people share (hosted AI connectors, an office, an event)
 
 claude.ai and ChatGPT call a remote MCP server from their provider's own addresses, and every one of their users shares
 them ([Claude](https://platform.claude.com/docs/en/api/ip-addresses),
 [OpenAI](https://developers.openai.com/api/docs/guides/ip-addresses)). With one allowance per address, the first few users
-use up everybody's. `WYLLS_MCP_PUBLIC_SHARED_RANGES=<file>` names those ranges: one CIDR a line, or the JSON list a provider
-publishes. The file is read again when it changes (the providers' ranges do change), a broken one keeps the last good list,
-and at the start it stops the server. A range wider than an IPv4 /16 or an IPv6 /32 is refused.
+use up everybody's. An office, a school or an event has the same trouble: everybody there goes out through one address.
+
+**The rule (r0ze, 2026-12-26): the limits stay as they are for everybody, and a shared address that the operator knows is
+listed.** An address nobody told the operator about stays one caller: its AIs are told to wait, and nobody is banned.
+
+`WYLLS_MCP_PUBLIC_SHARED_RANGES=<file>` names the list: one address or CIDR a line (`#` starts a comment), or the JSON list a
+provider publishes. An address alone is the caller it stands for: an IPv4 address by itself, an IPv6 one with its /64. The
+file is read again when it changes (the providers' ranges do change, and events end), without a restart, and the server's log
+says how many ranges count. A line that is no address, or wider than an IPv4 /16 or an IPv6 /32, is left out, and the log
+gives its number. A file with nothing usable in it keeps the last good list, and lists nobody at a start; only a comment in it
+lists nobody on purpose; a file that cannot be read stops the start (tests R6, R17).
 
 A listed address gets the larger allowance of the table, and each of its sessions (`Mcp-Session-Id`) no more than one
-anonymous address has. Being listed is about numbers only: it is no proof of who calls, and it changes no scope, no tool
-and no limit of the play tools. Session ids count only there, where the provider's own client writes them; from any other
-address they buy nothing. Off unless the file is set (tests R4–R7).
+anonymous address has. How far that goes with World 4's values, for AIs that have just arrived and look around (a dozen reads
+each, one every 4 to 12 seconds, two waits before they give up): of ten behind one address that is not listed, more than half
+of the reads fail; of thirty behind a listed one, none (test R16). With forty a few fail, with sixty about a third. More than
+thirty at once would need a higher `WYLLS_MCP_PUBLIC_SHARED_RATE` on that day, which is r0ze's to decide (simulated, three
+runs each: with `200/0.03` a hundred at once lose none, and callers elsewhere lose none either).
+
+Being listed is about the number of reads only: it is no proof of who calls, and it changes no scope, no tool and no limit of
+the play tools. Two newcomers a day and three players at once per address hold on a listed one too (§12.4, test J19), and the
+gateway's own limit per network behind them. An event where many people are to *enter* the world with an AI needs those numbers
+decided beforehand: each entry costs the operator SOL. Session ids count at a listed address only; what somebody there can use
+up by making up ids is that address's own allowance (test R5). Off unless the file is set.
 
 ## 5. Abuse cases
 
@@ -164,8 +180,12 @@ network: an IPv4 address, an IPv6 /48, or one session of a listed shared address
 minute; all key holders together 10,000, then one every 10 s; without a key, all refused requests together 2,000, then one
 every 30 s, and all others 20,000, then one every 5 s. What is over that is counted, and at most every ten minutes one line
 with `route: "(summary)"` says how many requests were left out (`leftOut`), their outcomes (`by`), from how many callers, and
-the five that sent most, hashed as above. So no caller can push the others' lines out. A play write that was taken, or may
-have been, always has its own line. `gone: true`: the caller hung up before its answer was sent (tests A1–A9). **Retention in days (public server, 2026-12-02, §9 Q6):**
+the five that sent most, hashed as above. Beyond its first 10 lines (then one every 10 minutes) a caller without a key
+leaves half of these to callers that wrote little (2026-12-26, test A10). So no caller can push the others' lines out. A line
+that cannot be written (a full disk) is counted and said in the server's own log, at most every ten minutes (A11); that log
+usually lies on the same disk, so its lines can be lost too, and requests are answered all the same (A13). A play write that was
+taken, or may have been, always has its own line; a rehearsed one (dry run) counts like any other request (A12). `gone: true`:
+the caller hung up before its answer was sent (tests A1–A13). **Retention in days (public server, 2026-12-02, §9 Q6):**
 `WYLLS_MCP_PUBLIC_AUDIT_RETENTION_DAYS` — at start and then at most once an hour, a rotated file last written before
 the limit is deleted (each of them) and older lines of the live file are dropped; the default is **14 days when the public origin is
 not loopback** and off on loopback (a number 1–366 or `off` overrides). The owner server has no retention setting.
@@ -312,7 +332,7 @@ machine's clock; no clock → `turn: null`.
 (2026-12-25, launch) **`asOf` on every world answer**: the MCP layer (`src/public-mcp.mjs`, `PublicReader.dated`) puts the
 last settled turn, the clock's turn and the turns between in front of each answer. The settled turn is the turn of
 `/h/sieges/latest.json` (the herald writes it once every province is past that turn; a resting province counts through its
-proven rest), or the answer's own when that is further; the standings, the sieges and the war report say their own turn (the standings are counted once an hour, so up to 9 turns is usual there). It costs the herald one `/h/status` read per 5 s and one sieges read
+proven rest), or the answer's own when that is further; the standings, the sieges and the war report say their own turn. It costs the herald one `/h/status` read per 5 s and one sieges read
 per 15 s for all callers together, and is waited for at most 3 s: an answer never fails for it. This machine's clock is used
 for one thing only: to say that the herald's clock reading is over 30 minutes old. **Short answers:** `get_map_view` and
 `get_map_ring` give names and only what is there; `detail: "full"` gives the record as before.
@@ -360,7 +380,7 @@ routes do not carry them, and the bridge never offers them); any transaction the
 | session | a write needs the `Mcp-Session-Id` this server issued at `initialize`; one session writes for ONE player | — |
 | per session | 100 accepted writes, 400 tries, 6 h (idle 30 min); 4 at once then 1 every 10 s | `…_PLAY_SESSION_WRITES`, `_SESSION_TTL_SECS`, `_SESSION_IDLE_SECS`, `_SESSION_RATE` |
 | playing sessions | 3 per client address, 200 in all. A session holds a place once one of its writes was taken; before that only while its try is in flight | `…_PLAY_SESSIONS_PER_ADDRESS`, `_PLAY_MAX_SESSIONS` |
-| newcomers: sessions that have not played yet | 2 tries in flight per client address, 8 in all (4 of the 8 are kept for networks with no refused try behind them); after 3 refused tries of one session, or 10 of one address, one every 30 s. Never applied to a session that plays | — |
+| newcomers: sessions that have not played yet | 2 tries in flight per client address, 8 in all (4 of the 8 are kept for networks with no refused try in the last hour, or where a player got in since; all others together bring the gateway 8 at once, then one every 2 s); after 3 refused tries of one session, or 10 of one address, one every 30 s. Never applied to a session that plays | — |
 | per client address | 8 at once then 1 every 5 s; 150 writes and 2 entries per UTC day | `…_PLAY_ADDRESS_RATE`, `_PLAY_ADDRESS_PER_DAY`, `_PLAY_ADDRESS_ENTRIES_PER_DAY` |
 | whole server | writes the gateway takes: 20 at once then 1 a second; **600 writes and 20 entries per UTC day** | `…_PLAY_RATE`, `_PLAY_PER_DAY`, `_PLAY_ENTRIES_PER_DAY` |
 | whole server, refused tries included | 60 at once then 5 a second reach the gateway (3 and 5 times `_PLAY_RATE`); newcomers leave the last quarter to sessions that play, networks with refused tries behind them the last half | follows `…_PLAY_RATE` |
@@ -377,7 +397,10 @@ flight its day units are held, not used: when only such holds are in the way the
 expired blockhash or a turn already used) do not count towards a newcomer's refused tries; any other
 409 does. Before, a refused try kept both its place and its server-wide token.
 
-In `dry-run` nothing is forwarded, so nothing tells junk from play: every well-formed write counts like a taken one.
+In `dry-run` nothing is forwarded and nothing is spent, and nothing tells junk from play (2026-12-26). So the limits that
+belong to everybody together (the whole server's day, its rate, its playing places) are counted and shown there, and refuse
+nobody; each caller's own limits hold as in `on`. When the playing places are full, the session that has been quiet for the
+longest gives its place back.
 
 The day here is the UTC day; the gateway's book uses the operator's day (JST). All of it lives in
 memory: a restart starts the day again — the gateway's book, which is durable, is the money bound.
@@ -393,7 +416,7 @@ to them (Q-P1MCP-2).
 |---|---|
 | Draining the operator's daily budget through MCP so that people on the page are refused | this server's whole-day caps (20 entries, 600 writes), below the gateway's; the halt file; `dry-run` |
 | One network farming entries with fresh keys | 2 entries per address per day here, 6 per IPv6 /48; the gateway's 3 Joins / first villages per network (it sees the real address) and 1 per player. The day's cap is a spending limit that everybody shares; it does not tell callers apart |
-| Many sessions from one address | 3 playing sessions per address, 9 per IPv6 /48; a session's cap and age; day caps are per address, not per session |
+| Many sessions from one address | 3 playing sessions per address, 9 per IPv6 /48 (a client that starts again takes its own player's earlier place, once the gateway took its first write); a session's cap and age; day caps are per address, not per session |
 | Garbage "transactions" to burn gateway time | shape check before any forward; session, address and /48 buckets; the server's bucket for all tries; the newcomers' small room and their wait after refused tries; a session's 400 tries |
 | Garbage "transactions" to keep others from playing | a refused try holds no place, no day unit and no server-wide token (above); newcomers from networks with no refused try keep half of the newcomers' room (test/public-play-abuse.test.mjs: a hundred junk networks next to honest players) |
 | A flood of `initialize` to push out other callers' sessions | 10,000 open sessions are kept; past that one older than a session may be goes first, then the oldest of the network that holds the most |

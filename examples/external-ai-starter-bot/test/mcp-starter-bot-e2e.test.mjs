@@ -165,10 +165,11 @@ test('E5 the session cap: the order over it is refused with a code, nothing is s
     assert.deepEqual(acts.map(c => [c.status, c.code]), [[200, null], [200, 'SessionCap'], [200, 'SessionCap'], [200, 'SessionCap']]);
     assert.deepEqual(s.mcp.gate.metrics.refusedHere, { SessionCap: 3 });
     assert.deepEqual([s.world.posts().length, s.world.state.acts.length, s.mcp.gate.metrics.accepted], [3, 1, 3], 'the gateway saw the three accepted writes and nothing of the refused ones');
-    // the server's own advice (`initialize` a new session) works: a second run of the bot is a second session
+    // the server's own advice (`initialize` a new session) works: a second run of the bot is a second session, and it takes
+    // the playing place of the first one (the same player from the same address: a client that started again)
     const again = await bot(s, ['--mode', 'play', '--once'], { fetch: s.shim });
     assert.deepEqual([again.code, play(again.ticks[0]).sent, play(again.ticks[0]).outcome], [0, true, 'landed']);
-    assert.deepEqual([s.mcp.gate.view().sessions.playing, s.world.state.acts.length], [2, 2]);
+    assert.deepEqual([s.mcp.gate.view().sessions.playing, s.world.state.acts.length], [1, 2]);
   } finally { await finish(s); }
 });
 

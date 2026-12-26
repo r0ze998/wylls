@@ -11,8 +11,9 @@
 // Both use that chain for two names only: `LAMPORTS_PER_SOL` (a constant) and `RouteError` (a 10-line class in
 // routes/errors.mjs, whose own imports are the chain). So this loader reads the two source files, replaces EXACTLY
 // those import lines with the stand-ins below, and imports the result from a `data:` URL: every other byte that runs
-// is the repository's. If an import line of either file ever changes, the loader throws (it never guesses), and the
-// harness test `the loader runs the gateway's own source` fails until this file is updated.
+// is the repository's. (The book's address-tags.mjs has no such chain: that file itself runs, by its whole URL.) If an
+// import line of either file ever changes, the loader throws (it never guesses), and the harness test `the loader runs the
+// gateway's own source` fails until this file is updated.
 //
 // permutation-gateway/src/frontier/rpc-fallback.mjs has no imports and is imported directly.
 //
@@ -20,7 +21,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export * as rpcFallback from '../../../permutation-gateway/src/frontier/rpc-fallback.mjs';
 
@@ -75,9 +76,10 @@ export async function loadGatewayCode() {
   ], ["import { isIP } from 'node:net';", "import { RouteError } from 'data:"]));
   const bookSrc = read('frontier/join-sponsor.mjs');
   const bookUrl = dataUrl(transplant('frontier/join-sponsor.mjs', bookSrc, [
+    ["import { isSecret, newSecret, put, sortKeys, tagOf } from './address-tags.mjs';", `import { isSecret, newSecret, put, sortKeys, tagOf } from '${pathToFileURL(path.join(GW, 'frontier/address-tags.mjs')).href}';`],
     ["import { addressBucket } from '../guards.mjs';", `import { addressBucket } from '${guardsUrl}';`],
     ["import { RouteError } from '../routes/errors.mjs';", `import { RouteError } from '${errorsUrl}';`],
-  ], ["import { createHash } from 'node:crypto';", "import { addressBucket } from 'data:", "import { RouteError } from 'data:"]));
+  ], ["import { createHash } from 'node:crypto';", "import { isSecret, newSecret, put, sortKeys, tagOf } from 'file:", "import { addressBucket } from 'data:", "import { RouteError } from 'data:"]));
   const [errors, guards, book] = await Promise.all([import(errorsUrl), import(guardsUrl), import(bookUrl)]);
   const { RouteError } = errors;
   /** routes/errors.mjs `errorResponse` for a RouteError (the only kind the mock gateway throws), as the source has it. */
@@ -91,7 +93,8 @@ export async function loadGatewayCode() {
     ...book, RateLimiter: guards.RateLimiter, addressBucket: guards.addressBucket, clientIp: guards.clientIp,
     IP_LIMITS: guards.IP_LIMITS, SIGNER_LIMITS: guards.SIGNER_LIMITS, RouteError, errorResponse,
     sources: Object.freeze([
-      ['permutation-gateway/src/frontier/join-sponsor.mjs', bookSrc], ['permutation-gateway/src/guards.mjs', guardsSrc],
+      ['permutation-gateway/src/frontier/join-sponsor.mjs', bookSrc], ['permutation-gateway/src/frontier/address-tags.mjs', read('frontier/address-tags.mjs')],
+      ['permutation-gateway/src/guards.mjs', guardsSrc],
       ['permutation-gateway/src/routes/errors.mjs', errorsSrc],
       ['permutation-gateway/src/frontier/rpc-fallback.mjs', read('frontier/rpc-fallback.mjs')],
     ].map(([file, src]) => Object.freeze({ file, sha256: sha256(src) }))),

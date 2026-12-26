@@ -18,7 +18,7 @@ const failedIds = s => s.checks.filter(c => c.ok === false || c.status === 'FAIL
 
 test('the loader runs the gateway\'s own source: sponsor book, limiter, client address, error answers', async () => {
   const gw = await loadGatewayCode();
-  assert.deepEqual(gw.sources.map(s => s.file), ['permutation-gateway/src/frontier/join-sponsor.mjs', 'permutation-gateway/src/guards.mjs', 'permutation-gateway/src/routes/errors.mjs', 'permutation-gateway/src/frontier/rpc-fallback.mjs']);
+  assert.deepEqual(gw.sources.map(s => s.file), ['permutation-gateway/src/frontier/join-sponsor.mjs', 'permutation-gateway/src/frontier/address-tags.mjs', 'permutation-gateway/src/guards.mjs', 'permutation-gateway/src/routes/errors.mjs', 'permutation-gateway/src/frontier/rpc-fallback.mjs']);
   for (const s of gw.sources) assert.match(s.sha256, /^[0-9a-f]{64}$/);
   // the defaults the soak relies on are read from the code, not written here twice
   assert.deepEqual({ ...gw.SPONSOR_JOIN_DEFAULTS }, { perWallet: 1, perIp: 3, perGuest: 1, requireGuest: false, dayOffsetMinutes: 540 });

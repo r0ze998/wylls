@@ -59,7 +59,7 @@ const u64 = { type: 'string', pattern: '^(0|[1-9][0-9]{0,19})$' };
 // (2026-12-25, launch) The first tool is the guide; the map answers are short and named unless `detail: "full"` asks for the
 // record as published; and the MCP layer adds `asOf` (how far the shown state is behind the clock) to every world answer.
 const OPEN = 'Public data, no fog.';
-const detail = { type: 'string', enum: ['summary', 'full'], description: 'summary (default): what is there, with names; full: the whole record with its codes, about ten times as long' };
+const detail = { type: 'string', enum: ['summary', 'full'], description: 'summary (default): what is there, with names; full: the whole record with its codes (one province: about ten times as long)' };
 export const WORLD_TOOLS = Object.freeze([
   { name: 'get_world_guide', cost: 1, title: 'Start here: the guide',
     description: 'Read this first. What Wylls is, what you can do with these tools and the first steps (topic "start", the default); the rules with their numbers ("rules"); what every nation, unit, building, technology and code is called ("names"). Fixed text: it reads nothing.',
@@ -234,7 +234,7 @@ export class PublicReader {
    * `asOf` of one answer of tool `name`, or null where there is no state to date (the guide, the final results). A province
    * whose own record is settled further than the world as a whole counts by its own; one that lags only rests (nothing
    * happened in it), so the world's turn counts there. The standings, the sieges and the war report carry their own turn,
-   * and that is the one said: the standings are counted once an hour (6 turns), so they are usually older than the world.
+   * and that is the one said.
    */
   async asOf(name, out) {
     if (name === 'get_world_guide' || name === 'get_season_final') return null;
@@ -246,7 +246,7 @@ export class PublicReader {
     const settled = dates[name] ? turnOrNull(dates[name]()) : known.length ? Math.max(...known) : null;
     // (a local test world's clock may be set apart from this machine's on purpose: its reading has no age)
     const aged = clock?.chainTime && !['localnet', 'fixture'].includes(clock.cluster);
-    return freshness({ settled, clock: clock?.turn ?? null, clockAgeSecs: aged ? Math.floor(this.now() / 1000) - clock.chainTime : null, hourly: name === 'get_standings' });
+    return freshness({ settled, clock: clock?.turn ?? null, clockAgeSecs: aged ? Math.floor(this.now() / 1000) - clock.chainTime : null });
   }
 
   /** An answer as the MCP layer gives it: `asOf` first, and the nations' names where the answer speaks of them by number. */
@@ -350,7 +350,10 @@ export class PublicReader {
       const d = e.decoded && typeof e.decoded === 'object' ? e.decoded : {};
       let payload = plain(d.payload ?? null);
       if (payload !== null && JSON.stringify(payload).length > 600) payload = { cut: true };
-      return { seq: String(e.seq), turn: turnOrNull(e.bell ?? d.bell), kind: e.kind ?? d.kind ?? null, name: typeof d.name === 'string' ? d.name.slice(0, 80) : null, key: typeof d.key === 'string' ? d.key.slice(0, 120) : null, payload };
+      // (the herald writes the key as an object of its fields, as the payload)
+      let key = typeof d.key === 'string' ? d.key.slice(0, 120) : plain(d.key ?? null);
+      if (key !== null && JSON.stringify(key).length > 600) key = { cut: true };
+      return { seq: String(e.seq), turn: turnOrNull(e.bell ?? d.bell), kind: e.kind ?? d.kind ?? null, name: typeof d.name === 'string' ? d.name.slice(0, 80) : null, key, payload };
     });
     return { after: String(after), events: rows, next: rows.length ? rows.at(-1).seq : String(after), more: r.events.length > rows.length || r.full };
   }

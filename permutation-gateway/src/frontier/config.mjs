@@ -15,6 +15,7 @@ import { expeditionDepartPrepareConfigProblems } from './expedition-depart-prepa
 import { devnetPlayConfigProblems } from './devnet-play-act.mjs';
 import { sponsorJoinConfigProblems } from './join-sponsor.mjs';
 import { redactRpcUrl, rpcFallbackList, rpcFallbackProblems } from './rpc-fallback.mjs';
+import { RELAY_OUTCOMES, RELAY_STATUSES } from './relay-attempts.mjs';
 
 export const FRONTIER_DIR = path.join(LOCAL_DIR, 'frontier');
 
@@ -131,6 +132,13 @@ export const FRONTIER_DEFAULTS = Object.freeze({
   sponsorMarches: false,
   sponsorMarchesDailyCount: null,
   sponsorMarchesPerWallet: null,
+  /** launch lane 2: fair shares inside the sponsor caps (join-sponsor.mjs). On; `--sponsor-fair-shares off` turns them off. */
+  sponsorFairShares: true,
+  /** From which % of the day's places on (at the operator's midnight) the shares begin, and a network's starts from then on (null: join-sponsor.mjs). */
+  sponsorSharesFrom: null,
+  sponsorSharesPerNetwork: null,
+  /** Option, off (null): the day's Joins released in N equal steps instead of all at the operator's midnight. */
+  sponsorJoinReleases: null,
   /** TEST ONLY: the devnet play routes over the in-process localnet on loopback (the offline proof of the devnet .so). */
   devnetPlayOfflineRpc: false,
   /** (pt-world-goals-devnet) The off-chain world-goals judge's answer file (devnet-world-goals.mjs `--dir`/answer.json): served read only as
@@ -206,6 +214,11 @@ export function loadFrontierConfig(argv = [], env = {}) {
     : { ...FRONTIER_DEFAULTS, ...Object.fromEntries(Object.entries(DATA_DIR_FILES).map(([k, f]) => [k, path.join(dataDir, f)])) };
   // (item25-1) an optional number: absent → null; anything else → Number (sponsorJoinConfigProblems judges it)
   const optNum = v => (v === null || v === undefined || v === '' ? null : Number(v));
+  const onOff = (v, what) => {
+    if (typeof v === 'boolean') return v;
+    if (v !== 'on' && v !== 'off') throw new Error(`${what} must be on or off`);
+    return v === 'on';
+  };
   const cfg = {
     cluster: pick('cluster', 'FRONTIER_CLUSTER', d.cluster),
     rpc: pick('rpc', 'FRONTIER_RPC', d.rpc),
@@ -279,6 +292,10 @@ export function loadFrontierConfig(argv = [], env = {}) {
     sponsorMarches: flags.sponsorMarches === true || env.FRONTIER_SPONSOR_MARCHES === '1' || d.sponsorMarches,
     sponsorMarchesDailyCount: optNum(pick('sponsor-marches-daily-count', 'FRONTIER_SPONSOR_MARCHES_DAILY_COUNT', d.sponsorMarchesDailyCount)),
     sponsorMarchesPerWallet: optNum(pick('sponsor-marches-per-wallet', 'FRONTIER_SPONSOR_MARCHES_PER_WALLET', d.sponsorMarchesPerWallet)),
+    sponsorFairShares: onOff(pick('sponsor-fair-shares', 'FRONTIER_SPONSOR_FAIR_SHARES', d.sponsorFairShares), '--sponsor-fair-shares'),
+    sponsorSharesFrom: optNum(pick('sponsor-shares-from', 'FRONTIER_SPONSOR_SHARES_FROM', d.sponsorSharesFrom)),
+    sponsorSharesPerNetwork: optNum(pick('sponsor-shares-per-network', 'FRONTIER_SPONSOR_SHARES_PER_NETWORK', d.sponsorSharesPerNetwork)),
+    sponsorJoinReleases: optNum(pick('sponsor-join-releases', 'FRONTIER_SPONSOR_JOIN_RELEASES', d.sponsorJoinReleases)),
     worldGoalsFile: pick('world-goals-file', 'FRONTIER_WORLD_GOALS_FILE', d.worldGoalsFile),
     agentInferencePrice: int(pick('agent-inference-price', 'FRONTIER_AGENT_INFERENCE_PRICE', d.agentInferencePrice), '--agent-inference-price'),
     agentGamePricesFile: pick('agent-game-prices-file', 'FRONTIER_AGENT_GAME_PRICES_FILE', d.agentGamePricesFile),
@@ -389,6 +406,16 @@ const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 // dependencies during a file-only resume preflight.
 const dailyOverride = Number(process.env.FRONTIER_RELAY_TXS_PER_DAY) || 0;
 const quotaBurst = dailyOverride > 0 ? Math.max(60, dailyOverride * 2) : 60;
+// The most a key was left with by a relay from before 2026-12-26: requests in flight over the game midnight (at most a burst
+// of them, each took one) were given back on top of the new day's allowance when they were refused (quota.mjs `refund`).
+const quotaMost = 2 * quotaBurst;
+
+/** What an open send keeps of the operator's book (join-sponsor.mjs `receipt`; absent in older files): what a send that never landed gives back. */
+const shortText = k => typeof k === 'string' && k.length >= 1 && k.length <= 64;
+const sponsorReceipt = r => isObject(r) && ['join', 'village'].includes(r.kind) && typeof r.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.day)
+  && [r.wallet, r.guest ?? 'x'].every(shortText) && nonnegative(r.lamports) && (r.room === undefined || sponsorRoom(r.room));
+/** Fair shares: the place kept for the village of a receipt's or a room's wallet, until when (unix seconds). */
+const sponsorRoom = r => isObject(r) && nonnegative(r.until);
 
 /** Reject malformed persisted budgets and one-time grants before a resumed listener opens. */
 export function validateRelayRecords(state, { prize = false } = {}) {
@@ -405,6 +432,8 @@ export function validateRelayRecords(state, { prize = false } = {}) {
     const counts = o => isObject(o) && Object.entries(o).every(([k, v]) => k.length >= 1 && k.length <= 64 && Number.isSafeInteger(v) && v > 0);
     if (!isObject(j) || typeof j.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(j.day) || !nonnegative(j.count) || !nonnegative(j.lamports)
         || !counts(j.wallets) || !counts(j.ips) || !counts(j.guests)
+        // (the fair shares: what networks and providers had, and the rooms kept for villages; absent in older files)
+        || (j.groups !== undefined && !counts(j.groups)) || (j.returns !== undefined && !counts(j.returns)) || (j.rooms !== undefined && (!isObject(j.rooms) || !Object.entries(j.rooms).every(([k, r]) => shortText(k) && sponsorRoom(r))))
         // (item25-1-village: the day's first villages, optional)
         || (j.villages != null && (!isObject(j.villages) || !nonnegative(j.villages.count) || !counts(j.villages.ips)))) {
       throw new Error('relay sponsored-Join record is invalid; refusing resume');
@@ -413,7 +442,9 @@ export function validateRelayRecords(state, { prize = false } = {}) {
     const a = j.acts;
     // (item25-depart: and, among them, the day's operator-paid marches, absent until the first one)
     if (a !== undefined && (!isObject(a) || !nonnegative(a.count) || !nonnegative(a.lamports) || !counts(a.wallets) || !counts(a.ips)
-        || (a.marches !== undefined && (!isObject(a.marches) || !nonnegative(a.marches.count) || !counts(a.marches.wallets))))) {
+        || (a.groups !== undefined && !counts(a.groups))
+        || (a.marches !== undefined && (!isObject(a.marches) || !nonnegative(a.marches.count) || !counts(a.marches.wallets)
+          || (a.marches.lamports !== undefined && !nonnegative(a.marches.lamports)))))) {
       throw new Error('relay sponsored-act record is invalid; refusing resume');
     }
   }
@@ -426,22 +457,25 @@ export function validateRelayRecords(state, { prize = false } = {}) {
   for (const [key, attempt] of Object.entries(state.relayPending)) {
     const validReplayKey = key.startsWith('sig:') ? signature64(key.slice(4)) : /^msg:[0-9a-f]{64}$/.test(key);
     if (!validReplayKey || !isObject(attempt)
-        || !['unknown', 'submitted', 'finalized'].includes(attempt.status)
-        || (attempt.status === 'finalized' && !['landed', 'failed'].includes(attempt.outcome))
-        || (attempt.outcome !== undefined && (attempt.status !== 'finalized' || !['landed', 'failed'].includes(attempt.outcome)))
+        || !RELAY_STATUSES.includes(attempt.status)
+        // Finalized: always with an outcome. Open: usually without one, but a send whose RPC answer came late writes
+        // `submitted` over the record another request had closed meanwhile. That record is open again, so the relay asks
+        // the chain once more before it uses that payer; it is no reason to keep the whole gateway down.
+        || ((attempt.status === 'finalized' || attempt.outcome !== undefined) && !RELAY_OUTCOMES.includes(attempt.outcome))
         || !signature64(attempt.signature)
         || !nonnegative(attempt.lastValidBlockHeight)
         || typeof attempt.kind !== 'string' || !/^[A-Za-z0-9_]{1,64}$/.test(attempt.kind)
         || typeof attempt.quotaKey !== 'string' || attempt.quotaKey.length < 1 || attempt.quotaKey.length > 300
         || !nonnegative(attempt.day)
         || typeof attempt.moved !== 'string' || attempt.moved.length > 20 || !/^(0|[1-9][0-9]*)$/.test(attempt.moved)
-        || BigInt(attempt.moved) > 0xffff_ffff_ffff_ffffn) {
+        || BigInt(attempt.moved) > 0xffff_ffff_ffff_ffffn
+        || (attempt.sponsored !== undefined && !sponsorReceipt(attempt.sponsored)) || !['undefined', 'boolean'].includes(typeof attempt.gaveBack)) {
       throw new Error('relay signed-attempt record is invalid; refusing resume');
     }
   }
   for (const [key, record] of Object.entries(state.quota)) {
     if (!/^(citizen|addr):.{1,256}$/.test(key) || !isObject(record)
-        || !nonnegative(record.day) || !nonnegative(record.left) || record.left > quotaBurst
+        || !nonnegative(record.day) || !nonnegative(record.left) || record.left > quotaMost
         || !nonnegative(record.lamports)) {
       throw new Error('relay quota record is invalid; refusing resume');
     }

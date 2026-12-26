@@ -22,6 +22,7 @@ import { InviteBook } from '../src/frontier/invites.mjs';
 import { KeeperLink } from '../src/frontier/keeperlink.mjs';
 import { PayerPool } from '../src/frontier/payers.mjs';
 import { QUOTA } from '../src/frontier/quota.mjs';
+import { tagOf } from '../src/frontier/address-tags.mjs';
 import { call } from './gateway-fixtures.mjs';
 import { sealRequest } from '../../permutation-server/web/frontier/seal-worker.mjs';
 import { sealRound } from '../../permutation-server/web/frontier/seal.mjs';
@@ -351,27 +352,28 @@ test('settle shapes are charged to the requester\'s verified citizen (else the a
   assert.equal(r.store.state.quota[`citizen:${c2}`].left, 38);
   assert.equal(r.store.state.quota[`citizen:${A.citizen(wallet.publicKey.toBase58())}`], undefined, 'the named citizen is not charged');
   // Fresh throwaway keys (valid signatures, no citizen) open no bucket of
-  // their own: they all land in the client-address bucket.
+  // their own: they all land in the client-address bucket (under the day's tag of the address).
+  const leftAt = ip => r.store.state.quota[`addr:${tagOf(r.store.state.quotaSecret.secret, ip)}`].left;
   for (let i = 0; i < 3; i++) {
     const res = await settleAs(Keypair.generate(), c2, '198.51.100.7');
     assert.equal(res.json.ok, true, JSON.stringify(res.json));
   }
-  assert.equal(r.store.state.quota['addr:198.51.100.7'].left, 37);
+  assert.equal(leftAt('198.51.100.7'), 37);
   assert.ok(!Object.keys(r.store.state.quota).some(k => k.startsWith('session:')), 'no per-key buckets');
   assert.equal(r.store.state.quota[`citizen:${c2}`].left, 38, 'a stranger naming c2 does not charge (or use) c2');
   // An expired session key is anonymous too.
   r.chain.set(c2, { data: encodeAccount('Citizen', { SEASON_ID, WALLET: w2.publicKey.toBytes(), SESSION: s2.publicKey.toBytes(), SESSION_EXPIRY: BigInt(GENESIS) }) });
   assert.equal((await settleAs(s2, c2, '198.51.100.8')).json.ok, true);
-  assert.equal(r.store.state.quota['addr:198.51.100.8'].left, 39);
+  assert.equal(leftAt('198.51.100.8'), 39);
   // A Citizen at a non-canonical address (its wallet's is elsewhere) is not trusted.
   const fake = Keypair.generate().publicKey.toBase58();
   r.chain.set(fake, { data: encodeAccount('Citizen', { SEASON_ID, WALLET: w2.publicKey.toBytes() }) });
   assert.equal((await settleAs(w2, fake, '198.51.100.9')).json.ok, true);
-  assert.equal(r.store.state.quota['addr:198.51.100.9'].left, 39);
+  assert.equal(leftAt('198.51.100.9'), 39);
   // Anonymous: the client-address bucket.
   const anon = await call(r.public, 'POST', '/f/relay', { body: { tx: buildSettle(await feePayerOf(r)).tx }, ip: '203.0.113.9' });
   assert.equal(anon.json.ok, true);
-  assert.equal(r.store.state.quota['addr:203.0.113.9'].left, 39);
+  assert.equal(leftAt('203.0.113.9'), 39);
   // A requester signature over another message is refused.
   const s1 = buildSettle(await feePayerOf(r));
   const s3 = buildSettle(await feePayerOf(r));

@@ -28,7 +28,7 @@ import { openState, settleIntendedOnOpen, blockedWhy } from '../../../13-citizen
 import { localStep } from '../../../13-citizens/resident/local/runner.mjs';
 import { localCandidates, localRule, LOCAL_LIMITS } from '../../../13-citizens/resident/local/brain.mjs';
 import { discoverDevnet, createDevnetTransport, createBudget, createSigMap, heraldGetJson, WORST_LAMPORTS } from '../../../13-citizens/resident/devnet/transport.mjs';
-import { SHIM_BASE, BRIDGE_INFO, SERVER_PLAY_TOOLS, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, DRY_RUN_SAYS, DRY_RUN_AHEAD, nationNote, nationOf, storeName, gatewayShim, heraldUrl } from './play-remote.mjs';
+import { SHIM_BASE, BRIDGE_INFO, SERVER_PLAY_TOOLS, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, DRY_RUN_SAYS, DRY_RUN_AHEAD, nationNote, nationOf, storeName, gatewayShim, heraldUrl, mayAct, saidCode, NOT_OFFERED, DRY_RUN_OUTCOME } from './play-remote.mjs';
 
 export * from './play-remote.mjs';
 
@@ -114,12 +114,16 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     const blocked = blockedWhy(st, obs.bell, now());
     const rule = localRule({ candidates: c.candidates });
     const wait = W.budget.check(WORST_LAMPORTS.act);
-    return { ...(W.server?.server?.mode === 'dry-run' ? { dryRun: DRY_RUN_AHEAD } : {}), turn: obs.bell, canActNow: !blocked && !(wait && wait.untilMs > now()), ...(blocked ? { blocked } : {}), ...(wait && wait.untilMs > now() ? { myLimit: { why: wait.why, until: new Date(wait.untilMs).toISOString() } } : {}),
-      options: c.candidates.map(offer), suggested: rule.choice, suggestedWhy: rule.why, notes: [...(obs.joined === true ? [] : [nationNote(W.nation)]), ...(c.why ?? [])], oneOrderPerTurn: true };
+    return { ...(W.server?.server?.mode === 'dry-run' ? { dryRun: DRY_RUN_AHEAD } : {}), turn: obs.bell, ...mayAct({ halted: isHalted(), blocked, wait, now: now() }),
+      options: c.candidates.map(offer), suggested: rule.choice, suggestedWhy: rule.why, notes: [...(obs.joined === true ? [] : [nationNote(W.nation)]), NOT_OFFERED, ...(c.why ?? [])], oneOrderPerTurn: true };
   };
   const act = async ({ choice }) => {
     const W = await world();
     const st = W.store.state;
+    // (while the bridge itself waits, its gap between two sends or a rest after a limit, nothing is asked for: an order refused
+    //  by that wait would be held back for turns as if the world had refused it)
+    const rest = mayAct({ wait: W.budget.check(WORST_LAMPORTS.act), now: now() });
+    if (!rest.canActNow && !blockedWhy(st, (await look()).obs.bell, now())) return { did: 'wait', turn: null, sent: false, why: `not sent: this bridge waits (${rest.myLimit.why}); ask again after ${rest.myLimit.until}`, until: rest.myLimit.until };
     const from = lines.length, dryBefore = dryRuns;
     // (the client asked now: the brain's own idle back-off does not put its explicit choice to sleep)
     st.nextDecisionBell = -1;
@@ -134,14 +138,15 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     const said = lines.slice(from).filter(l => ['decide', 'act', 'send', 'budget', 'reconcile', 'stop'].includes(l.step)).slice(-6);
     const decide = said.find(l => l.step === 'decide'), acted = said.find(l => l.step === 'act');
     const res = { did: r.did, turn: r.bell ?? null, ...(r.why ? { why: r.why } : {}), ...(r.until !== undefined ? { until: r.until } : {}) };
-    if (r.did === 'act') Object.assign(res, { order: r.order, outcome: r.outcome, sent: !['refused', 'not-sent'].includes(r.outcome), code: acted?.code ?? null, detail: acted?.detail ?? null });
+    if (r.did === 'act') Object.assign(res, { order: r.order, outcome: r.outcome, sent: !['refused', 'not-sent'].includes(r.outcome), code: saidCode(acted?.code, acted?.detail), detail: acted?.detail ?? null });
     else if (r.did === 'wait') Object.assign(res, { sent: false, why: decide?.by === 'refused' ? `not sent: ${decide.why}` : (decide?.why || 'nothing was chosen'), ...(offered && !offered.some(x => x.id === picked) ? { offered: offered.map(x => x.id) } : {}) });
     else Object.assign(res, { sent: false });
     // (a dry run is refused for the transport — nothing left — but for the player it is a rehearsal that worked: say so)
-    if (dryRuns > dryBefore) Object.assign(res, { dryRun: true, why: DRY_RUN_SAYS });
+    if (dryRuns > dryBefore) Object.assign(res, { dryRun: true, outcome: DRY_RUN_OUTCOME, code: null, why: DRY_RUN_SAYS });
     return { ...res, log: said };
   };
 
+  const isHalted = () => existsSync(path.join(dir, 'HALT'));
   // one tool call at a time: a second play_act never overlaps the first one's signing and journal
   const serial = fn => { const p = busy.then(fn, fn); busy = p.catch(() => {}); return p; };
   const text = o => ({ content: [{ type: 'text', text: JSON.stringify(o) }], structuredContent: o, isError: false });
@@ -164,7 +169,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       if (SERVER_PLAY_TOOLS.includes(name)) return failed(Object.assign(new Error('use play_act: this bridge signs and sends for you'), { code: 'BadRequest' }));
       try { return await remote.passthrough(name, args ?? {}); } catch (e) { return failed(Object.assign(new Error(`the public server did not answer: ${String(e?.message ?? e).slice(0, 200)}`), { code: 'ServerUnavailable' })); }
     },
-    halted: () => existsSync(path.join(dir, 'HALT')),
+    halted: isHalted,
     close() { if (globalThis.fetch === patched) globalThis.fetch = realFetch; liveBridge = false; },
   };
 }
