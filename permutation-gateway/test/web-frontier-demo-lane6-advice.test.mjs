@@ -89,6 +89,33 @@ test('a host: forming, on the road, resting and short of stamina are told apart,
   assert.equal(of([h({ open: false })]).march.ok, false, 'its province is still settling the last turn');
 });
 
+// (a whole match on the built page, 2026-12-26: the page may send 40 orders a game day — 38 after joining —, a match is 75 turns of
+//  a 144-turn day, and from T58 on every build, training, forming and march was refused while the button went on asking for them)
+test('the page\'s orders are used up: nothing that needs one is possible any more, whatever the stores and the hosts say', async () => {
+  const { live, port } = await createHeadlessMatch({ seed: 1, nation: 4 }), v = live.summary().me;
+  await step(port, [{ kind: 'train', unit: 0, n: 300 }, { kind: 'muster', unit: 0, troops: 200, tile: v.tile }]);
+  await step(port);
+  // the same world, asked with orders left and with none: `sends` is all that differs
+  const seen = [], ask = sends => live.advice(x => { seen.push(x); return adviceOf({ ...x, sends }); });
+  const some = ask({ left: 1, turns: 100 }), gone = ask({ left: 0, turns: 100 }), late = ask({ left: 0, turns: 3 });
+  assert.deepEqual(seen[0].sends, { left: 38, turns: R.BELLS_PER_DAY - live.turn() }, 'what the world says itself: orders are left');
+  assert.deepEqual([some.builds.some(x => x.ok), some.muster.ok, some.march.ok, some.sends], [true, true, true, { left: 1, turns: null }]);
+  assert.ok(gone.builds.every(x => !x.ok && x.turns === null && x.why === 'orders'));
+  assert.deepEqual([gone.train, gone.muster.ok, gone.march, gone.sends], [{ ok: false, n: 0, turns: null, why: 'orders', res: null }, false, { ok: false, host: null, turns: null, why: 'orders', hosts: 1 }, { left: 0, turns: null }]);
+  assert.deepEqual(Object.values(gone.hosts), [{ ok: false, turns: null, why: 'orders' }]);
+  // a day that turns before the match is over: until then
+  assert.deepEqual([late.builds[0].turns, late.train.turns, late.march.turns, late.sends], [3, 3, 3, { left: 0, turns: 3 }]);
+  assert.equal(ask(null).sends, null, 'a world without the limit');
+  // a host on the road still arrives, and is told
+  assert.deepEqual(adviceOf({ ...seen[0], sends: { left: 0, turns: 100 }, marches: [{ host: '9', unit: 0, arriveBell: seen[0].bell + 4, settles: seen[0].bell + 6 }] }).march, { ok: false, host: '9', turns: 4, why: 'road', hosts: 1 });
+  // the world counts them where it refuses the next one, and says how many turns until more come
+  const src = readFileSync(new URL('../screens/liveworld.mjs', import.meta.url), 'utf8');
+  assert.match(src, /if \(st\.quota\.left < 1\) return refuse\(\{ \.\.\.no\('QuotaExceeded'\), retryAt: [^;]*, turns: quotaTurns\(turnNow\) \}\);/);
+  assert.match(src, /sends: \{ left: st\.quota\.left, turns: quotaTurns\(b\) \} \}\);/);
+  assert.match(src, /const quotaTurns = b => \(st\.quota\.day \+ 1\) \* R\.BELLS_PER_DAY - b;/);
+  assert.ok((Math.floor(live.goal().posted / R.BELLS_PER_DAY) + 1) * R.BELLS_PER_DAY - live.goal().posted > live.goal().war.rules.matchBells, 'no day turns within a match');
+});
+
 test('the page has the advice from its one late chunk: no part of the first load, and asked for once more after a failed fetch', async () => {
   const src = f => readFileSync(new URL(f, import.meta.url), 'utf8'), dir = '../demo/src/';
   assert.match(src(`${dir}pathfx-lazy.mjs`), /^export \{ adviceOf \} from '\.\/demoadvice\.mjs';$/m);

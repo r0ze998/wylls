@@ -8,6 +8,8 @@
 //     strip's Accept / Extend focused, the exile vote's nation list; the guess pin's list; the result screen;
 //   - NOTHING IS SENT by a press: the page's own requests (POST) and the world's orders are counted around every press and
 //     never move — the choice is the player's own second press (the check makes some of them itself, to move the match on);
+//   - from T46 on, with the page's orders of the day used up (the check sends them itself): nothing that needs one is asked for,
+//     the button says that none are left, and a refused order says so too;
 //   - the button never covers the war strip, the village sheet or the result dialog (it waits behind the result screen),
 //     it has a name (aria-label), it is reachable with Tab, and its long press lists everything waiting.
 // Every part: no console/page error, no request off the static host.
@@ -76,7 +78,7 @@ const focused = sel => page.evaluate(s => { const a = document.activeElement; re
 
 // ------------------------------------------------------------------ the button pressed, checked: nothing sent, the right thing open
 const covered = new Map();
-const keyOf = s => (s.kind === 'urgent' || s.kind === 'village' || s.kind === 'march' || s.kind === 'todo' ? `${s.kind}/${s.sub}` : s.kind);
+const keyOf = s => (s.id === 'wait:orders' ? 'watch/orders' : (s.kind === 'urgent' || s.kind === 'village' || s.kind === 'march' || s.kind === 'todo' ? `${s.kind}/${s.sub}` : s.kind));
 /** Press step `s` (the button when it is first, else the list's row) and check what opened. */
 async function pressStep(s, how) {
   if (await btn.isHidden()) { await tidy(); if (await btn.isHidden()) { say(`note ${keyOf(s)}: the button is hidden now (something it must not cover stands there)`); return false; } }
@@ -102,7 +104,11 @@ async function pressOne(s, how) {
   const o = s.open;
   switch (o.do) {
     case 'join': ok = o.ready ? await focused('[data-stable="join-go"]') : await focused('[data-act="pick-faction"]'); what = o.ready ? '"found here" focused' : 'a nation button focused'; break;
-    case 'act': { const pop = await FS('hand.pop'), gopen = await FS('guideOpen'), sel = await FS('selected'); ok = !!pop || !!gopen || !!sel || !!(await FS('compose')); what = `pop ${pop ?? '-'} guide ${!!gopen} selected ${sel?.kind ?? '-'}`; break; }
+    case 'act': { const pop = await FS('hand.pop'), gopen = await FS('guideOpen'), sel = await FS('selected'); ok = !!pop || !!gopen || !!sel || !!(await FS('compose')); what = `pop ${pop ?? '-'} guide ${!!gopen} selected ${sel?.kind ?? '-'}`;
+      // (lane6: "hosts ready" opens the order card of the host it names, with the places near it by name — on a phone the sheet at its
+      //  lowest shows the card's foot; the list is one swipe up)
+      if (s.sub === 'idle') { const near = await page.locator(`[data-act="dest-quick"]${opt.phone ? '' : ':visible'}`).count(); ok = String((await FS('compose.host.id')) ?? '') === o.data.host && near > 0; what = `the order card of host ${o.data.host}, ${near} places near it by name`; }
+      break; }
     case 'attn': { const hand = await FS('hand'), sel = await FS('selected'); ok = !!sel && (s.sub !== 'idle' || !!hand?.host) && (!['build', 'muster'].includes(s.sub) || !!hand?.pop || !!sel); what = `selected ${sel?.kind ?? '-'} hand ${JSON.stringify(hand)}`; break; }
     case 'focus': for (let i = 0; i < 12 && !(await focused(o.sel)); i++) await sleep(200); ok = await focused(o.sel);
       // (an offer that ran out in the turn just skipped: the page reads the world once a second, so its step can still be listed
@@ -216,12 +222,30 @@ check(host?.ok, `a host of the player's stands at home (${JSON.stringify(host)})
 
 // ------------------------------------------------------------------ the match: press what is first, and each new case from the list
 const order = ['pick', 'urgent', 'guide', 'village', 'march', 'todo', 'path', 'pact', 'pin', 'watch', 'result'];
-let lastT = -1, g = await goal();
+let lastT = -1, g = await goal(), spent = false;
+/** What a step asks the player to ORDER (nextbtn.mjs ITEM_ASKS and the guide): none of these with no order left. */
+const asks = x => x.kind === 'guide' || ['build', 'muster', 'idle', 'draft', 'slot', 'train'].includes(x.sub) || x.id.endsWith(':start');
 for (let k = 0; k < 110 && !g.result; k++) {
+  // (lane6: the page may send so many orders a game day, and no day turns within a match: every one of them sent, by the page's own
+  //  "harvest", which costs nothing)
+  if (!spent && g.war.T >= 46) {
+    const own = act => page.evaluate(a => { const b = document.createElement('button'); b.type = 'button'; b.hidden = true; b.dataset.act = a; document.body.appendChild(b); try { b.click(); } finally { b.remove(); } }, act);
+    const count = () => live(w => ({ n: w.orders.length, last: w.orders.at(-1) ?? null }));
+    // (a press while an order is on its way does nothing)
+    let c = await count();
+    for (let i = 0; i < 600 && c.last?.code !== 'QuotaExceeded' && !(await goal()).result; i++) { await own('harvest'); await sleep(200); c = await count(); }
+    spent = c.last?.code === 'QuotaExceeded'; await sleep(1500);
+    const told = await page.evaluate(() => document.body.innerText.replace(/\s+/g, ' '));
+    check(spent && told.includes(JA ? 'この戦争で送れる操作の回数を使い切りました。' : 'You have used up the actions you can send in this war.'), `T${g.war.T}: every order of the match is sent, and the refused one says so`);
+    await shot('8-spent');
+    g = await goal();
+    if (g.result) break;
+  }
   s = await steps();
+  if (spent) { const x = s.filter(asks), w = s.find(y => y.id === 'wait:orders'); if (x.length || !w) check(false, `T${g.war.T}: no order is left, and ${x.length ? `the button asks for ${x.map(y => y.label[opt.lang]).join(', ')}` : 'nothing says so'}`); }
   // (lane6: a suggestion that stood first for four turns and was not followed stands behind the others for three — nextbtn.mjs
-  //  standDown — so the list is at most TWO runs, each of them in r0ze's order)
-  const ranks = s.map(x => order.indexOf(x.kind)), falls = ranks.filter((x, i) => i > 0 && x < ranks[i - 1]).length;
+  //  standDown — so the list is at most TWO runs, each of them in r0ze's order; a march being written that can be sent stands before both)
+  const ranks = (s[0]?.sub === 'draft' ? s.slice(1) : s).map(x => order.indexOf(x.kind)), falls = ranks.filter((x, i) => i > 0 && x < ranks[i - 1]).length;
   if (falls > 1) check(false, `T${g.war.T}: steps out of order: ${s.map(x => x.kind).join()}`);
   // (read at once: the button, its count and the steps of the same poll)
   const b = await page.evaluate(() => { const e = document.getElementById('war-next'), st = globalThis.__wyllsNext.steps(); return { label: e.querySelector('.nb-t')?.textContent ?? '', more: Number(e.dataset.nbMore), name: e.getAttribute('aria-label') ?? '', badge: !!e.querySelector('.nb-more'), first: st[0] ?? null, n: st.filter((x, i) => i > 0 && x.kind !== 'watch').length, hidden: e.hidden }; });
@@ -239,6 +263,7 @@ for (let k = 0; k < 110 && !g.result; k++) {
 }
 // "watch": the last line before the result, pressed from the list (camera only)
 check(covered.size >= 6, `cases pressed: ${[...covered.keys()].join(', ')}`);
+check(spent && covered.has('watch/orders'), 'the last turns were played with no order left, and the button said so');
 
 // ------------------------------------------------------------------ the result
 g = await goal();

@@ -17,6 +17,9 @@ import { createGuess } from '../demo/src/guesspin.mjs';
 import { startCan, startRow, TEXT } from '../demo/src/goalhud.mjs';
 import * as N from '../demo/src/nextbtn.mjs';
 import { pactCardModel } from '../demo/src/warpact-hud.mjs';
+import { setTurnTerms, setWarLeft } from '../../permutation-server/web/frontier/clock.mjs';
+import { failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
+import { setLang } from '../../permutation-server/web/lang.mjs';
 
 const NAMES = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'], name = n => NAMES[n] ?? String(n);
 let seq = 0;
@@ -71,6 +74,52 @@ test('what can be ordered is asked for as before, in r0ze\'s order; a march that
   // … asked once: not beside the guide's or the to-do list's own words for it
   const both = N.nextSteps(G, page({ ...GUIDES.build, items: ITEMS, advice: none({ builds: [build(0, { ok: true, turns: 0 })], queue: { free: true, turns: 0 }, train: { ok: true, n: 300, turns: 0, why: null, res: null }, muster: { ok: true, n: 100, unit: 0 } }) }));
   assert.deepEqual(ids(both).filter(x => x.startsWith('order')), []);
+});
+
+// (a whole match on the built page, 2026-12-26: "1 host ready" opened the host's bar, whose March asks for "a place on the map" and
+//  names none: on 27 of 75 turns there was nothing to press. The guide's "Choose land to march to" opens the order card with the
+//  castles and camps near the host by name)
+test('"hosts ready" opens the order card of the strongest host that can leave, where the places near it stand by name', () => {
+  const idle = [{ ...ITEMS[2], host: '3' }], hosts = { 3: { ok: false, turns: 4, why: 'stamina' }, 7: { ok: true, turns: 0, why: null } };
+  const s = N.nextSteps(G, page({ items: idle, advice: none({ march: { ok: true, host: '7', turns: 0, why: null, hosts: 2 }, hosts }) })).find(x => x.sub === 'idle');
+  assert.deepEqual([s.id, s.label.en, s.open, s.target], ['item:idle:0,0', 'Hosts ready to march 1', { do: 'act', act: 'compose', data: { host: '7', stay: 'map' } }, { card: 'march' }]);
+  assert.ok(N.OPENERS.includes('compose'), 'it opens the card and sends nothing');
+  // without the advice (an older world, or its part not fetched yet): the item's own host in hand, as before
+  assert.deepEqual(N.nextSteps(G, page({ items: idle })).find(x => x.sub === 'idle').open, { do: 'attn', kind: 'idle', p: 0, q: 0, i: 0 });
+});
+
+test('the page\'s orders are used up: nothing that needs one is asked for, the button says so, and what needs none stays (EN + JA)', () => {
+  const spent = o => none({ builds: [0, 5].map(i => build(i, { turns: null, why: 'orders' })), train: { ok: false, n: 0, turns: null, why: 'orders', res: null }, march: { ok: false, host: null, turns: null, why: 'orders', hosts: 3 }, hosts: { 7: { ok: false, turns: null, why: 'orders' } }, sends: { left: 0, turns: null }, ...o });
+  for (const k of Object.keys(GUIDES)) {
+    const s = N.nextSteps(G, page({ ...GUIDES[k], items: ITEMS, paths: PATHS, draftHost: '7', holding: 1, advice: spent() }));
+    assert.deepEqual(ids(s), ['wait:orders', 'watch'], k);
+    assert.deepEqual([s[0].label, s[0].kind, s[0].open], [{ en: 'No actions left to send in this war', ja: 'この戦争で送れる操作は、もうありません' }, 'watch', { do: 'home' }]);
+  }
+  // science, caravans and votes go another way: they are still asked for first
+  const paths = [{ dg: 'sci', path: 'science', text: 'Contribute 6' }, { dg: 'eco', path: 'economy', text: 'Send caravan' }];
+  assert.deepEqual(ids(N.nextSteps(G, page({ paths, advice: spent() }))), ['path:science:sci', 'path:economy:eco', 'wait:orders', 'watch']);
+  // (some left: as always)
+  assert.ok(!ids(N.nextSteps(G, page({ advice: none({ sends: { left: 1, turns: null } }) }))).includes('wait:orders'));
+  // a host on the road still arrives
+  assert.deepEqual(ids(N.nextSteps(G, page({ advice: spent({ march: { ok: false, host: '9', turns: 3, why: 'road', hosts: 0 }, hosts: {} }) }))), ['wait:orders', 'wait:road', 'watch']);
+  // a game day that turns before the match is over: how long, and why
+  assert.equal(N.nextSteps(G, page({ advice: none({ builds: [build(0, { turns: 3, why: 'orders' })], march: { ok: false, host: null, turns: null, why: 'orders', hosts: 0 }, hosts: {}, train: { ok: false, n: 0, turns: 3, why: 'orders', res: null }, sends: { left: 0, turns: 3 } }) }))[0].label.en, 'Next build in 3 turns (order limit)');
+  for (const l of ['en', 'ja']) assert.ok(N.NEXT_TEXT[l].spent.length <= (l === 'ja' ? 20 : 38), N.NEXT_TEXT[l].spent);
+});
+
+test('a refused order says the truth in the War: no more come in this match; elsewhere the next game day, as before (EN + JA)', () => {
+  const r = { ok: false, code: 'QuotaExceeded', turns: 101 };
+  try {
+    setTurnTerms(true); setWarLeft(() => 17);
+    assert.equal(failureText(r), 'この戦争で送れる操作の回数を使い切りました。科学・隊商・協定・投票は、まだできます。');
+    setLang('en');
+    assert.equal(failureText(r), 'You have used up the actions you can send in this war. Science, caravans, pacts and votes still work.');
+    const day = 'You have used up the actions you can send today. You can send more when the game day rolls over.';
+    assert.equal(failureText({ ...r, turns: 9 }), day, 'a day that turns within the war');
+    assert.equal(failureText({ ok: false, code: 'QuotaExceeded' }), day, 'a relay that says no turns');
+    setTurnTerms(false);
+    assert.equal(failureText(r), day, 'no war');
+  } finally { setTurnTerms(false); setWarLeft(() => null); setLang('ja'); }
 });
 
 test('the words fit a phone\'s two lines in both languages, for every reason', () => {
