@@ -26,7 +26,7 @@ after(async () => { globalThis.fetch = realFetch; await browser?.close(); rmSync
 
 // The player: nation 4, a village at (2,1). The resident: nation 3, at (3,0). The castle of nation 3 at (3,1) stands three tiles from
 // the player's village and seven from the resident's.
-const PLAYER = { nation: 4, p: 2, q: 1, site: 0 }, RESIDENT = { nation: 3, p: 3, q: 0, site: 0 }, CASTLE = { p: 3, q: 1 };
+const PLAYER = { nation: 4, p: 2, q: 1, site: 0 }, RESIDENT = { nation: 3, p: 3, q: 0, site: 0 }, CASTLE = { p: 3, q: 1 }, NEXT = { p: 1, q: 3 };
 const VIEWS = { desktop: { viewport: { width: 1440, height: 900 } }, phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } };
 
 /** Where a tile of the map is on the screen now, once the map stands still. */
@@ -190,5 +190,34 @@ for (const view of Object.keys(VIEWS)) {
     await g.says('the player reads that the army is home', new RegExp(`集落に着きました。戦いはありませんでした（ターン ${home} の到着）`));
     await g.says('and finds it in the village', /集落にいます/);
     await g.say(); await g.shot('home');
+  }));
+
+  test(`${view}: two armies beyond the border: from the castle it stands on to the next one, and home to the village; each leaves from the province it stands in`, { timeout: 280_000 }, () => play(view, 'onward', async g => {
+    const { s, w, page, key } = g, abroad = w.provinces().find(x => x.p === CASTLE.p && x.q === CASTLE.q), next = w.castle(NEXT.p, NEXT.q);
+    s.to(32, 400);
+    // (a shortcut past the rules: how they came there is not what is shown)
+    const first = w.stand({ id: w.provinces().flatMap(x => x.entries).find(e => e.state === 1 && e.faction === PLAYER.nation).id, wallet: key.own, ...CASTLE, tile: abroad.keep.tile });
+    const other = w.stand({ wallet: key.own, ...CASTLE, tile: Array.from({ length: 61 }, (_, i) => i).find(i => abroad.terrain[i] === 0 && !abroad.sites.includes(i) && abroad.keep.tile !== i) });
+    await g.open(); await hosts(page);
+    // ---- on to the next castle: too far away for a finger, so its place is typed into the card
+    await page.locator(`[data-act="compose"][data-host="${first}"]`).first().click();
+    await page.locator('#mc-title').waitFor({ state: 'attached' });
+    const typed = page.locator('form[data-form="dest"]');
+    if (!await typed.isVisible()) { if (view === 'phone') await page.locator('[data-act="order-open"]').first().click(); await page.getByText('座標で指定する').first().click(); }
+    for (const [name, v] of Object.entries({ p: NEXT.p, q: NEXT.q, tile: next.tile })) await typed.locator(`input[name="${name}"]`).fill(String(v));
+    await typed.locator('button[type="submit"]').click();
+    const there = await g.depart();
+    // ---- and home
+    await hosts(page); await page.locator(`[data-act="host-return"][data-host="${other}"]:not([disabled])`).first().click();
+    await page.getByRole('button', { name: '命令を続ける' }).click({ timeout: 8_000 }).catch(() => {});   // (asked only while the first march's own words stand)
+    await page.locator('#mc-title').waitFor({ state: 'attached' });
+    const home = await g.depart();
+    assert.deepEqual(w.transits(key.own).map(x => [x.hostId, x.originP, x.originQ]), [first, other].map(id => [id, CASTLE.p, CASTLE.q]));
+    await g.live(home + 1, 420); await g.seesTurn(home + 1);
+    await g.says('the player reads that the second is home', new RegExp(`集落に着きました。戦いはありませんでした（ターン ${home} の到着）`)); await g.shot('home');
+    assert.deepEqual((({ p, q, tile }) => ({ p, q, tile }))(w.army(other)), { p: PLAYER.p, q: PLAYER.q, tile: g.home.tile });
+    await g.live(there + 1, 420); await g.seesTurn(there + 1);
+    assert.ok(w.battles.has(`${NEXT.p},${NEXT.q},${there}`)); assert.equal(w.castle(NEXT.p, NEXT.q).contender, PLAYER.nation);
+    await g.says('and that the first fought at the next castle', new RegExp(`ターン ${there}`)); await g.say(); await g.shot('next-castle');
   }));
 }
