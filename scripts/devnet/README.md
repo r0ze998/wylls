@@ -248,9 +248,11 @@ minutes before the last settled turn; `health.mjs`, pointed at world 4 by hand, 
 
 **Who is told, and when.** The channel is the operator's choice: Discord, Slack, ntfy or any https address that takes JSON
 (`node scripts/devnet/production/ask-secrets.mjs alert --world 4` asks for it). A FAIL is told at once (from the second look when a network hiccup can cause it), again
-every 6 hours while it lasts, and once when it is over; a WARN from the third look, once a day, between 8:00 and 22:00 JST. A
-world that catches up is a note at those hours, not a warning, and its lateness is not told again every 6 hours. What
-could not be delivered is tried again. A dead machine cannot send anything: set `WYLLS_HEARTBEAT_URL` to an outside "dead man's
+every 6 hours while it lasts, and once when it is over; a WARN from the third look, once a day, between 8:00 and 22:00 JST. "It is
+over" (「直りました」) stands above a message only when nothing else that was told still goes on. A world that is late is one trouble,
+however many `turns.*` lines say so: it is over once, when no turn is late any more. While it catches up, a note stands in the place
+of the alarm (the first one within the hour, at night too; then every 6 hours, 8:00 to 22:00), and when it stops catching up that is an
+alarm like a new one. What could not be delivered is tried again. A dead machine cannot send anything: set `WYLLS_HEARTBEAT_URL` to an outside "dead man's
 switch", which tells you when the pings stop. While it is empty the watch warns about that too (`alert.heartbeat`); `none` says
 that you do without it.
 
@@ -267,9 +269,10 @@ nothing: once the page has been open it no longer counts, and the watch says so 
 Turns still missing, turns settled in the last hour, SOL left against SOL needed, and one sentence at the end: it goes well, it
 is too slow, or the money ends before the turns do (exit 0, or 2 when somebody must act; 1 when it cannot be said yet). One GET
 on this machine, nothing else. Japanese; `--en` for English. It needs the herald and the keeper of the repair
-(`docs/frontier/devnet/WORLD4-DEPLOY-RUNBOOK.md` §10.1). Who is told meanwhile: that turns go up again; one note a day with the hours
-to go; that it is over. At once (at the latest an hour after the last message about it), also at night, when no turn is settled for 25 minutes, when one region hangs, when it is hardly
-faster than the clock, when the keeper is silent or its money ends (`test/world-watch-freeze.test.mjs` plays all of it).
+(`docs/frontier/devnet/WORLD4-DEPLOY-RUNBOOK.md` §10.1). What the watch tells a person meanwhile: within the hour whether it is fast
+enough; then every 6 hours, by day, the turns and the hours that are left; once, at the end, that it has caught up. As an alarm, at any
+hour: no turn was settled for 25 minutes, one region hangs or all of it is hardly faster than the clock (it takes up to 75 minutes to see
+that), the keeper is silent, its money ends (`test/world-watch-freeze.test.mjs` plays all of it).
 
 ## Live-stack health check (`health.mjs`, `health-loop.sh`)
 

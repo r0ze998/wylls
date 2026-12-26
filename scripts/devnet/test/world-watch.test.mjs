@@ -109,6 +109,13 @@ test('turns: catching up = late, and at least twice as fast as the clock for 45 
   assert.deepEqual([blind.catching, blind.rec.samples.at(-1)[2]], [false, 40]);
   // the memory of an older version of this program; a world file with limits of its own that do not speak of it
   assert.equal(said({ samples: [[NOW - 3600, 20]] }), NO); assert.equal(said({ limits: { posted: { warn: 5, fail: 7 }, behind: { warn: 6, fail: 12 }, stallMin: { warn: 15, fail: 25 } } }), NO);
+  // turns go up again: for three quarters of an hour nobody can say whether that is enough (alert.mjs waits for it); then it is said in words
+  const behind = (o) => { const c2 = look(o).checks[1]; assert.equal(c2.key, 'turns.behind'); return [c2.tooSoon ?? false, c2.ja.split('。')[1] ?? '', /(turns go up, but [^(;]*(?:\([^)]*\))?)$/.exec(c2.detail)?.[1] ?? '']; };
+  assert.deepEqual([behind({ min: 44 }), behind({ min: 45, was: 40 })], [[true, '', ''], [false, 'ターンは進んでいますが、遅れは縮んでいません', 'turns go up, but the lag does not get smaller']]);
+  assert.deepEqual([behind({ was: 34 }), behind({ was: 33 }), behind({ was: 29 })].map((c3) => c3.slice(1)), [['ターンは進んでいますが、遅れは縮んでいません', 'turns go up, but the lag does not get smaller'], ['ターンは進んでいますが、遅れは少しずつしか縮んでいません（この速さでは、追いつくまで約3日）', 'turns go up, but the lag gets smaller only slowly (at this pace it takes about 3 days)'], ['ターンは進んでいますが、遅れは少しずつしか縮んでいません（この速さでは、追いつくまで約12時間）', 'turns go up, but the lag gets smaller only slowly (at this pace it takes about 12 h)']]);
+  assert.deepEqual([behind({ ago: 25, min: 44 }), behind({ ago: 25 })], [[false, '', ''], [false, '', '']], 'it stands still: turns.advance says it');
+  const still = (nexts, o) => turnsCheck({ season, nexts, prev: { advancedAt: NOW - 300, next: { '0,0': 40, '1,0': 60 }, settled: 20, samples: [[NOW - 600, 20, 40]], ...o }, now: NOW }).checks[1].tooSoon;
+  assert.deepEqual([still({ '0,0': 40, '1,0': 60 }), still({ '0,0': 41, '1,0': 60 }), look({ low: 94, far: 98, min: 10 }).checks[1].tooSoon, look({ low: 90, far: 98, min: 10 }).checks[1].tooSoon], [undefined, true, undefined, undefined], 'nothing went up yet; it did; not late; only a little late');
   // the seeds of the newest turns may then come late too: a warning at most. What the herald says of itself ("behind") is known
   const seeds = (o) => level(look({ posted: [98, 90], lookedBack: 16, ...o }).checks, 'turns.posted'); assert.deepEqual([seeds({}), seeds({ was: 29 })], ['WARN', 'FAIL']);
   const own = (state, known) => settlingCheck({ settling: { state, lagTurns: 60 } }, known).level; assert.deepEqual([own('behind', true), own('behind', false), own('stopped', true)], ['OK', 'WARN', 'FAIL']);

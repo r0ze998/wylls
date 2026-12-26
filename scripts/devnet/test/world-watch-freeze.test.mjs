@@ -95,21 +95,24 @@ const mend = (o = {}) => freezeWorld({ lateFrom: Infinity, stopAt: STOP_MINUTE, 
 const status = (days, level = () => 'ok') => (now, url) => { if (!url.endsWith('/h/status')) return null; const m = (now - GENESIS) / 60;
   return answer(200, { v: 1, alarms: {}, ingest: { state: 'ok', failures: 0 }, settling: { state: m < MENDED ? 'stopped' : 'behind', lagTurns: 600 }, keeper: { report: 'fresh', ageSecs: 5, funding: { level: level(m), daysLeft: days(m), unpaidWrites: 0, solShort: 0 }, stuck: { by: null, secs: null } } }); };
 /** What was sent of the keys in `about`: [minutes since the repair began, kind, key]. */
-const news = (sent, about = /^turns\./) => sent.flatMap(({ minute, text }) => { let kind = '?'; return text.split('\n').flatMap((l) => { const h = { '■ 対応が必要です': 'fail', '■ まだ直っていません': 'still', '■ 直りました': 'over', '■ 早めに確認してください': 'warn', '■ お知らせ': 'note' }[l.replace(/（.*$/, '')]; if (h) { kind = h; return []; } const key = /\[([a-z.-]+)\]$/.exec(l)?.[1]; return key && about.test(key) ? [[minute - MENDED, kind, key]] : []; }); });
+const news = (sent, about = /^turns\./) => sent.flatMap(({ minute, text }) => { let kind = '?'; return text.split('\n').flatMap((l) => { const h = { '■ 対応が必要です': 'fail', '■ まだ直っていません': 'still', '■ 直りました': 'over', '■ 一部だけ解決しました': 'part', '■ 早めに確認してください': 'warn', '■ お知らせ': 'note' }[l.replace(/（.*$/, '')]; if (h) { kind = h; return []; } const key = /\[([a-z.-]+)\]$/.exec(l)?.[1]; return key && about.test(key) ? [[minute - MENDED, kind, key]] : []; }); });
 const RPC = { args: ['--wallets', '/made-up/wallets.json'], wallets: WALLETS, sol: () => [9, 9, 9, 9] };
 
-test('while it is repaired: told that it moves again, one note by day, a silent night, and "over" when it keeps up', async () => {
+test('while it is repaired: a note within the hour, a silent night, and "over" once, when it keeps up', async () => {
   const { sent, report, asked } = await replay(mend(), { from: MENDED - 60, to: MENDED + 1100, ...RPC });
   const told = news(sent), after = told.filter(([m]) => m >= 0);
   assert.deepEqual(told.filter(([m, kind]) => m < 0 && kind === 'fail').map((x) => x[2]).sort(), ['turns.advance', 'turns.behind', 'turns.cause', 'turns.posted'], JSON.stringify(told));
   assert.deepEqual(after.filter(([, kind]) => kind === 'fail' || kind === 'still'), [], 'turns go up: nobody is woken for it');
-  assert.deepEqual(after.map(([, kind, key]) => `${kind} ${key}`), ['over turns.posted', 'over turns.advance', 'note turns.catchup', 'over turns.behind', 'over turns.cause'], JSON.stringify(after));
-  const at = Object.fromEntries(after.map(([m, , key]) => [key, m]));
-  assert.ok(at['turns.advance'] <= 15 && at['turns.catchup'] >= 45 && at['turns.catchup'] <= 75, JSON.stringify(at));
+  assert.deepEqual(after.map(([, kind, key]) => `${kind} ${key}`).sort(), ['note turns.catchup', 'over turns.advance', 'over turns.behind', 'over turns.cause', 'over turns.posted'], JSON.stringify(after));
+  // it began at 18:00: the note comes before 19:15; at 8:00 in the morning it is already over. "Over" is one message, and the last one
+  const notes = after.filter(([, kind]) => kind === 'note').map(([m]) => m), ends = [...new Set(after.filter(([, kind]) => kind === 'over').map(([m]) => m))];
+  assert.ok(notes[0] >= 45 && notes[0] <= 75, JSON.stringify(notes)); assert.equal(ends.length, 1, JSON.stringify(after)); assert.ok(ends[0] > notes.at(-1) && ends[0] >= 12 * 60 && ends[0] <= 14 * 60, JSON.stringify(ends));
+  assert.match(sent.find((s) => s.minute === MENDED + ends[0]).text, /■ 直りました\n・追いつきました。前は: .* \[turns\.behind\]/);
   // 670 turns late at the start, and 52 an hour faster than the clock
-  const note = sent.find((s) => s.text.includes('turns.catchup')).text;
-  assert.match(note, /追いついている途中です.*1時間に約5[4-9]ターン.*あと約13時間/); assert.ok(at['turns.behind'] >= 12 * 60 && at['turns.behind'] <= 14 * 60, JSON.stringify(at));
+  assert.match(sent.find((s) => s.text.includes('turns.catchup')).text, /追いついている途中です.*残り6\d\dターン.*1時間に約5[4-9]ターン.*あと約13時間/);
   assert.equal(report.checks.find((c) => c.key === 'turns.behind').level, 'OK');
+  // the same when the seeds of the newest turns are late for the first 70 minutes: known, and no news
+  const slow = await replay(mend({ seedsAfter: 70 }), { from: MENDED - 60, to: MENDED + 300, ...RPC }); assert.equal(slow.first['WARN turns.posted'], MENDED + notes[0] - 10); assert.deepEqual(news(slow.sent).filter(([m]) => m >= 0), after.filter(([m]) => m <= 300));
   // nobody asks the chain whose fault it is: a big question, and the repair needs the RPC for itself
   assert.ok(asked.some(([m, method]) => m < MENDED && method === 'getProgramAccounts')); assert.deepEqual(asked.filter(([m, method]) => m > MENDED + 60 && method === 'getProgramAccounts'), []);
 });
@@ -118,17 +121,22 @@ test('while it is repaired: turns that stop going up are told within half an hou
   const { sent } = await replay(mend({ stopAgainAt: MENDED + 480 }), { from: MENDED - 60, to: MENDED + 600, ...RPC });
   const late = news(sent).filter(([m]) => m >= 480);
   assert.ok(late.length && late[0][0] <= 510 && late.some(([, kind, key]) => kind === 'fail' && key === 'turns.advance'), JSON.stringify(late));
+  // it stops 20 minutes after it began, before anybody was told that it goes well
+  const early = news((await replay(mend({ stopAgainAt: MENDED + 20 }), { from: MENDED - 60, to: MENDED + 120, ...RPC })).sent).filter(([m]) => m >= 0);
+  assert.deepEqual(early.filter(([, kind]) => kind !== 'still').map(([, kind, key]) => `${kind} ${key}`), ['fail turns.advance', 'fail turns.posted'], JSON.stringify(early)); assert.ok(early[0][0] <= 50, JSON.stringify(early));
 });
 
 test('while it is repaired: one region that stands still is not hidden by the others; and what is hardly faster than the clock is no catching up', async () => {
   const { sent } = await replay(mend({ stuck: { region: 3, from: MENDED + 480 } }), { from: MENDED - 60, to: MENDED + 600, ...RPC });
   const late = news(sent).filter(([m]) => m >= 480);
-  assert.ok(late.length && late[0][0] <= 480 + 75 && late[0][2] === 'turns.behind', JSON.stringify(late));
-  // the same soon after the first message: what a note stood for does not wait for its six hours
+  assert.ok(late.length && late[0][0] <= 480 + 75 && late[0][1] === 'fail' && late[0][2] === 'turns.behind', JSON.stringify(late));
+  // the same soon after the first message: what a note stood for does not wait for the six hours of a reminder
   const soon = news((await replay(mend({ stuck: { region: 3, from: MENDED + 120 } }), { from: MENDED - 60, to: MENDED + 240, ...RPC })).sent).filter(([m]) => m >= 120);
-  assert.ok(soon.length && soon[0][0] <= 120 + 75 && soon[0][1] === 'still' && soon[0][2] === 'turns.behind', JSON.stringify(soon));
-  const slow = news((await replay(mend({ repair: 9 }), { from: MENDED - 60, to: MENDED + 800, ...RPC })).sent).filter(([m]) => m >= 0);
-  assert.equal(slow.filter(([, kind, key]) => kind === 'still' && key === 'turns.behind').length, 2, JSON.stringify(slow)); assert.ok(!slow.some((x) => x[2] === 'turns.catchup'));
+  assert.ok(soon.length && soon[0][0] <= 120 + 75 && soon[0][1] === 'fail' && soon[0][2] === 'turns.behind', JSON.stringify(soon));
+  // nine turns an hour: whoever started it hears within the hour that this is not enough, and then every six hours
+  const { sent: all } = await replay(mend({ repair: 9 }), { from: MENDED - 60, to: MENDED + 800, ...RPC }), slow = news(all).filter(([m]) => m >= 0), word = slow.filter(([, kind, key]) => kind === 'still' && key === 'turns.behind').map(([m]) => m);
+  assert.ok(word.length === 3 && word[0] >= 35 && word[0] <= 60 && word[1] - word[0] === 360 && word[2] - word[1] === 360, JSON.stringify(slow)); assert.ok(!slow.some((x) => x[2] === 'turns.catchup'));
+  assert.match(all.find((s) => s.minute === MENDED + word[0]).text, /ターンは進んでいますが、遅れは少しずつしか縮んでいません（この速さでは、追いつくまで約\d+日）/);
 });
 
 test('while it is repaired the purse falls fast: no alarm as long as the keeper itself counts enough; at once when it does not', async () => {
@@ -137,9 +145,12 @@ test('while it is repaired the purse falls fast: no alarm as long as the keeper 
   const money = (sent) => news(sent, /^funds\.(keeper|pools)$/).filter(([, kind]) => kind !== 'over');
   const calm = await replay(mend(), { ...o, door: status(() => 9) }); assert.deepEqual([money(calm.sent), calm.first['WARN funds.keeper']], [[], undefined]);
   // what the herald says of itself ("behind") is no second warning
-  assert.deepEqual(news(calm.sent, /^turns\.herald$/).map(([, kind]) => kind), ['fail', 'over']);
+  assert.deepEqual(news(calm.sent, /^turns\.herald$/).map(([, kind]) => kind), ['fail'], 'and what it said before is over with the rest, at the end');
   const short = money((await replay(mend(), { ...o, door: status((m) => (m < MENDED + 500 ? 9 : 0.4), (m) => (m < MENDED + 500 ? 'ok' : 'critical')) })).sent);
   assert.deepEqual(short, [[500, 'fail', 'funds.pools']]);
+  // SOL is added two hours later: that is over, and is not called the end
+  const filled = await replay(mend(), { ...o, door: status((m) => (m < MENDED + 500 || m >= MENDED + 620 ? 9 : 0.4), (m) => (m < MENDED + 500 || m >= MENDED + 620 ? 'ok' : 'critical')) });
+  assert.deepEqual(news(filled.sent, /^funds\.pools$/).map(([m, kind]) => [m, kind]), [[500, 'fail'], [625, 'part']]);
 });
 
 test('a backup that is made but not sent away: told within ten minutes, again every 6 hours, "over" after one that was sent; a day of good ones says nothing', async () => {

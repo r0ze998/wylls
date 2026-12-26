@@ -50,7 +50,7 @@ To take all of them out: `bootout` each, then delete the files from `~/Library/L
 
 ## While the world catches up
 
-World 4 is repaired on this Mac, before it moves to a server. How: `docs/frontier/devnet/WORLD4-DEPLOY-RUNBOOK.md` §10. It takes many hours (14 for 761 turns in a stand-in world), and it has never been done on the real chain. Before it starts, in this order:
+World 4 is repaired on this Mac, before it moves to a server. How: `docs/frontier/devnet/WORLD4-DEPLOY-RUNBOOK.md` §10. It takes hours (in a stand-in world 1,049 turns took about 13 with the public RPC, and about 4 with an RPC of one's own), and it has never been done on the real chain. Before it starts, in this order:
 
 1. **Somebody is told.** Step 2 above, with both addresses, and the test message arrives.
 2. **The Mac stays up.** On the mains, the lid open, and no macOS update that installs itself (above).
@@ -61,10 +61,10 @@ World 4 is repaired on this Mac, before it moves to a server. How: `docs/frontie
 What the watch tells you meanwhile:
 
 - Before the keeper settles again: turns are late, at once and every six hours.
-- A few minutes after it began to: "over" for whatever said that nothing moves.
-- Then nothing at night, and once a day, by day, a note: how many turns are left and about how many hours that takes. It is no alarm.
-- "Over" for the turns that were late: the world keeps up.
-- At once (at the latest an hour after the last message about it), at night too, what is no part of a repair: no turn is settled for 25 minutes, one region hangs, it is hardly faster than the clock, the keeper is silent, its money ends.
+- Within the hour after it began to, at night too: one note, "it catches up", with the turns that are left, how many it settles an hour and about how many hours that takes. Or, if it is not fast enough, that.
+- Then the same note every six hours by day, with a smaller number each time, and nothing at night. It is no alarm.
+- 「直りました」("it has caught up") once, at the end, when no turn is late any more. It does not come before: that turns move again is not the end.
+- As an alarm (「対応が必要です」), at any hour, what is no part of a repair: no turn is settled for 25 minutes; one region hangs, or all of it is hardly faster than the clock (it takes up to 75 minutes to see that); the keeper is silent; its money ends.
 
 How it goes, at any time (this only reads and starts nothing):
 

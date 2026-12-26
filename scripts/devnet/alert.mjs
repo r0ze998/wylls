@@ -18,9 +18,12 @@
 //
 // When it speaks: a FAIL at once (what a network hiccup can cause: from the second run that sees it), again every 6 hours while
 // it lasts, and once when it is over (OK, not merely WARN, two runs in a row); a WARN from the third run (many are gone by then,
-// or have become a FAIL), at most once a day and only between 8:00 and 22:00 JST; so does a note: what is expected as long as it goes on
-// (a world that is catching up). What could not be delivered stays untold and is tried again on the next run;
-// what was over by then is told as over, with how long it lasted. A missing or old report is itself a FAIL: the watch has stopped.
+// or have become a FAIL), at most once a day and only between 8:00 and 22:00 JST. What could not be delivered stays untold and is tried
+// again on the next run; what was over by then is told as over, with how long it lasted. A missing or old report is itself a FAIL: the
+// watch has stopped. "Over" (直りました) stands above a message only when nothing that was told is open any more.
+// A world that is late is one trouble with several lines (turns.*): it is over once, when no turn is late. While it catches up, a note
+// stands in its place (at once when it takes the place of an alarm, then every 6 hours, 8:00 to 22:00). When it stops catching up, that is
+// an alarm like a new one.
 // Exit 0 = nothing left untold (or no channel), 1 = a message was not delivered, 2 = wrong settings.
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -38,8 +41,12 @@ export const STALE_S = 20 * 60;
 /** What one lost packet or one restart can cause is told from the second run that sees it. */
 const NEEDS_TWO = /^(public|gateway|mcp|herald\.answer|turns\.read|process|service|job|rpc)\b/;
 const MAX_TEXT = 1800; // Discord takes 2000 characters
-/** Not well, but meant so while it goes on: told as rarely as a warning, and as what it is, a note. */
-const NOTES = new Set(['turns.catchup']);
+/** The note that stands in the place of "turns are late" while they are made up. */
+const NOTE = 'turns.catchup';
+/** Looks (half an hour): what goes on for so long goes on. A keeper that settles one turn and stops again is told as well for less. */
+const STEADY = 6;
+/** Is this one of the lines that together say that the world is late or stands still? (turns.read is not: nobody can look.) */
+const late = (key) => key.startsWith('turns.') && key !== 'turns.read';
 
 /** The last JSON line of the report file → the report; anything unreadable or old → one FAIL that says so. `blind`: it says nothing about the rest. */
 export function readReport(text, now) {
@@ -57,10 +64,12 @@ export function readReport(text, now) {
 const said = (c) => { const dry = (t) => String(t).replace(/\d[\d.,]*(?=\s*SOL\b)/g, '…'); return { detail: dry(c.en ?? c.detail), ja: dry(c.ja ?? c.en ?? c.detail) }; };
 
 /**
- * What is new since the last message? `mem` = {open: {key: {since, runs, told, gone, end?, tried?, noted?, detail, ja}}, warned: {key: {at, runs}}}.
- * → {items: [{kind: 'fail'|'still'|'over'|'warn'|'note', key, detail, ja, since, late?}], mem}: the memory BEFORE anything is told; settle()
- * marks the items told once they were delivered, notTaken() the ones that a dead channel refused. `late` = an "over" whose beginning was
- * never told: how long it lasted (seconds).
+ * What is new since the last message? `mem` = {open: {key: {since, runs, told, gone, end?, tried?, well?, due?, calmed?, detail, ja}}, warned:
+ * {key: {at, runs}}}. → {items: [{kind: 'fail'|'still'|'over'|'warn'|'note', key, detail, ja, since, late?, more?}], mem}: the memory BEFORE
+ * anything is told; settle() marks the items told once they were delivered, notTaken() the ones that a dead channel refused. `late` = an
+ * "over" whose beginning was never told: how long it lasted (seconds). `more` = something else that was told is still open.
+ * `well` = looks in which it was all right although it is not over (another line says that the world is still late); `due` = looks since turns go up
+ * again: a word on whether that is enough is owed; `calmed` = the last thing a person heard was the note.
  */
 export function decide(report, mem, now) {
   const open = structuredClone(mem?.open ?? {}), warned = structuredClone(mem?.warned ?? {});
@@ -68,20 +77,28 @@ export function decide(report, mem, now) {
   // (whether the channel works cannot be told through the channel: world-watch and the unit's own alert say it)
   const at = (level) => new Map(report.checks.filter((c) => c.level === level && c.key !== 'alert.channel').map((c) => [c.key, c]));
   const fails = at('FAIL'), warns = at('WARN'), oks = at('OK');
+  const lateNow = [...fails.keys(), ...warns.keys()].some(late), tooSoon = report.checks.some((c) => c.tooSoon);
+  // (the lines of a late world are told again together: when it is time for the first of them)
+  const lateTold = Math.min(...[...fails.keys()].filter(late).map((k) => open[k]?.told ?? Infinity));
   for (const [key, c] of fails) {
     const e = open[key] = { since: now, runs: 0, told: null, ...open[key], gone: 0, ...said(c) };
-    e.runs += 1;
-    // (a note stood in its place, "it gets better", and now it is back: that is news, and does not wait for the next reminder)
-    const back = (e.noted ?? 0) >= 3; if (!back) delete e.noted;
-    if (e.told === null ? e.runs >= (NEEDS_TWO.test(key) ? 2 : 1) : now - e.told >= (back ? HOUR : REMIND_S)) items.push({ kind: e.told === null ? 'fail' : 'still', key, detail: e.detail, ja: e.ja, since: e.since });
+    // it was all right again, and nobody was told so because the world was still late: this is a new trouble
+    if (e.well >= STEADY) Object.assign(e, { since: now, runs: 0, told: null });
+    delete e.well; e.runs += 1;
+    // turns go up again, and within the hour it is known whether that is enough: one word then, none now
+    if (tooSoon && late(key) && e.told !== null) { e.due = (e.due ?? 0) + 1; continue; }
+    if (e.due < STEADY) delete e.due;
+    if (e.told === null ? e.runs >= (NEEDS_TWO.test(key) ? 2 : 1) : e.calmed || e.due || now - (late(key) ? lateTold : e.told) >= REMIND_S) items.push({ kind: e.told === null || e.calmed ? 'fail' : 'still', key, detail: e.detail, ja: e.ja, since: e.since });
   }
   // A blind report (the watch itself is dead) says nothing about the others: they stay open. So does one that a second failure
   // hides (turns are unknown while the herald is down): only a look that could see it can call it over. One may be luck: two.
   for (const [key, e] of Object.entries(open)) if (!fails.has(key) && (!report.blind || key === 'watch.run')) {
     // (closed on purpose: whoever did it needs no word. What is still broken when the door opens again is told anew)
     if (meant(key, report.checks)) { delete open[key]; continue; }
-    if (hidden(key, report.checks.filter((c) => NOTES.has(c.key)))) e.noted = (e.noted ?? 0) + 1;
-    e.gone = warns.has(key) || (!oks.has(key) && hidden(key, report.checks)) ? 0 : e.gone + 1;
+    if (oks.has(key)) e.well = (e.well ?? 0) + 1;
+    // (no turn is late: then there is no cause either, whether or not the chain could be asked for one)
+    const unknown = !oks.has(key) && hidden(key, report.checks) && !(key === 'turns.cause' && oks.has('turns.behind'));
+    e.gone = warns.has(key) || unknown || (late(key) && lateNow) ? 0 : e.gone + 1;
     if (e.gone === 1) e.end = now;
     if (e.gone < 2) continue;
     if (e.told === null && !e.tried) delete open[key]; else items.push({ kind: 'over', key, ...said(e), since: e.since, ...(e.told === null ? { late: (e.end ?? now) - e.since } : {}) });
@@ -90,17 +107,27 @@ export function decide(report, mem, now) {
   for (const [key, c] of warns) {
     const w = warned[key] = { at: null, runs: 0, ...warned[key] };
     w.runs += 1;
-    if (w.runs >= 3 && hour >= 8 && hour < 22 && (w.at === null || now - w.at >= WARN_EVERY_S)) items.push({ kind: NOTES.has(key) ? 'note' : 'warn', key, ...said(c), since: now });
+    // (one trouble: while it is told as a FAIL, or a note stands for it, a warning about another of its lines is no news)
+    if (late(key) && key !== NOTE && (warns.has(NOTE) || [...fails.keys()].some(late))) continue;
+    // the note is the word that somebody waits for who has heard the alarm: it comes at any hour. (Told before, and nobody has started anything
+    // since? Then it wavers, and must last an hour first)
+    const note = key === NOTE, told = note ? Object.entries(open).filter(([k, e]) => late(k) && e.told !== null).map(([, e]) => e) : [], awaited = told.some((e) => !e.calmed);
+    if (w.runs >= (note && w.at !== null && !told.some((e) => e.due) ? 12 : 3) && (awaited || (hour >= 8 && hour < 22 && (w.at === null || now - w.at >= (note ? REMIND_S : WARN_EVERY_S))))) items.push({ kind: note ? 'note' : 'warn', key, ...said(c), since: now });
   }
   // (a warning that comes and goes is still told once a day only)
   if (!report.blind) for (const [key, w] of Object.entries(warned)) if (!warns.has(key)) { if (w.at === null || now - w.at >= WARN_EVERY_S) delete warned[key]; else w.runs = 0; }
+  // "over" and "nothing to do" are read as the end of it all: say so when they are not
+  const has = (k, ...kinds) => items.some((i) => i.key === k && kinds.includes(i.kind));
+  const known = Object.entries(open).filter(([k, e]) => (e.told !== null || has(k, 'fail')) && !has(k, 'over')).map(([k]) => k);
+  for (const i of items) if (i.kind === 'over' ? known.length : i.kind === 'note' && !known.every(late)) i.more = true;
   return { items, mem: { open, warned } };
 }
 
 /** The items were delivered at `now`: remember it. */
 export function settle(mem, items, now) {
   const m = structuredClone(mem);
-  for (const it of items) if (it.kind === 'over') delete m.open[it.key]; else if (it.kind === 'warn' || it.kind === 'note') m.warned[it.key].at = now; else { m.open[it.key].told = now; delete m.open[it.key].noted; }
+  if (items.some((i) => i.kind === 'note')) for (const [k, e] of Object.entries(m.open)) if (late(k)) e.calmed = true;
+  for (const it of items) if (it.kind === 'over') delete m.open[it.key]; else if (it.kind === 'warn' || it.kind === 'note') m.warned[it.key].at = now; else { const e = m.open[it.key]; e.told = now; delete e.calmed; delete e.due; }
   return m;
 }
 
@@ -112,8 +139,8 @@ export function notTaken(mem, items) {
 }
 
 const WORDS = {
-  ja: { fail: '対応が必要です', still: 'まだ直っていません', over: '直りました', warn: '早めに確認してください', note: 'お知らせ（何もしなくてかまいません）', time: (s) => (s < 2 * HOUR ? `${Math.round(s / 60)}分` : `${Math.round(s / HOUR)}時間`), since: (t) => `（${t}前から）`, late: (t) => `（${t}続きました。その間は知らせを送れませんでした）`, was: '解決: ', more: (n) => `…ほか${n}件`, next: '→ ' },
-  en: { fail: 'NEEDS A PERSON NOW', still: 'STILL not fixed', over: 'over', warn: 'look at this soon', note: 'for your information (nothing to do)', time: (s) => (s < 2 * HOUR ? `${Math.round(s / 60)} min` : `${Math.round(s / HOUR)} h`), since: (t) => ` (for ${t})`, late: (t) => ` (it lasted ${t}, and no message could be sent then)`, was: 'was: ', more: (n) => `… and ${n} more`, next: '-> ' },
+  ja: { fail: '対応が必要です', still: 'まだ直っていません', over: '直りました', caught: '追いつきました。前は: ', overMore: '一部だけ解決しました（まだ続いているものがあります）', warn: '早めに確認してください', note: 'お知らせ（何もしなくてかまいません）', noteMore: 'お知らせ（ほかに、対応が必要なものがあります）', time: (s) => (s < 2 * HOUR ? `${Math.round(s / 60)}分` : `${Math.round(s / HOUR)}時間`), since: (t) => `（${t}前から）`, late: (t) => `（${t}続きました。その間は知らせを送れませんでした）`, was: '解決: ', more: (n) => `…ほか${n}件`, next: '→ ' },
+  en: { fail: 'NEEDS A PERSON NOW', still: 'STILL not fixed', over: 'over', caught: 'it has caught up. Before: ', overMore: 'partly over (something else still goes on)', warn: 'look at this soon', note: 'for your information (nothing to do)', noteMore: 'for your information (something else needs a person)', time: (s) => (s < 2 * HOUR ? `${Math.round(s / 60)} min` : `${Math.round(s / HOUR)} h`), since: (t) => ` (for ${t})`, late: (t) => ` (it lasted ${t}, and no message could be sent then)`, was: 'was: ', more: (n) => `… and ${n} more`, next: '-> ' },
 };
 /** What to look at first, by the check's key or its first word. */
 const FIRST = {
@@ -140,16 +167,16 @@ export function compose({ items, label, now, lang = 'ja' }) {
   for (const kind of ['fail', 'still', 'over', 'warn', 'note']) {
     const list = items.filter((i) => i.kind === kind);
     if (!list.length) continue;
-    out.push(`■ ${W[kind]}`);
-    for (const i of list) out.push(`・${kind === 'over' ? W.was : ''}${lang === 'ja' ? i.ja : i.detail}${kind === 'still' ? W.since(W.time(now - i.since)) : i.late !== undefined ? W.late(W.time(i.late)) : ''} [${i.key}]`);
+    out.push(`■ ${W[list.some((i) => i.more) ? `${kind}More` : kind]}`);
+    for (const i of list) out.push(`・${kind !== 'over' ? '' : i.key === 'turns.behind' ? W.caught : W.was}${lang === 'ja' ? i.ja : i.detail}${kind === 'still' ? W.since(W.time(now - i.since)) : i.late !== undefined ? W.late(W.time(i.late)) : ''} [${i.key}]`);
     if (kind === 'fail') for (const f of new Set(list.map((i) => FIRST[i.key] ?? FIRST[i.key.split('.')[0]]))) if (f) out.push(`${W.next}${f[lang]}`);
   }
   const kept = [];
   let size = 0;
   for (const l of out) { size += l.length + 1; if (size > MAX_TEXT) break; kept.push(l); }
   if (kept.length < out.length) kept.push(W.more(out.length - kept.length));
-  const urgent = items.some((i) => i.kind === 'fail' || i.kind === 'still');
-  return { title: `WYLLS ${label ?? 'watch'}: ${urgent ? 'FAIL' : items.some((i) => i.kind === 'warn') ? 'WARN' : 'OK'}`, text: kept.join('\n'), urgent };
+  const has = (kind) => items.some((i) => i.kind === kind), urgent = has('fail') || has('still');
+  return { title: `WYLLS ${label ?? 'watch'}: ${urgent ? 'FAIL' : has('warn') ? 'WARN' : !has('over') ? 'INFO' : items.some((i) => i.kind === 'over' && i.more) ? 'partly OK' : 'OK'}`, text: kept.join('\n'), urgent };
 }
 
 /** The channel, checked: https (http only to this machine), a known format. Never repeats the URL: it is a secret. */

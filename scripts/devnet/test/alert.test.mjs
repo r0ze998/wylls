@@ -55,20 +55,98 @@ test('a WARN: from the third look, once a day, never at night', async () => {
   for (const level of ['WARN', 'FAIL']) assert.equal((await runs(Array(5).fill([c(level, 'alert.channel')]))).sent.length, 0, '"nobody can be told" cannot be told');
 });
 
-test('a world that is catching up is no alarm and no warning: a note, once a day, by day. The trouble it stands for stays open, and is over when the turns keep up', async () => {
-  const F = [c('FAIL', 'turns.behind'), c('FAIL', 'turns.cause')], N = [c('WARN', 'turns.catchup')], ok = [c('OK', 'turns.behind'), c('OK', 'turns.cause')], kinds = (r) => texts(r).map((t) => t.replace(/ ・.*$/, ''));
-  // six hours after the first message nothing is "still not fixed"; a day later the note comes again
-  assert.deepEqual(kinds(await runs([F, ...Array(300).fill(N), ok, ok])), ['0: ■ 対応が必要です', '3: ■ お知らせ（何もしなくてかまいません）', '291: ■ お知らせ（何もしなくてかまいません）', '302: ■ 直りました']);
-  assert.deepEqual((await runs(Array(60).fill(N), { from: NIGHT })).sent.map((s) => s.i), [], 'not at night');
-  // it stops catching up: the reminder that was due comes at once
-  assert.deepEqual(kinds(await runs([F, ...Array(100).fill(N), F])).slice(2), ['101: ■ まだ直っていません']);
-  // … and it does not wait for the six hours when a note had stood in its place; not after one single look, and never more often than once an hour
-  assert.deepEqual(kinds(await runs([F, ...Array(20).fill(N), F, F])).slice(2), ['21: ■ まだ直っていません']);
-  assert.deepEqual(kinds(await runs([F, ...Array(4).fill(N), ...Array(20).fill(F)])).slice(1), ['3: ■ お知らせ（何もしなくてかまいません）', '12: ■ まだ直っていません']);
-  assert.deepEqual(kinds(await runs([F, ...Array(20).fill(F).with(5, N)])), ['0: ■ 対応が必要です']);
-  assert.deepEqual(kinds(await runs([F, ...Array(20).fill([N, F]).flat()])), ['0: ■ 対応が必要です'], 'single looks do not add up');
-  assert.ok((await runs([F, ...Array(20).fill([N, N, N, F]).flat()])).sent.length <= 9, 'it wavers: hourly, not at every look');
-  const m = compose({ items: [{ kind: 'note', key: 'turns.catchup', detail: 'd', ja: 'j', since: NOON }], label: 'World 4', now: NOON, lang: 'en' }); assert.deepEqual([m.title, m.urgent, m.text], ['WYLLS World 4: OK', false, '■ for your information (nothing to do)\n・d [turns.catchup]']);
+// ---- a world that stood still and is brought up to date (WORLD4-DEPLOY-RUNBOOK §10): what a person hears of it
+const T = { advance: 'turns.advance', behind: 'turns.behind', posted: 'turns.posted', cause: 'turns.cause' };
+/** It stands still. It has just begun again (whether it is fast enough cannot be said yet). It catches up. It goes on, but too slowly. All is well. */
+const STANDS = Object.values(T).map((k) => c('FAIL', k)), BEGINS = [c('OK', T.advance), { ...c('FAIL', T.behind), tooSoon: true }, c('OK', T.posted), c('FAIL', T.cause)];
+const CATCHES = [c('OK', T.advance), c('WARN', 'turns.catchup'), c('OK', T.posted)], SLOW = [c('OK', T.advance), c('FAIL', T.behind), c('OK', T.posted), c('FAIL', T.cause)], WELL = Object.values(T).map((k) => c('OK', k));
+const x = (n, look) => Array(n).fill(look);
+/** → "look: heading [keys]" of every message; two headings in one message: joined by " / ". */
+const heard = (r) => r.sent.map((s) => { const out = []; for (const l of JSON.parse(s.body).content.split('\n').slice(1)) { const key = /\[([a-z.-]+)\]$/.exec(l)?.[1]; if (l.startsWith('■ ')) out.push(l.slice(2)); else if (key) out.push(key.replace('turns.', '')); } return `${s.i}: ${out.join(' ')}`; });
+const FAIL = '対応が必要です', STILL = 'まだ直っていません', OVER = '直りました', NOTE = 'お知らせ（何もしなくてかまいません）';
+
+test('a repair: one note while it catches up, again every six hours by day, and "over" once, when no turn is late any more', async () => {
+  // 10:00 in the morning until late in the evening. That turns go up again is no "over": the world is still late
+  const day = await runs([...x(3, STANDS), ...x(10, BEGINS), ...x(170, CATCHES), ...x(3, WELL)], { from: NOON - 7200 });
+  assert.deepEqual(heard(day), ['0: 対応が必要です advance behind posted cause', `15: ${NOTE} catchup`, `87: ${NOTE} catchup`, '184: 直りました advance behind posted cause']);
+  assert.deepEqual(day.sent.map((s) => JSON.parse(s.body).content.split('\n')[0]), ['**WYLLS World 4: FAIL**', '**WYLLS World 4: INFO**', '**WYLLS World 4: INFO**', '**WYLLS World 4: OK**']);
+  // begun late in the evening: the first note takes the place of the alarm that a person has heard, so it comes at any hour; the next one in the morning
+  const night = await runs([...x(3, STANDS), ...x(10, BEGINS), ...x(170, CATCHES), ...x(3, WELL)], { from: NIGHT - 5 * 3600 });
+  assert.deepEqual(heard(night), ['0: 対応が必要です advance behind posted cause', `15: ${NOTE} catchup`, `120: ${NOTE} catchup`, '184: 直りました advance behind posted cause']);
+  // nobody has heard an alarm (a watch that is new here, behind a dead channel): the note is no reason to wake anybody
+  assert.deepEqual((await runs(x(70, CATCHES), { from: NIGHT })).sent.map((s) => s.i), [60]);
+});
+
+test('a repair: the reminder does not fall into its first hour; the word comes when it is known whether it is fast enough', async () => {
+  // 72 looks after the alarm the reminder is due. The turns go up since look 65
+  const until = [...x(65, STANDS), ...x(9, BEGINS)];
+  assert.deepEqual(heard(await runs([...until, ...x(9, CATCHES)])).slice(1), [`76: ${NOTE} catchup`]);
+  assert.deepEqual(heard(await runs([...until, ...x(80, SLOW)])).slice(1), [`74: ${STILL} behind cause`, `146: ${STILL} behind cause`], 'too slow: said as soon as it is known, then every six hours');
+  // the same long before the reminder: whoever started it hears within the hour that this is not enough
+  assert.deepEqual(heard(await runs([...x(3, STANDS), ...x(9, BEGINS), ...x(5, SLOW)])).slice(1), [`12: ${STILL} behind cause`]);
+  // the lines of one trouble are told again together, however far apart they came
+  const P = [c('FAIL', T.posted), c('OK', T.advance)], PA = [c('FAIL', T.posted), c('FAIL', T.advance)], D = c('FAIL', 'disk.free');
+  assert.deepEqual(heard(await runs([...x(5, P), ...x(6, PA), ...x(68, [...PA, D])])), ['0: 対応が必要です posted', '5: 対応が必要です advance', '11: 対応が必要です disk.free', `72: ${STILL} posted advance`]);
+  assert.deepEqual(heard(await runs([...x(4, [D]), ...x(74, [...PA, D])])).slice(2), [`72: ${STILL} disk.free`, `76: ${STILL} posted advance`]);
+  // what nobody has heard yet does not wait for it
+  assert.deepEqual(heard(await runs(x(9, BEGINS))), ['0: 対応が必要です behind cause']);
+  // a watch that is new here looks at a slow world: one alarm, and one word when the pace is known
+  assert.deepEqual(heard(await runs([SLOW, ...x(9, BEGINS), ...x(5, SLOW)])), ['0: 対応が必要です behind cause', `10: ${STILL} behind cause`]);
+});
+
+test('a repair that fails is an alarm like a new one, at any hour: it stops, it slows down, it stops before anybody was told that it goes well', async () => {
+  const go = [...x(3, STANDS), ...x(10, BEGINS), ...x(30, CATCHES)], STOPS = [c('FAIL', T.advance), c('FAIL', T.behind), c('OK', T.posted), c('FAIL', T.cause)];
+  for (const from of [NOON, NIGHT]) {
+    assert.deepEqual(heard(await runs([...go, ...x(75, STOPS)], { from })).slice(2), ['43: 対応が必要です advance behind cause', `115: ${STILL} advance behind cause`]);
+    assert.deepEqual(heard(await runs([...go, ...x(75, SLOW)], { from })).slice(2), ['43: 対応が必要です behind cause', `115: ${STILL} behind cause`]);
+  }
+  assert.deepEqual(heard(await runs([...x(3, STANDS), ...x(6, BEGINS), STOPS, STOPS])).slice(1), [`9: 対応が必要です advance ${STILL} behind cause`]);
+  // a keeper that settles one turn now and then (a turn is no news for 25 minutes: five looks) has not begun again: only the reminder comes
+  assert.deepEqual(heard(await runs([...x(3, STANDS), ...x(12, [...x(5, BEGINS), ...x(3, STOPS)]).flat()])), ['0: 対応が必要です advance behind posted cause', `72: ${STILL} advance behind cause`]);
+  // somebody starts it once more: the word that it goes well comes as soon as the first time, and in the end it is over once
+  assert.deepEqual(heard(await runs([...go, ...x(3, STOPS), ...x(10, BEGINS), ...x(15, CATCHES), ...x(3, WELL)])).slice(2), ['43: 対応が必要です advance behind cause', `58: ${NOTE} catchup`, '72: 直りました advance behind posted cause']);
+  // the RPC gives no answer at the end, so nobody looked for the cause: no turn is late, so there is none
+  // the herald's own line counts a little longer (from four turns late on, mine from six): the end waits for it, or there would be two
+  const H = (level) => c(level, 'turns.herald'), end = [...x(2, [...WELL.slice(0, 3), H('WARN')]), ...x(3, [...WELL.slice(0, 3), H('OK')])];
+  assert.deepEqual(heard(await runs([...x(3, [...STANDS, H('FAIL')]), ...x(3, [...BEGINS, H('OK')]), ...end])).slice(1), ['9: 直りました advance behind posted cause herald']);
+  const MUTE = [...WELL.slice(0, 3), c('WARN', 'rpc.answer')]; assert.deepEqual(heard(await runs([...x(3, STANDS), ...x(5, MUTE)], { from: NIGHT })).slice(1), ['4: 直りました advance behind posted cause']);
+});
+
+test('a repair: a warning about another line of the same trouble is no news; one that is left when the alarm is gone is', async () => {
+  const LATE = c('WARN', T.posted), some = [c('OK', T.advance), c('WARN', 'turns.catchup'), LATE], left = [c('OK', T.advance), c('WARN', T.behind), LATE];
+  assert.deepEqual(heard(await runs([...x(3, STANDS), ...x(10, BEGINS), ...x(12, some)])).slice(1), [`15: ${NOTE} catchup`]);
+  assert.deepEqual(heard(await runs(x(6, [c('FAIL', T.advance), LATE]))), [`0: ${FAIL} advance`]);
+  // of other things a warning is told as always
+  assert.deepEqual(heard(await runs([...x(3, STANDS), ...x(10, BEGINS), ...x(12, [...some, c('WARN', 'disk.free')])])).slice(1), [`15: 早めに確認してください disk.free ${NOTE} catchup`]);
+  // a few turns late for days, after a day with an alarm: not over, not a FAIL either, and not forgotten
+  assert.deepEqual(heard(await runs([...x(3, STANDS), ...x(8, left)])).slice(1), ['5: 早めに確認してください behind posted']);
+});
+
+test('a repair that wavers around "fast enough": the note must last an hour before it is told again, and the alarm follows its six hours', async () => {
+  const r = heard(await runs([...x(3, STANDS), ...x(25, [CATCHES, CATCHES, CATCHES, SLOW]).flat()]));
+  assert.deepEqual(r, ['0: 対応が必要です advance behind posted cause', `5: ${NOTE} catchup`, '6: 対応が必要です behind cause', `78: ${STILL} behind cause`]);
+});
+
+test('"over" stands above a message only when nothing else is open; what is open beside a repair is not called "nothing to do"', async () => {
+  const DRY = c('FAIL', 'funds.pools'), FULL = c('OK', 'funds.pools'), go = [...x(3, [...STANDS, FULL]), ...x(10, [...BEGINS, FULL]), ...x(5, [...CATCHES, FULL])];
+  const r = await runs([...go, ...x(4, [...CATCHES, DRY]), ...x(4, [...CATCHES, FULL]), ...x(3, [...WELL, FULL])]);
+  assert.deepEqual(heard(r).slice(2), ['18: 対応が必要です funds.pools', '23: 一部だけ解決しました（まだ続いているものがあります） funds.pools', '27: 直りました advance behind posted cause']);
+  assert.match(r.sent[3].body, /^\{"content":"\*\*WYLLS World 4: partly OK\*\*/); assert.ok(!r.sent[3].body.includes(OVER));
+  // the money ran short before the note
+  assert.deepEqual(heard(await runs([...x(3, [...STANDS, DRY]), ...x(10, [...BEGINS, DRY]), ...x(5, [...CATCHES, DRY])])).slice(1), ['15: お知らせ（ほかに、対応が必要なものがあります） catchup']);
+  // two troubles that have nothing to do with each other; and one that comes while the other goes
+  const A = [c('FAIL', 'disk.free'), c('OK', 'clock')], B = [c('OK', 'disk.free'), c('FAIL', 'clock')], AB = [c('FAIL', 'disk.free'), c('FAIL', 'clock')], NONE = [c('OK', 'disk.free'), c('OK', 'clock')];
+  assert.deepEqual(heard(await runs([AB, B, B, NONE, NONE])).map((t) => t.replace(/（.*）/, '')), [`0: ${FAIL} disk.free clock`, '2: 一部だけ解決しました disk.free', `4: ${OVER} clock`]);
+  assert.deepEqual(heard(await runs([A, NONE, B])).map((t) => t.replace(/（.*）/, '')), [`0: ${FAIL} disk.free`, `2: ${FAIL} clock 一部だけ解決しました disk.free`]);
+  // what nobody has heard of, and may be a hiccup, does not count
+  assert.deepEqual(heard(await runs([A, NONE, [...NONE, c('FAIL', 'public.page')], NONE])), [`0: ${FAIL} disk.free`, `2: ${OVER} disk.free`]);
+  // that nobody can look at the turns is a trouble of its own; what it hid for an hour is not a new one
+  assert.deepEqual(heard(await runs([...x(3, STANDS), ...x(12, [c('FAIL', 'herald.answer')]), ...x(9, [...STANDS, c('OK', 'herald.answer')])])).slice(1).map((t) => t.replace(/（.*）/, '')), [`4: ${FAIL} herald.answer`, '16: 一部だけ解決しました herald.answer']);
+  assert.deepEqual(heard(await runs([SLOW, ...x(2, [c('FAIL', 'turns.read')]), ...x(2, SLOW)])).slice(1).map((t) => t.replace(/（.*）/, '')), [`2: ${FAIL} read`, '4: 一部だけ解決しました read']);
+  const en = (items) => { const m = compose({ items, label: 'World 4', now: NOON, lang: 'en' }); return [m.title, m.urgent, m.text]; }, it = (kind, key, o = {}) => ({ kind, key, detail: 'd', ja: 'j', since: NOON, ...o });
+  assert.deepEqual(en([it('note', 'turns.catchup')]), ['WYLLS World 4: INFO', false, '■ for your information (nothing to do)\n・d [turns.catchup]']);
+  assert.deepEqual(en([it('over', 'disk.free', { more: true })]), ['WYLLS World 4: partly OK', false, '■ partly over (something else still goes on)\n・was: d [disk.free]']);
+  assert.deepEqual(en([it('note', 'turns.catchup', { more: true })])[2].split('\n')[0], '■ for your information (something else needs a person)');
 });
 
 test('closed on purpose: what was told about the door is dropped without a word, and told anew when it is broken after the opening', async () => {
@@ -106,8 +184,8 @@ test('what a second failure hides is unknown, not fixed: "over" needs a look tha
 test('a stop that began and ended while nobody could be told is told afterwards; a hiccup is not', async () => {
   const F = [c('FAIL', 'turns.behind')], ok = [c('OK', 'turns.behind')], dead = (from, to) => (i) => (i >= from && i < to ? new TypeError('x') : { status: 204 });
   const long = [...Array(3).fill(ok), ...Array(16).fill(F), ...Array(30).fill(ok)]; // 80 minutes of trouble inside an outage of 3.5 hours
-  const told = texts(await runs(long, { reply: dead(0, 42) })); assert.equal(told.length, 1); assert.match(told[0], /^42: ■ 直りました ・解決: turns\.behind の説明（80分続きました。その間は知らせを送れませんでした） \[turns\.behind\]$/);
-  const en = await runs(long, { reply: dead(0, 42), env: { ...SECRET, WYLLS_ALERT_LANG: 'en' } }); assert.match(texts(en)[0], /was: turns\.behind detail \(it lasted 80 min, and no message could be sent then\)/);
+  const told = texts(await runs(long, { reply: dead(0, 42) })); assert.equal(told.length, 1); assert.match(told[0], /^42: ■ 直りました ・追いつきました。前は: turns\.behind の説明（80分続きました。その間は知らせを送れませんでした） \[turns\.behind\]$/);
+  const en = await runs(long, { reply: dead(0, 42), env: { ...SECRET, WYLLS_ALERT_LANG: 'en' } }); assert.match(texts(en)[0], /it has caught up\. Before: turns\.behind detail \(it lasted 80 min, and no message could be sent then\)/);
   assert.equal((await runs([...Array(60).fill(ok)], { reply: dead(0, 42) })).sent.length, 0);
   assert.equal((await runs([[c('FAIL', 'public.page')], ...Array(9).fill([c('OK', 'public.page')])], { reply: dead(0, 4) })).sent.length, 0, 'nothing was held back: one look is a hiccup');
   assert.deepEqual(texts(await runs([F, F, ok, ok, ok])).map((t) => /送れませんでした/.test(t)), [false, false], 'told in time: nothing to add');

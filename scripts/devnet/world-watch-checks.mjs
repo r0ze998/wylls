@@ -105,14 +105,18 @@ export function turnsCheck({ season, nexts, posted, lookedBack = 0, prev = null,
   const from = samples.find((x) => Number.isFinite(x[2])), over = (now - from[0]) / 3600, asks = 3600 / secs, late = clock - low;
   const pace = over >= 0.75 ? (low - from[2]) / over : 0;
   const catching = stall !== 'FAIL' && furthest >= limits.behind.warn && pace > asks && pace >= limits.catchUp * asks;
-  const toGo = Math.round(late / (pace - asks));
+  const toGo = Math.round(late / (pace - asks)), lv = atLeast(furthest, limits.behind);
+  // Somebody has started the keeper again: is it enough? `tooSoon` = nobody can say yet (alert.mjs then waits for the word). After that it is said.
+  const goesUp = lv === 'FAIL' && stall !== 'FAIL' && settled > samples[0][1], tooSoon = goesUp && over < 0.75;
+  const [slowEn, slowJa] = !goesUp || tooSoon ? ['', ''] : pace > asks ? [`; turns go up, but the lag gets smaller only slowly (at this pace it takes about ${toGo < 48 ? `${toGo} h` : `${Math.round(toGo / 24)} days`})`, `。ターンは進んでいますが、遅れは少しずつしか縮んでいません（この速さでは、追いつくまで約${toGo < 48 ? `${toGo}時間` : `${Math.round(toGo / 24)}日`}）`]
+    : ['; turns go up, but the lag does not get smaller', '。ターンは進んでいますが、遅れは縮んでいません'];
   const checks = [
     check(stall, 'turns.advance', stall === 'OK' ? `turn ${clock}, ${count} provinces; the last settled turn is ${round(stalled, 0)} min old or less${rate}` : `NO turn settled for ${round(stalled, 0)} min (turn ${clock} on the clock, provinces at ${sorted[0]}..${sorted[count - 1]})`,
       stall === 'OK' ? 'ターンは進んでいます' : `ターンが進んでいません。最後に進んでから${round(stalled, 0)}分たちました`),
     catching ? check('WARN', 'turns.catchup', `catching up: the furthest province is ${late} turns behind and settles ${round(pace, 0)} an hour (the clock asks ${round(asks, 0)}): ${toGo < 1 ? 'done within the hour' : `about ${toGo} h to go`}; half of them are ${median} or more behind${rate}`,
       `追いついている途中です。一番遅れている土地は残り${late}ターンで、1時間に約${round(pace, 0)}ターンずつ進んでいます。この速さなら、${toGo < 1 ? '1時間以内に終わります' : `あと約${toGo}時間です`}`)
-      : check(atLeast(furthest, limits.behind), 'turns.behind', `furthest province ${furthest} turns behind, half of them ${median} or more (WARN from ${limits.behind.warn}, FAIL from ${limits.behind.fail})${rate}`,
-      `一番遅れている土地は${furthest}ターン遅れ、半分の土地は${median}ターン以上の遅れです`),
+      : { ...check(lv, 'turns.behind', `furthest province ${furthest} turns behind, half of them ${median} or more (WARN from ${limits.behind.warn}, FAIL from ${limits.behind.fail})${rate}${slowEn}`,
+        `一番遅れている土地は${furthest}ターン遅れ、半分の土地は${median}ターン以上の遅れです${slowJa}`), ...(tooSoon ? { tooSoon } : {}) },
   ];
   if (posted?.length) {
     // The slowest region decides: each region is posted by one of the keeper's wallets, so one dry wallet stops only its own.

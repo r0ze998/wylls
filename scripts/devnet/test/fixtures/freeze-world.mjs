@@ -34,14 +34,14 @@ function spiral(n) {
  * Play `minutes`. `lateFrom` = the turn after which the keeper falls behind (Infinity: never), `lateRate` = province-turns it
  * still settles an hour then (the clock needs 67 x 6 = 402). Nothing is posted or settled in the minutes stopAt < m < resumeAt.
  * `repair` = turns an hour that every province makes from `resumeAt` on, the one furthest behind first (Infinity: all are made up at once);
- * the newest turns' seeds are posted as they come. It stands still again from the minute `stopAgainAt`; `stuck` = {region, from}: that
- * region's provinces settle nothing from that minute on (its wallet is dry).
+ * the newest turns' seeds are posted as they come, but none in the first `seedsAfter` minutes. It stands still again from the minute
+ * `stopAgainAt`; `stuck` = {region, from}: that region's provinces settle nothing from that minute on (its wallet is dry).
  */
-export function freezeWorld({ minutes = 24 * 60, provinces = 67, early = 45, lateFrom = 65, lateRate = 230, stopAt = STOP_MINUTE, resumeAt = Infinity, repair = Infinity, stopAgainAt = Infinity, stuck = null } = {}) {
+export function freezeWorld({ minutes = 24 * 60, provinces = 67, early = 45, lateFrom = 65, lateRate = 230, stopAt = STOP_MINUTE, resumeAt = Infinity, repair = Infinity, seedsAfter = 0, stopAgainAt = Infinity, stuck = null } = {}) {
   const land = spiral(provinces).map((x, i) => ({ ...x, region: i % REGIONS, first: i < early ? 0 : Math.min(lateFrom, 65), prio: (i * 37) % provinces }));
   const next = land.map((x) => x.first);
   const byPrio = land.map((_, i) => i).sort((a, b) => land[a].prio - land[b].prio);
-  const posted = Array(REGIONS).fill(-1);
+  const posted = Array(REGIONS).fill(-1), out = Array(REGIONS).fill(-1); // the newest turn whose seed is out; the newest that can be settled
   const frames = [];
   let budget = 0;
   for (let m = 0; m <= minutes; m++) {
@@ -51,17 +51,18 @@ export function freezeWorld({ minutes = 24 * 60, provinces = 67, early = 45, lat
       // a region's seed can be out once the turn's window has closed; the slowest regions fall behind ~6 turns in 10
       for (let r = 0; r < REGIONS; r++) {
         const lag = 2 + ((clock + r) % 7 === 0 ? 1 : 0) + (late ? Math.floor(((clock - lateFrom) * (1 + (r * 5) % REGIONS)) / 27) : 0);
-        posted[r] = Math.max(posted[r], clock - lag);
+        out[r] = Math.max(out[r], clock - lag);
+        if (m < resumeAt || m >= resumeAt + seedsAfter) posted[r] = out[r];
       }
       const mended = m >= resumeAt && repair < Infinity;
       if (mended) {
         budget = (Number.isFinite(budget) ? budget : 0) + (repair * land.length) / 60;
-        const may = (i) => clock >= land[i].first && next[i] <= posted[land[i].region] && !(stuck && m >= stuck.from && land[i].region === stuck.region);
+        const may = (i) => clock >= land[i].first && next[i] <= out[land[i].region] && !(stuck && m >= stuck.from && land[i].region === stuck.region);
         for (; budget >= 1; budget--) { let i = -1; for (let k = 0; k < next.length; k++) if (may(k) && (i < 0 || next[k] < next[i])) i = k; if (i < 0) { budget = 0; break; } next[i] += 1; }
       } else budget = late ? Math.min(budget + lateRate / 60, 12) : Infinity;
       if (!mended) for (const i of byPrio) {
         const { first, region } = land[i];
-        while (clock >= first && next[i] <= posted[region] && budget >= 1) { next[i] += 1; budget -= 1; if (late) break; }
+        while (clock >= first && next[i] <= out[region] && budget >= 1) { next[i] += 1; budget -= 1; if (late) break; }
       }
     }
     frames.push({ clock, posted: [...posted], next: Uint32Array.from(next) });
