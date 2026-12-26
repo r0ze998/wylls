@@ -522,3 +522,14 @@ test('R23 what an early answer leaves unread of a body is not kept while that an
     go();
   } finally { await srv.close(); }
 });
+
+test('R24 an answer that does not end its connection refuses nothing that comes behind it; one that does (a 413, or a 429 to a body that is too large) refuses all of it, and that costs its caller nothing', async () => {
+  const lines = [], srv = await overSockets(stage({ limits: { anonRate: { burst: 3, everySecs: 1e6 } }, audit: { record: e => lines.push(e) } }));
+  const call = post('{"jsonrpc":"2.0","id":1,"method":"ping"}'), lost = call.replace(PUBLIC_PATH, '/nowhere'), large = post('y'.repeat(16 * 1024 + 1));
+  try {
+    for (const [sent, heard] of [[lost + call + large, [404, 200, 413]], [call + call + call + large, [200, 429, 429, 429]]]) {
+      const c = await srv.dial(); lines.length = 0; await c.send(sent + call + call); await srv.until(() => c.over && lines.length === heard.length + 2, 'the end of the connection');
+      assert.deepEqual([c.text.match(/(?<=HTTP\/1\.1 )\d+/g).map(Number), lines.filter(l => l.outcome === 'AfterClose').length], [heard, 2]);
+    }
+  } finally { await srv.close(); }
+});

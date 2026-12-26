@@ -350,8 +350,11 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
     }
   }
 
-  /** `handler`; what an early answer leaves unread of its request's body flows away. (Node keeps it for as long as that answer waits behind another one.) */
-  async function answer(req, res) { try { return await handler(req, res); } finally { req.resume?.(); } }
+  /**
+   * `handler`; what an early answer leaves unread of its request's body flows away. (Node keeps it for as long as that answer waits behind
+   * another one. A listener makes it flow, as `resume()` does, and costs less: without one, each piece goes through Node's buffer first.)
+   */
+  async function answer(req, res) { try { return await handler(req, res); } finally { req.on?.('data', () => {}); } }
 
   return audited(answer, audit, { addressOf: req => clientAddress(req, trustProxy), now, paths: [PUBLIC_PATH] });
 }
