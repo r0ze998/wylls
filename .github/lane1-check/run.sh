@@ -45,7 +45,9 @@ case $1 in
       [ "$v" = base ] || cp "$here/$v"/*.rs crates/keeper/src/
       cargo test --release --locked -p keeper --lib --no-run > "$RUNNER_TEMP/build" 2>&1 || { grep -A12 -E '^(error|warning)' "$RUNNER_TEMP/build" | head -60; echo "NOT OK $v does not build"; continue; }
       bin=$PWD/$(ls -t target/release/deps/keeper_core-* | grep -v '\.d$' | head -1); out=$RUNNER_TEMP/said/$v
-      for of in fkc_pace_a_late_anchor_is_seen_while_others_are_revealed:8 fkc_pace_late_landings_lose_no_march:60 fkc_pace_67_provinces_are_settled_every_turn:20 fkc_pace_a_stop_of_100_turns_is_caught_up:12; do
+      tests=(fkc_pace_a_late_anchor_is_seen_while_others_are_revealed:8 fkc_pace_late_landings_lose_no_march:40 fkc_pace_60_marches_a_turn_are_revealed_in_time:60 fkc_pace_67_provinces_are_settled_every_turn:20 fkc_pace_a_stop_of_100_turns_is_caught_up:12)
+      [ "$v" != t ] || tests=(fkc_pace_60_marches_a_turn_are_revealed_in_time:60)
+      for of in "${tests[@]}"; do
         t=${of%:*}; mkdir -p "$out/$t"
         for n in $(seq "${of#*:}"); do
           while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n; done

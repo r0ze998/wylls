@@ -23,3 +23,11 @@ for d in sorted(p for p in base.iterdir() if p.is_dir()):
             if re.match(r'  turn [56]: |thread .*panicked', line) and (len(runs) <= 8 or 'panicked' in line): print('   ', f.name, line[:300])
         if 'test result: ok' not in r:
             i = r.find('panicked'); print('   NOT OK', f.name, r[i:i + 260].replace('\n', ' '))
+    if sys.argv[2] == 't':
+        worst = max(runs, key=lambda r: (int((re.findall(r'and (\d+) lost', r) or ['0'])[-1]), int((re.findall(r'most (\d+) s after their', r) or ['0'])[-1])))
+        said = [l for l in worst.splitlines() if 'marches:' in l or 'the slowest:' in l or 'longest pass' in l]
+        print('\n'.join('   ' + l[:420] for l in said))
+        at = int((re.findall(r'anchor at (\d+) s', worst) or ['0'])[0])
+        for l in worst.splitlines():
+            g = re.match(r'TRACE +(\d+) \+ *(\d+) (.*)', l)
+            if g and at - 90 <= int(g[1]) * 600 + int(g[2]) <= at + 340: print(f'   {int(g[1]) * 600 + int(g[2]) - at:>5} {g[3][:330]}')
