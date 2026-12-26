@@ -20,7 +20,6 @@ import { parseArgs } from 'node:util';
 import { base, NATION_NAMES as N } from './lib/record.mjs';
 import { HELP, NOTE, parse, PATH, refusedText, split } from './lib/seatwords.mjs';
 import { createPageNews } from './lib/pagenews.mjs';
-import { newsOf, who } from './lib/seatevents.mjs';
 import { createView } from './lib/seatview.mjs';
 import { playersText, summarize } from './lib/report.mjs';
 import { writeSet, writeSums } from './lib/store.mjs';
@@ -35,7 +34,7 @@ const USAGE = 'node scripts/playtest/seat.mjs new|do|tool|finish|collect <game> 
 if (!at || !['new', 'do', 'tool', 'finish', 'collect'].includes(cmd)) die(USAGE);
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** The chair itself is part of what was played: its digest goes into the set. */
-const chair = () => { const h = createHash('sha256'); for (const f of ['seat.mjs', 'lib/pagenews.mjs', 'lib/seatevents.mjs', 'lib/seatwords.mjs', 'lib/seatview.mjs']) h.update(readFileSync(join(HERE, f))); return h.digest('hex'); };
+const chair = () => { const h = createHash('sha256'); for (const f of ['seat.mjs', 'lib/pagenews.mjs', 'lib/seatwords.mjs', 'lib/seatview.mjs']) h.update(readFileSync(join(HERE, f))); return h.digest('hex'); };
 const file = dir => join(resolve(dir), 'game.json');
 const load = dir => { if (!existsSync(file(dir))) die(`no game in ${dir}`); return JSON.parse(readFileSync(file(dir), 'utf8')); };
 const save = (dir, g) => { writeFileSync(`${file(dir)}.tmp`, `${JSON.stringify(g, null, 1)}\n`); renameSync(`${file(dir)}.tmp`, file(dir)); };
@@ -45,11 +44,11 @@ async function modules(dir) {
   const X = await openTree(dir), get = m => import(pathToFileURL(join(resolve(dir), m)).href);
   const LANG = await get('permutation-server/web/lang.mjs');
   try { LANG.setLang('en'); } catch { /* a page-only step of it: the words are set before that */ }
-  const [HM, G, GEO, K, W, PA, MASK, FC, MC, FM, CHRON, BATTLE, CODEC, BYTES, MARCH, OWNCLASH, WORDS, BANNERS] = await Promise.all(['permutation-gateway/mcp/headless-match.mjs', 'permutation-gateway/demo/src/goalhud.mjs', 'permutation-server/web/frontier/fgeo.mjs', 'permutation-gateway/screens/kernel.mjs', 'permutation-gateway/screens/world.mjs', 'permutation-gateway/screens/demopact.mjs', 'permutation-gateway/demo/src/warmask.mjs',
+  const [HM, G, GEO, K, W, PA, MASK, FC, MC, FM, CHRON, BATTLE, CODEC, BYTES, MARCH, OWNCLASH, WORDS] = await Promise.all(['permutation-gateway/mcp/headless-match.mjs', 'permutation-gateway/demo/src/goalhud.mjs', 'permutation-server/web/frontier/fgeo.mjs', 'permutation-gateway/screens/kernel.mjs', 'permutation-gateway/screens/world.mjs', 'permutation-gateway/screens/demopact.mjs', 'permutation-gateway/demo/src/warmask.mjs',
     'permutation-server/web/frontier/hud/forecast.mjs', 'permutation-server/web/frontier/hud/marchcard.mjs', 'permutation-server/web/frontier/fmarch.mjs',
-    'permutation-gateway/demo/src/pathchron.mjs', 'permutation-server/web/frontier/people/battle.mjs', 'permutation-server/web/frontier/fcodec.mjs', 'permutation-server/web/sdk/bytes.mjs', 'permutation-server/web/frontier/screens/march.mjs', 'permutation-server/web/frontier/map/ownclash.mjs', 'permutation-server/web/frontier/fi18n.mjs', 'permutation-gateway/demo/src/warvisuals.mjs'].map(get));
+    'permutation-gateway/demo/src/pathchron.mjs', 'permutation-server/web/frontier/people/battle.mjs', 'permutation-server/web/frontier/fcodec.mjs', 'permutation-server/web/sdk/bytes.mjs', 'permutation-server/web/frontier/screens/march.mjs', 'permutation-server/web/frontier/map/ownclash.mjs', 'permutation-server/web/frontier/fi18n.mjs'].map(get));
   const { goalAlerts, alertNotice, WARNING, castleClashTiles, castleGuards, tileFactions } = G;
-  return { ...X, X, HM, GEO, PA, goalAlerts, alertNotice, WARNING, castleClashTiles, castleGuards, tileFactions, pathEvents: CHRON.pathEvents, battleScene: BATTLE.battleScene, recordScene: OWNCLASH.recordScene, FATE_TEXT: WORDS.FATES, BANNER: BANNERS.WAR_TEXT.en, decode: CODEC.decode, bytes: BYTES.fromBase64, TEXT: G.TEXT.en, anyRule: g => G.anyRuleOf(G.cardModel(g), G.TEXT.en), K: K.kernel(), GENESIS: W.GENESIS_TS, RINGS: W.seasonRecord().rings.map(r => ({ ring: r.d, seed: r.seed })), rep: MASK.seatRep, refused: r => refusedText(r),
+  return { ...X, X, HM, GEO, PA, goalAlerts, alertNotice, WARNING, castleClashTiles, castleGuards, tileFactions, pathEvents: CHRON.pathEvents, battleScene: BATTLE.battleScene, recordScene: OWNCLASH.recordScene, FATE_TEXT: WORDS.FATES, decode: CODEC.decode, bytes: BYTES.fromBase64, TEXT: G.TEXT.en, anyRule: g => G.anyRuleOf(G.cardModel(g), G.TEXT.en), K: K.kernel(), GENESIS: W.GENESIS_TS, RINGS: W.seasonRecord().rings.map(r => ({ ring: r.d, seed: r.seed })), rep: MASK.seatRep, refused: r => refusedText(r),
     FORECAST: (host, dest, depart, arrive, province, nation) => FC.forecast(K.kernel(), { host: { ...host, staminaValue: host.stamina, staminaBell: depart }, dest, departBell: depart, arriveBell: arrive, stance: 0, retreat: 'never' }, province, nation), ODDS: MC.forecastOdds, ODDS_BY_NUMBER: MC.oddsWord, AGAIN: MC.readyAgain, MARCH_COST: FM.setDepartStamina, SHIELDED: MARCH.destShieldedOf ?? null };
 }
 
@@ -77,7 +76,33 @@ async function open(g, M, watch = null) {
   return S;
 }
 
-// ------------------------------------------------------------------ the news between two looks (its words: lib/seatevents.mjs)
+// ------------------------------------------------------------------ the news between two looks
+const who = (n, me) => (n === me ? 'you' : N[n] ?? 'nobody');
+function newsOf(e, me, M, held) {
+  const a = who(e.a, me), b = who(e.b, me), cap = t => String(t).charAt(0).toUpperCase() + String(t).slice(1), both = `${cap(a)} and ${b}`;
+  switch (e.kind) {
+    case 'pact-formed': return `${both} are now ${e.what === 'ally' ? `allies (${e.sharePct}% share)` : 'at truce'}`;
+    case 'pact-extended': return `${both} extended their alliance`;
+    case 'pact-expired': return `The ${e.what === 'ally' ? 'alliance' : 'truce'} of ${a} and ${b} ran out`;
+    case 'offer-received': return `${cap(a)} made you an offer (#${e.offer})`;
+    case 'offer-declined': return `${cap(a)} turned down your offer`;
+    case 'betrayal': return `${cap(a)} BETRAYED ${b}`;
+    case 'exile-vote': return e.b === undefined ? 'Exile vote: nobody is exiled (no lone top with 3 votes)' : null;
+    case 'exiled': return `Exile vote: ${a} ${e.a === me ? 'are' : 'is'} exiled until turn ${e.until}`;
+    case 'last-bell': return 'The last bell rang: every pact is over';
+    case 'joint-came': case 'joint-missed': return `${who(e.a === me ? e.b : e.a, me)} ${e.kind === 'joint-came' ? 'came to' : 'missed'} the joint attack on ${N[e.castle.nation]} castle`;
+    case 'gift-received': return `${cap(a)} sent you a gift: ${[e.troops ? `${e.troops} troops` : '', e.goods ? `${e.goods} food` : ''].filter(Boolean).join(' and ')}`;
+    case 'phrase-received': return `${cap(a)} says: ${e.phrase !== undefined ? `"${M.PE.PHRASES.en[e.phrase - 1]}"` : `(${e.emoji})`}`;
+    // (what concerns the player, the council and a rival near a win: the page's own notices, lib/pagenews.mjs)
+    // (the page has no notice for a castle that nobody holds any more, nor for the player's own going from nobody to a rival)
+    case 'castle-changed': {
+      const was = held.get(e.a) ?? null, to = e.b === undefined || e.b > 5 ? null : e.b;
+      if (to === me || (to !== null && (was === me || (e.a === me && was !== null)))) return null;
+      return `${e.a === me ? 'Your own' : N[e.a]} castle ${to !== null ? `was taken by ${b}` : was === me ? 'is no longer yours: nobody holds it' : 'is held by nobody now'} (turn ${e.turn})`;
+    }
+    default: return null;
+  }
+}
 /** The player's own things now: its armies, the length of its building queue, who holds each castle. */
 function mine(S) {
   const x = S.view.now(), k = S.live.testPlay.kernel();
