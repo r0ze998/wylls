@@ -37,10 +37,12 @@
 ## 2. 買ってすぐに、1回だけ
 
 1. **アカウント。** Cloudflare の2段階認証を入れます。自動更新は入れたままにします（最初から入っています。4章）。
-2. **この名前は自分のものだと GitHub に示します**（[GitHub の手順][gh-verify]）。自分の画像 → **Settings** → **Pages** →
-   **Add a domain** → `<DOMAIN>`。GitHub が TXT の行を見せるので、Cloudflare にそのとおりに足し、**Verify** を押します
-   （行が見えるまで、最長で24時間）。**この行は消しません。** そのあとは、GitHub のほかのアカウントが `<DOMAIN>` やその1段下の
-   名前でページを出すことはできません。
+2. **この名前は自分のものだと GitHub に示します**（[GitHub の手順][gh-verify]）。自分の画像 → **Settings**（リポジトリのでは
+   なく、自分の設定）→ **Pages** → **Add a domain** → `<DOMAIN>`。GitHub が TXT の行を見せるので、Cloudflare にそのとおりに
+   足します（値の前後の[引用符][cf-txt]は、Cloudflare が自動で付けます）。保存した行を見て、名前の終わりの `<DOMAIN>` が
+   二重になっていなければ、**Verify** を押します。行が見えるまで、最長で24時間かかります。あとでこのページに戻ったときは、
+   名前の横のメニュー → **Continue verifying** → **Verify** です。**この行は消しません。** そのあとは、GitHub のほかの
+   アカウントが `<DOMAIN>` やその1段下の名前でページを出すことはできません。
 
 ## 3. 体験版を移す
 
@@ -122,7 +124,9 @@ r0ze に聞きます。
 （[save.mjs](../../permutation-gateway/demo/src/save.mjs)）。共有の世界の村は、ここにはありません。引っ越しのお知らせに1文で
 書きます。
 
-**戻す。** 何分かあとに、体験版は前のアドレスに戻ります。そのあいだに送られたブラウザは、それを覚えていることがあります。
+**戻す。** 何分かあとに、体験版は前のアドレスに戻ります。ただし、これは新しく来る人の話です。そのあいだに送られたブラウザは、
+戻したあとも新しい名前へ行くことがあります。GitHub の転送は「ずっと」の転送（301）で、いつまでとは書いていないからです。
+そのブラウザのキャッシュを消すと直ります。
 
 ```sh
 gh api -X PUT repos/r0ze998/wylls/pages -F cname=null
@@ -133,9 +137,9 @@ gh workflow run pages-demo.yml -R r0ze998/wylls --ref main
 ## 4. 名前を持ち続ける
 
 **年ごとの支払いができなかったとき**（Cloudflare の[日程][cf-faq]と[メール][cf-renew]）：Cloudflare は、期限の約30日前から
-支払いを試し、更新できないとメールを送ります。期限のあと30日は、名前はそのまま動きます。31〜40日目は Cloudflare のお知らせの
-ページになり、41日目からは止まります（取り戻すのに手数料がかかることがあります）。75日を過ぎると、だれでも買えます。
-買った人の所には、次のものが行ってしまいます。
+支払いを試し、更新できないとメールを送ります。期限のあと30日は、名前はそのまま動きます。**31日目に止まります。** 40日目までは
+Cloudflare のお知らせのページになり、更新すれば戻ります。41日目からは、取り戻すのに手数料もかかることがあります。71日目からは
+戻せず、75日を過ぎると、だれでも買えます。買った人の所には、次のものが行ってしまいます。
 
 - 体験版に来る人みんな。前のアドレスから来る人もです。GitHub は、その名前が入っているかぎり、そこへ送り続けます。
 - 世界のアドレスのページ。遊んでいる人のブラウザはそこに鍵をしまっているので、その鍵で署名できてしまいます。
@@ -155,6 +159,7 @@ gh workflow run pages-demo.yml -R r0ze998/wylls --ref main
 [cf-redirect]: https://developers.cloudflare.com/rules/url-forwarding/
 [cf-import]: https://developers.cloudflare.com/dns/manage-dns-records/how-to/import-and-export/
 [cf-records]: https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-dns-records/
+[cf-txt]: https://developers.cloudflare.com/dns/manage-dns-records/reference/dns-record-types/#txt
 [cf-faq]: https://developers.cloudflare.com/registrar/faq/
 [cf-renew]: https://developers.cloudflare.com/registrar/account-options/renew-domains/
 [gh-verify]: https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/verifying-your-custom-domain-for-github-pages

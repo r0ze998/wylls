@@ -38,10 +38,12 @@ be no page left at which the old world's villages can be opened. With a name for
 ## 2. Once, right after the purchase
 
 1. **The account.** Two-factor sign-in at Cloudflare; auto-renew stays on (it is on from the start; §4).
-2. **Prove the name to GitHub** ([GitHub's steps][gh-verify]). Your picture → **Settings** → **Pages** → **Add a domain** →
-   `<DOMAIN>`. GitHub shows a TXT record; add it at Cloudflare exactly as shown, then press **Verify** (the record may need up
-   to 24 hours to be seen). **Never delete that record.** From then on no other GitHub account can publish at `<DOMAIN>` or at
-   a name directly below it.
+2. **Prove the name to GitHub** ([GitHub's steps][gh-verify]). Your picture → **Settings** (your own, not the repository's) →
+   **Pages** → **Add a domain** → `<DOMAIN>`. GitHub shows a TXT record; add it at Cloudflare exactly as shown (Cloudflare puts
+   the [quotation marks][cf-txt] round the value by itself) and look at the saved line: its name ends in `<DOMAIN>` once, not
+   twice. Then press **Verify**. The record may need up to 24 hours to be seen; when you come back to the page, open the menu
+   beside the name → **Continue verifying** → **Verify**. **Never delete that record.** From then on no other GitHub account can
+   publish at `<DOMAIN>` or at a name directly below it.
 
 ## 3. Moving the demo
 
@@ -123,7 +125,9 @@ can be carried over. It is little: a saved match also ends with every update tha
 ([save.mjs](../../permutation-gateway/demo/src/save.mjs)), and no village of a shared world lies there. Say it in one sentence
 where the move is announced.
 
-**Back.** The demo is at its old address again some minutes later. A browser that was forwarded meanwhile may remember it.
+**Back.** The demo is at its old address again some minutes later, for whoever comes new. A browser that was forwarded
+meanwhile may go on to the new name: GitHub's forward is a permanent one (301) and names no end. Clearing that browser's cache
+helps.
 
 ```sh
 gh api -X PUT repos/r0ze998/wylls/pages -F cname=null
@@ -134,9 +138,9 @@ gh workflow run pages-demo.yml -R r0ze998/wylls --ref main
 ## 4. Keeping the name
 
 **If the yearly payment is missed** (Cloudflare's [calendar][cf-faq] and [mails][cf-renew]): it tries from about 30 days before
-the end and writes when a renewal fails. After the end, the name works for another 30 days, shows a page of Cloudflare's on
-days 31 to 40, and is off from day 41 (getting it back then may cost a fee). After day 75 anybody can register it. The new
-owner would get
+the end and writes when a renewal fails. After the end, the name works for another 30 days. **On day 31 it stops**: until day 40
+it shows a page of Cloudflare's, and a renewal brings it back. From day 41 getting it back may cost a restore fee as well, from
+day 71 there is no way back, and after day 75 anybody can register it. The new owner would get
 
 - every visitor of the demo, also those of the old address: GitHub forwards for as long as the name is entered there;
 - a page at a world's address, where the browsers of its players keep their keys: it could sign with them;
@@ -156,6 +160,7 @@ worlds first, take the name out of GitHub ("Back" above), delete the records, an
 [cf-redirect]: https://developers.cloudflare.com/rules/url-forwarding/
 [cf-import]: https://developers.cloudflare.com/dns/manage-dns-records/how-to/import-and-export/
 [cf-records]: https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-dns-records/
+[cf-txt]: https://developers.cloudflare.com/dns/manage-dns-records/reference/dns-record-types/#txt
 [cf-faq]: https://developers.cloudflare.com/registrar/faq/
 [cf-renew]: https://developers.cloudflare.com/registrar/account-options/renew-domains/
 [gh-verify]: https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/verifying-your-custom-domain-for-github-pages
