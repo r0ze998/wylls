@@ -22,6 +22,7 @@
 //   A31 a new world: what the player's files hold of the old one counts no more     A32 the world moves, or is another one, while a client is open
 //   A33 the 30 days of the key that signs a player's orders: it gets a later end by itself     A34 or it does not     A35 not in a dry run     A36 nor for a call that was given up
 //   A38 the bridge's own limit of the day counts what the next order costs     A39 an entry and a first village need no session key
+//   A40 what did not leave for a reason that passes: when it may be asked for again
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -801,3 +802,14 @@ test('A39 a player that entered long ago and has no village yet: its first one i
   g.says = () => json(503, { code: 'WorldUnavailable', error: 'the world cannot be read just now; nothing was sent', retryIn: 5 }); const r = await tell(b, 'play_act', { choice });
   assert.deepEqual([r.did, r.order, r.code, g.handed], ['act', 'PlaceHome', 'WorldUnavailable', ['/f/relay']], JSON.stringify(r));
 }));
+
+for (const [what, begin, route, cap] of ORDERS) {
+  test(`A40 ${what} that did not leave for a reason that passes: the answer says from when on it can go, and in how many seconds where that is still in this turn; what the world refused is not asked for again`, () => run({ into: 5 }, async g => {
+    const choice = await begin(g), at = () => Math.floor(g.clock.t), order = async says => { g.says = says; return g.ask('play_act', { choice }); }, again = r => [r.outcome, r.sent, r.until, r.askAgainInSecs];
+    let r = await order(() => json(503, { code: 'WorldUnavailable', error: 'the world cannot be read just now; nothing was sent', retryIn: 45 })); assert.deepEqual(again(r), ['not-sent', false, iso(at() + 45), 45], JSON.stringify(r));
+    // (asked for too early: the same)
+    g.clock.t += 5; r = await g.ask('play_act', { choice }); assert.deepEqual([r.did, r.sent, r.until, r.askAgainInSecs, g.handed.length], ['wait', false, iso(at() + 40), 40, 1], JSON.stringify(r));
+    g.clock.t += 40; r = await order(() => json(429, { code: cap, error: 'x', retryAt: at() + 1_200 })); assert.deepEqual(again(r), ['not-sent', false, iso(at() + 1_200), undefined], JSON.stringify(r));
+    g.clock.t += 1_201; g.w.settle(); r = await order(() => json(422, { code: 'LocalActRejected', error: 'x' })); assert.deepEqual([r.did, r.sent, r.until, r.askAgainInSecs], ['act', false, undefined, undefined], JSON.stringify(r)); assert.ok(g.handed.every(x => x === route));
+  }));
+}

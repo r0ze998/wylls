@@ -304,7 +304,10 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     const from = lines.length, dryBefore = dryRuns, known = W.store.state.world, st = asItIs(W.store.state, obs);
     if (st.world !== known) out('world', { outcome: 'entered', world: st.world, worlds: st.worlds });
     const not = (why, more) => ({ did: 'wait', turn: obs.bell, sent: false, why: `not sent: ${why}`, ...more });
-    const waits = ({ why, untilMs }) => { const until = new Date(untilMs).toISOString(); return not(`this bridge waits (${why}); ask again after ${until}`, { until }); };
+    /** From when on an order can go again, and in how many seconds where that is within this turn. */
+    const againAt = (untilMs, lookedAt = now()) => ({ until: new Date(untilMs).toISOString(),
+      ...(bellOf(obs.genesisTs, obs.nowSecs + (untilMs - lookedAt) / 1000) === obs.bell ? { askAgainInSecs: Math.ceil((untilMs - lookedAt) / 1000) } : {}) });
+    const waits = ({ why, untilMs }) => { const again = againAt(untilMs); return not(`this bridge waits (${why}); ask again after ${again.until}`, again); };
     const resting = () => { const w = waitOf(W, obs); return w?.untilMs > now() ? waits(w) : null; };
     // (an order that no answer has settled may have landed by now: the chain is asked first, once in this call. What has landed is not asked for again while the world's record is late,
     //  and what keeps the next order back, this bridge's own wait or the end of its key, holds from here on as after any other)
@@ -397,6 +400,8 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       if (res.sent === false && refusal?.code) Object.assign(res, { code: refusal.code, detail: refusal.message });
     }
     if (r.did === 'act' && res.sent !== false) told = null;
+    // (it did not leave, and for a reason that passes: it is not held back)
+    if (res.outcome === 'not-sent') { const w = waitOf(W, obs); if (w?.untilMs > now()) Object.assign(res, againAt(w.untilMs)); }
     // (a dry run is refused for the transport — nothing left — but for the player it is a rehearsal that worked: say so)
     const dry = dryRuns > dryBefore;
     if (dry) { Object.assign(res, { dryRun: true, outcome: DRY_RUN_OUTCOME, code: null, why: DRY_RUN_SAYS }); rehearsed(W, acted?.signature); }

@@ -188,7 +188,7 @@ export async function main(argv, { out = s => process.stdout.write(`${s}\n`), er
     err(`could not open the MCP session at ${client?.endpoint ?? 'the given address'}: ${x.code} — ${x.message}`);
     return e instanceof McpError && e.code === 'BadUrl' ? 2 : 1;
   }
-  let last = null;
+  let last = null, soon = 0;
   for (let n = 0; !signal?.aborted; n++) {
     last = await tick({ client, caps, opts, first: n === 0 });
     if (opts.json) out(JSON.stringify({ at: new Date().toISOString(), tick: n + 1, ...last }));
@@ -197,8 +197,11 @@ export async function main(argv, { out = s => process.stdout.write(`${s}\n`), er
     if (!last.ok && (last.error?.code === 'QuotaExceeded' || last.error?.code === 'NotAllowed')) { err(`stopping: ${last.error.code} — ${last.error.message}`); break; }
     // (stopped during the tick: an abort that has already happened would not end the wait)
     if (signal?.aborted) break;
-    // (something comes within this turn, the first village after an entry or an army that can leave: the next look comes sooner, and the turns after it are looked at from there on)
-    await sleep(Math.min(opts.intervalMs, (last.play?.againSecs ?? Infinity) * 1000), signal);
+    // (something comes within this turn, the first village after an entry or an army that can leave: the next look comes sooner, and the turns after it are looked at from there on.
+    //  Of several such looks in a row each one waits twice as long as the one before, so that a server that says "soon" all day is not asked all day)
+    const again = last.play?.againSecs ?? null;
+    soon = again === null ? 0 : soon + 1;
+    await sleep(Math.min(opts.intervalMs, again === null ? Infinity : Math.max(again, 15 * 2 ** soon) * 1000), signal);
   }
   return last?.ok ? 0 : 1;
 }

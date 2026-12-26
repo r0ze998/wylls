@@ -646,6 +646,17 @@ test('the loop: after its entry the bot looks again in the same turn, as the ans
   });
 });
 
+test('the loop: a server that says "look again soon" each time is asked again soon a few times only, each time later; one other answer, and the next one comes soon again', async () => {
+  const off = { did: 'act', turn: 79, order: 'PlaceHome', outcome: 'not-sent', sent: false, code: 'RelayPending', until: '2026-12-26T00:00:30.000Z', askAgainInSecs: 30 };
+  await withMock({ tools: [...READ_TOOLS, ...LOOP_TOOLS], answers: { play_act: off } }, async m => {
+    assert.deepEqual((await run(m, ['--json', '--mode', 'play', '--max-ticks', '8'])).sleeps, [30, 60, 120, 240, 480, 600, 600].map(s => s * 1000));
+  });
+  const says = [off, off, { ...off, outcome: 'landed', sent: true, askAgainInSecs: undefined }, off]; let n = 0;
+  await withMock({ tools: [...READ_TOOLS, ...LOOP_TOOLS], answers: { play_act: () => says[n++] } }, async m => {
+    assert.deepEqual((await run(m, ['--json', '--mode', 'play', '--max-ticks', '5'])).sleeps, [30, 60, 600, 30].map(s => s * 1000));
+  });
+});
+
 test('the loop: a turn kept for an army is looked at again sooner, once; an order whose answer was lost is told as that', async () => {
   const waiting = { ...PLAY.play_options, options: [{ id: 'march:7', kind: 'march', held: ['late'] }], suggested: 'wait', askAgainInSecs: 120 };
   await withMock({ tools: [...READ_TOOLS, ...LOOP_TOOLS], answers: { play_options: waiting } }, async m => {
