@@ -1,10 +1,9 @@
 //! v1-herald-harden: the accept loop (`src/conn.rs`: header timeout,
 //! connection cap), `Retry-After` on the socket caps and the chat's
 //! `SlowDown`, and the `/gw` body refused before it is read — over real
-//! loopback TCP on 127.0.0.1:41828 (the herald) and 41829 (a stand-in relay;
-//! the v1 range 41826–41829). Every peer here is loopback, so the loopback
-//! header timeout is the one set short; behind the TLS proxy the client is
-//! the last `X-Forwarded-For` entry.
+//! loopback TCP (the herald and a stand-in relay, each on a free port).
+//! Every peer here is loopback, so the loopback header timeout is the one set
+//! short; behind the TLS proxy the client is the last `X-Forwarded-For` entry.
 //!
 //!   C1 a half-sent head is closed after the header timeout; a whole one is answered
 //!   C2 an idle keep-alive connection is closed after it too; an upgraded WS socket is not
@@ -17,12 +16,12 @@
 //!   C7 (v1-herald-gw-body, runbook G-10) /gw: a body that stalls, or trickles a byte at a time,
 //!      after a whole head gets `408 RequestTimeout` (JSON, `Connection: close`) at the body
 //!      deadline (one deadline for the whole body, not an idle timer); with `--body-timeout off`
-//!      (a second herald on 41827) the same stalled body is still open after the deadline and
+//!      (a second herald) the same stalled body is still open after the deadline and
 //!      answered once it ends, as before
 
 mod common;
 
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use common::tmp;
@@ -43,10 +42,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::broadcast;
 
-const PORT: u16 = 41828;
-const RELAY: u16 = 41829;
-/// C7's second herald, with the body deadline off.
-const PORT_OFF: u16 = 41827;
+/// The port the test's herald got.
+static PORT: OnceLock<u16> = OnceLock::new();
 /// The /gw body deadline under test (longer than C5's 6 s slow body, which must still pass).
 const B: Duration = Duration::from_millis(8_000);
 /// The loopback header timeout under test.
@@ -94,7 +91,9 @@ fn app(name: &str) -> App {
 }
 
 async fn connect() -> TcpStream {
-    TcpStream::connect(("127.0.0.1", PORT)).await.unwrap()
+    TcpStream::connect(("127.0.0.1", *PORT.get().unwrap()))
+        .await
+        .unwrap()
 }
 
 /// Reads until the peer closes (or `within` passes: None).
@@ -175,11 +174,12 @@ async fn ws(path: &str, xff: Option<&str>) -> Result<TcpStream, String> {
 }
 
 /// A relay stand-in: answers every request `429 RateLimited` with `Retry-After: 7`, and says how
-/// many body bytes it was sent.
-async fn fake_relay() {
-    let l = tokio::net::TcpListener::bind(("127.0.0.1", RELAY))
+/// many body bytes it was sent. Returns its address.
+async fn fake_relay() -> String {
+    let l = tokio::net::TcpListener::bind(("127.0.0.1", 0))
         .await
-        .unwrap_or_else(|e| panic!("127.0.0.1:{RELAY} must be free: {e}"));
+        .unwrap();
+    let at = l.local_addr().unwrap().to_string();
     tokio::spawn(async move {
         loop {
             let (mut s, _) = l.accept().await.unwrap();
@@ -219,6 +219,7 @@ async fn fake_relay() {
             });
         }
     });
+    at
 }
 
 #[test]
@@ -249,14 +250,15 @@ async fn c1_c5_over_real_tcp() {
         heartbeat: Duration::from_millis(300),
         ..WsCfg::default()
     };
-    a.relay = Some(format!("127.0.0.1:{RELAY}"));
+    let relay = fake_relay().await;
+    a.relay = Some(relay.clone());
     a.chat = Some(Arc::new(
         herald_fold::chat::Chat::open(tmp("conn-chat"), None).unwrap(),
     ));
-    fake_relay().await;
-    let l = tokio::net::TcpListener::bind(("127.0.0.1", PORT))
+    let l = tokio::net::TcpListener::bind(("127.0.0.1", 0))
         .await
-        .unwrap_or_else(|e| panic!("127.0.0.1:{PORT} must be free: {e}"));
+        .unwrap();
+    PORT.set(l.local_addr().unwrap().port()).unwrap();
     tokio::spawn(server::serve(l, Arc::new(a)));
     // C7's herald with the body deadline off (all else as above)
     let mut off = app("conn-tcp-off");
@@ -267,10 +269,11 @@ async fn c1_c5_over_real_tcp() {
         body_timeout_remote: None,
         body_timeout_loopback: None,
     };
-    off.relay = Some(format!("127.0.0.1:{RELAY}"));
-    let l = tokio::net::TcpListener::bind(("127.0.0.1", PORT_OFF))
+    off.relay = Some(relay);
+    let l = tokio::net::TcpListener::bind(("127.0.0.1", 0))
         .await
-        .unwrap_or_else(|e| panic!("127.0.0.1:{PORT_OFF} must be free: {e}"));
+        .unwrap();
+    let port_off = l.local_addr().unwrap().port();
     tokio::spawn(server::serve(l, Arc::new(off)));
 
     // C1: half a head → closed after T (hyper sends nothing or a 408), never answered
@@ -561,7 +564,7 @@ async fn c1_c5_over_real_tcp() {
     let unlimited = {
         let h = gw_head(len);
         tokio::spawn(async move {
-            let mut s = TcpStream::connect(("127.0.0.1", PORT_OFF)).await.unwrap();
+            let mut s = TcpStream::connect(("127.0.0.1", port_off)).await.unwrap();
             s.write_all(h.as_bytes()).await.unwrap();
             s.write_all(&[b' '; 100]).await.unwrap();
             let mut b = [0u8; 64];

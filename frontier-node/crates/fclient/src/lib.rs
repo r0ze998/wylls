@@ -21,6 +21,7 @@
 //! | [`conquest`] | MC (ABI v2): typed conquest log records, the contested-province test, the March fold's readiness (CQ2-D) |
 //! | [`clock`] | rule times and the `GameClock` |
 //! | [`payers`] | reveal and delay pools, uniform draws, funders, payer care |
+//! | [`settling`] | whether a world's turns are being settled: lag, late, behind, stopped (the keeper and the herald) |
 //! | [`vectors`] | `permutation-gateway/test/frontier-vectors.json` |
 pub mod abi;
 pub mod addr;
@@ -54,6 +55,7 @@ pub mod readonly_https_rpc;
 pub mod rent;
 pub mod rpc;
 pub mod seal;
+pub mod settling;
 #[cfg(feature = "snapshot")]
 pub mod snapshot;
 pub mod tx;
