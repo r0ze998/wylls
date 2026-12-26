@@ -1151,3 +1151,28 @@ async fn own_drand_away_for_half_a_day() {
     }
     r.report("OWN drand-away");
 }
+
+/// So many marches a turn on the public node, for an hour and a half, 25 times each: how often is one lost, how many, and what was tried?
+#[tokio::test(start_paused = true)]
+async fn own_again_and_again() {
+    for n in [30, 45, 60, 75] {
+        let (mut all, mut lost, mut bad, mut last) = (0, 0, 0, vec![]);
+        for i in 0..25 {
+            knob(|k| *k = Knobs::default());
+            let mut r = Run::with(67, n, n).await;
+            r.until(TURN * 9).await;
+            let (after, gone) = r.revealed_after();
+            all += after.len() + gone;
+            lost += gone;
+            last.push(after.last().map_or(0, |t| t.as_secs()));
+            if gone > 0 {
+                bad += 1;
+                judge(&format!("{n}-a-turn-{i}"), &r, &mut Seen::default());
+                r.report(&format!("OWN {n}-a-turn-{i}"));
+            }
+        }
+        say(&format!(
+            "OWN again-and-again: {n} marches a turn: {lost} of {all} lost, in {bad} of 25 runs; the last Reveal of each run came so many seconds after its anchor: {last:?}"
+        ));
+    }
+}
