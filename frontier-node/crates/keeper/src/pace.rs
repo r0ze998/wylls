@@ -1642,6 +1642,7 @@ impl Run {
         tokio::time::sleep(TURN * age).await;
         let mut k = keeper(&node, journal, store.as_deref());
         fill(&node, &k);
+        let _ = crate::clock::T0.set(node.chain().t0);
         k.start().await.unwrap();
         Run {
             node,
@@ -1689,6 +1690,7 @@ impl Run {
                 }
             }
             let took = self.node.now() - began;
+            self.trace();
             for (name, ms, _) in &phases {
                 *self.parts.entry(*name).or_default() += *ms;
             }
@@ -1726,6 +1728,8 @@ impl Run {
         let left = at.saturating_sub(self.node.now());
         let over = tokio::time::timeout(left, self.until(at + TURN)).await;
         assert!(over.is_err(), "it was to die at {at:?}");
+        self.trace();
+        crate::clock::trace(format!("DIES, held {:?}", self.k.engine.held_keys()));
         self.starts_again(gone).await;
     }
 
@@ -1739,7 +1743,19 @@ impl Run {
         let feed = self.k.port.feed.as_mut().expect("a polled feed");
         let kept = feed.get_mut().len();
         self.node.chain().forget(kept);
-        self.k.start().await.unwrap();
+        let adopted = self.k.start().await.unwrap();
+        crate::clock::trace(format!("STARTED, on their way {adopted}, held {:?}", self.k.engine.held_keys()));
+    }
+
+    fn trace(&self) {
+        let mut c = self.node.chain();
+        c.advance();
+        let n = |k: &Address| u32_at(&c.accounts[k].data, l::province::RESOLVED_NEXT);
+        let mut by: BTreeMap<(bool, u32), usize> = BTreeMap::new();
+        for (i, k) in c.provinces.iter().enumerate() {
+            *by.entry((i >= 37, n(k))).or_default() += 1;
+        }
+        crate::clock::trace(format!("  = settled up to (outer, next turn): {by:?}"));
     }
 
     /// Gives every funder `each`; 0 takes the turn wallets' money, too.
@@ -1838,7 +1854,9 @@ impl Run {
                 _ => {}
             }
         }
-        after.each_mut().map(|v| v.sort_unstable());
+        for v in &mut after {
+            v.sort_unstable();
+        }
         after
     }
 
@@ -2447,14 +2465,17 @@ async fn table_of_orders() {
 }
 
 /// How many marches a turn a world of 67 provinces can take (a minute or two;
-/// run it by name with `--ignored`).
+/// run it by name with `--ignored`). The first: 2,160 marches a day, and twice
+/// as many other orders.
 #[tokio::test(start_paused = true)]
 #[ignore = "a table to read, not a check"]
 async fn table_of_marches() {
-    for marches in [30, 60, 90, 120, 180] {
-        let mut r = Run::with(67, marches, marches).await;
+    for (others, marches) in [(30, 15), (0, 30), (0, 60), (0, 90), (0, 120), (0, 180)] {
+        let mut r = Run::with(67, others + marches, marches).await;
         r.until(TURN * 12).await;
-        r.report(&format!("67 provinces, {marches} marches a turn, for 2 h"));
+        r.report(&format!(
+            "67 provinces, {marches} marches and {others} other orders a turn, for 2 h"
+        ));
         let after = r.settled_after(1..10);
         say(&format!("  turns settled after {}", spread(&after)));
         say(&format!("  turns behind at the end: {}", r.lag(TURN * 12)));

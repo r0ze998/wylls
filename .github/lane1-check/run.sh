@@ -47,6 +47,19 @@ case $1 in
       cargo test --locked -p keeper --lib -- --exact "pace::$t" --nocapture > "$out/$t.$n" 2>&1 &
     done; done; wait
     for f in "$out"/*; do echo "##### $f"; grep -E "passes, p50|marches: |turns behind|the slowest: march|^test |panicked" "$f" | cut -c1-500; done ;;
+  sends-*) # <seconds>: how fast a stop is caught up when a pass begins new parts of its last send for so long
+    sed -i -E "s/(SENDS_FOR: std::time::Duration = std::time::Duration::from_secs\()[0-9]+/\1${1#sends-}/" crates/keeper/src/lib.rs; grep -n "^const SENDS_FOR" crates/keeper/src/lib.rs
+    cargo test --locked -p keeper --lib --no-run || exit 1
+    out=$RUNNER_TEMP/said; mkdir -p "$out"; a=0; b=0; c=0
+    for n in 1 2 3; do for t in table_of_stops fkc_pace_a_stop_of_100_turns_is_caught_up fkc_pace_a_stop_with_600_marches_in_the_air_loses_none \
+      fkc_pace_67_provinces_are_settled_every_turn fkc_pace_60_marches_a_turn_are_revealed_in_time fkc_pace_a_catch_up_on_a_failing_node_loses_no_march; do
+      while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n; done
+      cargo test --locked -p keeper --lib -- --exact "pace::$t" --include-ignored --nocapture > "$out/$t.$n" 2>&1 &
+    done; done; wait
+    for f in "$out"/*; do echo "##### $f"; grep -E "passes, p50|the longest pass|transactions a turn|marches: |turns behind|turns settled|caught up|the slowest: march|^test |panicked" "$f" | cut -c1-900; done ;;
+  stoptrace) # a quiet world that stood still for 761 turns, step by step
+    a=0; b=0; c=0; sed -i 's/for (turns, orders) in \[(300, 0), (761, 0), (300, ORDERS)\]/for (turns, orders) in [(761, 0)]/' crates/keeper/src/pace.rs
+    cargo test --locked -p keeper --lib -- --exact pace::table_of_stops --include-ignored --nocapture 2>&1 | grep -vE 'throttled|money ok|^ *(Compiling|Finished|Running)' | cut -c1-900 ;;
   broken-*) # <name>-<times>: how fast the keeper is when this one fix is broken (mutate.py)
     IFS=- read -r _ name times <<< "$1"; python3 ../.github/lane1-check/mutate.py "$root" --break "$name" || exit 1
     git --no-pager diff --stat; cargo test --locked -p keeper --lib --no-run || exit 1

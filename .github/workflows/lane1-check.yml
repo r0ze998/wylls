@@ -19,7 +19,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        what: [plain, playable, herald]
+        what: [stoptrace]
     steps:
       - uses: actions/checkout@v7
       - name: Rust toolchain

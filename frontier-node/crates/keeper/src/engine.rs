@@ -403,37 +403,6 @@ pub struct StepReport {
     pub unfunded: usize,
 }
 
-/// Something the keeper tries again and again in vain: since when, when last,
-/// how often, and the last error.
-#[derive(Clone, Debug)]
-pub struct Stuck {
-    pub since: crate::clock::Instant,
-    pub last: crate::clock::Instant,
-    pub times: u64,
-    pub why: String,
-}
-
-impl Stuck {
-    pub(crate) fn new(why: &str) -> Stuck {
-        let now = crate::clock::now();
-        Stuck {
-            since: now,
-            last: now,
-            times: 1,
-            why: why.into(),
-        }
-    }
-
-    /// One more failure, of what is stuck already or of something new.
-    pub(crate) fn again(stuck: &mut Option<Stuck>, why: &str) {
-        let mut s = Stuck::new(why);
-        if let Some(was) = stuck {
-            (s.since, s.times) = (was.since, was.times + 1);
-        }
-        *stuck = Some(s);
-    }
-}
-
 /// Counters per duty kind.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KindStats {
@@ -458,9 +427,6 @@ pub struct Engine {
     /// that failed as a whole (total, in a row, the last error). Before,
     /// a failed read was dropped silently and nothing ever landed.
     pub status_read_errors: (u64, u64, Option<String>),
-    /// keeper-silent: nothing has gone out since a send failed. (On a full
-    /// disk nothing is sent at all, and only tests ever read the errors.)
-    pub stuck: Option<Stuck>,
     feed_block: Option<crate::feedguard::FeedBlock>,
     feed_ready: bool,
     pending: BTreeMap<String, Pending>,
@@ -759,7 +725,6 @@ impl Engine {
     pub fn new(budgets: Budgets, params: EngineParams) -> Engine {
         Engine {
             status_read_errors: (0, 0, None),
-            stuck: None,
             feed_block: None,
             feed_ready: true,
             pending: BTreeMap::new(),
@@ -1615,6 +1580,10 @@ impl Engine {
     /// sibling cannot reconstruct its original fee cap from the in-flight
     /// journal rows alone. Keep polling the unknown signatures as orphans,
     /// but do not adopt them into a newly planned write with a fresh cap.
+    pub fn held_keys(&self) -> Vec<&String> {
+        self.held_replans.keys().collect()
+    }
+
     pub fn hold_adopted_until_known(&mut self, key: &str) {
         self.adopted_write_ids.remove(key);
         self.adopted_ambiguous.remove(key);
@@ -2074,7 +2043,6 @@ impl Engine {
                         ..
                     } => {
                         self.failures.remove(&k);
-                        self.stuck = None; // (its send seemed to fail)
                         s.landed += 1;
                         s.latency_slots.push(ls.saturating_sub(*first_slot));
                     }
@@ -2271,28 +2239,6 @@ impl Engine {
         report: &mut StepReport,
         kinds: Option<&[&str]>,
         only: impl Fn(&WriteSpec) -> bool,
-        watch: Option<Watch<'_, K>>,
-    ) {
-        let (sent, errors) = (report.sent, report.send_errors.len());
-        self.send_versions(port, payers, journal, slot, report, kinds, only, watch)
-            .await;
-        if report.sent > sent {
-            self.stuck = None;
-        } else if let Some((_, why)) = report.send_errors[errors..].last() {
-            Stuck::again(&mut self.stuck, why);
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    async fn send_versions<P: ChainPort, K: PayerKey>(
-        &mut self,
-        port: &P,
-        payers: &mut Payers<K>,
-        journal: Option<&Journal>,
-        slot: u64,
-        report: &mut StepReport,
-        kinds: Option<&[&str]>,
-        only: impl Fn(&WriteSpec) -> bool,
         mut watch: Option<Watch<'_, K>>,
     ) {
         // Library callers may skip Keeper::start; durable refusal still applies.
@@ -2357,7 +2303,7 @@ impl Engine {
             // (class N only: capping the archive too left ArchiveAnchors
             // batches to re-plan over bells an earlier version archived:
             // `NoAnchor` refusals in tests/dup_seed_caches.rs)
-            let housekeeping = send_rank(p.spec.kind, p.spec.class) >= 3;
+            let housekeeping = p.spec.class == Class::N;
             if housekeeping && housekeeping_cap > 0 && housekeeping_sent >= housekeeping_cap {
                 continue; // the next call goes on (keys stay pending)
             }
@@ -5217,38 +5163,6 @@ mod tests {
                 "close:slot:1,0:7",
             ]
         );
-    }
-
-    /// keeper-silent: on a full disk not one transaction goes out, and
-    /// nobody was told why. The errors are kept from the first one until
-    /// something goes out.
-    #[tokio::test(start_paused = true)]
-    async fn fkc_loud_sends_that_fail_are_remembered_until_one_works() {
-        use std::time::Duration;
-        let port = Script::default();
-        let mut payers = key_free_payers();
-        payers.refresh(&port, 0).await.unwrap();
-        let mut e = Engine::new(Budgets::placeholder(), EngineParams::default());
-        for key in ["w", "x", "y"] {
-            e.ensure(spec(key, Class::D, abi::tag::POST_ANCHOR), 10);
-        }
-        let memory = std::path::Path::new(":memory:");
-        let full = Journal::open(memory).unwrap();
-        full.conn.execute_batch("DROP TABLE attempts").unwrap();
-        for slot in [10, 20] {
-            let r = e.step(&port, &mut payers, Some(&full), slot).await;
-            assert_eq!(r.sent, 0);
-            tokio::time::advance(Duration::from_secs(60)).await;
-        }
-        let s = e.stuck.clone().unwrap();
-        assert!(s.why.starts_with("journal before send"), "{s:?}");
-        // (each try counts once, however many writes it was for)
-        assert_eq!((s.times, s.since.elapsed().as_secs()), (2, 120));
-        assert_eq!(s.last.duration_since(s.since).as_secs(), 60);
-        let j = Journal::open(memory).unwrap();
-        let r = e.step(&port, &mut payers, Some(&j), 30).await;
-        assert_eq!(r.sent, 3);
-        assert!(e.stuck.is_none());
     }
 
     /// keeper-marches: the Reveal whose window closes first goes first,

@@ -125,11 +125,6 @@ pub struct ExpeditionDuty {
     pub landed: Vec<(String, u64)>,
     /// Refused writes `(key, why)`.
     pub refused: Vec<(String, String)>,
-    /// keeper-silent: the marches lost since the keeper last took these: when
-    /// the window of each closed (`None`: just now).
-    pub lost: Vec<Option<i64>>,
-    /// As [`PlayDuty::undecided`].
-    pub undecided: Option<i64>,
     /// Verified public signatures by round (T(arrive)).
     sigs: BTreeMap<u64, [u8; 48]>,
     /// keeper-marches: ended bells a destination waits for whose anchor is not
@@ -369,7 +364,6 @@ impl ExpeditionDuty {
                         m.moved
                     });
                     if moved > SLOT_MOVED_RETRIES {
-                        self.lost.push(None);
                         self.give_up(id, format!("refused {moved} times: {why}"), None);
                     }
                     return;
@@ -405,7 +399,6 @@ impl ExpeditionDuty {
     /// Gives the Reveal of a march up (its other steps go on). Returns the
     /// decision's words.
     fn give_up(&mut self, id: MarchId, why: String, missed: Option<i64>) -> String {
-        self.lost.extend(missed.map(Some));
         let words = format!("Reveal given up: {why}");
         self.unrevealed.insert(id, Unrevealed { why, missed });
         words
@@ -477,7 +470,6 @@ impl ExpeditionDuty {
             return Ok(());
         }
         self.to_reveal = 0;
-        self.undecided = None;
         let a = t.addrs;
         let ctx = steps::ctx_of(a);
         self.refresh(&play.index);
@@ -748,7 +740,6 @@ impl ExpeditionDuty {
         if let Some(c) = close.filter(|c| t.now + rate.epsilon() >= *c) {
             for (m, place) in ranked {
                 let words = if !engine.cancel_at_cutoff(&m.key) {
-                    self.undecided = self.undecided.into_iter().chain([c]).min();
                     "the reveal window closes; the Reveal sent can still land".into()
                 } else if self.stale {
                     "its reveal window is closed; the history says what became of it".into()
@@ -2672,7 +2663,6 @@ mod tests {
             assert_eq!(w.round().await, vec![]);
             let lost = &w.duty.unrevealed[&m.id()];
             assert_eq!(lost.missed, Some(bell_end() + 302), "{lost:?}");
-            assert_eq!(w.duty.lost, [Some(bell_end() + 302)]);
             assert!(w.duty.stopped.is_empty());
         }
     }

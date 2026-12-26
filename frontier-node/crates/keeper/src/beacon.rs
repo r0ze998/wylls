@@ -450,12 +450,17 @@ impl BeaconDuty {
         self.float_scan.is_some_and(|(next, to)| next < to)
     }
 
-    /// The ended bells among the last `bells` (the archive delay) that nobody
-    /// has looked at yet.
-    pub fn unread(&self, now_bell: Option<u32>, bells: u32) -> std::ops::Range<u32> {
-        let now = now_bell.unwrap_or(0);
-        let (next, to) = self.float_scan.unwrap_or((0, now));
-        next.max(now.saturating_sub(bells))..to
+    /// The bells whose anchors hold rent now. Those of the last `bells` (the
+    /// archive delay) that nobody has looked at yet count: a keeper posts the
+    /// anchors of every bell.
+    pub fn bells_held(&self, now_bell: Option<u32>, bells: u32) -> u32 {
+        let held = self.anchors.values().filter(|a| !a.archived).count();
+        let known = (held / self.regions.len().max(1)) as u32;
+        let unread = now_bell.map_or(0, |now| {
+            let (next, to) = self.float_scan.unwrap_or((0, now));
+            to.saturating_sub(next.max(now.saturating_sub(bells)))
+        });
+        known + unread
     }
 
     /// Reads the anchors of the newest bells that have ended and, unless they

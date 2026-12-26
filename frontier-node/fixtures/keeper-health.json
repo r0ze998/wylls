@@ -26,7 +26,5 @@
     "late_provinces": 0,
     "worst": { "province": "(2,0)", "settled_through": 6 },
     "turns_per_hour": null
-  },
-  "stuck": null,
-  "lost": { "ordinary": 0, "wide": 0, "last_at": null }
+  }
 }
