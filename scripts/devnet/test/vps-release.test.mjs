@@ -11,10 +11,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BUILD_COMMANDS, DEVNET_GENESIS, ENTRY_POINTS, ENV_TARGETS, NPM_DIRS, OPT, REPO, RESTART_ORDER, RUST_BINARIES, SOURCE_PATHS, WORLDS, activate, binaryKind, build,
+import { BUILD_COMMANDS, DEVNET_GENESIS, ENTRY_POINTS, ENV_TARGETS, HOST_SCRIPTS, NPM_DIRS, OPT, REPO, RESTART_ORDER, RUST_BINARIES, SOURCE_PATHS, WORLDS, activate, binaryKind, build,
   context, currentRelease, importClosure, install, keeperClusterProblems, parseArgs, parseEnv, parseSums, preflight, readHistory, redactUrl, releaseKnowsClusterGuard,
-  rollback, rpcUrlProblems, stage, status, tomlTopString, verifySums } from '../production/vps-release.mjs';
+  rollback, rpcUrlProblems, stage, status, tomlTopString, verifySums, writeSums } from '../production/vps-release.mjs';
 import { DEVNET_GENESIS_HASH } from '../production/unit-lint.mjs';
+import { bringUp, main as move, tools as moveTools } from '../production/bootstrap/world-move.mjs';
 
 const TOOL = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'production', 'vps-release.mjs');
 const PROD = path.dirname(TOOL);
@@ -79,18 +80,20 @@ function makeNode(node = elf(62, 'node')) {
 /** A stand-in systemctl: `active` = the set of running units; `failOn(release)` = units that die on that release. */
 function fakeSystemd(root, { active = RESTART_ORDER.filter((u) => u !== 'wylls-world-goals.service'), dieOn = {} } = {}) {
   const calls = [];
-  const up = new Set(active);
+  const up = new Set(active), waits = new Set(); // waits: died, and systemd starts it again in some minutes
   const cur = () => { try { return path.basename(fs.readlinkSync(path.join(root, 'opt/wylls/current'))); } catch { return null; } };
   const spawn = (cmd, args) => {
     calls.push(args.join(' '));
-    const [verb, unit] = args;
-    if (verb === 'is-active') return { status: up.has(unit) ? 0 : 3, stdout: up.has(unit) ? 'active' : 'failed' };
-    if (verb === 'stop') up.delete(unit);
+    const [verb] = args, unit = args.at(-1), begins = verb === 'start' || (verb === 'enable' && args.includes('--now')), ends = verb === 'stop' || (verb === 'disable' && args.includes('--now'));
+    if (verb === 'is-active') return { status: up.has(unit) ? 0 : 3, stdout: up.has(unit) ? 'active' : waits.has(unit) ? 'activating' : 'failed' };
+    if (begins && waits.has(unit)) return { status: 1, stdout: '' }; // (such a start only waits for the end of the pause: service_start() in systemd says EAGAIN)
+    if (ends || verb === 'restart') waits.delete(unit);
+    if (ends) up.delete(unit);
     // a process started while `current` is a release it dies on does not stay up (the old process ran on until then)
-    if (verb === 'start' || verb === 'restart') { if ((dieOn[cur()] ?? []).includes(unit)) up.delete(unit); else up.add(unit); }
+    if (begins || verb === 'restart') { if ((dieOn[cur()] ?? []).includes(unit)) up.delete(unit); else up.add(unit); }
     return { status: 0, stdout: '' };
   };
-  return { spawn, calls, up };
+  return { spawn, calls, up, waits };
 }
 const ctxOf = (root, o = {}) => context({ root, quiet: true, sleep: () => {}, ...o });
 const levels = (ctx, level) => ctx.lines.filter((l) => l.level === level).map((l) => `${l.key}: ${l.detail}`);
@@ -106,8 +109,8 @@ function stageOne(root, r, c, extra = {}) {
 function fillConfig(root, { fallback = PUBLIC, primary = PRIMARY } = {}) {
   const edit = (rel, f) => { const p = path.join(root, rel); const mode = fs.statSync(p).mode & 0o777; fs.chmodSync(p, 0o600); fs.writeFileSync(p, f(fs.readFileSync(p, 'utf8'))); fs.chmodSync(p, mode); };
   edit('etc/wylls/world.env', (t) => t.replace('CHANGE-ME-64-hex-ruleset-hash', 'ab'.repeat(32)));
-  edit('etc/wylls/herald.env', (t) => t.replace('world.CHANGE-ME.example', 'world.example.org'));
-  edit('etc/wylls/status.env', (t) => t.replace('CHANGE-ME.example', 'world.example.org'));
+  edit('etc/wylls/herald.env', (t) => t.replace('world4.CHANGE-ME.example', 'world4.example.org'));
+  edit('etc/wylls/status.env', (t) => t.replace('world4.CHANGE-ME.example', 'world4.example.org'));
   edit('etc/wylls/mcp-public.env', (t) => t.replace('mcp.CHANGE-ME.example', 'mcp.example.org'));
   edit('etc/wylls/credentials/rpc.env', (t) => t.replace(/^WYLLS_RPC_PRIMARY=.*$/m, `WYLLS_RPC_PRIMARY=${primary}`).replace(/^WYLLS_RPC_FALLBACK=.*$/m, `WYLLS_RPC_FALLBACK=${fallback}`));
   edit('etc/wylls/credentials/keeper.toml', (t) => t.replace(/^program = .*$/m, 'program = "Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes"').replace(/^season = .*$/m, 'season = 4')
@@ -121,7 +124,7 @@ test('the tool pins what the repository ships: build commands = linux-release.ym
   const units = fs.readdirSync(path.join(PROD, 'systemd'));
   for (const u of RESTART_ORDER) assert.ok(units.includes(u), u);
   assert.ok(!RESTART_ORDER.includes('wylls-tunnel.service'), 'the tunnel keeps running through an upgrade');
-  for (const u of units.filter((x) => x.endsWith('.service') && !x.includes('@') && !/tunnel|status/.test(x))) assert.ok(RESTART_ORDER.includes(u), `${u} is restarted on an upgrade`);
+  for (const u of units.filter((x) => x.endsWith('.service') && !x.includes('@') && !/tunnel|status|backup/.test(x))) assert.ok(RESTART_ORDER.includes(u), `${u} is restarted on an upgrade`);
   assert.ok(RESTART_ORDER.indexOf('wylls-herald.service') < RESTART_ORDER.indexOf('wylls-keeper.service') && RESTART_ORDER.indexOf('wylls-keeper.service') < RESTART_ORDER.indexOf('wylls-gateway.service'));
   for (const t of Object.keys(ENV_TARGETS)) assert.ok(fs.existsSync(path.join(PROD, 'env', t)), t);
   assert.ok(!Object.keys(ENV_TARGETS).some((t) => /token|seed/.test(t)), 'a token / seed is never copied from a template');
@@ -252,9 +255,9 @@ test('install: world 4 gets its env set and judge unit; an existing env file is 
   assert.equal(parseEnv(fs.readFileSync(path.join(root, 'etc/wylls/gateway.env'), 'utf8')).GATEWAY_SPONSOR_ARGS,
     '--sponsor-join --sponsor-first-village --sponsor-acts --sponsor-join-daily-count 60 --sponsor-join-daily-sol 0.3 --sponsor-join-per-wallet 1 --sponsor-join-per-ip 3 --sponsor-join-per-guest 1 --sponsor-acts-daily-count 2000 --sponsor-acts-per-wallet 200 --sponsor-acts-per-ip 400');
   assert.match(fs.readFileSync(path.join(unitDir, 'wylls-gateway.service'), 'utf8'), /^ExecStart=.* --cluster devnet .* \$GATEWAY_SPONSOR_ARGS \$GATEWAY_EXTRA_ARGS$/m);
-  assert.match(fs.readFileSync(path.join(root, 'etc/wylls/status.env'), 'utf8'), /--profile \/opt\/wylls\/current\/src\/scripts\/devnet\/devnet-world4-profile\.json .*--rpc-url-env WYLLS_RPC_PRIMARY --rpc-fallback-public/);
-  for (const f of ['rpc.env', 'keeper.toml']) assert.equal(fs.statSync(path.join(root, 'etc/wylls/credentials', f)).mode & 0o777, 0o400, f);
-  assert.equal(fs.statSync(path.join(root, 'etc/wylls/world.env')).mode & 0o777, 0o640);
+  assert.match(fs.readFileSync(path.join(root, 'etc/wylls/status.env'), 'utf8'), /^WATCH_EXTRA_ARGS=--world 4 .*--rpc-url-env WYLLS_RPC_PRIMARY --rpc-fallback-public$/m);
+  for (const f of ['rpc.env', 'keeper.toml', 'alert.env']) assert.equal(fs.statSync(path.join(root, 'etc/wylls/credentials', f)).mode & 0o777, 0o400, f);
+  for (const f of ['world.env', 'watch-wallets.json']) assert.equal(fs.statSync(path.join(root, 'etc/wylls', f)).mode & 0o777, 0o640, f);
   assert.ok(!fs.existsSync(path.join(root, 'etc/wylls/credentials/gateway-operator.token')), 'never made from a template');
   // second run: the operator's edits stay; a unit that was edited is backed up before it is replaced
   fillConfig(root);
@@ -279,6 +282,122 @@ test('install: world 4 gets its env set and judge unit; an existing env file is 
   assert.deepEqual(fs.readdirSync(dry), []);
 });
 
+test('install: the last-resort sender lands outside the release; the settings the watch opens itself belong to the group of /etc/wylls', () => {
+  assert.deepEqual(HOST_SCRIPTS, { 'alert-send.sh': '/usr/local/lib/wylls/alert-send', 'backup-gather.sh': '/usr/local/lib/wylls/backup-gather' });
+  const root = mk('root'), sender = path.join(root, 'usr/local/lib/wylls/alert-send');
+  // as root (stand-ins for the user id and for chown): /etc/wylls is root:wylls 0750 on the host (runbook §2)
+  const owned = [], gid = () => fs.statSync(path.join(root, 'etc/wylls')).gid;
+  install(ctxOf(root, { world: 4, uid: 0, chown: (f, u, g) => owned.push([path.relative(root, f), u, g === gid()]) }));
+  const want = Object.values(ENV_TARGETS).filter(([, mode]) => mode === 0o640).map(([t]) => [t.slice(1), 0, true]);
+  assert.deepEqual(owned, want, 'every setting is root:<group of /etc/wylls>; no credential is');
+  assert.ok(want.some(([f]) => f === 'etc/wylls/watch-wallets.json') && want.some(([f]) => f === 'etc/wylls/mcp-public.env'), 'the two files wylls-status opens itself');
+  assert.equal(fs.statSync(sender).mode & 0o777, 0o755);
+  assert.equal(fs.readFileSync(sender, 'utf8'), fs.readFileSync(path.join(PROD, 'alert-send.sh'), 'utf8'));
+  // an edited one is backed up, then replaced; the same one is left alone
+  fs.appendFileSync(sender, '# local edit\n');
+  const again = install(ctxOf(root, { world: 4, now: () => new Date('2026-12-24T01:02:03Z') }));
+  assert.deepEqual([again.backedUp, again.units], [['alert-send'], []]);
+  assert.match(fs.readFileSync(path.join(root, 'etc/wylls/backup/20261224T010203Z/alert-send'), 'utf8'), /# local edit/);
+  assert.ok(install(ctxOf(root, { world: 4 })).kept.includes('alert-send'));
+  // without root nothing changes owner (a rehearsal)
+  const plain = mk('root'), none = [];
+  install(ctxOf(plain, { world: 4, uid: 501, chown: () => none.push(1) }));
+  assert.deepEqual(none, []);
+});
+
+test('a run that was killed while it put a release together left it half: the next one takes that away and says so; one that is at work keeps its own', () => {
+  const root = mk('root'), r = makeRepo(), dir = path.join(root, 'opt/wylls/releases'), ended = spawnSync('true').pid;
+  const half = path.join(dir, `${r.c1}.staging-${ended}`), works = path.join(dir, `${r.c2}.staging-${process.pid}`); for (const d of [half, works]) { fs.mkdirSync(path.join(d, 'src'), { recursive: true }); fs.writeFileSync(path.join(d, 'src/x'), 'x'); }
+  const { ctx } = stageOne(root, r, r.c1);
+  assert.deepEqual(fs.readdirSync(dir).sort(), [r.c1, path.basename(works)].sort()); assert.ok(levels(ctx, 'NOTE').some((l) => l.includes(`${path.basename(half)} is removed`)), JSON.stringify(ctx.lines));
+});
+
+test('install under `umask 077` (the runbook sets it when it makes the tokens): what other users must enter stays open to them', async () => {
+  const root = mk('root'), before = process.umask(0o077);
+  try { install(ctxOf(root, { world: 4 })); } finally { process.umask(before); }
+  const mode = (f) => (fs.statSync(path.join(root, f)).mode & 0o777).toString(8);
+  assert.deepEqual(['usr/local/lib/wylls', 'usr/local/lib/wylls/alert-send', 'opt/wylls', 'opt/wylls/releases', 'etc/systemd/system', 'etc/wylls', 'etc/wylls/credentials'].map(mode), ['755', '755', '755', '755', '755', '750', '700']);
+  // the release itself: every service's user reads and enters it
+  const r = makeRepo(), rr = mk('root'), node = makeNode();
+  const release = ctxOf(rr, { commit: r.c1, repo: r.repo, artefact: makeArtefact(r.c1), nodeTarball: node.tarball, nodeShasums: node.shasums, skipNpm: true, paths: PATHS, entries: ENTRIES }), mask = process.umask(0o077);
+  try { stage(release); } finally { process.umask(mask); }
+  const shut = [], walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name), need = e.isDirectory() ? 0o005 : 0o004; if ((fs.statSync(f).mode & need) !== need) shut.push(path.relative(rr, f)); if (e.isDirectory()) walk(f); } };
+  walk(path.join(rr, 'opt')); assert.deepEqual(shut, []);
+  // a directory that was there keeps the mode its owner gave it
+  fs.chmodSync(path.join(root, 'etc/wylls'), 0o700); install(ctxOf(root, { world: 4 })); assert.equal(mode('etc/wylls'), '700');
+  // and preflight, which runs as root and could read it anyway, says when the sender's own user cannot
+  const host = readyHost().root, dir = path.join(host, 'usr/local/lib/wylls');
+  const said = async () => { const ctx = ctxOf(host, { world: 4 }); await preflight(ctx); return levels(ctx, 'WARN').filter((l) => l.startsWith('alert.script')); };
+  assert.deepEqual(await said(), []);
+  fs.chmodSync(dir, 0o700); assert.match((await said()).join(), /alert-send cannot be run by wylls-status \(\/usr\/local\/lib\/wylls is 0700\)/);
+  fs.chmodSync(dir, 0o755); fs.chmodSync(path.join(dir, 'alert-send'), 0o700); assert.match((await said()).join(), /alert-send is 0700/);
+});
+
+test('preflight: the watch must name THIS world: settings from before world-watch.mjs, another world, a typo and no settings are all a stop', async () => {
+  const { root } = readyHost(), file = path.join(root, 'etc/wylls/status.env'), good = fs.readFileSync(file, 'utf8');
+  const look = async (text, world = 4) => { if (text === null) fs.rmSync(file); else fs.writeFileSync(file, text); const ctx = ctxOf(root, { world }); const { ok } = await preflight(ctx); return { ok, fails: levels(ctx, 'FAIL').filter((l) => l.startsWith('watch')), oks: levels(ctx, 'OK').filter((l) => l.startsWith('watch')) }; };
+  const ready = await look(good);
+  assert.deepEqual([ready.ok, ready.fails, ready.oks.length], [true, [], 1]);
+  for (const [text, why] of [
+    [good.replace('WATCH_EXTRA_ARGS=', 'HEALTH_EXTRA_ARGS='), /WATCH_EXTRA_ARGS is not set.*HEALTH_EXTRA_ARGS.*no longer read/],
+    [good.replace('--world 4', '--world 3'), /watches world 3, this host is world 4/],
+    [good.replace('--world 4 ', ''), /--world is required/],
+    [good.replace('--wallets', '--walets'), /unknown argument --walets/],
+    [null, /WATCH_EXTRA_ARGS is not set/],
+  ]) { const r = await look(text); assert.equal(r.ok, false); assert.match(r.fails.join('\n'), why); }
+  assert.match((await look(good, 3)).fails.join(), /watches world 4, this host is world 3/);
+});
+
+test('preflight: a world has a name of its own, with its number in it, and every settings file names the same one', async () => {
+  const { root } = readyHost(), at = (f) => path.join(root, 'etc/wylls', f), good = Object.fromEntries(['herald.env', 'status.env', 'mcp-public.env'].map((f) => [f, fs.readFileSync(at(f), 'utf8')]));
+  const look = async (edits, world = 4) => { for (const [f, t] of Object.entries(good)) fs.writeFileSync(at(f), edits[f] ? edits[f](t) : t); const ctx = ctxOf(root, { world }); const { ok } = await preflight(ctx); return { ok, fails: levels(ctx, 'FAIL').filter((l) => l.startsWith('names')).join('\n'), oks: levels(ctx, 'OK').filter((l) => l.startsWith('names')) }; };
+  const all = (name) => ({ 'herald.env': (t) => t.replaceAll('world4.example.org', name), 'status.env': (t) => t.replaceAll('world4.example.org', name) });
+  const ready = await look({}); assert.deepEqual([ready.ok, ready.fails, ready.oks.length], [true, '', 1]);
+  for (const name of ['world.example.org', 'example.org', 'world3.example.org']) { const r = await look(all(name)); assert.equal(r.ok, false, name); assert.match(r.fails, new RegExp(`herald\\.env HERALD_PUBLIC_HOST: ${name.replaceAll('.', '\\.')} .*without a wallet`)); }
+  // a second name beside the right one is one too many as well: `world.` only sends people on, and that happens before the herald
+  assert.match((await look({ 'herald.env': (t) => t.replace('world4.example.org', 'world4.example.org,world.example.org') })).fails, /HERALD_PUBLIC_HOST: world\.example\.org /);
+  // the watch, and the MCP server for the links it gives, use a name that the herald answers to
+  assert.match((await look({ 'status.env': (t) => t.replace('world4.example.org', 'world4.example.com') })).fails, /status\.env --public-host: world4\.example\.com is not a name that the herald answers to/);
+  const page = (host) => ({ 'mcp-public.env': (t) => t.replace(/^#?WYLLS_MCP_PUBLIC_WORLD_URL=.*$/m, `WYLLS_MCP_PUBLIC_WORLD_URL=https://${host}`) });
+  assert.match((await look(page('world.example.org'))).fails, /mcp-public\.env WYLLS_MCP_PUBLIC_WORLD_URL: world\.example\.org .*without a wallet/); assert.equal((await look(page('world4.example.org'))).ok, true);
+  // what is still to be filled in is said once, by the line about CHANGE-ME
+  assert.equal((await look({ 'herald.env': (t) => t.replace('world4.example.org', 'world4.CHANGE-ME.example') })).fails, '');
+  assert.match((await look({ 'herald.env': (t) => t.replace('world4.example.org', '') })).fails, /HERALD_PUBLIC_HOST is empty/);
+});
+
+test('preflight: it asks only for the purses of its world, and stops at a wallets file the watch would refuse', async () => {
+  const { root } = readyHost(), file = path.join(root, 'etc/wylls/watch-wallets.json');
+  const look = async (world, j) => { fs.writeFileSync(file, JSON.stringify(j)); const ctx = ctxOf(root, { world }); await preflight(ctx); const of = (l) => levels(ctx, l).filter((x) => x.startsWith('alert.wallets')).join(); return { warn: of('WARN'), fail: of('FAIL') }; };
+  const A = '11111111111111111111111111111112';
+  assert.match((await look(3, { keeper: [], relay: [] })).warn, /no address for: keeper \(/);
+  assert.deepEqual(await look(3, { keeper: [A], relay: [] }), { warn: '', fail: '' });
+  assert.match((await look(4, { keeper: [A], relay: [] })).warn, /no address for: relay \(/);
+  const bad = await look(4, { keeper: ['5'.repeat(88)] });
+  assert.match(bad.fail, /must list public addresses/); assert.ok(!bad.fail.includes('55555'));
+});
+
+test('preflight: it says when nobody would be told (no channel, no wallet listed, no last-resort sender), and is quiet when all is set', async () => {
+  const look = async (root) => { const ctx = ctxOf(root, { world: 4 }); const r = await preflight(ctx); return { r, fails: levels(ctx, 'FAIL').filter((l) => l.startsWith('alert')), warns: levels(ctx, 'WARN').filter((l) => l.startsWith('alert')), oks: levels(ctx, 'OK').filter((l) => l.startsWith('alert')), all: JSON.stringify(ctx.lines) }; };
+  const { root } = readyHost();
+  const before = await look(root);
+  assert.equal(before.r.ok, true, 'the channel is the operator\'s choice: a WARN, never a stop');
+  assert.deepEqual(before.warns.map((l) => l.split(':')[0]), ['alert', 'alert.heartbeat', 'alert.wallets']);
+  assert.match(before.warns[2], /no address for: keeper, relay/);
+  editCred(root, 'alert.env', (t) => t.replace('FORMAT=none', 'FORMAT=slack').replace('ALERT_URL=', 'ALERT_URL=https://hooks.example.org/services/WEBHOOK-SECRET').replace('HEARTBEAT_URL=', 'HEARTBEAT_URL=https://beat.example.org/WEBHOOK-SECRET'));
+  fs.writeFileSync(path.join(root, 'etc/wylls/watch-wallets.json'), JSON.stringify({ keeper: ['11111111111111111111111111111112'], relay: ['11111111111111111111111111111113'] }));
+  const set = await look(root);
+  assert.deepEqual(set.warns, []); assert.match(set.oks[0], /channel: slack/); assert.ok(!set.all.includes('WEBHOOK-SECRET'));
+  // a channel that was chosen but cannot work is a stop: alert.mjs would refuse it on every run
+  for (const [line, why] of [['WYLLS_ALERT_URL=http://hooks.example.org/WEBHOOK-SECRET', /must be an https address/], ['WYLLS_ALERT_URL=', /is not a URL/]]) {
+    editCred(root, 'alert.env', (t) => t.replace(/^WYLLS_ALERT_URL=.*$/m, line));
+    const bad = await look(root);
+    assert.equal(bad.r.ok, false); assert.match(bad.fails.join('\n'), why); assert.ok(!bad.all.includes('WEBHOOK-SECRET'));
+  }
+  editCred(root, 'alert.env', (t) => t.replace(/^WYLLS_ALERT_URL=.*$/m, 'WYLLS_ALERT_URL=https://hooks.example.org/x'));
+  fs.rmSync(path.join(root, 'usr/local/lib/wylls/alert-send'));
+  assert.match((await look(root)).warns[0], /alert\.script: .*alert-send is missing or not the release's/);
+});
+
 const KEEPER_TEMPLATE = 'scripts/devnet/production/env/keeper.toml.example';
 /** The keeper.toml template as it was before p2-vps-preflight-keeper-cluster (no `cluster` line): what a release from before G-15 / G-16 ships. */
 const oldKeeperTemplate = () => fs.readFileSync(path.join(REPO, KEEPER_TEMPLATE), 'utf8').replace(/^cluster = .*\n/m, '');
@@ -295,7 +414,7 @@ function readyHost({ files = {} } = {}) {
   install(ctxOf(root, { world: 4 }));
   fillConfig(root);
   // a release that satisfies preflight: the real entry-point names (empty files) + node_modules dirs, then pinned
-  for (const e of ENTRY_POINTS) r.w(e, '// stand-in\n');
+  for (const e of ENTRY_POINTS) r.w(e, e.endsWith('.json') ? fs.readFileSync(path.join(PROD, '../../..', e), 'utf8') : '// stand-in\n');
   for (const d of NPM_DIRS) r.w(`${d}/node_modules/.keep`, '');
   for (const [f, t] of Object.entries(files)) r.w(f, t);
   r.git('add', '-f', ...ENTRY_POINTS, ...NPM_DIRS.map((d) => `${d}/node_modules/.keep`), ...Object.keys(files)); r.git('commit', '-q', '-m', 'three');
@@ -347,6 +466,11 @@ test('preflight catches each blocker: another cluster, a repeated URL, a Mac bin
   assert.ok(ph.fails.some((l) => /placeholders: CHANGE-ME left in: \/etc\/wylls\/herald\.env/.test(l)));
   const w3 = await run(({ root }) => { const p = path.join(root, 'etc/wylls/world.env'); fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace('WYLLS_SEASON=4', 'WYLLS_SEASON=3')); });
   assert.ok(w3.fails.some((l) => /world\.env: differs from scripts\/devnet\/devnet-world4-profile\.json: WYLLS_SEASON=3 \(profile: 4\)/.test(l)));
+  // the world's first transaction: without it the herald would not notice that its RPC has forgotten the beginning
+  for (const [to, i] of [['HERALD_ORIGIN_ARGS=', 0], ['# HERALD_ORIGIN_ARGS', 1], ['HERALD_ORIGIN_ARGS=--origin another', 2]]) {
+    const o = await run(({ root }) => { const p = path.join(root, 'etc/wylls/world.env'), t = fs.readFileSync(p, 'utf8'); assert.match(t, /^HERALD_ORIGIN_ARGS=--origin \w{80,}$/m); fs.writeFileSync(p, t.replace(/^HERALD_ORIGIN_ARGS=.*$/m, to)); });
+    assert.equal(o.fails.length, 2, `${i}: ${o.fails.join('\n')}`); assert.match(o.fails[1], /^preflight: 1 problem/); assert.match(o.fails[0], /world\.env: HERALD_ORIGIN_ARGS is not `--origin` with the first transaction of world 4/);
+  }
   const both = await run(({ root }) => fs.copyFileSync(path.join(PROD, 'systemd/wylls-world-goals.service'), path.join(root, 'etc/systemd/system/wylls-world-goals.service')));
   assert.ok(both.fails.some((l) => /both judge units are installed/.test(l)));
   // checked as world 3: everything of world 4 is the wrong world
@@ -354,6 +478,24 @@ test('preflight catches each blocker: another cluster, a repeated URL, a Mac bin
   const as3 = ctxOf(h.root, { world: 3 });
   assert.equal((await preflight(as3)).ok, false);
   assert.ok(levels(as3, 'FAIL').some((l) => /wylls-world4-judges\.service is the other world's judge/.test(l)));
+});
+
+// ---- the keeper's report (`health_file`): keeper.toml belongs to the host, the keeper to the release ----
+
+test('a keeper.toml that the release\'s keeper would refuse is told by preflight and stops activate and rollback; a report nobody can read is a WARN', async () => {
+  const LINE = 'health_file = "/run/wylls/keeper/health.json"', put = (root, line) => editCred(root, 'keeper.toml', (t) => t.replace(/^journal = .*$/m, (m) => `${m}\n${line}`));
+  const report = async (line, knows) => {
+    const { root, c3 } = readyHost(), ctx = ctxOf(root, { world: 4 });
+    fs.appendFileSync(path.join(root, 'opt/wylls/releases', c3, 'bin/frontier-keeper'), knows); put(root, line); // (its sum does not fit any more: that is another line of the preflight)
+    await preflight(ctx); return ['FAIL', 'WARN'].flatMap((l) => levels(ctx, l).filter((x) => x.startsWith('keeper.report: ')).map(() => l));
+  };
+  assert.deepEqual([await report('', ''), await report(LINE, ''), await report('', 'health_file'), await report(LINE, 'health_file')], [[], ['FAIL'], ['WARN'], []]);
+  // two releases whose keepers do not know the line: nothing is switched, nothing restarted
+  const { root, r, c3, paths } = readyHost(); r.w('svc/next.txt', 'next'); r.git('add', '-f', 'svc/next.txt'); r.git('commit', '-q', '-m', 'four'); const c4 = r.git('rev-parse', 'HEAD');
+  stageOne(root, r, c4, { paths, entries: ENTRY_POINTS }); put(root, LINE);
+  const link = () => fs.realpathSync(path.join(root, 'opt/wylls/current')), was = link();
+  assert.throws(() => activate(ctxOf(root, { release: c4 })), /health_file, which this release's keeper does not know[^]*Nothing was changed/); assert.equal(link(), was);
+  assert.throws(() => rollback(ctxOf(root, { to: c4 })), /health_file, which this release's keeper does not know[^]*Nothing was changed/); assert.equal(link(), was); assert.ok(was.endsWith(c3));
 });
 
 // ---- p2-vps-preflight-keeper-cluster: the templates and preflight follow the Rust herald / keeper of G-15 / G-16 ----
@@ -429,6 +571,15 @@ test('(G-15) preflight FAILs a keeper.toml that does not pin devnet: no cluster 
     assert.ok(a.oks.some((l) => /^keeper\.cluster: expected_genesis_hash = devnet's/.test(l)));
   }
   assert.equal(DEVNET_GENESIS, DEVNET_GENESIS_HASH, 'one hash in the lint and the release tool');
+});
+
+test('one RPC for the keeper and the herald: an own one for the keeper alone is a FAIL, because the page would fall hours behind; another one is a WARN. No address is printed', async () => {
+  const OTHER = 'https://other.provider.example/SECRET-2', about = (ctx) => ctx.lines.filter((l) => /same address/.test(l.detail)).map((l) => `${l.level} ${l.key}`);
+  const run = async (herald, keeper) => { const { root } = readyHost(); editCred(root, 'rpc.env', (t) => t.replace(/^WYLLS_RPC_PRIMARY=.*$/m, `WYLLS_RPC_PRIMARY=${herald}`).replace(/^WYLLS_RPC_FALLBACK=.*$/m, 'WYLLS_RPC_FALLBACK=')); editCred(root, 'keeper.toml', (t) => t.replace(/^rpc = .*$/m, `rpc = ["${keeper}"]`)); const ctx = ctxOf(root, { world: 4 }); const res = await preflight(ctx); assert.doesNotMatch(JSON.stringify(ctx.lines), /SECRET-2/); return [res.ok, about(ctx)]; };
+  // (the key of one may stand in its address and the other's in a file of its own: the provider is the same)
+  assert.deepEqual([await run(PRIMARY, new URL(PRIMARY).origin), await run(PUBLIC, `${PUBLIC}/`)], [[true, []], [true, []]]);
+  assert.deepEqual(await run(PUBLIC, OTHER), [false, ['FAIL keeper.toml']]);
+  assert.deepEqual([await run(PRIMARY, OTHER), await run(OTHER, PUBLIC)], [[true, ['WARN keeper.toml']], [true, ['WARN keeper.toml']]]);
 });
 
 test('(G-16) keeper.toml: a blank fallback entry is skipped like the keeper skips it; a blank rpc[0] is a FAIL', async () => {
@@ -541,7 +692,7 @@ test('activate → upgrade → rollback: atomic link, restart order, keeper jour
   const up = activate(ctxOf(root, { release: r.c2, spawn: sd.spawn, systemctl: 'systemctl-stand-in', now: () => new Date('2026-12-24T03:04:05Z') }));
   assert.equal(up.switched, true); assert.equal(up.failed, null); assert.equal(currentRelease(ctxOf(root)), r.c2);
   const acts = sd.calls.filter((c) => !c.startsWith('is-active'));
-  assert.deepEqual(acts, ['restart wylls-herald.service', 'stop wylls-keeper.service', 'start wylls-keeper.service',
+  assert.deepEqual(acts, ['daemon-reload', 'restart wylls-herald.service', 'stop wylls-keeper.service', 'start wylls-keeper.service',
     'restart wylls-world4-judges.service', 'restart wylls-gateway.service', 'restart wylls-mcp-public.service', 'restart wylls-ai-supervisor.service']);
   assert.ok(!sd.calls.some((c) => /tunnel|status|world-goals\.service$/.test(c) && !c.startsWith('is-active')), 'the tunnel, the timer and a unit that is not running are left alone');
   assert.equal(up.journalBackup, `/var/lib/wylls/keeper/backup/20261224T030405Z-${r.c1.slice(0, 12)}`);
@@ -554,7 +705,7 @@ test('activate → upgrade → rollback: atomic link, restart order, keeper jour
   const rb = ctxOf(root, { spawn: sd.spawn, systemctl: 'x' });
   const back = rollback(rb);
   assert.equal(back.to, r.c1); assert.equal(currentRelease(ctxOf(root)), r.c1);
-  assert.deepEqual(sd.calls.filter((c) => !c.startsWith('is-active')).map((c) => c.split(' ')[0]), ['restart', 'restart', 'restart', 'restart', 'restart', 'restart']);
+  assert.deepEqual(sd.calls.filter((c) => !c.startsWith('is-active')).map((c) => c.split(' ')[0]), ['daemon-reload', 'restart', 'restart', 'restart', 'restart', 'restart', 'restart']);
   assert.equal(fs.readFileSync(path.join(ks, 'keeper.journal.sqlite'), 'utf8'), 'journal-at-c2', 'never restored by the tool');
   assert.ok(levels(rb, 'NOTE').some((l) => l.includes(up.journalBackup) && /NOT restored/.test(l)));
   assert.deepEqual(readHistory(ctxOf(root)).map((h) => h.action), ['activate', 'activate', 'journal-backup', 'rollback']);
@@ -582,8 +733,8 @@ test('activate: a unit that does not come back → automatic rollback to the rel
   assert.equal(res.rolledBack, true); assert.equal(res.failed, 'wylls-gateway.service'); assert.equal(res.rollbackFailed, null);
   assert.equal(currentRelease(ctxOf(root)), r.c1, 'the link is back');
   const acts = sd.calls.filter((c) => !c.startsWith('is-active')).map((c) => c.replace(/wylls-|\.service/g, ''));
-  assert.deepEqual(acts, ['restart herald', 'stop keeper', 'start keeper', 'restart world4-judges', 'restart gateway',
-    'restart herald', 'restart keeper', 'restart world4-judges', 'reset-failed gateway', 'restart gateway', 'restart mcp-public', 'restart ai-supervisor'],
+  assert.deepEqual(acts, ['daemon-reload', 'restart herald', 'stop keeper', 'start keeper', 'restart world4-judges', 'restart gateway',
+    'daemon-reload', 'restart herald', 'restart keeper', 'restart world4-judges', 'reset-failed gateway', 'restart gateway', 'restart mcp-public', 'restart ai-supervisor'],
   'the upgrade stops at the gateway; the rollback restarts everything on the old release, the dead gateway included');
   assert.ok(sd.up.has('wylls-gateway.service'), 'the gateway runs again on the old release');
   assert.ok(levels(ctx, 'FAIL').some((l) => /wylls-gateway\.service did not come back within 4 s/.test(l)));
@@ -595,6 +746,70 @@ test('activate: a unit that does not come back → automatic rollback to the rel
   assert.ok(!sd.up.has('wylls-gateway.service'));
   assert.equal(rollback(ctxOf(root, o)).to, r.c1);
   assert.ok(sd.up.has('wylls-gateway.service'), 'the manual rollback starts the unit the failed activate left dead');
+});
+
+test('activate and rollback: a keeper that died and waits for its next start is meant to run: its journal is kept, it starts on the new release, and has to stay up there', () => {
+  const K = 'wylls-keeper.service', r = makeRepo(), root = mk('root'), dieOn = {}, sd = fakeSystemd(root, { dieOn }), o = { spawn: sd.spawn, systemctl: 'x', waitS: 4 }; stageOne(root, r, r.c1); stageOne(root, r, r.c2);
+  const dead = () => { sd.up.delete(K); sd.waits.add(K); sd.calls.length = 0; }, acts = () => sd.calls.filter((c) => c.endsWith(K) && !c.startsWith('is-active')).map((c) => c.split(' ')[0]);
+  activate(ctxOf(root, { ...o, release: r.c1 })); const state = path.join(root, 'var/lib/wylls/keeper'); fs.mkdirSync(state, { recursive: true }); fs.writeFileSync(path.join(state, 'keeper.journal.sqlite'), 'made up');
+  dead(); const up = activate(ctxOf(root, { ...o, release: r.c2 })); assert.equal(up.failed, null); assert.ok(up.restarted.includes(K)); assert.deepEqual(acts().slice(-2), ['stop', 'start']); assert.ok(up.journalBackup, 'the journal is kept'); assert.ok(sd.up.has(K));
+  dead(); rollback(ctxOf(root, o)); assert.ok(sd.up.has(K)); assert.equal(acts().at(-1), 'restart');
+  dieOn[r.c2] = [K]; dead(); const bad = activate(ctxOf(root, { ...o, release: r.c2 })); assert.deepEqual([bad.failed, bad.rolledBack, bad.rollbackFailed], [K, true, null]); assert.ok(sd.up.has(K), 'it runs on the release before');
+});
+
+test('world-move: a service that died and waits for its next start is started at once; and before it is off for good, `back` does not say that the old machine may start', async () => {
+  const K = 'wylls-keeper.service', root = mk('root'), sd = fakeSystemd(root, { active: [] }), o = { go: true, root, systemctl: 'x', spawn: sd.spawn, quiet: true, waitS: 1 };
+  const up = () => bringUp(moveTools(o), o, K, async () => ''), acts = () => sd.calls.splice(0).filter((c) => !c.startsWith('is-active')), back = (spawn = sd.spawn) => move(['back', '--go', '--root', root, '--systemctl', 'x'], { spawn, quiet: true });
+  sd.waits.add(K); await up(); assert.ok(sd.up.has(K)); assert.deepEqual(acts(), [`stop ${K}`, `reset-failed ${K}`, `enable --now ${K}`]);
+  await up(); assert.deepEqual(acts(), [`enable --now ${K}`], 'one that runs is left alone');
+  sd.up.delete(K); sd.waits.add(K); assert.equal((await back()).ok, true); assert.deepEqual([...sd.up, ...sd.waits], []);
+  for (const says of ['active', 'activating', 'deactivating']) await assert.rejects(back((cmd, args) => (args[0] === 'is-active' ? { status: says === 'active' ? 0 : 3, stdout: `${says}\n` } : { status: 1, stdout: '' })), /must NOT start yet/, says);
+});
+
+test('the units follow the release: activate, an activate that fails, rollback; install leaves the running release\'s own alone', () => {
+  const r = makeRepo(), root = mk('root'), P = 'scripts/devnet/production', AI = 'wylls-ai-supervisor.service';
+  const real = fs.readFileSync(path.join(PROD, 'systemd', AI), 'utf8'), old = real.replace(/ --stay-on-halt$/m, ''); assert.notEqual(old, real);
+  r.w(`${P}/systemd/${AI}`, old); r.w(`${P}/alert-send.sh`, '#!/bin/sh\n# older\n'); r.git('add', 'scripts'); r.git('commit', '-q', '-m', 'three'); const c3 = r.git('rev-parse', 'HEAD');
+  r.w(`${P}/systemd/${AI}`, real); r.w(`${P}/systemd/wylls-new.timer`, '[Timer]\n'); r.w(`${P}/alert-send.sh`, '#!/bin/sh\n# newer\n'); r.git('add', 'scripts'); r.git('commit', '-q', '-m', 'four'); const c4 = r.git('rev-parse', 'HEAD');
+  stageOne(root, r, c3); stageOne(root, r, c4);
+  const etc = path.join(root, 'etc/systemd/system'), sender = path.join(root, 'usr/local/lib/wylls/alert-send'), unit = () => fs.readFileSync(path.join(etc, AI), 'utf8');
+  fs.mkdirSync(etc, { recursive: true }); fs.mkdirSync(path.dirname(sender), { recursive: true }); fs.writeFileSync(path.join(etc, AI), old); fs.writeFileSync(sender, '#!/bin/sh\n# older\n', { mode: 0o755 });
+  const sd = fakeSystemd(root, { dieOn: { [c4]: ['wylls-gateway.service'] } }), o = { spawn: sd.spawn, systemctl: 'x', waitS: 4, now: () => new Date('2026-12-24T03:04:05Z') };
+  assert.equal(activate(ctxOf(root, { ...o, release: c3 })).switched, true); assert.equal(sd.calls.filter((c) => c === 'daemon-reload').length, 1, 'they were its own already, perhaps from a run that was cut off before systemd was told');
+  // the newer one does not come up: its unit goes again with it, before the services are started again
+  const failed = ctxOf(root, { ...o, release: c4 }); sd.calls.length = 0;
+  assert.equal(activate(failed).rolledBack, true); assert.equal(unit(), old); assert.match(fs.readFileSync(sender, 'utf8'), /older/);
+  assert.deepEqual(sd.calls.filter((c) => c === 'daemon-reload' || c === 'restart wylls-herald.service'), ['daemon-reload', 'restart wylls-herald.service', 'daemon-reload', 'restart wylls-herald.service']);
+  assert.ok(levels(failed, 'NOTE').some((l) => /has wylls-new\.timer, which is not installed here/.test(l)));
+  // the same after a run that was cut off when it had put the files: this one replaces nothing, and still leaves nothing of the failed release behind
+  fs.writeFileSync(path.join(etc, AI), real); fs.writeFileSync(sender, '#!/bin/sh\n# newer\n'); sd.calls.length = 0;
+  assert.equal(activate(ctxOf(root, { ...o, release: c4 })).rolledBack, true); assert.equal(unit(), old); assert.match(fs.readFileSync(sender, 'utf8'), /older/); assert.equal(sd.calls.filter((c) => c === 'daemon-reload').length, 2);
+  // it stays with --no-auto-rollback; `rollback` brings the older release's own back, and keeps what it replaces
+  activate(ctxOf(root, { ...o, release: c4, noAutoRollback: true })); assert.equal(unit(), real); assert.equal(fs.statSync(sender).mode & 0o777, 0o755);
+  fs.writeFileSync(path.join(etc, 'wylls-new.timer'), '[Timer]\n'); const back = ctxOf(root, { ...o, now: () => new Date('2026-12-24T05:06:07Z') });
+  assert.equal(rollback(back).to, c3); assert.equal(unit(), old); assert.match(fs.readFileSync(path.join(root, 'etc/wylls/backup/20261224T050607Z', AI), 'utf8'), / --stay-on-halt$/m);
+  assert.ok(levels(back, 'NOTE').some((l) => /wylls-new\.timer stays installed, but [0-9a-f]{9} does not have it/.test(l)));
+  // install.sh of a newer commit while this one runs: a unit of the running release waits for `activate`; anything else is replaced as before
+  const inst = ctxOf(root, { world: 4 }); install(inst); assert.equal(unit(), old); assert.ok(levels(inst, 'NOTE').some((l) => l.includes(`${AI} stays the one of the release that runs`)));
+  fs.appendFileSync(path.join(etc, AI), '# by hand\n'); assert.deepEqual(install(ctxOf(root, { world: 4 })).units, [AI]); assert.equal(unit(), real);
+  // and --dry-run says it without doing it
+  const dry = ctxOf(root, { release: c4, dryRun: true }); activate(dry); fs.writeFileSync(path.join(etc, AI), old); const again = ctxOf(root, { release: c4, dryRun: true }); activate(again);
+  assert.deepEqual([dry, again].map((c) => levels(c, 'PLAN').filter((l) => l.startsWith(`units: ${AI}`)).length), [0, 1]); assert.equal(unit(), old);
+});
+
+test('a page that only the operator can finish: stage refuses the commit and leaves nothing, preflight stops at a release that has it', async () => {
+  const { root, r, paths } = readyHost(), web = 'permutation-server/web/frontier', page = (blank) => `<!doctype html><p>${blank ? '<mark data-blank="contact">[to fill in: contact]</mark>' : 'write to somebody'}</p>\n`;
+  const add = (blank) => { r.w(`${web}/terms.html`, page(blank)); r.w(`${web}/privacy.html`, page(false)); r.git('add', '-f', web); r.git('commit', '-q', '-m', `blank ${blank}`); return r.git('rev-parse', 'HEAD'); };
+  const c4 = add(true), c5 = add(false), more = { paths, entries: ENTRY_POINTS };
+  assert.throws(() => stageOne(root, r, c4, more), /stage: nobody may be shown this page yet: terms\.html still has a blank that only the operator can fill in: contact\. .*commit/);
+  assert.ok(!fs.readdirSync(path.join(root, 'opt/wylls/releases')).some((f) => f.startsWith(c4)), 'nothing half-made is left');
+  const cf = path.join(mk('cf'), 'cloudflared'); fs.writeFileSync(cf, elf(62, 'cloudflared'));
+  stageOne(root, r, c5, { ...more, cloudflared: cf, cloudflaredSha256: sha(fs.readFileSync(cf)) }); activate(ctxOf(root, { release: c5 }));
+  const look = async () => { const ctx = ctxOf(root, { world: 4 }); return [(await preflight(ctx)).ok, levels(ctx, 'FAIL')]; };
+  assert.deepEqual(await look(), [true, []]);
+  // one that was made by a tool from before this look
+  const rel = path.join(root, 'opt/wylls/releases', c5); fs.writeFileSync(path.join(rel, 'src', web, 'terms.html'), page(true)); writeSums(rel, c5);
+  const [ok, fails] = await look(); assert.equal(ok, false); assert.match(fails.join('\n'), /release\.page: terms\.html still has a blank that only the operator can fill in: contact/);
 });
 
 test('rehearsal safety: under a --root without --systemctl no service command runs; --dry-run changes nothing', () => {

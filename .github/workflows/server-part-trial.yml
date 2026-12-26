@@ -1,0 +1,362 @@
+# The server part (scripts/devnet/production) on a real Ubuntu 24.04. A trial: it lives on a branch verify/server-part-<date>, made from the commit
+# under test plus this file, and is never merged. A push to such a branch starts it, and starts nothing else.
+#
+# What it holds: no secret (only the checkout uses the automatic token, to read), no key, no chain, no real name. "Secrets" are lines of text. The line
+# in authorized_keys is 32 random bytes in the shape of a public key: the other half does not exist. Every program of the game is a stand-in,
+# but for the judges of world 4 in one step (they hold no key). The units, the scripts, Node, nginx, ufw, sshd and systemd are the real ones.
+# What it reads from outside: Ubuntu's packages, nodejs.org, npm, cloudflared's release page. When install.sh is through, the users of the game's
+# services are cut off from everything but this machine ("A fence"): the watch would ask the public devnet address when the made-up one fails.
+# NOT covered: a real reboot, Cloudflare, the real Linux programs, the backup's encryption (that needs a key), the move of a real world.
+name: server part, trial on Linux (never merged)
+
+on:
+  push:
+    branches: ['verify/server-part-*']
+
+permissions:
+  contents: read
+
+env:
+  P: scripts/devnet/production
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  nginx:
+    name: the nginx file under the real nginx, and its limits
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 20 }
+      - name: The repository's own look at the file, with the real nginx
+        run: |
+          command -v nginx || { sudo apt-get update -q; sudo apt-get install -y -q nginx; }
+          nginx -v
+          sudo env "PATH=$PATH" node $P/edge/edge-check.mjs --require nginx
+      - name: Start it, with stand-ins behind it
+        run: |
+          mkdir -p "$RUNNER_TEMP/t"; cd "$RUNNER_TEMP/t"
+          cat > fill.mjs <<'EOF'
+          import fs from 'node:fs';
+          const E = `${process.env.GITHUB_WORKSPACE}/scripts/devnet/production/edge`, { fill } = await import(`${E}/edge-check.mjs`);
+          process.stdout.write(fill(fs.readFileSync(`${E}/nginx-wylls.conf.example`, 'utf8'), 4));
+          EOF
+          node fill.mjs | sudo tee /etc/nginx/conf.d/wylls.conf > /dev/null
+          sudo rm -f /etc/nginx/sites-enabled/default
+          sudo sed -i 's/worker_connections [0-9]*;/worker_connections 8192;/' /etc/nginx/nginx.conf
+          sudo nginx -t
+          sudo systemctl restart nginx
+          cat > behind.mjs <<'EOF'
+          import http from 'node:http';
+          for (const port of [41240, 41246]) http.createServer((q, r) => { q.resume(); r.setHeader('content-type', 'application/json'); r.end(JSON.stringify({ port, url: q.url, xff: q.headers['x-forwarded-for'] ?? null, real: q.headers['x-real-ip'] ?? null, forwarded: q.headers.forwarded ?? null })); }).listen(port, '127.0.0.1');
+          EOF
+          nohup node behind.mjs > behind.log 2>&1 &
+          sleep 1
+          sudo ss -ltnpH | grep nginx
+      - name: Who the game sees, and how many get through
+        run: |
+          cd "$RUNNER_TEMP/t"
+          cat > ask.mjs <<'EOF'
+          import http from 'node:http';
+          const PORT = Number(process.env.ASK_PORT ?? 41170), agent = new http.Agent({ keepAlive: true, maxSockets: 100 });
+          const get = (path, visitor, extra = {}) => new Promise((ok) => {
+            const q = http.get({ host: '127.0.0.1', port: PORT, path, agent, headers: { host: 'world4.staging.example', 'cf-connecting-ip': visitor, 'x-forwarded-proto': 'https', ...extra } }, (r) => { let t = ''; r.on('data', (d) => { t += d; }); r.on('end', () => ok({ s: r.statusCode, h: r.headers, t })); });
+            q.on('error', (e) => ok({ s: 0, h: {}, t: e.message }));
+          });
+          let bad = 0; const check = (name, good, got) => { console.log(`${good ? 'ok ' : 'BAD'} ${name}: ${got}`); if (!good) bad++; };
+          const many = async (n, path, visitors) => { const t = Date.now(), a = await Promise.all(Array.from({ length: n }, (_, i) => get(path, [visitors].flat()[i % [visitors].flat().length]))), c = (s) => a.filter((x) => x.s === s).length; return { ok: c(200), no: c(429), other: n - c(200) - c(429), secs: (Date.now() - t) / 1000, text() { return `${this.ok} let through, ${this.no} refused, ${this.other} other, in ${this.secs} s`; } }; };
+          const forged = JSON.parse((await get('/h/season', '203.0.113.9', { 'x-forwarded-for': '198.51.100.1, 127.0.0.1', 'x-real-ip': '198.51.100.2', forwarded: 'for=198.51.100.3' })).t);
+          check('the game sees the visitor, whatever he writes himself', forged.xff === '203.0.113.9' && !forged.real && !forged.forwarded, JSON.stringify(forged));
+          let r = await many(900, '/h/season', '203.0.113.20'); check('900 reads at once from one address: about 600 pass', r.ok >= 600 && r.ok <= 610 + 60 * r.secs && r.no > 0 && !r.other, r.text());
+          r = await many(300, '/h/season', '203.0.113.21'); check('another address at the same time is not refused', r.ok === 300, r.text());
+          r = await many(900, '/h/season', ['2001:db8:1:2::1', '2001:db8:1:2:ffff::9']); check('two IPv6 addresses of one home count as one', r.ok <= 610 + 60 * r.secs && r.no > 0, r.text());
+          r = await many(300, '/h/season', '2001:db8:1:3::1'); check('… and the home next door is another one', r.ok === 300, r.text());
+          r = await many(400, '/gw/f/season', '203.0.113.22'); check('400 calls for the gateway at once: about 300 pass', r.ok >= 300 && r.no > 0, r.text());
+          r = await many(20 * 409, '/frontier/index.html', '203.0.113.23'); check('twenty people open the page (409 files each): nobody is refused', r.ok === 20 * 409, r.text());
+          let one = await get('/', '203.0.113.24', { host: 'somebody-else.example' }); check('another host name gets nothing', one.s === 404, one.s);
+          check('no version is told', one.h.server === 'nginx', one.h.server);
+          one = await get('/x', '203.0.113.24', { 'x-forwarded-proto': 'http' }); check('http goes to https', one.s === 308 && /^https:/.test(one.h.location ?? ''), `${one.s} ${one.h.location}`);
+          one = await get('/', '203.0.113.24', { host: 'mcp.staging.example' }); check('the MCP name has one path only', one.s === 404, one.s);
+          process.exit(bad ? 1 : 0);
+          EOF
+          node ask.mjs
+
+  door:
+    name: harden.sh on a bare server, watched from outside
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - name: Make the runner look like a new server, and an "outside" beside it
+        run: |
+          sudo apt-get purge -y -q nginx nginx-common ufw || true
+          sudo rm -rf /etc/nginx /etc/ufw
+          sudo rm -f /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys
+          sudo systemctl start ssh
+          sudo ip netns add outside
+          sudo ip link add cable0 type veth peer name cable1
+          sudo ip link set cable1 netns outside
+          sudo ip addr add 10.77.0.1/24 dev cable0
+          sudo ip link set cable0 up
+          sudo ip netns exec outside sh -c 'ip addr add 10.77.0.2/24 dev cable1; ip link set cable1 up; ip link set lo up'
+          cat > "$RUNNER_TEMP/knock.py" <<'EOF'
+          # knock.py PORT… : which of them answer from outside.  knock.py --watch SECONDS PORT… : every change, with its time
+          import os, socket, sys, time
+          HOST = os.environ.get('KNOCK_HOST', '10.77.0.1')
+          def up(p):
+              s = socket.socket(); s.settimeout(0.3)
+              try:
+                  s.connect((HOST, p)); return True
+              except OSError:
+                  return False
+              finally:
+                  s.close()
+          a = sys.argv[1:]
+          if a[0] == '--watch':
+              end, ports, was = time.time() + float(a[1]), [int(x) for x in a[2:]], {}
+              while time.time() < end:
+                  for p in ports:
+                      now = up(p)
+                      if was.get(p) != now:
+                          print(f"{time.strftime('%H:%M:%S')} port {p} {'OPEN' if now else 'closed'}", flush=True)
+                          was[p] = now
+                  time.sleep(0.05)
+          else:
+              print('open from outside:', ' '.join(str(p) for p in map(int, a) if up(p)) or 'nothing')
+          EOF
+          sudo ip netns exec outside python3 "$RUNNER_TEMP/knock.py" 22 80 443
+      - name: First run, nobody has a key yet
+        run: |
+          sudo ip netns exec outside python3 "$RUNNER_TEMP/knock.py" --watch 240 80 443 41170 > "$RUNNER_TEMP/watch.txt" & w=$!
+          sudo bash $P/bootstrap/harden.sh --go 2>&1 | tee "$RUNNER_TEMP/first.txt"
+          sudo ss -ltnpH
+          wait $w || true
+          echo "--- what the outside saw meanwhile"; cat "$RUNNER_TEMP/watch.txt"
+          if grep -q OPEN "$RUNNER_TEMP/watch.txt"; then echo "BAD a port was open for a moment"; exit 1; fi
+          grep 'SSH IS NOT CLOSED TO PASSWORDS' "$RUNNER_TEMP/first.txt"
+      - name: Second run, with a key in place
+        run: |
+          sudo install -d -m 0700 /root/.ssh
+          python3 -c "import base64, os, struct; n = b'ssh-ed25519'; print('ssh-ed25519', base64.b64encode(struct.pack('>I', len(n)) + n + struct.pack('>I', 32) + os.urandom(32)).decode(), 'nobody-has-the-other-half')" | sudo tee /root/.ssh/authorized_keys > /dev/null
+          sudo bash $P/bootstrap/harden.sh --go
+          sudo sshd -T | grep -E '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin) '
+          # (what the running sshd offers to somebody from outside: "publickey" alone)
+          { sudo ip netns exec outside ssh -v -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=none nobody@10.77.0.1 2>&1 || true; } | grep 'can continue' | tee "$RUNNER_TEMP/offers.txt"
+          grep -qE 'can continue: publickey$' "$RUNNER_TEMP/offers.txt"
+          sudo ip netns exec outside python3 "$RUNNER_TEMP/knock.py" 22 80 443 41170
+      - name: Only from one address, the way back when that address changes, and closed anew (step 6)
+        run: |
+          bad=0
+          is() { local got; got=$(sudo ip netns exec outside python3 "$RUNNER_TEMP/knock.py" 22); if [ "$got" = "open from outside: $1" ]; then echo "ok  $2: $got"; else echo "BAD $2: $got (expected: $1)"; bad=1; fi; }
+          sudo env ADMIN_SSH_CIDR=198.51.100.7/32 bash $P/bootstrap/harden.sh --go | grep -i 'note\|ufw' || true
+          sudo ufw delete allow 22/tcp                                         # (harden.sh asks for it: the first run had opened it to everybody)
+          is nothing "the owner's address has changed, he is locked out"
+          sudo ufw allow 22/tcp                                                # what a person types in the provider's console
+          is 22 'the way back in'
+          sudo ufw allow from 198.51.100.8 to any port 22 proto tcp            # his new address; then every other rule about port 22 goes, one at a time
+          while n=$(sudo ufw status numbered | grep -E '[^0-9]22/tcp' | grep -v '198\.51\.100\.8' | sed -nE 's/^\[ *([0-9]+)\].*/\1/p' | awk 'NR == 1'); [ -n "$n" ]; do sudo ufw --force delete "$n"; done
+          is nothing 'closed anew'
+          sudo bash $P/bootstrap/harden.sh --go | grep -i 'ssh' || true
+          is nothing 'a later run of harden.sh keeps it closed'
+          sudo ufw status numbered
+          exit $bad
+
+  units:
+    name: install.sh for real, and every unit under real systemd with a stand-in
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 20 }
+      - name: The stage directory, as a person fills it (step 5)
+        run: |
+          S="$RUNNER_TEMP/stage"; mkdir -p "$S"; echo "S=$S" >> "$GITHUB_ENV"
+          git clone -q "$GITHUB_WORKSPACE" "$S/repo"
+          cat > "$RUNNER_TEMP/blanks.mjs" <<'EOF'
+          // (the terms and the privacy page wait for the owner's words, and a release with a blank is refused: "made up", in this copy only)
+          import fs from 'node:fs';
+          const R = process.argv[2], { filledIn } = await import(`${R}/scripts/devnet/production/bootstrap/rehearsal/other-releases.mjs`), { PAGE_DIR } = await import(`${R}/scripts/devnet/production/release-files.mjs`);
+          for (const f of ['terms.html', 'privacy.html'].map((x) => `${R}/${PAGE_DIR}/${x}`)) if (fs.existsSync(f)) fs.writeFileSync(f, filledIn(fs.readFileSync(f, 'utf8')));
+          const { PRESETS } = await import(`${R}/permutation-gateway/client/src/frontier/abi-v2-presets.mjs`); fs.writeFileSync(process.argv[3], `${PRESETS.ruleset_hash_v3}\n`);
+          EOF
+          node "$RUNNER_TEMP/blanks.mjs" "$S/repo" "$S/ruleset-hash"
+          git -C "$S/repo" -c user.name=trial -c user.email=trial@example.invalid commit -q --allow-empty -am 'trial'
+          C=$(git -C "$S/repo" rev-parse HEAD); echo "C=$C" >> "$GITHUB_ENV"
+          B="$RUNNER_TEMP/build/wylls-linux-x86_64-$C"; mkdir -p "$B/bin"
+          printf '#!/bin/sh\n# stand-in\nexit 1\n' > "$B/bin/frontier-herald"
+          printf '#!/bin/sh\n# stand-in. health_file; each write now keeps back what it needs itself\nexit 1\n' > "$B/bin/frontier-keeper"
+          chmod 755 "$B"/bin/*; echo "$C" > "$B/COMMIT"
+          (cd "$B" && sha256sum bin/frontier-herald bin/frontier-keeper > SHA256SUMS)
+          tar -czf "$S/wylls-linux-x86_64-$C.tar.gz" -C "$RUNNER_TEMP/build" "wylls-linux-x86_64-$C"
+          cd "$S"
+          sha256sum "wylls-linux-x86_64-$C.tar.gz" > SHA256SUMS.tarball
+          curl -fsSLO https://nodejs.org/dist/latest-v20.x/SHASUMS256.txt
+          N=$(awk '$2 ~ /^node-v20[.].*-linux-x64[.]tar[.]xz$/ {print $2}' SHASUMS256.txt)
+          curl -fsSLO "https://nodejs.org/dist/latest-v20.x/$N"
+          curl -fsSL -o cloudflared-linux-amd64 https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+          # (the 64 characters that the release page shows behind the file's name, as the instruction says)
+          curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest | sed 's/<[^>]*>/ /g' | grep -oE 'cloudflared-linux-amd64: *[0-9a-f]{64}' | awk 'NR == 1 {print $2}' > cloudflared.sha256
+          grep -qE '^[0-9a-f]{64}$' cloudflared.sha256 || { echo "BAD the release page does not show the sum as step 5 says"; exit 1; }
+          sudo chown -R root: "$S"
+          ls -l "$S"
+      - name: harden.sh, install.sh (steps 6 to 8)
+        run: |
+          B="$S/repo/$P/bootstrap"
+          put() { printf '%s\n' "$2" | sudo install -o root -g root -m 0400 /dev/stdin "/etc/wylls/credentials/$1"; }
+          run_install() { sudo bash "$B/install.sh" --commit "$C" --stage "$S" --world-host world4.trial.example --mcp-host mcp.trial.example --tunnel-id 00000000-0000-4000-8000-000000000000 --go; }
+          sudo bash "$B/harden.sh" --go
+          put gateway-operator.token 'made up, not a token'          # (install.sh would make a random one)
+          run_install || echo "(exit $?: it names what is missing)"
+          put rpc.env $'WYLLS_RPC_PRIMARY=https://rpc.trial.invalid/made-up-not-a-key\nWYLLS_RPC_FALLBACK=https://rpc2.trial.invalid/made-up-not-a-key'
+          put cloudflared-tunnel.json '{}'
+          for f in keeper.seed keeper.token relay-master.seed; do put "$f" "made up: $f"; done
+          run_install || echo "(exit $?)"
+          sudo ls -l /etc/wylls /etc/wylls/credentials /etc/systemd/system | grep -v '^total'
+          sudo "/opt/wylls/releases/$C/node/bin/node" "$S/repo/$P/vps-release.mjs" preflight --release "$C" || echo "(exit $?)"
+          sudo ln -sfn "releases/$C" /opt/wylls/current
+      - name: A fence (from here on the services of the game reach this machine only)
+        id: fence
+        run: |
+          for u in $(getent passwd | awk -F: '/^wylls/ {print $1}'); do for t in iptables ip6tables; do sudo $t -I OUTPUT -m owner --uid-owner "$u" ! -o lo -j REJECT; done; echo "fenced: $u"; done
+          if sudo -u wylls-status curl -sS -m 8 -o /dev/null https://nodejs.org/; then echo "BAD a service reaches the internet"; exit 1; else echo "ok  no service reaches the internet"; fi
+      - name: What systemd says to the units
+        run: |
+          sudo systemctl daemon-reload
+          sudo systemd-analyze verify /etc/systemd/system/wylls-*.service /etc/systemd/system/wylls-*.timer 2>&1 | tee "$RUNNER_TEMP/verify.txt" || true
+          systemd-analyze security --no-pager | grep -E 'UNIT|wylls' || true
+          if grep wylls "$RUNNER_TEMP/verify.txt"; then echo "BAD systemd has something to say"; exit 1; fi
+      - name: Each unit keeps everything but its program
+        run: |
+          sudo mkdir -p /opt/wylls-trial
+          cat > "$RUNNER_TEMP/standin.py" <<'EOF'
+          # standin.py NAME ARGS… : opens the ports of the service NAME, says what this service can read, and stays
+          import glob, http.server, os, socket, sys, threading
+          name, env = sys.argv[1], os.environ
+          ports = {'herald': [env.get('HERALD_PORT')], 'keeper': [env.get('KEEPER_API_PORT')], 'gateway': [env.get('GATEWAY_PORT'), env.get('GATEWAY_PUBLIC_PORT')], 'mcp-public': ['41246'], 'tunnel': ['41160']}.get(name, [])
+          if name == 'mcp-public':  # like the real one: without the read server it ends with 2
+              try:
+                  socket.create_connection(('127.0.0.1', int(env.get('TRIAL_HERALD', '41240'))), 2).close()
+              except OSError:
+                  print('the read server does not answer', flush=True)
+                  sys.exit(2)
+          def can(f):
+              try:
+                  with open(f, 'rb') as h:
+                      h.read(1)
+                  return True
+              except OSError:
+                  return False
+          LIST = env.get('TRIAL_LIST', '/opt/wylls-trial/files.txt')
+          files = [f for f in open(LIST).read().split('\n') if f] if os.path.exists(LIST) else []
+          own = [os.path.basename(f) for f in glob.glob(env.get('CREDENTIALS_DIRECTORY', '/nonexistent') + '/*') if can(f)]
+          seen = 0
+          for f in glob.glob('/proc/[0-9]*/cmdline'):
+              if f.split('/')[2] == str(os.getpid()):
+                  continue
+              try:
+                  seen += b'made-up-not' in open(f, 'rb').read()
+              except OSError:
+                  pass
+          print(f"SEES {name} (user {os.getuid()}) | given to it: {' '.join(sorted(own)) or '-'} | reads on the disk: {' '.join(f for f in files if can(f)) or '-'} | command lines of others with the RPC address: {seen}{' | --origin and its value: ' + str(sys.argv[-2:][0] == '--origin' and len(sys.argv[-1]) > 80) if name == 'herald' else ''}", flush=True)
+          for p in ports:
+              if p:
+                  threading.Thread(target=http.server.ThreadingHTTPServer(('127.0.0.1', int(p)), http.server.BaseHTTPRequestHandler).serve_forever, daemon=True).start()
+          threading.Event().wait()
+          EOF
+          sudo install -m 0644 "$RUNNER_TEMP/standin.py" /opt/wylls-trial/standin.py
+          for u in herald keeper world4-judges gateway mcp-public ai-supervisor tunnel; do
+            args=$(sed -n 's/^ExecStart=[^ ]* *//p' "/etc/systemd/system/wylls-$u.service" | sed -E 's/^--preserve-symlinks-main (--import [^ ]+ )?[^ ]+ *//')
+            sudo mkdir -p "/etc/systemd/system/wylls-$u.service.d"
+            { echo '[Service]'; if [ $u = ai-supervisor ]; then echo 'ExecStartPre='; fi; echo 'ExecStart='; echo "ExecStart=/usr/bin/python3 /opt/wylls-trial/standin.py $u $args"; } | sudo tee "/etc/systemd/system/wylls-$u.service.d/trial.conf" > /dev/null
+          done
+          sudo systemctl daemon-reload
+          for u in herald world4-judges mcp-public keeper gateway ai-supervisor tunnel; do sudo systemctl enable --now "wylls-$u" || true; sleep 3; echo "$u: $(systemctl is-active "wylls-$u")"; done
+          sudo journalctl -u 'wylls-*' -o cat --no-pager | tail -60
+      - name: Which service can read what, and who sees the RPC address
+        if: always()
+        run: |
+          for d in herald keeper gateway world-goals mcp ai-supervisor tunnel; do o=$(sudo stat -c %U "/var/lib/wylls/$d") && printf 'made up\n' | sudo install -o "$o" -g wylls -m 0600 /dev/stdin "/var/lib/wylls/$d/made-up-secret"; done
+          sudo find /etc/wylls /var/lib/wylls -type f | sudo tee /opt/wylls-trial/files.txt > /dev/null
+          at=$(date '+%Y-%m-%d %H:%M:%S'); sudo systemctl restart wylls-herald wylls-keeper wylls-world4-judges wylls-gateway wylls-mcp-public wylls-ai-supervisor wylls-tunnel || true; sleep 15
+          sudo journalctl -u 'wylls-*' -o cat --no-pager --since "$at" | grep '^SEES' | sort -u
+          bad=0
+          for u in herald gateway world4-judges keeper mcp-public; do
+            n=$(sudo journalctl -u "wylls-$u" -o json --no-pager | grep -c 'made-up-not-a-key' || true); echo "$u: $n lines of the journal keep the RPC address (field _CMDLINE)"
+            if [ $u != herald ] && [ "$n" != 0 ]; then echo "BAD only the herald may still have it there"; bad=1; fi
+          done
+          if sudo journalctl -u 'wylls-*' -o cat --no-pager --since "$at" | grep '^SEES' | grep -E 'with the RPC address: ([2-9]|[0-9]{2,})'; then echo "BAD more than one command line has the RPC address"; bad=1; fi
+          if ! sudo journalctl -u wylls-herald -o cat --no-pager --since "$at" | grep '^SEES' | grep 'its value: True'; then echo "BAD the world's first transaction does not reach the herald as two words"; bad=1; fi
+          exit $bad
+      - name: The RPC address reaches a Node service, and stands on no command line (the unit's own line, with the real Node)
+        if: always()
+        run: |
+          cat > "$RUNNER_TEMP/said.mjs" <<'EOF'
+          const at = (f) => process.argv[process.argv.indexOf(f) + 1];
+          console.log(`GOT --rpc ${at('--rpc') === process.env.WYLLS_RPC_PRIMARY && /^https:/.test(at('--rpc'))}`);
+          setInterval(() => {}, 1e6);
+          EOF
+          sudo install -m 0644 "$RUNNER_TEMP/said.mjs" /opt/wylls-trial/said.mjs
+          bad=0
+          for u in gateway world4-judges; do
+            sudo cp "/etc/systemd/system/wylls-$u.service.d/trial.conf" "$RUNNER_TEMP/$u.conf"
+            { echo '[Service]'; echo 'ExecStart='; grep '^ExecStart=' "/etc/systemd/system/wylls-$u.service" | sed 's# /opt/wylls/current/src/permutation-gateway/src/frontier/[a-z0-9-]*\.mjs # /opt/wylls-trial/said.mjs #'; } | sudo tee "/etc/systemd/system/wylls-$u.service.d/trial.conf" > /dev/null
+            sudo systemctl daemon-reload; at=$(date '+%Y-%m-%d %H:%M:%S'); sudo systemctl restart "wylls-$u" || true; sleep 4
+            # (into files first: a pipe into `grep -q` ends early, and pipefail would take that for "not found")
+            sudo journalctl -u "wylls-$u" -o json --no-pager --since "$at" > "$RUNNER_TEMP/$u.json"; sudo systemctl status --no-pager "wylls-$u" > "$RUNNER_TEMP/$u.txt" || true
+            if grep -q 'GOT --rpc true' "$RUNNER_TEMP/$u.json"; then echo "ok  wylls-$u gets the address"; else echo "BAD wylls-$u does not get the address"; cat "$RUNNER_TEMP/$u.txt"; bad=1; fi
+            if grep -q 'made-up-not-a-key' "$RUNNER_TEMP/$u.json" "$RUNNER_TEMP/$u.txt"; then echo "BAD the address of wylls-$u stands in the journal or in its status"; bad=1; else echo "ok  … and it stands neither in the journal nor in its status"; fi
+            sudo cp "$RUNNER_TEMP/$u.conf" "/etc/systemd/system/wylls-$u.service.d/trial.conf"
+          done
+          sudo systemctl daemon-reload; sudo systemctl restart wylls-gateway wylls-world4-judges || true
+          exit $bad
+      - name: A settings file without the new line, and an rpc.env without the second address
+        if: always()
+        run: |
+          sudo cp -p /etc/wylls/world.env "$RUNNER_TEMP/world.env"; sudo cp -p /etc/wylls/credentials/rpc.env "$RUNNER_TEMP/rpc.env"
+          sudo sed -i '/^HERALD_ORIGIN_ARGS=/d' /etc/wylls/world.env; sudo sed -i '/^WYLLS_RPC_FALLBACK=/d' /etc/wylls/credentials/rpc.env
+          sudo "/opt/wylls/releases/$C/node/bin/node" "$S/repo/$P/vps-release.mjs" preflight --release "$C" | grep -E 'FAIL|preflight' || true   # expected: FAIL, HERALD_ORIGIN_ARGS
+          at=$(date '+%Y-%m-%d %H:%M:%S'); sudo systemctl restart wylls-herald wylls-gateway wylls-world4-judges || true; sleep 8
+          sudo journalctl -u wylls-herald -u wylls-gateway -u wylls-world4-judges -o cat --no-pager --since "$at" | grep -E '^SEES|Referenced but unset' | sed -E 's/^(SEES [^|]*).*( command lines of others)/\1 …\2/'   # expected: --origin … False
+          for u in herald gateway world4-judges; do echo "$u: $(systemctl is-active "wylls-$u" || true)"; done
+          sudo cp -p "$RUNNER_TEMP/world.env" /etc/wylls/world.env; sudo cp -p "$RUNNER_TEMP/rpc.env" /etc/wylls/credentials/rpc.env
+          sudo systemctl restart wylls-herald wylls-gateway wylls-world4-judges || true
+      - name: The real judges under their own unit, with the real Node (they hold no key; the read server they ask is a stand-in)
+        if: always()
+        run: |
+          sudo mv /etc/systemd/system/wylls-world4-judges.service.d/trial.conf "$RUNNER_TEMP/judges.conf"; sudo systemctl daemon-reload
+          at=$(date '+%Y-%m-%d %H:%M:%S'); sudo systemctl restart wylls-world4-judges || true; sleep 12
+          echo "the real judges: $(systemctl is-active wylls-world4-judges || true), started again $(systemctl show -p NRestarts --value wylls-world4-judges) times"   # expected: active, 0
+          sudo journalctl -u wylls-world4-judges -o cat --no-pager --since "$at" | tail -20
+          sudo mv "$RUNNER_TEMP/judges.conf" /etc/systemd/system/wylls-world4-judges.service.d/trial.conf; sudo systemctl daemon-reload; sudo systemctl restart wylls-world4-judges || true
+      - name: What listens, and what answers from outside
+        if: always()
+        run: |
+          sudo ss -ltnpH | awk '{print $4, $6}' | sort
+          if sudo ss -ltnH | awk '{print $4}' | grep -E ':(41[0-9]{3})$' | grep -v '^127\.0\.0\.1:'; then echo "BAD a port of the game listens on more than this machine"; exit 1; fi
+      - name: Stopped on purpose, killed, and a read server that is late
+        if: always()
+        run: |
+          sudo systemctl stop wylls-keeper; sudo systemctl restart wylls-gateway; sleep 5
+          echo "a keeper stopped on purpose, after the gateway started again: $(systemctl is-active wylls-keeper || true)"
+          sudo systemctl start wylls-keeper; sleep 2; sudo systemctl kill -s KILL wylls-keeper; sleep 9
+          echo "a keeper that was killed, 9 s later: $(systemctl is-active wylls-keeper || true)"
+          sudo systemctl stop wylls-herald; sudo systemctl restart wylls-mcp-public || true; sleep 100
+          echo "the MCP server after 100 s without a read server:"; systemctl show -p ActiveState,Result,NRestarts wylls-mcp-public
+          sudo systemctl start wylls-herald; sleep 30
+          echo "… and 30 s after the read server is back: $(systemctl is-active wylls-mcp-public || true)"
+          sudo systemctl reset-failed; sudo systemctl start wylls-mcp-public
+      - name: Everything starts together, as after a reboot (not a real one)
+        if: always() && steps.fence.outcome == 'success'   # (the watch asks a public address when its own does not answer: never without the fence)
+        run: |
+          sudo systemctl stop 'wylls-*'; sleep 2; sudo systemctl start multi-user.target; sleep 45
+          for u in herald keeper world4-judges gateway mcp-public ai-supervisor tunnel; do echo "$(systemctl show -p ActiveEnterTimestampMonotonic --value "wylls-$u") $u $(systemctl is-active "wylls-$u" || true) restarts=$(systemctl show -p NRestarts --value "wylls-$u")"; done | sort -n
+          sudo systemctl start wylls-status.service || true; sudo journalctl -u wylls-status -o cat --no-pager | tail -40
+          sudo systemctl list-timers 'wylls-*' --all --no-pager
