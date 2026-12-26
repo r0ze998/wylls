@@ -570,6 +570,27 @@ pub fn transient_refusal(code: u32) -> bool {
     )
 }
 
+/// The System program's answer to a transfer of more than the payer has. The
+/// Reveal of an ordinary march pays for its accounts with such a transfer
+/// before it checks anything, and the code reads like `BadData`; the wide one
+/// compares first.
+const SYSTEM_SHORT: u32 = 1;
+
+/// keeper-marches: whether a Reveal was refused because its payer could not
+/// pay for the accounts it creates. That is the wallet's state, not the
+/// march's: the next version draws another one.
+pub(crate) fn payer_short(kind: &str, code: Option<u32>) -> bool {
+    match kind {
+        "reveal" => matches!(code, Some(err::INSUFFICIENT | SYSTEM_SHORT)),
+        "exp-reveal" => code == Some(err::INSUFFICIENT),
+        _ => false,
+    }
+}
+
+/// After so many refusals in a row others do not wait for a write any more
+/// ([`Engine::holds_back`]).
+const PATIENCE: u32 = 2;
+
 /// Kinds the group breaker never closes (time-critical or not a program write).
 fn group_exempt(kind: &str, class: Class) -> bool {
     class == Class::W
@@ -1058,6 +1079,19 @@ impl Engine {
             },
         );
         true
+    }
+
+    /// keeper-marches: whether [`Self::ensure`] turns `key` away for longer
+    /// than a moment: nobody knows yet what became of the version an earlier
+    /// process sent, or it was refused for good or again and again. A Reveal
+    /// that waits for this one's place goes ahead of it then.
+    pub fn holds_back(&self, key: &str, slot: u64) -> bool {
+        let refused = self.refusals.get(key);
+        let often = self.failures.get(key).is_some_and(|&n| n > PATIENCE);
+        self.held_replans.contains_key(key)
+            || self.adopted_ambiguous.contains(key)
+            || refused.is_some_and(|r| self.refusal_held(r, slot))
+            || (often && self.backoff.get(key).is_some_and(|&s| slot < s))
     }
 
     /// fix-keeper-backoff: one keeper pass begins (the refusal holds count
@@ -1987,7 +2021,7 @@ impl Engine {
         }
         for (k, o) in finished {
             if let Some(p) = self.pending.remove(&k) {
-                let refusal = refusal_of(&o);
+                let refusal = refusal_of(&o).filter(|c| !payer_short(p.spec.kind, *c));
                 let s = self.stats.entry(p.spec.kind.into()).or_default();
                 match &o {
                     Outcome::Landed {

@@ -341,6 +341,8 @@ struct Chain {
     seen: bool,
     /// The node refuses transactions until then ([`Self::fault`]).
     refuses: Duration,
+    /// Meanwhile it answers no read of the history.
+    deaf: Range<Duration>,
     /// Every third read that names one of these fails, between the keeper's
     /// read of the history and of the provinces; how many there were.
     flaky: HashSet<Address>,
@@ -616,6 +618,24 @@ impl Chain {
         Ok(())
     }
 
+    /// Another keeper posts the anchors of turn `bell`, now.
+    fn others_post(&mut self, bell: u32) {
+        let at = self.t0.elapsed();
+        let c = Ctx {
+            at,
+            slot: slot_at(at),
+            now: unix_at(at),
+            payer: Address::new_from_array([0xaa; 32]),
+        };
+        self.accounts.insert(c.payer, wallet(u64::MAX / 2));
+        let keys = Addresses::new(self.program, SEASON);
+        for region in 0..abi::REGIONS {
+            let k = keys.anchor(bell, region);
+            let done = self.post_anchor(&c, bell, region, 1, k, k);
+            done.expect("money for the rent");
+        }
+    }
+
     fn post_seed(
         &mut self,
         c: &Ctx,
@@ -791,8 +811,7 @@ impl Chain {
         put(&mut x, s::DEP_MASS, &me.troops.to_le_bytes());
         self.create(c.payer, a[9 + usize::from(d.target_i)], x)?;
         self.marches[march_of(d)].revealed = Some(c.at);
-        self.return_home(&a[2], d.transit_slot.into(), p.arrive_bell);
-        Ok(())
+        Ok(()) // (its village holds the army until it is settled)
     }
 
     /// One instruction of the program (accounts as `fclient::ix` orders
@@ -945,11 +964,21 @@ impl Chain {
                 t[tr::STATE] = tr::STATE_SETTLED;
                 Ok(())
             }
-            // (only for a march that was not revealed in time)
             Ix::SettleTransit => {
+                use l::transit as tr;
                 let d = body::SettleTransit::decode(data).expect("SettleTransit");
+                let next = u32_at(&self.accounts[&a[3]].data, l::province::RESOLVED_NEXT);
                 let slot = d.transit_slot.into();
-                let bell = u32_at(self.transit(&a[2], slot), l::transit::ARRIVE_BELL);
+                let t = self.transit(&a[2], slot);
+                let bell = u32_at(t, tr::ARRIVE_BELL);
+                if t[tr::STATE] != tr::STATE_SETTLED {
+                    return Err(err::TRANSIT_STATE);
+                }
+                let posted = self.anchor_time(&a[7], bell).ok_or(err::NO_ANCHOR)?;
+                let window = i64::from(S1_DEVNET_WORLD4.base.reveal_window);
+                if next <= bell || c.now < posted + window + BELL_SECS {
+                    return Err(err::TOO_EARLY);
+                }
                 self.return_home(&a[2], slot, bell);
                 Ok(())
             }
@@ -1061,6 +1090,10 @@ impl Chain {
     fn fault(&mut self, method: &str, p: &Value, now: Duration) -> Option<&'static str> {
         if method == "sendTransaction" && now < self.refuses {
             return Some("Node is behind by 42 slots");
+        }
+        let history = ["getSignaturesForAddress", "getTransaction"];
+        if self.deaf.contains(&now) && history.contains(&method) {
+            return Some("Failed to query long-term storage");
         }
         let named = |k: &Value| {
             let k: Address = k.as_str().expect("key").parse().expect("key");
@@ -1445,6 +1478,7 @@ fn chain(n: usize, orders: u32, marching: u32, age: u32, archive_after: i64) -> 
         fed: false,
         seen: false,
         refuses: Duration::ZERO,
+        deaf: Duration::ZERO..Duration::ZERO,
         flaky: HashSet::new(),
         reads: 0,
         slow: Duration::ZERO,
@@ -1571,10 +1605,14 @@ impl Run {
     /// [`Self::start`] in a world `age` turns old, archived after two days as
     /// World 4, with a keeper that can die: `name` is its directory's.
     async fn mortal(name: &str, age: u32) -> Run {
+        Run::kept(name, age, ORDERS / 5).await
+    }
+
+    async fn kept(name: &str, age: u32, marching: u32) -> Run {
         let dir = format!("wylls-keeper-pace-{name}-{age}-{}", std::process::id());
         let store = std::env::temp_dir().join(dir);
         let _ = std::fs::remove_dir_all(&store);
-        Run::on(Some(store), age, 67, ORDERS, ORDERS / 5).await
+        Run::on(Some(store), age, 67, ORDERS, marching).await
     }
 
     async fn on(
@@ -2078,8 +2116,9 @@ async fn fkc_pace_wallets_filled_after_hours_open_no_window_in_vain() {
 }
 
 /// A catch-up on a node in trouble: for ten minutes it refuses every
-/// transaction, and later a read now and then. Turns settle later, and no
-/// march is lost.
+/// transaction, and later a read now and then; and once, while windows are
+/// open, it answers no read of the history for three minutes. Turns settle
+/// later, and no march is lost.
 #[tokio::test(start_paused = true)]
 async fn fkc_pace_a_catch_up_on_a_failing_node_loses_no_march() {
     let mut r = Run::start(67, ORDERS).await;
@@ -2091,6 +2130,7 @@ async fn fkc_pace_a_catch_up_on_a_failing_node_loses_no_march() {
         c.advance();
         let at = Addresses::new(c.program, SEASON);
         c.refuses = back + TURN;
+        c.deaf = back + TURN * 2..back + TURN * 2 + Duration::from_secs(180);
         c.flaky = (0..36u32)
             .flat_map(|b| (0..abi::REGIONS).map(move |r| (b, r)))
             .map(|(b, r)| at.anchor(b, r))
@@ -2104,6 +2144,9 @@ async fn fkc_pace_a_catch_up_on_a_failing_node_loses_no_march() {
     assert!(behind[behind.len() - 1] <= 2, "{behind:?}");
     let reads = r.node.chain().reads;
     assert!(reads > 3, "{reads}");
+    let unread = std::mem::take(&mut r.errors);
+    say(&format!("  passes that ended in an error: {unread:?}"));
+    assert!(!unread.is_empty());
     r.check();
 }
 
@@ -2126,17 +2169,29 @@ async fn fkc_pace_late_landings_lose_no_march() {
 }
 
 /// Windows are open when a part of a pass ends: their anchors landed after the
-/// keeper had looked for them, or its process died and another one, which has
-/// read nothing yet, has just begun. Their marches are revealed before the next
-/// part begins, with what the keeper knows, and nothing else goes out.
+/// keeper had looked for them, or they are another keeper's; its process died
+/// and another one, which has read nothing yet, has just begun; or the node
+/// does not answer its reads of the history. Their marches are revealed before
+/// the next part begins, with what the keeper knows, and nothing else goes out.
 #[tokio::test(start_paused = true)]
 async fn fkc_pace_open_windows_are_served_between_the_parts_of_a_pass() {
-    for again in [false, true] {
+    for what in ["late", "another keeper's", "a new process", "no history"] {
         let mut r = Run::mortal("between", 0).await;
         r.until(TURN * 3).await;
-        r.opens_a_turn().await;
-        if again {
+        if what == "another keeper's" {
+            r.k.cfg.roles.retain(|role| role != "beacon");
+            r.until(end_of(3) + Duration::from_secs(20)).await;
+            r.node.chain().others_post(3);
+        } else {
+            r.opens_a_turn().await;
+        }
+        if what == "a new process" {
             r.starts_again(RESTART).await;
+        }
+        if what == "no history" {
+            let now = r.node.now();
+            r.node.chain().deaf = now..now + TURN;
+            assert!(r.k.refresh_discovery(None).await.is_err());
         }
         // (each Reveal that was sent, not what became of it)
         let reveals = |r: &Run| {
@@ -2150,12 +2205,30 @@ async fn fkc_pace_open_windows_are_served_between_the_parts_of_a_pass() {
         let mut did = StepReport::default();
         let served = r.k.marches_between(now.slot, now.unix_timestamp, &mut did);
         served.await.unwrap();
-        assert_eq!(r.node.chain().unrevealed(), 0, "{again}");
-        assert!(did.sent > 0, "{again}");
-        assert_eq!(did.sent, reveals(&r) - before, "{again}");
-        // (all other writes of a new process wait until it has read the rest)
-        assert_eq!(r.k.engine.feed_writes_allowed(), !again);
+        assert_eq!(r.node.chain().unrevealed(), 0, "{what}");
+        assert!(did.sent > 0, "{what}");
+        assert_eq!(did.sent, reveals(&r) - before, "{what}");
+        // (all other writes wait until the keeper has read the rest)
+        let read = !["a new process", "no history"].contains(&what);
+        assert_eq!(r.k.engine.feed_writes_allowed(), read, "{what}");
         r.check();
+    }
+}
+
+/// A keeper whose only role is to post the anchors reads no history. The one
+/// before it did, and has kept it: a new process looks there for open windows,
+/// and then it posts as before.
+#[tokio::test(start_paused = true)]
+async fn fkc_pace_a_keeper_of_anchors_alone_goes_on_after_a_restart() {
+    let mut r = Run::kept("anchors", 0, 0).await;
+    r.until(TURN * 2).await;
+    r.starts_again(RESTART).await;
+    r.k.cfg.roles = vec!["beacon".into()];
+    r.until(TURN * 6).await;
+    let c = r.node.chain();
+    for turn in 0..5 {
+        let posted = c.opened.iter().filter(|o| o.0 .0 == turn).count();
+        assert_eq!(posted, usize::from(abi::REGIONS), "turn {turn}");
     }
 }
 
