@@ -154,7 +154,8 @@ class T(unittest.TestCase):
         # A name that matches nothing ends in "running 0 tests", exit 0. So the run is piped into a log and the next line
         # counts it: the same names, each with a test of its own, and a --min of at least 1. Two other forms are as strict:
         # the simulator's step looks up each name in its log, and a test may write the file (`..._OUT=`) the next step reads.
-        counted = other = 0
+        # A run of a whole package needs no count; one that is piped has it, and every pipe keeps cargo's exit code (pipefail).
+        counted = other = whole = 0
         for path in sorted(glob.glob(os.path.join(ROOT, '.github', 'workflows', '*.yml'))):
             with open(path, encoding='utf-8') as f:
                 lines = [l.strip() for l in f]
@@ -162,7 +163,11 @@ class T(unittest.TestCase):
                 names = filters(line)
                 at = f'{os.path.basename(path)}:{i + 1}: {line}'
                 self.assertFalse(names is not None and line.endswith('\\'), f'one line, or its names are not seen here: {at}')
-                if not names:
+                piped = names is not None and '| tee ' in line
+                if piped:
+                    begin = max(k for k in range(i) if re.fullmatch(r'run: [|>]-?', lines[k]))
+                    self.assertTrue(any(re.fullmatch(r'set -(eu)?o pipefail', l) for l in lines[begin + 1:i]), f"cargo's exit code is lost: {at}")
+                if not names and not piped:
                     continue
                 if line.endswith('| tee /tmp/sim-tests.log'):
                     self.assertTrue(any('grep -qx "test $t ... ok" /tmp/sim-tests.log || {' in l for l in lines[i:i + 12]), at)
@@ -177,11 +182,13 @@ class T(unittest.TestCase):
                 nxt = shlex.split(lines[i + 1])
                 self.assertRegex(' '.join(nxt[:3]), r'^python3 -I (\.\./)?scripts/ci/cargo-test-count\.py$', at)
                 self.assertEqual(nxt[3], shlex.split(line)[-1], at)
-                self.assertGreaterEqual(int(nxt[nxt.index('--min') + 1]), len(names), at)
+                self.assertGreaterEqual(int(nxt[nxt.index('--min') + 1]), max(1, len(names)), at)
                 self.assertEqual([nxt[k + 1] for k, w in enumerate(nxt) if w == '--name'], names, at)
-                counted += 1
-        self.assertGreaterEqual(counted, 19, 'the runs that named their tests on 2026-12-26')
-        self.assertEqual(other, 3)
+                counted += bool(names)
+                whole += not names
+        self.assertGreaterEqual(counted, 18, 'the runs that named their tests on 2026-12-26')
+        self.assertGreaterEqual(whole, 2, 'frontier-abi with the wide land, and with the siege reservations too')
+        self.assertEqual(other, 4, 'the simulator\'s three runs and the one that writes a file for the next step')
 
 
 if __name__ == '__main__':
