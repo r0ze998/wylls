@@ -11,6 +11,12 @@
 //                                  land as the resident sees it this turn (obs.wideLand), read after the reconcile
 //   territory                      (optional, a local wide-land world: territory.mjs createTerritoryEyes) `look(obs, st)` →
 //                                  the resident's own land and the tiles it could claim (obs.territory), read before `wide`
+//   war                            (optional, launch-lane3: the devnet client's `--marches`) `look(obs)` → what the resident
+//                                  sees of its own armies and of the castles it may march to (obs.war, war.mjs), read last
+//                                  before the decision's own inputs. Its march is the brain's own order: with a `plan` the
+//                                  plan's step keeps the turn. A turn whose best order waits only for a province that is
+//                                  one turn late is kept for it for a few minutes (`war-wait`), and a sleeping resident
+//                                  wakes for a march it can order.
 //   bellNow()                      the chain's turn after the send (the later turn books the action, as the operator
 //                                  residents book theirs: local-play-operator-residents.mjs)
 //   halted()                       the operator's halt file (resident.mjs charter.haltFile): a pause, results still read
@@ -33,6 +39,7 @@
 //                                  a charging provider needs `allowModel` (the client's explicit flag).
 import { localCandidates, decideLocal, noteOutcome, seenOf, trackVillage, villageOre, refusedForResources, LOCAL_LIMITS, BELLS_PER_DAY } from './brain.mjs';
 import { territorySeen } from './territory.mjs';
+import { turnKeptFor, wakesForMarch, warSeen } from './war.mjs';
 import { noteCaravan, noteCaravanFeed } from './caravan.mjs';
 import { blockedWhy, beginLine, openLines, enterWorld, prune, OPEN_LINE_MS } from './journal.mjs';
 import { expire as expireCommits, take as takeCommits, landed as landedCommit, openView as openCommits, commitStats, affordCheck } from './commit.mjs';
@@ -45,7 +52,7 @@ export const PASSING = Object.freeze(new Set(['LocalActNoAnswer', 'LocalActFaile
 
 const fieldsFor = order => (order.name === 'Join' ? { ...order.fields, session_expiry: BigInt(order.fields.session_expiry) } : order.fields);
 
-export async function localStep({ store, observe, send, follow, bellNow, halted = () => false, log = () => {}, provider = null, limits = LOCAL_LIMITS, nowMs = () => Date.now(), plan = null, wide = null, territory = null, goals = null, commits = null, allowModel = false }) {
+export async function localStep({ store, observe, send, follow, bellNow, halted = () => false, log = () => {}, provider = null, limits = LOCAL_LIMITS, nowMs = () => Date.now(), plan = null, wide = null, territory = null, war = null, goals = null, commits = null, allowModel = false }) {
   const st = store.state;
   const obs = await observe();
   if (!obs || obs.unreadable) { log('observe', { outcome: 'unreadable', why: obs?.unreadable ?? 'no answer' }); return { did: 'unreadable' }; }
@@ -97,6 +104,12 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
     const seen = obs.wideLand ? JSON.stringify(seenOf(obs).wide).replace(/[0-9]+/g, '#') : null;   // (said when it changes, not each turn's numbers)
     if (seen && st.wideSeen !== seen) { st.wideSeen = seen; log('wide', { what: 'seen', bell: obs.bell, ...seenOf(obs).wide }); }
   }
+  // (launch-lane3, `--marches`: my armies and the castles they may march to — reads only; what I see is said when it changes)
+  if (war && obs.holding) {
+    try { obs.war = await war.look(obs); } catch (e) { obs.war = { on: false, why: `war look failed: ${String(e?.message ?? e).slice(0, 160)}` }; }
+    const seenW = JSON.stringify(warSeen(obs.war));
+    if (st.warSeen !== seenW) { st.warSeen = seenW; log('war', { what: 'seen', bell: obs.bell, ...warSeen(obs.war) }); }
+  }
   // (civbench-impl P1, `--goals`: the world's goals, pushed into every turn's observation — read even before a village:
   //  then the public posting only, as the page — and said once per turn in the log, a `goals` line)
   if (goals) {
@@ -132,12 +145,18 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
   const blocked = blockedWhy(st, obs.bell, nowMs());
   if (blocked) return { did: 'blocked', why: blocked, bell: obs.bell };
   // (a plan in progress is looked at every turn; the brain's idle back-off is for the brain's own waits)
-  if (obs.bell < st.nextDecisionBell && !(plan && st.planActive)) return { did: 'asleep', until: st.nextDecisionBell, bell: obs.bell };
+  // (nor does it keep a march waiting that can be ordered now: one look a turn is taken up for that)
+  const wakes = !!war && st.warWoke !== obs.bell && wakesForMarch(obs, st, obs.bell);
+  if (obs.bell < st.nextDecisionBell && !(plan && st.planActive) && !wakes) return { did: 'asleep', until: st.nextDecisionBell, bell: obs.bell };
   const day = Math.floor(obs.bell / BELLS_PER_DAY);
   if (st.day.n !== day) st.day = { n: day, acts: 0 };
   // decide
   const c = localCandidates(obs, st, { limits });
   if (st.day.acts >= limits.actionsPerDay) c.candidates.forEach(x => { x.held = [...(x.held ?? []), `the day's ${limits.actionsPerDay} actions are used`]; });
+  // (launch-lane3: no decision is counted for a turn that is kept for a march or an army — the next look asks again)
+  const kept = war && !plan ? turnKeptFor(c.candidates, obs) : null;
+  if (kept) return { did: 'war-wait', bell: obs.bell, why: kept };
+  if (wakes) st.warWoke = obs.bell;
   let planned = null;
   // (ws13-territory: the tile of my next village's site is the brain's own order, not a plan step — workstream 04's plan
   //  store knows no TerritoryClaim —: when it can be asked this turn, the plan is not asked for a step and stays as it is)

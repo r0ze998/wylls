@@ -24,6 +24,7 @@
 // a devnet season sees the same player view whether or not the gateway's routes answered. Nothing here shows the map;
 // `wideTargetsOf` hands the wide claim card coordinates only.
 import { DEVNET_ACT_CONTEXT_PATH, DEVNET_ACT_INFO_SCHEMA, DEVNET_ACT_NAMES, devnetLane, postLocalAct } from './flocalplay-act.mjs';
+import { DEVNET_SPONSORED_MARCH_COMMANDS } from './fsponsored-act.mjs';
 import { decode, encode } from '../sdk/base58.mjs';
 
 export { DEVNET_ACT_NAMES };
@@ -69,7 +70,11 @@ export function devnetPlayOf(v, { origin, programId, season, seasonId, rulesetHa
   //  them — what a player who started with the browser key, fbrowserkey.mjs, can send; empty without --sponsor-acts)
   const sponsoredActs = Object.freeze(sponsoredJoin && object(v.actions) && v.actions.sponsored === true && Array.isArray(v.actions.commands)
     ? v.actions.commands.filter(n => typeof n === 'string' && lane.names.includes(n)) : []);
-  return Object.freeze({ relay: origin, programId, seasonAddress: season, seasonId, rulesetHash, lane, sponsoredJoin, sponsoredVillage, sponsoredActs, feeds });
+  // (launch-lane3, item25-depart: the marches whose fee and escrow the operator pays for such a player, behind a switch of
+  //  its own — `--sponsor-marches`, off by default —; empty when it is off, and for a gateway from before the switch)
+  const sponsoredMarches = Object.freeze(object(v.marches) && v.marches.sponsored === true && Array.isArray(v.marches.commands)
+    ? v.marches.commands.filter(n => DEVNET_SPONSORED_MARCH_COMMANDS.includes(n)) : []);
+  return Object.freeze({ relay: origin, programId, seasonAddress: season, seasonId, rulesetHash, lane, sponsoredJoin, sponsoredVillage, sponsoredActs, sponsoredMarches, feeds });
 }
 
 /**

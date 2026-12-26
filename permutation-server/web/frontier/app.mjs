@@ -22,7 +22,7 @@ import { localPlayRequested, localLauncherRequested, openLocalPlayGate, localPla
 import { localPersistPage } from './flocalplay.mjs';
 import { sessionSettled } from './flocalplay-session.mjs';
 import { currentEphemeralWallet } from './fephemeral-wallet.mjs';
-import { staleBannerView, endedBannerView, rereadLabel } from './stale-banner.mjs';
+import { staleBannerView, endedBannerView, settlingBannerView, rereadLabel } from './stale-banner.mjs';
 import { isNotOpen, notOpenBannerView, readWorldOpen } from './world-not-open.mjs';
 import { createWorldWatch, worldStateOf, worldEndedWord } from './flocalplay-ended.mjs';
 // B21: the launcher that stopped answering (a plain line, not only the dial's red mark) and the test-world box that is told
@@ -50,6 +50,7 @@ import { FOG_RULES, LOCAL_FOG, createFogger, fogActive, fogModeOf, fogMemoryKey,
 import { mountTerritoryTiles, territoryLand, tagNations, territoryCandidates, ownTileAnchors, createTerritoryMemory, territoryMemoryKey, rememberTerritory, rememberedOf } from './map/territorytiles.mjs';
 import { territoryMapReads } from './controller.mjs';
 import { placeHomeNotice } from './controller.mjs';
+import { noWayTo } from './controller.mjs';
 import { surveyInput } from './map/viewer.mjs';
 import { fxNow, setBlankChart } from './map/chart.mjs';   // (milliseconds on the effects clock; the fog of war's plain paper)
 import { reducedMotion } from './map/camera.mjs';
@@ -94,9 +95,10 @@ import { setBoardCharacters, landingAge } from './people/onboard.mjs';
 import { placeName, villageLine } from './map/names.mjs';
 import { lastWalletName } from '../wallet.mjs';
 import { SEASON_STATUS_TEXT, clientText, factionName, TIERS, BUILDINGS, FATES, unitCount } from './fi18n.mjs';
+import { againTexts } from './fagain.mjs';
 import { L, fmtNum, mountLangToggle, onLangChange, lang, t as tKey, EN, normalizeKey } from '../lang.mjs';
 import { toHex } from '../sdk/bytes.mjs';
-import { html, setHtml } from '../util.mjs';
+import { html, raw, setHtml } from '../util.mjs';
 import * as returnSum from './hud/returnsum.mjs';
 import * as returnWords from './hud/returnwords.mjs';
 import * as returnRead from './hud/awayread.mjs';
@@ -391,6 +393,8 @@ function renderChip() {
     if (!FS.worldEnded && FS.launcherLost) Object.assign(v, launcherLostBannerView({ kept: FS.localPlay?.wideLand || FS.localPlay?.clockScale ? false : undefined }));
     // (page-not-open-yet) the world is not created yet: said here, calmly, with when it opens — never on the red line
     if (FS.notOpen && !FS.season && !FS.worldEnded && !FS.launcherLost) Object.assign(v, notOpenBannerView(FS.notOpen));
+    // (loud-keeper) the world's turns are resolved late or not at all: stale-banner.mjs says whether this or what stands on the line goes first
+    Object.assign(v, settlingBannerView(FS.record, v));
     if (banner.dataset && (banner.dataset.notOpen === '1') !== !!v.notOpen) { if (v.notOpen) banner.dataset.notOpen = '1'; else delete banner.dataset.notOpen; }
     if (banner.dataset && (banner.dataset.lost === '1') !== !!v.lost) { if (v.lost) banner.dataset.lost = '1'; else delete banner.dataset.lost; }
     banner.hidden = v.hidden;
@@ -658,7 +662,8 @@ export function panelMarkup(FS, d = drawerOf(FS)) {
   if (d.kind === 'report') return [...parts, reportScreen.render(FS, mineOf(FS.holdings), { ownerOf: reportOwner, forecastOf: (id, bell) => forecastFor(uiStorage, scope()?.seasonId, id, bell) })];
   if (d.kind === 'march' || d.kind === 'inspect') {
     // an order being written on the map is the one document in the drawer (hud/marchcard.mjs); else what is selected
-    if (FS.compose) return [...parts, marchCard.render(FS)];
+    // (launch-lane3: a player who started with this browser's own key reads the card without its words about a wallet)
+    if (FS.compose) { const card = marchCard.render(FS), own = FS.guestCard; return [...parts, own ? raw(own(card)) : card]; }
     // tiles picked on the map for a Scout's exploration (map/actions.mjs): the explore card stands with the map too
     if (FS.explore?.host && FS.mode === 'play') return [...parts, exploreScreen.render(FS)];
     if (FS.selected) parts.push(inspect.render(FS, terrainRef, mapRef?.art?.activities ?? null), protoLandCard());
@@ -1778,6 +1783,16 @@ function refusalText(code, hit = null) {
   if (code === 'PlannerBudget') return () => L`道を調べきれませんでした（届かないとは限りません）`;
   return NOTE_TEXT.unreachable;
 }
+/**
+ * (launch-lane3 2026-12-25) A tile the open order certainly cannot go to — water, a mountain, no way round them, too far — is
+ * answered on the map with the rule, as it is for a host in hand (mapTap), and the draft keeps the place it had: it took the
+ * tile, and the order then stood with no road and its seal off. True when it was said.
+ */
+function saidNoWay(hit) {
+  const no = noWayTo({ p: hit.p, q: hit.q, tile: hit.idx });
+  if (no) mapNote(hit, refusalText(no, hit));
+  return !!no;
+}
 /** The map's live line (`#map-summary`): `say()` gives its words, again when the language changes. */
 let summarySay = null;
 function summary(say) { summarySay = say; setText('map-summary', say()); }
@@ -2014,6 +2029,10 @@ function renderHand() {
   renderLocalRevealStrip();
   reconcileExpedition();
   const model = handNow();
+  // (launch-lane3 2026-12-25) the village on the card is the open village: the bar finds its card by the selected tile, its orders go
+  // to the open village (controller.mjs activeHolding), and a chip, a feed line, a pin or a search hit selects a village's tile without
+  // opening it — the card of village B then trained, built and harvested for village A
+  if (model?.kind === 'village' && model.subject.holdingIndex !== (FS.activeHolding ?? 0)) { FS.activeHolding = model.subject.holdingIndex; invalidate('panel', 'tabs', 'rail'); }
   // (buildings on tiles: the lens goes with its card — the build card closed, another village or host chosen)
   if (FS.buildPick && model?.pop !== 'build' && mapRef?.picking) { try { mapRef.pickCancel(); } catch { /* the board's own */ } }
   syncRaisePreview(model);
@@ -2274,6 +2293,18 @@ function handHost(id) {
   FS.explore = null; FS.mapNote = null; FS.actor = null;
   invalidate('map', 'panel', 'tabs');
 }
+/**
+ * (launch-lane3 2026-12-25) Village `i` is about to be opened from outside the bar — its number on the plate, the plate pressed again,
+ * the hosts and the exploration screens: a card of ANOTHER village still in the bar is put away, as its 「閉じる」 does — but the
+ * keyboard stays on what was pressed. It would order for `i`, or (renderHand) take the open village back. A host in hand stays: its
+ * orders go to its own village.
+ */
+function dropOtherVillageCard(i) {
+  const sub = hand.subjectOf(FS);
+  if (sub?.kind === 'village' && sub.holdingIndex !== i) putHandAway();
+}
+/** What the hand holds is put away, with its card and its selection (「閉じる」, which then gives the keyboard to the map). */
+function putHandAway() { clearInspection(FS); clearOutbound(FS); endPick(); FS.selected = null; FS.hand = null; FS.inspectOpen = false; FS.actor = null; FS.mapNote = null; FS.explore = null; invalidate('map', 'panel', 'tabs', 'rail'); }
 /** Select one of the viewer's hosts wherever it stands: its tile is the selection and it has the hand. `fly`: bring it into view. */
 function selectHost(row, { fly = false } = {}) {
   if (!row) return false;
@@ -3537,7 +3568,7 @@ const S1_NEWS = new Set(['CARAVAN_RAIDED', 'RAID_OPENED', 'CARAVAN_SETTLED', 'VA
 /** The ends of caravans the away reader read: a caravan gone from the road's list is no longer "state unknown" once read. */
 const awayEnds = records => { for (const x of records ?? []) if (x.record?.name === 'CARAVAN_SETTLED' || x.record?.name === 'CARAVAN_RAIDED') { const k = returnSum.caravanKey(x.record); if (k) caravanWatchOf(FS).ended(k); } };
 /** The away head notice's words: what the summary covers and what "seen" will do (or why it is not offered). */
-const awayHeadText = (s, saved = undefined) => `${returnWords.headText(s)} ${saved === undefined ? returnWords.confirmText(s) : returnWords.confirmedText(saved)}`;
+const awayHeadText = (s, saved = undefined) => `${returnWords.headText(s, FS.guest)} ${saved === undefined ? returnWords.confirmText(s) : returnWords.confirmedText(saved, FS.guest)}`;
 /** The shortest time between two reads of the away pages after the last one read (awayPump). */
 const AWAY_MORE_MS = 2000;
 let awayMoreAt = 0;
@@ -3615,18 +3646,22 @@ function awayTake() {
   const sc = awayScopeNow();
   const out = awayQueue.splice(0).filter(x => sc !== null && x.scope === sc);
   awayPump();
-  return out;
+  return out.map(awayWorded);
 }
 /** One item of the away summary as a notice; `awayOf` keeps the item so that a change of language words it again. */
 const awayItem = i => ({ id: `aw:${i.seq}`, kind: i.battle ? 'battle' : 's1', bell: i.bell, text: returnWords.itemText(i), hint: returnWords.itemDetail(i) || undefined, awayOf: i, ...(i.at ? { p: i.at.p, q: i.at.q, ...(Number.isInteger(i.at.tile) ? { tile: i.at.tile } : {}) } : {}), ...(i.battle ? { battle: i.battle } : {}) });
+/** The summary's own notice, in the words of this moment: the page's language, and whether this player has a wallet (`FS.guest`). */
+const awayWorded = x => (x.away?.summary ? { ...x, text: awayHeadText(x.away.summary, x.away.saved) } : x);
 /** The away notices in the page's language (they are kept as words; the language may change after they were told). */
 // (B11, loop-play2: and every other notice, by the words it keeps in every language — hud/words.mjs)
-const reword = () => { if (FS.feed?.some(x => x.awayOf || x.away || x.words)) FS.feed = FS.feed.map(x => (x.awayOf ? { ...x, text: returnWords.itemText(x.awayOf), hint: returnWords.itemDetail(x.awayOf) || undefined } : x.away?.summary ? { ...x, text: awayHeadText(x.away.summary, x.away.saved) } : reworded(x))); };
+const reword = () => { if (FS.feed?.some(x => x.awayOf || x.away || x.words)) FS.feed = FS.feed.map(x => (x.awayOf ? { ...x, text: returnWords.itemText(x.awayOf), hint: returnWords.itemDetail(x.awayOf) || undefined } : x.away?.summary ? awayWorded(x) : reworded(x))); };
 onLangChange(() => { reword(); try { renderFeed(); } catch { /* before the page is built */ } });
-let feedBell = null;
+let feedBell = null, feedGuest;
 /** Compare what the page knows with the last tick's; new changes become notifications; a new bell folds the last one into a summary. */
 function tickFeed() {
   if (FS.mode !== 'play' || !FS.citizen || !FS.chronicle) return;
+  // (launch-lane3: whether this player has a wallet is known only after the gateway's answer, and the record is read before it: what was told until then is worded again — and awayTake words what still waits)
+  if (feedGuest !== FS.guest) { feedGuest = FS.guest; reword(); invalidate('panel'); }
   const snap = feed.snapshot(FS, undefined, feedPrev);
   let fresh = [...feed.diffFeed(feedPrev, snap), ...(!s1On() ? [] : awayTake())];
   // (fix-loop22, LP22-4: the viewer's own clashes outlive their march rows — the report list, "Other → Battles", the guide)
@@ -3720,7 +3755,7 @@ function statusNow() {
   // (fix-opening, Q-LP86-1 (a): a "done" held while the first village's sheet is up — hud/feed.mjs openingHold — is told
   //  in full once the sheet is down: its time counts from then)
   if (openingWaits() && n?.ok) noticeSeen.at = Date.now();
-  const st = status.statusOf(FS, { age: Date.now() - noticeSeen.at, canRetry: !!FS.lastAct });
+  const st = status.statusOf(FS, { age: Date.now() - noticeSeen.at, canRetry: !!FS.lastAct && againTexts.pressHelps?.(n) !== false });
   // a hook for effects and sound (they are another track's): `wylls:status` {state: busy | done | refused | null, act} when it changes
   const key = st?.state ?? null;
   if (key !== statusShown) {
@@ -4268,7 +4303,7 @@ function renderMinimap() {
     const recs = miniOverview.recs;
     const sv = FS.survey ?? null, pulse = !!sv?.home && !sv.showAll && !reducedMotion();
     minimap.paintMinimap(cv.getContext('2d'), { recs, revision: miniOverview, rings: ringsOpenNow(), seeded: worldNow().seeded ?? null, own: (FS.holdings ?? []).map(h => ({ p: h.p, q: h.q })),
-      view: mapRef.shown ?? mapRef.view, size: mapRef.size(), quad: mapRef.viewQuad?.() ?? null, px, dpr, lens: FS.view.lens ?? 'realm', pins: FS.pins ?? [], survey: sv, now: fxNow() });
+      view: mapRef.shown ?? mapRef.view, size: mapRef.size(), quad: mapRef.viewQuad?.() ?? null, px, dpr, lens: FS.view.lens ?? 'realm', pins: FS.pins ?? [], survey: sv, now: pulse ? fxNow() : 0 });   // (0: with less motion the pip's ring stands, the same at every paint)
     // the viewer's pip breathes: a few small repaints a second while it shows
     if (pulse && !miniPulse) miniPulse = setTimeout(() => { miniPulse = null; renderMinimap(); }, 110);
   });
@@ -4637,6 +4672,8 @@ function cycleHolding(dir) {
 
 /** Close the drawer ("Map", the drawer's ×, Escape): back to the world. */
 function shutDrawer({ focus = false } = {}) {
+  // (lane6, 2026-12-26) The order card goes as its own 「やめる」 puts it away. The order stood on, so the card was back at once: its × and Escape did nothing
+  if (FS.mode === 'play' && FS.compose && !FS.compose.sending && drawerOf(FS)?.kind === 'march') ACTIONS['compose-close']();
   clearInspection(FS); clearOutbound(FS);
   // the details of what the hand holds were open: they close, the hand keeps its thing
   if (FS.mode === 'play' && FS.inspectOpen && drawerOf(FS)?.kind === 'inspect' && hand.subjectOf(FS)) { FS.inspectOpen = false; invalidate('map', 'panel', 'tabs', 'rail'); if (focus) handEl?.querySelector('.hand-btn')?.focus?.({ preventScroll: true }); return; }
@@ -4784,12 +4821,14 @@ export const HUD_ACTIONS = {
   'proto-march-best': d => protoMarchBest({ p: num(d.p), q: num(d.q), tile: num(d.tile) }),
   'proto-more': () => { FS.hand = { ...(FS.hand ?? {}), more: FS.hand?.more ? undefined : true }; invalidate('panel'); renderHand(); },
   'proto-ticker': () => { if (FS.proto) { FS.proto.tickerOpen = !FS.proto.tickerOpen; renderProto(); } },
+  // (launch-lane3) the inspector's 「ここを進軍の行き先にする」: a tile no march can reach is answered on the map, as a tap on it is
+  'dest-from-map': () => (FS.compose && Number.isInteger(FS.selected?.idx) && saidNoWay(FS.selected) ? undefined : ACTIONS['dest-from-map']()),
   // ---- the hand (hud/hand.mjs): the bar's buttons and its cards
   'hand-pop': d => { const sub = hand.subjectOf(FS); if (!sub) return; setPop(d.pop && hand.popOf(FS, sub) !== d.pop ? d.pop : null); },
   'hand-host': d => handHost(d.host || null),
   'hand-next': () => nextHost(1),
   // 進軍: the board is armed as soon as a host that can march has the hand; the button opens the line that says how far it may go
-  'hand-march': () => { const sub = hand.subjectOf(FS); if (sub?.kind === 'host') setPop(hand.popOf(FS, sub) === 'march' ? null : 'march'); },
+  'hand-march': () => { const sub = hand.subjectOf(FS); if (sub?.kind === 'host' && !FS.marchShut?.()) setPop(hand.popOf(FS, sub) === 'march' ? null : 'march'); },
   // 村へ戻す: a march like any other, with the village as its destination; the order card is its confirmation
   'hand-return': async d => {
     const sub = hand.subjectOf(FS);
@@ -4816,7 +4855,7 @@ export const HUD_ACTIONS = {
   'hand-n': d => { FS.hand = { ...(FS.hand ?? {}), n: num(d.n) }; invalidate('panel'); },
   'hand-troops': d => { FS.hand = { ...(FS.hand ?? {}), troops: num(d.n), troopsAll: d.all === '1' }; invalidate('panel'); },
   'hand-info': () => { clearInspection(FS); clearOutbound(FS); endPick(); FS.inspectOpen = true; FS.hand = { ...(FS.hand ?? {}), pop: null }; FS.tab = 'map'; invalidate('map', 'panel', 'tabs', 'rail'); },
-  'hand-close': () => { clearInspection(FS); clearOutbound(FS); endPick(); FS.selected = null; FS.hand = null; FS.inspectOpen = false; FS.actor = null; FS.mapNote = null; FS.explore = null; invalidate('map', 'panel', 'tabs', 'rail'); $('frontier-map')?.focus?.({ preventScroll: true }); },
+  'hand-close': () => { putHandAway(); $('frontier-map')?.focus?.({ preventScroll: true }); },
   'hand-turn': () => { FS.dialOpen = true; closeTermPop(); renderDialPop(); $('dial-pop')?.querySelector('button')?.focus?.({ preventScroll: true }); },
   'hand-far': d => farChoice(d.how),
   // the orders of the bar and its cards: the controller's own, and the card closes once the order is accepted
@@ -4855,6 +4894,8 @@ export const HUD_ACTIONS = {
     const open = drawerOf(FS)?.kind === d.tab;
     // on a phone a press on the open tab while the sheet rests at its peek lifts the sheet instead
     if (open && phone() && sheetRef?.state() === 'peek') { sheetRef.set('half'); return; }
+    // ("Map" pressed under the order card: the order stays, as before)
+    if (d.tab === 'map' && open === false && drawerOf(FS)?.kind === 'march') return;
     if (d.tab === 'map' || open) { shutDrawer(); return; }
     FS.report = null; FS.practice = null; FS.guideOpen = false;
     ackHomeGrant();
@@ -4893,13 +4934,13 @@ export const HUD_ACTIONS = {
     if (v && hs.length > 1) {
       const at = hs.map(h => (c => Math.hypot(c.x - v.x, c.y - v.y))((x => project(x.q, x.r))(tileHex(h.p, h.q, h.tile))));
       const i = at.indexOf(Math.min(...at));
-      if (i >= 0 && i !== (FS.activeHolding ?? 0)) { FS.activeHolding = i; invalidate('panel', 'rail'); }
+      if (i >= 0 && i !== (FS.activeHolding ?? 0)) { dropOtherVillageCard(i); FS.activeHolding = i; invalidate('panel', 'rail'); }
     }
   },
   'holding-go': d => {
     const i = num(d.i), h = FS.holdings?.[i];
     if (!h) return;
-    clearWideSelect(FS);
+    clearWideSelect(FS); dropOtherVillageCard(i);
     FS.activeHolding = i;
     const c = (x => project(x.q, x.r))(tileHex(h.p, h.q, h.tile));
     camKeep.touch();
@@ -5109,7 +5150,7 @@ export const HUD_ACTIONS = {
     const p = num(d.p), q = num(d.q), site = num(d.site), gen = num(d.gen);
     const i = (FS.holdings ?? []).findIndex(o => o.p === p && o.q === q && o.site === site && (o.gen ?? 0) === gen);
     if (i < 0) { invalidate('panel'); return; }
-    clearWideSelect(FS);
+    clearWideSelect(FS); dropOtherVillageCard(i);
     FS.activeHolding = i; FS.explore = null;
     invalidate('panel', 'tabs', 'rail', 'map');
   },
@@ -5175,7 +5216,7 @@ export const HUD_ACTIONS = {
   'explore-village': d => {
     const i = num(d.i), h = FS.holdings?.[i];
     if (!h || FS.mode !== 'play') return;
-    clearWideSelect(FS);
+    clearWideSelect(FS); dropOtherVillageCard(i);
     FS.activeHolding = i; FS.explore = null; leaveReport(); FS.tab = 'hosts';
     invalidate('panel', 'tabs', 'rail', 'map');
     ACTIONS['explore-check']?.();
@@ -6196,7 +6237,7 @@ export async function boot() {
         const c = FS.compose;
         // (2026-11-17, ⑦: the refusal is said only by the request that asked for THIS place of THIS draft in THIS world —
         //  draftAims: the place's own object, taken before the wait — not for a place the person chose since)
-        if (FS.mode === 'play' && c && !c.sending && Number.isInteger(hit.idx) && !(hit.p === c.origin.p && hit.q === c.origin.q && hit.idx === c.host.tile)) {
+        if (FS.mode === 'play' && c && !c.sending && Number.isInteger(hit.idx) && !(hit.p === c.origin.p && hit.q === c.origin.q && hit.idx === c.host.tile) && !saidNoWay(hit)) {
           const world = momentWorld(), going = ACTIONS['dest-from-map'](), aim = c.dest;
           Promise.resolve(going).then(() => { if (draftAims(c, aim, world) && c.routeError) mapNote(hit, refusalText(c.routeError, hit)); }).catch(() => {});
         }

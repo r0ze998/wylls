@@ -18,6 +18,7 @@
 import { ringPosition } from './map/wide.mjs';
 import { accountsFor, buildShape } from './fplay.mjs';
 import { seasonAddresses } from './faddr.mjs';
+import { againOf, againPart } from './fagain.mjs';
 import { localDepartSigned } from './flocalplay-depart.mjs';
 import { LOCAL_ACT_CONTEXT_PATH, LOCAL_ACT_CONTEXT_SCHEMA, LOCAL_ACT_SEASON_ID, LOCAL_ACT_LOADED_LIMIT, DEVNET_ACT_CONTEXT_PATH } from './flocalplay-act.mjs';
 import { profileForHash } from '../sdk/frontier/profile.mjs';
@@ -216,7 +217,7 @@ export async function postLocalMarch(origin, path, body, { fetch: fetcher = (...
   } catch { fail('LocalMarchNoAnswer'); } finally { clearTimeout(timer); }
   check(typeof raw === 'string' && raw.length <= LOCAL_MARCH_MAX_BYTES, 'LocalMarchTooLarge');
   let value; try { value = JSON.parse(raw); } catch { fail('LocalMarchNoAnswer'); }
-  if (!res.ok) throw Object.assign(new Error('refused'), { code: codeOf(value, 'LocalMarchRefused'), refused: true, status: res.status, detail: value?.detail });
+  if (!res.ok) throw Object.assign(new Error('refused'), { code: codeOf(value, 'LocalMarchRefused'), refused: true, status: res.status, detail: value?.detail, ...againOf(value, res.headers) });
   return value;
 }
 
@@ -320,7 +321,7 @@ export function createLocalMarchSender({ allowed, open, identity, rulesetHash, s
       return {
         storage, bookKey,
         async submit(req) {
-          const no = code => ({ ok: false, code, error: code });
+          const no = (code, e = null) => ({ ok: false, code, error: code, ...againPart(e) });
           let attempted = false, sig = null;
           try {
             check(req?.name === 'Depart', 'LocalMarchNotAllowed');
@@ -349,8 +350,8 @@ export function createLocalMarchSender({ allowed, open, identity, rulesetHash, s
             return { ok: true, signature: sig, ...(answer.status === 'unknown' ? { outcome: 'unknown' } : {}) };
           } catch (e) {
             const code = codeOf(e, 'LocalMarchFailed');
-            if (!attempted) return no(code);
-            if (e?.refused === true && LOCAL_MARCH_PRESEND_REFUSALS.includes(code)) { origins.delete(sig); return no(code); }
+            if (!attempted) return no(code, e);
+            if (e?.refused === true && LOCAL_MARCH_PRESEND_REFUSALS.includes(code)) { origins.delete(sig); return no(code, e); }
             // the runner's definite "not taken" (its preflight failed): not sent — with the program's code, so the card
             // can say why (NotResident, ArrivalBell…)
             if (e?.refused === true && LOCAL_MARCH_REJECTED.includes(code)) {
