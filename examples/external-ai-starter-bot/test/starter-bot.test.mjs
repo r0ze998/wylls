@@ -613,7 +613,7 @@ test('tick() can be driven directly with your own client (the seam for your own 
   assert.deepEqual({ ok: broken.ok, error: broken.error }, { ok: false, error: { code: 'Failed', message: 'boom' } });
 });
 
-test('strategy: armies — a keep of its own nation first, a turn kept for an army is waited for, a march when it is suggested', () => {
+test('strategy: armies — a keep of its own nation first, a turn that the server keeps is waited for, a march when it is suggested', () => {
   const free = (...ids) => ids.map(id => ({ id, kind: id.split(':')[0] })), at = (options, more = {}) => choose({ canActNow: true, options, suggested: null, ...more }, more.advice);
   const threat = { priorities: [{ action: 'defend-keep' }] };
   assert.deepEqual(at(free('train:0', 'defend:7'), { advice: threat }), { choice: 'defend:7', why: 'defend-keep: defend first' });
@@ -621,11 +621,29 @@ test('strategy: armies — a keep of its own nation first, a turn kept for an ar
   assert.equal(at(free('march:7', 'train:0')).choice, 'train:0', 'without a hint an army is raised before it is sent');
   assert.deepEqual(at(free('march:7', 'train:0'), { suggested: 'march:7' }), { choice: 'march:7', why: 'the server\'s suggested order' });
   // the server keeps this turn for an army that can leave in some minutes
-  const kept = at([...free('build:1'), { id: 'march:7', kind: 'march', held: ['late'] }], { suggested: 'wait', askAgainInSecs: 120, advice: threat });
-  assert.deepEqual([kept.choice, kept.againSecs], [null, 120]); assert.match(kept.why, /kept for an army/);
+  const kept = at([...free('build:1'), { id: 'march:7', kind: 'march', held: ['late'] }], { suggested: 'wait', suggestedWhy: 'the province is a turn late', askAgainInSecs: 120, advice: threat });
+  assert.deepEqual(kept, { choice: null, why: 'the province is a turn late: looking again in 120 s', againSecs: 120 });
   // (a plain "wait", or a number out of all bounds, keeps nothing: the bot goes by its own order)
   for (const more of [{}, { askAgainInSecs: 0 }, { askAgainInSecs: 1e9 }, { askAgainInSecs: '120' }]) assert.equal(at(free('build:1'), { suggested: 'wait', ...more }).choice, 'build:1', JSON.stringify(more));
   assert.equal(at(free('join'), { suggested: 'wait', askAgainInSecs: 120 }).choice, 'join');
+});
+
+test('strategy: what the server says of the next look counts also when nothing may be ordered now', () => {
+  const o = { canActNow: false, blocked: 'an earlier order is not settled yet', options: [{ id: 'join', kind: 'join' }], suggested: 'join' };
+  assert.deepEqual(choose({ ...o, askAgainInSecs: 30 }), { choice: null, why: 'no order now: an earlier order is not settled yet', againSecs: 30 });
+  assert.deepEqual(choose(o), { choice: null, why: 'no order this turn: an earlier order is not settled yet' });
+  assert.deepEqual(choose({ canActNow: true, options: [{ id: 'join', kind: 'join', held: ['landed'] }], suggested: 'wait', askAgainInSecs: 30 }), { choice: null, why: 'to wait is what the server suggests: looking again in 30 s', againSecs: 30 });
+});
+
+test('the loop: after its entry the bot looks again in the same turn, as the answer says, for its first village', async () => {
+  const entered = { did: 'act', turn: 79, order: 'Join', outcome: 'landed', sent: true, next: 'Your first village can go in this same turn', askAgainInSecs: 30 };
+  await withMock({ tools: [...READ_TOOLS, ...LOOP_TOOLS], answers: { play_act: entered } }, async m => {
+    const r = await run(m, ['--json', '--mode', 'play', '--max-ticks', '2']);
+    assert.deepEqual([r.sleeps, r.json.map(j => [j.play.sent, j.play.againSecs])], [[30_000], [[true, 30], [true, 30]]]);
+  });
+  await withMock({ tools: [...READ_TOOLS, ...LOOP_TOOLS], answers: { play_act: { ...entered, order: 'Train', askAgainInSecs: undefined } } }, async m => {
+    assert.deepEqual((await run(m, ['--json', '--mode', 'play', '--max-ticks', '2', '--interval-ms', '600000'])).sleeps, [600_000], 'after any other order the next turn is looked at');
+  });
 });
 
 test('the loop: a turn kept for an army is looked at again sooner, once; an order whose answer was lost is told as that', async () => {

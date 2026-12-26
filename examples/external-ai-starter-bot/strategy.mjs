@@ -199,24 +199,28 @@ export function advise(view, { nation: me = null, inspections = [] } = {}) {
   return out;
 }
 
+/** In how many seconds an answer of the play tools says to look again (30 to 600); null when it does not, or names another number. */
+export const againIn = answer => int(answer?.askAgainInSecs, 30, 600);
+
 /**
  * Which offered order to ask for this turn. `options`: the answer of `play_options`
  * (`{canActNow, blocked?, options: [{id, kind, held?}], suggested, askAgainInSecs?}`). → `{choice: id | null, why, againSecs?}`
- * (`againSecs`: look again then, this turn is not over; bot.mjs does).
+ * (`againSecs`: look again then, this turn is not over; bot.mjs does). An answer of `play_act` may say so too: `againIn`.
  * Only an id the server offered and does not hold back is ever chosen.
  */
 export function choose(options, advice = null) {
   if (!isObj(options)) return { choice: null, why: 'the server offered nothing readable' };
-  if (options.canActNow === false) return { choice: null, why: `no order this turn: ${text(typeof options.blocked === 'string' ? options.blocked : options.blocked?.why ?? options.myLimit?.why, 80) ?? 'wait for the next turn'}` };
+  // (something comes within this turn: an entry that the world is about to show, a province that an army waits for)
+  const again = againIn(options), soon = again === null ? {} : { againSecs: again };
+  if (options.canActNow === false) return { choice: null, why: `no order ${again === null ? 'this turn' : 'now'}: ${text(typeof options.blocked === 'string' ? options.blocked : options.blocked?.why ?? options.myLimit?.why, 80) ?? 'wait for the next turn'}`, ...soon };
   const free = list(options.options).filter(o => isObj(o) && typeof o.id === 'string' && CHOICE.test(o.id) && !o.held)
     .map(o => ({ id: o.id, kind: text(o.kind, 24) ?? '' }));
   const first = kinds => kinds.map(k => free.filter(o => o.kind === k).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0]).find(Boolean);
   // 1. the first steps always come first
   const start = first(['join', 'home']);
   if (start) return { choice: start.id, why: `${start.kind} comes before anything else` };
-  // 2. a turn the server keeps for an army that can leave in some minutes: it is worth more than anything free now
-  const again = options.suggested === 'wait' ? int(options.askAgainInSecs, 30, 600) : null;
-  if (again !== null) return { choice: null, why: `this turn is kept for an army: looking again in ${again} s`, againSecs: again };
+  // 2. a turn the server keeps for what comes in it, an army that can leave in some minutes: worth more than anything free now
+  if (again !== null && options.suggested === 'wait') return { choice: null, why: `${text(options.suggestedWhy, 80) ?? 'to wait is what the server suggests'}: looking again in ${again} s`, ...soon };
   if (!free.length) return { choice: null, why: 'every offered order is held back this turn' };
   // 3. under threat: an army before the economy
   const top = advice?.priorities?.[0];

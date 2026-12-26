@@ -12,7 +12,7 @@
 import { fileURLToPath } from 'node:url';
 import { realpathSync } from 'node:fs';
 import { createMcpClient, McpError } from './mcp-client.mjs';
-import { capabilities, readPlan, overview, inspectTargets, advise, choose } from './strategy.mjs';
+import { capabilities, readPlan, overview, inspectTargets, advise, choose, againIn } from './strategy.mjs';
 
 export const MODES = Object.freeze(['observe', 'advisor', 'play']);
 export const DEFAULT_INTERVAL_MS = 600_000;   // one turn of the world is 10 minutes
@@ -132,7 +132,7 @@ export async function tick({ client, caps, opts, first = true }) {
   if (!acted.ok) { play.error = acted.error; return report; }
   const v = acted.value ?? {};
   // (`null`: no answer came back, so it may have been sent)
-  Object.assign(play, { sent: v.sent === null ? null : v.sent === true, ...(v.dryRun === true ? { rehearsed: true } : {}), did: String(v.did ?? '').slice(0, 24), outcome: v.outcome === undefined ? null : String(v.outcome).slice(0, 40), ...(v.why ? { result: String(v.why).slice(0, 200) } : {}) });
+  Object.assign(play, { sent: v.sent === null ? null : v.sent === true, ...(v.dryRun === true ? { rehearsed: true } : {}), did: String(v.did ?? '').slice(0, 24), outcome: v.outcome === undefined ? null : String(v.outcome).slice(0, 40), ...(v.why ? { result: String(v.why).slice(0, 200) } : {}), ...(againIn(v) === null ? {} : { againSecs: againIn(v) }) });
   return report;
 }
 
@@ -197,7 +197,7 @@ export async function main(argv, { out = s => process.stdout.write(`${s}\n`), er
     if (!last.ok && (last.error?.code === 'QuotaExceeded' || last.error?.code === 'NotAllowed')) { err(`stopping: ${last.error.code} — ${last.error.message}`); break; }
     // (stopped during the tick: an abort that has already happened would not end the wait)
     if (signal?.aborted) break;
-    // (a turn kept for an army: the next look comes sooner, and the turns after it are looked at from there on)
+    // (something comes within this turn, the first village after an entry or an army that can leave: the next look comes sooner, and the turns after it are looked at from there on)
     await sleep(Math.min(opts.intervalMs, (last.play?.againSecs ?? Infinity) * 1000), signal);
   }
   return last?.ok ? 0 : 1;
