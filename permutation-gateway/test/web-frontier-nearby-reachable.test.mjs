@@ -5,6 +5,7 @@
 //   R2  on the first order of a page load nothing had asked for the rules module yet, so no road was checked at all;
 //   R3  a place the opening's time budget did not reach was listed unchecked;
 //   R4  a blank coordinate was read as 0 (tile 0 of province (0,0)), and a typed or tapped water tile became the destination.
+//   R5  on a phone the list was not seen at all: the card's body rested above its heading, over a hole of bare paper (2026-12-26).
 // Runs the real controller on World 4's own rules module (frontier-v3.wasm, a season without the centre). KEY-FREE: no key, no
 // wallet, nothing signed or sent; `fetch` is a stub that serves the committed rules module from disk and refuses the rest.
 import { test, before, after, beforeEach } from 'node:test';
@@ -20,6 +21,7 @@ import { baseProduction } from '../../permutation-server/web/frontier/fland.mjs'
 import { failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
 import { campInBounds } from '../../permutation-server/web/frontier/hud/firstbattle.mjs';
 import { campReach } from '../../permutation-server/web/frontier/screens/conquestguide.mjs';
+import { settleRows } from '../../permutation-server/web/frontier/hud/drawer.mjs';
 
 const WEB = new URL('../../permutation-server/web/frontier/', import.meta.url);
 const src = f => readFileSync(new URL(f, WEB), 'utf8');
@@ -244,4 +246,29 @@ test('the page (source pin): a tap and the inspector\'s button put a certain no 
   assert.match(app, /function saidNoWay\(hit\) \{\n\s+const no = noWayTo\(\{ p: hit\.p, q: hit\.q, tile: hit\.idx \}\);\n\s+if \(no\) mapNote\(hit, refusalText\(no, hit\)\);\n\s+return !!no;\n\}/);
   assert.match(app, /&& hit\.idx === c\.host\.tile\) && !saidNoWay\(hit\)\) \{\n\s+const world = momentWorld\(\), going = ACTIONS\['dest-from-map'\]\(\), aim = c\.dest;/);
   assert.match(app, /'dest-from-map': \(\) => \(FS\.compose && Number\.isInteger\(FS\.selected\?\.idx\) && saidNoWay\(FS\.selected\) \? undefined : ACTIONS\['dest-from-map'\]\(\)\),/);
+});
+
+// ------------------------------------------------------------------ R5: the card's body at rest (hud/drawer.mjs settleRows)
+/** The body of the card without a destination, 390 x 844, as measured in the browser: px from its top. */
+function body(height, { places = 1 } = {}) {
+  const el = (tag, cls, top, bottom, kids = []) => ({ tag, cls, kids, getBoundingClientRect: () => ({ top, bottom }),
+    matches: sel => sel.split(', ').some(s => { const [a, b] = s.split(' > '); return b ? false : a[0] === '.' ? cls === a.slice(1) : tag === a; }),
+    querySelector: sel => { const not = [...sel.matchAll(/:not\((\w+)\)/g)].map(m => m[1]); return kids.find(k => !not.includes(k.tag)) ?? null; } });
+  const lines = Array.from({ length: places }, (_, i) => el('li', '', 135 + i * 54, 183 + i * 54, [el('button', 'btn small', 135 + i * 54, 183 + i * 54)])), end = lines.at(-1).getBoundingClientRect().bottom;
+  const kids = [el('header', 'order-head', 0, 47, [el('div', '', 0, 47)]), el('p', 'mc-hint', 55, 76), el('p', 'muted', 84, 102), el('div', 'c-label', 114, 131), el('ul', 'quick-dest', 135, end, lines), el('details', 'fold', end + 8, end + 53, [el('summary', '', end + 8, end + 53)])];
+  const props = new Map(), all = [...kids, ...lines];
+  return { kids, end, props, clientHeight: height, scrollHeight: end + 53, scrollTop: 0, dataset: { scroll: 'order', gap: '' }, style: { setProperty: (k, v) => props.set(k, v), removeProperty() {} }, getBoundingClientRect: () => ({ top: 0, bottom: height }),
+    querySelectorAll: sel => sel.split(', ').flatMap(s => { const m = /^:scope (?:\.([\w-]+) )?> (.+)$/.exec(s); return m[1] ? all.filter(x => x.cls === m[1]).flatMap(x => x.kids).filter(k => m[2] === '*' || k.tag === m[2]) : kids; }) };
+}
+const seenDown = part => { const was = globalThis.getComputedStyle; globalThis.getComputedStyle = () => ({ minHeight: '0px' }); try { settleRows({ querySelectorAll: () => [part] }); } finally { globalThis.getComputedStyle = was; } return part.clientHeight - parseFloat(part.props.get('--row-gap')); };
+
+test('R5 a phone: the nearby places are in sight as the card opens, under their heading; a card too low for them hides both, never a heading alone', () => {
+  assert.match(src('hud/marchcard.mjs'), /<ul class="quick-dest">\$\{quick\.map\(\(q, i\) => html`<li><button /);
+  const open = body(218); assert.ok(seenDown(open) >= 183, `the body is seen down to ${seenDown(open)} px; the place ends at 183`);
+  // two lines of places, the second one cut: the first stays, whole
+  const two = body(218, { places: 2 }), at = seenDown(two); assert.ok(at >= 183 && at < 189, String(at));
+  // no room for a single line of them: the heading goes below the fold with it, as every heading does
+  assert.equal(seenDown(body(170)), 102);
+  // everything fits: nothing is taken away
+  assert.equal(seenDown(body(240)), 240);
 });
