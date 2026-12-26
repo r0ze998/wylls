@@ -7,6 +7,7 @@
 //! | [`engine`] | the escalation engine: W/D/N bids ×2 per slot, a new payer per version, the CU and heap retry ladder, contested detection |
 //! | [`health`] | what the keeper says about its own money (SOL per pool, unpaid writes, days left) and pace (last settled turn, turns behind): the log, `/v1/status`, `/metrics`, the health file |
 //! | [`journal`] | SQLite journal (WAL, `synchronous=FULL`), the process lock |
+//! | [`start`] | a start waits for its node and for drand, and says so |
 //! | [`rounds`] | verified drand rounds with their hints |
 //! | [`beacon`] | anchors (combined + fallbacks), seed caches with the nonce switch, beacon logs |
 //! | [`genesis`] | the genesis seed |
@@ -99,6 +100,7 @@ pub mod reveal_accept;
 pub mod rings;
 pub mod rounds;
 pub mod seeds;
+pub mod start;
 /// devnet-territory-dev: the `territory` role (upkeep settles, decay, conquest transfer).
 #[cfg(feature = "playable-lane")]
 pub mod territory;
@@ -174,6 +176,7 @@ use crate::pools::{PayerKey, Payers};
 use crate::rings::RingDuty;
 use crate::rounds::Rounds;
 use crate::seeds::SeedFinder;
+use crate::start::NotYet;
 use crate::tickets::TicketDuty;
 
 /// Land roles that need the feed index.
@@ -311,10 +314,6 @@ const SEND_FOR: std::time::Duration = std::time::Duration::from_secs(90);
 /// keeper-marches: so long a part of [`Keeper::look_behind`] may take: up to
 /// 20 calls, ten in ten seconds.
 const BEHIND_FOR: std::time::Duration = std::time::Duration::from_secs(30);
-
-/// keeper-silent: so long a start waits before it asks a node again that did
-/// not answer ([`Keeper::first_clock`]).
-const NODE_AGAIN: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Sent before a tick ends on a feed that is not caught up (a chunked
 /// first read: keeper-firstread-chunk); otherwise with the general send.
@@ -909,41 +908,24 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         self.alerts.push((slot, kind.into(), detail));
     }
 
-    /// keeper-silent: the first read of a start waits for the node, and says
-    /// so. The process ended when the node did not answer, and whoever starts
-    /// it again gives up after five quick ends (World 4's supervisor, the
-    /// systemd unit): a node away for a minute, or a network that is slower
-    /// than the keeper after a restart of the machine, stopped the world for
-    /// good. A node that refuses (a wrong key, another cluster) still ends it.
+    /// keeper-silent: the first read of a start waits for the node
+    /// ([`start::answer_of`]). One that refuses (a wrong key, another
+    /// cluster) still ends it.
     async fn first_clock(&mut self) -> Result<ClockSysvar, String> {
-        let began = crate::clock::now();
-        let mut said: Option<crate::clock::Instant> = None;
-        loop {
-            let e = match self.port.clock().await {
-                Ok(c) => {
-                    if said.is_some() {
-                        let secs = began.elapsed().as_secs();
-                        self.health.say(format!("the node answers, after {secs} s"));
-                    }
-                    return Ok(c);
+        let (port, health) = (&self.port, &mut self.health);
+        let ask = || async {
+            port.clock().await.map_err(|e| {
+                let why = e.to_string();
+                match e {
+                    PortError::Http(408 | 429) => NotYet::Later(why),
+                    PortError::Http(400..=499)
+                    | PortError::Unavailable(_)
+                    | PortError::Unsupported(_) => NotYet::Refused(why),
+                    _ => NotYet::Later(why),
                 }
-                Err(PortError::Http(code @ 400..=499)) if ![408, 429].contains(&code) => {
-                    return Err(PortError::Http(code).to_string());
-                }
-                Err(e @ (PortError::Unavailable(_) | PortError::Unsupported(_))) => {
-                    return Err(e.to_string());
-                }
-                Err(e) => e,
-            };
-            if said.is_none_or(|at| at.elapsed() >= health::WARN_EVERY) {
-                let secs = began.elapsed().as_secs();
-                self.health.say(format!(
-                    "WARNING: the keeper waits for the node before it starts. For {secs} s: {e}"
-                ));
-                said = Some(crate::clock::now());
-            }
-            tokio::time::sleep(NODE_AGAIN).await;
-        }
+            })
+        };
+        start::answer_of("the node", 0, |line| health.say(line), ask).await
     }
 
     /// Start-up (§8.2 crash safety): reconcile every in-flight attempt of
@@ -5706,6 +5688,23 @@ mod tests {
                 "the node answers, after 10 s".into(),
             ]
         );
+        // The same for drand. A local one starts beside the keeper: its first
+        // tries come at once, and no answer counts in them.
+        type Answer = fn(String) -> NotYet;
+        let (later, no): (Answer, Answer) = (NotYet::Later, NotYet::Refused);
+        for (times, answer, says, end) in [
+            (39, no, 0, Ok(7)),
+            (71, later, 3, Ok(7)),
+            (41, no, 0, Err("away".to_string())),
+        ] {
+            let (mut left, mut said) = (vec![answer; times], vec![]);
+            let ask = || {
+                let e = left.pop();
+                async move { e.map_or(Ok(7), |e| Err(e("away".into()))) }
+            };
+            let got = start::answer_of("drand", 40, |l| said.push(l), ask).await;
+            assert_eq!((got, said.len()), (end, says), "{said:?}");
+        }
     }
 
     /// keeper-silent: up to when the marches are judged is kept for the next
