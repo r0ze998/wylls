@@ -285,11 +285,12 @@ const noMoneyLine = () => html`<p class="muted small goal-no-money">${L`賞金�
 /**
  * The goals this world does not have yet. (launch-lane3 2026-12-25: World 4's page said 「世界初の技術・大建造物・未踏の印は、この世界には
  * まだありません」 and showed the world firsts and the unexplored mark right below. `here`: which of the two this
- * world has — render() below —; those are not named.)
+ * world has — render() below —; those are not named. A world with neither keeps its sentence.)
  */
-const otherGoalsLine = ({ research = false, marker = false } = {}) => html`<p class="muted small goal-others">${research
-  ? (marker ? L`ほかの目標（大建造物）は、この世界にはまだありません` : L`ほかの目標（大建造物・未踏の印）は、この世界にはまだありません`)
-  : (marker ? L`ほかの目標（世界初の技術・大建造物）は、この世界にはまだありません` : L`ほかの目標（世界初の技術・大建造物・未踏の印）は、この世界にはまだありません`)}</p>`;
+const otherGoalsLine = ({ research = false, marker = false } = {}) => {
+  const n = GOAL_NAMES(), rest = [!research && n['world-first-tech'], n.wonder, !marker && n['unexplored-mark']].filter(Boolean);
+  return html`<p class="muted small goal-others">${rest.length < 3 ? L`この世界にまだない目標：${rest.join(L`・`)}` : L`ほかの目標（世界初の技術・大建造物・未踏の印）は、この世界にはまだありません`}</p>`;
+};
 
 /** The planned card (no judge answer yet): what the goal will be, in words only. */
 export function plannedMarkup(FS, p = plannedOf(FS), here = {}) {

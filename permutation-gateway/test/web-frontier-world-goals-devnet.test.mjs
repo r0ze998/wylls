@@ -162,15 +162,17 @@ test('the goals the page says this world does not have are never ones it has: Wo
   const records = { world: decodeResearchWorld(worldBytes({ first: { 1: 5 }, firstNations: { 1: 1 }, known: { 1: 1 } })), nations: Array.from({ length: 6 }, (_, f) => decodeNationResearch(nationBytes(f, f === 0 ? { learned: { 1: 5 } } : {}))) };
   const w4 = over => ({ ...page(), season: { seasonId: '4' }, ...over }), judged = r => { const s = stepJudges(initialJudges(), { bell: 9, clockBell: 9, ...r }); return { read: 'ok', goals: { ok: true, ...world4Answer(initialState(), { seasonId: '4', programId: 'P' }, s) } }; };
   const others = (FS, b) => { setLang('ja'); const ja = text(UI.render(FS, b)); setLang('en'); const en = text(UI.render(FS, b)); setLang('ja');
-    const line = /ほかの目標（([^）]*)）は、この世界にはまだありません/.exec(ja), e = /The other goals? \(([^)]*)\) (?:is|are) not in this world yet/.exec(en);
-    assert.ok(line && e, ja); assert.doesNotMatch(en, /[぀-ヿ一-鿿]/); return [line[1], e[1]]; };
+    const line = /ほかの目標（([^）]*)）は、この世界にはまだありません|この世界にまだない目標：(\S+)/.exec(ja), e = /The other goals \(([^)]*)\) are not in this world yet|Goals not in this world yet: (.*?\)(?:, .*?\))*)/.exec(en);
+    assert.ok(line && e, ja); assert.doesNotMatch(en, /[぀-ヿ一-鿿]/); return [line[1] ?? line[2], e[1] ?? e[2]]; };
   const mark = { facts: [], rings: [], seed: '5a'.repeat(32) }, ALL = ['世界初の技術・大建造物・未踏の印', 'world-first technology, wonder, unexplored mark'];
   // a world without either (World 3, or no answer yet): the sentence as it was
   assert.deepEqual(others(page(), null), ALL); assert.deepEqual(others(page(), { read: 'ok', goals: answer([]) }), ALL);
   // World 4's judge says what its world has, also before the page has read the research itself
-  assert.deepEqual(others(w4(), judged({ research: records })), ['大建造物・未踏の印', 'wonder, unexplored mark']);
-  assert.deepEqual(others(w4(), judged({ research: null, ...mark })), ['世界初の技術・大建造物', 'world-first technology, wonder']);
-  assert.deepEqual(others(w4(), judged({ research: records, ...mark })), ['大建造物', 'wonder']);
+  // (with the names the card itself uses for them)
+  const TECH = ['世界初の技術（科学）', 'World-first technology (science)'], WONDER = ['大建造物（大事業）', 'Wonder (great work)'], MARK = ['未踏の印（探検）', 'Unexplored mark (exploration)'], both = (...x) => [x.map(n => n[0]).join('・'), x.map(n => n[1]).join(', ')];
+  assert.deepEqual(others(w4(), judged({ research: records })), both(WONDER, MARK));
+  assert.deepEqual(others(w4(), judged({ research: null, ...mark })), both(TECH, WONDER));
+  assert.deepEqual(others(w4(), judged({ research: records, ...mark })), both(WONDER));
   // the page's own read of the research, with no judge's answer: the card above names it no longer as missing
   const post = async () => ({ schema: DEVNET_RESEARCH_CONTEXT_SCHEMA, bell: 9, context_slot: '100', research: { view: viewOf(records.world, records.nations, VIEWER, { bell: 9 }), history: [] } });
   const reader = installDevnetResearch({ dp: { relay: 'https://w4.example', lane: { names: ['ResearchPledge', 'ResearchApply'] } }, nation: () => VIEWER, post, timers: { setTimeout: () => 0, clearTimeout() {} } });
@@ -178,6 +180,6 @@ test('the goals the page says this world does not have are never ones it has: Wo
     await new Promise(r => setImmediate(r));
     const FS = w4();
     assert.match(String(UI.render(FS, null)), /data-devnet-research="1"/, 'the world firsts are on the page');
-    assert.deepEqual(others(FS, null), ['大建造物・未踏の印', 'wonder, unexplored mark']);
+    assert.deepEqual(others(FS, null), both(WONDER, MARK));
   } finally { reader.stop(); }
 }));

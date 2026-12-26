@@ -587,9 +587,7 @@ export default {
   '建てられるのは、自分の土地と、そのとなりの空きマスだけです': 'A building stands only on your land or on a free tile next to it',
   '土地の維持費が払えていないあいだは、となりの空きマスに建てて土地を増やせません': 'While your land\'s upkeep is unpaid, building cannot add a tile next to it',
   // (launch-lane3: the goals card's note names only the goals this world does not have: hud/worldgoals.mjs)
-  "ほかの目標（大建造物・未踏の印）は、この世界にはまだありません": "The other goals (wonder, unexplored mark) are not in this world yet",
-  "ほかの目標（世界初の技術・大建造物）は、この世界にはまだありません": "The other goals (world-first technology, wonder) are not in this world yet",
-  "ほかの目標（大建造物）は、この世界にはまだありません": "The other goal (wonder) is not in this world yet",
+  'この世界にまだない目標：{0}': 'Goals not in this world yet: {0}',
   // (launch-lane3: an order the operator did not pay, should fagain-text.mjs not have come: fi18n.mjs failureText)
   'いまは送れませんでした。': 'It could not be sent just now.',
   // (2026-12-26: a host that forms in a world whose marches are not open — hud/waitpanel.mjs)
