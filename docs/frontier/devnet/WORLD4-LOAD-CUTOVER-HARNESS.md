@@ -16,8 +16,8 @@ once?*
 Tests: `scripts/devnet/test/w4-load-cutover-harness.test.mjs` (18 tests, about 10 s). **CI runs them only once somebody has
 reviewed them.** The job `devnet-dry-run` leaves out every file that `scripts/ci/node-key-tests.txt` lists, and this one is
 listed as long as it has no entry in `scripts/ci/node-key-reviewed.txt`: it loads the gateway's code in a way that the key
-scan cannot follow. The key-using job that is started by hand does not run this folder either. So run them yourself, from
-the top of the repository, with Node 20:
+scan cannot follow. The key-using job that is started by hand runs two tests of this folder (World 4's backup and its
+move, with the real encryption), not this one. So run them yourself, from the top of the repository, with Node 20:
 `node --import ./scripts/ci/no-keys-guard.mjs --test scripts/devnet/test/w4-load-cutover-harness.test.mjs`
 
 ## 1. What is real and what is a mock

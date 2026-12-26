@@ -52,6 +52,18 @@ To take all of them out: `bootout` each, then delete the files from `~/Library/L
 
 **Before the last copy for a move**, `bootout` the keeper, world-goals, gateway and residents jobs instead of killing their programs: a killed one is started again.
 
+## While the world catches up
+
+World 4 is repaired on this Mac, before it moves to a server. How: `docs/frontier/devnet/WORLD4-DEPLOY-RUNBOOK.md` §10. It takes many hours (14 for 761 turns in a stand-in world), and it has never been done on the real chain. Before it starts:
+
+- **Somebody is told.** Do step 2 above, with both addresses, and look whether the test message arrives. The watch then says at once that turns are late. That is right, and it says so again every six hours until the world keeps up; then once that it is over. These are not part of a repair: no turn is settled at all, the keeper is silent or stopped, the money runs out.
+- **The Mac stays awake.** On the mains, the lid open, and the `awake` job loaded, or `caffeinate -is` in a window of its own.
+- **The herald hears the keeper** (`--keeper-health`, above). Without it nobody sees how much money is left.
+
+If it is interrupted, start the keeper again with the same journal: it goes on where it was. What it had written before still holds SOL; that comes back 48 hours after each was written, but only while the keeper runs.
+
+It is over when `http://127.0.0.1:41240/h/status` says `"settling":{"state":"ok"`. Let the keeper run on: most of the SOL comes back in the two days after that.
+
 ## Logs
 
 Nothing on this Mac deletes a log: neither the `launchd-w4-*.log` files nor those of loops that you started by hand. And a gateway whose code does not know `quotaSecret` yet writes visitors' addresses into its log. The privacy page says that logs are kept for about 30 days and that the gateway writes no address. So the page comes out after the move, and once these logs are gone.
