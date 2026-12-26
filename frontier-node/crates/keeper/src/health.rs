@@ -578,8 +578,9 @@ pub struct World {
     pub end: Option<u32>,
     /// Turns until an anchor can be archived.
     pub archive_turns: u32,
-    /// Turns whose anchors are on chain and not archived: their rent is out
-    /// and comes back.
+    /// Turns whose anchors are on chain and not archived (or not looked at
+    /// yet, [`crate::beacon::BeaconDuty::bells_held`]): their rent is out and
+    /// comes back.
     pub locked: u32,
     /// Turns this process has archived, in thousandths.
     pub archived: u64,

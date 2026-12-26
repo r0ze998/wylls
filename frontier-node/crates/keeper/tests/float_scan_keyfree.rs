@@ -434,11 +434,14 @@ async fn the_bill_of_a_steady_restart() {
 #[tokio::test]
 async fn on_a_public_node_a_restart_reads_the_old_bells_in_parts() {
     let mut x = steady(public);
+    let held = |x: &Fx| x.duty.bells_held(Some(B_NOW), 288);
+    assert_eq!(held(&x), 288, "those not read yet hold their rent, too");
+    assert_eq!(x.duty.bells_held(Some(3), 288), 3, "a young world");
+    assert_eq!(x.duty.bells_held(None, 288), 0, "no season read");
     let (first, _) = x.plan().await;
     assert_eq!((first, x.duty.anchors.len()), (2, 6 * 16));
     assert_eq!(x.duty.next_bell, Some(B_NOW));
-    let held = |x: &Fx| x.duty.bells_held(Some(B_NOW), 288);
-    assert_eq!(held(&x), 288, "those not read yet hold their rent, too");
+    assert_eq!(held(&x), 288);
     let mut parts = vec![];
     while x.duty.float_scan.is_some_and(|(next, to)| next < to) {
         parts.push(x.behind().await.0);

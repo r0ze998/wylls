@@ -450,18 +450,16 @@ impl BeaconDuty {
         self.float_scan.is_some_and(|(next, to)| next < to)
     }
 
-    /// The bells whose anchors hold rent now, at most as old as the archive
-    /// delay (`bells`). Those the float scan has not read yet count: a keeper
-    /// posts the anchors of every bell.
+    /// The bells whose anchors hold rent now. Those of the last `bells` (the
+    /// archive delay) that nobody has looked at yet count: a keeper posts the
+    /// anchors of every bell.
     pub fn bells_held(&self, now_bell: Option<u32>, bells: u32) -> u32 {
         let held = self.anchors.values().filter(|a| !a.archived).count();
         let known = (held / self.regions.len().max(1)) as u32;
-        let unread = self
-            .float_scan
-            .zip(now_bell)
-            .map_or(0, |((next, to), now)| {
-                to.saturating_sub(next.max(now.saturating_sub(bells)))
-            });
+        let unread = now_bell.map_or(0, |now| {
+            let (next, to) = self.float_scan.unwrap_or((0, now));
+            to.saturating_sub(next.max(now.saturating_sub(bells)))
+        });
         known + unread
     }
 

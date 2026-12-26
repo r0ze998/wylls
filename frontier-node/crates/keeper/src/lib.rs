@@ -990,6 +990,12 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         // failed read is the tick's to repeat).
         self.follow_rent(clock.slot).await;
         self.set_reserve();
+        // keeper-marches: on a public node the world's age, too. The rent of
+        // its last two days is out already; as if it still had to be found, a
+        // keeper with money for a week said "low" at every restart.
+        if self.cfg.feed == FeedSource::Rpc {
+            let _ = self.see_season().await;
+        }
         self.beat(true);
         for w in self.parked_words() {
             self.health.say(format!("keeper.toml: {w}"));
@@ -1072,6 +1078,21 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         };
     }
 
+    /// The Season as far as the money needs it. (A pass reads it itself, with
+    /// all its checks.)
+    async fn see_season(&mut self) -> fclient::ports::PortResult<()> {
+        let got = self.port.accounts(&[self.addrs.season], 0).await?;
+        if let Some(s) = got[0]
+            .as_ref()
+            .filter(|a| a.owner == self.addrs.program)
+            .and_then(|a| Season::decode(&a.data).ok())
+        {
+            self.follow_abi(&s);
+            self.season = Some(s);
+        }
+        Ok(())
+    }
+
     /// What `--check-funding` has to know of the world besides its money,
     /// in four reads: how far the first six rings are settled (at most 91
     /// Provinces; the turns behind cost money too), and how many of the last
@@ -1113,19 +1134,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
     pub async fn check_funding(&mut self) -> Result<(health::Level, Vec<String>), String> {
         let clock = self.port.clock().await.map_err(|e| e.to_string())?;
         self.health.saw_clock(clock.unix_timestamp);
-        let got = self
-            .port
-            .accounts(&[self.addrs.season], 0)
-            .await
-            .map_err(|e| e.to_string())?;
-        if let Some(s) = got[0]
-            .as_ref()
-            .filter(|a| a.owner == self.addrs.program)
-            .and_then(|a| Season::decode(&a.data).ok())
-        {
-            self.follow_abi(&s);
-            self.season = Some(s);
-        }
+        self.see_season().await.map_err(|e| e.to_string())?;
         self.follow_rent(clock.slot).await;
         self.payers
             .refresh(&self.port, clock.slot)
@@ -5494,6 +5503,25 @@ mod tests {
         let turn = health::turn_cost(16, 3, 2_575);
         assert_eq!(asked[1] - asked[0], 288 * turn.held);
         assert_eq!(asked[2] - asked[1], 760 * (turn.good + turn.held));
+    }
+
+    /// A new process on a public node knows from its first word that the rent
+    /// of the last two days is out: money for more than a week is no reason
+    /// for a warning at every restart. In a world that has just begun it is.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_loud_a_restart_is_no_reason_for_a_warning() {
+        use fclient::abi::layout::season as ls;
+        for (turn, locked, want) in [(762, 288, health::Level::Ok), (1, 1, health::Level::Low)] {
+            let mut k = reserve_keeper(2_500_000_000);
+            k.cfg.feed = FeedSource::Rpc;
+            k.port.inner.set_clock(fkc::SLOT, turn * 600);
+            let mut s = k.port.inner.accounts.lock().unwrap()[&k.addrs.season].clone();
+            crate::testkit::put(&mut s.data, ls::ARCHIVE_AFTER, &172_800u32.to_le_bytes());
+            k.port.inner.put(k.addrs.season, s);
+            k.start().await.unwrap();
+            let f = k.health.funding.as_ref().unwrap();
+            assert_eq!((k.health.world.locked, f.level), (locked, want), "{f:?}");
+        }
     }
 
     /// The rent a keeper's own anchors hold, and the turns it archived.
