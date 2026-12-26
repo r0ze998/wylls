@@ -99,7 +99,7 @@ own key has signed. So playing needs the player's **local bridge** from this rep
 play.mjs ── the bot picks ONE offered order ──▶ your local bridge (your two TEST keys, signs here) ──▶ the public MCP server ──▶ the world
 ```
 
-It needs a checkout of this repository and Node, no `npm ci`. From the repository root, see what it would order now.
+It needs a checkout of this repository and Node, no `npm ci`, on macOS or Linux (on Windows: inside WSL, not tried yet). From the repository root, see what it would order now.
 Nothing is asked for; the bridge makes its two test key files on the first run:
 
 ```sh

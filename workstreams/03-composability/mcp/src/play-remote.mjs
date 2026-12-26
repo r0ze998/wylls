@@ -6,6 +6,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { readFileSync, lstatSync } from 'node:fs';
+import { createInterface } from 'node:readline';
 import { PROTOCOL_VERSIONS } from './protocol.mjs';
 import { NATION_NAMES, RESOURCE_NAMES } from './world-guide.mjs';
 import { writeEnd } from './public-play.mjs';
@@ -241,9 +242,11 @@ export const BRIDGE_INSTRUCTIONS = 'Wylls, a devnet (test network) world: no mon
 
 /** The code the server itself gave: the transport passes a refusal of the server on as `RateLimited` or `BadRequest`, its own code first in the text. */
 export const saidCode = (code, detail) => (['RateLimited', 'BadRequest'].includes(code) && /^([A-Z][A-Za-z]{2,40}): /.exec(String(detail ?? ''))?.[1]) || (code ?? null);
+/** What a HALT file in the player's folder means. */
+export const HALTED = 'a HALT file is in this player\'s directory: nothing is sent until it is removed';
 /** Whether an order may go now, and what holds it back. */
 export function mayAct({ halted = false, blocked = null, wait = null, now }) {
-  const why = halted ? 'a HALT file is in this player\'s directory: nothing is sent until it is removed' : blocked;
+  const why = halted ? HALTED : blocked;
   const waits = wait && wait.untilMs > now;
   return { canActNow: !why && !waits, ...(why ? { blocked: why } : {}), ...(waits ? { myLimit: { why: wait.why, until: new Date(wait.untilMs).toISOString() } } : {}) };
 }
@@ -273,8 +276,11 @@ export const storeName = resource => (resource === 'Horses' ? RESOURCE_NAMES[4] 
 /**
  * MCP over stdio, by hand (newline-delimited JSON-RPC; no package needed): `handle(line)` → the answer line or null.
  * Supports initialize, ping, tools/list, tools/call and the notifications; anything else is "method not found".
+ * A call that the client gives up (`notifications/cancelled`: somebody stopped it, or it took the client too long) gets no
+ * answer, and an order that has not left by then does not leave (`callTool`'s `signal`).
  */
 export function createStdioHandler(bridge) {
+  const calls = new Map();   // (the calls under way: a request's id → what stops it)
   const reply = (id, result) => JSON.stringify({ jsonrpc: '2.0', id, result });
   const error = (id, code, message) => JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } });
   return async function handle(line) {
@@ -292,16 +298,38 @@ export function createStdioHandler(bridge) {
         if (note) return null;
         const name = msg.params?.name;
         if (typeof name !== 'string') return error(msg.id, -32602, 'invalid params: a tool name');
-        if (bridge.halted() && name === 'play_act') return reply(msg.id, { isError: true, content: [{ type: 'text', text: JSON.stringify({ ok: false, error: { code: 'Halted', message: 'a HALT file is in this player\'s directory: nothing is sent', sent: false } }) }] });
-        return reply(msg.id, await bridge.callTool(name, msg.params?.arguments));
+        if (bridge.halted() && name === 'play_act') return reply(msg.id, { isError: true, content: [{ type: 'text', text: JSON.stringify({ ok: false, error: { code: 'Halted', message: HALTED, sent: false } }) }] });
+        const stop = new AbortController(); calls.set(msg.id, stop);
+        try { const r = await bridge.callTool(name, msg.params?.arguments, { signal: stop.signal }); return stop.signal.aborted ? null : reply(msg.id, r); }
+        finally { if (calls.get(msg.id) === stop) calls.delete(msg.id); }
       }
+      case 'notifications/cancelled': calls.get(msg.params?.requestId)?.abort(); return null;
       default: return note ? null : error(msg.id, -32601, `method not found: ${msg.method.slice(0, 40)}`);
     }
   };
 }
 
+/**
+ * The same over two streams, until the input ends and every call under way has its answer. An answer goes out when it is ready:
+ * a ping, or a read, does not wait for an order that takes its time.
+ */
+export async function serveStdio(bridge, { input = process.stdin, output = process.stdout } = {}) {
+  const handle = createStdioHandler(bridge), open = new Set(), rl = createInterface({ input, crlfDelay: Infinity });
+  output.on('error', () => {});   // (nobody reads the answers any more: what is under way is finished and written down all the same)
+  rl.on('line', line => {
+    if (!line.trim()) return;
+    const p = handle(line).catch(e => JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32603, message: String(e?.message ?? e).slice(0, 200) } }))
+      .then(a => { if (a) output.write(`${a}\n`); }).finally(() => open.delete(p));
+    open.add(p);
+  });
+  await new Promise(r => rl.once('close', r));
+  await Promise.all(open);
+}
+
 /** The arguments of bin/wylls-mcp-play.mjs. Throws with a one-line reason. */
-export function parseArgs(argv, { home = os.homedir() } = {}) {
+export function parseArgs(argv, { home = os.homedir(), platform = process.platform } = {}) {
+  // (its key files are only used while nobody but their owner can read them, by the file's mode: Windows has none)
+  if (platform === 'win32') throw new Error('this bridge does not run on Windows itself: start it inside WSL (Windows Subsystem for Linux)');
   const o = {}, keys = ['server', 'herald', 'dir', 'nation', 'token-file', 'max-sends-day', 'max-marches-day', 'min-gap-ms'];
   for (let i = 0; i < argv.length; i += 2) {
     const k = argv[i]?.startsWith('--') ? argv[i].slice(2) : null;

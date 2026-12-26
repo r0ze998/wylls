@@ -5,13 +5,15 @@
 //   P3 the gateway shim: one gateway route ↔ one play tool; a server refusal that sent nothing is the gateway's RateLimited;
 //      dry-run is a refusal; a lost answer of a write is a network failure (never "refused"); nothing else is fetched
 //   P4 MCP over stdio by hand: initialize, tools/list, tools/call, ping, notifications, bad lines; HALT stops play_act only
+//   P13 the same over two streams: answers when they are ready, calls that the client gives up, a client that has gone
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync, chmodSync, rmSync, symlinkSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
-import { createRemote, gatewayShim, createStdioHandler, serverUrl, heraldUrl, parseArgs, readToken, SHIM_BASE, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, SERVER_PLAY_TOOLS, DRY_RUN_AHEAD, DRY_RUN_SAYS, nationNote, nationOf, storeName, saidCode, mayAct, DRY_RUN_OUTCOME } from '../src/play-remote.mjs';
+import { PassThrough, Writable } from 'node:stream';
+import { createRemote, gatewayShim, createStdioHandler, serveStdio, HALTED, serverUrl, heraldUrl, parseArgs, readToken, SHIM_BASE, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, SERVER_PLAY_TOOLS, DRY_RUN_AHEAD, DRY_RUN_SAYS, nationNote, nationOf, storeName, saidCode, mayAct, DRY_RUN_OUTCOME } from '../src/play-remote.mjs';
 import { NEVER_OFFERED } from '../src/play-march.mjs';
 import { PLAY_TOOLS } from '../src/public-play.mjs';
 import { startedAs } from '../src/started-as.mjs';
@@ -19,6 +21,7 @@ import { GUIDE } from '../src/world-guide.mjs';
 import { scriptedGateway, playServer, lookSigned, PLAYER, SESSION, POOL } from './play-fixture.mjs';
 
 test('P1 arguments', () => {
+  assert.throws(() => parseArgs(['--server', 'https://mcp.test'], { platform: 'win32' }), /does not run on Windows itself: start it inside WSL/);
   assert.equal(serverUrl('https://mcp.example/public/mcp'), 'https://mcp.example/public/mcp');
   assert.equal(serverUrl('https://mcp.example'), 'https://mcp.example/public/mcp', 'the path may be left out');
   assert.equal(serverUrl('http://127.0.0.1:41871/public/mcp'), 'http://127.0.0.1:41871/public/mcp');
@@ -305,4 +308,24 @@ test('P11 a march through the shim: open only where this server says so; a refus
 test('P12 the bridge\'s first line says where the two test keys are, and that they are not encrypted', () => {
   const bin = readFileSync(new URL('../bin/wylls-mcp-play.mjs', import.meta.url), 'utf8');
   assert.match(bin, /note\(`player \$\{.*files in \$\{o\.dir\} \(its two TEST keys too, unencrypted\)/);
+});
+
+test('P13 over two streams: an answer goes out when it is ready; a call given up gets none; what is under way is finished when the client goes', async () => {
+  const input = new PassThrough(), said = [], calls = {}, output = new Writable({ write(b, _, done) { said.push(...String(b).split('\n').filter(Boolean).map(l => JSON.parse(l))); done(gone ? new Error('EPIPE') : null); } });
+  let gone = false;
+  const bridge = { info: BRIDGE_TOOLS[0], instructions: '', halted: () => false, listTools: async () => [], callTool: (name, _args, { signal }) => new Promise(r => { calls[name] = { signal, done: () => r({ content: [], isError: false }) }; }) };
+  const over = serveStdio(bridge, { input, output }), say = o => input.write(typeof o === 'string' ? `${o}\n` : `${JSON.stringify({ jsonrpc: '2.0', ...o })}\n`);
+  const call = (id, name) => say({ id, method: 'tools/call', params: { name } }), until = async ok => { for (let i = 0; i < 500 && !ok(); i++) await new Promise(r => setTimeout(r, 2)); assert.ok(ok()); };
+  call(1, 'slow'); call('1', 'given-up'); say({ id: 2, method: 'ping' }); say(''); say('{nope');
+  await until(() => said.length === 2);
+  assert.deepEqual(said.map(m => m.id), [2, null], 'neither waits for the calls before it');
+  // (the id as it was sent: 1 and "1" are two calls; one that nobody made, or that has its answer, is not minded)
+  for (const requestId of ['1', 7, undefined]) say({ method: 'notifications/cancelled', params: { requestId, reason: 'stopped' } });
+  await until(() => calls['given-up'].signal.aborted); assert.equal(calls.slow.signal.aborted, false);
+  calls['given-up'].done(); calls.slow.done(); await until(() => said.length === 3); assert.equal(said[2].id, 1);
+  say({ method: 'notifications/cancelled', params: { requestId: 1 } });
+  call(3, 'an-order'); call(4, 'the-next'); await until(() => calls['the-next']); gone = true; input.end();
+  let ended = false; over.then(() => { ended = true; });
+  calls['an-order'].done(); await until(() => said.length === 4); assert.equal(ended, false, 'nobody reads the answers any more, and the other call goes on');
+  calls['the-next'].done(); await over;
 });

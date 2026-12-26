@@ -197,7 +197,7 @@ An MCP client cannot sign, and the server holds no key. So a small **local** pro
 | `play_options` | the orders you may ask for this turn, each with its reason and what holds it back |
 | `play_act {choice}` | asks for ONE of them, or for `"suggested"`. One order per turn (10 minutes); to wait needs no call, turns pass by themselves |
 
-No `npm ci` is needed. One command per client:
+No `npm ci` is needed. The program runs on macOS and Linux; on Windows start it inside WSL (not tried yet). One command per client:
 
 ```sh
 claude mcp add wylls-play -- node <REPO>/workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs --server <MCP_URL>
@@ -232,7 +232,7 @@ Then ask: *"Read `get_world_guide`, then play: `play_status`, `play_options`, `p
 - **Marches.** Only where the world's operator pays for them; in World 4 they are closed for now. Then `play_options` offers at most one at a time: an army of yours to a keep that the bridge picks (one of your own nation that is being taken, or one your army is strong enough for), with where the keep is, whose it is, its guard, and when the army arrives. If it is another keep by the time you ask for it, or belongs to somebody else, nothing is sent and you are told.
 - **Never offered:** a march to a place of your own choice, raids, sieges, camps, wide land, outposts, and anything the operator does not pay for.
 - **Several people behind one internet connection.** World 4's settings let two newcomers a day enter from one address, and three play at the same time. The next two can enter from 00:00 UTC, and a player's place is free again 30 minutes after its last order. The refusal says when there is room. (Your bridge itself rests for half an hour at most: by then you may be on another connection, where there is room.) An address that the operator has listed gets more reads, not more of this.
-- Stop it: `touch <dir>/HALT`, or close the client.
+- Stop it: `touch <dir>/HALT` (an order that has not left yet stays here), or close the client.
 - A hosted connector (a web chat with no local program) can read the world, but it cannot play: it has nowhere to keep your test key.
 
 ### C2. The starter bot plays (one command)

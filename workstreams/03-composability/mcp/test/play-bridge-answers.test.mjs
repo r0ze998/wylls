@@ -8,13 +8,16 @@
 //   A4b the world's gateway is away for a moment: nothing left, and half a minute later the order may be tried again
 //   A5 a HALT file is said before an order is tried, and stops it     A6 a client that starts again for every order keeps one place
 //   A7 two clients of one player on one computer (every window of an AI program starts a bridge of its own over the same folder): one player     A8 at the same moment too
+//   A9 to look costs the other client nothing     A10 a HALT file, and a client that gives the call up, stop an order until it is signed
+//   A11 a client that stood still until another one went on sends nothing more, or says that it does not know     A12 so does one that cannot write any more
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { marchWorld } from '../e2e/march-world.mjs';
 import { createStdioHandler } from '../src/play-bridge.mjs';
 import { NEVER_OFFERED } from '../src/play-march.mjs';
+import { playerTurn } from '../src/player-turn.mjs';
 
 const run = async (o, play) => { const g = await marchWorld(o); try { await play(g); } finally { await g.close(); } };
 const said = r => [r.did, r.outcome ?? null, r.sent, r.code ?? null];
@@ -57,6 +60,7 @@ for (const [what, begin, route, cap] of ORDERS) {
     assert.deepEqual(waits, [4, 4, 4]);
     await g.ask('play_act', { choice }); g.server.gate.mode = 'on'; g.pass();
     assert.ok(free(await g.ask('play_options')), 'one turn after its last rehearsal');
+    assert.deepEqual(JSON.parse(readFileSync(path.join(g.newcomer('a').dir, 'state.json'), 'utf8')).failures, {}, 'and for every other client of this player');
     await g.ask('play_act', { choice });
     assert.deepEqual(g.handed, [route]);
   }));
@@ -163,4 +167,74 @@ test('A8 two clients of one player at the same moment: one order goes, and the o
   const said = await Promise.all([one, two].map(b => tell(b, 'play_act', { choice: 'suggested' })));
   assert.deepEqual([g.handed.length, said.filter(r => r.outcome === 'landed').length], [1, 1], JSON.stringify(said));
   assert.match(said.find(r => r.outcome !== 'landed').why, /^already acted in turn \d+/);
+}));
+
+/** What the bridges started after this ask of the server: the tools' names, in order. */
+const counted = () => {
+  const inner = globalThis.fetch, asked = [];
+  globalThis.fetch = (url, init) => { const m = new URL(String(url)).pathname === '/public/mcp' ? JSON.parse(init.body) : null; if (m?.method === 'tools/call') asked.push(m.params.name); return inner(url, init); };
+  return asked;
+};
+test('A9 two clients of one player that only look: neither has to read the player\'s files, or the world\'s address, again', () => run({}, async g => {
+  const asked = counted(), p = g.player('a', RICH), looks = async (b, name) => { asked.length = 0; await tell(b, name); return [...asked]; };
+  const one = g.bridge(p); await tell(one, 'play_options');
+  const alone = await looks(one, 'play_options'), two = g.bridge(p); await tell(two, 'play_status');
+  for (let i = 0; i < 3; i++) for (const b of [one, two]) assert.deepEqual(await looks(b, 'play_options'), alone);
+  // (after an order of the other one it does, once)
+  assert.equal((await tell(two, 'play_act', { choice: await act(g) })).outcome, 'landed');
+  assert.ok((await looks(one, 'play_options')).length > alone.length); assert.deepEqual(await looks(one, 'play_options'), alone);
+}));
+
+/** `then` is run once, when the world is asked for something whose path is `at` (the answer comes after it). */
+const when = (g, at, then) => { const was = g.op.fetch; g.op.fetch = async (url, init) => { if (at.test(new URL(String(url)).pathname)) { g.op.fetch = was; await then(); } return was(url, init); }; };
+const MOMENTS = [
+  ['while it waits for its turn', 0, async (g, p, stop, ask) => { let end; const other = playerTurn(p.dir).alone(() => new Promise(r => { end = r; })), r = ask(); await new Promise(r => setTimeout(r, 50)); await stop(); const said = await r; end(); await other; return said; }],
+  ['while the world is looked at', 0, (g, _p, stop, ask) => { when(g, /^\/h\//, stop); return ask(); }],
+  // (stopped that late, it counts as a try: one of the player's own sends of the day, and the gap between two of them)
+  ['while the operator is asked for what is to be signed', 1, (g, _p, stop, ask) => { when(g, /\/context$/, stop); return ask(); }],
+];
+for (const [moment, tries, begin] of MOMENTS) {
+  test(`A10 an order stops, ${moment}: by a HALT file, or when the client gives the call up; the same turn can still be used`, () => run({}, async g => {
+    const p = g.player('a', RICH), b = g.bridge(p), say = createStdioHandler(b), choice = await act(g), halt = path.join(p.dir, 'HALT');
+    const order = id => say(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'play_act', arguments: { choice } } }));
+    const halted = JSON.parse(await begin(g, p, async () => writeFileSync(halt, ''), () => order(1))).result;
+    assert.equal(halted.isError, true); const { error } = JSON.parse(halted.content[0].text);
+    assert.deepEqual([error.code, error.sent, g.handed], ['Halted', false, []]); assert.match(error.message, /until it is removed$/);
+    rmSync(halt); assert.equal((await tell(b, 'play_status')).mySendsToday.sends, tries); g.clock.t += 30 * tries;
+    const given = await begin(g, p, () => say('{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":2,"reason":"stopped"}}'), () => order(2));
+    assert.deepEqual([given, g.handed], [null, []], 'no answer, and nothing left'); g.clock.t += 30 * tries;
+    const r = await tell(b, 'play_act', { choice }); assert.deepEqual([r.outcome, g.handed.length], ['landed', 1], JSON.stringify(r));
+  }));
+}
+
+for (const [what, begin, route] of ORDERS) {
+  test(`A10 ${what} that a HALT file stops right before it is signed: nothing is sent, and it is not held back afterwards`, () => run({}, async g => {
+    const choice = await begin(g); await g.ask('play_options');
+    const halt = path.join(g.newcomer('a').dir, 'HALT'), put = () => writeFileSync(halt, ''), next = g.op.nextHash, ask = g.op.fetch;
+    when(g, /\/context$/, put); g.op.nextHash = () => { put(); return next(); };   // (what an act is made of, and an entry or a village)
+    const { error } = await g.ask('play_act', { choice }); assert.deepEqual([error.code, error.sent, g.handed], ['Halted', false, []]);
+    g.op.fetch = ask; g.op.nextHash = next; rmSync(halt); g.clock.t += 30;
+    const o = await g.ask('play_options'); assert.deepEqual([o.canActNow, o.options.find(x => x.id === choice).held], [true, undefined]);
+    await g.ask('play_act', { choice }); assert.deepEqual(g.handed, [route]);
+  }));
+}
+
+test('A11 a client that stood still until another one went on: it sends nothing more, or does not know; what the other one wrote stays', () => run({}, async g => {
+  const p = g.player('a', RICH), b = g.bridge(p), choice = await act(g), [turn, state] = ['bridge.turn', 'state.json'].map(f => path.join(p.dir, f));
+  const others = () => { writeFileSync(turn, '1 another-client at-work 1'); }, lost = async () => { const r = await tell(b, 'play_act', { choice }); rmSync(turn); return r.error; };
+  const before = readFileSync(state, 'utf8'); when(g, /^\/h\//, others);
+  const e = await lost(); assert.deepEqual([e.code, e.sent, g.handed, readFileSync(state, 'utf8')], ['TurnLost', null, [], before]); assert.match(e.message, /play_status shows what was sent/);
+  // the order had left when it stood still: that is in the files, so it is followed and never sent again
+  g.says = async () => { others(); return null; };
+  assert.deepEqual([(await lost()).code, g.handed.length], ['TurnLost', 1]); g.says = null;
+  assert.deepEqual((await tell(b, 'play_status')).lastOrders.map(o => o.state), ['signed']);
+  assert.match((await tell(b, 'play_act', { choice })).why, /one action per turn/); assert.equal((await tell(b, 'play_status')).lastOrders[0].state, 'landed'); assert.equal(g.handed.length, 1);
+}));
+
+test('A12 the player\'s files cannot be written any more once an order has left (a full disk): it is told as not known, then followed, and never sent again', () => run({}, async g => {
+  const p = g.player('a', RICH), b = g.bridge(p), choice = await act(g), state = path.join(p.dir, 'state.json'), kept = `${state}.kept`;
+  g.says = async () => { renameSync(state, kept); mkdirSync(state); return null; };
+  const { error } = await tell(b, 'play_act', { choice }); g.says = null; rmdirSync(state); renameSync(kept, state);
+  assert.deepEqual([error.code, error.sent, g.handed.length], ['EISDIR', null, 1], JSON.stringify(error)); assert.match(error.message, /may have left: play_status shows what was sent/);
+  assert.match((await tell(b, 'play_act', { choice })).why, /one action per turn/); assert.equal((await tell(b, 'play_status')).lastOrders[0].state, 'landed'); assert.equal(g.handed.length, 1);
 }));

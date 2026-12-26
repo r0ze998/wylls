@@ -184,9 +184,11 @@ git clone https://github.com/r0ze998/wylls
 
 The starter bot plays through the same bridge: `node examples/external-ai-starter-bot/play.mjs --url <MCP_URL>` (its README, "Playing").
 
-Node ≥ 20. Options: `--herald https://<the world's host>` (default: the address the server names), `--dir <absolute dir>`
+Node ≥ 20, on macOS or Linux (on Windows only inside WSL: Windows has no file modes that keep the key files private; not tried
+yet). Options: `--herald https://<the world's host>` (default: the address the server names), `--dir <absolute dir>`
 (default `~/.wylls-mcp-play/<server host>`), `--nation 0-5`, `--token-file <0600 file>` (a public key, when the server
-asks for one), `--max-sends-day 48`, `--max-marches-day 4` (0: none, 10 at most), `--min-gap-ms 20000`. `touch <dir>/HALT` stops every send.
+asks for one), `--max-sends-day 48`, `--max-marches-day 4` (0: none, 10 at most), `--min-gap-ms 20000`. `touch <dir>/HALT` stops every
+send, also of an order that is already waiting.
 
 What the client then sees: the server's read tools unchanged, plus three:
 
@@ -223,7 +225,11 @@ How it works, and what it cannot do:
 - **One bridge per process; several clients may share one player.** Every window of an AI program starts a bridge of its own,
   and without `--dir` all of them use the same folder: the same player. They take turns in it, one call at a time
   (`<dir>/bridge.turn`), and each reads what the others did, so one order a turn and one set of daily limits count for all of
-  them. When another client's call takes longer than 30 seconds, the answer is `PlayerBusy` and nothing was done.
+  them. A call waits for another client's at most 30 seconds from its own arrival on; then the answer is `PlayerBusy` and
+  nothing was done. A client that was ended in the middle of a call, or stands still, keeps the others out for about 20
+  seconds at most. If it goes on after that, it answers `TurnLost` and sends nothing more.
+- **An order can be stopped until it is signed**: by the HALT file, or when the client gives the call up
+  (`notifications/cancelled`: somebody stopped it, or it took the client too long). What has left is never called back.
 - The bridge reads its own records from the world's public herald, as a page does.
 - `src/play-remote.mjs` is the bridge's plumbing (arguments, the server client, the route ↔ tool shim, stdio);
   `src/play-bridge.mjs` is the playing half (the world, the journal, the orders: the game's own modules of this repository);

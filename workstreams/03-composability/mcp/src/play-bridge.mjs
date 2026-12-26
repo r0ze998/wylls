@@ -36,7 +36,7 @@ import { MARCH_LIMITS, MARCH_ORDER, turnKeptFor } from '../../../13-citizens/res
 import { createDevnetMarches } from '../../../13-citizens/resident/devnet/march.mjs';
 import { localCandidates, localRule, failKey, LOCAL_LIMITS } from '../../../13-citizens/resident/local/brain.mjs';
 import { discoverDevnet, createDevnetTransport, createBudget, createSigMap, heraldGetJson, WORST_LAMPORTS } from '../../../13-citizens/resident/devnet/transport.mjs';
-import { SHIM_BASE, BRIDGE_INFO, SERVER_PLAY_TOOLS, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, DRY_RUN_SAYS, DRY_RUN_AHEAD, nationNote, nationOf, storeName, gatewayShim, heraldUrl, mayAct, saidCode, DRY_RUN_OUTCOME } from './play-remote.mjs';
+import { SHIM_BASE, BRIDGE_INFO, SERVER_PLAY_TOOLS, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, DRY_RUN_SAYS, DRY_RUN_AHEAD, HALTED, nationNote, nationOf, storeName, gatewayShim, heraldUrl, mayAct, saidCode, DRY_RUN_OUTCOME } from './play-remote.mjs';
 import { NEVER_OFFERED, isMarch, sameAim, aimOf, tellMarch, marchNote, marchNext, newsOf, musterFor, marchesView, armiesOf, keepWords, chosenWar } from './play-march.mjs';
 import { BUILDINGS, UNITS } from './world-guide.mjs';
 import { playerTurn } from './player-turn.mjs';
@@ -86,7 +86,8 @@ function villageNow(obs) {
 /**
  * The bridge. `remote`: createRemote(...). `keys`: `{wallet, session}` — two different `{address, signMessage}`.
  * `dir`: an absolute directory of this player (state, journal, budget, decision log). `herald`: the world's public
- * herald origin, or null to take the one the server names (`get_play_info.worldUrl`). → `{listTools(), callTool(name, args), close()}`.
+ * herald origin, or null to take the one the server names (`get_play_info.worldUrl`). → `{listTools(), callTool(name, args, {signal}), close()}`
+ * (`signal`: the client gave the call up; an order that has not left by then does not leave).
  * The transport's requests are made through `shim` (default: gatewayShim over `remote`), installed for SHIM_BASE on
  * `globalThis.fetch` while the bridge lives (the page's own modules call the global fetch).
  */
@@ -117,12 +118,14 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       const base = herald ?? (info.ok && info.value?.worldUrl ? heraldUrl(info.value.worldUrl, 'the server\'s world address') : null);
       if (!base) throw Object.assign(new Error('the world\'s public address is not known: pass --herald https://<the world\'s host>'), { code: 'NoHerald' });
       const own = Number(BigInt(`0x${Buffer.from(keys.wallet.address).toString('hex').slice(0, 12)}`) % 6n);
-      const file = createStateStore(path.join(dir, 'state.json')), kept = file.load();
+      const file = createStateStore(path.join(dir, 'state.json')), write = file.save, kept = file.load();
+      // (a call whose turn went to another client writes nothing more: what that one wrote stays, and every order is written down before it is sent)
+      file.save = function save(...a) { turn.hold(); return write.apply(this, a); };
       const n = nationOf({ state: kept, asked: Number.isInteger(nation) ? nation : null, own });
       // (a player that has not entered yet may still choose: the first start keeps a nation before anyone could say one)
       if (kept && kept.nation !== n && kept.wallet === keys.wallet.address) { kept.nation = n; file.save(); }
       const store = openState({ dir, wallet: keys.wallet.address, goal: 'village-first', nation: n, store: file });
-      settleIntendedOnOpen(store.state); store.save();
+      if (settleIntendedOnOpen(store.state).length) store.save();   // (a mere look leaves the files as they are: other clients of this player would read them again)
       const mine = createBudget({ dir, maxSends: limits.maxSendsDay ?? 48, maxLamports: limits.maxLamportsDay ?? 20_000_000, minGapMs: limits.minGapMs ?? 20_000, now });
       // (why this bridge rests: in the words of the refusal, which say when there is room; the transport knows its code only)
       const budget = { ...mine, pause: (untilMs, why) => mine.pause(untilMs, refusal?.message && why.endsWith(': RateLimited') ? `the last order was refused: ${refusal.code}: ${refusal.message}`.slice(0, 300) : why) };
@@ -180,7 +183,9 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     const fresh = await remote.call('get_play_info', {}).catch(() => null); if (fresh?.ok) W.server = fresh.value;
     // (the operator has switched play on: what was only rehearsed is held no longer)
     const { failures } = W.store.state;
-    if (W.server?.server?.mode === 'on') for (const k of Object.keys(failures)) if (failures[k].code === REHEARSED) delete failures[k];
+    const held = W.server?.server?.mode === 'on' ? Object.keys(failures).filter(k => failures[k].code === REHEARSED) : [];
+    for (const k of held) delete failures[k];
+    if (held.length) W.store.save();
   };
   const status = async () => {
     const { W, obs } = await look();
@@ -215,7 +220,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       options, suggested: rule.choice, suggestedWhy: options.find(x => x.id === rule.choice)?.why ?? rule.why, ...(kept ? { askAgainInSecs: ASK_AGAIN_SECS } : {}),
       notes: [...(obs.joined === true ? [] : [nationNote(W.nation)]), ...(obs.holding ? [marchNote(war)].filter(Boolean) : []), NEVER_OFFERED, ...(c.why ?? [])], oneOrderPerTurn: true };
   };
-  const act = async ({ choice }) => {
+  const act = async ({ choice }, go) => {
     const W = await world();
     const st = W.store.state;
     // (while the bridge itself waits, its gap between two sends or a rest after a limit, nothing is asked for: an order refused
@@ -238,9 +243,21 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       picked = was !== null ? 'wait' : rule?.choice ?? choice;
       return { choice: picked, why: 'chosen by the MCP client' };
     } };
-    const send = async (order, o) => W.transport.send(order, o);
+    // (a stop counts until the order is signed: a throw there, and nothing is submitted. It is told as a stop, and holds nothing back as a refusal does)
+    let left = false;   // (signed and written down: from here on it may be on its way)
+    const send = async (order, o) => {
+      let stopped = null;
+      const r = await W.transport.send(order, { ...o, onSigned: async sig => { try { go(); } catch (e) { stopped = e; throw e; } await o.onSigned(sig); left = true; } });
+      if (stopped) throw stopped;
+      return r;
+    };
     const war = W.marches ? chosenWar({ port: { look: obs => warOf(W, obs) }, choice, shown, places: () => placesOf(W) }) : null;
-    const r = await localStep({ store: W.store, observe: W.observe, send, war, follow: (sig, name) => W.transport.follow(sig, name), bellNow: W.bellNow, log: out, limits: lim, provider, nowMs: now });
+    let r;
+    try { r = await localStep({ store: W.store, observe: W.observe, send, war, follow: (sig, name) => W.transport.follow(sig, name), bellNow: W.bellNow, halted: () => { go(); return false; }, log: out, limits: lim, provider, nowMs: now }); }
+    catch (e) {   // (it ended half-way: the next call opens the player's files again, as after a restart)
+      up = null;
+      throw left && e?.sent !== null ? Object.assign(new Error(`${e?.message ?? e}. The order was signed by then and may have left: play_status shows what was sent, look there before you order again`), { code: e?.code, sent: null }) : e;
+    }
     const said = lines.slice(from).filter(l => ['decide', 'act', 'send', 'budget', 'reconcile', 'stop'].includes(l.step)).slice(-6);
     const decide = said.find(l => l.step === 'decide'), acted = said.find(l => l.step === 'act');
     const res = { did: r.did, turn: r.bell ?? null, ...(r.why ? { why: r.why } : {}), ...(r.until !== undefined ? { until: r.until } : {}) };
@@ -278,9 +295,9 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
   const afresh = () => { up = null; before = marchLines(logFile); lines.length = 0; };
   // one play tool at a time, in this client and in every other one of this player: a second play_act never overlaps the
   // first one's signing and journal
-  const serial = fn => { const one = () => turn.alone(({ changed }) => { if (changed) afresh(); return fn(); }), p = busy.then(one, one); busy = p.catch(() => {}); return p; };
+  const serial = (fn, go) => { const since = Date.now(), one = () => turn.alone(({ changed }) => { if (changed) afresh(); return fn(); }, { since, go }), p = busy.then(one, one); busy = p.catch(() => {}); return p; };
   const text = o => ({ content: [{ type: 'text', text: JSON.stringify(o) }], structuredContent: o, isError: false });
-  const failed = e => { const o = { ok: false, error: { code: e?.code ?? 'BridgeError', message: String(e?.message ?? e).slice(0, 400), sent: false } }; return { content: [{ type: 'text', text: JSON.stringify(o) }], structuredContent: o, isError: true }; };
+  const failed = e => { const o = { ok: false, error: { code: e?.code ?? 'BridgeError', message: String(e?.message ?? e).slice(0, 400), sent: e?.sent === null ? null : false } }; return { content: [{ type: 'text', text: JSON.stringify(o) }], structuredContent: o, isError: true }; };
   const own = { play_status: status, play_options: options, play_act: act };
 
   return {
@@ -290,11 +307,16 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       try { remoteTools = (await remote.tools()).filter(t => !SERVER_PLAY_TOOLS.includes(t.name) && !Object.hasOwn(own, t.name)); } catch { remoteTools = []; }
       return [...BRIDGE_TOOLS, ...remoteTools];
     },
-    async callTool(name, args) {
+    async callTool(name, args, { signal = null } = {}) {
       if (Object.hasOwn(own, name)) {
         if (name === 'play_act' && (typeof args?.choice !== 'string' || !/^[A-Za-z0-9:._,-]{1,64}$/.test(args.choice))) return failed(Object.assign(new Error('choice: an id from play_options, "suggested" or "wait"'), { code: 'BadRequest' }));
         if (name !== 'play_act' && args && Object.keys(args).length) return failed(Object.assign(new Error('this tool takes no arguments'), { code: 'BadRequest' }));
-        try { return text(await serial(() => own[name](args ?? {}))); } catch (e) { return failed(e); }
+        // (asked while the call waits for its turn, and for an order once more after the look at the world and once more when it is signed)
+        const go = () => {
+          if (signal?.aborted) throw Object.assign(new Error('the client gave this call up: nothing was sent'), { code: 'Cancelled' });
+          if (name === 'play_act' && isHalted()) throw Object.assign(new Error(HALTED), { code: 'Halted' });
+        };
+        try { return text(await serial(() => own[name](args ?? {}, go), go)); } catch (e) { return failed(e); }
       }
       if (SERVER_PLAY_TOOLS.includes(name)) return failed(Object.assign(new Error('use play_act: this bridge signs and sends for you'), { code: 'BadRequest' }));
       try { return await remote.passthrough(name, args ?? {}); } catch (e) { return failed(Object.assign(new Error(`the public server did not answer: ${String(e?.message ?? e).slice(0, 200)}`), { code: 'ServerUnavailable' })); }

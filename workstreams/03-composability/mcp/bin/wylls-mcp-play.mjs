@@ -16,13 +16,12 @@
 // What it sends: transactions it signed, to the public MCP server's play tools, which forward them to the operator's
 // sponsored relay inside daily caps (src/public-play.mjs). It reads its own records from the world's public herald.
 // stdout carries the MCP protocol only; notes go to stderr. `touch <dir>/HALT` stops every send.
-// It needs no npm package: a checkout and Node 20 or later are enough.
+// It needs no npm package: a checkout and Node 20 or later are enough, on macOS or Linux (on Windows: inside WSL).
 import { startedAs } from '../src/started-as.mjs';
-import { createInterface } from 'node:readline';
 import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { createKeyFile, loadKeyFile } from '../examples/external-resident/key.mjs';
-import { createRemote, createBridge, createStdioHandler, parseArgs, readToken } from '../src/play-bridge.mjs';
+import { createRemote, createBridge, serveStdio, parseArgs, readToken } from '../src/play-bridge.mjs';
 
 export { parseArgs, readToken };
 
@@ -40,17 +39,7 @@ export async function main(argv = process.argv.slice(2)) {
   note(`player ${keys.wallet.address} (session ${keys.session.address}); files in ${o.dir} (its two TEST keys too, unencrypted); server ${o.server}`);
   const remote = createRemote({ url: o.server, token });
   const bridge = createBridge({ remote, keys, dir: o.dir, herald: o.herald, nation: o.nation, limits: { maxSendsDay: o.maxSendsDay, maxMarchesDay: o.maxMarchesDay, minGapMs: o.minGapMs } });
-  const handle = createStdioHandler(bridge);
-  const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
-  let pending = Promise.resolve();
-  rl.on('line', line => {
-    if (!line.trim()) return;
-    // answers are written in arrival order; a slow tool call does not reorder the lines after it
-    const p = handle(line).catch(e => JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32603, message: String(e?.message ?? e).slice(0, 200) } }));
-    pending = pending.then(() => p).then(a => { if (a) process.stdout.write(`${a}\n`); });
-  });
-  await new Promise(r => rl.once('close', r));
-  await pending;
+  await serveStdio(bridge);
   bridge.close();
   return 0;
 }

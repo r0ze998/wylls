@@ -5,61 +5,86 @@
 //
 // So a player's folder has a turn: one call of a play tool at a time, whichever client makes it; and a bridge that finds
 // the files written by another client since its own last call reads them again before it goes on. Reads of the world, and a
-// client that only starts, take no turn. KEY-FREE, node built-ins only: the turn's file holds a process id and a time.
+// client that only starts, take no turn.
+//
+// The client at work writes a count into the turn's file every other second. A turn that is still the same after a hundred
+// looks of another client was left behind: its program was ended, or stands still. Looks are counted, not seconds: when a
+// computer wakes from sleep, the client at work writes again before the other one has looked twice. Should one that stood
+// still go on after all, its turn is another's by then: it writes nothing more, and so sends nothing more (`hold`).
+// KEY-FREE, node built-ins only: the turn's file holds a process id, the computer's name and that count.
 import { closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
+import { hostname } from 'node:os';
 import path from 'node:path';
 
-/** How long a call waits for another client's call to end. Many clients give a tool call up after 60 seconds: half of that is left for the call itself. */
+/** How long a call waits for another client's call to end, from its own arrival on. Many clients give a tool call up after 60 seconds: half of that is left for the call itself. */
 export const TURN_WAIT_MS = 30_000;
-/** No call lasts this long: an older turn was left behind, whoever has its process id now. */
-export const TURN_OLD_MS = 600_000;
+/** How often the client at work says so, and how many looks (one every `TURN_LOOK_MS`) a turn may stay the same before it counts as left behind. */
+export const TURN_BEAT_MS = 2_000, TURN_LOOK_MS = 200, TURN_LOOKS = 100;
+/** No call lasts this long: one that hangs says no longer that it is at work. */
+export const TURN_LONGEST_MS = 600_000;
 /** What a bridge keeps of its player (state-store.mjs; ⑬ devnet/transport.mjs and march.mjs). */
 const FILES = ['state.json', 'devnet-budget.json', 'devnet-sigs.json', 'devnet-marches.json'];
+const HERE = encodeURIComponent(hostname());
 const running = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e?.code !== 'ESRCH'; } };
 
-/** → `{alone(fn)}`: runs `fn({changed})` while no other client of the player in `dir` is at work. `changed`: the files are not as this client left them (another one was at work since), or this is its first call. */
-export function playerTurn(dir, { waitMs = TURN_WAIT_MS, oldMs = TURN_OLD_MS, everyMs = 200, now = () => Date.now(), alive = running } = {}) {
+/**
+ * → `{alone(fn, {since, go}), hold()}`. `alone` runs `fn({changed})` while no other client of the player in `dir` is at work;
+ * `changed`: the files are not as this client left them (another one was at work since), or this is its first call. `since`:
+ * when the call arrived. `go()` is asked before every look at the turn: it throws when the call shall not begin any more.
+ * `hold()` throws when the turn of the call at work here has gone to another client.
+ */
+export function playerTurn(dir, { waitMs = TURN_WAIT_MS, beatMs = TURN_BEAT_MS, everyMs = TURN_LOOK_MS, looks = TURN_LOOKS, longestMs = TURN_LONGEST_MS, alive = running } = {}) {
   const file = path.join(dir, 'bridge.turn');
-  let seen = null, empty = 0;
+  let seen = null, mine = null, last = null, same = 0;
   const written = () => FILES.map(f => { try { const s = statSync(path.join(dir, f)); return `${s.ino}-${s.size}-${s.mtimeMs}`; } catch { return '-'; } }).join(' ');
   const read = f => { try { return readFileSync(f, 'utf8'); } catch { return null; } };
+  const remove = f => { try { unlinkSync(f); } catch { /* gone already */ } };
+  const holds = () => mine !== null && read(file)?.startsWith(mine) === true;
 
-  /** → what this client wrote into the turn it took, or null: another one has it. */
+  /** → what gives the turn back, or null: another client has it. */
   function take() {
-    const mine = `${process.pid} ${now()} ${randomBytes(6).toString('hex')}`;
     let fd = null;
     try { fd = openSync(file, 'wx', 0o600); } catch (e) { if (e?.code !== 'EEXIST') throw e; }
     if (fd !== null) {
+      const words = `${process.pid} ${HERE} ${randomBytes(6).toString('hex')} `;
       // (a full disk: an empty turn is not left there)
-      try { writeSync(fd, mine); } catch (e) { try { unlinkSync(file); } catch { /* gone already */ } throw e; } finally { closeSync(fd); }
-      return mine;
+      try { writeSync(fd, words); } catch (e) { closeSync(fd); remove(file); throw e; }
+      let beats = 0;
+      // (into the file it opened, also when that is no longer the one in the folder: another client's turn is never written to)
+      const beat = setInterval(() => { beats += 1; if (beats * beatMs < longestMs) try { writeSync(fd, String(beats), words.length); } catch { /* a full disk */ } }, beatMs);
+      beat.unref();
+      mine = words;
+      return () => { const kept = holds(); seen = kept ? written() : null; if (kept) remove(file); mine = null; clearInterval(beat); closeSync(fd); };
     }
     const had = read(file);
+    same = had !== null && had === last ? same + 1 : 0; last = had;
     if (had === null) return null;   // (given back in this moment)
-    // (nothing in it yet: it is being written; still nothing after ten looks: its program ended in between)
-    empty = had === '' ? empty + 1 : 0;
-    const [pid, at] = had.split(' ').map(Number);
-    if (had === '' ? empty < 10 : alive(pid) && now() - at < oldMs) return null;
-    // left behind by a program that was ended in the middle of a call. Of two clients that find it so, the slower one moves
-    // the turn that the quicker one has taken by now: it looks at what it moved, and puts that back
+    // (a process id says something on its own computer only: a folder may be shared with another one, or with a container)
+    const [pid, where] = had.split(' ');
+    if (!(where === HERE && !alive(Number(pid))) && same < looks) return null;
+    // left behind. Of two clients that find it so, the slower one moves the turn that the quicker one has taken by now: it
+    // looks at what it moved, and puts that back
     const aside = `${file}.${process.pid}`;
     try { renameSync(file, aside); if (read(aside) === had) unlinkSync(aside); else renameSync(aside, file); } catch { /* the other one was quicker */ }
     return null;
   }
 
   return {
-    async alone(fn) {
+    async alone(fn, { since = Date.now(), go = () => {} } = {}) {
       mkdirSync(dir, { recursive: true, mode: 0o700 });
-      const end = now() + waitMs;
-      let mine = take();
-      while (mine === null) {
-        if (now() >= end) throw Object.assign(new Error('another client of this player on this computer (another window of your AI program, or another program) is in the middle of a call; nothing was done here: ask again in a moment'), { code: 'PlayerBusy', retryable: true });
+      let back = null;
+      while (back === null) {
+        go();
+        back = take();
+        if (back !== null) break;
+        if (Date.now() - since >= waitMs) throw Object.assign(new Error('another client of this player on this computer (another window of your AI program, or another program) is in the middle of a call; nothing was done here: ask again in a moment'), { code: 'PlayerBusy', retryable: true });
         await new Promise(r => setTimeout(r, everyMs));
-        mine = take();
       }
-      try { return await fn({ changed: written() !== seen }); }
-      finally { seen = written(); if (read(file) === mine) try { unlinkSync(file); } catch { /* gone already */ } }
+      try { return await fn({ changed: written() !== seen }); } finally { back(); }
+    },
+    hold() {
+      if (!holds()) throw Object.assign(new Error('this program stood still in the middle of a call, and another client of this player went on meanwhile. play_status shows what was sent: look there before you order again'), { code: 'TurnLost', retryable: true, sent: null });
     },
   };
 }
