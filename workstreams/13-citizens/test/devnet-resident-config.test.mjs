@@ -189,3 +189,15 @@ test('DR18 (p2) the client\'s new arguments: off by default, its own ceiling on 
   assert.equal(parseArgs([...base, '--archetype', 'raider', '--narrator-model', 'claude-haiku-5-5']).narratorModel, 'claude-haiku-5-5');
   assert.equal(HARD_LIMITS.maxInferenceUsdDay, 50);
 });
+
+test('DR19 (launch-lane3) --marches: off by default, 4 marches a day of its own, never more than 10, its number only with the switch', () => {
+  const base = ['--gateway', 'https://devnet.example/gw', '--herald', 'https://devnet.example', '--key', '/tmp/a.json', '--session-key', '/tmp/b.json', '--dir', '/tmp/r'];
+  assert.ok(!('maxMarchesDay' in parseArgs(base)), 'a parse without it has no new key: the resident marches nowhere');
+  assert.equal(parseArgs([...base, '--marches']).maxMarchesDay, 4);
+  for (const n of [1, 10]) assert.equal(parseArgs([...base, '--marches', '--max-marches-day', String(n)]).maxMarchesDay, n);
+  for (const bad of ['0', '11', '-1', '2.5', 'abc', '']) assert.throws(() => parseArgs([...base, '--marches', '--max-marches-day', bad]), /--max-marches-day|bad argument/, bad);
+  assert.throws(() => parseArgs([...base, '--max-marches-day', '4']), /goes with --marches/);
+  assert.equal(HARD_LIMITS.maxMarchesDay, 10);
+  // (the operator's side stays as it was for every resident without the switch: a march is not an order it pays)
+  assert.equal(WORST_LAMPORTS.Depart, undefined);
+});

@@ -108,7 +108,9 @@ export function retryAction(a, { actions, forms }) {
  */
 export function statusOf(FS, { age = 0, canRetry = false } = {}) {
   const c = FS?.compose;
-  if (c?.sending) {
+  // (launch-lane3, 2026-12-26: before its first step a march may wait for something else — the key it is signed with, a turn
+  //  that rolled over —, and the controller says for what; the step's own words said "sealing" over it)
+  if (c?.sending && !(c.step === null && FS.notice?.busy)) {
     const i = SEND_STEPS.indexOf(c.step);
     return { state: 'busy', text: STEP_TEXT[c.step]?.() ?? STEP_TEXT.sealing(), share: (Math.max(0, i) + 0.5) / SEND_STEPS.length, step: Math.max(0, i) + 1, steps: SEND_STEPS.length, retry: false };
   }

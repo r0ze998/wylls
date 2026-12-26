@@ -246,6 +246,7 @@ export default {
   '解散を命じました。このターンの決着のあと、兵は控えに戻ります': 'Ordered to dissolve. After this turn is resolved the troops return to the reserve',
   '斥候を探索に出しました（{0} マス）。{1}': n => plural(n, 'Scouts sent to explore {0} tile. {1}', 'Scouts sent to explore {0} tiles. {1}'),
   '封をして出発しました。ターン {0} に着きます': 'Sealed and on its way. It arrives on turn {0}',
+  '軍勢は出発していました。着くターン {0} は、もう過ぎています': 'The host did set out. Its arrival turn, {0}, has already passed',
   '封をして村へ向かいました。ターン {0} に着きます': 'Sealed and heading home. It arrives on turn {0}',
   '国に加わりました': 'You have joined the nation',
   'あなたの村が決まりました': 'Your village is placed',
@@ -602,4 +603,18 @@ export default {
   '{0}への進軍が着きました。どうなったかは報告で見られます（ターン {1} の到着）': a => `Your march to ${inText(a)} has arrived. Its report says what happened (arrivals of turn {1})`,
   // (lane 6, 2026-12-26: the walletless War's own limit of orders, fi18n.mjs QuotaExceeded)
   'この戦争で送れる操作の回数を使い切りました。科学・隊商・協定・投票は、まだできます。': 'You have used up the actions you can send in this war. Science, caravans, pacts and votes still work.',
+  // (launch-lane3: the goals card's note names only the goals this world does not have: hud/worldgoals.mjs)
+  'この世界にまだない目標：{0}': 'Goals not in this world yet: {0}',
+  // (launch-lane3: an order the operator did not pay, should fagain-text.mjs not have come: fi18n.mjs failureText)
+  'いまは送れませんでした。': 'It could not be sent just now.',
+  // (2026-12-26: a host that forms in a world whose marches are not open — hud/waitpanel.mjs)
+  '{0} の軍勢が整列します：': 'Your host of {0} stands: ',
+  // (2026-12-26: a file of the page was lost on the way — fi18n.mjs PagePart)
+  'ページの一部を読み込めませんでした。電波のよいところで読み込み直してから、もう一度押してください。': 'Part of this page did not load. Reload the page where the connection is good, then press again.',
+  // (2026-12-26: a march on another nation's village while one's own is shielded — fi18n.mjs OwnShielded)
+  '自分の村が保護中のあいだは、ほかの国の村へ進軍できません': 'While your own village is shielded, it cannot march on another nation\'s village',
+  // (2026-12-26: what a player without a wallet reads of their own browser — hud/returnwords.mjs, people/ui.mjs)
+  'このブラウザには、この世界で確認した記録がまだありません。直近 {0} ターンだけを見ています。': 'This browser holds no "seen" mark for this world yet. Only the last {0} turns are looked at.',
+  'このブラウザで前に開いていた村とは別の村です。その記録は使いません。直近 {0} ターンだけを見ています。': 'This is not the village last opened in this browser; its record is not used. Only the last {0} turns are looked at.',
+  '名前は、このブラウザにだけ残ります。ほかの人の画面には、まだ出ません。': 'The name is kept in this browser only. Other players do not see it yet.',
 };
