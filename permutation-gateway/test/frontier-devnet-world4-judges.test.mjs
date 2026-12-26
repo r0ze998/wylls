@@ -307,6 +307,10 @@ test('the marker: while no Province of the outermost ring is free the next looks
   assert.deepEqual([markerText({ posted: null }, null), markerText(null, null)], ['not posted', 'none']);
   // (a look in between: the clock, the research records, the rings in two, the Provinces)
   assert.ok(looks[0] > 14 && looks[1] === 5 && looks[2] <= 5 + 8 + 3, `${looks} calls`);
+  // (the record holds the land the marker was chosen from, and not the whole land with every look before; it tells the same)
+  const kept = await replayArchive(path.join(dir, 'archive-w4.jsonl'));
+  assert.deepEqual(kept.lines.map(l => l.reading.facts.length), [0, 0, OPENED.open.length + 1]);
+  assert.deepEqual(kept.answer.marker.posted, posted);
 }));
 
 test('the marker: a refused, lost or broken answer is asked again, that piece alone, and not before the time the node names', () => inDir(async dir => {

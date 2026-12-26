@@ -432,7 +432,9 @@ export async function openJudge({ herald, dir, program = null, deps = {}, log = 
         marker: Array.isArray(reading.facts) || !lastServed ? stepped.marker : lastServed.marker,
       };
       n += 1;
-      await appendFile(archive, JSON.stringify({ n, season, rules: WIDE_FLAGS_DEFAULTS, readAt: now(), flags: obs, reading: plain(reading), ...(Object.keys(errors).length ? { errors } : {}) }) + '\n');
+      // (a land that no marker was chosen from is not kept, every look would add all of it: a replay comes to the same answer without)
+      const recorded = reading.facts && !judges.marker?.posted ? { ...reading, facts: [] } : reading;
+      await appendFile(archive, JSON.stringify({ n, season, rules: WIDE_FLAGS_DEFAULTS, readAt: now(), flags: obs, reading: plain(recorded), ...(Object.keys(errors).length ? { errors } : {}) }) + '\n');
       flagState = fs.state;
       lastServed = served;
       const answer = world4Answer(flagState, season, served);

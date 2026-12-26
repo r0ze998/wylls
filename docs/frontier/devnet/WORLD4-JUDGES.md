@@ -64,7 +64,8 @@ chain; a host naming mainnet or testnet is refused at start. A later `--rpc` wit
   `world4.judges`, and shows the marker under the card only then. World 3's judge, answer and page are unchanged.
 - `--program` refuses a herald of another program, so the judge cannot be pointed at world 3 by mistake.
 - The RPC caller refuses any method that is not a read before sending it. No key, no signature, no transaction.
-- `--replay D/archive-w4.jsonl --print` rebuilds the served answer from the archive alone.
+- `--replay D/archive-w4.jsonl --print` rebuilds the served answer from the archive alone. (The land is in the archive once, with
+  the look that posts the marker; with every look it would be 20 to 40 MB a day.)
 
 ## How the chain is read
 
