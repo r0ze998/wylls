@@ -241,6 +241,19 @@ test('the relay lets its records of what was sent go after about a day, and keep
   assert.doesNotMatch(src('scripts/devnet/production/env/world4/gateway.env.example'), /--agent-wallet/);
 });
 
+const LOST_WITH_THE_DEMO = {
+  privacy: {
+    ja: ['体験版と本物の世界のアドレスが同じ名前で終わるとき（例：example.com と world.example.com）、Safari と Firefox は二つを一つのサイトと数えます。その設定で体験版のデータを消すと、村の鍵も一緒に消えます。',
+      'Chrome では、二つが一つの組で並びます。組ごと消すと、やはり村の鍵も消えます。'],
+    en: ["When the addresses of the demo and of the real world end in the same name (for example example.com and world.example.com), Safari and Firefox count the two as one website. If you delete the demo's data in their settings, the key of your village goes too.",
+      'Chrome lists the two as one group. If you delete the whole group, the key of your village goes as well.'],
+  },
+  terms: {
+    ja: ['体験版と本物の世界のアドレスが同じ名前で終わるときは、Safari や Firefox の設定で体験版のデータを消しても、鍵が消えます。', 'Chrome では、二つを組ごと消すと、鍵も消えます。'],
+    en: ["When the addresses of the demo and of the real world end in the same name, deleting the demo's data in the settings of Safari or Firefox deletes the key too.", 'In Chrome, deleting the group of the two does the same.'],
+  },
+};
+
 test('both pages say how a village started without a wallet can be lost', () => {
   const days = +src(`${W}controller.mjs`).match(/^const SESSION_DAYS = (\d+) \* 86_400;$/m)[1];
   const key = src(`${W}fbrowserkey.mjs`), acts = src(`${W}fsponsored-act.mjs`);
@@ -251,10 +264,13 @@ test('both pages say how a village started without a wallet can be lost', () => 
     // since iOS 14 not by Safari alone: https://webkit.org/blog/10882/app-bound-domains/ ("enabled by default in all WKWebView applications")
     for (const w of ['サイトデータを消したとき|ブラウザのデータを消したとき', 'プライベートブラウズの画面を閉じたとき', '端末をなくしたとき', 'iPhone と iPad のブラウザ（Safari も、ほかのブラウザも）と、Mac の Safari では、このサイトを 7 日間さわらない', '（URL）が変わ']) assert.match(ja, new RegExp(w), name);
     for (const w of ["When you clear the site's data|when you clear the browser's data", 'close a private window', 'lose the device', 'The browsers on iPhone and iPad \\(Safari and the others\\) and Safari on a Mac (also )?delete (them|it) by themselves when you have not tapped or clicked anything on this site for 7 days', 'address \\(URL\\) of the game\'s page changes']) assert.match(en, new RegExp(w), name);
-    // Safari's list of website data has one entry for a domain with all its subdomains (tracking-prevention above, "Website or site";
-    // WebKit's WebsiteDataStore.cpp): the demo and the world, once both stand under one name. The sentence is true before that day too.
-    assert.match(ja, /体験版と本物の世界のアドレスが同じ名前で終わるとき(?=[^<]*Safari)[^<]*体験版のデータを消(?:すと|しても)/, `${name}: the demo's data and the key in Safari`);
-    assert.match(en, /[Ww]hen the addresses of the demo and of the real world end in the same name(?=[^<]*Safari)[^<]*(?:delete|deleting) the demo's data/, `${name}: the demo's data and the key in Safari`);
+    // Safari and Firefox have one entry for a domain with all its subdomains and delete it as a whole (tracking-prevention above, "Website
+    // or site"; WebKit's WebsiteDataStore.cpp; Firefox's SiteDataManager.sys.mjs). Chrome has one group with a button of its own (its
+    // site_entry.ts, GroupedWebsitesSettings.java). So the demo and the world, once both stand under one name: true before that day too.
+    // What happens to the key is part of what is held here, not only that the browsers are named.
+    const say = LOST_WITH_THE_DEMO[name], plain = html => html.replace(/<\/?strong>/g, '');
+    for (const w of say.ja) assert.ok(plain(ja).includes(w), `${name}: ${w}`);
+    for (const w of say.en) assert.ok(plain(en).includes(w), `${name}: ${w}`);
     // the key's own end. The operator does not pay for a new one and the page cannot ask for it (when it can: change both pages)
     assert.ok(ja.includes(`参加してから ${days} 日で`) && en.includes(`${days} days after you joined`), `${name}: ${days} days`);
     const renews = !/SetSession: Object\.freeze\(\{ code: 'SponsorActNotAllowed'/.test(acts);
@@ -265,6 +281,16 @@ test('both pages say how a village started without a wallet can be lost', () => 
   assert.doesNotMatch(src(`${W}index.html`), /apple-mobile-web-app-capable|rel=["']?manifest/);
   assert.ok(part(PAGES.privacy, 'ja').includes('それより前の版では、ホーム画面から開いてもブラウザで開くので、この決まりがあります。'));
   assert.ok(part(PAGES.privacy, 'en').includes('On older versions the icon opens in the browser, and the rule stays.'));
+});
+
+test("the days that the page gives for the MCP server's record are the ones that the server is set to", () => {
+  const days = +part(PAGES.privacy, 'ja').match(/接続用の鍵を渡した人にはその鍵の番号を、(\d+) 日間残します。/)[1], mcp = 'workstreams/03-composability/mcp/';
+  assert.match(part(PAGES.privacy, 'en'), new RegExp(`the number of that key stay for ${days} days\\.`));
+  // without the line: this many on a public address, for ever on loopback. So every template for a server has the line, with this number.
+  assert.match(src(`${mcp}bin/public-settings.mjs`), new RegExp(`out\\.auditRetentionDays = publicLoopback \\? null : ${days};`));
+  const templates = ['scripts/devnet/production/env/mcp-public.env.example', 'scripts/devnet/production/env/world4/mcp-public.env.example',
+    `${mcp}deploy/devnet/devnet-mcp.env.example`, `${mcp}deploy/devnet/world4-mcp.env.example`];
+  for (const f of templates) assert.deepEqual(src(f).match(/^#?\s*WYLLS_MCP_PUBLIC_AUDIT_RETENTION_DAYS=.*$/gm), [`WYLLS_MCP_PUBLIC_AUDIT_RETENTION_DAYS=${days}`], f);
 });
 
 test('nothing promises the recovery file before the game has it, and both pages tell of it from that day on', () => {
