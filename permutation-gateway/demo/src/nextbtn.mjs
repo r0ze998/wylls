@@ -395,7 +395,7 @@ export function placeOf(r, w, h, { gap = 8, avoid = [], size = { w: 220, h: 44 }
 }
 
 const CSS = `
-#war-next{position:fixed;z-index:24;display:flex;align-items:center;gap:7px;max-width:min(300px,calc(100vw - 24px));min-height:44px;padding:5px 12px 5px 8px;border-radius:12px;border:2px solid #c9a24a;background:#163a33;color:#f3ead2;font:700 var(--t2,14px)/1.25 var(--ui,system-ui);cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.45);touch-action:manipulation;-webkit-user-select:none;user-select:none;text-align:left}
+#war-next{position:fixed;z-index:24;display:flex;align-items:center;gap:7px;max-width:min(320px,calc(100vw - 24px));min-height:44px;padding:5px 12px 5px 8px;border-radius:12px;border:2px solid #c9a24a;background:#163a33;color:#f3ead2;font:700 var(--t2,14px)/1.25 var(--ui,system-ui);cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.45);touch-action:manipulation;-webkit-user-select:none;user-select:none;text-align:left}
 #war-next:hover{background:#1c4a41}
 #war-next:focus-visible{outline:3px solid #f0d48a;outline-offset:2px}
 #war-next[hidden]{display:none}
@@ -421,8 +421,9 @@ body:has(#war-next[data-nb-guide="passed"]:not([hidden]):not(.nb-compact)) :is(#
 /* (demo-polish, final-live-pass I-3 / Q-VPGV-1) a phone: the label is never cut ("Open the buil…") — it wraps to two lines in a NARROWER
    button (184 px, was 220: less of the village under it) */
 @media (max-width:700px){#war-next:not(.nb-compact){max-width:min(184px,calc(100vw - 16px))}}
-/* (lane6: nor on a wide screen, where one line of 300 px cut "フィヨルダルが同盟を申し込んでい…" and the reason at the end of a wait) */
-#war-next:not(.nb-compact) .nb-t{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
+/* (lane6: nor on a wide screen, where one line of 300 px cut "フィヨルダルが同盟を申し込んでい…" and the reason at the end of a wait: 320 px
+   holds nearly all of them on one line. Two lines are of about one length and break between Japanese phrases, never one letter alone) */
+#war-next:not(.nb-compact) .nb-t{white-space:normal;text-wrap:balance;word-break:auto-phrase;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
 #nb-list{position:fixed;z-index:70;min-width:220px;max-width:min(340px,calc(100vw - 16px));max-height:min(60vh,420px);overflow:auto;background:#f6efdc;color:#2a2214;border:2px solid #c9a24a;border-radius:12px;padding:6px;box-shadow:0 8px 26px rgba(0,0,0,.45);font:var(--t2,14px)/1.35 var(--ui,system-ui)}
 #nb-list .nb-lh{margin:2px 6px 6px;font-size:12px;font-weight:700;opacity:.8}
 #nb-list .nb-row{display:block;width:100%;text-align:left;font:inherit;border:1px solid transparent;border-radius:8px;padding:8px 10px;min-height:40px;background:none;color:inherit;cursor:pointer}
