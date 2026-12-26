@@ -3509,7 +3509,7 @@ export const playFoldNext = ({ narrow = false, joined = false, result = false, f
  * (fix-demo-village-bar-desktop-1223, D-fix-host-bar-desktop-overlap-1223-2) `--corner-rail`: how far the corner HUD
  * (frontier.css, `.hand` at 760 px and wider) lifts the village bar so that it stands above the left column: the
  * column's height. Under 1400 px, with a village in hand, it is 0: the stylesheet hides the column there
- * (`visibility: hidden`, only "While you wait" stays; its box keeps its height) and another rule already stands the
+ * (only "While you wait" stays; the rest takes no room) and another rule already stands the
  * column above the bar's rows ("the corners stand above the bar's rows", 760-1399 px) - both lifted, and the bar lay
  * on "While you wait" (1024x768: the bar at y 187-364 over the panel's 183-454, the strip of marks over the goal
  * card). The live page's hud/livehud.mjs gives 0 for a hidden column too. From 1400 px the column keeps the screen's
