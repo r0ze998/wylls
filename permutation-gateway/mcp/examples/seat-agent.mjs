@@ -14,8 +14,9 @@ const RID = /^[A-Za-z0-9._:-]{8,100}$/;
 
 /**
  * Play until the match ends. `call(name, args)` is tools/call and returns `{out, isError}`.
- * One march order a turn at a castle the seat does not hold (seat-pace: the tab takes one from turn 8, then one every
- * 4 turns, and answers the others TooEarly / Cooldown — this example does not plan around it), one alliance offer (share 35) from turn 10,
+ * One march order at a castle the seat does not hold whenever the state lists one it can send: the first that arrives in
+ * time and would hold the place most often. (A tab that sends no `marches`: the first castle, every turn, whatever comes
+ * of it.) One alliance offer (share 35) from turn 10,
  * one betrayal from turn 40 if an alliance is standing, then commit. → `{result, acts}`.
  */
 export async function playSeat(call, { maxTurns = 90, waitMs = 600_000, prefix = '' } = {}) {
@@ -29,9 +30,13 @@ export async function playSeat(call, { maxTurns = 90, waitMs = 600_000, prefix =
     if (s.match.phase === 'ended' || s.result) break;
     const me = s.you.nation, turn = s.match.turn;
     const castle = (s.castles ?? []).find(c => c.holder !== me);
-    if (castle) {
+    // (`foes` null: nobody the seat can see; `left` missing: it cannot be told this turn; `pact`: a partner holds it, and keeps it)
+    const good = m => (m.foes ? m.stays ?? 0 : 1), rival = m => m.to === 'castle' && (s.castles ?? []).some(c => c.nation === m.nation && c.holder !== me);
+    const order = s.marches ? s.marches.filter(m => m.ok && !m.pact && rival(m) && m.arriveTurn <= (s.ways?.territory?.arriveBy ?? s.match.turnsTotal)).sort((a, b) => good(b) - good(a) || a.arriveTurn - b.arriveTurn)[0]?.order
+      : castle && { kind: 'march', p: castle.p, q: castle.q, tile: castle.tile };
+    if (order) {
       acts++;
-      await call('submit_orders', { requestId: rid('march'), turn, orders: [{ kind: 'march', p: castle.p, q: castle.q, tile: castle.tile }] });
+      await call('submit_orders', { requestId: rid('march'), turn, orders: [order] });
     }
     if (!offered && turn >= 10) {
       const to = [0, 1, 2, 3, 4, 5].find(x => x !== me);
