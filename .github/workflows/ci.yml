@@ -677,14 +677,15 @@ jobs:
       - name: Program host tests (wide claim reach, neutral wide land)
         if: hashFiles('permutation-frontier/Cargo.toml') != ''
         run: |
+          set -o pipefail
           cargo test --locked -p permutation-frontier --features wide-world-experimental --lib -- map_growth_runtime_tests::wide_land::wide_claim_reaches_from_the_nations_land_not_only_from_home map_growth_runtime_tests::wide_land::wide_land_opens_unowned_under_the_neutral_rule --exact 2>&1 | tee "$RUNNER_TEMP/program-wide-reach.log"
           python3 -I scripts/ci/cargo-test-count.py "$RUNNER_TEMP/program-wide-reach.log" --min 2 --name map_growth_runtime_tests::wide_land::wide_claim_reaches_from_the_nations_land_not_only_from_home --name map_growth_runtime_tests::wide_land::wide_land_opens_unowned_under_the_neutral_rule
       # territory-impl (owner 2026-11-24 12:09 T-1..T-8, E-Q1, U3): the player-territory flow through the real dispatch
       # (tile claims, upkeep, decay, villages on own tiles, conquest transfer, no idle-home release), single-threaded
-      # (the harness shares the test clock), and the territory model of frontier-abi.
+      # (the harness shares the test clock); the territory model of frontier-abi: next step.
       # test-gaps-territory: + proc::wide::territory:: (the program's settle_into over the shared Q-LP17-1 (b) upkeep
-      # vectors frontier-abi/vectors/territory-upkeep-b.txt; frontier-abi's world_index::territory runs the (b)
-      # property tests and checks the vectors are current).
+      # vectors frontier-abi/vectors/territory-upkeep-b.txt; frontier-abi's world_index::territory, in the next step, runs
+      # the (b) property tests and checks the vectors are current).
       # verify-pr375: + map_growth_runtime_tests::wide_land::research_tests (world goal 2 research through the real
       # dispatch, incl. the world-3 gate: no research record -> every research op refused, village masks stay 0). No
       # filter named them before, so they compiled here but never ran.
@@ -693,14 +694,25 @@ jobs:
       # the wide village's build time and training ore (wide_economy_research_masonry_and_bronze…), Roads in the host's
       # route (roads_in_the_hosts_village_shorten…) — and ~380 other wide tests (economy, expedition, conquest, defence,
       # garrison) never ran in PR CI; breaking either research effect was green.
-      # world4-build: + world_index::resolve (the wide bell model the keeper and verifier replay; incl. Q-BH7-1 (a), an F
-      # arrival that stays is stored at the S1 hold number 10,000, not world 3's 11,000). No filter named it before.
       - name: Program host tests (player territory, research, the whole wide lib suite)
         if: hashFiles('permutation-frontier/Cargo.toml') != ''
         run: |
           cargo test --locked -p permutation-frontier --features wide-world-experimental --lib -- --skip map_growth_runtime_tests::wide_land::wide_land_host_musters_resolves_dissolves_and_returns_through_the_envelope --test-threads=1
-          cargo test --locked -p frontier-abi --features world-index-experimental --lib -- world_index::territory world_index::rules world_index::land world_index::research world_index::resolve world_index::wide_ix::tests::set_research_rule_encodes_and_routes 2>&1 | tee "$RUNNER_TEMP/abi-world-index.log"
-          python3 -I scripts/ci/cargo-test-count.py "$RUNNER_TEMP/abi-world-index.log" --min 61 --name world_index::territory --name world_index::rules --name world_index::land --name world_index::research --name world_index::resolve --name world_index::wide_ix::tests::set_research_rule_encodes_and_routes
+      # abi-tests (2026-12-26): frontier-abi's wide land — World 4's conquest, economy, defence, expeditions — exists only with
+      # a feature. Without it the 17 files tests/wide_*.rs and tests/legacy_bridge_interlocks.rs start, run 0 tests and are
+      # green; of the library's own tests 61 were named here and 154 more ran nowhere. So the whole package, without a name
+      # that could miss one: with the wide land, as World 4's program has it, then with the siege reservations too, as its
+      # keeper and verifier are built (25 tests more, and a table of its own). Both are counted, so a file that loses its
+      # feature is seen. (Among them, as before, world_index::resolve: the wide bell model the keeper and verifier replay,
+      # incl. Q-BH7-1 (a), an F arrival that stays is stored at the S1 hold number 10,000, not world 3's 11,000.)
+      - name: ABI tests with the wide land, then with the siege reservations too (the whole package)
+        if: hashFiles('frontier-abi/Cargo.toml') != ''
+        run: |
+          set -o pipefail
+          cargo test --locked -p frontier-abi --features world-index-experimental 2>&1 | tee "$RUNNER_TEMP/abi-wide.log"
+          python3 -I scripts/ci/cargo-test-count.py "$RUNNER_TEMP/abi-wide.log" --min 497
+          cargo test --locked -p frontier-abi --features conquest-dispatch-experimental 2>&1 | tee "$RUNNER_TEMP/abi-reservations.log"
+          python3 -I scripts/ci/cargo-test-count.py "$RUNNER_TEMP/abi-reservations.log" --min 522
       # test-gaps-13: the .so itself is built only in key-tests, so here each feature set scripts/build-frontier*.sh hand
       # to cargo-build-sbf is type-checked on the poisoned tree (rights-test-beacon = rights-experimental,test-beacon).
       - name: "Flag-off: every program feature set the build scripts ship compiles without the flag-off sources"
@@ -806,6 +818,7 @@ jobs:
           cargo clippy --locked -p frontier-abi --features creation-experimental --all-targets -- -D warnings
       - name: Host tests with the preview features
         run: |
+          set -o pipefail
           cargo test --locked -p permutation-rules --features capacity-preview
           # territory preview (owner Q-2): the kernel and its committed vectors (the page/AI copy checks the same file)
           cargo test --locked -p permutation-rules --features territory-preview territory 2>&1 | tee "$RUNNER_TEMP/rules-territory.log"
@@ -907,6 +920,7 @@ jobs:
         if: hashFiles('frontier-node/Cargo.toml') != ''
         working-directory: frontier-node
         run: |
+          set -o pipefail
           cargo fmt --all -- --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
           cargo test --locked -p findex --lib
@@ -1039,6 +1053,7 @@ jobs:
         if: hashFiles('frontier-node/Cargo.toml') != ''
         working-directory: frontier-node
         run: |
+          set -o pipefail
           cargo test --locked -p itest --features localnet-land-play --lib capture_demo::tests:: 2>&1 | tee "$RUNNER_TEMP/itest-capture-demo.log"
           python3 -I ../scripts/ci/cargo-test-count.py "$RUNNER_TEMP/itest-capture-demo.log" --min 18 --name capture_demo::tests::
           cargo test --locked -p itest --features localnet-land-play --test test_gaps_7_fold
@@ -1078,6 +1093,7 @@ jobs:
         if: hashFiles('frontier-node/Cargo.toml') != ''
         working-directory: frontier-node
         run: |
+          set -o pipefail
           cargo clippy --locked -p verify --features playable-lane --all-targets -- -D warnings
           # test-gaps-territory: VWL's settle_into over the shared Q-LP17-1 (b) upkeep vectors (pure, no archive, no key)
           cargo test --locked -p verify --features playable-lane --lib -- vwl_wide_land::territory:: 2>&1 | tee "$RUNNER_TEMP/verify-territory.log"
@@ -1114,6 +1130,7 @@ jobs:
         if: hashFiles('frontier-node/Cargo.toml') != ''
         working-directory: frontier-node
         run: |
+          set -o pipefail
           cargo clippy --locked -p keeper --features playable-lane --all-targets -- -D warnings
           # test-gaps-territory: + territory:: (the territory role's keys, thinning, caps, landed-settle memory, feed
           # claims, home lookup; pure, literal records) — the filter above it never matched `territory::tests`.
@@ -1147,6 +1164,7 @@ jobs:
         if: hashFiles('frontier-node/Cargo.toml') != ''
         working-directory: frontier-node
         run: |
+          set -o pipefail
           cargo clippy --locked -p stack --features playable-lane --all-targets -- -D warnings
           cargo test --locked -p stack --features playable-lane --lib operator:: 2>&1 | tee "$RUNNER_TEMP/stack-operator.log"
           python3 -I ../scripts/ci/cargo-test-count.py "$RUNNER_TEMP/stack-operator.log" --min 18 --name operator::

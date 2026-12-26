@@ -242,12 +242,21 @@ fn inventory_rejects_occupied_missing_and_ticket_overlaps_without_partial_clear(
 
 #[test]
 fn codec_exact_identity_reserved_and_source() {
+    // The conquest lane has a table of its own: version 2, eight siege
+    // reservations behind the twelve sites, and their counter in the header at
+    // 120..124. Neither build reads the other's table. (World 4's keeper and
+    // verifier are built with the lane, its program is not: P14 b.)
+    let lane = cfg!(feature = "conquest-dispatch-experimental");
+    let (size, other_version) = if lane { (2688, 1) } else { (1664, 2) };
     let p = declared();
     let b = p.conquest.to_bytes();
-    assert_eq!(b.len(), 1664);
+    assert_eq!(b.len(), size);
     assert_eq!(WideConquest::read(&b, 3, key()).unwrap(), p.conquest);
     assert_eq!(p.prefix.src, 0);
-    for i in [18, 31, 82, 87, 120, 127, 128 + 118, 255] {
+    for i in [18, 31, 82, 87, 120, 124, 127, 128 + 118, 255] {
+        if lane && i == 120 {
+            continue;
+        }
         let mut bad = b;
         bad[i] = 1;
         assert_eq!(
@@ -256,7 +265,7 @@ fn codec_exact_identity_reserved_and_source() {
         );
     }
     let mut bad = b;
-    bad[16] = 2;
+    bad[16] = other_version;
     assert_eq!(
         WideConquest::read(&bad, 3, key()),
         Err(ConquestError::Version)
@@ -268,7 +277,7 @@ fn codec_exact_identity_reserved_and_source() {
         Err(ConquestError::Magic)
     );
     assert_eq!(
-        WideConquest::read(&b[..1663], 3, key()),
+        WideConquest::read(&b[..size - 1], 3, key()),
         Err(ConquestError::Length)
     );
     assert_eq!(
@@ -428,16 +437,21 @@ fn representability_and_pre_declaration_bells_are_not_activation() {
             Err(ConquestError::Identity)
         );
     }
+    // A source inside the legacy disk is a home village's own Holding: it may
+    // besiege a wide Free City (since 18823ad22). One of another world may not.
+    let from = |w: WorldId| {
+        let province = ProvinceKey::new(w, WideCoord::checked(128, 0).unwrap());
+        Some(WideHostRef::new(province, 3, 1, 0).unwrap())
+    };
     let mut e = entry();
-    e.source = Some(
-        WideHostRef::new(
-            ProvinceKey::new(world(), WideCoord::checked(128, 0).unwrap()),
-            3,
-            1,
-            0,
-        )
-        .unwrap(),
-    );
+    e.source = from(world());
+    let q = blank
+        .declare(0, Record::ZERO, mirror(), e)
+        .unwrap()
+        .conquest;
+    assert_eq!(q.entry(0), Ok(Some(e)));
+    assert_eq!(WideConquest::read(&q.to_bytes(), 3, key()), Ok(q));
+    e.source = from(WorldId::new([8; 32]).unwrap());
     assert_eq!(
         blank.declare(0, Record::ZERO, mirror(), e),
         Err(ConquestError::Identity)

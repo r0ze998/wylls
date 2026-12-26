@@ -13,11 +13,12 @@ is asked for by itself: a renamed module is named in the message.)
   cargo test ... 2>&1 | tee LOG
   python3 scripts/ci/cargo-test-count.py LOG --min 9 [--name ci_keyfree:: ...]
 
-Read-only; no network. The pipe hides cargo's exit status (GitHub's bash
-runs without pipefail), so what cargo would have said fails here instead: a
-failed build, a failed test, and a test program that crashed. One run can
-start many programs (the lib's, one per file in tests/, the doc tests): each
-that started needs a result of its own, however many the others passed.
+Read-only; no network. The steps set pipefail (GitHub's bash runs without
+it), so cargo's own exit status ends them before the count. What cargo says is
+read here all the same, for a step that forgot it: a failed build, a failed
+test, and a test program that crashed. One run can start many programs (the
+lib's, one per file in tests/, the doc tests): each that started needs a result
+of its own, however many the others passed.
 """
 import argparse, re, sys
 
