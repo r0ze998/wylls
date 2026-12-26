@@ -223,11 +223,16 @@ test('the 30 days of the key its orders are signed with: from a week before the 
   const late = await settle(g, { nation: 1, keyEnds: clock.t - 3_600 }), turn = w.turn();
   await late.step(); assert.deepEqual([late.acts, late.asked], [[], []]); assert.equal(late.log.filter(l => l.step === 'send').at(-1).code, 'ResidentKeyEnded');
   assert.deepEqual(await late.step(), { did: 'key' }); assert.equal(late.asked.length, 1); await late.step(); assert.deepEqual([late.acts.length, late.acts[0].code, late.acts[0].turn, turn], [1, null, turn, w.turn()]);
+  const chosen = late.log.filter(l => l.step === 'decide').map(l => l.choice); assert.equal(chosen.length, 2); assert.equal(chosen[0], chosen[1], 'the order it had chosen: nothing is held against it');
   // refused until a time: it waits, signs nothing, and asks at that time, not before
   let no = { outcome: 'refused', code: 'SponsorActDailyCount', retryAt: clock.t + 700, passing: true, notSent: true }, tries = 0;
   const shut = await settle(g, { nation: 2, keyEnds: clock.t - 5, renew: (end, really) => { tries++; return no ?? really(end); } });
   await shut.step(); for (let i = 0; i < 11; i++) { assert.deepEqual(await shut.step(), { did: 'key' }); clock.t += 60; } assert.deepEqual([tries, shut.acts], [1, []]);
   no = null; clock.t += 60; await shut.step(); assert.equal(tries, 2); await shut.step(); assert.equal(shut.acts.length, 1); assert.deepEqual(shut.log.filter(l => l.step === 'key').map(l => [l.what, l.code ?? null]), [['not-renewed', 'SponsorActDailyCount'], ['renewed', null]]);
+  // sent, and no word of what became of it: not taken for done, asked again ten minutes later; once its record shows the later end it plays on, and asks no more
+  let lands = false, sent = 0; const lost = await settle(g, { nation: 4, keyEnds: clock.t - 5, renew: async (end, really) => { sent++; if (lands) await really(end); return { outcome: 'unknown', code: 'RelayNoAnswer' }; } });
+  await lost.step(); for (let i = 0; i < 10; i++) { assert.deepEqual(await lost.step(), { did: 'key' }); clock.t += 60; } assert.deepEqual([sent, lost.acts], [1, []]);
+  lands = true; assert.deepEqual(await lost.step(), { did: 'key' }); assert.equal(sent, 2); await lost.step(); assert.deepEqual([sent, lost.acts.length], [2, 1]);
   // its Citizen names another key by now (whoever holds the wallet gave it away): never taken back
   const given = await settle(g, { nation: 3, keyEnds: clock.t + DAY }); w.player(given.wallet).session = address('somebody else\'s key'); for (let i = 0; i < 3; i++) { await given.step(); clock.t += 60; } assert.deepEqual(given.asked, []);
   // the client puts it together as the look above does (it reads key files, so it is read here and not run)
@@ -251,9 +256,9 @@ test('an order of the village: the gateway\'s wait is kept, the longest or the s
   const send = async (a, order = HARVEST, o = {}) => {
     answer = a; relayInfo = o.relayInfo ?? null; const folder = join(dir, `act-${++n}`); mkdirSync(folder);
     const now = () => clock.t * 1000, budget = createBudget({ dir: folder, minGapMs: 0, now }), world = await discoverDevnet({ gateway: GATEWAY, wallet: r.wallet });
-    const t = createDevnetTransport({ gateway: GATEWAY, world, wallet: o.wallet ?? wallet, session, budget, sigs: createSigMap(folder), hasHolding: () => true, now, followTries: 1, followEveryMs: 0 });
+    const t = createDevnetTransport({ gateway: GATEWAY, world, wallet: o.wallet ?? wallet, session, budget, sigs: createSigMap(folder), hasHolding: () => true, marches: o.marches ?? null, now, followTries: 1, followEveryMs: 0 });
     const x = o.renew ? await t.renewKey(o.renew) : await t.send(order, { onSigned: async () => {} });
-    return { x, wait: ((budget.check(10_000)?.untilMs ?? now()) - now()) / 1000, sends: budget.view().sends, follow: () => t.follow(x.signature) };
+    return { x, wait: ((budget.check(10_000)?.untilMs ?? now()) - now()) / 1000, sends: budget.view().sends, lamports: budget.view().lamports, follow: () => t.follow(x.signature) };
   };
   const busy = { status: 503, code: 'LocalActRpcUnavailable' }, fast = { status: 429, code: 'RateLimited' };
   for (const [a, wait] of [[{ ...busy, retryIn: 300 }, 300], [{ ...busy, headers: { 'Retry-After': '45' } }, 45], [busy, 10], [{ ...fast, headers: { 'Retry-After': '2' } }, 2], [fast, 1_800], [{ status: 429, code: 'SponsorActIpLimit', retryAt: clock.t + 700 }, 700]]) {
@@ -279,8 +284,11 @@ test('an order of the village: the gateway\'s wait is kept, the longest or the s
   const cap = await send({ status: 429, code: 'SponsorActDailyCount', retryAt: clock.t + 700 }, null, own); assert.deepEqual([cap.x.outcome, cap.x.passing, cap.wait, cap.sends], ['refused', true, 700, 0]);
   const went = w.submit(posted); assert.deepEqual([went.name, went.err, went.wallet, went.payer, went.signers], ['SetSession', null, r.wallet, info.feePayer, [info.feePayer, r.wallet]]);
   assert.deepEqual([w.player(r.wallet).session, w.player(r.wallet).sessionExpiry], [r.parts.session, end]);
-  const lost = await send({ status: 504 }, null, own); assert.deepEqual([lost.x.outcome, lost.sends], ['unknown', 1]);
+  const lost = await send({ status: 504 }, null, own); assert.deepEqual([lost.x.outcome, lost.sends, lost.lamports], ['unknown', 1, 10_000]);
   posted = null; const asOrder = await send(null, { name: 'SetSession', v: {}, fields: { expiry: end } }, { ...own, renew: null }); assert.deepEqual([asOrder.x.code, asOrder.x.signature, posted], ['ResidentNotOperatorPaid', null, null]);
+  // (a march keeps to its own port's limits beside the resident's day)
+  const apart = await send(null, { name: 'Depart', v: {}, fields: {} }, { marches: { worst: () => 10_000, check: () => ({ untilMs: 9, why: 'three turns apart' }), send: () => assert.fail('sent') } });
+  assert.deepEqual([apart.x.code, apart.x.untilMs, apart.x.detail, apart.sends], ['ResidentBudget', 9, 'three turns apart', 0]);
   const joins = await send({ ...fast, headers: { 'Retry-After': '5' } }, JOIN); assert.deepEqual([joins.x.outcome, joins.x.signature, joins.x.passing, joins.x.holdNotSent, joins.wait, joins.sends], ['refused', null, true, false, 5, 0]);
   const name = encode(standIn('payer', new Uint8Array(4)));
   for (const a of [{ status: 409, code: 'LocalActMessageUsed', detail: { signature: name } }, { status: 409, code: 'LocalActMessageUsed', detail: { signature: name, sent: false } }, { status: 502, code: 'LocalActSendRefused', detail: { signature: name } }]) {
