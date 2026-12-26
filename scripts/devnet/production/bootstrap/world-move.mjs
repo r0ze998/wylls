@@ -83,7 +83,7 @@ export function tools(o) {
     req.on('timeout', () => req.destroy()); req.on('error', () => done({ status: 0 })); req.end(body);
   });
   const active = (u) => ctx.sc('is-active', u).status === 0;
-  /** It does not run, and will not by itself. One that died and waits for systemd to start it again (up to 5 minutes, the keeper) says `activating`, one that is still being stopped `deactivating`; no answer is no yes. */
+  /** It does not run, and will not by itself. One that died and waits for systemd to start it again (up to 5 minutes) says `activating`, one that is still being stopped `deactivating`; no answer is no yes. */
   const off = (u) => { const w = ctx.sc('is-active', u).stdout; return ['inactive', 'failed', 'unknown'].includes(w) || (!w && !real); };
   const memory = () => JSON.parse(read(DONE) ?? '{}');
   const remember = (k, v) => put(DONE, `${JSON.stringify({ ...memory(), [k]: v ?? new Date().toISOString() }, null, 2)}\n`);
@@ -99,7 +99,7 @@ export async function bringUp(t, o, unit, proof) {
   const ran = t.active(unit);
   if (!ran) {
     if (!t.off(unit)) t.ctx.sc('stop', unit); // (it died and waits for its next start: a plain start would only wait with it)
-    t.ctx.sc('reset-failed', unit); // (a unit that hit its start limit would refuse the next start)
+    t.ctx.sc('reset-failed', unit); // (nginx, or an older unit, that hit its start limit would refuse the next start)
   }
   t.ctx.sc('enable', '--now', unit);
   let why = await asked(Number(o.waitS ?? 60), () => (t.active(unit) ? proof() : 'it does not run'));

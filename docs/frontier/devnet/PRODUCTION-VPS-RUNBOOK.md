@@ -235,12 +235,12 @@ Checks before the tunnel (the ports of the generic env set, World 3's; **with th
 
 ## 7. Restart policy, limits, hardening (what the units do)
 
-- `Restart=always`, `RestartSec=5` (30 for the judges and the AI supervisor, 10 for MCP), and
-  `StartLimitIntervalSec`/`StartLimitBurst` in `[Unit]`. Hitting the limit leaves the unit `failed` and fires
-  `OnFailure=wylls-alert@%n.service`. **The keeper has no such limit**: without it the world stands still, so systemd
-  starts it again for ever, after 5 s at first and in the end every 5 minutes (`StartLimitIntervalSec=0`,
-  `RestartSteps=6`, `RestartMaxDelaySec=300`; systemd 254 or later, Ubuntu 24.04 has 255), and the watch tells a person
-  when it died four times within an hour (RUN-A-KEEPER §6).
+- `Restart=always`, `RestartSec=5` (30 for the judges and the AI supervisor, 10 for MCP). **No service gives up**
+  (`StartLimitIntervalSec=0` in `[Unit]`): systemd starts it again for ever, and the pauses grow (`RestartSteps`,
+  `RestartMaxDelaySec`; systemd 254 or later, Ubuntu 24.04 has 255): in the end every minute for the herald, the gateway,
+  the tunnel and MCP, every 5 minutes for the keeper, the judges and the AI supervisor. Each failed run fires
+  `OnFailure=wylls-alert@%n.service` (a line in the journal), and the watch tells a person when a service died four times
+  within an hour (RUN-A-KEEPER §6).
 - `MemoryMax` herald 2G / keeper 1G / gateway 1G / judges, MCP 512M / AI supervisor 2G / tunnel 256M; `TasksMax`,
   `LimitNOFILE` (herald 65536: up to 8,192 WS + chat sockets), `CPUQuota`. Sizes are first guesses: read
   `systemctl status` memory after a week and adjust.

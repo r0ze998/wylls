@@ -11,9 +11,9 @@ Description=WYLLS devnet AI resident supervisor
 Documentation=file:///opt/wylls/current/src/docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md
 After=network-online.target wylls-gateway.service wylls-herald.service
 Wants=network-online.target
-# a crash loop stops after 3 starts in 600 s and fires the alert unit (needs a person)
-StartLimitIntervalSec=600
-StartLimitBurst=3
+# It never gives up, like the keeper: what ended it may be over long before a person looks. No start limit; the pauses between two starts grow
+# instead (RestartSteps= below), and the watch tells a person when it dies again and again
+StartLimitIntervalSec=0
 OnFailure=wylls-alert@%n.service
 X-Wylls-Runtime=node
 
@@ -34,7 +34,10 @@ ExecStart=/opt/wylls/current/node/bin/node --preserve-symlinks-main /opt/wylls/c
 # the supervisor SIGTERMs its residents itself on SIGTERM; mixed = only the main process gets the first signal.
 # ai-residents.json: stateRoot = /var/lib/wylls/ai-supervisor (residents' devnet keys live there, 0700).
 Restart=always
+# after 30, 53, 95 and 169 seconds, and from then on every 5 minutes (systemd counts all the starts since a person's: see wylls-keeper.service)
 RestartSec=30
+RestartSteps=4
+RestartMaxDelaySec=300
 TimeoutStopSec=60
 KillMode=mixed
 # --- resource limits ---

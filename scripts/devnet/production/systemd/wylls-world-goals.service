@@ -11,9 +11,9 @@ Description=WYLLS devnet world-goals judge
 Documentation=file:///opt/wylls/current/src/docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md
 After=network-online.target wylls-herald.service
 Wants=network-online.target
-# a crash loop stops after 5 starts in 600 s and fires the alert unit (needs a person)
-StartLimitIntervalSec=600
-StartLimitBurst=5
+# It never gives up, like the keeper: what ended it may be over long before a person looks. No start limit; the pauses between two starts grow
+# instead (RestartSteps= below), and the watch tells a person when it dies again and again
+StartLimitIntervalSec=0
 OnFailure=wylls-alert@%n.service
 X-Wylls-Runtime=node
 X-Wylls-Shares-State=group
@@ -32,7 +32,10 @@ ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA2
 ExecStart=/opt/wylls/current/node/bin/node --preserve-symlinks-main /opt/wylls/current/src/permutation-gateway/src/frontier/devnet-world-goals.mjs --herald http://127.0.0.1:${HERALD_PORT} --dir /var/lib/wylls/world-goals --every-ms ${GOALS_EVERY_MS}
 # StateDirectoryMode 0750 + UMask 0027 let group wylls (the gateway) read answer.json; nothing in it is secret.
 Restart=always
+# after 30, 53, 95 and 169 seconds, and from then on every 5 minutes (systemd counts all the starts since a person's: see wylls-keeper.service)
 RestartSec=30
+RestartSteps=4
+RestartMaxDelaySec=300
 TimeoutStopSec=30
 KillMode=control-group
 # --- resource limits ---

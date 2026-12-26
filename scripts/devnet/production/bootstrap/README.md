@@ -188,7 +188,9 @@ The move:
 
 **To close the door** (nobody can open the game; the turns go on): `systemctl disable --now wylls-tunnel`. To open it: `systemctl enable --now wylls-tunnel`. The watch knows a tunnel that was switched off like this and raises no alarm about it. With `stop` alone it does, and the next restart of the server would open the door again.
 
-**A server without AI residents** (the move with `--without-residents`): add `--without residents` to `WATCH_EXTRA_ARGS` in `/etc/wylls/status.env`, or the watch misses them. **When they act on this server later, take it out again**, or nobody hears that they stop. The watch reads that file at every look, so nothing has to be started anew. If it was forgotten, the watch says so itself, once a day.
+**A server without AI residents** (the move with `--without-residents`): in `/etc/wylls/status.env`, add `--without residents` to `WATCH_EXTRA_ARGS`, or the watch misses them, and take `--supervisor /run/wylls/status/supervisor-health.json` out of `STATUS_EXTRA_ARGS`, or `wylls-status` says FAIL at every look: nobody writes that file there. **When they act on this server later, undo both**, or nobody hears that they stop. The watch reads that file at every look, so nothing has to be started anew. If it was forgotten, the watch says so itself, once a day.
+
+**AI residents that gave up** (the watch: "gave up and need a person"): each of them ended eleven times in a row, for instance because the gateway or the herald was away for half an hour. When that is over: `systemctl restart wylls-ai-supervisor`. (One that says `max-turns` has made all the decisions of its life: no restart helps.)
 
 ## If it goes wrong
 

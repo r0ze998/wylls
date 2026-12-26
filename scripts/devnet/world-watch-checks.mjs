@@ -27,9 +27,9 @@ export const DEFAULT_LIMITS = Object.freeze({
   supervisorStaleMin: 10,
   // a changed process id stays a warning this long
   restartMin: 30,
-  // times a day that systemd had to start a dead service again: fewer than its own limit counts (5 in 10 minutes), more than chance
+  // times a day that systemd had to start a dead service again: more than chance
   diesADay: { warn: 3 },
-  // … and times an hour that anything was started again. The keeper on a server, and its job on a Mac, never give up: this is the word that a person is needed
+  // … and times an hour that anything was started again. The services on a server, and the keeper's job on a Mac, never give up: this is the word that a person is needed
   diesAnHour: { fail: 4 },
   // this machine's clock against the outside's. Everything here is measured with ours
   clockMin: { warn: 1, fail: 5 },
@@ -507,7 +507,7 @@ export function processCheck({ spec, procs, prev = null, now, shut = false, limi
 
 /**
  * A systemd service of this world: `spec` = {key, unit, ja}, `units` = parseSystemctlShow() of the status run. systemd starts a dead one
- * again and gives up only when it dies fast, the keeper never: one that dies every few minutes and always comes back would look well for ever.
+ * again and never gives up (an older unit does, when it dies fast): one that dies every few minutes and always comes back would look well for ever.
  * `prev` = {n, at, loop}: systemd's count of such starts at the last look, and deaths(). `shut`: as in processCheck. → {check, rec}
  */
 export function serviceCheck({ spec, units, prev = null, now, shut = false, limits = DEFAULT_LIMITS }) {

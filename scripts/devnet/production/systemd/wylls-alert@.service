@@ -19,7 +19,7 @@ EnvironmentFile=-/etc/wylls/credentials/alert.env
 # the watch's state dir: how old alert.mjs's last run is, and when alert-send spoke last (at most every 6 hours a unit)
 StateDirectory=wylls/status
 StateDirectoryMode=0750
-ExecStart=/usr/bin/logger --priority daemon.crit --tag wylls-alert "unit %i failed or hit its start limit; journalctl -u %i -n 200"
+ExecStart=/usr/bin/logger --priority daemon.crit --tag wylls-alert "unit %i failed; journalctl -u %i -n 200"
 ExecStart=-/usr/local/lib/wylls/alert-send %i
 MemoryMax=64M
 TasksMax=8

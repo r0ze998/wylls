@@ -15,7 +15,7 @@
 //       may omit [Install]; a oneshot without [Install] that is not an @-template needs a .timer beside it);
 //       a .timer has [Unit], [Timer], [Install]
 //   U2  StartLimitIntervalSec / StartLimitBurst live in [Unit] (systemd ignores them in [Service] since v230). A crash loop stops and
-//       alerts; or, with StartLimitIntervalSec=0, it never gives up (the keeper): then its pauses must grow, to 10 minutes at most
+//       alerts; or, with StartLimitIntervalSec=0, it never gives up (as ours): then its pauses must grow, to 10 minutes at most
 //   S1  User= is a wylls-* system user (never root, never empty); Group=wylls; ExecStart= never carries a full-privilege
 //       prefix (+ ! !!), and no Exec* line runs a release file (/opt/wylls/…) with one (verify-pr809: such a line runs as
 //       root with the hardening off; only a system binary in an ExecStartPre=/ExecStopPost= may, as wylls-status's cp)
