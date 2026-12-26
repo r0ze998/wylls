@@ -5,7 +5,7 @@
 
 Literal `cargo test` logs (libtest's own format); no build, no key, no network.
 """
-import os, subprocess, sys, tempfile, unittest
+import glob, os, re, shlex, subprocess, sys, tempfile, unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 SCRIPT = os.path.join(ROOT, 'scripts', 'ci', 'cargo-test-count.py')
@@ -38,6 +38,38 @@ BUILD_ERR = """error[E0425]: cannot find value `x` in this scope
 error: could not compile `keeper` (lib test) due to 1 previous error
 """
 STRAY = OK2.replace('beacon::tests::ci_keyfree::multi_keys_parse', 'beacon::tests::multi_keys_parse')
+# a second test program of the same run that dies: before its first test, after one, and before it can say anything
+DIED = '''error: test failed, to rerun pass `-p keeper --test t`
+
+Caused by:
+  process didn't exit successfully: `target/debug/deps/t-abc ci_keyfree` (signal: 11, SIGSEGV: invalid memory reference)
+'''
+CRASH = OK2 + '     Running tests/t.rs (target/debug/deps/t-abc)\n\nrunning 3 tests\n'
+
+
+# cargo's own options that take the next word as their value (`-p keeper`), and libtest's
+CARGO_VALUES = {'-p', '--package', '--features', '-F', '--test', '--bin', '--example', '--bench', '--manifest-path', '--target', '--target-dir',
+                '--profile', '--exclude', '-j', '--jobs', '--color', '--message-format', '--config', '-Z'}
+LIBTEST_VALUES = {'--skip', '--test-threads', '--format', '--color', '--logfile', '-Z'}
+
+
+def filters(line):
+    """The names a shell line gives to `cargo test` (or `cargo +1.95.0 test`), [] when it runs all of them, None when it is no such run."""
+    m = re.search(r'\bcargo (?:\+\S+ )?test\b(.*)', line)
+    if not m or line.lstrip().startswith('#'):
+        return None
+    words = shlex.split(re.split(r'\s(?:2>&1|\||&&|;|>)|\)\s*$', m.group(1))[0].rstrip(')'))
+    names, values, take = [], CARGO_VALUES, False
+    for w in words:
+        if take:
+            take = False
+        elif w == '--':
+            values = LIBTEST_VALUES
+        elif w in values:
+            take = True
+        elif not w.startswith('-'):
+            names.append(w)
+    return names
 
 
 def run(log, *args):
@@ -81,22 +113,75 @@ class T(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn('ran outside the filters', err)
 
-    def test_ci_yml_checks_every_filtered_keeper_lib_run(self):
-        # Each `cargo test -p keeper ... --lib -- <filter>` line in ci.yml is piped into a log that the next
-        # line checks with a --min of at least 1 (a filter that matches nothing must fail the step).
-        with open(os.path.join(ROOT, '.github', 'workflows', 'ci.yml'), encoding='utf-8') as f:
-            lines = [l.strip() for l in f]
-        runs = [i for i, l in enumerate(lines)
-                if l.startswith('cargo test') and ' -p keeper ' in l and ' --lib -- ' in l]
-        self.assertGreaterEqual(len(runs), 4, 'two filters (tg6_..., ci_keyfree::) in two steps')
-        for i in runs:
-            self.assertRegex(lines[i], r'2>&1 \| tee "\$RUNNER_TEMP/[\w.-]+\.log"$', lines[i])
-            log = lines[i].rsplit('/', 1)[1].rstrip('"')
-            nxt = lines[i + 1]
-            self.assertIn('scripts/ci/cargo-test-count.py', nxt, lines[i])
-            self.assertIn(log, nxt)
-            m = [int(x) for x in __import__('re').findall(r'--min (\d+)', nxt)]
-            self.assertTrue(m and m[0] >= 1, nxt)
+    def test_a_filter_that_names_no_test_fails_although_the_others_reach_the_minimum(self):
+        rc, _, err = run(OK2, '--min', '2', '--name', 'ci_keyfree::', '--name', 'renamed_module::')
+        self.assertEqual(rc, 1)
+        self.assertIn("named by ['renamed_module::']", err)
+
+    def test_a_second_program_that_crashes_fails_although_the_first_reaches_the_minimum(self):
+        for log, want in (
+            (CRASH, '2 test programs started, 1 gave a result'),
+            (CRASH + 'test t::ci_keyfree::c ... ok\n', '2 test programs started, 1 gave a result'),
+            (CRASH + DIED, '2 test programs started, 1 gave a result'),
+            (OK2 + DIED, 'cargo stopped: error: test failed, to rerun pass')):
+            rc, _, err = run(log, '--min', '2', '--name', 'ci_keyfree::')
+            self.assertEqual(rc, 1, log)
+            self.assertIn(want, err)
+        rc, out, err = run(OK2 + NONE, '--min', '2', '--name', 'ci_keyfree::')
+        self.assertEqual(rc, 0, err)
+        self.assertIn('2 ran (min 2)', out)
+
+    def test_a_test_that_must_panic_is_counted(self):
+        rc, out, err = run(OK2.replace('stale_progress_keys ... ok', 'stale_progress_keys - should panic ... ok'), '--min', '2', '--name', 'ci_keyfree::')
+        self.assertEqual(rc, 0, err)
+        self.assertIn('2 ran (min 2)', out)
+
+    def test_the_names_of_a_run_are_read(self):
+        for line, want in (
+            ('cargo test --locked', []),
+            ('cargo test --locked -p a --features f,g --lib', []),
+            ('cargo test --locked -p permutation-frontier --lib --features x -- --test-threads=1', []),
+            ('cargo test --locked -p a --lib -- --skip b::c --test-threads=1', []),
+            ('cargo test --locked -p a --features f territory', ['territory']),
+            ('cargo test --locked -p a --lib -- x:: y_ 2>&1 | tee "$RUNNER_TEMP/a.log"', ['x::', 'y_']),
+            ('run: cargo test -p a --lib -- m::t --exact', ['m::t']),
+            ('(cd w && V="$T/v.jsonl" cargo +1.95.0 test --locked --features p --test some_file one_name)', ['one_name']),
+            ('(cd w && cargo test --locked)', []),
+            ('# cargo test x', None), ('cargo clippy -p a', None)):
+            self.assertEqual(filters(line), want, line)
+
+    def test_the_workflows_count_every_run_that_names_its_tests(self):
+        # A name that matches nothing ends in "running 0 tests", exit 0. So the run is piped into a log and the next line
+        # counts it: the same names, each with a test of its own, and a --min of at least 1. Two other forms are as strict:
+        # the simulator's step looks up each name in its log, and a test may write the file (`..._OUT=`) the next step reads.
+        counted = other = 0
+        for path in sorted(glob.glob(os.path.join(ROOT, '.github', 'workflows', '*.yml'))):
+            with open(path, encoding='utf-8') as f:
+                lines = [l.strip() for l in f]
+            for i, line in enumerate(lines):
+                names = filters(line)
+                at = f'{os.path.basename(path)}:{i + 1}: {line}'
+                self.assertFalse(names is not None and line.endswith('\\'), f'one line, or its names are not seen here: {at}')
+                if not names:
+                    continue
+                if line.endswith('| tee /tmp/sim-tests.log'):
+                    self.assertTrue(any('grep -qx "test $t ... ok" /tmp/sim-tests.log || {' in l for l in lines[i:i + 12]), at)
+                    other += 1
+                    continue
+                made = re.search(r'\b\w+_OUT=("\$RUNNER_TEMP/[^"]+")', line)
+                if made:
+                    self.assertTrue(any(l.startswith('node ') and made.group(1) in l for l in lines[i + 1:i + 4]), at)
+                    other += 1
+                    continue
+                self.assertRegex(line, r'2>&1 \| tee "\$RUNNER_TEMP/[\w.-]+\.log"$', at)
+                nxt = shlex.split(lines[i + 1])
+                self.assertRegex(' '.join(nxt[:3]), r'^python3 -I (\.\./)?scripts/ci/cargo-test-count\.py$', at)
+                self.assertEqual(nxt[3], shlex.split(line)[-1], at)
+                self.assertGreaterEqual(int(nxt[nxt.index('--min') + 1]), len(names), at)
+                self.assertEqual([nxt[k + 1] for k, w in enumerate(nxt) if w == '--name'], names, at)
+                counted += 1
+        self.assertGreaterEqual(counted, 19, 'the runs that named their tests on 2026-12-26')
+        self.assertEqual(other, 3)
 
 
 if __name__ == '__main__':
