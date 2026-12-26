@@ -435,7 +435,6 @@ async function act(name, { v = {}, fields = {}, signer, requester = null, label,
   // `signer: 'wallet'` = the wallet signs a shape the session key may not (a caravan to another player).
   // (a refusal before anything is sent is an answer to the order too)
   const early = r => { orderAnswered(order, false, { code: r.code, sent: false }); return failed(r); };
-  if (browserKeyPays(name) && keyRenewal.over()) { const no = await keyWait(); if (no) return no.scopeChanged ? no : early(no); }
   // local play is reads only — except the six economy and mustering commands, which go through their OWN page-signed
   // path (flocalplay-act.mjs: the memory-only wallet is fee payer and actor; the relay rebuilds and checks the stated
   // intent). Every other order, and any of the six asked in another form (a settle shape, a wallet-only shape, a
@@ -467,6 +466,8 @@ async function act(name, { v = {}, fields = {}, signer, requester = null, label,
       sending.add(askKey);
       try { return await localActAsk(name, local, { order, say, after }); } finally { sending.delete(askKey); }
     }
+    // (launch-lane3: a player without a wallet whose order key has reached its end: it is given a later one first)
+    if (browserKeyPays(name) && keyRenewal.over()) { const no = await keyWait(); if (no) return no.scopeChanged ? no : early(no); }
     // IN FLIGHT under this scope (being built, signed or posted: no signature yet): a second press starts nothing
     const out = await localAct.withLocalActSlot(localActLedger, local.scope, local.key, () => actOnce(name, { v, fields, signer, requester, label, after, onSent, onLost, order, say }, early, local));
     if (out?.ok === false && out.code === 'InFlight' && out.sent === undefined) busy(() => L`同じ命令を送っています。結果を待ってください…`);

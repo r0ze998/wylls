@@ -540,10 +540,10 @@ test('the page: a march pressed after the key\'s end waits for its renewal, and 
 
 test('the page: an ordinary order pressed twice while its key is given more time goes once; refused, it is answered as refused, with the time; one the operator does not pay, or with a key that runs, waits for nothing', async () => {
   const press2 = (key, pays = true) => {
-    const FS = { notice: null }, out = { FS, sent: [], refused: [], answered: [] }, ledger = localAct.createLocalActLedger();
+    const FS = { notice: null }, ledger = localAct.createLocalActLedger(), out = { FS, ledger, sent: [], refused: [], answered: [], asked: [] };
     const names = { FS, browserKeyPays: () => pays, browserKeyNow: () => ({}), keyRenewal: key, orderScope: () => FS.player ?? 'me', loadAgainTexts: () => {}, invalidate: () => {}, againTexts, setNotice: n => { FS.notice = n; }, busy: text => { FS.notice = { busy: true, text }; }, L: (s, ...v) => s.reduce((a, b, i) => a + v[i - 1] + b),
       orderAnswered: (o, ok, x) => out.answered.push([ok, x]), failed: r => { FS.notice = { ok: false, ...r }; out.refused.push(r); return { ok: false, ...r }; }, playLane: () => ({ identity: {}, lane: { names: [] }, gate: () => ({ ok: true, relay: 'r' }), deps: {}, otherwise: 'general' }), localPlayReadOnly: () => ({}),
-      localAct: { ...localAct, localOrderRoute: () => 'local-act', localActScope: () => 'scope', localActKey: (n, v, f) => `${n}|${JSON.stringify(f)}` }, localActLedger: ledger, localActAsk: null, sending: new Set(), sendKey: null, actOnce: async (n, { fields }) => { out.sent.push([n, fields]); await new Promise(r => setImmediate(r)); return { ok: true }; } };
+      localAct: { ...localAct, localOrderRoute: () => 'local-act', localActScope: () => 'scope', localActKey: (n, v, f) => `${n}|${JSON.stringify(f)}` }, localActLedger: ledger, localActAsk: async (n, lo) => { out.asked.push([n, lo.scope]); return { ok: true, reconciled: true }; }, sending: new Set(), sendKey: null, actOnce: async (n, { fields }) => { out.sent.push([n, fields]); await new Promise(r => setImmediate(r)); return { ok: true }; } };
     out.act = new Function(...Object.keys(names), `${cut('async function keyWait() {')}${cut('async function act(name, {')}\nreturn act;`)(...Object.values(names));
     return out;
   };
@@ -556,6 +556,9 @@ test('the page: an ordinary order pressed twice while its key is given more time
   assert.deepEqual(await no, { ok: false, code: 'SponsorActSessionExpired', retryAt: 7 }); assert.deepEqual([q.sent, q.refused.length, q.answered], [[], 1, [[false, { code: 'SponsorActSessionExpired', sent: false }]]]);
   const i = wait(), z = press2(i), moved = z.act('Build', { fields: {} }); await soon(); z.FS.player = 'somebody else'; i.answer(null);
   assert.equal((await moved).code, 'ScopeChanged'); assert.deepEqual([z.sent, z.refused, z.answered, z.FS.notice], [[], [], [], null]);
+  // sent before and not confirmed yet: a press only asks what became of it, whatever the key's end
+  const o = wait(), x = press2(o); x.ledger.hold('scope', 'Build|{"slot":1}', { name: 'Build', signature: 's' });
+  assert.deepEqual(await Promise.race([x.act('Build', { fields: { slot: 1 } }), soon().then(() => 'waits for the key')]), { ok: true, reconciled: true }); assert.deepEqual([o.asked, x.asked, x.sent, x.refused], [0, [['Build', 'scope']], [], []]);
   const h = wait(), y = press2(h, false); await y.act('Sail', { fields: {} }); assert.deepEqual([h.asked, y.sent, y.refused.map(r => r.code)], [0, [], ['BrowserKeyNotPaid']]);
 });
 

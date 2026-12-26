@@ -99,9 +99,11 @@ test('the controller: only this browser\'s own registered key, the same key agai
   assert.doesNotMatch(made, /openBrowserKey|localStorage|indexedDB|setNotice|failed\(/, 'by itself it tells nobody, and keeps nothing');
   // when: after the player's own record is read
   assert.match(CTL, /if \(me\.ok\) await guestMarchLook\(me\.record\);\n    keyRenewal\.look\(\);/);
-  // an order: before anything is taken of the page, and only one the operator pays
-  const act = CTL.slice(CTL.indexOf('async function act(name, {'), CTL.indexOf('const pl = playLane();', CTL.indexOf('async function act(name, {')));
-  assert.match(act, /if \(browserKeyPays\(name\) && keyRenewal\.over\(\)\) \{ const no = await keyWait\(\); if \(no\) return no\.scopeChanged \? no : early\(no\); \}/);
+  // an order, and only one the operator pays: whose it is, in which world and through which relay is taken before the wait
+  // (as web-frontier-local-play-act.test.mjs holds it), and an order that is sent already is asked about without one
+  const act = CTL.slice(CTL.indexOf('async function act(name, {'), CTL.indexOf('const localActLedger')), wait = act.indexOf('if (browserKeyPays(name) && keyRenewal.over()) { const no = await keyWait(); if (no) return no.scopeChanged ? no : early(no); }');
+  assert.ok(wait > 0 && act.indexOf('const local = { scope: ') > 0 && act.indexOf('const local = { scope: ') < act.indexOf('await '), 'taken before the first wait');
+  assert.ok(act.indexOf('return await localActAsk(') < wait && wait < act.indexOf('localAct.withLocalActSlot('));
   // a march: inside its send, whose card can be put away meanwhile
   const march = CTL.slice(CTL.indexOf('async function sendTheMarch() {'));
   assert.ok(march.indexOf('if (keyRenewal.over() && await marchKeyEnded(c, fxa)) return;') > march.indexOf('  try {'));
