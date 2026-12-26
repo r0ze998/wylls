@@ -58,7 +58,8 @@ export function fromSupervisor(s, { nowMs, maxAgeS }) {
   const atMs = Date.parse(s.updatedAt);
   const f = s.fleet;
   if (stale(atMs, nowMs, maxAgeS)) add('FAIL', 'supervisor.stale', `updatedAt ${s.updatedAt ?? '?'} is older than ${maxAgeS} s (the supervisor writes it every tick)`);
-  if ((f.haltedFatal ?? 0) > 0) add('FAIL', 'supervisor.halted', `${f.haltedFatal} resident(s) halted on a fatal error: needs a person`);
+  const gone = s.residents.filter((r) => r.state === 'halted_fatal').map((r) => `${r.id}: ${r.lastReason ?? '?'}`).join(', ');
+  if ((f.haltedFatal ?? 0) > 0) add('FAIL', 'supervisor.halted', `${f.haltedFatal} resident(s) gave up and need a person${gone && ` (${gone})`}`);
   if (f.fleetCapHit) add('WARN', 'supervisor.fleetCap', `fleet spend cap hit (${f.fleetCapHit}); residents resume at ${s.operatorDayEndsAt ?? 'the next operator day'}`);
   if ((f.backingOff ?? 0) > 0) add('WARN', 'supervisor.backoff', `${f.backingOff} resident(s) backing off after exits`);
   for (const r of s.residents) {

@@ -12,6 +12,7 @@ import {
   HEALTH_SCHEMA,
   LAMPORTS_PER_SOL,
   buildResidentArgs,
+  changesOf,
   classifyExitReason,
   computeBackoffMs,
   effectiveInferenceUsdDay,
@@ -272,6 +273,48 @@ test('AiSupervisor lifecycle: spawn, backoff restart, fatal halt, spend-cap paus
   } finally {
     tmp.done();
   }
+});
+
+test('a resident that ends for good is not started again in vain, and the health file says why: also when its last line is long', () => {
+  const tmp = mkTmp();
+  try {
+    let nowMs = Date.UTC(2026, 11, 26, 5, 0, 0), pid = 1; const spawned = [];
+    const cfg = baseConfig(tmp.dir), sup = new AiSupervisor(cfg, { now: () => nowMs, spawnFn: () => { const c = makeFakeChild(pid++); spawned.push(c); return c; } });
+    const line = (step, more) => `${JSON.stringify({ at: '2026-12-26T05:00:00.000Z', step, ...more })}\n`;
+    // (as World 4's residents wrote it: every order of its life in the last line, 2,500 characters)
+    const last = (why) => line('stopped', { why, decisions: 500, lines: Object.fromEntries(Array.from({ length: 120 }, (_, i) => [`b${400 + i}`, 'Harvest:landed'])) });
+    assert.ok(last('done').length > 2500);
+    const ends = (c, out, code = 0) => { for (const o of out) c.stdout.emit('data', Buffer.from(o)); c.emit('exit', code, null); };
+    const of = (id) => sup.tick().summary.residents.find((r) => r.id === id), later = (ms) => { nowMs += ms; };
+    sup.tick(); assert.equal(spawned.length, 2);
+    // it has made as many decisions as its life has. (The number stands in its own memory: a new start ends at once)
+    const long = last('done'); ends(spawned[0], [line('stop', { why: 'max-turns', decisions: 500 }) + long.slice(0, 1500), long.slice(1500)]);
+    later(600_000); let a = of('res-a'); assert.deepEqual([a.state, a.lastReason, a.restarts, spawned.length], ['halted_fatal', 'max-turns', 0, 2]);
+    // the operator does not pay for this wallet, in two pieces
+    const [one, two] = ['"why":"the operator does not pay this for my wallet (SponsorVillage', 'Used); a devnet resident never pays"}\n'];
+    ends(spawned[1], [`{"at":"x","step":"stop",${one}`, two, last('the operator …')]);
+    later(600_000); const b = of('res-b'); assert.deepEqual([b.state, b.lastReason, spawned.length], ['halted_fatal', 'SponsorVillageUsed', 2]);
+  } finally { tmp.done(); }
+});
+
+test('a resident that ends again and again is given up, and what it said last is kept', () => {
+  const tmp = mkTmp();
+  try {
+    let nowMs = Date.UTC(2026, 11, 26, 5, 0, 0), pid = 1, child; const cfg = baseConfig(tmp.dir, { residents: [{ id: 'res-a', nation: 0 }] });
+    const sup = new AiSupervisor(cfg, { now: () => nowMs, spawnFn: () => (child = makeFakeChild(pid++)) }), look = () => sup.tick().summary.residents[0], run = (out, code) => { sup.tick(); child.stdout.emit('data', out); child.emit('exit', code, null); const r = look(); nowMs += 60_000; return r; };
+    // (what one run said is not taken for the next one's)
+    assert.equal(run('{"step":"stop","why":"world-gone"}\n', 0).lastReason, 'world-gone'); assert.equal(run('Error: x', 1).lastReason, 'exit_1'); run('', 0);
+    const end = run('{"step":"stop","why":"world-gone"}\n', 0); assert.deepEqual([end.state, end.lastReason], ['halted_fatal', 'max_consecutive_failures (3): world-gone']);
+  } finally { tmp.done(); }
+});
+
+test('the log: one line when a resident starts, stops or gives up, and none while nothing changes', () => {
+  const at = '2026-12-26T05:15:42.000Z', s = (...r) => ({ updatedAt: at, residents: r.map(([id, state, lastReason = null, pid = null]) => ({ id, state, lastReason, pid })) }), seen = new Map();
+  assert.deepEqual(changesOf(s(['a', 'running', null, 1], ['b', 'disabled']), seen), [`${at} a: running`, `${at} b: disabled`]);
+  assert.deepEqual(changesOf(s(['a', 'running', null, 1], ['b', 'disabled']), seen), []);
+  assert.deepEqual(changesOf(s(['a', 'halted_fatal', 'max-turns'], ['b', 'disabled']), seen), [`${at} a: halted_fatal (max-turns)`]);
+  assert.deepEqual(changesOf(s(['a', 'running', 'exit_1', 7], ['b', 'disabled']), seen), [`${at} a: running, after exit_1`]);
+  assert.deepEqual(changesOf(s(['a', 'running', 'exit_1', 8], ['b', 'disabled']), seen), [`${at} a: running, after exit_1`], 'another process: it ended and began between two looks');
 });
 
 test('parseCliArgs parses --config, --check, --summary-json and rejects unknown flags', () => {

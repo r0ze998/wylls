@@ -66,6 +66,8 @@ export const FATAL_REASONS = Object.freeze([
   'ResidentNotOperatorPaid',
   'ExpectProgramMismatch',
   'ExpectSeasonMismatch',
+  // (it has made all the decisions of its life, `maxTurns` of workstreams/13-citizens/resident/limits.mjs. It remembers the count: started again it ends at once)
+  'max-turns',
 ]);
 
 export const PAUSE_REASONS = Object.freeze([
@@ -516,6 +518,7 @@ export class AiSupervisor {
         lastSignal: null,
         lastReason: null,
         lastOutputSnippet: '',
+        stopWhy: null,
         capPausedUntilMs: null,
         capReason: null,
       });
@@ -566,10 +569,13 @@ export class AiSupervisor {
     slot.state = 'running';
     slot.nextRestartAtMs = null;
     slot.lastOutputSnippet = '';
+    slot.stopWhy = null;
 
+    // (why it ends stands in its `stop` line. The line after that one lists every order of its life, and pushes it out of what is kept here)
     const recordChunk = (chunk) => {
-      const s = String(chunk);
-      slot.lastOutputSnippet = (slot.lastOutputSnippet + s).slice(-1024);
+      const s = slot.lastOutputSnippet + String(chunk);
+      slot.stopWhy = /"step":"stop","why":"([^"]{1,300})"/.exec(s)?.[1] ?? slot.stopWhy;
+      slot.lastOutputSnippet = s.slice(-1024);
     };
     if (child.stdout) child.stdout.on('data', recordChunk);
     if (child.stderr) child.stderr.on('data', recordChunk);
@@ -590,8 +596,8 @@ export class AiSupervisor {
         return;
       }
 
-      const classified = classifyExitReason(slot.lastOutputSnippet);
-      slot.lastReason = classified.reason ?? (code === 0 ? 'clean_exit' : `exit_${code ?? signal}`);
+      const classified = classifyExitReason(`${slot.stopWhy ?? ''}\n${slot.lastOutputSnippet}`);
+      slot.lastReason = classified.reason ?? slot.stopWhy ?? (code === 0 ? 'clean_exit' : `exit_${code ?? signal}`);
 
       if (classified.kind === 'fatal') {
         slot.state = 'halted_fatal';
@@ -614,7 +620,7 @@ export class AiSupervisor {
 
       if (slot.consecutiveFailures > this.config.backoff.maxConsecutiveFailures) {
         slot.state = 'halted_fatal';
-        slot.lastReason = `max_consecutive_failures (${this.config.backoff.maxConsecutiveFailures})`;
+        slot.lastReason = `max_consecutive_failures (${this.config.backoff.maxConsecutiveFailures}): ${slot.lastReason}`;
         slot.nextRestartAtMs = null;
         return;
       }
@@ -764,6 +770,12 @@ export class AiSupervisor {
       residents,
     };
   }
+}
+
+/** For the log: a line for each resident that is not as it was at the last look (`seen`: id → how it was, kept here). */
+export function changesOf(summary, seen) {
+  return summary.residents.filter((r) => { const is = `${r.state} ${r.pid} ${r.lastReason}`; if (seen.get(r.id) === is) return false; seen.set(r.id, is); return true; })
+    .map((r) => `${summary.updatedAt} ${r.id}: ${r.state}${!r.lastReason ? '' : r.state === 'running' ? `, after ${r.lastReason}` : ` (${r.lastReason})`}`);
 }
 
 export function parseCliArgs(argv) {

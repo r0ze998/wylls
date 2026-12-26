@@ -278,7 +278,8 @@ test('ai-supervisor --stay-on-halt: halted, it stays up, starts nobody and keeps
   const wait = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => { setTimeout(r, 100); }); assert.ok(ok()); };
   await wait(() => fs.existsSync(health)); const first = read(); await wait(() => read().updatedAt !== first.updatedAt);
   assert.equal(ended, false); assert.deepEqual([read().fleet.stopped, read().fleet.running], [1, 0]);
-  fs.rmSync(halt); assert.equal((await done).code, 0); assert.equal(read().fleet.running, 0, 'nobody was started by the one that ends');
+  fs.rmSync(halt); const end = await done; assert.equal(end.code, 0); assert.equal(read().fleet.running, 0, 'nobody was started by the one that ends');
+  assert.match(end.out, /^\d{4}-\d\d-\d\dT[\d:.]+Z made-up: stopped\n$/, 'its log says it once, not at every look');
   // the Mac's job: launchd starts again only what did not end with 0
   fs.writeFileSync(halt, ''); fs.rmSync(health); const mac = run(process.execPath, [...args, '--stay-on-halt=75']); await wait(() => fs.existsSync(health)); fs.rmSync(halt); assert.equal((await mac).code, 75);
   assert.notEqual((await run(process.execPath, [...args, '--stay-on-halt=x'])).code, 0, 'a number, or nothing');

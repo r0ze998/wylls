@@ -566,6 +566,11 @@ test('the residents: quiet for hours is not "running"; a pause at the daily limi
   assert.equal(r(s({ running: 0, pausedCap: 6 }), quiet(900)), 'OK');
   assert.equal(r(s({ running: 0 })), 'FAIL');
   assert.equal(r(s({ haltedFatal: 1 })), 'FAIL');
+  // who, and why: from "one gave up" alone nobody knows where to look
+  const gone = (...why) => { const { check: c } = residentsCheck({ summary: s({ haltedFatal: why.length }, { residents: [{ id: 'n-0', state: 'running', lastReason: 'exit_1' }, ...why.map((lastReason, i) => ({ id: `n-${i + 1}`, state: 'halted_fatal', lastReason }))] }), now: NOW }); assert.equal(c.level, 'FAIL'); return c; };
+  assert.match(gone('max-turns').detail, /1 gave up .*\(n-1: max-turns\)/); assert.match(gone('max-turns').ja, /AI住民1人が停止し、人の手が必要です（n-1: .*判断の回数を使い切りました。起動し直しても動きません）/); assert.doesNotMatch(gone('max-turns').ja, /n-0/);
+  assert.match(gone('exit_1', 'max-turns').ja, /AI住民2人.*（n-1: exit_1, n-2: .*使い切/); assert.doesNotMatch(gone('exit_1').ja, /使い切/); assert.match(gone(null).ja, /（n-1: \?）/); assert.match(gone('x'.repeat(500)).ja, /（n-1: x{80}）/);
+  assert.equal(residentsCheck({ summary: s({ haltedFatal: 1 }), now: NOW }).check.ja, 'AI住民1人が停止し、人の手が必要です', 'a file that names nobody');
   assert.equal(r(s({}, { updatedAt: new Date((NOW - 660) * 1000).toISOString() })), 'FAIL');
   assert.equal(r(null), 'FAIL');
   assert.equal(r({ schema: 'other' }), 'FAIL');

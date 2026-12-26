@@ -113,6 +113,10 @@ test('the herald is late, not the keeper: the alarm says so in the same message,
   assert.match(K.sent[0].body, PURSE); assert.doesNotMatch(K.sent[0].body, LOG);
 });
 
+test('a resident that gave up: the alarm says where to look, and that it stays off until its supervisor is started again', async () => {
+  const [m] = (await runs([[c('FAIL', 'residents.act')]])).sent; assert.match(m.body, /→ AI住民の見張り役の記録と、.*decisions\.jsonl.*原因を直したら、見張り役を起動し直してください/);
+});
+
 test('a repair that goes on for many hours: a look that cannot say yet (the Mac was asleep, the keeper was started again) wakes nobody; an hour later it is known', async () => {
   const go = [...x(3, STANDS), ...x(10, BEGINS), ...x(100, CATCHES)], first = ['0: 対応が必要です advance behind posted cause', `15: ${NOTE} catchup`]; // 9 hours after the alarm, in the night
   const from = NIGHT - 5 * 3600, told = async (...more) => heard(await runs([...go, ...more.flat()], { from })).slice(2);

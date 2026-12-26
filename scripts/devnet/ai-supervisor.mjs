@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import {
   AiSupervisor,
+  changesOf,
   loadSupervisorConfig,
   parseCliArgs,
   writeHealthSummaryAtomic,
@@ -37,9 +38,11 @@ async function main() {
   process.on('SIGTERM', onSignal);
 
   let halted = false;
+  const seen = new Map();
   while (true) {
     if (halted && !existsSync(config.stopFile)) { process.exitCode = Number(stay?.[1] ?? 0); break; }
-    const { stopped } = supervisor.tick();
+    const { stopped, summary } = supervisor.tick();
+    for (const line of changesOf(summary, seen)) console.log(line);
     if (stopped && !stay) break;
     halted ||= stopped;
     await new Promise((r) => setTimeout(r, config.pollIntervalMs));
