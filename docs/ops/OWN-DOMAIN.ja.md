@@ -7,7 +7,8 @@
 
 ここにあるのは、名前の決め方と、体験版の引っ越しだけです。共有の世界と MCP サーバーはトンネルで外に出すので、別の手順書が
 あります：`scripts/devnet/production/bootstrap/README.md` の手順2（サーバーの作業と一緒に入ります）と、ひな形
-[cloudflared.yml.example](../../scripts/devnet/production/edge/cloudflared.yml.example)。
+[cloudflared.yml.example](../../scripts/devnet/production/edge/cloudflared.yml.example)。そこで世界の名前を聞かれたら、答えは
+`world4.<DOMAIN>` です。ひな形の見本は `world.` で始まっていますが、それではありません（理由は1章）。
 
 ## 1. 名前
 
@@ -21,18 +22,32 @@
 **世界は、動いているあいだ同じ名前を使い続けます。その名前を別の世界に使うことはありません。** ウォレットなしの人の鍵は、
 ブラウザが作り、ページのアドレスごとにしまいます。ほかのアドレスのページからは見つけられません
 （[fbrowserkey.mjs](../../permutation-server/web/frontier/fbrowserkey.mjs) の `browserKeyScope`）。次の世界が同じ名前を
-使うと、前の世界の村を開けるページがなくなります。世界ごとに名前を分ければ、2つの世界を並べて動かせます。
+使うと、前の世界の村を開けるページがなくなります。世界ごとに名前を分ければ、2つの世界を並べて動かせます。AI で遊ぶ人の
+ためには、もう1つ要ります：`mcp.<DOMAIN>` の行き先は1つの世界だけです。この名前を次の世界へ移す日に、前の世界もまだ動いて
+いるなら、前の世界の MCP サーバーに、同じ日に番号の付いた名前（`mcp4.<DOMAIN>`）を付けます。付けないと、前の世界の AI は
+入れなくなります。
 
 - ドメインの前に付けるのは1段だけです（`world4.<DOMAIN>` はよい、`4.world.<DOMAIN>` はだめ）。Cloudflare の無料の証明書は、
   ドメインと[その1段下まで][cf-ssl]です。
-- `world.<DOMAIN>` は送るだけにします（307 の転送。「ずっと」の転送にはしません。ブラウザが覚えてしまうからです）。ここで
-  ゲームを出すと、鍵がこの名前にしまわれてしまいます。Cloudflare の [Single Redirect][cf-redirect]（無料の契約で10個まで）で
-  作り、行き先のない **Proxied** の行（[`192.0.2.0`][cf-records]）が1つ要ります。いつでも足せます。間違えて世界そのものに
-  向けたときは、すぐわかります：herald は、`--public-host` にない名前には `403 HostNotAllowed` と答えます。
+- `world.<DOMAIN>` は送るだけにします。ここでゲームを出すと、鍵がこの名前にしまわれてしまいます。Cloudflare の
+  [Single Redirect][cf-redirect]（無料の契約で10個まで）で、[Cloudflare の例][cf-example]のとおりに作ります：Request URL は
+  `http*://world.<DOMAIN>/*`、Target URL は `https://world4.<DOMAIN>/${2}`、Status code は 307（「ずっと」の転送にはしません。
+  ブラウザが覚えてしまうからです）、「Preserve query string」はオン。行き先を1つに決め打ちすると、場所と `?` 以降が消えます。
+  行き先のない **Proxied** の行（[`192.0.2.0`][cf-records]）が1つ要ります。いつでも足せます。
+- **`world.<DOMAIN>` は、人が押すリンクだけに使います。** 設定とプログラムには、いつも `world4.<DOMAIN>` を書きます。私たちの
+  AI 用の橋渡し、見本の AI、MCP サーバーは転送を断り（橋渡しを使う人には `fetch failed` としか出ません）、WebSocket も
+  転送にはついて行きません。
+- **この2つを取りちがえても、止めてくれるものはありません。** サーバーに入れる道具は、世界の名前として `world.<DOMAIN>` を
+  渡しても、何も言わずに進みます。すると、空けておくはずの名前で世界が動き、遊ぶ人の鍵もそこにしまわれます。herald が
+  `403 HostNotAllowed` と断るのは、`--public-host` に書いていない名前だけです。
 - `wylls-mcp-play` で遊ぶ AI は、サーバーの名前の付いたフォルダ（`~/.wylls-mcp-play/<サーバーのホスト>`）に鍵を置きます。
   MCP サーバーの名前を変えたあとも同じプレイヤーでいるには、`--dir <前のフォルダ>` を付けます。
 - 体験版と世界を同じ名前で出すことはしません。体験版は、新しい世界を始めるときに、そのアドレスにあるページの記録（`ps-*`）を
   消します（[体験版の README](../../permutation-gateway/demo/README.md)）。
+- **Safari は、1つのドメインの下の名前を全部「1つのサイト」と数えます**（[WebKit の定義][wk-site]）。体験版のことで、Safari の
+  ウェブサイトデータの一覧から `<DOMAIN>` を消した人は、World 4 の村の鍵も消してしまいます。逆に、どちらか一方をさわれば、
+  Safari を使う日が次に7日たまるまで、両方が残ります。この名前を使い始めるときは、1つ目のことを、ゲームの中の鍵の説明と
+  プライバシーのページに書きます。
 
 ## 2. 買ってすぐに、1回だけ
 
@@ -46,7 +61,11 @@
 
 ## 3. 体験版を移す
 
-すいている時間に、できれば公開のお知らせの前に行います。証明書が出るまで（手順3）、だれも体験版を始められないからです。
+すいている時間に、できれば公開のお知らせの前に行います。切り替え（手順3）から証明書が出るまで（手順4）、だれも体験版を
+始められないからです。
+
+四角の中の行は、1つのターミナルの窓で、初めから順に打ちます。最初の四角で決めた名前を、あとの行が使います。行の後ろに説明は
+付けていません。人が打つ zsh は `# …` を説明とは見ず、行ごと断るか、その言葉をプログラムに渡してしまうからです。
 
 **手順1：DNS の行。** Cloudflare → そのドメイン → **DNS** → **Records**。全部 **DNS only**（灰色の雲）にします。
 名前が [GitHub のアドレス][gh-manage] を指しているときだけ、GitHub は証明書を作ります。
@@ -70,44 +89,75 @@ CAA の行は作らないか、`letsencrypt.org` を許す行にします。
 
 ```sh
 D=<DOMAIN>
-dig +short A "$D"; dig +short AAAA "$D"; dig +short CNAME "www.$D"   # 上の9つの値だけが出る
+dig +short A "$D"; dig +short AAAA "$D"; dig +short CNAME "www.$D"
 ```
+
+上の9つの値だけが出ればよいです。
 
 （GitHub のすすめは、DNS の行より先に GitHub に名前を入れることです。あいだに他人が取ることがあるからです。2章の証明が
 あればそれは起きません。この順番なら、前のアドレスが、まだ答えない名前へ送ることもありません。）
 
-**手順2：切り替え。** 公開中のページが変わります。先に r0ze の「はい」が要ります。
+**手順2：新しい名前のためのファイル。** ここから公開中のページが変わります。先に r0ze の「はい」が要ります。1行目でどの名前の
+ために組み立てるかを決め、2行目で組み立てて公開し、3行目で進み具合を見ます。
 
 ```sh
-gh variable set DEMO_DOMAIN -R r0ze998/wylls --body "$D"        # どの名前のために組み立てるか（pages-demo.yml）
-gh api -X PUT repos/r0ze998/wylls/pages -f cname="$D"           # GitHub がどの名前で出すか
-gh workflow run pages-demo.yml -R r0ze998/wylls --ref main      # 組み立てて公開する
+gh variable set DEMO_DOMAIN -R r0ze998/wylls --body "${D:?}"
+gh workflow run pages-demo.yml -R r0ze998/wylls --ref main
+gh run list -R r0ze998/wylls -w pages-demo.yml -L 1
 ```
 
-新しい組み立てが出るまでは、前のファイルが新しい名前で出ます。動きます。打ち間違えたアドレスの行き先がないだけです。
-
-**手順3：HTTPS。** 証明書は GitHub が自分で取ります。かかる時間は、GitHub のページの1つに[最長1時間][gh-trouble]、
-別のページに[最長24時間][gh-manage]とあります。証明書が出て、**さらに**「Enforce HTTPS」を入れるまで、前のアドレスは
-`http://` へ送ります。そこでは体験版を始められません（ブラウザは https のページでだけ署名の機能を使わせます。画面にもそう
-出ます）。だから、ここが終わるまで席を離れません。
+**新しいファイルが出るまで待ちます。** まだ前のアドレスで出ます。そこでも動きます。2026年12月24〜26日は、公開に1分から
+1時間49分かかりました。ほとんどが機械の空き待ちです。失敗したときは、公開中のページは前のままです。次の行で
+`https://<DOMAIN>/` と出れば、新しいファイルが出ています。1文字ずつ見比べてください。名前の形をしていない物は組み立てが
+断りますが、打ち間違えた名前に気づける所は、ここだけです。
 
 ```sh
-gh api repos/r0ze998/wylls/pages --jq '{cname, https_enforced, certificate: .https_certificate.state}'   # "approved" を待つ
+curl -s https://r0ze998.github.io/wylls/ | grep -o 'og:url" content="[^"]*'
+```
+
+（名前を先に入れると、それまで前のファイルが新しい名前で出ます。そこでは、打ち間違えたアドレスを開いた人の画面が、いつまでも
+読み込み直しになります。前のファイルの「見つかりません」のページは `/wylls/` へ送りますが、新しい名前にその場所はないからです。）
+
+**手順3：切り替え。** GitHub が、新しい名前で出すようになります。
+
+```sh
+gh api -X PUT repos/r0ze998/wylls/pages -f cname="${D:?}"
+```
+
+このあともう一度公開が要るかは、GitHub のページに書いてありません。手順5で、新しい名前に GitHub の「not found」が出たら、
+手順2の2行目をもう一度打ちます。
+
+**手順4：HTTPS。** 証明書は GitHub が自分で取ります。かかる時間は、GitHub のページの1つに[最長1時間][gh-trouble]、
+別のページに[最長24時間][gh-manage]とあります。証明書が出て、**さらに**「Enforce HTTPS」を入れるまで、前のアドレスは
+`http://` へ送ります。そこでは体験版を始められません（ブラウザは https のページでだけ署名の機能を使わせます。画面にもそう
+出ます）。だから、ここが終わるまで席を離れません。1行目を、`approved` と出るまでくり返し、出たら2行目を打ちます。
+
+```sh
+gh api repos/r0ze998/wylls/pages --jq '{cname, https_enforced, certificate: .https_certificate.state}'
 gh api -X PUT repos/r0ze998/wylls/pages -F https_enforced=true
 ```
 
 15分たっても進まないときは、Settings → Pages で名前を **Remove** し、もう一度入れて **Save**（[GitHub のすすめ][gh-https]）。
 
-**手順4：確かめる。**
+**手順5：確かめる。**
 
 ```sh
-curl -sI "https://$D/" | head -1                                                        # 200
-curl -s  "https://$D/" | grep -o 'og:url" content="[^"]*'                               # https://<DOMAIN>/（新しい組み立て）
-curl -sI "http://$D/"      | grep -i '^location'                                        # https://<DOMAIN>/
-curl -sI "https://www.$D/" | grep -i '^location'                                        # https://<DOMAIN>/
-curl -sI 'https://r0ze998.github.io/wylls/?seed=7'              | grep -iE '^(HTTP|location)'   # 301、https://<DOMAIN>/?seed=7
-curl -sI 'https://r0ze998.github.io/wylls/frontier/index.html'  | grep -iE '^(HTTP|location)'   # 301、<DOMAIN> の同じ場所
+curl -sI "https://$D/" | head -1
+curl -s "https://$D/" | grep -o 'og:url" content="[^"]*'
+curl -sI "http://$D/" | grep -i '^location'
+curl -sI "https://www.$D/" | grep -i '^location'
+curl -sI 'https://r0ze998.github.io/wylls/?seed=7' | grep -iE '^(HTTP|location)'
+curl -sI 'https://r0ze998.github.io/wylls/frontier/index.html' | grep -iE '^(HTTP|location)'
 ```
+
+6つの行から、上から順に、次のように出ればよいです。
+
+1. `200`
+2. `https://<DOMAIN>/`（新しいファイル）
+3. `https://<DOMAIN>/`
+4. `https://<DOMAIN>/`
+5. `301` と `https://<DOMAIN>/?seed=7`
+6. `301` と `https://<DOMAIN>/frontier/index.html`
 
 そのあと、スマホとパソコンで、音を消して、日本語と英語で開きます。国を選べて、始めるボタンが出ればよいです。
 文書のリンクを変えるのは、そのあとです（別のコミット）。
@@ -157,11 +207,13 @@ Cloudflare のお知らせのページになり、更新すれば戻ります。
 
 [cf-ssl]: https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/limitations/
 [cf-redirect]: https://developers.cloudflare.com/rules/url-forwarding/
+[cf-example]: https://developers.cloudflare.com/rules/url-forwarding/examples/redirect-all-different-hostname/
 [cf-import]: https://developers.cloudflare.com/dns/manage-dns-records/how-to/import-and-export/
 [cf-records]: https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-dns-records/
 [cf-txt]: https://developers.cloudflare.com/dns/manage-dns-records/reference/dns-record-types/#txt
 [cf-faq]: https://developers.cloudflare.com/registrar/faq/
 [cf-renew]: https://developers.cloudflare.com/registrar/account-options/renew-domains/
+[wk-site]: https://webkit.org/tracking-prevention/
 [gh-verify]: https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/verifying-your-custom-domain-for-github-pages
 [gh-manage]: https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site
 [gh-https]: https://docs.github.com/en/pages/getting-started-with-github-pages/securing-your-github-pages-site-with-https

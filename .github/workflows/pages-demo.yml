@@ -21,10 +21,10 @@
 # Optional repository variable DEMO_DOMAIN (docs/ops/OWN-DOMAIN.md), not a secret: a bare host name that we own, in small
 # letters. Empty = the build for https://<owner>.github.io/<repo>/, with exactly the arguments it always had.
 # Set = the build for the ROOT of that name: --base / and link previews at https://<name>/. The variable only decides
-# how the files are built; which name GitHub serves them at is the custom domain in Settings -> Pages. Set both
-# together, and only once the name is bought and its records answer: files built for one address and served at the
-# other have a 404 page that leads nowhere and link previews that name the wrong address. (A CNAME file is not needed:
-# GitHub ignores it when a workflow publishes.)
+# how the files are built; which name GitHub serves them at is the custom domain in Settings -> Pages. The order: the
+# name is bought and its records answer, this variable, one publish, and only when those files are out, the custom
+# domain. The other way round the old files stand at the new name, and there their 404 page reloads without end. (A CNAME
+# file is not needed: GitHub ignores it when a workflow publishes.)
 #
 # Actions are pinned to full commit SHAs (this workflow can write to Pages and
 # mint an OIDC token); the tag each SHA was taken from is in the comment.
