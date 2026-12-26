@@ -1,18 +1,44 @@
 // THE GOAL CARD'S WORDS THAT ARE ONLY NEEDED LATER IN A MATCH (lane 6 of the launch work, 2026-12-26: the page's first load has a limit that all
 // changes share): an army on its way to a castle, what became of troops that stood in a battle, a march that was not let in, a ruin's goods, "not
 // won yet", a caravan that can leave again, the rules of the last turns. Part of the page's late chunk (pathfx-lazy.mjs): goalhud.mjs
-// `takeLateWords` puts these entries beside its own TEXT and asks the three functions below for the sentences made of them. When they are said, and what is
-// said without them, is in goalhud.mjs.
+// `takeLateWords` puts these entries beside its own TEXT and asks the functions below for the sentences made of them, and for the news they tell (`alerts`).
+// When they are said, and what is said without them, is in goalhud.mjs.
 // THE FIRST WORDS CARRY THE NEWS: a phone shows a notice as one line for four seconds (owner r0ze 2026-12-11, Q-LP89-1 (a); a tap opens it), about
 // nineteen Japanese or thirty-six English letters. "警告：アステルの城へ敵が進軍中：シンダ…" was all a phone said of an army with its strength and its turn.
 import { lang } from '../../../permutation-server/web/lang.mjs';
 import { turnNo } from '../../../permutation-server/web/frontier/matchturn.mjs';
 
+/** (lane6) Whether nations a and b are at peace at turn `bell` by a pact of the record: their hosts do not fight. Pure. */
+const pactPeace = (g, a, b, bell) => (g?.pact?.pacts ?? []).some(p => ((p.a === a && p.b === b) || (p.a === b && p.b === a)) && !(Number(p.from) > bell) && bell < Number(p.end));
+/** (lane6-routs) One routed march of the record, by its host and arrival turn. */
+const routKey = r => `${r.host}:${r.bell}`;
+/** (lane6-castle) One AI host on its way, by its host and arrival turn; one host that stood in a battle, by its host and the turn. */
+const inboundKey = x => `${x.host}:${x.arrive}`, stoodKey = x => `${x.host}:${x.bell}`;
+const samePlace = (a, b) => !!a && !!b && a.p === b.p && a.q === b.q && a.tile === b.tile;
 /**
- * `k`: goalhud.mjs's small helpers (how a number, a wait, a nation is said). → `{words: {en, ja}, notWon, sentence, there}`: the same entries in both
+ * (lane6-castle) What the nation's troops that stood in a battle came to, one entry a place and turn — the player's own hosts
+ * and a castle's own guard apart: `{at, what, whose?, bell, mine, by, had, held, home, moved}` (troops: those that held the
+ * place, went home into the reserve, fell back). Pure.
+ */
+export function stoodGroups(list) {
+  const out = new Map();
+  for (const x of list) {
+    const k = `${x.at.p},${x.at.q},${x.at.tile}:${x.bell}:${x.mine ? 1 : 0}`;
+    const e = out.get(k) ?? { key: k, at: x.at, what: x.what, whose: x.whose, bell: x.bell, mine: !!x.mine, by: [], had: 0, held: 0, home: 0, moved: 0 };
+    e.had += x.had; e.by = [...new Set([...e.by, ...(x.by ?? [])])].sort((a, b) => a - b);
+    if (x.end === 'held') e.held += x.left; else if (x.end === 'home') e.home += x.left; else if (x.end === 'moved') e.moved += x.left;
+    out.set(k, e);
+  }
+  return [...out.values()];
+}
+/** The orders left at which the page says how many there are (the strip's own number: app.mjs QUOTA_LOW). */
+export const SENDS_LOW = 5;
+
+/**
+ * `k`: goalhud.mjs's small helpers (how a number, a wait, a nation is said). → `{words: {en, ja}, notWon, sentence, there, unjudged, alerts}`: the same entries in both
  * languages; the functions speak the page's current language, `t` is goalhud.mjs's words for it with these beside them. Pure.
  */
-export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName }) {
+export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, confirmIn, tooLateToHold, cardPastWar, dugBy }) {
   const words = {
     en: {
       // (lane6, playtest problem 6: "Victory is being confirmed" stood while an army that would take a castle back had already
@@ -134,5 +160,73 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName }) 
   }
   /** After the loss of a castle (alert `a`): the troops that stood in it, with the gap before them. */
   const there = (a, t) => a.stood.map(x => `${lang() === 'ja' ? '' : ' '}${(x.mine ? t.stoodThere : t.guardThere)(x.had, stoodEnd(x, t))}`).join('');
-  return { words, notWon, sentence, there };
+  /**
+   * (lane6, playtest problem 6) Nation `n`'s win by the flag castles or by the marker while its hold reads complete and the
+   * world has not judged it. The judge reads the turn the hold was completed (`reach`) only after that turn's battles
+   * (screens/liveworld.mjs goalJudge), so an army that arrives by then can still undo it, and none that arrives later: `now`
+   * — that turn is still on the dial. `by`: the armies known to stand before one of the castles that count, their battle not
+   * fought yet (the record's `arriving`; a nation at peace with `n` does not fight). `left`: turns until the result
+   * (confirmIn). null in every other case. Pure. → `{path, reach, now, left, by: [{nation, castle}]}`
+   */
+  function unjudged(g, n = g?.player) {
+    if (!g || g.result || !Number.isInteger(g.posted) || !Number.isInteger(n)) return null;
+    const x = (g.progress ?? []).find(y => y.nation === n), need = Number(g.need) || 0;
+    if (x && need > 0 && (x.capturedLong ?? 0) >= need && Number.isInteger(x.reachAt)) {
+      const counted = [...(x.castles ?? [])].sort((a, b) => (a.longAt ?? Infinity) - (b.longAt ?? Infinity) || a.p - b.p || a.q - b.q).slice(0, need);
+      const by = (g.arriving ?? []).filter(a => a.nation !== n && !(a.bell > x.reachAt) && !pactPeace(g, n, a.nation, a.bell) && counted.some(c => samePlace(c, a)))
+        .map(a => ({ nation: a.nation, castle: (g.castles ?? []).find(c => samePlace(c, a))?.nation ?? null })).filter(a => a.castle !== null);
+      return { path: 'territory', reach: x.reachAt, now: g.turn <= x.reachAt, left: confirmIn(g, x.reachAt), by: by.filter((a, i) => by.findIndex(b => b.nation === a.nation && b.castle === a.castle) === i) };
+    }
+    const e = g.exploration, hold = e?.rules?.holdBells;
+    if (e && e.holder === n && Number.isInteger(e.since) && Number.isInteger(hold) && g.turn - e.since >= hold) return { path: 'exploration', reach: e.since + hold, now: g.turn <= e.since + hold, left: confirmIn(g, e.since + hold), by: [] };
+    return null;
+  }
+  /**
+   * What is news between the records `prev` and `g` and is said with the words above, added to `out` (goalhud.mjs goalAlerts, which looks at the castles
+   * before and at the rivals after it). `canMarch` whether a host of the player's can set out now, `sends` the orders left. Pure but for `out`.
+   */
+  function alerts(prev, g, { canMarch, sends }, out) {
+    // (lane6-castle, playtest problem 3) an army on its way to a castle the nation holds: once a host and arrival turn, one
+    //  notice a castle (the record lists only what the nation may see); how to answer it, only while a host can march
+    const knownIn = new Set((prev.inbound ?? []).map(inboundKey)), coming = (g.inbound ?? []).filter(x => !knownIn.has(inboundKey(x)));
+    for (const c of g.castles) {
+      const xs = coming.filter(x => samePlace(x.castle, c));
+      if (xs.length) out.push({ key: `in:${xs.map(inboundKey).join('+')}`, kind: 'castleIn', castle: c, bell: g.turn, hosts: xs, guard: xs[0].guard ?? 0, help: canMarch });
+    }
+    // … and what became of the troops that stood where a battle was fought: with the loss of the castle they stood in, else by
+    //  itself. Troops that held a castle are said by its own "it held, N left"
+    const knownStood = new Set((prev.stood ?? []).map(stoodKey));
+    for (const x of stoodGroups((g.stood ?? []).filter(y => !knownStood.has(stoodKey(y))))) {
+      if (x.held > 0 && x.what === 'castle') continue;
+      const lost = out.find(a => (a.kind === 'lost' || a.kind === 'lostOwn') && a.bell === x.bell && samePlace(a.castle, x.at));
+      if (lost && !(x.held > 0)) lost.stood = [...(lost.stood ?? []), x];
+      else out.push({ key: `stood:${x.key}`, kind: x.held > 0 ? 'stoodHeld' : 'stoodLost', bell: x.bell, castle: null, at: x.at, stood: [x] });
+    }
+    // (lane6, playtest problem 6) the player's hold is complete and not judged yet: once, with what can still undo it; and
+    //  the battle that decides it, once it is known
+    const open = unjudged(g);
+    if (open && !(Number(prev.turn) >= open.reach)) out.push({ key: `held:${open.path}:${open.reach}`, kind: 'held', bell: g.turn, castle: null, open, need: g.need, hold: open.path === 'exploration' ? g.exploration.rules.holdBells : g.rules?.holdBells ?? null });
+    else if (open?.by.length && !unjudged(prev)?.by.length) out.push({ key: `decides:${open.reach}`, kind: 'decides', bell: g.turn, castle: null, open });
+    // (lane6, playtest problem 7) the turn from which a castle can no longer be held long enough: said once, with how a war
+    //  without a winner ends
+    const warLeft = tooLateToHold(g);
+    if (warLeft !== null && Number.isInteger(prev.turn) && tooLateToHold(g, prev.turn) === null) out.push({ key: `endgame:${g.posted}`, kind: 'endgame', bell: g.turn, castle: null, left: warLeft, hold: g.rules.holdBells, of: g.war.rules.matchBells });
+    // (lane6) the page's orders of the game day are nearly used up and no day turns before the match is over: once, while there
+    //  are some left to choose for. A phone has no counter of them at all (frontier.css #quota-chip)
+    if (sends && sends.turns === null && sends.left > 0 && sends.left <= SENDS_LOW) out.push({ key: `sends:${g.posted}`, kind: 'sends', bell: g.turn, castle: null, left: sends.left });
+    // (lane6, playtest problem 7) the ruins the player's nation dug up: what its village really received, those of one turn
+    //  in one notice (the marker's holder reaches every ruin near it at once)
+    const dug = new Set(prev.dug ?? dugBy(prev).map(f => f.id)), cache = g.mapChanges?.rules?.ruinCache ?? {};
+    const found = prev.dug || prev.mapChanges ? dugBy(g).filter(f => !dug.has(f.id) && f.got) : [];
+    for (const bell of new Set(found.map(f => f.taken))) {
+      const fs = found.filter(f => f.taken === bell), got = {};
+      for (const f of fs) for (const [k, v] of Object.entries(f.got)) got[k] = (got[k] ?? 0) + v;
+      out.push({ key: `ruin:${fs.map(f => f.id).join('+')}`, kind: 'ruin', bell, castle: null, at: { p: fs[0].p, q: fs[0].q, tile: fs[0].tile }, k: fs.length, got, full: Object.entries(cache).some(([k, v]) => (got[k] ?? 0) < v * fs.length) });
+    }
+    // (lane6-routs) a march of the player's that was not let in where it arrived: each once (the record's `routs`)
+    const knownRouts = new Set((prev.routs ?? []).map(routKey));
+    for (const r of g.routs ?? []) if (!knownRouts.has(routKey(r))) out.push({ key: `rout:${routKey(r)}`, kind: 'routed', bell: r.bell, castle: null, at: r.at ?? null, rout: r,
+      until: Number.isInteger(r.until) && !cardPastWar(g, r.until - g.turn) ? r.until : null });
+  }
+  return { words, notWon, sentence, there, unjudged, alerts };
 }

@@ -11,8 +11,8 @@ import assert from 'node:assert/strict';
 import { createHeadlessMatch } from '../mcp/headless-match.mjs';
 import { FOG_RULES } from '../../permutation-server/web/frontier/map/fog.mjs';
 import { inboundOf, stoodOf } from '../screens/demodefence.mjs';
-import { goalAlerts, alertNotice, alertsNotice, WARNING, toldRecord, restoredPrev, cardModel, castleRows, takeLateWords, stoodGroups, TEXT } from '../demo/src/goalhud.mjs';
-import { lateWords } from '../demo/src/goalwords-late.mjs';
+import { goalAlerts, alertNotice, alertsNotice, WARNING, toldRecord, restoredPrev, cardModel, castleRows, takeLateWords, TEXT } from '../demo/src/goalhud.mjs';
+import { lateWords, stoodGroups } from '../demo/src/goalwords-late.mjs';
 
 takeLateWords(lateWords);   // (the words of these notices come in the page's late chunk)
 

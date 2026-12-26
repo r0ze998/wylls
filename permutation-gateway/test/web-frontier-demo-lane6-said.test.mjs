@@ -18,7 +18,7 @@ import { createHeadlessMatch } from '../mcp/headless-match.mjs';
 import { attachMapChanges } from '../screens/demomapchanges-world.mjs';
 import * as PA from '../screens/demopact.mjs';
 import * as GOAL from '../demo/src/goalhud.mjs';
-import { lateWords } from '../demo/src/goalwords-late.mjs';
+import { lateWords, SENDS_LOW } from '../demo/src/goalwords-late.mjs';
 import * as PACT from '../demo/src/warpact-hud.mjs';
 import { stripBadge } from '../demo/src/warvisuals-hud.mjs';
 import * as WAR from '../demo/src/warvisuals.mjs';
@@ -167,7 +167,7 @@ test('the last five orders the page can send are told once, with what needs none
   // the page asks its own world, and the number is the one the strip of a wide screen begins to count at
   const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
   assert.match(src('../demo/src/goalhud.mjs'), /newsOf\(base, g, attacked, \{ canMarch: !!advice\?\.march\?\.ok, sends: advice\?\.sends \?\? null \}, told, owed\)/);
-  assert.equal(Number(/export const QUOTA_LOW = (\d+);/.exec(src('../../permutation-server/web/frontier/app.mjs'))[1]), GOAL.SENDS_LOW);
+  assert.equal(Number(/export const QUOTA_LOW = (\d+);/.exec(src('../../permutation-server/web/frontier/app.mjs'))[1]), SENDS_LOW);
 });
 
 // ------------------------------------------------------------------ the world council

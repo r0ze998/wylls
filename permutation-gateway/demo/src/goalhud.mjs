@@ -766,14 +766,14 @@ export const TEXT = {
 /**
  * (lane 6, 2026-12-26: the page's first load) The words that are only needed later in a match, and the sentences made of them, come in the page's late
  * chunk (goalwords-late.mjs, by pathfx-lazy.mjs; pathModsOf puts them beside TEXT). The card's first record waits for that chunk's first try, so they are
- * there from the first look. Without them — that try failed; there is one more — the card says what it said before there were such words (`plainModel`),
+ * there from the first look. Without them — that try failed; there is one more — the card says what it said before there were such words (cardModel),
  * and a notice made of them waits for them (`tellable`; startGoalHud's `owed`): it is told late, or not at all, but nothing false is said instead.
  */
 let late = null;
 export function takeLateWords(make) {
-  const x = make({ turnsEn, whenEn, whenJa, manyEn, num, nationName });
+  const x = make({ turnsEn, whenEn, whenJa, manyEn, num, nationName, confirmIn, tooLateToHold, cardPastWar, dugBy });
   for (const l of ['en', 'ja']) Object.assign(TEXT[l], x.words[l]);
-  late = x;
+  return (late = x);
 }
 /** Whether alert `a` is said with the late words only. */
 const needsLate = a => ['held', 'decides', 'endgame', 'ruin', 'castleIn', 'stoodLost', 'stoodHeld', 'routed', 'sends'].includes(a.kind) || (a.kind === 'captured' && !!a.late) || ((a.kind === 'dipRival' || a.kind === 'dipChosen') && !!a.last);
@@ -788,8 +788,6 @@ export function newsOf(base, g, attacked, opt, told, owed = null) {
   if (late && owed) fresh.push(...news(owed, []).filter(a => needsLate(a) && !fresh.some(b => b.key === a.key)));
   return { fresh, owed: late ? null : owed ?? base };
 }
-/** The card's model without what only the late words can say. */
-const plainModel = m => ({ ...m, unjudged: null, lateCastles: false, inbound: null, rivals: (m.rivals ?? []).map(({ open, ...r }) => r), ...(m.exploration ? { exploration: { ...m.exploration, unjudged: null } } : {}) });
 const T = () => TEXT[lang() === 'en' ? 'en' : 'ja'];
 
 /** How long a game took: real time at the demo's turn length, turns, and the demo clock (10 game minutes a turn). */
@@ -818,29 +816,6 @@ export function countsAt(x, at) {
 export function confirmIn(g, reach) {
   if (!Number.isInteger(g?.judgeTurn) || !Number.isInteger(g?.judgeNext) || !Number.isInteger(reach) || !Number.isInteger(g?.turn)) return null;
   return Math.max(0, g.judgeTurn + Math.max(0, reach - g.judgeNext) - g.turn);
-}
-/** (lane6) Whether nations a and b are at peace at turn `bell` by a pact of the record: their hosts do not fight. Pure. */
-const pactPeace = (g, a, b, bell) => (g?.pact?.pacts ?? []).some(p => ((p.a === a && p.b === b) || (p.a === b && p.b === a)) && !(Number(p.from) > bell) && bell < Number(p.end));
-/**
- * (lane6, playtest problem 6) Nation `n`'s win by the flag castles or by the marker while its hold reads complete and the
- * world has not judged it. The judge reads the turn the hold was completed (`reach`) only after that turn's battles
- * (screens/liveworld.mjs goalJudge), so an army that arrives by then can still undo it, and none that arrives later: `now`
- * — that turn is still on the dial. `by`: the armies known to stand before one of the castles that count, their battle not
- * fought yet (the record's `arriving`; a nation at peace with `n` does not fight). `left`: turns until the result
- * (confirmIn). null in every other case. Pure. → `{path, reach, now, left, by: [{nation, castle}]}`
- */
-export function unjudged(g, n = g?.player) {
-  if (!g || g.result || !Number.isInteger(g.posted) || !Number.isInteger(n)) return null;
-  const x = (g.progress ?? []).find(y => y.nation === n), need = Number(g.need) || 0;
-  if (x && need > 0 && (x.capturedLong ?? 0) >= need && Number.isInteger(x.reachAt)) {
-    const counted = [...(x.castles ?? [])].sort((a, b) => (a.longAt ?? Infinity) - (b.longAt ?? Infinity) || a.p - b.p || a.q - b.q).slice(0, need);
-    const by = (g.arriving ?? []).filter(a => a.nation !== n && !(a.bell > x.reachAt) && !pactPeace(g, n, a.nation, a.bell) && counted.some(c => samePlace(c, a)))
-      .map(a => ({ nation: a.nation, castle: (g.castles ?? []).find(c => samePlace(c, a))?.nation ?? null })).filter(a => a.castle !== null);
-    return { path: 'territory', reach: x.reachAt, now: g.turn <= x.reachAt, left: confirmIn(g, x.reachAt), by: by.filter((a, i) => by.findIndex(b => b.nation === a.nation && b.castle === a.castle) === i) };
-  }
-  const e = g.exploration, hold = e?.rules?.holdBells;
-  if (e && e.holder === n && Number.isInteger(e.since) && Number.isInteger(hold) && g.turn - e.since >= hold) return { path: 'exploration', reach: e.since + hold, now: g.turn <= e.since + hold, left: confirmIn(g, e.since + hold), by: [] };
-  return null;
 }
 /** (lane6) What an unjudged win `u` of the player's is still open to, in words. Pure; the current language. */
 const notWonWords = (u, t = T()) => (u && late ? late.notWon(u, t) : '');
@@ -884,7 +859,7 @@ export function cardModel(g) {
     return { ...c, counting: !!p, held: p ? Math.max(0, Math.min(g.rules.holdBells, at - p.from)) : null, long: p ? p.longAt <= at : false };
   });
   const rivals = posted ? g.progress.filter(x => x.nation !== g.player && x.captured > 0)
-    .map(x => ({ nation: x.nation, captured: x.captured, long: x.capturedLong ?? 0, left: x.reachAt !== null ? Math.max(0, x.reachAt - g.turn) : null, leader: x.nation === g.leader, confirmIn: !g.result && (x.capturedLong ?? 0) >= g.need ? confirmIn(g, x.reachAt) : null, ...(unjudged(g, x.nation)?.path === 'territory' ? { open: unjudged(g, x.nation).now } : {}) }))
+    .map(x => ({ nation: x.nation, captured: x.captured, long: x.capturedLong ?? 0, left: x.reachAt !== null ? Math.max(0, x.reachAt - g.turn) : null, leader: x.nation === g.leader, confirmIn: !g.result && (x.capturedLong ?? 0) >= g.need ? confirmIn(g, x.reachAt) : null, ...(late?.unjudged(g, x.nation)?.path === 'territory' ? { open: late.unjudged(g, x.nation).now } : {}) }))
     .sort((a, b) => (a.left ?? 1e9) - (b.left ?? 1e9) || b.captured - a.captured) : [];
   return { water: waterModel(g), posted, need: g.need, hold: g.rules.holdBells, captured: me?.captured ?? 0, capturedLong: me?.capturedLong ?? 0, left: me?.reachAt !== null && me?.reachAt !== undefined ? Math.max(0, me.reachAt - at) : null,
     // (fix-loop36, loop-play36 nit-5: the castles the need asks for are all held long, and the world has not judged yet —
@@ -892,8 +867,8 @@ export function cardModel(g) {
     confirming: !g.result && posted && (me?.capturedLong ?? 0) >= g.need,
     confirmIn: !g.result && posted && (me?.capturedLong ?? 0) >= g.need ? confirmIn(g, me?.reachAt) : null,
     frozenAt: g.frozen ? g.frozen.bell : null, since: g.frozen ? [...sinceLines(g.castles, g.frozen.live), ...sinceTechs(g.science, g.frozen.live.science), ...sinceWorks(g.economy, g.frozen.live.economy), ...sinceMarker(g.frozen.live.exploration, g.frozen.bell), ...sinceCouncils(g.frozen.live.diplomacy, g.frozen.bell)] : [],
-    ...(g.inbound?.length && !g.result && !g.frozen ? { inbound: g.inbound } : {}),
-    ...(unjudged(g) ? { unjudged: unjudged(g) } : {}), ...(!g.result && tooLateToHold(g) !== null ? { lateCastles: true } : {}),
+    ...(late && g.inbound?.length && !g.result && !g.frozen ? { inbound: g.inbound } : {}),
+    ...(late?.unjudged(g) ? { unjudged: late.unjudged(g) } : {}), ...(late && !g.result && tooLateToHold(g) !== null ? { lateCastles: true } : {}),
     turn: g.turn, castles, rivals, nextWave: g.nextWave !== null && g.nextWave !== undefined ? Math.max(0, g.nextWave - g.turn) : null, waveTroops: g.waveTroops, waveLeaderTroops: Number.isFinite(g.waveLeaderTroops) ? g.waveLeaderTroops : null, late: g.late === true && g.nextWave !== null && g.nextWave !== undefined ? (g.rules.lateEvery ?? null) : null, result: g.result, player: g.player, turnSecs: g.turnSecs, posted_: g.posted, science: scienceModel(g), economy: economyModel(g), exploration: explorationModel(g), diplomacy: diplomacyModel(g), race: raceModel(g), war: warStripModel(g), pot: g.war && g.prize ? g.prize : null };
 }
 
@@ -989,7 +964,7 @@ export function explorationModel(g) {
     mine: at.holder !== null && at.holder === g.player, legs, steps: legs.reduce((a, l) => a + (l.steps ?? 0), 0), recent: at.recent, reach: x.reach ?? null, player: g.player, over: !!g.result,
     // (recs-lp41-43, Q-LP43-2 (a): the rival hosts marching on the marker and the player's troops on it — liveworld exploreThreat)
     inbound: Array.isArray(x.inbound) ? x.inbound : [], guard: Number.isFinite(x.guard) ? x.guard : 0,
-    ...(unjudged(g)?.path === 'exploration' ? { unjudged: unjudged(g) } : {}) };
+    ...(late?.unjudged(g)?.path === 'exploration' ? { unjudged: late.unjudged(g) } : {}) };
 }
 
 /**
@@ -1783,31 +1758,8 @@ export const bannerSays = (a, b) => !!a && !!b && (b.nobody ? a.kind === 'dipNob
 const isHeld = h => h !== null && h !== undefined;
 /** (Q-LP40-3 (a)) The nations that attacked (`a.by`: the factions on the castle's tile in the clash), the player's own left out, in order. Pure. */
 export const attackersOf = (a, player) => [...new Set([].concat(a?.by ?? []).filter(n => Number.isInteger(n) && n >= 0 && n < 6 && n !== player))].sort((x, y) => x - y);
-/** (lane6-routs) One routed march of the record, by its host and arrival turn. */
-const routKey = r => `${r.host}:${r.bell}`;
-/** (lane6-castle) One AI host on its way, by its host and arrival turn; one host that stood in a battle, by its host and the turn. */
-const inboundKey = x => `${x.host}:${x.arrive}`, stoodKey = x => `${x.host}:${x.bell}`;
 /** (lane6) The ruins the player's nation has dug up, as the record's map changes tell them. Pure. */
 const dugBy = g => (g?.mapChanges?.finds ?? []).filter(f => f.kind === 'ruin' && f.taken !== null && f.taken !== undefined && f.by === g.player);
-const samePlace = (a, b) => !!a && !!b && a.p === b.p && a.q === b.q && a.tile === b.tile;
-/**
- * (lane6-castle) What the nation's troops that stood in a battle came to, one entry a place and turn — the player's own hosts
- * and a castle's own guard apart: `{at, what, whose?, bell, mine, by, had, held, home, moved}` (troops: those that held the
- * place, went home into the reserve, fell back). Pure.
- */
-export function stoodGroups(list) {
-  const out = new Map();
-  for (const x of list) {
-    const k = `${x.at.p},${x.at.q},${x.at.tile}:${x.bell}:${x.mine ? 1 : 0}`;
-    const e = out.get(k) ?? { key: k, at: x.at, what: x.what, whose: x.whose, bell: x.bell, mine: !!x.mine, by: [], had: 0, held: 0, home: 0, moved: 0 };
-    e.had += x.had; e.by = [...new Set([...e.by, ...(x.by ?? [])])].sort((a, b) => a - b);
-    if (x.end === 'held') e.held += x.left; else if (x.end === 'home') e.home += x.left; else if (x.end === 'moved') e.moved += x.left;
-    out.set(k, e);
-  }
-  return [...out.values()];
-}
-/** The orders left at which the page says how many there are (the strip's own number: app.mjs QUOTA_LOW). */
-export const SENDS_LOW = 5;
 export function goalAlerts(prev, g, attacked = [], { canMarch = false, sends = null } = {}) {
   const out = [];
   if (!g || g.posted === null || g.posted === undefined || g.result) return out;
@@ -1835,47 +1787,9 @@ export function goalAlerts(prev, g, attacked = [], { canMarch = false, sends = n
       out.push({ key: `moved:${c.nation}:${c.holder}:${bell}`, kind: 'ownMoved', castle: c, holder: c.holder, from: was.holder, bell });
     }
   }
-  // (lane6-castle, playtest problem 3) an army on its way to a castle the nation holds: once a host and arrival turn, one
-  //  notice a castle (the record lists only what the nation may see); how to answer it, only while a host can march
-  const knownIn = new Set((prev.inbound ?? []).map(inboundKey)), coming = (g.inbound ?? []).filter(x => !knownIn.has(inboundKey(x)));
-  for (const c of g.castles) {
-    const xs = coming.filter(x => samePlace(x.castle, c));
-    if (xs.length) out.push({ key: `in:${xs.map(inboundKey).join('+')}`, kind: 'castleIn', castle: c, bell: g.turn, hosts: xs, guard: xs[0].guard ?? 0, help: canMarch });
-  }
-  // … and what became of the troops that stood where a battle was fought: with the loss of the castle they stood in, else by
-  //  itself. Troops that held a castle are said by its own "it held, N left"
-  const knownStood = new Set((prev.stood ?? []).map(stoodKey));
-  for (const x of stoodGroups((g.stood ?? []).filter(y => !knownStood.has(stoodKey(y))))) {
-    if (x.held > 0 && x.what === 'castle') continue;
-    const lost = out.find(a => (a.kind === 'lost' || a.kind === 'lostOwn') && a.bell === x.bell && samePlace(a.castle, x.at));
-    if (lost && !(x.held > 0)) lost.stood = [...(lost.stood ?? []), x];
-    else out.push({ key: `stood:${x.key}`, kind: x.held > 0 ? 'stoodHeld' : 'stoodLost', bell: x.bell, castle: null, at: x.at, stood: [x] });
-  }
-  // (lane6, playtest problem 6) the player's hold is complete and not judged yet: once, with what can still undo it; and
-  //  the battle that decides it, once it is known
-  const open = unjudged(g);
-  if (open && !(Number(prev.turn) >= open.reach)) out.push({ key: `held:${open.path}:${open.reach}`, kind: 'held', bell: g.turn, castle: null, open, need: g.need, hold: open.path === 'exploration' ? g.exploration.rules.holdBells : g.rules?.holdBells ?? null });
-  else if (open?.by.length && !unjudged(prev)?.by.length) out.push({ key: `decides:${open.reach}`, kind: 'decides', bell: g.turn, castle: null, open });
-  // (lane6, playtest problem 7) the turn from which a castle can no longer be held long enough: said once, with how a war
-  //  without a winner ends
-  const warLeft = tooLateToHold(g);
-  if (warLeft !== null && Number.isInteger(prev.turn) && tooLateToHold(g, prev.turn) === null) out.push({ key: `endgame:${g.posted}`, kind: 'endgame', bell: g.turn, castle: null, left: warLeft, hold: g.rules.holdBells, of: g.war.rules.matchBells });
-  // (lane6) the page's orders of the game day are nearly used up and no day turns before the match is over: once, while there
-  //  are some left to choose for. A phone has no counter of them at all (frontier.css #quota-chip)
-  if (sends && sends.turns === null && sends.left > 0 && sends.left <= SENDS_LOW) out.push({ key: `sends:${g.posted}`, kind: 'sends', bell: g.turn, castle: null, left: sends.left });
-  // (lane6, playtest problem 7) the ruins the player's nation dug up: what its village really received, those of one turn
-  //  in one notice (the marker's holder reaches every ruin near it at once)
-  const dug = new Set(prev.dug ?? dugBy(prev).map(f => f.id)), cache = g.mapChanges?.rules?.ruinCache ?? {};
-  const found = prev.dug || prev.mapChanges ? dugBy(g).filter(f => !dug.has(f.id) && f.got) : [];
-  for (const bell of new Set(found.map(f => f.taken))) {
-    const fs = found.filter(f => f.taken === bell), got = {};
-    for (const f of fs) for (const [k, v] of Object.entries(f.got)) got[k] = (got[k] ?? 0) + v;
-    out.push({ key: `ruin:${fs.map(f => f.id).join('+')}`, kind: 'ruin', bell, castle: null, at: { p: fs[0].p, q: fs[0].q, tile: fs[0].tile }, k: fs.length, got, full: Object.entries(cache).some(([k, v]) => (got[k] ?? 0) < v * fs.length) });
-  }
-  // (lane6-routs) a march of the player's that was not let in where it arrived: each once (the record's `routs`)
-  const knownRouts = new Set((prev.routs ?? []).map(routKey));
-  for (const r of g.routs ?? []) if (!knownRouts.has(routKey(r))) out.push({ key: `rout:${routKey(r)}`, kind: 'routed', bell: r.bell, castle: null, at: r.at ?? null, rout: r,
-    until: Number.isInteger(r.until) && !cardPastWar(g, r.until - g.turn) ? r.until : null });
+  // (lane 6: an army on its way to a castle, troops that stood in a battle, a hold that is complete, the last turns, the last orders, a ruin's goods, a march
+  //  that was not let in: goalwords-late.mjs `alerts`, with the words they are said in. What it misses before it is here is `owed`: newsOf)
+  late?.alerts(prev, g, { canMarch, sends }, out);
   const need = g.need;
   if (need >= 2) for (const x of g.progress) {
     if (x.nation === g.player) continue;
@@ -2767,7 +2681,6 @@ export function warFirstWords(r, player, t = T()) {
   return { names, what: first.length === 1 || first.every(x => x.path === first[0].path) ? what : '' };
 }
 export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), guards = new Map(), folded = false, now = Date.now(), sciBusy = false, sciSaid = '', ecoBusy = false, ecoSaid = '', dipBusy = false, dipSaid = '', plots = false, advice = null, reopen = false, canRaid = null } = {}) {
-  if (!late) m = plainModel(m);
   let body;
   const sm = m.science, em = m.economy, xm = m.exploration, dm = m.diplomacy, any = anyRuleOf(m, t);
   if (!m.posted) body = `<p>${esc(t.pick(m.need, m.hold))}</p>${any ? `<p class="dg-rule">${esc(any)}</p>` : ''}${waterLines(m, t)}`;
