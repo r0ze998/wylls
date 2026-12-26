@@ -45,15 +45,17 @@ the six nations.
   computer lists them as one group: the group's delete button removes both, the button beside one address only that one.
 - **Do not start in a private window.** The page usually lets you, but the key is deleted when you close the window, and
   you cannot get back to the village.
-- The key works for 30 days after you join, and the page has no way to renew it yet. It also belongs to one address: if
-  the address of the game's page changes, the key is not found.
+- The key works for 30 days after you join. From a week before the end the page renews it by itself while it is open; if
+  you were away longer, it does so when you open the page again. It also belongs to one address: if the address of the
+  game's page changes, the key is not found.
 - The browser must be Chrome or Edge 137, Firefox 129 or Safari 17, or later.
 - The key holds no SOL. The operator pays your Join, your first village and the fee of harvesting, building, training and
   mustering, each inside a daily limit.
-- **An order that needs SOL is refused, and nothing is sent:** a march, a tile of your own land, a second village, a village
-  on the wide land, a pledge to research. Flag keeps and the unexplored marker need a march and technology needs a
-  pledge, so none of the world's goals can be worked on that way yet. Today a player without a wallet can grow a village
-  and raise a host, but cannot send it out. The guide in the page still leads towards a first march.
+- **Marches: only while the operator pays for them too.** That is a switch of its own, with a number for each day. The page
+  asks for it before you choose a place, and says so when marches are closed: nothing is lost, and your host stays. Until
+  they are open, a player without a wallet can grow a village and raise a host, but cannot send it out.
+- **An order that needs SOL is refused, and nothing is sent:** a tile of your own land, a second village, a village on the
+  wide land, a pledge to research. Technology needs a pledge, and flag keeps and the unexplored marker need a march.
 - When the day's free starts are used up, the page says "Today's joins without setup are all taken. Please come back
   tomorrow."
 
