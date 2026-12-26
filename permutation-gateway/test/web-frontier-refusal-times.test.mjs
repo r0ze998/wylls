@@ -195,6 +195,9 @@ test('… also when the page learns only after its first look at the record that
   // the card stands in the list already when the gateway answers
   const b = open(); b.tick(); await b.read(); b.tick(); assert.match(b.card(), /ウォレット/, 'not known yet'); b.drawn.length = 0;
   b.FS.guest = true; b.tick(); assert.ok(b.card().startsWith(own), b.card()); assert.deepEqual(b.drawn, ['panel'], 'and the list is drawn again');
+  // … with the answer to "seen" that it may show by then
+  const saved = { moved: true, lastSaved: false, marks: { confirmedBell: 12 } }, d = open(); d.tick(); await d.read(); d.tick(); d.FS.feed = d.FS.feed.map(x => (x.kind === 'away' ? { ...x, away: { ...x.away, ok: false, saved } } : x));
+  d.FS.guest = true; d.tick(); assert.equal(d.card(), `${own} ${confirmedText(saved, true)}`);
   // a player with a wallet keeps their words, and nothing is made anew every second
   const c = open(); c.tick(); await c.read(); c.tick(); const was = c.FS.feed; c.tick(); c.tick(); assert.equal(c.FS.feed, was); assert.match(c.card(), /ウォレット/);
 });

@@ -38,6 +38,8 @@ import { render as marchCard } from '../../permutation-server/web/frontier/hud/m
 import { render as marchList } from '../../permutation-server/web/frontier/screens/tracker.mjs';
 import { render as hostList } from '../../permutation-server/web/frontier/screens/host.mjs';
 import { attentionItems } from '../../permutation-server/web/frontier/hud/hud.mjs';
+import { keepName, tileName } from '../../permutation-server/web/frontier/hud/place.mjs';
+import { createFogger, resetFogNow } from '../../permutation-server/web/frontier/map/fog.mjs';
 import { pack, encodePath } from '../../permutation-server/web/frontier/seal.mjs';
 
 // (what comes after the page's first load, as a running page has it: controller.mjs startPlay and marchFile)
@@ -807,6 +809,16 @@ test('a castle has the order card\'s name in the list of marches, in the list of
     assert.match(read(marchList(page({ guest: false }))), l === 'ja' ? /ウォレットの操作は要りません/ : /your wallet is not needed/);
   }
   setLang('ja');
+  // under the fog a castle nobody has seen is its ground; one that was seen has its last known holder's name, also when it fell to another nation out of sight
+  const kept = new Map(), fog = createFogger({ storage: { get: k => kept.get(k) ?? null, set: (k, v) => { kept.set(k, v); return true; } } }); let rev = 0;
+  const look = level => fog({ active: true, survey: { rev: ++rev, showAll: false, levelOf: (p, q, t) => (p === 4 && q === -1 && t === 60 ? level : 0), province: () => ({ kind: 'none' }) }, overviews: new Map(), wide: null, viewer: 0, ...hills, memKey: 'w' });
+  try {
+    look(0); assert.match(read(marchList(page())), / 丘へ /); look(3); assert.match(read(marchList(page())), / シンダーの砦へ /);
+    look(2); assert.match(read(marchList(page({ conquest: conquest({ holder: 3 }) }))), / シンダーの砦へ /, 'not given away');
+  } finally { resetFogNow(); }
+  // the demo page's flag castles keep the names they have there, whatever a castle's record says
+  const demo = page({ sample: { demo: {}, territory: { mode: 'arrival-control' }, goal: { kind: 'flag-castles', castles: [{ p: 4, q: -1, tile: 60, nation: 3 }] } } });
+  assert.deepEqual([keepName(demo, 4, -1, 60), tileName(demo, 4, -1, 60)], [null, 'ダンマールの城']);
 });
 
 test('the order card as this player reads it: no word of a wallet, only the tip the operator pays; everything else as it is', () => {

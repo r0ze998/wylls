@@ -98,6 +98,7 @@ test('a second army sent before the village was read again leaves in another tra
   // what never left, what is over, and what left from another village hold nothing
   assert.deepEqual(await slots({ id: 7n, answer: { ok: false, code: 'TipNotPreset' } }, { id: 8n }), [0, 0], 'refused before it left');
   assert.deepEqual(await slots({ id: 7n }, { id: 8n, nowBell: 44, resolvedNext: 43, arriveBell: 46 }), [0, 0], 'the first one\'s arrival turn is over');
+  assert.deepEqual(await slots({ id: 7n }, { id: 8n, nowBell: 43, resolvedNext: 42, arriveBell: 46 }), [0, 1], 'within that turn it is not');
   assert.deepEqual(await slots({ id: 7n }, { id: 8n, holdingAddress: 'another' }), [0, 0], 'another village');
   // a march whose answer was lost may have left; and where the village shows no other free record, its word stands as before
   assert.deepEqual(await slots({ id: 7n, answer: { ok: false, code: 'network' } }, { id: 8n }, { id: 9n }), [0, 1, 0]);
