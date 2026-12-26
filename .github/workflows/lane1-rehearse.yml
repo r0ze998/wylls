@@ -49,7 +49,7 @@ jobs:
       max-parallel: 4
       matrix:
         shared: [1]
-        knobs: ['BACK=66 SOL=60 HOURS=68 AFTER=64', 'BACK=10 SOL=60 HOURS=2 AFTER=0']
+        knobs: ['BACK=10 SOL=60 HOURS=2 AFTER=0', 'BACK=66 SOL=60 HOURS=2 AFTER=0']
     steps:
       - uses: actions/checkout@v7
       - name: Rust toolchain

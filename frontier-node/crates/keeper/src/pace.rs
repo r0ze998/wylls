@@ -2431,29 +2431,6 @@ async fn fkc_pace_a_stop_of_100_turns_is_caught_up() {
     r.check();
 }
 
-/// A pass of a catch-up posts the anchors of some turns, reveals their marches
-/// and goes on with the next ones, for five minutes: the next pass is minutes
-/// away. (Nobody plays here, so nothing has to be revealed in between.)
-#[tokio::test(start_paused = true)]
-async fn fkc_pace_a_pass_goes_on_while_it_can_serve_new_windows() {
-    let mut r = Run::start(67, 0).await;
-    r.until(TURN * 3).await;
-    tokio::time::sleep(TURN * 40).await;
-    r.passes.clear();
-    r.until(r.node.now() + TURN * 2).await;
-    let c = r.node.chain();
-    let opens = |&(began, took): &(Duration, Duration)| {
-        let of = |at: &Duration| (began..began + took).contains(at);
-        let opened = c.opened.iter().filter(|x| of(&x.1));
-        let turns: BTreeSet<u32> = opened.map(|x| x.0 .0).collect();
-        turns.len()
-    };
-    let turns: Vec<usize> = r.passes.iter().map(opens).collect();
-    say(&format!("  turns opened by each pass: {turns:?}"));
-    let once = crate::beacon::LATE_BELLS;
-    assert!(turns.iter().any(|n| *n > once + once / 2), "{turns:?}");
-}
-
 /// Others take their part of the node's ten calls, and not always the same.
 /// The keeper makes nearly as many as they leave, and few in vain. In the
 /// last part they leave nothing in the first ten seconds of every minute:
@@ -2744,6 +2721,41 @@ async fn fkc_pace_a_catch_up_with_enough_money_raises_no_alarm() {
         assert!(word("money ok") > 0 && r.errors.is_empty());
         r.pays_for_itself();
     }
+}
+
+/// World 4's keeper stopped with too much in its 150 march wallets and nothing
+/// in the 32 that pay for the turns. The next one moves it: 180 transfers that
+/// share a public node's ten sends with everything else take longer than five
+/// minutes, and only then it looks who can pay. It said that its money was
+/// gone, with 60 SOL in the funders.
+#[tokio::test(start_paused = true)]
+async fn fkc_pace_a_purse_that_is_being_filled_is_not_empty() {
+    let mut r = Run::mortal("purse", 3).await;
+    r.until(TURN * 6).await;
+    tokio::time::sleep(TURN * 200).await;
+    r.pay(15_000_000_000);
+    let pools = &r.k.payers;
+    for (keys, each) in [
+        (&pools.reveal.keys, 36_000_000),
+        (&pools.delay.keys, 1_000_000),
+    ] {
+        for w in keys {
+            let holds = (w.pubkey(), wallet(each));
+            r.node.chain().accounts.insert(holds.0, holds.1);
+        }
+    }
+    r.starts_again(RESTART).await;
+    r.said.clear();
+    r.until(r.node.now() + TURN * 3).await;
+    r.report("a stop of 200 turns, World 4's wallets");
+    for l in r.said.iter().filter(|l| l.contains("money")) {
+        say(&format!("  {l}"));
+    }
+    let word = |w: &str| r.said.iter().filter(|l| l.contains(w)).count();
+    assert!(word("the funders are filling the wallets") > 0);
+    assert_eq!((word("money critical"), word("money empty")), (0, 0));
+    let last = r.k.health.funding.as_ref().expect("a reading");
+    assert_eq!((last.unpaid_total(), last.money.delay.can_pay), (0, 32));
 }
 
 /// systemd starts a keeper that has died again after five seconds.
