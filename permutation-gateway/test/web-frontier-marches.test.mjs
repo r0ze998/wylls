@@ -48,6 +48,10 @@ async function open({ herald: wrap = h => h } = {}) {
   // this suite connects no wallet and sends no transaction for the relay to sign)
   const srv = await startServer({ keyless: true });
   const saved = { ...FS }, storageWas = globalThis.localStorage, relayWas = io.relay();
+  // (the page's own later reads, tolled(): 0.25 s and 3 s after a toll, end with the test that started them: one left over
+  //  began a refresh in the middle of a later test's, which then gave way to it and never came to its read)
+  const timeoutWas = globalThis.setTimeout, timers = new Set();
+  globalThis.setTimeout = (...a) => { const t = timeoutWas(...a); timers.add(t); return t; };
   const clock = { t: 1_700_000_000_000 };
   setLang('ja');
   srv.stage('holding');
@@ -86,6 +90,7 @@ async function open({ herald: wrap = h => h } = {}) {
       io.setRelay(relayWas);
       srv.live(false);
       await srv.close();
+      globalThis.setTimeout = timeoutWas; for (const t of timers) clearTimeout(t);
     },
   };
 }
