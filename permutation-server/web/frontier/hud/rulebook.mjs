@@ -133,11 +133,15 @@ export function settled(holding, now) {
  * promotion), troops trained (a reserve), a host ever formed (`hostSeq`) or a march under way. The first-village
  * welcome card is for a village nothing has been done with: in local play its "seen" note lives in the page's memory
  * only, so a reload or `--resume` forgot it and welcomed the player to a village that already had a farm and a host.
+ * (launch-lane3, 2026-12-26) `starter`: the Spearmen this world gives a first village at its founding (fpacing.mjs `starterHost`; World 4: 500).
+ * They stand as its first host, or wait in the reserve where no host could form (permutation-frontier proc/host.rs `starter_host`):
+ * that alone is no use of it. Counted as one, the card stood for nobody in World 4, and every start waited three minutes for it.
  */
-export function villageInUse(h) {
+export function villageInUse(h, starter = 0) {
   if (!h) return false;
-  if (Number(h.hostSeq ?? 0) > 0 || Number(h.walls ?? 0) > 0 || Number(h.tier ?? 0) > 0) return true;
-  if ((h.reserve ?? []).some(n => Number(n) > 0)) return true;
+  const stood = starter > 0 && Number(h.hostSeq ?? 0) > 0 ? 1 : 0;
+  if (Number(h.hostSeq ?? 0) > stood || Number(h.walls ?? 0) > 0 || Number(h.tier ?? 0) > 0) return true;
+  if ((h.reserve ?? []).some((n, unit) => Number(n) > (unit === 0 && !stood ? starter : 0))) return true;
   if ((h.queue ?? []).some(q => q && Number(q.doneAt ?? 0) > 0)) return true;
   if ((h.transit ?? []).some(t => t && Number(t.state ?? 0) !== 0)) return true;
   // (loop-play7: on S1 a mine is told from the ore above the village's TERRAIN ore. While the terrain is not read yet

@@ -2989,7 +2989,7 @@ function updateHomeGrant() {
   if (rec.pending || rec.selected) saveHomePatch({ pending: null, selected: null });
   // B19: a village already in use is not welcomed again (local play keeps `seen` in the page's memory only, so a
   // reload or --resume forgot it); the note is written back so the rest of this page's life agrees
-  if (rec.seen !== grantId(h) && !FS.homeGrant && villageInUse(h)) { saveHomePatch({ seen: grantId(h) }); FS.homeGrant = null; return; }
+  if (rec.seen !== grantId(h) && !FS.homeGrant && villageInUse(h, pacingOf(FS.season).starterHost)) { saveHomePatch({ seen: grantId(h) }); FS.homeGrant = null; return; }
   if (rec.seen !== grantId(h)) {
     if (!sameHome(FS.homeGrant, h)) FS.homeFocus = h;
     FS.homeGrant = h; FS.tab = 'map';
