@@ -3434,6 +3434,14 @@ export function cornerRail(rail, view = globalThis) {
   if (h && view.getComputedStyle?.(rail)?.visibility === 'hidden' && view.matchMedia?.('(max-width: 1399px)').matches) return 0;
   return h;
 }
+/**
+ * (lane6) The gap under a goal card that was opened although the left column leaves it no room (`dg-forced`: "Show", or a next
+ * step that leads to a button in it). It opens OVER the column, from under the top bar down. Kept at the column's head, as every
+ * other card of this corner is, it grew up instead: behind the top bar, past the screen's edge, and the button it was opened for
+ * with it. `gap` is the corner's own (above the column), `tall` the card's whole content, `viewH` the window's height; 360 px and
+ * 40vh are the card's cap in this corner (the style sheet above), 88 its place under the bar (fit()).
+ */
+export const openGap = ({ gap, tall, viewH }) => Math.max(12, Math.min(gap, Math.floor(viewH - 88 - Math.min(360, viewH * 0.4, tall))));
 /** (lane6) The turns until this page may send orders again once it has none left: from what the relay last said of its allowance (`FS.quota`), or null. */
 export function ordersBackOf(FS) {
   const at = FS?.quota?.resetsAt, b = Number.isInteger(at) && FS.clock ? bellAt(FS.clock.genesisTs, at) : null;
@@ -3527,13 +3535,25 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   //  "Sehall · Town", lay under them —; the map's labels step round its box as round the HUD: map/fmap.mjs setMarks)
   P.draw = function (...a) { if (map !== this) { map = this; this.setMarks?.(markerMarks); } return draw.apply(this, a); };
 
+  /**
+   * (lane6) On a wide screen the village's card (or a host's) gives the corner up to a goal card opened without room above it, by
+   * its own ×. The two bars at the foot hang beside <main>, in a layer over everything in it: the goal card cannot open over them.
+   * (The × gives the focus to the map; the key that was pressed keeps it.)
+   */
+  const handAside = () => {
+    const x = narrow() || sideWide(doc) ? null : doc.querySelector?.('.hand:not([hidden]) [data-act="hand-close"]'), at = doc.activeElement;
+    if (!x) return;
+    x.click(); at?.focus?.({ preventScroll: true });
+  };
+  let handUp = false;
   card.addEventListener('click', e => {
     const b = e.target.closest?.('[data-dg]');
     if (!b) return;
     // (squeezed to its header by the left column: "Show" opens it over the column, the player's own choice, until "Fold")
-    if (b.dataset.dg === 'fold' && card.classList.contains('dg-short') && !card.classList.contains('folded')) { card.classList.toggle('dg-forced'); byHand = card.classList.contains('dg-forced'); pressing = 0; render(true); return; }
+    if (b.dataset.dg === 'fold' && card.classList.contains('dg-short') && !card.classList.contains('folded')) { card.classList.toggle('dg-forced'); byHand = card.classList.contains('dg-forced'); if (byHand) handAside(); pressing = 0; render(true); return; }
     if (b.dataset.dg === 'fold' && joinFold) { joinFold = false; card.classList.remove('dg-join-fold'); }   // (fix-opening: Show ends Join's fold)
-    if (b.dataset.dg === 'fold') { card.classList.toggle('folded'); byHand = !card.classList.contains('folded'); card.classList.remove('dg-sheet-fold'); pressing = 0; render(true); }
+    // (lane6: a folded card with no room above the column opens at this one press too: it needed a second, the first changed nothing)
+    if (b.dataset.dg === 'fold') { card.classList.toggle('folded'); byHand = !card.classList.contains('folded'); card.classList.remove('dg-sheet-fold'); if (byHand && card.classList.contains('dg-short') && !narrow() && !sideWide(doc)) { card.classList.add('dg-forced'); handAside(); } pressing = 0; render(true); }
     if (b.dataset.dg === 'sci') contribute(Number(b.dataset.tech), Number(b.dataset.amount));
     if (b.dataset.dg === 'eco') sendCaravan();
     // (fix-rwp, Q-RWP-1 (a): the result screen again — the next render writes it, as at the result)
@@ -4001,11 +4021,15 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
         }).filter(t => t !== null);
         // the dock tucks 35 px above the village hand (frontier.css, z-index above this card). Count it, or a folded
         // card's race line sits under those tab buttons. A dock still centred (left of its box past 440) is not this corner.
-        const tops = [...floorOf('#rail, #rail > *, #rail .waitp-tab'), ...floorOf('.hand:not([hidden])'), ...floorOf('.tabs, .tab')];
+        const hand = floorOf('.hand:not([hidden])'), tops = [...floorOf('#rail, #rail > *, #rail .waitp-tab'), ...hand, ...floorOf('.tabs, .tab')];
+        // (lane6: a village's card that comes up over an opened goal card was asked for last: it stands, the goal card is short again)
+        const came = hand.length > 0 && !handUp; handUp = hand.length > 0;
+        if (came && card.classList.contains('dg-forced')) { card.classList.remove('dg-forced'); render(true); }
         const sheet = doc.getElementById?.('panel');
         if (sheet?.dataset?.drawer === 'open' && sheet.dataset.doc !== 'wide' && sheet.dataset.doc !== 'stage') tops.push(...floorOf('#panel'));
         const floor = tops.length ? Math.min(...tops) : innerHeight - 12;
-        const bottom = Math.max(12, Math.ceil(innerHeight - floor + 8));
+        const corner = Math.max(12, Math.ceil(innerHeight - floor + 8));
+        const bottom = card.classList.contains('dg-forced') ? openGap({ gap: corner, tall: card.scrollHeight + 2, viewH: innerHeight }) : corner;
         const bv = `${bottom}px`;
         if (card.style.getPropertyValue?.('--dg-corner-bottom') !== bv) card.style.setProperty?.('--dg-corner-bottom', bv);
         if (rail0?.getBoundingClientRect) doc.documentElement?.style?.setProperty?.('--corner-rail', `${cornerRail(rail0)}px`);

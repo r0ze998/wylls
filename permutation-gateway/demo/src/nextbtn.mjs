@@ -636,6 +636,8 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   function putAway(s) {
     const o = s.open ?? {}, fs = FS();
     if (o.do !== 'pact') q('#war-pact-card [data-wp="close"]')?.click();
+    // (and a goal card opened over the left column, there being no room above it: goalhud.mjs openGap — a sheet opens there now)
+    if (['act', 'attn'].includes(o.do) && q('#demo-goal')?.classList.contains('dg-forced')) q('#demo-goal [data-dg="fold"]')?.click();
     if (!fs?.compose || fs.compose.sending || s.sub === 'draft') return;
     const village = (o.do === 'attn' && ['build', 'muster', 'full'].includes(o.kind)) || (o.do === 'act' && ['ob-go', 'tab', 'village-build', 'next-army'].includes(o.act));
     const cannot = ['act', 'attn'].includes(o.do) && !canAsk(adviceNow, 'march', String(fs.compose.host?.id ?? ''));
