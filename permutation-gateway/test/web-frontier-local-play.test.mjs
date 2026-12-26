@@ -170,7 +170,11 @@ test('the hooks: the page boots once, after the gate, only for local play; the c
   assert.match(ctrl, /async function paidJoin\(s, \{ onSent, onLost \} = \{\}\) \{\n  if \(localPlay\) return failed\(localPlayReadOnly\(\)\);/);
   assert.match(ctrl, /if \(localPlay\) \{ orderAnswered\(order, false, \{ code: 'LocalPlayReadOnly', sent: false \}\); return failed\(localPlayReadOnly\(\)\); \}/);
   // every call of a sending or relay-asking API in the controller stands behind one of those refusals
-  for (const [api, n] of [['io.reveal(', 1], ['sendMarchRetrying(', 1], ['tx.submit(', 1], ['protoIo.land(', 2], ['prizeIo.payAndJoin(', 1]]) assert.equal(ctrl.split(api).length - 1, n, `${api}: a new call site needs its own local-play refusal`);
+  // (launch-lane3, 2026-12-26: the second tx.submit gives the order key of a player without a wallet a later end; it is made
+  //  only for a page that plays with such a key, and that is never one of local play)
+  for (const [api, n] of [['io.reveal(', 1], ['sendMarchRetrying(', 1], ['tx.submit(', 2], ['protoIo.land(', 2], ['prizeIo.payAndJoin(', 1]]) assert.equal(ctrl.split(api).length - 1, n, `${api}: a new call site needs its own local-play refusal`);
+  assert.match(ctrl, /function browserKeyNow\(\) \{\n  const k = currentBrowserKey\(\);\n  return k && !localPlay && devnetPlay && /);
+  assert.match(ctrl, /const keyRenewal = createKeyRenewal\(\{ now,\n  ends: \(\) => \{ const k = browserKeyNow\(\), c = FS\.citizen; return k && c && [^\n]* : null; \},\n  renew: async \(\) => \{\n    const here = orderScope\(\), key = browserKeyNow\(\)\.session\.address, [^\n]*\n    let r = await tx\.submit\(\{ name: 'SetSession', /);
   assert.equal(ctrl.split('io.nudge(').length - 1, 4, 'io.nudge: catchUp, the auto nudge, the march\'s retry and the nudge action');
   // the boot's own read is checked against what the gate verified, before the wallet is connected and after the player is read
   assert.match(ctrl, /if \(localPlay && !localPlayIdentityOk\(localPlay, pin, FS\.season\)\) \{/);
