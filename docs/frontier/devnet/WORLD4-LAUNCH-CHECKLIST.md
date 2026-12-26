@@ -9,7 +9,8 @@ This is one ordered list over the existing runbooks. It adds no new procedure: e
 holds the commands and the reasons. Code wins over this text, and a runbook wins over this list.
 
 Public addresses are placeholders here: `<WORLD_URL>` (World 4's page and data), `<MCP_URL>` (`https://<mcp
-host>/public/mcp`). No address is announced. Which name serves what, and why World 4's name cannot change later: [OWN-DOMAIN.md §1](../../ops/OWN-DOMAIN.md#1-the-names) (it takes over from draft #506).
+host>/public/mcp`). No address is announced. Which name serves what, and why World 4's name cannot change later:
+[OWN-DOMAIN.md §1](../../ops/OWN-DOMAIN.md#1-the-names) (it takes over from draft #506).
 
 **State on 2026-12-25** (read from the public chain, public DNS, the process list of the operator's Mac and `main` at
 `3fa0d2929`; nothing was started, stopped or sent for it). World 4 is **not open**, and no opening date is set.
