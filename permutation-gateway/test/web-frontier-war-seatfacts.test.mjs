@@ -12,7 +12,6 @@ import { createSeatFacts, SEAT_MARCH, tellable } from '../demo/src/seatfacts.mjs
 import { seatView } from '../demo/src/seatview.mjs';
 import { startSeatBridge } from '../demo/src/seatbridge.mjs';
 import { actionBody, createTabMcp, scanSeat } from '../mcp/tab-mcp.mjs';
-import { playSeat } from '../mcp/examples/seat-agent.mjs';
 import { hostParts } from '../../permutation-server/web/frontier/faddr.mjs';
 import { createServer } from 'node:http';
 
@@ -275,15 +274,6 @@ test('after a reload the seat still knows where its armies were sent', { timeout
     });
     await page(w, async t => { await t.claim(1); const v = await t.snapshot(); assert.deepEqual(v.you.onTheWay, before.you.onTheWay); assert.deepEqual(v.news, before.news); });
   } finally { if (had) Object.defineProperty(globalThis, 'sessionStorage', had); else delete globalThis.sessionStorage; }
-});
-
-test('the example ruler leaves its ally\'s castle alone', async () => {
-  const at = n => ({ p: n, q: 0, tile: 30 }), sent = [];
-  const march = (n, more) => ({ order: { kind: 'march', ...at(n) }, to: 'castle', nation: n, ok: true, departTurn: 12, arriveTurn: 14 + n, ...more });
-  const states = [{ match: { turn: 12, turnsTotal: 75, phase: 'open' }, you: { nation: 1 }, castles: [0, 2, 3].map(n => ({ nation: n, ...at(n), holder: n })), marches: [march(0, { foes: 0, partners: [0], pact: 'ally' }), march(2, { foes: 90, left: [50, 60], stays: 0.5 }), march(3, { foes: 90, left: [70, 80], stays: 0.9 })], diplomacy: { pacts: [] }, result: null },
-    { match: { turn: 13, turnsTotal: 75, phase: 'ended' }, you: { nation: 1 }, result: { outcome: 'lost' } }];
-  await playSeat(async (name, args) => { if (name === 'submit_orders') sent.push(...args.orders); return { out: name === 'get_match_state' ? (states.length > 1 ? states.shift() : states[0]) : name === 'get_match_result' ? { ended: true } : { ok: true }, isError: false }; }, { waitMs: 1_000 });
-  assert.deepEqual(sent, [{ kind: 'march', ...at(3) }]);
 });
 
 test('without the facts (they could not be loaded) the seat plays on with the short state', async () => {

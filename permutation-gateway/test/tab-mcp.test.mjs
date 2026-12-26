@@ -406,3 +406,12 @@ test('the window forwards to the bridge\'s two doors only (/state, /reply), neve
     assert.doesNotMatch(html, /\|\| !ev\.data\.path\) return/);
   } finally { srv.close(); }
 });
+
+test('the example ruler leaves its ally\'s castle alone', async () => {
+  const at = n => ({ p: n, q: 0, tile: 30 }), sent = [];
+  const march = (n, more) => ({ order: { kind: 'march', ...at(n) }, to: 'castle', nation: n, ok: true, departTurn: 12, arriveTurn: 14 + n, ...more });
+  const states = [{ match: { turn: 12, turnsTotal: 75, phase: 'open' }, you: { nation: 1 }, castles: [0, 2, 3].map(n => ({ nation: n, ...at(n), holder: n })), marches: [march(0, { foes: 0, partners: [0], pact: 'ally' }), march(2, { foes: 90, left: [50, 60], stays: 0.5 }), march(3, { foes: 90, left: [70, 80], stays: 0.9 })], diplomacy: { pacts: [] }, result: null },
+    { match: { turn: 13, turnsTotal: 75, phase: 'ended' }, you: { nation: 1 }, result: { outcome: 'lost' } }];
+  await playSeat(async (name, args) => { if (name === 'submit_orders') sent.push(...args.orders); return { out: name === 'get_match_state' ? (states.length > 1 ? states.shift() : states[0]) : name === 'get_match_result' ? { ended: true } : { ok: true }, isError: false }; }, { waitMs: 1_000 });
+  assert.deepEqual(sent, [{ kind: 'march', ...at(3) }]);
+});
