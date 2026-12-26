@@ -2,7 +2,7 @@
 // records; no chain, no herald process, no key, no network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, open, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -300,7 +300,31 @@ test('the marker: wherever on its land the first village stands, it is one march
   const facts = factsAt({ homes: [HOME] }), choose = f => stepJudges(null, { bell: null, facts: f, rings: 129, seed: LAND.genesisSeed }).marker.posted, one = choose(facts);
   const other = choose(facts.map(f => (f.p === one.p && f.q === one.q ? { ...f, sites: f.sites.map(s => (s.state === 5 ? { ...s, tile: one.tile } : s)) } : f)));
   assert.ok(other && `${other.p},${other.q},${other.tile}` !== `${one.p},${one.q},${one.tile}`);
+  // (a village that was given up leaves a free site behind, state 3: nobody lives there)
+  assert.deepEqual(choose(facts.map(f => (f.p === one.p && f.q === one.q ? { ...f, sites: f.sites.map((s, i) => (i === sitesIn(`${one.p},${one.q}`, 0)[0] ? { ...s, state: 3 } : s)) } : f))), one);
 });
+
+/** A full disk: of the next line that is added to the record 40 characters go in, then the disk refuses. */
+async function fullDisk(t, dir) {
+  const h = await open(path.join(dir, ARCHIVE_FILE), 'a'), handle = Object.getPrototypeOf(h);
+  await h.close();
+  t.mock.method(handle, 'appendFile', async function (line) { await this.write(line.slice(0, 40)); throw new Error('ENOSPC: no space left on device, write'); }, { times: 1 });
+}
+test('the marker: a look whose line a full disk cut off does not count, it is taken again whole, and a restart knows the marker', t => inDir(async dir => {
+  let world = chainOf();
+  const n = madeUpNode(() => world), look = await judgeOn(n, dir);
+  await look();
+  world = chainOf({ homes: [HOME] });
+  await fullDisk(t, dir);
+  await assert.rejects(look(), /ENOSPC/);
+  const { posted } = (await look()).marker;
+  assert.equal(posted.q, 68);
+  await fullDisk(t, dir);
+  await assert.rejects(look(), /ENOSPC/);
+  world = chainOf({ homes: [HOME, homeAt('-128,68')] }); // (whoever chose now would choose another place)
+  assert.deepEqual((await (await judgeOn(n, dir))()).marker.posted, posted);
+  assert.deepEqual((await linesOf(dir)).map(l => [l.n, l.reading.facts.length]), [[1, 0], [2, 7], [3, 1]]);
+}));
 
 test('the marker: its land is where the page sends the newcomers of every nation first, and a village anywhere else does not count', async () => {
   // (the page's order, home.mjs outwardCandidates: the farthest ring first, then the least P, then the least Q; one place in each Province)

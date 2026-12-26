@@ -32,7 +32,7 @@
 // lost is asked again, that piece alone (PACE). So a look may take minutes.
 // The answer file keeps the world 3 judge's shape (ruleset wide-flags-v1) and adds world4, research and marker, so the devnet
 // page's flag-keeps card reads it as before. The world 3 judge and its answer are untouched.
-import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { decodeAccount } from '../../client/src/frontier/codec.mjs';
@@ -261,11 +261,15 @@ export const firstEntry = f => ({ kind: 'science', goal: f.key, tech: f.tech, er
 
 export const initialJudges = () => ({ research: null, marker: null });
 
+/** The site of a village that was given up: free again (frontier-abi STATE_RELEASED_FREE). */
+const SITE_STATE_RELEASED = 3;
 /**
- * A Province as World 4's marker counts it: a neutral town is no use of its site. The rule leaves out a Province with a site in use, and
- * World 4 opens every Province from ring 4 on with such a town: nothing would be left. (The marker never stands on a site's tile.)
+ * A Province as World 4's marker counts it: a neutral town is no use of its site, nor is a village that was given up. The rule leaves out a
+ * Province with a site in use, and World 4 opens every Province from ring 4 on with such a town: nothing would be left. (The marker never
+ * stands on a site's tile.)
  */
-const townsAside = f => ({ ...f, sites: f.sites.map(s => (s.state === SITE_STATE_FREE_CITY ? { ...s, state: 0 } : s)) });
+const nobodyLives = s => s.state === SITE_STATE_FREE_CITY || s.state === SITE_STATE_RELEASED;
+const townsAside = f => ({ ...f, sites: f.sites.map(s => (nobodyLives(s) ? { ...s, state: 0 } : s)) });
 /** Of the facts read, those of the marker's land. (A record of before 2026-12-27 holds the heartland.) */
 const markerLandOf = facts => facts.filter(f => MARKER_LAND.some(([p, q]) => f.p === p && f.q === q));
 const ITS_LAND = 'its ' + MARKER_LAND.length + ' Provinces, ' + MARKER_LAND[0] + ' to ' + MARKER_LAND.at(-1);
@@ -317,13 +321,28 @@ export function world4Answer(flagState, season, { research, marker }) {
   return { ...a, goals, world4: { judges: WORLD4_JUDGES, research: !!research, marker: !!marker, economy: 'not-built', council: 'not-built' }, research: research ?? null, ...(marker ? { marker } : {}) };
 }
 
+/**
+ * Add a line to the record. A full disk takes what fits of a line, and then refuses: such a piece, with no line break at its end, is no line
+ * of the record (readLines), and it is cut off before the next one is added.
+ */
+async function addLine(file, line) {
+  const f = await open(file, 'a+');
+  try {
+    const { size } = await f.stat();
+    const last = size ? (await f.read(Buffer.alloc(1), 0, 1, size - 1)).buffer[0] : 10;
+    if (last !== 10) await f.truncate((await readFile(file)).lastIndexOf(10) + 1);
+    await f.appendFile(line);
+  } finally { await f.close(); }
+}
+
 async function writeAtomic(file, text) {
   const tmp = file + '.' + process.pid + '.tmp';
   await writeFile(tmp, text);
   await rename(tmp, file);
 }
 
-const readLines = async file => { try { return (await readFile(file, 'utf8')).split('\n').filter(Boolean).map(l => JSON.parse(l)); } catch { return []; } };
+// (what stands after the last line break is no line: addLine)
+const readLines = async file => { try { return (await readFile(file, 'utf8')).split('\n').slice(0, -1).filter(Boolean).map(l => JSON.parse(l)); } catch { return []; } };
 
 /** Replay the archive alone and rebuild the served answer (anyone can check the judge this way). */
 export async function replayArchive(file) {
@@ -368,16 +387,17 @@ export async function openJudge({ herald, dir, program = null, deps = {}, log = 
         Object.assign(reading, { facts: provinces.map(provinceFacts), rings, seed: g.seed });
       } catch (e) { errors.marker = String(e?.message ?? e).slice(0, 160); }
       const stepped = stepJudges(judges, reading);
-      judges = stepped.state;
       // (a read that failed keeps what was served last rather than dropping it)
       const served = {
         research: reading.research || !lastServed ? stepped.research : lastServed.research,
         marker: Array.isArray(reading.facts) || !lastServed ? stepped.marker : lastServed.marker,
       };
-      n += 1;
       // (a land that no marker was chosen from is not kept, every look would add all of it: a replay comes to the same answer without)
-      const recorded = reading.facts && !judges.marker?.posted ? { ...reading, facts: [] } : reading;
-      await appendFile(archive, JSON.stringify({ n, season, rules: WIDE_FLAGS_DEFAULTS, readAt: now(), flags: obs, reading: plain(recorded), ...(Object.keys(errors).length ? { errors } : {}) }) + '\n');
+      const recorded = reading.facts && !stepped.state.marker?.posted ? { ...reading, facts: [] } : reading;
+      await addLine(archive, JSON.stringify({ n: n + 1, season, rules: WIDE_FLAGS_DEFAULTS, readAt: now(), flags: obs, reading: plain(recorded), ...(Object.keys(errors).length ? { errors } : {}) }) + '\n');
+      // (only what the record has counts: a look that could not be written is taken again whole)
+      n += 1;
+      judges = stepped.state;
       flagState = fs.state;
       lastServed = served;
       const answer = world4Answer(flagState, season, served);

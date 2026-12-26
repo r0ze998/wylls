@@ -65,7 +65,8 @@ chain; a host naming mainnet or testnet is refused at start. A later `--rpc` wit
   `world4.judges`, and shows the marker under the card only then. World 3's judge, answer and page are unchanged.
 - `--program` refuses a herald of another program, so the judge cannot be pointed at world 3 by mistake.
 - The RPC caller refuses any method that is not a read before sending it. No key, no signature, no transaction.
-- `--replay D/archive-w4.jsonl --print` rebuilds the served answer from the archive alone. (The marker's land is in the archive
+- `--replay D/archive-w4.jsonl --print` rebuilds the served answer from the archive alone. A look counts once its
+  line is in the archive: what a full disk took of a line is no line, and the look is taken again. (The marker's land is in the archive
   once, with the look that posts the marker, and then its own Province with every look.)
 
 ## How the chain is read
@@ -105,7 +106,9 @@ The seven are what World 4's keeper opens there (`rim_per_wedge` 6), and World 4
 world, another setting of the keeper, or another order of the first places in the page (`home.mjs`, `outwardCandidates`) needs another
 look at `MARKER_LAND`. The judge's test fails when the page's order changes.
 
-So there is no hurry: it does not matter when the judge first looks after ring 128 has opened.
+**The judge has to be running before people settle there.** It does not matter when it first looks after ring 128 has opened, but it does
+matter that at least one of the seven Provinces still has no village: with a village on every one of them no marker is posted, then or
+later (`none of its 7 Provinces … is free` in the log).
 
 ## Not done here
 

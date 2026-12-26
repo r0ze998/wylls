@@ -506,6 +506,7 @@ it starts again after a `kill`.
    `no village yet on its 7 Provinces, -128,62 to -128,68`: the marker is posted when the first village stands there, and stays for
    good. That is where the page puts a newcomer of any nation first, so the owner's own trial village before the opening posts it,
    if the place is left as the page has chosen it (the page's other choices may be elsewhere).
+   **The new judge has to run before the door opens:** once all seven have a village, no marker can be posted any more.
 5. **[r0ze: stop the keeper]**
    ```sh
    ps -axo pid,ppid,command | grep -E 'world4/(run-keeper-w4|bin/frontier-keeper)' | grep -v grep
