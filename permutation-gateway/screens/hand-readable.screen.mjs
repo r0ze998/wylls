@@ -63,8 +63,8 @@ async function put(state) {
   const s = state.replace(/^village-/, '');
   if (state.startsWith('village')) village(null);
   if (s === 'busy' || state === 'build-busy') hold({ queue: [job(1, 119), job(2, 1500), job(3, 1700), none] });
-  if (s === 'bare' || state === 'muster-none') { hold({ reserve: h0.reserve.map(() => 0), transit: h0.transit.map(() => none0(h0)) }); set(key, others.filter(e => e.state !== 3 && (BigInt(e.id) >> 32n) !== (BigInt(stand.id) >> 32n))); }
-  if (s === 'formed') hold({ reserve: h0.reserve.map(() => 0) });
+  if (s === 'bare' || state === 'muster-none' || state === 'train-bare') { hold({ reserve: h0.reserve.map(() => 0), transit: h0.transit.map(() => none0(h0)) }); set(key, others.filter(e => e.state !== 3 && (BigInt(e.id) >> 32n) !== (BigInt(stand.id) >> 32n))); }
+  if (s === 'formed' || state === 'train-formed') hold({ reserve: h0.reserve.map(() => 0) });
   if (s === 'full') hold({ stores: store(x => ({ value: x.cap })) });
   if (s === 'big' || state === 'train-big' || state === 'muster-all') hold({ reserve: h0.reserve.map((_, i) => (i === 7 ? 0 : 29999 - i)), stores: store(() => ({ value: 987654000n, cap: 999999000n })) });
   if (s === 'city') hold({ tier: 3, queue: [job(1, 1439), none, none, none] });
@@ -185,6 +185,34 @@ function low() {
   const card = document.getElementById('hand-pop'), b = card.getBoundingClientRect(), end = Math.min(b.bottom, document.getElementById('hand').getBoundingClientRect().top, innerHeight);
   return { head: Math.round(card.querySelector('.pop-head').getBoundingClientRect().height), keys: [...card.querySelectorAll('.step-btn')].map(k => { const r = k.getBoundingClientRect(); return Math.round(Math.min(r.bottom, end) - Math.max(r.top, b.top)); }) };
 }
+/** Which keys of the open card do not answer to a tap in their middle, and how much of the × is free (of 44 px). */
+function answers() {
+  const card = document.getElementById('hand-pop'), x = card.querySelector('.pop-x'), at = (k, y) => { const r = k.getBoundingClientRect(); return k.contains(document.elementFromPoint(r.left + r.width / 2, r.top + y)); };
+  const h = x.getBoundingClientRect().height, dead = [x, ...card.querySelectorAll('.pop-foot button')].filter(k => k.getClientRects().length && !at(k, k.getBoundingClientRect().height / 2));
+  return { bar: Math.round(document.getElementById('hand').getBoundingClientRect().height), free: Array.from({ length: Math.round(h) }, (_, i) => at(x, i + .5)).filter(Boolean).length, dead: dead.map(k => k.getAttribute('aria-label') || k.textContent.trim()) };
+}
+describe('the training card on a low phone, before the first troops', () => { for (const lang of ['ja', 'en']) {
+  // (the bar then says "No troops in reserve: train some first" on a narrow key and is at its highest; the card's foot stands over the title row, and in English it lay over the middle of the ×: a tap there did nothing)
+  test(`${lang}: its × and the keys of its foot answer in their middle`, async () => {
+    const ctx = await browser.newContext({ viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, locale: lang === 'ja' ? 'ja-JP' : 'en-US', reducedMotion: 'reduce' });
+    try {
+      await NK.prepare(ctx, srv.viewer, { lang }); await ctx.addInitScript(quiet);
+      const page = await ctx.newPage(), found = [];
+      await page.goto(`${NK.pageBase(port)}/frontier/index.html`, { timeout: 60_000 });
+      await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
+      await page.waitForTimeout(1500); await noLines(page);
+      // (`formed`: every troop stands in a host on the tile, so the bar has a row of hosts too. Neither state is in the list above: "0 in reserve" on the pressed key is as pale there as "Up to 400" is, see LEFT)
+      for (const [state, sign] of [['train-bare', '#hand:not(:has(.hand-chips .hand-chip)) .hand-muster .hand-why'], ['train-formed', '#hand:has(.hand-chips .hand-chip) .hand-muster .hand-why']]) for (const [width, height] of [[320, 568], [344, 560], [360, 560], [375, 553], [390, 664]]) {
+        await page.setViewportSize({ width, height }); let m = null;
+        for (let i = 0; i < 5 && !m; i++) { await page.evaluate(put, state); if (await page.locator(sign).count() && await page.locator('#hand-pop[data-pop="train"]:not([hidden]) .pop-x').count()) m = await page.evaluate(answers); if (m && !await page.locator(sign).count()) m = null; }
+        if (!m) found.push(`${state}, ${width}: the card is not on the screen`); else if (m.dead.length || m.free < 44) found.push(`${state}, ${width} x ${height}, a bar of ${m.bar} px: ${m.free} px of the × are free; no answer from: ${m.dead.join(', ') || 'none'}`);
+        if (SHOTS) await page.screenshot({ path: `${SHOTS}/low-${state}-${lang}-${width}.png` });
+      }
+      assert.deepEqual(found, []);
+      await NK.assertKeyless(ctx, assert);
+    } finally { await ctx.close(); }
+  });
+} });
 describe('a card with a place beside its title', () => { for (const lang of ['ja', 'en']) {
   // (held on one line, "Form a host · Form at:" left the place 60 px of a phone of 320: five lines of it, a head of 107 px, and − and + 5 px in sight. One of two lines is 59 px.)
   test(`${lang}: its head stays low on a small phone, and its − and + are in sight`, async () => {

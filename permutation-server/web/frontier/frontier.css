@@ -3072,6 +3072,15 @@ body:has(#error-line:not([hidden])) #stale-banner:not(:has(button)) { overflow: 
 /* The English title of a card with a place beside it, "Form a host · Form at: Town of Ramar (the village's tile)", turns at its own
    spaces below 375 px: held on one line it left the place 60 px of 320, five lines of it, and the card's keys went under the edge. */
 @media (max-width: 374px) { :lang(en) .pop-head .nowrap { white-space: normal; } }
+/* The training card on a low phone (an iPhone SE in Safari has 375 x 553): its foot with the amounts slides over its title row, and it lay
+   over the middle of the ×, which then did not answer: with a host on the tile on every such phone, and since "Form a / host" and the
+   reasons under it take a line more on the bar, before the first troops too. The × lies above that foot, in the card's corner, and the
+   bar gives the line back out of its own air. */
+.hand-pop[data-pop="train"] .pop-x { z-index: 2; }
+@media (max-width: 759px) and (max-height: 600px) and (orientation: portrait) {
+  .hand { gap: 2px; padding-block: 2px 4px; } .hand-btn { padding-block: 4px 3px; }
+  .hand-pop[data-pop="train"] .pop-x { align-self: flex-start; margin-top: -10px; }
+}
 @media (orientation: landscape) and (max-height: 500px) and (max-width: 759px) {
   /* …held sideways the village's bar is 115 px under the strip: both lines are low, and the red one stands close under the
      banner, or in its place, so that a notice keeps its own above the bar (it was behind it). A block of its own: the other
