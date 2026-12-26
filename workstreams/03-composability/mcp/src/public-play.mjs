@@ -532,6 +532,9 @@ export function createGatewayClient({ base, fetch: f = (...a) => globalThis.fetc
       // (a proxy's HTML error page, an empty 502: the gateway itself always answers JSON)
       throw new PublicError('GatewayUnavailable', `the gateway answered HTTP ${res.status} without JSON`, { sent: read || res.status === 404 || (near && res.status === 502) ? false : null, retryable: true });
     }
+    // (its limit for one network names the wait in the header alone, and a play tool passes on the body: guards.mjs `check`)
+    const after = Number(res.headers?.get?.('retry-after'));
+    if (res.status === 429 && Number.isSafeInteger(after) && after > 0 && v.retryIn === undefined && v.retryAt === undefined) v.retryIn = after;
     return { status: res.status, body: v };
   }
   return {
