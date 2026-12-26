@@ -11,6 +11,7 @@ import { setTurnTerms } from '../../permutation-server/web/frontier/clock.mjs';
 import * as P from '../../permutation-server/web/frontier/hud/plots.mjs';
 
 const css = readFileSync(new URL('../../permutation-server/web/frontier/frontier.css', import.meta.url), 'utf8');
+const holding = readFileSync(new URL('../../permutation-server/web/frontier/screens/holding.mjs', import.meta.url), 'utf8');
 const tile = (n, terrain, parts, more = {}) => ({ p: 0, q: 0, tile: n, terrain, resource: 0, stack: false, level: 1, land: 'home', ...more, parts: { terrain: 0, resource: 0, adjacency: 0, ...parts }, bonus: Object.values(parts).reduce((a, b) => a + b, 0) });
 const world = (item, ...tiles) => ({ sample: { plots: true }, buildPick: { item }, plots: { v: 1, village: { p: 0, q: 0, tile: 30 }, plots: [], options: { [item]: tiles } } });
 const FARM = tile(31, 0, { terrain: 3, resource: 3, water: 2 }, { resource: 1 });
@@ -67,11 +68,13 @@ test('a Japanese rate keeps its unit on its line, in the Village card and in the
   const FS = world(0, FARM);
   setLang('ja'); setTurnTerms(true);
   // (held between its letters too: Safari ends a line after any of them)
-  assert.match(P.plotBestLine(FS, 0), /\+3\.3\/\u2060タ\u2060ー\u2060ン$/); assert.match(P.plotPlacedWords(0, FARM), /\+3\.3\/\u2060タ\u2060ー\u2060ン＝/);
+  assert.match(P.unitKept(P.plotBestLine(FS, 0)), /\+3\.3\/\u2060タ\u2060ー\u2060ン$/); assert.match(P.plotPlacedWords(0, FARM), /\+3\.3\/\u2060タ\u2060ー\u2060ン＝/);
   setTurnTerms(false);
-  assert.match(P.plotBestLine(FS, 0), /\+20\/\u2060時$/); assert.match(P.plotPlacedWords(0, FARM), /\+20\/\u2060時＝/);
+  assert.match(P.unitKept(P.plotBestLine(FS, 0)), /\+20\/\u2060時$/); assert.match(P.plotPlacedWords(0, FARM), /\+20\/\u2060時＝/);
+  // (the joiners are for the row that is drawn: the build list's spoken label and its title take the line itself)
+  assert.match(P.plotBestLine(FS, 0), /\+20\/時$/); assert.match(holding, /\$\{unitKept\(plot\.line\)\}/);
   setLang('en');
-  assert.doesNotMatch(P.plotBestLine(FS, 0) + P.plotPlacedWords(0, FARM), /\u2060/);
+  assert.doesNotMatch(P.unitKept(P.plotBestLine(FS, 0)) + P.plotPlacedWords(0, FARM), /\u2060/);
   // (an English rate needs no joiner once the page does not ask for Japanese line breaking: with `strict`, Safari ends a line after its slash)
   assert.match(css, /\n:root:not\(:lang\(ja\)\) \{ line-break: auto; \}\n/); assert.ok(css.indexOf('line-break: strict') < css.indexOf('line-break: auto'), 'after the rule it changes');
 });

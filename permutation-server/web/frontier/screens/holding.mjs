@@ -42,7 +42,7 @@ import { TERRITORY_V1, ownLandView, tileStillMine } from '../flocalplay-territor
 import { solText } from '../fdevnet-outpost.mjs';
 import { unreadHostPlaces } from './host.mjs';
 import { villageDrawn, provinceCoords } from '../hud/place.mjs';
-import { plotsOn, plotBestLine, plotNoTile } from '../hud/plots.mjs';
+import { plotsOn, plotBestLine, plotNoTile, unitKept } from '../hud/plots.mjs';
 import * as wideHolding from './wideholding.mjs';
 import { claimTargets, settlerCost, mergeOpened, nationLandsOfCells } from '../flocalplay-wide.mjs';
 import { expeditionHoldsOf } from '../flocalplay-expedition.mjs';
@@ -516,7 +516,7 @@ function buildRow(c, why, have, FS = null, queue = null) {
   //  "Best tile: Grassland +15/h" — or that no tile is free for it; the button stays: a press says why, visibly)
   const plot = FS && c.kind === 'building' && plotsOn(FS) ? { line: plotBestLine(FS, c.item), none: plotNoTile(FS, c.item) } : null;
   return html`<li class="build-row${c.short.length ? ' short' : ''}${plot?.none ? ' no-plot' : ''}">${resCoin(c.resource)}
-    <span class="br-main"><strong>${name}</strong><span class="br-yield">${c.perHour ? (turnTermsOn() ? L`${RESOURCES[c.resource]} +${fmtNum(perTurnRate(c.perHour))}/ターン` : L`${RESOURCES[c.resource]} +${c.perHour}/時`) : L`守り +100`}</span>${queued ? html`<span class="br-plot br-plot-queue">${queued}</span>` : plot ? html`<span class="br-plot${plot.none ? ' br-plot-none' : ''}">${plot.line}</span>` : ''}</span>
+    <span class="br-main"><strong>${name}</strong><span class="br-yield">${c.perHour ? (turnTermsOn() ? L`${RESOURCES[c.resource]} +${fmtNum(perTurnRate(c.perHour))}/ターン` : L`${RESOURCES[c.resource]} +${c.perHour}/時`) : L`守り +100`}</span>${queued ? html`<span class="br-plot br-plot-queue">${queued}</span>` : plot ? html`<span class="br-plot${plot.none ? ' br-plot-none' : ''}">${unitKept(plot.line)}</span>` : ''}</span>
     <span class="br-meta">${icon('hourglass')}${wholeSpans(tookWords(c.secs))}${c.intro ? html` ${stamp(L`初めての建設`, 'ok')}` : ''} · ${costChips(c.cost, have)}${c.kind === 'building' && c.copies ? html` <span class="br-nth">${L`（${fmtNum(c.copies + 1)}つ目）`}</span>` : ''}</span>
     ${c.short.length ? html`<span class="br-short">${wholeSpans(shortWords(c.short))}</span>` : ''}
     <button type="button" class="btn small br-go" data-act="build" data-item="${c.item}" aria-label="${L`${name}を建てる`}" ${raw(why ? 'disabled' : '')}>${L`建てる`}</button></li>`;

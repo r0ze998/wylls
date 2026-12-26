@@ -100,8 +100,9 @@ export const plotPermanentText = () => L`建てたあとは動かせません。
  * (p3-plots-phone-readability-1225) A Japanese rate's unit stays on the line of its number: 「+3.3/」 ended one line of the
  * Village card (and of the "started" notice) and 「ターン」 began the next. U+2060 after the slash: no width, no break, not read out;
  * and between the unit's letters, for Safari, which ends a line after any of them. (An English rate: frontier.css, `line-break`.)
+ * Only for a text that is drawn: a key's spoken label and its title take `plotBestLine` as it is.
  */
-const unitKept = s => s.replace(/\/([\p{sc=Han}\p{sc=Kana}\u30fc]+)/u, (_, unit) => `/${[...unit].map(c => `\u2060${c}`).join('')}`);
+export const unitKept = s => s.replace(/\/([\p{sc=Han}\p{sc=Kana}\u30fc]+)/u, (_, unit) => `/${[...unit].map(c => `\u2060${c}`).join('')}`);
 /** (p3-plots-phone-readability-1225) Whether the page is laid out for a phone held upright (frontier.css, the same width). */
 const narrow = () => !!globalThis.matchMedia?.('(max-width: 759px)').matches;
 
@@ -153,11 +154,11 @@ export function plotBestLine(FS, item) {
   if (!o) return L`空いているマスがありません`;
   const ground = o.resource ? L`${plotTerrainName(o.terrain)}（${plotResourceName(o.resource)}）` : plotTerrainName(o.terrain);
   if (turnTermsOn()) {
-    return unitKept(plotBestWhy(list) === 'nearest' ? L`いちばん良いマス（いちばん近い）：${ground} +${rateNum(plotPerHour(item, o))}/ターン`
-      : L`いちばん良いマス：${ground} +${rateNum(plotPerHour(item, o))}/ターン`);
+    return plotBestWhy(list) === 'nearest' ? L`いちばん良いマス（いちばん近い）：${ground} +${rateNum(plotPerHour(item, o))}/ターン`
+      : L`いちばん良いマス：${ground} +${rateNum(plotPerHour(item, o))}/ターン`;
   }
-  return unitKept(plotBestWhy(list) === 'nearest' ? L`いちばん良いマス（いちばん近い）：${ground} +${fmtNum(plotPerHour(item, o))}/時`
-    : L`いちばん良いマス：${ground} +${fmtNum(plotPerHour(item, o))}/時`);
+  return plotBestWhy(list) === 'nearest' ? L`いちばん良いマス（いちばん近い）：${ground} +${fmtNum(plotPerHour(item, o))}/時`
+    : L`いちばん良いマス：${ground} +${fmtNum(plotPerHour(item, o))}/時`;
 }
 /**
  * (bld-impl-3, owner Q-BLD3-1 (a)) The same in a few words for the hand's build fan, whose tokens are narrow: "Best:
