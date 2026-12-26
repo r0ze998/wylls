@@ -61,7 +61,7 @@ use solana_instruction::Instruction;
 use crate::beacon::AnchorInfo;
 use crate::engine::{BuildCtx, Engine, Outcome, WriteSpec};
 use crate::expedition_steps as steps;
-use crate::play::PlayDuty;
+use crate::play::{PlayDuty, SlotRate};
 use crate::rounds::Rounds;
 use crate::seeds::SeedFinder;
 use crate::Tick;
@@ -73,8 +73,6 @@ pub const MAX_CATCH_UP_BELLS: u32 = 1008;
 pub const PER_SCAN: usize = 32;
 /// Slots between two scans.
 pub const SCAN_SLOTS: u64 = 4;
-/// Reveal safety margin (slots before `A + W`), as the legacy reveal.
-pub const REVEAL_EPSILON_SLOTS: i64 = crate::play::REVEAL_EPSILON_SLOTS;
 /// The packet bound of one transaction.
 pub const PACKET_BYTES: usize = 1232;
 /// CU limits per step (the pinned `.so`'s measured maxima in the verifier
@@ -217,6 +215,10 @@ impl ExpeditionDuty {
                 eprintln!("frontier-keeper: expeditions: {key} landed at slot {slot}");
                 self.landed.push((key.to_string(), *slot))
             }
+            // keeper-pace: a deadline is a slot, reckoned when the write was
+            // planned. The next scan looks at the window itself: it sends
+            // again, or stops.
+            Outcome::Dead { reason, .. } if reason == "deadline" => {}
             Outcome::Failed { err, code, .. } | Outcome::Dead { reason: err, code } => {
                 eprintln!("frontier-keeper: expeditions: {key} refused: {err} (code {code:?})");
                 self.refused
@@ -278,6 +280,7 @@ impl ExpeditionDuty {
             let what = match self
                 .one(
                     t, port, drand, rounds, engine, seeds, anchors, &external, &e, &mut bells,
+                    play.rate,
                 )
                 .await?
             {
@@ -324,6 +327,7 @@ impl ExpeditionDuty {
         external: &Address,
         e: &crate::playindex::ExpTrack,
         bells: &mut BTreeSet<(i16, i16, u32)>,
+        rate: SlotRate,
     ) -> PortResult<Result<String, String>> {
         let a = t.addrs;
         let program = a.program;
@@ -427,7 +431,7 @@ impl ExpeditionDuty {
                         return Ok(Ok(format!("state {:?} with no Reveal", tr.state)));
                     }
                     return self
-                        .reveal(t, port, drand, rounds, engine, external, e, &tr, &ev)
+                        .reveal(t, port, drand, rounds, engine, external, e, &tr, &ev, rate)
                         .await;
                 }
                 self.destination(t, port, engine, seeds, anchors, e, &ev, &tr)
@@ -449,6 +453,7 @@ impl ExpeditionDuty {
         e: &crate::playindex::ExpTrack,
         tr: &frontier_abi::world_index::march::WideTransit,
         ev: &steps::Evidence,
+        rate: SlotRate,
     ) -> PortResult<Result<String, String>> {
         let a = t.addrs;
         let ctx = steps::ctx_of(a);
@@ -489,18 +494,16 @@ impl ExpeditionDuty {
         else {
             return Ok(Err("its destination province is not open".into()));
         };
-        let eps = (REVEAL_EPSILON_SLOTS as f64 * 0.4).ceil() as i64;
         let deadline = match anchor_of(port, t, o.arrive, prov.region).await? {
             Some((a_ts, _)) => {
                 let close = t.clock.reveal_close(o.arrive, a_ts);
-                if t.now + eps >= close {
+                if t.now + rate.epsilon() >= close {
                     return Ok(Err(format!(
                         "the reveal window of bell {} closed unrevealed (closes at {close}, now {})",
                         o.arrive, t.now
                     )));
                 }
-                let slots_left = ((close - t.now) as f64 / 0.4).floor() as i64;
-                Some(t.slot + (slots_left - REVEAL_EPSILON_SLOTS).max(0) as u64)
+                Some(rate.deadline(t.slot, t.now, close))
             }
             // (the program admits a reveal before THE anchor exists; the window closes only at A + W)
             None => None,
@@ -924,6 +927,19 @@ impl ExpeditionDuty {
 mod tests {
     use super::*;
     use frontier_abi::world_index::{ProvinceKey, WideCoord, WideHostRef};
+
+    #[test]
+    fn a_march_past_its_reckoned_deadline_is_not_given_up() {
+        let mut d = ExpeditionDuty::default();
+        let transit = adr([7; 32]);
+        let key = format!("exp-reveal:{transit}:200");
+        for (reason, given_up) in [("deadline", false), ("late", true)] {
+            let (reason, code) = (reason.into(), None);
+            d.on_outcome(&key, &Outcome::Dead { reason, code });
+            assert_eq!(d.stopped.contains_key(&transit), given_up);
+            assert_eq!(d.refused.len(), usize::from(given_up));
+        }
+    }
 
     /// P10 run 3: the Gather's batch was sized with a probe whose fee payer was not the probe's signer, so every size
     /// "failed" and the transit stopped ("no Gather batch from position 0 fits the packet"). The probe's payer is
