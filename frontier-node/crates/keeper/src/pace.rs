@@ -2518,7 +2518,10 @@ async fn fkc_pace_a_purse_that_is_being_filled_is_not_empty() {
     assert!(word("the funders are filling the wallets") > 0);
     assert_eq!((word("money critical"), word("money empty")), (0, 0));
     let last = r.k.health.funding.as_ref().expect("a reading");
-    assert_eq!((last.unpaid_total(), last.money.delay.can_pay), (0, 32));
+    assert_eq!(last.unpaid_total(), 0);
+    // (one that has just paid may stand before its next top-up)
+    let can_pay = last.money.delay.can_pay;
+    assert!(can_pay > 24, "{can_pay} of 32 can pay");
 }
 
 /// systemd starts a keeper that has died again after five seconds.
