@@ -109,4 +109,4 @@ export async function openSealedBook(store, scope, address, options) {
   const m = await bookCode();
   return m ? m.openSealedBook(store, bookScope(scope, address), options) : fail('NoIndexedDB', 'the code of the march book did not load');
 }
-const bookCode = latePart('the march book', () => import('./fsealedbook.mjs'), () => import('./fsealedbook.mjs?retry=1'), () => import('./fsealedbook.mjs?retry=2'));
+const bookCode = latePart('the march book', null, () => import('./fsealedbook.mjs'), () => import('./fsealedbook.mjs?retry=1'), () => import('./fsealedbook.mjs?retry=2'));

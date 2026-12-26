@@ -1,11 +1,9 @@
-// WHAT IS SAID OF A REFUSAL THAT NAMES WHEN TO ASK AGAIN (launch-lane3, 2026-12-26): the sentences of fagain.mjs, which loads
-// this file (loadAgainTexts) once a real world's page has started, with its own English (lang/en-frontier-again.mjs). The
-// walletless demo meets no operator and never fetches it. Text only: nothing is asked, kept or sent.
-import { L, addEnglish, fmtDateTime, fmtNum, lang } from '../lang.mjs';
-import { FAR_S, againAt, againTexts } from './fagain.mjs';
-import againEn from '../lang/en-frontier-again.mjs';
-
-addEnglish({ 'frontier-again': againEn });
+// WHAT IS SAID OF A REFUSAL THAT NAMES WHEN TO ASK AGAIN (launch-lane3, 2026-12-26): what this file exports stands in fagain.mjs
+// `againTexts` once it is here, which is after a real world's page has started (fagain-load.mjs, with its own English,
+// lang/en-frontier-again.mjs). The walletless demo meets no operator and never fetches it. Text only: nothing is asked, kept
+// or sent. It imports only what the page has already (flate.mjs says why).
+import { L, fmtDateTime, fmtNum, lang } from '../lang.mjs';
+import { FAR_S, againAt } from './fagain.mjs';
 
 /** `at` (unix seconds) on the player's clock, with the day when it is not today; the next full minute, never one too early. */
 export function clockText(at, now = Date.now()) {
@@ -72,5 +70,3 @@ export const notKnown = () => L`準備なしで参加できるか、確かめら
 
 /** The world does not pay the marches of a player without a wallet (yet): said before anything is written, and after a refusal that says so (fguest-act.mjs guestMarchClosedText). */
 export const marchShut = () => L`この世界の進軍は、まだ開放されていません。開放されたら、ここからそのまま出せます。収穫・建設・訓練・編成は、いまもできます。`;
-
-Object.assign(againTexts, { refusedNow, placesAgain, notKnown, marchShut });

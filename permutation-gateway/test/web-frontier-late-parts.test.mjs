@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { latePart, LATE_AGAIN_MS } from '../../permutation-server/web/frontier/flate.mjs';
 import { failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
-import { setLang } from '../../permutation-server/web/lang.mjs';
+import { L, lang, setLang } from '../../permutation-server/web/lang.mjs';
 
 const WEB = new URL('../../permutation-server/web/frontier/', import.meta.url);
 const quiet = async f => { const was = console.error, said = []; console.error = (...a) => said.push(a.join(' ')); try { await f(said); } finally { console.error = was; } };
@@ -16,9 +16,9 @@ const held = () => { const real = globalThis.setTimeout, list = []; globalThis.s
 const settle = () => new Promise(r => setImmediate(r));
 
 test('a part that comes: asked for once, one promise for everybody, whoever needs it is told', async () => {
-  let n = 0; const told = [], load = latePart('x', async () => { n++; return { here: 1 }; }, () => assert.fail('no second try'));
-  const a = load(m => told.push(m.here)); assert.equal(load(), a, 'one request at a time');
-  assert.deepEqual(await a, { here: 1 }); assert.deepEqual(told, [1]); assert.equal(await load(), await a); assert.equal(n, 1);
+  let n = 0; const told = [], load = latePart('x', m => told.push(m.here), async () => { n++; return { here: 1 }; }, () => assert.fail('no second try'));
+  const a = load(() => told.push('draw')); assert.equal(load(), a, 'one request at a time');
+  assert.deepEqual(await a, { here: 1 }); assert.deepEqual(told, [1, 'draw'], 'put in its place first, then drawn'); assert.equal(await load(), await a); assert.equal(n, 1);
 });
 
 test('a part that is lost: null and never an error; the next caller makes the next try at once, and the page makes one by itself', async () => {
@@ -26,10 +26,10 @@ test('a part that is lost: null and never an error; the next caller makes the ne
     const t = held();
     try {
       const asked = [], lost = k => async () => { asked.push(k); throw new TypeError('Failed to fetch dynamically imported module'); }, told = [];
-      const load = latePart('the march', lost(0), lost(1), async () => { asked.push(2); return { here: 2 }; });
-      assert.equal(await load(m => told.push(m.here)), null); assert.deepEqual([asked, t.list.map(x => x[1])], [[0], [LATE_AGAIN_MS]]); assert.match(said[0], /the march/);
+      const load = latePart('the march', m => told.push(m.here), lost(0), lost(1), async () => { asked.push(2); return { here: 2 }; });
+      assert.equal(await load(() => told.push('draw')), null); assert.deepEqual([asked, t.list.map(x => x[1])], [[0], [LATE_AGAIN_MS]]); assert.match(said[0], /the march/);
       assert.equal(await load(), null, 'a press: not waited for'); assert.deepEqual(asked, [0, 1]); assert.equal(t.list.length, 1, 'one timer');
-      t.go(); await settle(); assert.deepEqual([asked, told], [[0, 1, 2], [2]], 'told, though that caller is long gone');
+      t.go(); await settle(); assert.deepEqual([asked, told], [[0, 1, 2], [2, 'draw']], 'told, though that caller is long gone');
       assert.deepEqual(await load(), { here: 2 }); t.go(); await settle(); assert.deepEqual(asked, [0, 1, 2]);
     } finally { t.off(); }
   });
@@ -40,7 +40,7 @@ test('no more tries than are written out; and none is spent while the browser sa
     const t = held(), was = Object.getOwnPropertyDescriptor(globalThis, 'navigator'), line = { onLine: false };
     Object.defineProperty(globalThis, 'navigator', { value: line, configurable: true });
     try {
-      let n = 0; const load = latePart('x', async () => { n++; throw new Error('lost'); }, async () => { n++; throw new Error('lost'); });
+      let n = 0; const load = latePart('x', null, async () => { n++; throw new Error('lost'); }, async () => { n++; throw new Error('lost'); });
       for (let i = 0; i < 4; i++) { assert.equal(await load(), null); t.go(); await settle(); }
       assert.equal(n, 0, 'in the tunnel'); assert.equal(t.list.length, 1, 'still looked for');
       line.onLine = true; t.go(); await settle(); assert.equal(n, 1); t.go(); await settle(); assert.equal(n, 2);
@@ -49,17 +49,51 @@ test('no more tries than are written out; and none is spent while the browser sa
   });
 });
 
-test('source: every such part is written out as one file and its own further addresses, and lane 3\'s parts are all fetched this way', () => {
+test('the last try waits longer: a tunnel is not over in ten seconds', async () => {
+  await quiet(async () => {
+    const t = held();
+    try {
+      const lost = async () => { throw new Error('lost'); }, load = latePart('x', null, lost, lost, lost), waits = [];
+      await load(); while (t.list.length) { waits.push(t.list[0][1]); t.go(); await settle(); }
+      assert.deepEqual(waits, [LATE_AGAIN_MS, 6 * LATE_AGAIN_MS]);
+    } finally { t.off(); }
+  });
+});
+
+test('a part of two files, its words and their English: only both are the part, and the next try fetches both', async () => {
+  await quiet(async () => {
+    const t = held(), was = lang();
+    try {
+      setLang('en');
+      const seen = [], en = { default: { 'late-parts の試し': 'a try of late parts' } }, load = latePart('x', m => seen.push(m.v, L`late-parts の試し`), () => Promise.all([{ v: 1 }, Promise.reject(new Error('lost'))]), () => Promise.all([{ v: 2 }, en]));
+      assert.equal(await load(), null); assert.deepEqual(seen, [], 'without its English it is not shown to anybody');
+      assert.deepEqual(await load(), { v: 2 }); assert.deepEqual(seen, [2, 'a try of late parts']);
+    } finally { t.off(); setLang(was); }
+  });
+});
+
+// ---- the page's own parts, read as text
+const at = (f, from = WEB) => new URL(f, from).href, src = f => readFileSync(new URL(f, WEB), 'utf8');
+/** What a file imports as it loads, by full address. */
+const imports = f => [...src(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/[^\n]*/g, '$1').matchAll(/(?:^|[;\n}])\s*(?:import|export)\s[^'"()]*?from\s*['"](\.[^'"]+)['"]|(?:^|[;\n])\s*import\s*['"](\.[^'"]+)['"]/g)].map(m => at(m[1] ?? m[2], at(f)));
+/** Every `latePart(…)` call of a file, whole. */
+const calls = s => { const out = []; for (let i = s.indexOf("latePart('"); i >= 0; i = s.indexOf("latePart('", i + 1)) { let j = i + 8, n = 0; do { n += s[j] === '(' ? 1 : s[j] === ')' ? -1 : 0; j++; } while (n); out.push(s.slice(i, j)); } return out; };
+
+test('source: every such part names all its files and, for every further try, an address of its own for each; no file of it imports what the page may not have', () => {
   const parts = {};
-  for (const f of readdirSync(WEB).filter(x => x.endsWith('.mjs'))) {
-    const s = readFileSync(new URL(f, WEB), 'utf8');
-    for (const [, name, tries] of s.matchAll(/latePart\('([^']+)',([\s\S]*?)\);/g)) {
-      const at = [...tries.matchAll(/\(\) => import\('\.\/([^'?]+)(\?[^']*)?'\)/g)].map(m => [m[1], m[2] ?? '']);
-      assert.ok(at.length >= 2, name); assert.deepEqual(at, at.map((_, i) => [at[0][0], i ? `?retry=${i}` : '']), name); assert.ok(existsSync(new URL(at[0][0], WEB)), name);
-      parts[at[0][0]] = f;
-    }
+  for (const f of readdirSync(WEB).filter(x => x.endsWith('.mjs'))) for (const c of calls(src(f))) {
+    const tries = c.split(/\(\) => (?=Promise\.all\(\[|import\()/).slice(1).map(t => [...t.matchAll(/import\('([^'?]+)(\?[^']*)?'\)/g)].map(m => [m[1], m[2] ?? '']));
+    const files = tries[0].map(x => x[0]);
+    assert.equal(tries.length, 3, f); assert.deepEqual(tries, tries.map((_, i) => files.map(x => [x, i ? `?retry=${i}` : ''])), f); for (const x of files) assert.ok(existsSync(new URL(x, WEB)), x);
+    parts[f] = files;
   }
-  assert.deepEqual(parts, { 'fagain-text.mjs': 'fagain.mjs', 'fguest-march.mjs': 'controller.mjs', 'fkeepvillage-text.mjs': 'fkeepvillage.mjs', 'fsealedbook.mjs': 'flocalplay-keystore.mjs' });
+  assert.deepEqual(parts, { 'controller.mjs': ['./fguest-march.mjs', '../lang/en-frontier-march.mjs'], 'fagain-load.mjs': ['./fagain-text.mjs', '../lang/en-frontier-again.mjs'],
+    'fkeepvillage.mjs': ['./fkeepvillage-text.mjs', '../lang/en-frontier-keep.mjs'], 'flocalplay-keystore.mjs': ['./fsealedbook.mjs'] });
+  // what a running page has for sure: the files that its own module scripts import, one after the other
+  const page = new Set(), todo = [...src('index.html').matchAll(/<script type="module" src="([^"]+)"/g)].map(m => at(m[1]));
+  while (todo.length) { const f = todo.pop(); if (!page.has(f)) { page.add(f); todo.push(...imports(f)); } }
+  assert.ok(page.size > 300 && page.has(at('controller.mjs')) && page.has(at('../lang.mjs')), String(page.size));
+  for (const f of Object.values(parts).flat()) { assert.ok(!page.has(at(f)), `${f} is in the first load`); for (const x of imports(f)) assert.ok(page.has(x), `${f} imports ${x}: lost once, it stays lost`); }
 });
 
 test('a march whose file did not come: said as that, with the one thing that always helps', () => {

@@ -79,7 +79,8 @@ import { BROWSER_KEY_NAME, browserKeyScope, currentBrowserKey, openBrowserKey } 
 import { askToKeep, loadKeepNotes } from './fkeepvillage.mjs';
 import { SPONSORED_MARCH_PARTS, guestMarchClosedText, submitSponsoredAct } from './fguest-act.mjs';
 import { sponsorStatus, sponsorAgainMs, sponsorUnread } from './realworld.mjs';
-import { keptRefusal, loadAgainTexts, waitNamed } from './fagain.mjs';
+import { keptRefusal, waitNamed } from './fagain.mjs';
+import { loadAgainTexts } from './fagain-load.mjs';
 import { latePart } from './flate.mjs';
 import * as devnetResearch from './fdevnet-research.mjs';
 import { waitForOwnRecord } from './fown-wait.mjs';
@@ -694,10 +695,13 @@ function askMarchPays({ force = false } = {}) {
   marchPaysAsking = devnetPlayMod.readDevnetPlay({ origin: devnetPlay.relay, pin: io.pinned(), rulesetHash: FS.season?.rulesetHash })
     .then(dp => { if (dp) marchPays = dp.sponsoredMarches; if (marchPaysNow() !== was) { guestMarchReady(); invalidate('panel', 'map'); } }, () => {}).finally(() => { marchPaysAsking = null; });
 }
-const marchFile = latePart('the march', () => import('./fguest-march.mjs'), () => import('./fguest-march.mjs?retry=1'), () => import('./fguest-march.mjs?retry=2'));
+const marchFile = latePart('the march', m => { guestMarch = m; },
+  () => Promise.all([import('./fguest-march.mjs'), import('../lang/en-frontier-march.mjs')]),
+  () => Promise.all([import('./fguest-march.mjs?retry=1'), import('../lang/en-frontier-march.mjs?retry=1')]),
+  () => Promise.all([import('./fguest-march.mjs?retry=2'), import('../lang/en-frontier-march.mjs?retry=2')]));
 /** The march file, loaded once, for the player who needs it (`kept`: this browser holds a march sent before); null for everybody else, and while it did not come. */
 async function guestMarchReady(kept = false) {
-  if (!guestMarch && browserKeyNow() && (kept || marchPaysNow())) await marchFile(m => { guestMarch = m; invalidate('panel'); });
+  if (!guestMarch && browserKeyNow() && (kept || marchPaysNow())) await marchFile(() => invalidate('panel'));
   return guestMarch;
 }
 /**

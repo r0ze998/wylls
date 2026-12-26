@@ -1,13 +1,10 @@
 // WHAT THE START SCREEN SAYS OF KEEPING A VILLAGE (launch-lane3 2026-12-25): fkeepvillage.mjs loads this file (loadKeepNotes) as a
 // real world's page starts, with its own English (lang/en-frontier-keep.mjs); the walletless demo never fetches it. It reads what
-// this browser says of itself, and nothing else: no key, no chain.
-import { L, addEnglish } from '../lang.mjs';
+// this browser says of itself, and nothing else: no key, no chain. It imports only what the page has already (flate.mjs says why).
+import { L } from '../lang.mjs';
 import { html } from '../util.mjs';
 import { icon } from './hud/icons.mjs';
 import { keepNotes } from './fkeepvillage.mjs';
-import keepEn from '../lang/en-frontier-keep.mjs';
-
-addEnglish({ 'frontier-keep': keepEn });
 
 /**
  * Whether this browser throws away the data of a page that was not touched for a while. WebKit does: Safari, and by default every
@@ -92,9 +89,10 @@ export function appHtml(g) {
     ${copied === false ? html`<p class="nc-app-url">${addressToCopy()}</p>` : ''}
     <button type="button" class="btn" data-keep-copy="1">${icon('scroll')}${L`アドレスをコピー`}</button></div>`;
 }
-keepNotes.html = keepHtml;
-keepNotes.above = appHtml;
-if (globalThis.document?.head && insideAnApp()) {
+/** Called once this file and its English are here (fkeepvillage.mjs loadKeepNotes). */
+export function arrive() {
+  keepNotes.html = keepHtml; keepNotes.above = appHtml;
+  if (!globalThis.document?.head || !insideAnApp()) return;
   // (the live page's CSP takes no style element: its own sheet, as devnetnotice.mjs)
   const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = new URL('fkeepvillage.css', import.meta.url).href; document.head.append(link);
   document.addEventListener('click', e => { if (e.target?.closest?.('[data-keep-copy]')) pressCopy(); });

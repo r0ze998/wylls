@@ -1,5 +1,5 @@
-// English for frontier/fguest-march.mjs, the march of a player who started with this browser's own key: that module merges it
-// at its own load (lang.mjs addEnglish) and is loaded for such a player only. Japanese is the source language, inline in the
+// English for frontier/fguest-march.mjs, the march of a player who started with this browser's own key: loaded for such a player
+// only, and merged when both have come (frontier/controller.mjs marchFile). Japanese is the source language, inline in the
 // module; no word of a wallet here. Not one of lang.mjs's eager groups: no first load holds it. (launch-lane3, 2026-12-26)
 export default {
   'いまは送れませんでした。少し待ってから、もう一度押してください。': 'It could not be sent just now. Wait a little, then press again.',

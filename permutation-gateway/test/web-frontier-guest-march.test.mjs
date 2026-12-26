@@ -25,12 +25,16 @@ import { LOCAL_MARCH_PRESEND_REFUSALS } from '../src/frontier/local-play-march.m
 import { JoinSponsorBook, sponsorJoinLimits } from '../src/frontier/join-sponsor.mjs';
 import { devnetPlayRoutes } from '../src/frontier/routes/devnet-play.mjs';
 import { errorResponse } from '../src/routes/errors.mjs';
-import { setLang } from '../../permutation-server/web/lang.mjs';
+import { addEnglish, setLang } from '../../permutation-server/web/lang.mjs';
+import MARCH_EN from '../../permutation-server/web/lang/en-frontier-march.mjs';
+import { loadAgainTexts } from '../../permutation-server/web/frontier/fagain-load.mjs';
 import { hostId } from '../../permutation-server/web/frontier/faddr.mjs';
 import { baseProduction } from '../../permutation-server/web/frontier/fland.mjs';
 import { tipOptions } from '../../permutation-server/web/frontier/fmarch.mjs';
 import { render as marchCard } from '../../permutation-server/web/frontier/hud/marchcard.mjs';
 
+// (what comes after the page's first load, as a running page has it: controller.mjs startPlay and marchFile)
+await loadAgainTexts(); addEnglish({ late: MARCH_EN });
 const V = JSON.parse(readFileSync(new URL('./fixtures/march-sponsor-vectors.json', import.meta.url), 'utf8'));
 const CTL = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8');
 const PROGRAM = encode(new Uint8Array(32).fill(0x61)), SEASON_ID = '1', HASH = 'c3'.repeat(32);

@@ -21,6 +21,7 @@ import { DEVNET_ACT_CONTEXT_PATH, DEVNET_ACT_INFO_SCHEMA, DEVNET_ACT_NAMES } fro
 import { devnetMarchLane } from '../../permutation-server/web/frontier/flocalplay-march.mjs';
 import { DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_MARCH_PATH } from '../../permutation-server/web/frontier/fsponsored-act.mjs';
 import { guestMarchClosedText } from '../../permutation-server/web/frontier/fguest-act.mjs';
+import { loadAgainTexts } from '../../permutation-server/web/frontier/fagain-load.mjs';
 import { guestHeldText, guestLookText, guestMarchText } from '../../permutation-server/web/frontier/fguest-march.mjs';
 import { render as marchCard } from '../../permutation-server/web/frontier/hud/marchcard.mjs';
 import * as status from '../../permutation-server/web/frontier/hud/status.mjs';
@@ -141,7 +142,7 @@ before(async () => {
     chain: { now: () => clock.t / 1000, accelerated: false, behind: () => 0 }, beacon: { ok: true, publicKey: QUICKNET.publicKey }, kernel: { call: () => ({ ok: false }) }, land: { stage: 'final' }, provinces: new Map(), overviews: new Map(), marches: [], book: [], orders: [], compose: null, notice: null, inFlight: 0,
     conquest: { status: 'ready', keeps: new Map(), history: new Map(), standings: null, final: null, events: [] } });
   C.useHerald(herald);
-  await start(C);
+  await start(C); await loadAgainTexts();   // (asked for by the start itself, which does not wait for it)
 });
 /** The page starts (startPlay); its poll timers are not part of this test: `later` below is the poll. */
 async function start(page) {

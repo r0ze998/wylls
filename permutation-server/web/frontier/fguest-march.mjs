@@ -18,22 +18,20 @@
 // The program lets an army leave once (host.rs `depart_as`), so even a wrong guess here could not send two.
 // The boundary departure (ExpeditionDepart, from ring 128 outward) is not sent from here: it also costs a record's rent.
 //
-// Loaded by controller.mjs only for such a player in a world whose gateway pays marches: no other page asks for this file.
+// Loaded by controller.mjs only for such a player in a world whose gateway pays marches: no other page asks for this file. It
+// imports only what the page has already (flate.mjs says why); its English (lang/en-frontier-march.mjs) comes beside it.
 // Below the sender: what the page SAYS about it (`guestMarchText`, `guestLookNotice`, `guestOrderCard`), in the words of a
 // player who has no wallet and was never told of one.
 import { loadBook, saveBook, mark, sameEntry } from './marchbook.mjs';
 import { failureText, TRANSIT_OUTCOME_TEXT } from './fi18n.mjs';
 import { TRANSIT_OUTCOMES } from './flog.mjs';
-import { againPart } from './fagain.mjs';
-import { againText, marchShut } from './fagain-text.mjs';
-import { L, addEnglish, lang } from '../lang.mjs';
-import marchEn from '../lang/en-frontier-march.mjs';
+import { againPart, againTexts } from './fagain.mjs';
+import { guestMarchClosedText } from './fguest-act.mjs';
+import { L, lang } from '../lang.mjs';
 import { esc } from '../util.mjs';
 import { wireTransaction } from '../sdk/solana-tx.mjs';
 import { decode, encode } from '../sdk/base58.mjs';
 import { toBase64 } from '../sdk/bytes.mjs';
-
-addEnglish({ 'frontier-march': marchEn });
 
 const refusal = code => Object.assign(new Error(code), { code });
 const fail = code => { throw refusal(code); };
@@ -316,10 +314,10 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
 // a refusal's own line is only why, and what to do. No word of a wallet, a signature or a chain: this player has none.
 
 const SAY = {
-  closed: marchShut,
+  closed: guestMarchClosedText,
   // (the operator's limits: whose it is, and from when marches can be sent again — fagain-text.mjs WHY_NOW)
   limit: r => failureText({ ...r, guest: true }),
-  later: r => { const again = againText(r); return again ? L`いまは送れませんでした。${again}` : L`いまは送れませんでした。少し待ってから、もう一度押してください。`; },
+  later: r => { const again = againTexts.againText?.(r); return again ? L`いまは送れませんでした。${again}` : L`いまは送れませんでした。少し待ってから、もう一度押してください。`; },
   otherKey: () => L`この村は、いまは別の鍵で動いています。このブラウザからは送れません。`,
   expired: () => L`この村を動かす鍵の期限が切れました。このブラウザからは、もう命令を送れません。`,
   village: () => L`村の記録が、このページの表示と合いませんでした。少し待ってから、もう一度確かめてください。`,

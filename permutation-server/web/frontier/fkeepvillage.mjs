@@ -19,9 +19,12 @@ export async function askToKeep({ storage = globalThis.navigator?.storage, ua = 
   } catch { return 'unknown'; }
 }
 
-/** What the start screen says of it: `html(g)` under the start button, `above(g)` over the nations (fkeepvillage-text.mjs writes itself in); until then the one old line stands (screens/join.mjs guestJoin). `draw`: draw again. */
+/** What the start screen says of it: `html(g)` under the start button, `above(g)` over the nations (fkeepvillage-text.mjs `arrive`); until then the one old line stands (screens/join.mjs guestJoin). `draw`: draw again. */
 export const keepNotes = {};
-const words = latePart('what the start screen says of keeping a village', () => import('./fkeepvillage-text.mjs'), () => import('./fkeepvillage-text.mjs?retry=1'), () => import('./fkeepvillage-text.mjs?retry=2'));
+const words = latePart('what the start screen says of keeping a village', m => m.arrive(),
+  () => Promise.all([import('./fkeepvillage-text.mjs'), import('../lang/en-frontier-keep.mjs')]),
+  () => Promise.all([import('./fkeepvillage-text.mjs?retry=1'), import('../lang/en-frontier-keep.mjs?retry=1')]),
+  () => Promise.all([import('./fkeepvillage-text.mjs?retry=2'), import('../lang/en-frontier-keep.mjs?retry=2')]));
 /** Bring that file: as a real world's page starts, and again at the start screen's next question if it failed. Never in the walletless demo, which keeps no village. `then`: draw again. */
 export function loadKeepNotes(then = null) {
   if (globalThis.__wyllsDemo || keepNotes.html) return null;

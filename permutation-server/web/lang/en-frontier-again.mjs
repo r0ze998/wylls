@@ -1,4 +1,4 @@
-// English for frontier/fagain-text.mjs, which merges it at its own load (lang.mjs addEnglish): when a refused request can be
+// English for frontier/fagain-text.mjs, merged when both have come (frontier/fagain-load.mjs): when a refused request can be
 // made again. Japanese is the source language, inline in the module. Not one of lang.mjs's eager groups, so the walletless
 // demo's first load does not hold it. (launch-lane3, 2026-12-26)
 export default {
