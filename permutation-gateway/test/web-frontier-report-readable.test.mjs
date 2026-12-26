@@ -29,7 +29,9 @@ test('the host table fits the paper: names whole, the stance and the result may 
   // a phone of 360 px or less: four columns of 14 px letters need up to 336 px of its 332
   const small = css.match(/@media \(max-width: 374px\) \{\n([\s\S]*?)\n\}/)?.[1] ?? '';
   assert.match(small, /\.report \.stores \{[^}]*font-size: var\(--t1\); \}/); assert.match(small, /\.report \.stores :is\(th, td\) \{ padding-left: 2px; padding-right: 2px; \}/);
-  assert.match(small, /\.report \.doc-titles \{ flex-basis: 100%; \}/, 'the province does not run under the turn');
+  // …and up to 389 px the province has a line of its own: at 375 px it stood on three beside the turn's chip
+  const title = css.match(/@media \(max-width: 389px\) \{\n([\s\S]*?)\n\}/)?.[1] ?? '';
+  assert.match(title, /\.report \.doc-head \{ flex-wrap: wrap; /); assert.match(title, /\.report \.doc-titles \{ flex-basis: 100%; \}/, 'the province does not run under the turn');
 });
 
 test('on a phone "Copy" is 44 px high', () => {
