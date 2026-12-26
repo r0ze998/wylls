@@ -275,10 +275,14 @@
 }
 @media (max-width: 759px) { .report .rep-ref .kh-copy { min-height: var(--target); min-width: var(--target); } }
 /* a phone narrower than 375 px (many are 360): the host table in the size it has in the drawer below and 6 px into the paper's margin on
-   either side, or its last column runs off the sheet; the province on its own line, as there: at 320 px it ran under the turn's chip */
+   either side, or its last column runs off the sheet */
 @media (max-width: 374px) {
   .report .stores { width: calc(100% + 12px); margin-left: -6px; margin-right: -6px; font-size: var(--t1); }
   .report .stores :is(th, td) { padding-left: 2px; padding-right: 2px; }
+}
+/* narrower than 390 px the province has its own line, as in the drawer: at 320 px it ran under the turn's chip, and beside that chip
+   it stood on three lines at 375 px, 「シンダー方 / 面・第 / 12輪の州」 */
+@media (max-width: 389px) {
   .report .doc-head { flex-wrap: wrap; gap: var(--s1) var(--s2); }
   .report .doc-titles { flex-basis: 100%; }
 }
