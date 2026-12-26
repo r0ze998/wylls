@@ -103,18 +103,22 @@ test('[K2] postjoin-hit-check.mjs is smoke-hit.mjs --keyless and nothing else', 
   assert.doesNotMatch(CODE, /strict: false/);
 });
 
-test('[K3] the keyless run is in the walletless-demo job (shard 3/3), two phone sizes, EN + JA, under the mute belt; the signed run only in key-tests', () => {
+test('[K3] the keyless run is in the walletless-demo job, two phone sizes (shard 3/3) and three desktop sizes (2/3), EN + JA, under the mute belt; the signed run only in key-tests', () => {
   const job = CI.slice(CI.indexOf('\n  walletless-demo:\n'), CI.indexOf('\n  key-tests:\n')), keys = CI.slice(CI.indexOf('\n  key-tests:\n'));
   assert.ok(job.length > 100, 'the walletless-demo job');
   const steps = job.split('\n      - name: ').filter(s => /\n\s+run: [^\n]*postjoin-hit-check\.mjs/.test(s));
-  assert.equal(steps.length, 1, 'one step runs postjoin-hit-check.mjs');
-  const [step] = steps;
-  assert.match(step, /\n\s+if: matrix\.shard == '3\/3'\n/);
-  assert.match(step, /working-directory: permutation-gateway\/demo\n/);
-  assert.match(step, /NODE_OPTIONS: --import=\$\{\{ github\.workspace \}\}\/scripts\/browser\/mute-belt\.mjs\n/);
-  assert.match(step, /\n\s+run: node postjoin-hit-check\.mjs --dir dist-pages --origin "\$ORIGIN" --prefix "\$BASE" --view 360x640,390x844 --lang en,ja\s*(\n|$)/);
-  const minutes = Number(step.match(/timeout-minutes: (\d+)/)?.[1]);
-  assert.ok(minutes > 0 && minutes <= 8, `a bounded step (${minutes} min)`);
+  // (launch-lane7, 2026-12-26: the desktop sizes. At phone sizes alone nobody saw the goal card and the notices over the top buttons)
+  const want = [['3/3', '360x640,390x844', 8], ['2/3', '768x1024,1280x800,1440x900', 10]];
+  assert.equal(steps.length, want.length, 'one step for the phones, one for the desktop sizes');
+  want.forEach(([shard, views, most], i) => {
+    const step = steps[i];
+    assert.ok(step.includes(`\n        if: matrix.shard == '${shard}'\n`), `${views} in shard ${shard}`);
+    assert.match(step, /working-directory: permutation-gateway\/demo\n/);
+    assert.match(step, /NODE_OPTIONS: --import=\$\{\{ github\.workspace \}\}\/scripts\/browser\/mute-belt\.mjs\n/);
+    assert.equal(step.match(/\n\s+run: ([^\n]*)/)?.[1], `node postjoin-hit-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view ${views} --lang en,ja`);
+    const minutes = Number(step.match(/timeout-minutes: (\d+)/)?.[1]);
+    assert.ok(minutes > 0 && minutes <= most, `a bounded step (${minutes} min)`);
+  });
   // outside key-tests smoke-hit.mjs itself runs only as --pre-join; the run with no flag is in key-tests
   for (const l of job.split('\n').filter(x => /^\s+(run: )?node smoke-hit\.mjs/.test(x))) assert.match(l, /--pre-join/, l.trim());
   assert.match(keys, /\n\s+node smoke-hit\.mjs\n/, 'the signed run stays in key-tests');
