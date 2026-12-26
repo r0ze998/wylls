@@ -164,7 +164,7 @@ export function startSeatBridge(doc = globalThis.document, { world = () => globa
     } catch { return null; }
   };
   const isMarch = a => [a?.turn, a?.dest?.p, a?.dest?.q, a?.dest?.tile].every(Number.isInteger);
-  const keep = (n, goal) => { try { globalThis.sessionStorage?.setItem(KEEP, JSON.stringify({ n, posted: goal.posted, player: goal.player, marches })); } catch { /* no storage: a reload claims again */ } };
+  const keep = (n, goal) => { try { globalThis.sessionStorage?.setItem(KEEP, JSON.stringify({ n, posted: goal.posted, player: goal.player, ...(marches.length ? { marches } : {}) })); } catch { /* no storage: a reload claims again */ } };
   async function claim(nation) {
     const w = await live();
     let goal = null;
