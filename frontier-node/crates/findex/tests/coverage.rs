@@ -148,13 +148,9 @@ fn range(p: &RpcPoll) -> Value {
     p.coverage()["range"].clone()
 }
 
-/// A port nothing listens on (bound, then released).
-fn dead_url() -> String {
-    let l = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    let a = l.local_addr().unwrap();
-    drop(l);
-    format!("http://{a}")
-}
+/// A port nothing listens on. (A free one that was let go may be the next one
+/// another test's node is given.)
+const DEAD_URL: &str = "http://127.0.0.1:1";
 
 // ---------------------------------------------------------------- nothing
 
@@ -366,7 +362,7 @@ async fn an_unreadable_witness_leaves_the_range_unverifiable() {
     let mut f = open("w-dead");
     let mut poll = RpcPoll::new(url, program())
         .with_origin(signature(1))
-        .with_witness(dead_url());
+        .with_witness(DEAD_URL);
     assert_eq!(pull(&mut f, &mut poll).await, Ok(vec![1, 2, 3]));
     assert_eq!(
         reasons(&poll),
