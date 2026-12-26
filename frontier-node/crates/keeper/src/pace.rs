@@ -133,12 +133,6 @@ const MIDDLE: u8 = 30;
 const LIMIT: usize = 10;
 const LIMIT_FOR: Duration = Duration::from_secs(10);
 
-fn knob(name: &str, or: usize) -> usize {
-    std::env::var(name)
-        .ok()
-        .map_or(or, |v| v.parse().expect("a number"))
-}
-
 /// `(method, round trip in ms, calls of the limit other processes take)`:
 /// another world's keeper and herald on the same machine, and this world's
 /// herald when it looks for new transactions (every two seconds) and at the
@@ -359,8 +353,6 @@ struct Chain {
     slow: Duration,
     /// When each anchor landed, by turn and region.
     opened: Vec<((u32, u8), Duration)>,
-    asked: Duration,
-    taken: u64,
 }
 
 impl Chain {
@@ -1018,47 +1010,12 @@ impl Chain {
         while recent.front().is_some_and(|t| at - *t >= LIMIT_FOR) {
             recent.pop_front();
         }
-        let (limit, sends) = (knob("LIMIT", LIMIT), knob("SENDS", 0));
-        let paid = limit > LIMIT;
-        let limit = if method == "sendTransaction" && sends > 0 {
-            sends
-        } else {
-            limit
-        };
-        let others = if paid {
-            0
-        } else {
-            others.min(knob("OTHERS", 9))
-        };
-        let takes = (at < *burst || paid) && recent.len() + others < limit;
+        let takes = at < *burst && recent.len() + others < LIMIT;
         if takes {
             recent.push_back(at);
         }
         let trip = Duration::from_millis(ms).mul_f64(self.rng.gen_range(0.7..1.6));
         (takes, trip)
-    }
-
-    /// [`Self::takes`], unless the keeper has it from the herald's archive.
-    fn takes_shared(&mut self, method: &str, p: &Value, now: Duration) -> (bool, Duration) {
-        if method != "getTransaction" || knob("SHARED", 0) == 0 {
-            return self.takes(method, now);
-        }
-        let sig: Signature = p[0]
-            .as_str()
-            .expect("a signature")
-            .parse()
-            .expect("a signature");
-        let place = self.place.get(&sig).copied().unwrap_or(usize::MAX);
-        if place < self.herald.0 && place % 16 != 0 {
-            self.taken += 1;
-            return (true, Duration::ZERO);
-        }
-        // (the client's own gap between two of these calls)
-        let gap = Duration::from_millis(knob("GAP", 1_050).min(1_050) as u64);
-        let wait = (self.asked + gap).saturating_sub(now);
-        self.asked = now + wait;
-        let (takes, trip) = self.takes(method, now);
-        (takes, trip + wait)
     }
 
     /// The herald reads the transactions of the program once they are final,
@@ -1104,7 +1061,7 @@ impl Chain {
         self.herald_reads();
         let now = self.t0.elapsed();
         let method = req["method"].as_str().expect("method");
-        let (takes, trip) = self.takes_shared(method, &req["params"], now);
+        let (takes, trip) = self.takes(method, now);
         let n = self.calls.entry(method.into()).or_default();
         n.0 += 1;
         if !takes {
@@ -1535,8 +1492,6 @@ fn chain(n: usize, orders: u32, marching: u32, age: u32, archive_after: i64) -> 
         reads: 0,
         slow: Duration::ZERO,
         opened: vec![],
-        asked: Duration::ZERO,
-        taken: 0,
     }
 }
 
@@ -1545,12 +1500,7 @@ fn config(program: Address) -> KeeperConfig {
     let mut c = KeeperConfig::new(program, SEASON, Address::new_from_array([0xbe; 32]));
     c.rpc = vec![URL.into()];
     c.feed = FeedSource::Rpc;
-    c.rpc_min_gap_ms = Some(knob("GAP", 400) as u64);
-    if knob("SHARED", 0) > 0 {
-        c.rpc_feed_gap_ms = Some(1);
-    } else if knob("GAP", 400) < 400 {
-        c.rpc_feed_gap_ms = Some(knob("GAP", 400) as u64);
-    }
+    c.rpc_min_gap_ms = Some(400);
     c.reveal_pool = 150;
     c.delay_pool = 32;
     c.funders = 4;
@@ -1692,6 +1642,7 @@ impl Run {
         tokio::time::sleep(TURN * age).await;
         let mut k = keeper(&node, journal, store.as_deref());
         fill(&node, &k);
+        let _ = crate::clock::T0.set(node.chain().t0);
         k.start().await.unwrap();
         Run {
             node,
@@ -1739,6 +1690,7 @@ impl Run {
                 }
             }
             let took = self.node.now() - began;
+            self.trace();
             for (name, ms, _) in &phases {
                 *self.parts.entry(*name).or_default() += *ms;
             }
@@ -1776,6 +1728,8 @@ impl Run {
         let left = at.saturating_sub(self.node.now());
         let over = tokio::time::timeout(left, self.until(at + TURN)).await;
         assert!(over.is_err(), "it was to die at {at:?}");
+        self.trace();
+        crate::clock::trace(format!("DIES, held {:?}", self.k.engine.held_keys()));
         self.starts_again(gone).await;
     }
 
@@ -1789,7 +1743,19 @@ impl Run {
         let feed = self.k.port.feed.as_mut().expect("a polled feed");
         let kept = feed.get_mut().len();
         self.node.chain().forget(kept);
-        self.k.start().await.unwrap();
+        let adopted = self.k.start().await.unwrap();
+        crate::clock::trace(format!("STARTED, on their way {adopted}, held {:?}", self.k.engine.held_keys()));
+    }
+
+    fn trace(&self) {
+        let mut c = self.node.chain();
+        c.advance();
+        let n = |k: &Address| u32_at(&c.accounts[k].data, l::province::RESOLVED_NEXT);
+        let mut by: BTreeMap<(bool, u32), usize> = BTreeMap::new();
+        for (i, k) in c.provinces.iter().enumerate() {
+            *by.entry((i >= 37, n(k))).or_default() += 1;
+        }
+        crate::clock::trace(format!("  = settled up to (outer, next turn): {by:?}"));
     }
 
     /// Gives every funder `each`; 0 takes the turn wallets' money, too.
@@ -2329,6 +2295,40 @@ async fn fkc_pace_a_keeper_of_anchors_alone_goes_on_after_a_restart() {
     }
 }
 
+/// keeper-rent: what a long catch-up locks comes back. The keeper is away for
+/// 300 turns, 44 more than its window; it posts their anchors, dies among them,
+/// and another process archives those it has not posted itself, and the ones
+/// from before the stop.
+#[tokio::test(start_paused = true)]
+async fn fkc_pace_the_rent_of_a_long_stop_comes_back() {
+    let mut r = Run::with(67, 0, 0).await;
+    r.until(TURN * 3).await;
+    tokio::time::sleep(TURN * 300).await;
+    let back = r.node.now();
+    r.dies(back + TURN * 3, RESTART).await;
+    let old = |r: &Run| {
+        let c = r.node.chain();
+        let of = |m: &[u8; 8], bell: usize| {
+            let all = c.accounts.values().filter(|a| a.data.starts_with(m));
+            all.filter(|a| u32_at(&a.data, bell) < 47).count()
+        };
+        let anchors = of(magic::BELL_ANCHOR, l::bell_anchor::BELL);
+        (anchors, of(magic::SEED_CACHE, l::seed_cache::BELL))
+    };
+    let mut held = vec![old(&r)];
+    for hour in 1..=8 {
+        r.until(back + TURN * 6 * hour).await;
+        held.push(old(&r));
+    }
+    r.report("67 provinces without players, a stop of 300 turns");
+    say(&format!(
+        "  anchors and caches of turns 0 to 46, every hour: {held:?}"
+    ));
+    assert!(held[0].0 > 100, "{held:?}");
+    assert_eq!(held[8], (0, 0), "{held:?}");
+    assert!(r.lag(r.node.now()) <= 2 && r.errors.is_empty());
+}
+
 /// systemd starts a keeper that has died again after five seconds.
 const RESTART: Duration = Duration::from_secs(5);
 
@@ -2516,66 +2516,4 @@ async fn table_of_marches() {
         say(&format!("  turns settled after {}", spread(&after)));
         say(&format!("  turns behind at the end: {}", r.lag(TURN * 12)));
     }
-}
-
-/// World 4's repair: 67 provinces, an order of a player now and then, no
-/// march, archived after two days, a long stop. Hour by hour: how far, and
-/// what it takes out of the wallets.
-#[tokio::test(start_paused = true)]
-#[ignore = "a table to read, not a check"]
-async fn table_of_the_repair() {
-    let stop = knob("STOP", 1_049) as u32;
-    let store = std::env::temp_dir().join(format!("wylls-repair-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&store);
-    // (the turns before the stop are settled, and their rent is still out)
-    let mut r = Run::on(Some(store), 85, 67, 1, 0).await;
-    r.until(TURN * 86).await;
-    let money = |r: &Run| {
-        let c = r.node.chain();
-        let p = &r.k.payers;
-        let keys = [&p.funders.keys, &p.delay.keys, &p.reveal.keys];
-        let keys = keys.into_iter().flatten();
-        keys.map(|w| c.accounts.get(&w.pubkey()).map_or(0, |a| a.lamports))
-            .sum::<u64>() as f64
-            / 1e9
-    };
-    let held = |r: &Run| {
-        let c = r.node.chain();
-        let of = |m: &[u8; 8]| {
-            c.accounts
-                .values()
-                .filter(|a| a.data.len() > 8 && a.data[..8] == m[..])
-                .count()
-        };
-        (of(magic::BELL_ANCHOR), of(magic::SEED_CACHE))
-    };
-    let (full, before) = (money(&r), held(&r));
-    tokio::time::sleep(TURN * stop).await;
-    let back = r.node.now();
-    say(&format!("REPAIR a stop of {stop} turns, SHARED={} LIMIT={} GAP={} SENDS={}: {} anchors and {} caches from before", knob("SHARED", 0), knob("LIMIT", LIMIT), knob("GAP", 400), knob("SENDS", 0), before.0, before.1));
-    // (HOURS: how long it goes on looking after it has caught up)
-    let (mut most, mut done) = ((0f64, 0), None);
-    for h in 1..=knob("HOURS", 40) as u32 {
-        let at = back + TURN * 6 * h;
-        r.until(at).await;
-        let (left, (a, c), out) = (r.lag(at), held(&r), full - money(&r));
-        if out > most.0 {
-            most = (out, h);
-        }
-        if done.is_none() || h % 6 == 0 {
-            say(&format!("REPAIR   hour {h}: {left} turns behind, {out:.3} SOL out of the wallets, {a} anchors and {c} caches"));
-        }
-        if left <= 2 && done.is_none() {
-            done = Some(h);
-            r.report(&format!("REPAIR of {stop} turns"));
-        }
-        if done.is_some() && knob("HOURS", 0) == 0 {
-            break;
-        }
-    }
-    say(&format!("REPAIR   caught up after {done:?} hours; the most out of the wallets: {:.3} SOL after {} hours", most.0, most.1));
-    say(&format!(
-        "  taken from the herald: {}",
-        r.node.chain().taken
-    ));
 }

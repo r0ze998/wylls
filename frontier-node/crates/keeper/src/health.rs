@@ -605,8 +605,9 @@ pub struct World {
     pub end: Option<u32>,
     /// Turns until an anchor can be archived.
     pub archive_turns: u32,
-    /// The anchors that are on chain and not archived, by the turn from which
-    /// on they can be: their rent is out until then ([`Self::holds`]).
+    /// The rent of the anchors that are on chain and not archived, and of
+    /// their seed caches, by the turn from which on they can be: it is out
+    /// until then ([`Self::holds`]). In lamports.
     pub back: BTreeMap<u32, u64>,
     /// Ended turns of the last two days that nobody has looked at yet
     /// ([`crate::beacon::BeaconDuty::unread`]): a keeper posts the anchors of
@@ -627,10 +628,26 @@ impl World {
         self.genesis.and_then(|g| fclient::clock::bell_at(g, now))
     }
 
-    /// `anchors` were posted at chain time `at` and are not archived yet.
-    pub fn holds(&mut self, at: i64, anchors: u64) {
+    /// Anchors were posted at chain time `at` and are not archived yet; when
+    /// they are, `rent` comes back.
+    pub fn holds(&mut self, at: i64, rent: u64) {
         let from = self.turn(at).unwrap_or(0) + self.archive_turns;
-        *self.back.entry(from).or_default() += anchors;
+        *self.back.entry(from).or_default() += rent;
+    }
+
+    /// keeper-rent: what comes back when the anchor of turn `bell` of one
+    /// region is archived, seen from turn `now`: its rent, and that of its
+    /// `cache` if there is one on chain. Its part of the archive's own rent is
+    /// still to pay. For the turns of the last two days the turns to come
+    /// count it ([`turn_cost`]); for an older one nobody does.
+    pub fn gives_back(&self, now: u32, bell: u32, cache: bool) -> u64 {
+        use fclient::abi::size;
+        let of = |data: usize| data as u64 + fclient::rent::ACCOUNT_STORAGE_OVERHEAD;
+        let cache = if cache { of(size::SEED_CACHE) } else { 0 };
+        let older = bell.saturating_add(self.archive_turns) < now;
+        let archive = if older { of(size::ANCHOR_ARCHIVE) } else { 0 };
+        (of(size::BELL_ANCHOR) + cache) * self.per_byte
+            - (2 * archive * self.per_byte / TURNS_PER_DAY)
     }
 
     /// Days until the season ends (`None`: it has no end).
@@ -982,10 +999,10 @@ impl Health {
             .as_ref()
             .map_or(u32::MAX, |s| s.turn - s.lag());
         let unread = w.unread.start..w.unread.end.min(settled);
-        let unread = unread.map(|b| (b + 1 + w.archive_turns, w.regions));
-        for (from, anchors) in w.back.iter().map(|(b, n)| (*b, *n)).chain(unread) {
+        let unread = unread.map(|b| (b + 1 + w.archive_turns, cost.held));
+        for (from, rent) in w.back.iter().map(|(b, n)| (*b, *n)).chain(unread) {
             if let Some(b) = back.get_mut(from.saturating_sub(turn + 1) as usize) {
-                *b += cost.held / w.regions.max(1) * anchors;
+                *b += rent;
             }
         }
         let behind = match &self.settling {
@@ -1618,7 +1635,7 @@ mod tests {
             w.provinces = provinces(&[self.next; 67]);
             w.back.clear();
             for &t in &self.out {
-                w.holds(i64::from(t) * 600 + 40, 16);
+                w.holds(i64::from(t) * 600 + 40, held);
             }
             w.archived = self.did.1 * 1_000;
             let mut r = facts(money, i64::from(turn) * 600 + 300);
@@ -1724,6 +1741,28 @@ mod tests {
             p.h.beat(r);
             p.h.world.unread = 0..0;
             assert_eq!(p.h.funding.as_ref(), Some(&known), "in turn {turn}");
+        }
+    }
+
+    /// keeper-rent: what is on chain comes back: an anchor, and its seed cache
+    /// if it has one. The archive of a turn of the last two days is in the
+    /// price of the turns to come, that of an older one takes a third of its
+    /// anchor's rent.
+    #[test]
+    fn fkc_health_what_an_anchor_gives_back() {
+        let w = World {
+            archive_turns: ARCHIVE_TURNS,
+            per_byte: 2_575,
+            ..World::default()
+        };
+        assert_eq!(16 * w.gives_back(1_000, 999, true), cost().held);
+        for (bell, cache, rent) in [
+            (999, false, 700_400),
+            (712, true, 1_400_800),
+            (711, true, 1_400_800 - 224_311),
+            (86, false, 700_400 - 224_311),
+        ] {
+            assert_eq!(w.gives_back(1_000, bell, cache), rent, "turn {bell}");
         }
     }
 

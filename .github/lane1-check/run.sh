@@ -26,6 +26,30 @@ case $1 in
       gw_relay_reset pull_chunk test_gaps_7 chat_keyfree; c=$((c + $?))
     WS19_GOLDEN_WRITE=1 cargo test --locked -p herald --test ws19_map_contract
     echo "== recorded answers"; git --no-pager diff -U1 -- crates/herald/tests/golden; echo "== end of recorded answers" ;;
+  spread-*) # <times>[p]: every pace test so many times, one after another in four lanes: what it measured (p: the build of World 4)
+    times=${1#spread-}; f=(); [[ $times == *p ]] && f=(--features playable-lane); times=${times%p}
+    export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_DEBUG=0
+    cargo test --release --locked -p keeper "${f[@]}" --lib --no-run || exit 1
+    bin=$PWD/$(ls -t target/release/deps/keeper_core-* | grep -v '\.d$' | head -1); echo "the tests: $bin"
+    out=$RUNNER_TEMP/said; mkdir -p "$out"; a=0; b=0; c=0
+    mapfile -t tests < <("$bin" --list 2>/dev/null | sed -n 's/^\(pace::fkc_[a-z0-9_]*\): test$/\1/p'); echo "${#tests[@]} tests"
+    for n in $(seq "$times"); do for t in "${tests[@]}"; do
+      while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n; done
+      ( cd crates/keeper && "$bin" --exact "$t" --nocapture > "$out/${t#pace::}.$n" 2>&1 ) &
+    done; done; wait
+    for f in "$out"/*; do echo "##### $(basename "$f")"; grep -A1 -E "settled after|last anchor after|turns behind|marches: |armies: |provinces apart|anchors and caches of turns|^test |panicked" "$f" | grep -vE '^--$|throttled|Compiling' | cut -c1-420; done
+    grep -L "^test result: ok" "$out"/* | sed 's/^/NOT OK /' ;;
+  slow-*) # <times>-<test>: one pace test so many times, traced (p109-trace.py); how slow the slowest march was in each, and the two slowest runs in full
+    times=${1#slow-}; t=${times#*-}; times=${times%%-*}; export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_DEBUG=0
+    cargo test --release --locked -p keeper --lib --no-run || exit 1
+    bin=$PWD/$(ls -t target/release/deps/keeper_core-* | grep -v '\.d$' | head -1); out=$RUNNER_TEMP/said; mkdir -p "$out"; a=0; b=0; c=0
+    for n in $(seq "$times"); do
+      while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n; done
+      ( cd crates/keeper && "$bin" --exact "pace::$t" --nocapture > "$out/$n" 2>&1 ) &
+    done; wait
+    grep -H "  marches: " "$out"/* | sed -E 's/.*said\///' | cut -c1-200 | sort -t: -k1n
+    grep -H "  marches: " "$out"/* | sed -E 's/^([^:]*):.*most ([0-9]+) s after.*and ([0-9]+) lost/\2 \3 \1/' | sort -k2nr -k1nr | head -2 | while read -r most lost f; do
+      echo "##### $f: most $most s, $lost lost"; grep -vE 'throttled|money ok|^ *(Compiling|Finished|Running)' "$f" | cut -c1-700; done ;;
   tails-*) # how long the slowest Reveal takes when so many marches have their windows opened together
     sed -i -E "s/(OPEN_MARCHES: usize = )[0-9]+/\1${1#tails-}/" crates/keeper/src/beacon.rs; grep -n "OPEN_MARCHES: usize" crates/keeper/src/beacon.rs
     cargo test --locked -p keeper --lib --no-run || exit 1
@@ -57,15 +81,35 @@ case $1 in
       cargo test --locked -p keeper --lib -- --exact "pace::$t" --include-ignored --nocapture > "$out/$t.$n" 2>&1 &
     done; done; wait
     for f in "$out"/*; do echo "##### $f"; grep -E "passes, p50|the longest pass|transactions a turn|marches: |turns behind|turns settled|caught up|the slowest: march|^test |panicked" "$f" | cut -c1-900; done ;;
+  gaps) # the measuring copy of the model (knobs.py) on a node of one's own that takes 50 calls of a method in a second: what a turn costs in calls at each gap
+    cargo test --locked -p keeper --lib --no-run || exit 1
+    out=$RUNNER_TEMP/said; mkdir -p "$out"; a=0; b=0; c=0
+    for gap in 20 50 100 200 300 400 600 1000; do for x in fkc_pace_67_provinces_are_settled_every_turn table_of_marches; do
+      while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n; done
+      SHARED=1 LIMIT=500 SENDS=50 OTHERS=0 GAP=$gap cargo test --locked -p keeper --lib -- --exact "pace::$x" --include-ignored --nocapture > "$out/$gap.$x" 2>&1 &
+    done; done; wait
+    for f in "$out"/*; do echo "##### $f"; grep -vE '^frontier-keeper|^fclient' "$f" | grep -E "passes, p50|calls a turn|transactions a turn|marches: |turns settled|last anchor|taken from|^test |panicked" | cut -c1-520; done ;;
+  renttrace) # what a new keeper knows of old rent, pass by pass
+    a=0; b=0; c=0
+    RENT=1 cargo test --locked -p keeper --lib -- --exact pace::fkc_pace_the_rent_of_a_long_stop_comes_back --nocapture 2>&1 | grep -vE 'throttled|^ *(Compiling|Finished|Running)' | cut -c1-900 ;;
+  away-*) # <n>: the measuring copy of the model (knobs.py) on the public node with the herald's archive, and the node is away now and then (AWAY)
+    export SHARED=1 AWAY=${1#away-}; cargo test --locked -p keeper --lib --no-run || exit 1
+    out=$RUNNER_TEMP/said; mkdir -p "$out"; a=0; b=0; c=0
+    for x in table_of_the_repair:1049 table_of_marches:1 fkc_pace_a_stop_of_100_turns_is_caught_up:1 fkc_pace_a_stop_with_600_marches_in_the_air_loses_none:1 \
+      fkc_pace_67_provinces_are_settled_every_turn:1 fkc_pace_67_provinces_are_settled_every_turn:2 fkc_pace_60_marches_a_turn_are_revealed_in_time:1 fkc_pace_60_marches_a_turn_are_revealed_in_time:2; do
+      while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n; done
+      STOP=${x#*:} cargo test --locked -p keeper --lib -- --exact "pace::${x%:*}" --include-ignored --nocapture > "$out/${x/:/.}" 2>&1 &
+    done; wait
+    for f in "$out"/*; do echo "##### $f"; grep -vE '^frontier-keeper|^fclient' "$f" | grep -E "REPAIR|passes|the longest pass|seconds a turn|calls a turn|marches: |the slowest|turns behind|turns settled|caught up|taken from|^test |panicked" | cut -c1-900; done ;;
   knobs-*) # <shared>-<limit>-<gap>-<sends>[-<others>]: the measuring copy of the model (knobs.py): World 4's repair and the hard cases
-    IFS=- read -r _ SHARED LIMIT GAP SENDS OTHERS <<< "$1"; export SHARED LIMIT GAP SENDS=${SENDS:-0} OTHERS=${OTHERS:-9}; [[ $LIMIT == 10 ]] && unset LIMIT; [[ $GAP == 400 ]] && unset GAP
+    IFS=- read -r _ SHARED LIMIT GAP SENDS OTHERS LONG <<< "$1"; export SHARED LIMIT GAP SENDS=${SENDS:-0} OTHERS=${OTHERS:-9}; [[ $LIMIT == 10 ]] && unset LIMIT; [[ $GAP == 400 ]] && unset GAP
     cargo test --locked -p keeper --lib --no-run || exit 1
     out=$RUNNER_TEMP/said; mkdir -p "$out"; a=0; b=0; c=0
     for x in table_of_the_repair:1049 table_of_the_repair:774 table_of_the_repair:1337 table_of_marches:1 table_of_stops:1 \
       fkc_pace_a_stop_of_100_turns_is_caught_up:1 fkc_pace_a_stop_of_100_turns_is_caught_up:2 fkc_pace_a_stop_with_600_marches_in_the_air_loses_none:1 \
       fkc_pace_a_stop_with_600_marches_in_the_air_loses_none:2 fkc_pace_67_provinces_are_settled_every_turn:1 fkc_pace_60_marches_a_turn_are_revealed_in_time:1; do
       while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n; done
-      if [[ ${x#*:} == 1049 ]]; then export HOURS=66; else unset HOURS; fi
+      if [[ ${x#*:} == 1049 ]]; then export HOURS=${LONG:-66}; else unset HOURS; fi
       STOP=${x#*:} cargo test --locked -p keeper --lib -- --exact "pace::${x%:*}" --include-ignored --nocapture > "$out/${x/:/.}" 2>&1 &
     done; wait
     for f in "$out"/*; do echo "##### $f"; grep -vE '^frontier-keeper|^fclient' "$f" | grep -E "REPAIR|passes, p50|the longest pass|seconds a turn|calls a turn|transactions a turn|marches: |turns behind|turns settled|caught up|taken from|^test |panicked" | cut -c1-900; done ;;
