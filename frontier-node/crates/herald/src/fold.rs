@@ -330,6 +330,18 @@ pub struct Fold {
     /// Resting S1 Provinces projected past `resolved_next` (`crate::rest`;
     /// not checkpointed).
     pub rest: crate::rest::Rests,
+    /// loud-keeper: when turns were settled, over the last hour
+    /// (`crate::settling`; live views only, never folded into files or
+    /// checkpoints: a restarted herald watches anew).
+    pub settle: fclient::settling::SettleLog,
+    /// loud-keeper: the chain time at which the source last had nothing more
+    /// for the fold (`Ingest::note_whole`). The fold says nothing about the
+    /// turns after it.
+    pub whole_at: Option<i64>,
+    /// When that last went on, by this process's own clock, or when it began to
+    /// read (`None`: it reads no node). The chain's time stands still with the
+    /// node it is read from.
+    pub heard: Option<std::time::Instant>,
     /// The recorded wide world (`crate::wide`, feature
     /// `wide-world-experimental`): derived from the captured Provinces like
     /// `provinces`, moved only when one is first captured or closed; not
@@ -351,6 +363,16 @@ fn u32_at(b: &[u8], o: usize) -> Option<u32> {
 }
 
 impl Fold {
+    /// The fold has everything up to chain time `at` (`None`: that time is not
+    /// known). A node that answers and whose chain stands still brings nothing
+    /// new: [`Self::heard`] stays.
+    pub fn whole(&mut self, at: Option<i64>) {
+        if at.is_none() || at > self.whole_at {
+            self.heard = Some(std::time::Instant::now());
+            self.whole_at = at.or(self.whole_at);
+        }
+    }
+
     /// A fresh fold writing under `out`.
     pub fn new(cfg: FoldCfg, out: Out) -> Fold {
         Fold::with_state(cfg, out, State::default())
@@ -385,6 +407,9 @@ impl Fold {
             cq: Default::default(),
             // MC hook end
             rest: Default::default(),
+            settle: Default::default(),
+            whole_at: None,
+            heard: None,
         };
         // Keep every capture available: wide index replay reads its slot from
         // State. The index hooks must not mutate accounts. Seek strictly after
@@ -876,6 +901,8 @@ impl Fold {
                 _ => {}
             }
         }
+        let turns = resolved.iter().map(|(_, o, n)| u64::from(n - o)).sum();
+        self.settle.advanced(tx.block_time, turns);
         // MC hook: conquest per-bell views (CONQUEST-CONTRACT §8.4)
         crate::conquest::after_records(self, tx, &before, &resolved);
         // MC hook end

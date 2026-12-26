@@ -7,6 +7,7 @@
 //! | [`overview`] | the §9.3 overview binary |
 //! | [`records`] | PS2 records decoded, account and record keys |
 //! | [`rest`] | resting S1 Provinces projected over the bells the chain proves quiet |
+//! | [`settling`] | whether the turns are being settled (from the chain) and the keeper's health file, for `/h/season` and `/h/status` |
 //! | [`views`] | live answers: `/h/season`, `latest` provinces, `/h/me` |
 //! | [`files`] | atomic writes with deterministic `.gz` siblings |
 //! | [`checkpoint`] | the fold's state saved and restored |
@@ -52,6 +53,8 @@ pub mod rest;
 pub mod roster;
 pub mod runner;
 pub mod server;
+/// loud-keeper: whether the turns are being settled, and what the keeper says about its money.
+pub mod settling;
 pub mod structure;
 pub mod viewers;
 pub mod views;

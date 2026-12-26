@@ -747,6 +747,16 @@ impl Journal {
         sql(rows.collect())
     }
 
+    /// keeper-rent: the lowest bell this keeper sent an anchor of.
+    pub fn oldest_anchor(&self) -> Result<Option<u32>, String> {
+        // (`anchor:…` and `anchor-multi:…`, by the index)
+        sql(self.conn.query_row(
+            "SELECT MIN(bell) FROM attempts WHERE object_key >= 'anchor' AND object_key < 'anchos'",
+            [],
+            |r| r.get(0),
+        ))
+    }
+
     pub fn set_cursor(&self, name: &str, value: &str) -> Result<(), String> {
         sql(self.conn.execute(
             "INSERT INTO cursor(name, value) VALUES(?1, ?2) ON CONFLICT(name) DO UPDATE SET value = ?2",
