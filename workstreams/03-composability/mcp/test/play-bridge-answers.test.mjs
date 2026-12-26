@@ -557,6 +557,33 @@ test('A26b the same of a first village, from the turn after it; and a record tha
   g.pass(); const later = await tell(b, 'play_options'); assert.deepEqual([later.canActNow, later.options.some(x => !x.held), later.askAgainInSecs], [true, true, undefined], JSON.stringify(later));
 }));
 
+/** From now on the chain says `state` of every transaction it is asked for. → the names it was asked for. */
+const chainSays = state => {
+  const inner = globalThis.fetch, asked = [];
+  globalThis.fetch = async (url, init) => {
+    const m = new URL(String(url)).pathname === '/public/mcp' ? JSON.parse(init.body) : null;
+    if (m?.params?.name !== 'get_play_transaction') return inner(url, init);
+    asked.push(m.params.arguments.signature); return json(200, { jsonrpc: '2.0', id: m.id, result: { isError: false, structuredContent: { status: 200, body: { state, slot: 9 } } } });
+  };
+  return asked;
+};
+for (const [what, who, kind, order, fields] of [['an entry', 'newcomer', 'join', 'Join', g => ({ faction: 2, session_expiry: Math.floor(g.clock.t) + 2_591_400 })], ['a first village', 'citizen', 'home', 'PlaceHome', () => ({ p: 0, q: 2, site: 1 })]]) {
+  test(`A26c ${what} of the turn before, whose answer was lost: the chain says now that it landed, and the world's record is late; an order straight away does not ask for it again`, () => run({}, async g => {
+    const p = g[who]('a'), last = g.w.turn() - 1, key = `b${last}${kind === 'join' ? ':join' : ''}`, choice = kind === 'join' ? 'join' : (g.bridge(p), (await g.ask('play_options')).options.at(-1).id);
+    left(g, p, { [key]: line(g, kind, order, fields(g), 'unknown', last) }, { names: { [`own ${kind}`]: '3'.repeat(88) }, lastActBell: last }); const asked = chainSays('landed'), b = g.bridge(p);
+    for (const c of [choice, 'suggested']) { const r = await tell(b, 'play_act', { choice: c }); assert.deepEqual([r.did, r.sent, r.askAgainInSecs, g.handed], ['wait', false, 30, []], JSON.stringify(r)); assert.match(r.why, /the world's record does not show it yet/); }
+    assert.ok(asked.length > 0 && asked.every(x => x === '3'.repeat(88)), JSON.stringify(asked));
+  }));
+}
+
+test('A26d an order from the last seconds of a turn, whose answer was lost and that the chain says now landed: the next one keeps the bridge\'s own gap, and is not held back as refused', () => run({ into: 590 }, async g => {
+  const b = g.bridge(g.player('a', RICH)), first = await act(g); g.quiet = true; assert.equal((await tell(b, 'play_act', { choice: first })).outcome, 'unknown');
+  g.quiet = false; g.clock.t += 12; g.w.settle(); const o = await tell(b, 'play_options'), choice = o.options.find(x => !x.held && x.kind !== 'muster').id; assert.deepEqual([o.turn, o.blocked, o.canActNow, g.handed.length], [32, undefined, false, 1], JSON.stringify(o));
+  const asked = counted(), r = await tell(b, 'play_act', { choice }); assert.deepEqual([r.did, r.sent, r.until, g.handed.length], ['wait', false, o.myLimit.until, 1], JSON.stringify(r));
+  g.clock.t = Date.parse(r.until) / 1000; assert.equal((await tell(b, 'play_options')).options.find(x => x.id === choice).held, undefined); asked.length = 0; assert.equal((await tell(b, 'play_act', { choice })).outcome, 'landed');
+  assert.equal(asked.filter(x => x === 'get_play_transaction').length, 2, 'the chain is asked once for the old order, and once for the new one');
+}));
+
 test('A27 the operator says that this player had its entry of the day (the last one may still show, or be proven lost): the player hears until when at most, and may ask again minutes later', () => run({}, async g => {
   const p = g.newcomer('a'), b = g.bridge(p), at = Math.floor(g.clock.t), retryAt = at + 9 * 3600; g.says = () => json(429, { code: 'SponsorWalletLimit', error: 'join refused: this wallet already had 1 free Join(s) today', retryAt });
   const r = await tell(b, 'play_act', { choice: 'join' }); assert.deepEqual(said(r), ['act', 'not-sent', false, 'SponsorWalletLimit'], JSON.stringify(r)); assert.ok(r.detail.endsWith(`there is room again from ${new Date(retryAt * 1000).toISOString()} at the latest`), r.detail);

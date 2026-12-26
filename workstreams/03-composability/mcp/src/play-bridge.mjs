@@ -194,8 +194,8 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
   /** What became of a signed order that no answer has settled: the world shows it, or the chain says it; null as long as neither does. */
   const followIn = (W, st, obs) => async (signature, name) => (shows(Object.values(st.journal).find(l => l.signature === signature), obs) ? 'landed' : W.transport.follow(signature, name));
   /** The player's state as its next order will find it. A copy, for this answer only: the next order writes it down (runner.mjs), a look writes nothing. */
-  const asNext = async (W, obs) => {
-    const st = asItIs(structuredClone(W.store.state), obs), follow = followIn(W, st, obs);
+  const asNext = async (W, obs, follow = followIn(W, W.store.state, obs)) => {
+    const st = asItIs(structuredClone(W.store.state), obs);
     for (const l of openLines(st)) {
       const word = await follow(l.signature, l.order).catch(() => null);
       st.journal[l.key].state = word ?? (now() - (l.signedAtMs ?? 0) < OPEN_LINE_MS ? l.state : 'expired-unknown');
@@ -304,10 +304,12 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     const not = (why, more) => ({ did: 'wait', turn: obs.bell, sent: false, why: `not sent: ${why}`, ...more });
     const waits = ({ why, untilMs }) => { const until = new Date(untilMs).toISOString(); return not(`this bridge waits (${why}); ask again after ${until}`, { until }); };
     const resting = () => { const w = waitOf(W); return w?.untilMs > now() ? waits(w) : null; };
-    // (what has landed is not asked for again while the world's record is late)
-    const unseen = notShownYet(st, obs);
+    // (an order that no answer has settled may have landed by now: the chain is asked first, once in this call. What has landed is not asked for again while the world's record is late,
+    //  and what keeps the next order back, this bridge's own wait or the end of its key, holds from here on as after any other)
+    const heard = new Map(), ask = followIn(W, st, obs), follow = async (signature, name) => { if (!heard.has(signature)) heard.set(signature, await ask(signature, name).catch(() => null)); return heard.get(signature); };
+    const next = openLines(st).length ? await asNext(W, obs, follow) : st, unseen = notShownYet(next, obs);
     if (unseen) return not(unseen, { askAgainInSecs: LOOK_AGAIN_SECS });
-    if (!blockedWhy(st, obs.bell, now())) {
+    if (!blockedWhy(next, obs.bell, now())) {
       // (while the bridge itself waits nothing is asked for: an order refused by that wait would be held back for turns as if the world had refused it)
       const rest = resting();
       if (rest) return rest;
@@ -361,7 +363,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     };
     const war = W.marches ? chosenWar({ port: { look: x => warOf(W, x) }, choice, shown, places: () => placesOf(W) }) : null;
     let r;
-    try { r = await localStep({ store: W.store, observe: async () => obs, send, war, follow: followIn(W, st, obs), bellNow: W.bellNow, halted: () => { going(); return false; }, log: out, limits: lim, provider, nowMs: now }); }
+    try { r = await localStep({ store: W.store, observe: async () => obs, send, war, follow, bellNow: W.bellNow, halted: () => { going(); return false; }, log: out, limits: lim, provider, nowMs: now }); }
     catch (e) {   // (it ended half-way: the next call opens the player's files again, as after a restart)
       up = null;
       throw left ? Object.assign(new Error(`${e?.message ?? e}. The order was signed by then and may have left: play_status shows what was sent, look there before you order again`), { code: e?.code, sent: null }) : e;
