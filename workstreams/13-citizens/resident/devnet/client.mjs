@@ -30,7 +30,8 @@
 //   8. (launch-lane3, off by default) `--marches`: it also MARCHES (march.mjs) — an army of its own to a castle of its
 //      nation under attack, or to one of another nation it is strong enough for — while the world's operator pays marches
 //      (`--sponsor-marches`; closed: it plays on without them and asks twice an hour), at most `--max-marches-day` a day.
-//   6. HALT: `touch <dir>/HALT` stops it at the next look; SIGINT / SIGTERM stop it.
+//   6. HALT: `touch <dir>/HALT` stops it at the next look; SIGINT / SIGTERM stop it. One process per `--dir`: a second
+//      one does not start (lock.mjs).
 // One JSON line per step on stdout and in <dir>/decisions.jsonl. Never prints key bytes.
 import { pathToFileURL } from 'node:url';
 import { existsSync, appendFileSync, mkdirSync } from 'node:fs';
@@ -49,6 +50,7 @@ import { ARCHETYPE_NAMES, archetypeOf } from '../personality.mjs';
 import { createInferenceBudget, createNarrator, voiceEvents, MODEL_PRICES, NARRATOR_DEFAULTS } from '../narrator.mjs';
 import { BUILD_ITEMS } from '../../../../permutation-server/web/frontier/fland.mjs';
 import { discoverDevnet, createDevnetTransport, createBudget, createSigMap, heraldGetJson, WORST_LAMPORTS } from './transport.mjs';
+import { lockFolder } from './lock.mjs';
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
 /** The resident's own ceiling on its limits (a typo cannot make it spend more of the operator's money than this a day). */
@@ -117,6 +119,13 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
   const stop = deps.stop ?? new AbortController();
   if (!deps.stop) for (const s of ['SIGINT', 'SIGTERM']) process.once(s, () => stop.abort(s));
   const out = (step, extra = {}) => { const line = JSON.stringify(plain({ at: new Date().toISOString(), step, ...extra })); print(line); appendFileSync(logFile, `${line}\n`); };
+  // (one process per folder: before a key is made or anything of the folder is read)
+  let lock;
+  try { lock = await lockFolder(o.dir, { onLost: () => stop.abort('another process holds this folder now') }); } catch (e) { out('lock', { outcome: 'refused', code: e.code ?? null, why: e.message }); return 2; }
+  try { return await play(o, { out, stop, deps }); } finally { lock.release(); }
+}
+
+async function play(o, { out, stop, deps }) {
   let wallet, session;
   try { wallet = keyOf(o.key, o.newKey); session = keyOf(o.sessionKey, o.newKey); } catch (e) { out('key', { outcome: 'refused', why: e.message }); return 2; }
   if (wallet.address === session.address) { out('key', { outcome: 'refused', why: 'the session key is the wallet' }); return 2; }

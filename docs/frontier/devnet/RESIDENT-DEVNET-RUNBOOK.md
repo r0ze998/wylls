@@ -90,6 +90,7 @@ node workstreams/13-citizens/resident/devnet/client.mjs \
   - a simulation drain guard;
   - fail-closed durable commit before any send.
 - **Resident side** (`transport.mjs`):
+  - one process per `--dir`: a second one over the same folder does not start (exit code 2, `lock` in the log with the reason), because the day's counts are kept there. `<dir>/resident.lock` left behind by a killed process does not block: the next start takes it over, at once on the same machine, otherwise after about three minutes;
   - its own budget (above), counted before the bytes leave, and given back when the gateway refused before sending;
   - the gap between sends;
   - a daily-cap answer (`Sponsor*DailyCount|DailySol|WalletLimit|IpLimit`, with `retryAt`) pauses it until the time it names (the operator's next day, or earlier when the gateway shares out what is left of the day), without a time until the operator's next day;
