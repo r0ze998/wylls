@@ -163,10 +163,11 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     W.store.save();
   };
 
+  const unread = why => Object.assign(new Error(`the world could not be read now (${why ?? 'no answer'}): nothing was sent, ask again in a moment`), { code: 'WorldUnreadable', retryable: true });
   async function look() {
     const W = await world();
     const obs = await W.observe();
-    if (!obs || obs.unreadable) throw Object.assign(new Error(`the world could not be read now: ${obs?.unreadable ?? 'no answer'}`), { code: 'WorldUnreadable', retryable: true });
+    if (!obs || obs.unreadable) throw unread(obs?.unreadable);
     return { W, obs };
   }
   /** Whether marches are paid for by the server's own latest word (the port learns of a switch that was closed again only from a refusal, or half an hour later). */
@@ -258,6 +259,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       up = null;
       throw left && e?.sent !== null ? Object.assign(new Error(`${e?.message ?? e}. The order was signed by then and may have left: play_status shows what was sent, look there before you order again`), { code: e?.code, sent: null }) : e;
     }
+    if (r.did === 'unreadable') throw unread(lines.slice(from).findLast(l => l.step === 'observe')?.why);
     const said = lines.slice(from).filter(l => ['decide', 'act', 'send', 'budget', 'reconcile', 'stop'].includes(l.step)).slice(-6);
     const decide = said.find(l => l.step === 'decide'), acted = said.find(l => l.step === 'act');
     const res = { did: r.did, turn: r.bell ?? null, ...(r.why ? { why: r.why } : {}), ...(r.until !== undefined ? { until: r.until } : {}) };

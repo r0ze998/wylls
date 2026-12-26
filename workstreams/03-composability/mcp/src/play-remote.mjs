@@ -5,7 +5,7 @@
 // orders, the signing keys handed in by the caller — is src/play-bridge.mjs. KEY-FREE: no key is made, read or used here.
 import os from 'node:os';
 import path from 'node:path';
-import { readFileSync, lstatSync } from 'node:fs';
+import { existsSync, readFileSync, lstatSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { PROTOCOL_VERSIONS } from './protocol.mjs';
 import { NATION_NAMES, RESOURCE_NAMES } from './world-guide.mjs';
@@ -307,7 +307,7 @@ export function createStdioHandler(bridge) {
         if (note) return null;
         const name = msg.params?.name;
         if (typeof name !== 'string') return error(msg.id, -32602, 'invalid params: a tool name');
-        if (bridge.halted() && name === 'play_act') return reply(msg.id, { isError: true, content: [{ type: 'text', text: JSON.stringify({ ok: false, error: { code: 'Halted', message: HALTED, sent: false } }) }] });
+        if (bridge.halted() && name === 'play_act') { const o = { ok: false, error: { code: 'Halted', message: HALTED, sent: false } }; return reply(msg.id, { isError: true, content: [{ type: 'text', text: JSON.stringify(o) }], structuredContent: o }); }
         const stop = new AbortController(); calls.set(msg.id, stop);
         try { const r = await bridge.callTool(name, msg.params?.arguments, { signal: stop.signal }); return stop.signal.aborted ? null : reply(msg.id, r); }
         finally { if (calls.get(msg.id) === stop) calls.delete(msg.id); }
@@ -353,6 +353,21 @@ export function parseArgs(argv, { home = os.homedir(), platform = process.platfo
   const num = (k, d, lo, hi) => { if (o[k] === undefined) return d; if (!/^[0-9]{1,9}$/.test(o[k]) || Number(o[k]) < lo || Number(o[k]) > hi) throw new Error(`--${k}: ${lo}..${hi}`); return Number(o[k]); };
   return { server, herald, dir, nation: o.nation === undefined ? null : num('nation', 0, 0, 5), tokenFile: o['token-file'] ?? null,
     maxSendsDay: num('max-sends-day', 48, 1, 200), maxMarchesDay: num('max-marches-day', 4, 0, 10), minGapMs: num('min-gap-ms', 20_000, 5_000, 3_600_000) };
+}
+
+/**
+ * What `load` reads from `file`; where there is no such file yet, `make` makes it (the caller's: this module knows no key).
+ * Two windows that start for the very first time in the same moment share one: the second finds the file there, maybe still
+ * empty, and reads it a moment later.
+ */
+export async function onceMade(file, { load, make, wait = sleep, tries = 40 }) {
+  for (let i = 1; ; i++) {
+    try { return existsSync(file) ? load(file) : make(file); } catch (e) {
+      if (e?.code !== 'EEXIST' && !(e instanceof SyntaxError)) throw e;
+      if (i >= tries) throw new Error(`${file}: ${e.message}`);
+      await wait(50);
+    }
+  }
 }
 
 /** A public API token from a file of this user only (mode 0600): one line `wylls_pk_…`. */

@@ -6,6 +6,7 @@
 //      dry-run is a refusal; a lost answer of a write is a network failure (never "refused"); nothing else is fetched
 //   P4 MCP over stdio by hand: initialize, tools/list, tools/call, ping, notifications, bad lines; HALT stops play_act only
 //   P13 the same over two streams: answers when they are ready, calls that the client gives up, a client that has gone
+//   P14 two windows that start for the very first time in the same moment
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync, chmodSync, rmSync, symlinkSync } from 'node:fs';
@@ -13,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough, Writable } from 'node:stream';
-import { createRemote, gatewayShim, createStdioHandler, serveStdio, HALTED, serverUrl, heraldUrl, parseArgs, readToken, SHIM_BASE, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, SERVER_PLAY_TOOLS, DRY_RUN_AHEAD, DRY_RUN_SAYS, nationNote, nationOf, storeName, saidCode, mayAct, DRY_RUN_OUTCOME } from '../src/play-remote.mjs';
+import { createRemote, gatewayShim, createStdioHandler, serveStdio, onceMade, HALTED, serverUrl, heraldUrl, parseArgs, readToken, SHIM_BASE, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, SERVER_PLAY_TOOLS, DRY_RUN_AHEAD, DRY_RUN_SAYS, nationNote, nationOf, storeName, saidCode, mayAct, DRY_RUN_OUTCOME } from '../src/play-remote.mjs';
 import { NEVER_OFFERED } from '../src/play-march.mjs';
 import { PLAY_TOOLS } from '../src/public-play.mjs';
 import { startedAs } from '../src/started-as.mjs';
@@ -200,7 +201,7 @@ test('P4 MCP over stdio by hand', async () => {
   assert.deepEqual(called, [{ name: 'play_act', args: { choice: 'join' } }]);
   halted = true;
   const h = await ask({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'play_act', arguments: { choice: 'join' } } });
-  assert.equal(h.result.isError, true); assert.match(h.result.content[0].text, /Halted/); assert.equal(called.length, 1, 'nothing ran');
+  assert.equal(h.result.isError, true); assert.match(h.result.content[0].text, /Halted/); assert.deepEqual(h.result.structuredContent, JSON.parse(h.result.content[0].text)); assert.equal(called.length, 1, 'nothing ran');
   await ask({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'play_status' } });
   assert.equal(called.length, 2, 'reads still work while halted');
   assert.equal((await ask({ jsonrpc: '2.0', id: 8, method: 'tools/call', params: {} })).error.code, -32602);
@@ -328,4 +329,18 @@ test('P13 over two streams: an answer goes out when it is ready; a call given up
   let ended = false; over.then(() => { ended = true; });
   calls['an-order'].done(); await until(() => said.length === 4); assert.equal(ended, false, 'nobody reads the answers any more, and the other call goes on');
   calls['the-next'].done(); await over;
+});
+
+test('P14 two windows that start for the very first time in the same moment share what the quicker one made', async () => {
+  const d = mkdtempSync(path.join(os.tmpdir(), 'wylls-first-')), file = path.join(d, 'player.json'), load = f => JSON.parse(readFileSync(f, 'utf8')), never = () => assert.fail('not asked for');
+  // (the other window is quicker by a hair: its file is there, still empty, and is written to its end while this one waits)
+  const taken = f => { writeFileSync(f, ''); throw Object.assign(new Error('EEXIST: file already exists'), { code: 'EEXIST' }); };
+  try {
+    let looks = 0;
+    assert.deepEqual(await onceMade(file, { load, make: taken, wait: async () => { looks += 1; if (looks === 3) writeFileSync(file, '{"who":"the quicker one"}'); } }), { who: 'the quicker one' }); assert.equal(looks, 3);
+    assert.deepEqual(await onceMade(file, { load, make: never, wait: never }), { who: 'the quicker one' }, 'and at every later start');
+    writeFileSync(file, '{"who'); await assert.rejects(onceMade(file, { load, make: never, wait: async () => {} }), e => e.message.startsWith(`${file}: `), 'one that stays broken is named');
+    // (whatever else is wrong is said at once)
+    await assert.rejects(onceMade(path.join(d, 'none'), { load, make: () => { throw new Error('the new file is readable by others'); }, wait: never }), /^Error: the new file is readable by others$/);
+  } finally { rmSync(d, { recursive: true, force: true }); }
 });

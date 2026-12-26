@@ -11,7 +11,7 @@
 //   A7 two clients of one player on one computer (every window of an AI program starts a bridge of its own over the same folder): one player     A8 at the same moment too
 //   A9 to look costs the other client nothing     A10 a HALT file, and a client that gives the call up, stop an order until it is signed
 //   A11 a client that stood still until another one went on sends nothing more, or says that it does not know     A12 so does one that cannot write any more
-//   A13 a call that waited behind another one of its own client has waited: it does not begin its 30 seconds anew
+//   A13 a call that waited behind another one of its own client has waited: it does not begin its 30 seconds anew     A14 the world does not answer: every play tool says so
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -257,4 +257,14 @@ test('A13 a call that waited behind another one of its own client, and then find
   when(g, /^\/h\//, async () => { second = tell(b, 'play_status'); await new Promise(r => setTimeout(r, 5)); later = 31_000; writeFileSync(turn, '1 another-client at-work 1'); });
   Date.now = () => now() + later;
   try { await tell(b, 'play_status'); assert.equal((await second).error?.code, 'PlayerBusy'); } finally { Date.now = now; rmSync(turn, { force: true }); }
+}));
+
+test('A14 the world does not answer just then: each play tool says so and that nothing was sent, an order too; a moment later it goes', () => run({}, async g => {
+  const b = g.bridge(g.player('a', RICH)), choice = await act(g), fetch = g.op.fetch;
+  g.op.fetch = async (url, init) => { if (new URL(String(url)).pathname === '/h/status') throw new TypeError('fetch failed'); return fetch(url, init); };
+  for (const [name, args] of [['play_status'], ['play_options'], ['play_act', { choice }]]) {
+    const { error, ...rest } = await tell(b, name, args); assert.deepEqual([error?.code, error?.sent, rest], ['WorldUnreadable', false, { ok: false }], name);
+    assert.match(error.message, /^the world could not be read now \(.*fetch failed.*\): nothing was sent, ask again in a moment$/, name);
+  }
+  assert.deepEqual(g.handed, []); g.op.fetch = fetch; assert.equal((await tell(b, 'play_act', { choice })).outcome, 'landed');
 }));

@@ -18,10 +18,10 @@
 // stdout carries the MCP protocol only; notes go to stderr. `touch <dir>/HALT` stops every send.
 // It needs no npm package: a checkout and Node 20 or later are enough, on macOS or Linux (on Windows: inside WSL).
 import { startedAs } from '../src/started-as.mjs';
-import { existsSync, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { createKeyFile, loadKeyFile } from '../examples/external-resident/key.mjs';
-import { createRemote, createBridge, serveStdio, parseArgs, readToken } from '../src/play-bridge.mjs';
+import { createRemote, createBridge, serveStdio, onceMade, parseArgs, readToken } from '../src/play-bridge.mjs';
 
 export { parseArgs, readToken };
 
@@ -31,9 +31,8 @@ export async function main(argv = process.argv.slice(2)) {
   let keys, token = null;
   try {
     mkdirSync(o.dir, { recursive: true, mode: 0o700 });
-    const file = n => path.join(o.dir, n);
-    const keyOf = f => (existsSync(f) ? loadKeyFile(f) : createKeyFile(f));
-    keys = { wallet: keyOf(file('player.key.json')), session: keyOf(file('session.key.json')) };
+    const keyOf = name => onceMade(path.join(o.dir, name), { load: loadKeyFile, make: createKeyFile });
+    keys = { wallet: await keyOf('player.key.json'), session: await keyOf('session.key.json') };
     if (o.tokenFile) token = readToken(o.tokenFile);
   } catch (e) { note(e.message); return 2; }
   note(`player ${keys.wallet.address} (session ${keys.session.address}); files in ${o.dir} (its two TEST keys too, unencrypted); server ${o.server}`);
