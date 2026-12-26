@@ -46,11 +46,11 @@ test('W1 off by default: no play tool exists; stray play settings are refused; p
   assert.match(publicSettings({ ...BASE, ...PIN, WYLLS_MCP_PUBLIC_PLAY: 'on', WYLLS_MCP_PUBLIC_GATEWAY: GATEWAY, WYLLS_MCP_PUBLIC_PLAY_HALT: 'relative' }).error, /an absolute file path/);
   assert.match(publicSettings({ ...BASE, ...PIN, WYLLS_MCP_PUBLIC_PLAY: 'on', WYLLS_MCP_PUBLIC_GATEWAY: GATEWAY, WYLLS_MCP_PUBLIC_PLAY_PER_DAY: '0' }).error, /a whole number from 1/);
   const on = publicSettings({ ...BASE, ...PIN, WYLLS_MCP_PUBLIC_PLAY: 'dry-run', WYLLS_MCP_PUBLIC_GATEWAY: `${GATEWAY}/`, WYLLS_MCP_PUBLIC_PLAY_ANONYMOUS: '1', WYLLS_MCP_PUBLIC_PLAY_HALT: '/tmp/HALT',
-    WYLLS_MCP_PUBLIC_PLAY_SESSION_WRITES: '10', WYLLS_MCP_PUBLIC_PLAY_SESSION_RATE: '2/30', WYLLS_MCP_PUBLIC_WORLD_TOOLS: '1', WYLLS_MCP_PUBLIC_WORLD_URL: 'https://world.example' });
+    WYLLS_MCP_PUBLIC_PLAY_SESSION_WRITES: '10', WYLLS_MCP_PUBLIC_PLAY_SESSION_RATE: '2/30', WYLLS_MCP_PUBLIC_WORLD_TOOLS: '1', WYLLS_MCP_PUBLIC_WORLD_URL: 'https://world4.example' });
   assert.equal(on.error, undefined);
   assert.deepEqual([on.play.mode, on.play.gateway, on.play.anonymous, on.play.halt, on.play.limits.sessionWrites, on.play.limits.sessionAttempts, on.play.limits.sessionRate, on.play.limits.globalWritesPerDay, on.worldTools, on.worldUrl],
-    ['dry-run', GATEWAY, true, '/tmp/HALT', 10, 40, { burst: 2, everySecs: 30 }, PLAY_DEFAULTS.globalWritesPerDay, true, 'https://world.example']);
-  assert.match(publicSettings({ ...BASE, WYLLS_MCP_PUBLIC_WORLD_URL: 'http://world.example' }).error, /^WYLLS_MCP_PUBLIC_WORLD_URL: an https origin/);
+    ['dry-run', GATEWAY, true, '/tmp/HALT', 10, 40, { burst: 2, everySecs: 30 }, PLAY_DEFAULTS.globalWritesPerDay, true, 'https://world4.example']);
+  assert.match(publicSettings({ ...BASE, WYLLS_MCP_PUBLIC_WORLD_URL: 'http://world4.example' }).error, /^WYLLS_MCP_PUBLIC_WORLD_URL: an https origin/);
 
   const gw = scriptedGateway();
   const s0 = await playServer(gw, { mode: 'off', worldTools: false });
@@ -67,7 +67,7 @@ test('W1 off by default: no play tool exists; stray play settings are refused; p
 
 test('W2 on: listed with honest annotations; only allow-listed routes are reached; the caller is the single X-Forwarded-For', async () => {
   const gw = scriptedGateway();
-  const s = await playServer(gw, { trustProxy: true, worldUrl: 'https://world.example' });
+  const s = await playServer(gw, { trustProxy: true, worldUrl: 'https://world4.example' });
   try {
     const init = await s.call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } });
     assert.doesNotMatch(init.body.result.serverInfo.title, /read-only/);
@@ -86,7 +86,7 @@ test('W2 on: listed with honest annotations; only allow-listed routes are reache
     const xff = { 'x-forwarded-for': '198.51.100.9, 203.0.113.5' };   // (the right-most entry is the proxy's word)
     const info = await s.tool('get_play_info', {}, { session, headers: xff });
     assert.deepEqual(info.out.operatorPays, { entry: true, firstVillage: true, acts: true, actCommands: ['Harvest', 'Build', 'Train', 'Muster', 'TerritoryClaim'], fee: '10000', marches: false });
-    assert.equal(info.out.server.mode, 'on'); assert.equal(info.out.worldUrl, 'https://world.example'); assert.equal(info.out.sponsorToday.available, true);
+    assert.equal(info.out.server.mode, 'on'); assert.equal(info.out.worldUrl, 'https://world4.example'); assert.equal(info.out.sponsorToday.available, true);
     assert.equal((await s.tool('get_play_relay', {}, { session, headers: xff })).out.body.feePayer, POOL);
     assert.equal((await s.tool('get_play_act_context', { wallet: PLAYER }, { session, headers: xff })).out.body.fee_payer, POOL);
     assert.equal((await s.tool('get_play_transaction', { signature: 'S'.repeat(88) }, { session, headers: xff })).out.body.state, 'landed');

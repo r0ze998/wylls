@@ -10,23 +10,19 @@
 //   A5 a HALT file is said before an order is tried, and stops it     A6 a client that starts again for every order keeps one place
 //   A7 two clients of one player on one computer (every window of an AI program starts a bridge of its own over the same folder): one player     A8 at the same moment too
 //   A9 to look costs the other client nothing     A10 a HALT file, and a client that gives the call up, stop an order until it leaves
-//   A11 a client that stood still until another one went on sends nothing more; it says so, or that its order may have left     A12 so does one that cannot write any more
-//   A13 a call that waited behind another one of its own client has waited: it does not begin its 30 seconds anew     A14 the world does not answer: every play tool says so
+//   A11 a client that stood still until another one went on sends nothing more; it says so, or that its order may have left     A12 so does one that cannot write any more; before the order is signed, the turn stays free
+//   A13 a call that waited behind another one of its own client has waited: it does not begin its 30 seconds anew     A14 the world, or the server, does not answer, or the world's address only sends visitors on: every play tool says so
 //   A15 the call after one that was given up waits for room at the server as ever     A16 a player never runs out of calls     A17 the day whose orders are counted is the operator's
 //   A18 a call that is given up, or halted, while its bridge still connects or waits for room at the server, waits no longer
 //   A19 the server fails after it passed an order on: not known     A20 play_status finds out what became of an order
-//   A21, A22 an order that got too old on its way, or while it waited for room, is signed anew     A23 no new session: not sent     A24 the gateway's own "not yet"
+//   A21, A22 an order that got too old on its way, or while it waited for room, is signed anew; what is said to that one counts     A23 no new session: not sent     A24 the gateway's own "not yet"
 //   A25 what is asked for before an order is signed does not come: nothing left, nothing is held back
-//   A16 a player never runs out of calls     A17 the day whose orders are counted is the operator's     A18 a call that the client gives up waits no longer, whichever it is
-//   A19 the server fails after it passed the order on: not known     A20 what became of an order is told without another order
-//   A21 an order that got too old on its way is signed anew, in the same call     A22 one that waited long for room is signed after the wait
-//   A23 the server ends the session and opens no new one: nothing left     A24 a first village that comes too soon after the entry keeps its place
-//   A25 the server does not say what to sign: no order is held back for that
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { marchWorld } from '../e2e/march-world.mjs';
+import { HOST } from '../../../../permutation-gateway/screens/w4/operator.mjs';
+import { marchWorld, SENDS_ON } from '../e2e/march-world.mjs';
 import { createStdioHandler, BRIDGE_TOOLS } from '../src/play-bridge.mjs';
 import { NEVER_OFFERED } from '../src/play-march.mjs';
 import { playerTurn } from '../src/player-turn.mjs';
@@ -215,7 +211,7 @@ const when = (g, at, then) => { const was = g.op.fetch; g.op.fetch = async (url,
 const full = g => g.server.gate.globalBucket.drain('all', 1_000);
 /** [when it is stopped, how many of the player's sends of the day it counts as, how long its own gap to the next one is, the order with a stop then]. */
 const MOMENTS = [
-  ['while it waits for its turn', 0, 0, async (g, p, stop, ask) => { let end; const other = playerTurn(p.dir).alone(() => new Promise(r => { end = r; })), r = ask(); await new Promise(r => setTimeout(r, 50)); await stop(); const said = await r; end(); await other; return said; }],
+  ['while it waits for its turn', 0, 0, async (g, p, stop, ask) => { let end; const other = playerTurn(p.dir).alone(() => new Promise(r => { end = r; })), r = ask(); await new Promise(r => setTimeout(r, 50)); await stop(); const at = performance.now(), said = await r; assert.ok(performance.now() - at < 15_000, 'it waits no longer: the 30 seconds are not waited out'); end(); await other; return said; }],
   ['while the world is looked at', 0, 0, (g, _p, stop, ask) => { when(g, /^\/h\//, stop); return ask(); }],
   // (stopped that late, it counts as a try: one of the player's own sends of the day, and the gap between two of them)
   ['while the operator is asked for what is to be signed', 1, 30, (g, _p, stop, ask) => { when(g, /\/context$/, stop); return ask(); }],
@@ -305,6 +301,13 @@ test('A12 the player\'s files cannot be written any more once an order has left 
   assert.match((await tell(b, 'play_act', { choice })).why, /one action per turn/); assert.equal((await tell(b, 'play_status')).lastOrders[0].state, 'landed'); assert.equal(g.handed.length, 1);
 }));
 
+test('A12b the player\'s files cannot be written before its order is signed (a full disk): it hears that nothing was sent, and the same turn can be used once there is room', () => run({}, async g => {
+  const p = g.player('a', RICH), b = g.bridge(p), choice = await act(g), inTheWay = path.join(p.dir, 'devnet-budget.json.tmp');
+  mkdirSync(inTheWay); const { error } = await tell(b, 'play_act', { choice }); rmdirSync(inTheWay);
+  assert.deepEqual([error.code, error.sent, g.handed], ['EISDIR', false, []], JSON.stringify(error));
+  assert.deepEqual(said(await tell(b, 'play_act', { choice })), ['act', 'landed', true, null]);
+}));
+
 test('A13 a call that waited behind another one of its own client, and then finds another client at work: its 30 seconds count from when it came', () => run({}, async g => {
   const p = g.player('a', RICH), b = g.bridge(p), turn = path.join(p.dir, 'bridge.turn'), now = Date.now; let later = 0, second; await tell(b, 'play_status');
   when(g, /^\/h\//, async () => { second = tell(b, 'play_status'); await new Promise(r => setTimeout(r, 5)); later = 31_000; writeFileSync(turn, '1 another-client at-work 1'); });
@@ -338,6 +341,19 @@ test('A14 the world does not answer just then: each play tool says so and that n
   assert.deepEqual(g.handed, []); g.op.fetch = fetch; assert.equal((await tell(b, 'play_act', { choice })).outcome, 'landed');
 }));
 
+test('A14c the world\'s address only sends visitors on: each play tool says so, where to, and what to start the bridge with; also where the server named it', async () => {
+  for (const named of [false, true]) await run(named ? { worldUrl: SENDS_ON } : {}, async g => {
+    const p = g.player('a', RICH), b = g.bridge(p, named ? {} : { herald: SENDS_ON });
+    for (const [name, args] of [['play_status'], ['play_options'], ['play_act', { choice: 'suggested' }]]) {
+      const { error } = await tell(b, name, args); assert.deepEqual([error?.code, error?.sent], ['WrongWorldAddress', false], name);
+      assert.match(error.message, /https:\/\/world\.example,? only sends its visitors on, to https:\/\/w4\.example, and this bridge follows no redirect: nothing was sent\. .*World 4 at world4\.….*\(--herald\)$/, name);
+      assert.equal(/that the MCP server names/.test(error.message), named); assert.equal(/tell the server's operator/.test(error.message), named);
+    }
+    assert.deepEqual(g.handed, []); const own = g.bridge(p, { herald: HOST });
+    assert.deepEqual([(await tell(own, 'play_status')).world.address, (await tell(own, 'play_act', { choice: await act(g) })).outcome], [HOST, 'landed']);
+  });
+});
+
 test('A14b the public server itself does not answer when a client starts: each play tool says that it was the server, and that nothing was sent', () => run({}, async g => {
   const p = g.player('a', RICH); g.bridge(p); const choice = await act(g), b = g.bridge(p), inner = globalThis.fetch;
   globalThis.fetch = async (url, init) => (new URL(String(url)).pathname === '/public/mcp' ? new Response('', { status: 503 }) : inner(url, init));
@@ -351,6 +367,13 @@ test('A15 the call after an order that was given up is not stopped with it: it w
   assert.equal((await b.callTool('play_act', { choice }, { signal: stop.signal })).structuredContent.error.code, 'Cancelled');
   nextCall('get_play_info', () => noRoom(3)); g.waited = async ms => { waited += ms; g.clock.t += ms / 1000; };
   const s = await tell(b, 'play_status'); assert.deepEqual([s.you?.entered, s.server?.mode, waited], [true, 'on', 3000], JSON.stringify(s));
+}));
+
+test('A15b who the server is, is asked once when a client starts, and once more for each look: each request counts for the player\'s day', () => run({}, async g => {
+  const p = g.player('a', RICH); g.bridge(p); const choice = await act(g), inner = globalThis.fetch; let asked = 0;
+  globalThis.fetch = (url, init) => { if (new URL(String(url)).pathname === '/public/mcp' && JSON.parse(init.body).params?.name === 'get_play_info') asked += 1; return inner(url, init); };
+  const count = async (name, args) => { const was = asked, r = await g.ask(name, args); assert.equal(r.ok, undefined, JSON.stringify(r)); return asked - was; };
+  g.bridge(p); assert.deepEqual([await count('play_act', { choice }), await count('play_options'), await count('play_status')], [1, 1, 1]);
 }));
 
 test('A16 a player never runs out of calls: after thousands of them play_act still acts', () => run({}, async g => {

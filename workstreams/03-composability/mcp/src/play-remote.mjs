@@ -43,6 +43,15 @@ export function heraldUrl(text, name = '--herald') {
   return u.origin;
 }
 
+/** Where the answer `r` of the address `from` only sends its visitor on to (that origin): nothing here follows a redirect. Null for every other answer. */
+export function sentOn(r, from) {
+  if (!(r.status >= 300 && r.status < 400)) return null;
+  try { const { origin } = new URL(r.headers.get('location') ?? '', from); return origin === new URL(from).origin ? null : origin; } catch { return null; }
+}
+/** Said when the world's address `at` only sends its visitors on (`to`). `named`: the server named that address, not the player. */
+export const sendsOnSays = ({ at, to, named }) => `${named ? `the world's address that the MCP server names, ${at},` : at} only sends its visitors on, to ${to}, and this bridge follows no redirect: nothing was sent. `
+  + `A world answers at an address of its own (World 4 at world4.…; world.… only sends on): ${named ? 'tell the server\'s operator, and until that is put right ' : ''}start the bridge with that one (--herald)`;
+
 /**
  * The bridge's client of the public MCP server: Streamable HTTP, one JSON-RPC message per POST, a JSON answer.
  * `call(name, args)` → `{ok: true, value}` (the tool's structured answer) | `{ok: false, error: {code, message, sent, …}}`
@@ -57,8 +66,9 @@ export function createRemote({ url, token = null, fetch: f = (...a) => globalThi
   async function post(msg) {
     const headers = { 'content-type': 'application/json', accept: 'application/json', 'mcp-protocol-version': version,
       ...(token ? { authorization: `Bearer ${token}` } : {}), ...(session && msg.method !== 'initialize' ? { 'mcp-session-id': session } : {}) };
-    const res = await f(url, { method: 'POST', headers, body: JSON.stringify(msg), redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
-    const text = await res.text();
+    const res = await f(url, { method: 'POST', headers, body: JSON.stringify(msg), redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
+    const text = await res.text(), to = sentOn(res, url);
+    if (to) throw new Error(`${new URL(url).origin} only sends its visitors on, to ${to}, and this bridge follows no redirect: start it with the MCP server's own address (--server)`);
     let body = null; try { body = text ? JSON.parse(text) : null; } catch { body = null; }
     return { status: res.status, body, retryAfter: Number(res.headers.get('retry-after')) || null, sessionId: res.headers.get('mcp-session-id') };
   }

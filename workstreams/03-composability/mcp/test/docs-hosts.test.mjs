@@ -52,7 +52,7 @@ test('H1 the check itself: a planned Wylls host is found with and without a sche
     assert.ok(hostsOf(bad).some(h => !owned(h)), bad);
   }
   for (const good of ['http://127.0.0.1:41961/public/mcp', 'http://[::1]:1/', 'https://mcp.example.invalid', 'https://<mcp host>/public/mcp', 'claude mcp add wylls <MCP_URL>', 'the scope wylls.public',
-    'https://github.com/r0ze998/wylls', 'https://world.example/gw', 'http://localhost:1', 'https://x',
+    'https://github.com/r0ze998/wylls', 'https://world4.example/gw', 'http://localhost:1', 'https://x',
     'node bin/wylls-mcp-play.mjs --server <MCP_URL>', 'git clone https://github.com/r0ze998/wylls.git', '"schema":"wylls.ws03.receipt"', 'https://wylls-mcp-play.invalid/gw', 'systemctl status wylls-mcp.service']) {
     assert.deepEqual(hostsOf(good).filter(h => !owned(h)), [], good);
   }
@@ -66,6 +66,12 @@ test('H2 no document, template or program of the public MCP names a host that so
     for (const h of hostsOf(line)) if (!owned(h)) found.push(`${f}:${i + 1} ${h}`);
   });
   assert.deepEqual([...new Set(found)], []);
+});
+
+test('H4 the world\'s address is given in the form where the world itself answers: `world.` only sends visitors on, and nothing here follows a redirect', () => {
+  const bad = files().flatMap(f => readFileSync(path.join(root, f), 'utf8').split('\n').flatMap((line, i) => (hostsOf(line).some(h => h.startsWith('world.')) ? [`${f}:${i + 1} ${line.trim().slice(0, 100)}`] : [])));
+  // (the one that a test world has for just that)
+  assert.deepEqual(bad.map(x => x.split(' ')[0].split('/').at(-1).split(':')[0]), ['march-world.mjs'], bad.join('\n'));
 });
 
 test('H3 the connect sections say that there is no public address yet; once KNOWN holds one they must not', () => {

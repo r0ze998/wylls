@@ -19,7 +19,7 @@ Placeholders, used the same way everywhere below. Nothing in this file is a live
 | `<REPO>` | the absolute path of your checkout of this repository |
 | `<MCP_URL>` | the public MCP endpoint, `https://<mcp host>/public/mcp`. **None exists yet**; the operator will give it to you once there is one |
 | `<MCP_KEY>` | a key for that endpoint, if the operator gives you one: a token of the form `wylls_pk_<id>_<secret>`, shown once. World 4's own settings also let callers without a key read |
-| `<WORLD_URL>` | World 4's public page and data address. **None is announced yet** |
+| `<WORLD_URL>` | World 4's public page and data address: the one that begins with `world4.`. (`world.` only sends visitors on to it: a browser goes along, the programs here do not and say so.) **None is announced yet** |
 | `<WORLD4_SEASON_ADDRESS>` | the address of World 4's world record, published by the operator with `<WORLD_URL>` |
 
 Everything here is a **test**: Path A is a match inside one process, Paths B and C are Solana devnet, a test network with no money value. Never put a real key in any of these files or commands.

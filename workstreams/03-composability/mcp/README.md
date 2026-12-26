@@ -185,7 +185,7 @@ git clone https://github.com/r0ze998/wylls
 The starter bot plays through the same bridge: `node examples/external-ai-starter-bot/play.mjs --url <MCP_URL>` (its README, "Playing").
 
 Node ≥ 20, on macOS or Linux (on Windows only inside WSL: Windows has no file modes that keep the key files private; not tried
-yet). Options: `--herald https://<the world's host>` (default: the address the server names), `--dir <absolute dir>`
+yet). Options: `--herald https://<the world's host>` (default: the address the server names; it is the one where the world itself answers, `world4.…` for World 4: `world.…` only sends visitors on, and the bridge follows no redirect), `--dir <absolute dir>`
 (default `~/.wylls-mcp-play/<server host>`), `--nation 0-5`, `--token-file <0600 file>` (a public key, when the server
 asks for one), `--max-sends-day 48`, `--max-marches-day 4` (0: none, 10 at most), `--min-gap-ms 20000`. `touch <dir>/HALT` stops every
 send, also of an order that is already waiting.
@@ -236,7 +236,7 @@ How it works, and what it cannot do:
 - **An order that gets too old on its way is signed anew.** A signed order can land for about half a minute. When it has waited
   over 15 seconds for room at the server, or the world's gateway answers that its blockhash is over, nothing was sent: the
   bridge makes it once more in the same call, and it counts as one send. A second time, or for a march, the answer is
-  `not-sent` with `BlockhashExpired`, and the order can be asked for again (a march a few turns later).
+  `not-sent` with `BlockhashExpired`, and the order can be asked for again (a march from the next turn on).
 - **A server that does not answer is no word on the order.** When this server, the herald or the gateway cannot be asked just
   then, before the order leaves, nothing is held back: the bridge rests for half a minute at most. When that happens after the
   order was handed over, it is `unknown` and never sent again; `play_status` says later what became of it (`lastOrders`:

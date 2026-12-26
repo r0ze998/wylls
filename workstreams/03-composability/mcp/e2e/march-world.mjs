@@ -19,6 +19,8 @@ import { playServer, GATEWAY, HERALD } from '../test/play-fixture.mjs';
 import { createRemote } from '../src/play-remote.mjs';
 import { createBridge } from '../src/play-bridge.mjs';
 
+/** An address that only sends its visitors on to the world's own, as node's fetch gives it: followed, refused or handed over, as the caller says (`redirect`). */
+export const SENDS_ON = 'https://world.example';
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const freeSite = v => Array.from({ length: v.siteCount }, (_, s) => s).find(s => v.siteMirror[s].state === 0);
 /** Keeps of other nations within `d` provinces of `x` that can be taken at all (those of the heartland cannot). */
@@ -29,9 +31,9 @@ export const onlyKeeps = (w, keep) => { for (const v of w.provinces()) v.keep.tr
 /**
  * → `{w, op, clock, server, player, bridge, ask, until, pass, close}`. `clock.t`: the world's time in seconds (nothing moves by
  * itself); `op`: the operator (`op.over`: its switches, `op.seen.marches`: what it was asked); `mode`, `limits`: the server's
- * play settings; `keeper()`: seconds after a turn's end until a province is resolved.
+ * play settings, `worldUrl`: the world's address as it names it; `keeper()`: seconds after a turn's end until a province is resolved.
  */
-export async function marchWorld({ seed = 'w4', turn = FIRST_TURN + 1, into = 400, keeper = null, mode = 'on', limits = {} } = {}) {
+export async function marchWorld({ seed = 'w4', turn = FIRST_TURN + 1, into = 400, keeper = null, mode = 'on', limits = {}, worldUrl = HOST } = {}) {
   const real = globalThis.fetch, clock = { t: GENESIS_TS + TURN_SECS * turn + into };
   const w = await createW4({ seed, now: () => clock.t, ...(keeper ? { resolveAfter: keeper } : {}) }), op = operatorOf(w, clock);
   const landed = new Map(), acts = [];
@@ -52,9 +54,10 @@ export async function marchWorld({ seed = 'w4', turn = FIRST_TURN + 1, into = 40
     const own = u.pathname.startsWith('/f/tx/') ? landed.get(decodeURIComponent(u.pathname.slice(6))) : null;
     return own ? json(200, me.quiet ? { state: 'pending' } : { state: own, slot: 9 }) : op.fetch(`${OPERATOR}${rest}`, init);
   } };
-  const server = await playServer(gw, { mode, limits, program: w.program, clock: { get t() { return clock.t * 1000; } }, worldUrl: HOST, herald: createHerald({ base: HERALD, fetch: gw.fetch }) });
+  const server = await playServer(gw, { mode, limits, program: w.program, clock: { get t() { return clock.t * 1000; } }, worldUrl, herald: createHerald({ base: HERALD, fetch: gw.fetch }) });
   // (the player's own computer: the world's public address, the server on its port, and nothing else)
-  globalThis.fetch = async (url, init) => { const { origin } = new URL(String(url)); if (origin === HOST) return op.fetch(url, init); if (origin === server.origin) return real(url, init); throw new TypeError(`${origin}: nothing else is asked`); };
+  const sendsOn = ({ pathname, search }, init) => { const to = `${HOST}${pathname}${search}`; if (init?.redirect === 'error') throw new TypeError('fetch failed'); return init?.redirect === 'manual' ? new Response(null, { status: 307, headers: { location: to } }) : op.fetch(to, init); };
+  globalThis.fetch = async (url, init) => { const u = new URL(String(url)), { origin } = u; if (origin === HOST) return op.fetch(url, init); if (origin === SENDS_ON) return sendsOn(u, init); if (origin === server.origin) return real(url, init); throw new TypeError(`${origin}: nothing else is asked`); };
   const root = mkdtempSync(path.join(tmpdir(), 'mcp-march-'));
   let live = null, who = null;
   const ask = async (name, args = {}) => (await live.callTool(name, args)).structuredContent;
@@ -81,11 +84,11 @@ export async function marchWorld({ seed = 'w4', turn = FIRST_TURN + 1, into = 40
       return { name, nation, home: at, H, dir: path.join(root, name), keys };
     },
     /** Its bridge, started (again, over the same directory: after a restart; without `p`: the last player's). One at a time. */
-    bridge(p = who, { limits: own = {}, deps = {} } = {}) {
+    bridge(p = who, { limits: own = {}, deps = {}, herald = null } = {}) {
       live?.close(); who = p;
       mkdirSync(p.dir, { recursive: true });
       const wait = async ms => { await me.waited?.(ms); };
-      live = createBridge({ remote: createRemote({ url: server.url, wait }), keys: p.keys, dir: p.dir, nation: p.nation, now: () => clock.t * 1000, limits: own,
+      live = createBridge({ remote: createRemote({ url: server.url, wait }), keys: p.keys, dir: p.dir, herald, nation: p.nation, now: () => clock.t * 1000, limits: own,
         deps: { followTries: 2, relayPendingWaitMs: 0, marches: { tries: 2, every: 0 }, wait, ...deps } });
       return live;
     },

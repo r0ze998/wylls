@@ -14,6 +14,8 @@
 //
 // A world that is behind its clock is reported (WARN), and is a failure only over --max-behind: give it before an opening.
 // So is a clock of this machine that differs from the server's: then nobody can say how old the world is.
+// The world's own address, which the server names for the players' bridges, is asked once too (one GET): one that only sends
+// its visitors on is a failure (no bridge follows it); one that does not answer from here is a warning, a failure with --max-behind.
 // A data server that has stopped reading the chain, a file that should be there and is not, and an answer with nothing in
 // it are failures always. Exit 0: no check failed (the last line says OK only when there was no warning either). 1: one
 // did. 64: wrong arguments. Node >= 20 built-ins only.
@@ -23,6 +25,7 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { compileMessage, wireTransaction } from '../../../../permutation-server/web/sdk/solana-tx.mjs';
 import { encode } from '../../../../permutation-server/web/sdk/base58.mjs';
+import { sentOn } from '../src/play-remote.mjs';
 
 const VERSION = '2025-11-25';
 /** What an answer of 25,000 tokens is, roughly, in characters: some clients cut there. */
@@ -85,10 +88,10 @@ function lookalike({ payer, who, program, blockhash }) {
 
 /**
  * The pass. → `{ok, rows: [{id, what, result: PASS|WARN|FAIL|SKIP, ms, …}], world, asOf, play}`.
- * `fetch`, `now`, `wait` and `log` can be given (tests). `stamped`: whether the time on the server's answers (HTTP `Date`) can
+ * `fetch`, `now`, `wait` and `log` can be given (tests); `visit`: the `fetch` for the world's own address, which the server names. `stamped`: whether the time on the server's answers (HTTP `Date`) can
  * be held against `now` (a stand-in's world has a clock of its own, its answers carry this machine's).
  */
-export async function smoke({ url, token = null, readsOnly = false, maxBehind = null, expect = {}, fetch: f = (...a) => globalThis.fetch(...a), now = Date.now, stamped = now === Date.now, wait = ms => new Promise(r => setTimeout(r, ms)), log = () => {} }) {
+export async function smoke({ url, token = null, readsOnly = false, maxBehind = null, expect = {}, fetch: f = (...a) => globalThis.fetch(...a), now = Date.now, stamped = now === Date.now, wait = ms => new Promise(r => setTimeout(r, ms)), log = () => {}, visit = (...a) => globalThis.fetch(...a) }) {
   const rows = [];
   let session = null, id = 0, version = null;
   const clean = v => (token ? JSON.parse(JSON.stringify(v).replaceAll(token, '[token]')) : v);
@@ -99,10 +102,11 @@ export async function smoke({ url, token = null, readsOnly = false, maxBehind = 
       const t0 = performance.now();
       let res, text;
       // (no answer is an answer of this pass: the check at this place fails, and the report is still written)
-      const lost = e => ({ status: 0, body: null, chars: 0, ms: Math.round(performance.now() - t0), session: null, lost: `no answer: ${e.cause?.code ?? e.name}` });
-      try { res = await f(url, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(45_000), body: JSON.stringify({ jsonrpc: '2.0', ...(notify ? {} : { id: ++id }), method, ...(params ? { params } : {}) }),
+      const lost = says => ({ status: 0, body: null, chars: 0, ms: Math.round(performance.now() - t0), session: null, lost: says });
+      try { res = await f(url, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(45_000), body: JSON.stringify({ jsonrpc: '2.0', ...(notify ? {} : { id: ++id }), method, ...(params ? { params } : {}) }),
         headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(version ? { 'mcp-protocol-version': version } : {}), ...(session ? { 'mcp-session-id': session } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) } });
-        text = await res.text(); } catch (e) { return lost(e); }
+        text = await res.text(); } catch (e) { return lost(`no answer: ${e.cause?.code ?? e.name}`); }
+      const to = sentOn(res, url); if (to) return lost(`it only sends its visitors on, to ${to}: this pass follows no redirect`);
       const retry = Number(res.headers.get('retry-after'));
       // (a limit is waited out as an honest client does, not reported as a fault)
       if (res.status === 429 && i < 4 && retry > 0 && retry <= 30) { await wait(retry * 1000); continue; }
@@ -126,6 +130,15 @@ export async function smoke({ url, token = null, readsOnly = false, maxBehind = 
   const sameText = r => { try { return JSON.stringify(JSON.parse(r.body.result.content[0].text)) === JSON.stringify(r.out); } catch { return false; } };
   /** Why a tool's answer is not the one hoped for, in the server's own words. */
   const why = r => { if (r.lost) return r.lost; const e = r.out?.error ?? r.body?.error; return `HTTP ${r.status}, ${[e?.code, e?.data?.reason, e?.message].filter(Boolean).join(': ').slice(0, 200) || JSON.stringify(r.out ?? r.body).slice(0, 200)}`; };
+  /** What stands where a player's bridge would read the world → [result, detail]. */
+  const worldAt = async at => {
+    if (!at) return ['WARN', 'it names none (WYLLS_MCP_PUBLIC_WORLD_URL): every player has to give it (--herald)'];
+    const none = maxBehind === null ? 'WARN' : 'FAIL';
+    let r, record; try { r = await visit(`${at}/h/season`, { redirect: 'manual', credentials: 'omit', signal: AbortSignal.timeout(15_000) }); record = await r.json().catch(() => null); } catch (e) { return [none, `${at}: no answer: ${e.cause?.code ?? e.name}`]; }
+    const to = sentOn(r, at); if (to) return ['FAIL', `${at} only sends its visitors on, to ${to}: a bridge follows no redirect, name the address where the world itself answers (WYLLS_MCP_PUBLIC_WORLD_URL)`];
+    if (!record?.programId) return [none, `${at}: HTTP ${r.status}, no record of a world`];
+    return !world?.programId || record.programId === world.programId ? ['PASS'] : ['FAIL', `${at} is the world of ${record.programId}, not the one that is read here`];
+  };
   const end = extra => ({ ok: !rows.some(r => r.result === 'FAIL'), rows, ...clean(extra) });
   let world = null, asOf = null, play = null;
 
@@ -216,6 +229,7 @@ export async function smoke({ url, token = null, readsOnly = false, maxBehind = 
   if (!check('A6', 'every play tool is listed', plays.length === 0, { detail: plays.length ? `missing: ${plays.join(', ')}` : undefined })) return skip('a play tool is missing: nothing is submitted');
   const info = await tool('get_play_info'), mode = info.out?.server?.mode ?? null;
   if (!check('C1', 'get_play_info answers', info.isError === false && mode !== null, { ms: info.ms, detail: info.isError === false ? `mode ${mode}` : why(info) })) return end({ world, asOf, play });
+  const [stands, detail] = await worldAt(info.out.worldUrl); note('C1b', 'the world answers at the address the server names for it', stands, { detail });
   if (mode !== 'dry-run') return skip(`the server's mode is "${mode}", not "dry-run": nothing is submitted`);
   play = { tested: true, mode, operatorPays: info.out.operatorPays ?? null, today: info.out.server.today ?? null };
   if (info.out.server.paused) return skip('the operator has paused play');
@@ -272,9 +286,11 @@ export async function standIn({ mode = 'dry-run', turn = 31, publicLimits = {}, 
   const state = { record, standings: { v: 1, bell: 30, factions: nat.map(faction => ({ faction, provinces: 11 })) }, nations: { v: 1, stances: nat.map(() => Array(6).fill(1)), proposals: [], expelled: [], domesticRaids: [] },
     sieges: { v: 1, bell: 30, sieges: [], keeps: [] }, provinces: { '1,0': { p: 1, q: 0, siteCount: 12, sites: new Uint8Array(12), siteMirror: [], entries: [], terrain: new Uint8Array(61), resource: new Uint8Array(61), keep: { tile: 1, holder: 0, contender: 255, progress: 0, required: 36, troops: 100, flags: 0, consolidatedUntilBell: 0 } } },
     rings: { 2: ring }, keeps: { '1,0': { v: 1, p: 1, q: 0, holder: 0, holders: [] } }, days: { 0: [] }, events: [{ seq: '1', bell: 0, kind: 1, decoded: { name: 'ANNOUNCE' } }], wide: true };
-  const s = await playServer(gw, { mode, state, publicLimits, limits: marches ? { globalMarchesPerDay: marches } : {} });
+  const s = await playServer(gw, { mode, state, publicLimits, worldUrl: 'https://world4.example', limits: marches ? { globalMarchesPerDay: marches } : {} });
   s.clock.t = (record.genesisTs + turn * 600 + 40) * 1000;
-  return { url: s.url, gw, server: s, now: () => s.clock.t, close: s.close };
+  /** What answers at the world's own address (this machine only: nothing is asked of a network). */
+  const visit = async () => new Response(JSON.stringify({ v: 1, programId: record.programId, cluster: record.cluster }), { headers: { 'content-type': 'application/json' } });
+  return { url: s.url, gw, server: s, now: () => s.clock.t, visit, close: s.close };
 }
 
 const USAGE = 'usage: world4-smoke.mjs (--url <https://host | http://127.0.0.1:port> | --stand-in) [--token-file <file>] [--reads-only] [--max-behind <turns>] [--expect-program <id>] [--expect-cluster <name>] [--expect-world <id>] [--out <report.json>]';
@@ -288,7 +304,7 @@ export async function main(argv, { out = console.log, err = console.error } = {}
   const local = v['stand-in'] ? await standIn() : null;
   try {
     const started = new Date().toISOString();
-    const r = await smoke({ url: local?.url ?? url, token, readsOnly: v['reads-only'], maxBehind, expect: { program: v['expect-program'], cluster: v['expect-cluster'], world: v['expect-world'] }, now: local?.now ?? Date.now, log: out });
+    const r = await smoke({ url: local?.url ?? url, token, readsOnly: v['reads-only'], maxBehind, expect: { program: v['expect-program'], cluster: v['expect-cluster'], world: v['expect-world'] }, now: local?.now ?? Date.now, log: out, ...(local ? { visit: local.visit } : {}) });
     out(`\n${lastLine(r, { local: !!local })}`);
     if (r.asOf) out(r.asOf.says);
     if (v.out) writeFileSync(v.out, `${JSON.stringify({ started, target: local ? 'stand-in' : new URL(url).host, ...r }, null, 2)}\n`);

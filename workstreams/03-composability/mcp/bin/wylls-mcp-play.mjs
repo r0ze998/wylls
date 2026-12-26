@@ -3,7 +3,7 @@
 // its own resident: a STDIO MCP server on the player's own machine.
 //
 //   node workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs --server https://<mcp host>/public/mcp
-//        [--herald https://<the world's host>]   the world's public address (default: the one the server names)
+//        [--herald https://<the world's host>]   the world's public address, where it answers by itself (default: the one the server names)
 //        [--dir <absolute dir>]                  this player's files (default ~/.wylls-mcp-play/<server host>)
 //        [--nation 0-5]                          the nation to enter (default: from the player's address)
 //        [--token-file <file>]                   a public API key, when the server asks for one (never on argv)

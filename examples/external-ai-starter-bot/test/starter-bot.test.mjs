@@ -244,6 +244,9 @@ test('error answers: JSON-RPC errors, HTTP refusals and tool refusals each keep 
 }));
 
 test('a wrong address says so: 404 names the endpoint; an initialize without a version is refused', async () => {
+  // (one that only sends its visitors on: said at once, with where to; nothing is followed, and nothing asked again)
+  const asked = [], moved = createMcpClient({ url: 'https://old.example', sleep: async () => { asked.push('again'); }, fetch: async (_url, init) => { asked.push(init.redirect); return new Response(null, { status: 308, headers: { location: 'https://mcp.example/public/mcp' } }); } });
+  await rejectsWith(moved.initialize(), 'BadUrl', e => assert.match(e.message, /^this address only sends its visitors on, to https:\/\/mcp\.example, /)); assert.deepEqual(asked, ['manual']);
   await withMock({}, async m => {
     const wrong = createMcpClient({ url: `${m.url}/somewhere/else`, sleep: async () => {} });
     await rejectsWith(wrong.initialize(), 'HttpError', e => { assert.equal(e.status, 404); assert.match(e.message, /MCP endpoint/); });

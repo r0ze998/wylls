@@ -2,6 +2,7 @@
 // no key is made, read or used here (the signing path is test/play-bridge-e2e.test.mjs, a key test). Scripted answers only.
 //   P1 arguments: the server URL (https, or loopback http), the world's address, the player's directory, limits
 //   P2 the remote client: one session, a 429 waited out, an ended session opened again once, refusals named
+//   P2d an address that only sends its visitors on
 //   P3 the gateway shim: one gateway route ↔ one play tool; a server refusal that sent nothing is the gateway's RateLimited;
 //      dry-run is a refusal; a lost answer of a write is a network failure (never "refused"); nothing else is fetched
 //   P4 MCP over stdio by hand: initialize, tools/list, tools/call, ping, notifications, bad lines; HALT stops play_act only
@@ -27,8 +28,8 @@ test('P1 arguments', () => {
   assert.equal(serverUrl('https://mcp.example'), 'https://mcp.example/public/mcp', 'the path may be left out');
   assert.equal(serverUrl('http://127.0.0.1:41871/public/mcp'), 'http://127.0.0.1:41871/public/mcp');
   for (const bad of ['http://mcp.example/public/mcp', 'https://u:p@mcp.example/', 'https://mcp.example/public/mcp?k=1', 'ftp://x', 'nope']) assert.throws(() => serverUrl(bad), /--server/, bad);
-  assert.equal(heraldUrl('https://world.example/'), 'https://world.example');
-  for (const bad of ['http://world.example', 'https://world.example/h', 'https://world.example/?a=1']) assert.throws(() => heraldUrl(bad), /--herald/, bad);
+  assert.equal(heraldUrl('https://world4.example/'), 'https://world4.example');
+  for (const bad of ['http://world4.example', 'https://world4.example/h', 'https://world4.example/?a=1']) assert.throws(() => heraldUrl(bad), /--herald/, bad);
   const o = parseArgs(['--server', 'https://mcp.example'], { home: '/home/u' });
   assert.deepEqual(o, { server: 'https://mcp.example/public/mcp', herald: null, dir: '/home/u/.wylls-mcp-play/mcp.example', nation: null, tokenFile: null, maxSendsDay: 48, maxMarchesDay: 4, minGapMs: 20_000 });
   const p = parseArgs(['--server', 'http://127.0.0.1:41871', '--herald', 'https://w.example', '--dir', '/tmp/x', '--nation', '5', '--max-sends-day', '10', '--max-marches-day', '0', '--min-gap-ms', '5000', '--token-file', '/t']);
@@ -136,6 +137,16 @@ test('P2c an order is told as "not sent" when it is known that the server never 
   let given = false; const two = server(async () => { given = true; }); two.doors.push(full('rate', 5)); two.script.push(res(200, { result: { isError: false, structuredContent: { is: 'info' } } }));
   const [first, second] = await Promise.all([two.remote.call('get_play_info', {}, { stopped: () => given }), two.remote.call('get_play_info', {})]);
   assert.deepEqual([first.ok, first.error?.code, second], [false, 'RateLimited', { ok: true, value: { is: 'info' } }]);
+});
+
+test('P2d an address that only sends its visitors on is no MCP server: said with the address it sends to, and nothing is followed', async () => {
+  const asked = []; let to = 'https://mcp.example/public/mcp';
+  const remote = createRemote({ url: 'https://old.example/public/mcp', wait: async () => {}, fetch: async (url, init) => { asked.push([url, init.redirect]); return new Response(null, { status: 307, headers: to ? { location: to } : {} }); } });
+  const { error } = await remote.call('get_play_info', {});
+  assert.deepEqual([error.code, error.sent, error.message], ['ServerUnavailable', false, 'the MCP server did not answer: https://old.example only sends its visitors on, to https://mcp.example, and this bridge follows no redirect: start it with the MCP server\'s own address (--server)']);
+  assert.deepEqual(asked, [['https://old.example/public/mcp', 'manual']]);
+  // (to another page of its own, or nowhere: it is told as any other answer that is none)
+  for (to of ['/elsewhere', null, 'http://']) assert.match((await remote.call('get_play_info', {})).error.message, /the server refused the connection \(HTTP 307\)$/);
 });
 
 test('P3 the gateway shim: one route, one tool; refusals keep their meaning; nothing else is fetched', async () => {

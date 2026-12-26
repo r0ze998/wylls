@@ -174,6 +174,7 @@ console.log(r.ok ? r.value.standings.factions : r.error);
 | `code` | Meaning | What to do |
 |---|---|---|
 | `Network`, `Timeout` | no answer from the address | check `<MCP_URL>`; the bot retries reads by itself |
+| `BadUrl` | not an http(s) address, or one that only sends its visitors on (the message says where to) | use the MCP server's own address |
 | `HttpError` 404 | the address is not the MCP endpoint | give the origin only, or the full path ending in `/public/mcp` |
 | `NotAllowed` | the server asks for an API key, or refused this one | set `WYLLS_MCP_KEY` |
 | `RateLimited`, `QuotaExceeded` | too many calls | raise `--interval-ms`; a quota resets daily |

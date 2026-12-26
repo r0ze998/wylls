@@ -75,7 +75,7 @@ test('play: only on purpose, beside the gateway, with a halt file and the proxy 
   assert.match(check(0o600, { extra: PLAY.filter(x => !x.includes('TRUST_PROXY')) }), /WYLLS_MCP_PUBLIC_TRUST_PROXY: must be 1 with play/);
   assert.match(check(0o600, { extra: [...PLAY, 'WYLLS_MCP_PUBLIC_PLAY_ANONYMOUS=1'] }), /writes without a key need WYLLS_MCP_DEVNET_OPEN_READS=1/);
   assert.match(check(0o600, { extra: PLAY }), passed('reads without a key: off; play: dry-run'));
-  const full = check(0o600, { noKeys: true, extra: [...W4, ...PLAY.map(x => x.replace('dry-run', 'on')), 'WYLLS_MCP_DEVNET_OPEN_READS=1', 'WYLLS_MCP_PUBLIC_ANONYMOUS=1', 'WYLLS_MCP_PUBLIC_PLAY_ANONYMOUS=1', 'WYLLS_MCP_PUBLIC_WORLD_URL=https://world.example.invalid'] });
+  const full = check(0o600, { noKeys: true, extra: [...W4, ...PLAY.map(x => x.replace('dry-run', 'on')), 'WYLLS_MCP_DEVNET_OPEN_READS=1', 'WYLLS_MCP_PUBLIC_ANONYMOUS=1', 'WYLLS_MCP_PUBLIC_PLAY_ANONYMOUS=1', 'WYLLS_MCP_PUBLIC_WORLD_URL=https://world4.example.invalid'] });
   assert.match(full, passed('reads without a key: on; play: on'), full);
   assert.match(check(0o600, { extra: [...PLAY, 'WYLLS_MCP_PUBLIC_EXPECT_CLUSTER=mainnet-beta'] }), /must be devnet/, 'still devnet only');
 });

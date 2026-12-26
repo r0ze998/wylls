@@ -136,7 +136,8 @@ lines). World 4 gets its **own** server process, directory, port, audit log and 
 needs a domain the operator owns (§3). Until then no document names one.
 
 1. `mkdir -m 700 ~/wylls-devnet-mcp-w4 && cp deploy/devnet/world4-mcp.env.example ~/wylls-devnet-mcp-w4/world4-mcp.env`,
-   edit the `EDIT` lines (port free? `lsof -nP -iTCP:41246 -sTCP:LISTEN`; the https origin; the world's public address;
+   edit the `EDIT` lines (port free? `lsof -nP -iTCP:41246 -sTCP:LISTEN`; the https origin; the world's public address,
+   the one where the world itself answers: `world4.<domain>`, not `world.<domain>`, which only redirects there and no bridge follows;
    the halt file and audit paths). Set the list of shared addresses too, from the first start on, so that a later line needs no
    restart: `echo '# one address or range a line   # who, until when' > ~/wylls-devnet-mcp-w4/shared-ranges.txt`, then the ranges
    of the hosted AI connectors (the example file names where they are published). The file holds lines, or one provider's JSON
@@ -165,6 +166,10 @@ needs a domain the operator owns (§3). Until then no document names one.
    number, and without the option. A world that is not open yet, or has not settled its first turn, fails with this command
    as well ("not known"): run it again once the first turn is settled. If this machine's clock and the server's lie more than
    two minutes apart, the pass says so and fails: put the wrong one right first.
+
+   It also asks once, from this machine, for the world's own address that the server names to the players' bridges (row `C1b`): one
+   that only redirects, or stands for another world, fails; one that does not answer from here is a warning, and a failure with
+   `--max-behind`.
 
    It submits only while the server itself says `dry-run`, and only made-up bytes; that uses 1 entry and 3 orders of the
    server's day (and 1 march where marches are open). `--reads-only` leaves the play tools out. Without `--max-behind` a

@@ -17,6 +17,7 @@
 //   S16 this machine's clock and the server's differ: said as that, a failure with --max-behind, and no word of a stopped data server
 //   S17 the last line: OK only when nothing failed and nothing was warned of
 //   S18 marches: rehearsed too where they are open; a world that pays none is a warning; a server without them is asked nothing
+//   S19 the world's own address, as the server names it: it answers by itself, and it is that world
 //   S8 the command line: http only on this machine, one target, whole numbers
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -46,7 +47,7 @@ function spy(change = {}) {
 /** One pass over a stand-in of its own, by the STAND-IN's clock: its world stands on a fixed day, so by this machine's clock it is an old one from that day on. */
 async function pass(o = {}, more = {}) {
   const s = await standIn(o);
-  try { return { ...(await smoke({ url: s.url, wait: nap, now: s.now, ...more })), posts: s.gw.posts() }; } finally { await s.close(); }
+  try { return { ...(await smoke({ url: s.url, visit: s.visit, wait: nap, now: s.now, ...more })), posts: s.gw.posts() }; } finally { await s.close(); }
 }
 
 test('S1 a healthy dry-run server: every check passes, and not one order reaches the gateway', async () => {
@@ -84,7 +85,7 @@ test('S4 what must fail does', async () => {
   const other = await pass({}, { expect: { cluster: 'mainnet-beta', world: '999' } });
   assert.deepEqual(failed(other), ['W-cluster', 'W-world']);
   const s = await standIn(); await s.close();
-  assert.deepEqual(failed(await smoke({ url: s.url, wait: nap })), ['A1']);
+  assert.deepEqual(failed(await smoke({ url: s.url, visit: s.visit, wait: nap })), ['A1']);
 });
 
 test('S5 a world behind its clock: a warning, a failure over --max-behind', async () => {
@@ -107,7 +108,7 @@ test('S6 a limit is waited out; a key is never in the report', async () => {
     return new Response(init.body.includes('"get_world_status"') ? body.replace('"cluster":"devnet"', '"cluster":"tok-123"') : body, { status: res.status, headers: res.headers });
   };
   try {
-    const r = await smoke({ url: s.url, now: s.now, token: 'tok-123', fetch: f, wait: async ms => { waits.push(ms); }, expect: { cluster: 'x' } });
+    const r = await smoke({ url: s.url, visit: s.visit, now: s.now, token: 'tok-123', fetch: f, wait: async ms => { waits.push(ms); }, expect: { cluster: 'x' } });
     assert.deepEqual([waits, row(r, 'B4').result, JSON.stringify(r).includes('tok-123')], [[2000], 'PASS', false]);
   } finally { await s.close(); }
 });
@@ -117,7 +118,7 @@ test('S7 a whole pass fits a stranger\'s limits', async () => {
     const s = await standIn({ publicLimits });
     let waited = 0;
     try {
-      const r = await smoke({ url: s.url, now: s.now, wait: async ms => { waited += ms; s.server.clock.t += ms; } });
+      const r = await smoke({ url: s.url, visit: s.visit, now: s.now, wait: async ms => { waited += ms; s.server.clock.t += ms; } });
       assert.deepEqual([failed(r), r.play.tested, waited > 0], [[], true, true]);
       assert.ok(waited < 150_000, `${waited / 1000} s of waiting`);
     } finally { await s.close(); }
@@ -146,7 +147,7 @@ test('S10 a used-up day, a pause or a key wanted is a warning; another world tha
   const s = await standIn();
   try {
     const runs = [];
-    for (let i = 0; i < 3; i++) runs.push(await smoke({ url: s.url, now: s.now, wait: async ms => { s.server.clock.t += ms; } }));
+    for (let i = 0; i < 3; i++) runs.push(await smoke({ url: s.url, visit: s.visit, now: s.now, wait: async ms => { s.server.clock.t += ms; } }));
     assert.deepEqual(runs.map(r => [r.ok, row(r, 'C5').result]), [[true, 'PASS'], [true, 'PASS'], [true, 'WARN']], 'two entries a day from one address');
     assert.match(row(runs[2], 'C5').detail, /PlayDailyCap/);
   } finally { await s.close(); }
@@ -170,7 +171,7 @@ test('S11 the last line never says "nothing was sent" after an order that may ha
 });
 
 test('S12 a data server that stopped reading the chain is a failure, and its age counts as turns', async () => {
-  const later = async (secs, { back = 0, ...more } = {}) => { const s = await standIn(); s.server.clock.t += secs * 1000; try { return await smoke({ url: s.url, wait: nap, now: () => s.server.clock.t - back * 1000, ...more }); } finally { await s.close(); } };
+  const later = async (secs, { back = 0, ...more } = {}) => { const s = await standIn(); s.server.clock.t += secs * 1000; try { return await smoke({ url: s.url, visit: s.visit, wait: nap, now: () => s.server.clock.t - back * 1000, ...more }); } finally { await s.close(); } };
   for (const more of [{}, { maxBehind: 3 }, { maxBehind: 500 }]) {
     const r = await later(3 * 3_600, more);
     assert.ok(failed(r).includes('T2'), JSON.stringify(more));
@@ -272,7 +273,7 @@ test('S16 two clocks that differ are said as that, and not as a data server that
   const at = async (secs, { date = s => new Date(s.now()).toUTCString(), ...more } = {}) => {
     const s = await standIn();
     const f = async (url, init) => { const r = await real(url, init), h = new Headers(r.headers), d = date(s); if (d) h.set('date', d); else h.delete('date'); return new Response(await r.text(), { status: r.status, headers: h }); };
-    try { return await smoke({ url: s.url, wait: nap, readsOnly: true, fetch: f, stamped: true, now: () => s.now() + secs * 1000, ...more }); } finally { await s.close(); }
+    try { return await smoke({ url: s.url, visit: s.visit, wait: nap, readsOnly: true, fetch: f, stamped: true, now: () => s.now() + secs * 1000, ...more }); } finally { await s.close(); }
   };
   const of = r => ['T0', 'T1', 'T2'].map(id => row(r, id).result);
   for (const secs of [0, 90, -90]) assert.deepEqual(of(await at(secs, { maxBehind: 3 })), ['PASS', 'PASS', 'PASS'], `${secs} s apart`);
@@ -302,4 +303,24 @@ test('S18 marches: rehearsed too where this server forwards them and the world p
   assert.match(row(unpaid, 'C7b').detail, /SponsorMarchOff/);
   const without = spy(), plain = await pass({}, { fetch: without.fetch });
   assert.deepEqual([plain.ok, row(plain, 'C7b'), without.tools.includes('submit_signed_march')], [true, undefined, false]);
+});
+
+test('S19 the world\'s own address, as the server names it: one that only sends its visitors on is a failure, one that does not answer from here a warning', async () => {
+  const sends = where => async () => new Response(null, { status: 307, headers: { location: where } }), says = record => async () => new Response(JSON.stringify(record));
+  const asked = [], good = await standIn(), visit = async (url, init) => { asked.push([url, init.redirect]); return good.visit(); };
+  try { assert.equal(row(await pass({}, { visit }), 'C1b').result, 'PASS'); } finally { await good.close(); }
+  assert.deepEqual(asked, [['https://world4.example/h/season', 'manual']]);
+  const on = await pass({}, { visit: sends('https://world5.example/h/season') });
+  assert.deepEqual([failed(on), on.play.tested, on.posts], [['C1b'], true, []]); assert.match(row(on, 'C1b').detail, /^https:\/\/world4\.example only sends its visitors on, to https:\/\/world5\.example: a bridge follows no redirect/);
+  const nobody = async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }); }, page = async () => new Response('<html>', { status: 502 });
+  for (const [who, detail] of [[nobody, /no answer: ENOTFOUND$/], [page, /HTTP 502, no record of a world$/], [sends('/login'), /HTTP 307, no record/]]) {
+    const r = await pass({}, { visit: who }), strict = await pass({}, { visit: who, maxBehind: 3 });
+    assert.deepEqual([row(r, 'C1b').result, r.ok, failed(strict)], ['WARN', true, ['C1b']]); assert.match(row(r, 'C1b').detail, detail);
+  }
+  assert.deepEqual(failed(await pass({}, { visit: says({ programId: 'another' }) })), ['C1b']);
+  const none = await pass({}, { fetch: spy({ get_play_info: b => { delete b.result.structuredContent.worldUrl; } }).fetch });
+  assert.deepEqual([row(none, 'C1b').result, /--herald/.test(row(none, 'C1b').detail)], ['WARN', true]);
+  // (and the server itself at such an address)
+  const gone = await smoke({ url: 'https://old.example/public/mcp', wait: nap, fetch: sends('https://mcp.example/public/mcp') });
+  assert.deepEqual(failed(gone), ['A1']); assert.match(row(gone, 'A1').detail, /^it only sends its visitors on, to https:\/\/mcp\.example/);
 });
