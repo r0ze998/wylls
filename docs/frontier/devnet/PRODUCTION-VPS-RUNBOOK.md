@@ -2,7 +2,7 @@
 
 2026-12-19 (v1-ops-prep). **PREPARE ONLY.** Nothing in this file has been bought, rented, deployed or announced, and no
 running service was changed. Whether the world moves off the Mac at all is still r0ze's call (Q-PUB-3: ★ (a) keep the
-Mac awake first, (b) small VPS). It needs a domain of our own, which is not bought yet: the names are in
+Mac awake first, (b) small VPS). It needs a domain of our own: the names are in
 [OWN-DOMAIN.md](../../ops/OWN-DOMAIN.md). **DEVNET ONLY**: no mainnet/testnet endpoint, no real-money prize. Code wins over
 this text.
 
