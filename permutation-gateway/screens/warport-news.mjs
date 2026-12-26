@@ -34,7 +34,7 @@ export function createNews({ live, seat, posted, ways }) {
   const read = { record: -1, economy: 0, exploration: 0, diplomacy: 0, finds: 0 };
   const file = path => live.herald(path)?.body ?? null;
 
-  /** Everyone who fought or stood in province p,q in the turn of bell b: `[{tile, nation (null: barbarians), unit, before, after (thousandths), fate, to? (the tile it stepped to), host?, garrison?, came}]`. */
+  /** Everyone who fought or stood in province p,q in the turn of bell b: `[{tile, nation (null: barbarians), unit, before, after (thousandths), fate, to? (the tile it stepped to), host?, garrison?, came, ordered? (it had an order of its own nation to leave)}]`. */
   function sides(p, q, b) {
     const report = file(`/h/clash/${p},${q}/${b}`), closed = file(`/h/province/${p},${q}/${b}`);
     if (!report?.province_before_b64 || !closed?.bytes) return { rows: [], report };
@@ -43,7 +43,7 @@ export function createNews({ live, seat, posted, ways }) {
       if (e.state !== R.ES.ROSTER) continue;
       const now = after.entries.find(x => x.state !== R.ES.FREE && String(x.id) === String(e.id)), left = now ? Math.min(now.troops, e.troops) : 0;
       const fate = left < R.DESTROYED_BELOW ? 'destroyed' : now.state === R.ES.DEPARTED ? (now.pendOp === R.OP.LEAVE ? 'reserve' : 'marches') : now.tile !== e.tile ? 'steps-aside' : 'stays';
-      rows.push({ tile: e.tile, nation: e.faction, unit: e.unit, before: e.troops, after: left, fate, ...(fate === 'steps-aside' ? { to: now.tile } : {}), host: String(e.id), came: false });
+      rows.push({ tile: e.tile, nation: e.faction, unit: e.unit, before: e.troops, after: left, fate, ...(fate === 'steps-aside' ? { to: now.tile } : {}), host: String(e.id), came: false, ordered: e.pendOp !== R.OP.NONE });
     }
     for (const a of decode('ClashInputs', fromBase64(report.inputs_b64)).arrivals) {
       if (a.present !== 1) continue;
@@ -76,8 +76,9 @@ export function createNews({ live, seat, posted, ways }) {
     const told = r => ({ ...(own(r) && r.host ? { host: r.host } : {}), ...(own(r) ? {} : { nation: r.nation }), ...(r.garrison ? { garrison: true } : {}), ...(r.unit === null ? {} : { unit: r.unit }), troops: whole(r.before), left: whole(r.after), fate: r.fate, ...(r.to === undefined ? {} : { to: { p, q, tile: r.to } }) });
     for (const tile of [...new Set(rows.filter(own).map(r => r.tile))].sort((a, b) => a - b)) {
       const there = rows.filter(r => r.tile === tile), yours = there.filter(own), others = there.filter(r => !own(r)), fought = there.some(r => r.after < r.before);
-      // (nobody lost anything: an army of the seat's that came is told, one that only stood there is not)
-      const who = fought ? yours : yours.filter(r => r.came);
+      // (nobody lost anything: an army of the seat's that came is told, and one that had to leave: six stand on a tile at
+      // most, and when another comes the smallest goes home whole. One that only stood there is not, nor one the seat sent off)
+      const who = fought ? yours : yours.filter(r => r.came || (r.fate !== 'stays' && !r.ordered));
       if (!who.length) continue;
       const loot = report.demoCamp?.tile === tile && report.demoCamp.winner?.viewer ? Object.fromEntries(Object.entries(report.demoCamp.loot).filter(([, n]) => n > 0)) : null;
       out.push({ turn: T(bell), kind: fought ? 'battle' : 'army-arrived', at: { p, q, tile }, ...placeOf({ p, q, tile }, s, there.some(r => r.nation === null)), yours: who.map(told), ...(others.length ? { others: others.map(told) } : {}), ...(loot ? { loot } : {}) });

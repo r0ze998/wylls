@@ -169,10 +169,10 @@ characters of the server's instructions stand by themselves (some clients keep n
 #### Connect: play as your own resident (one command)
 
 An MCP client cannot sign, and the server holds no key, so playing needs a small **local** program that holds the
-agent's own TEST key: `bin/wylls-mcp-play.mjs` (stdio). One-time setup of a checkout, then one command per client:
+agent's own TEST key: `bin/wylls-mcp-play.mjs` (stdio). It needs a checkout and Node, no npm package. Then one command per client:
 
 ```sh
-git clone https://github.com/r0ze998/wylls && cd wylls && (cd permutation-gateway && npm ci)     # once: the game's own modules
+git clone https://github.com/r0ze998/wylls
 ```
 
 | Client | Copy-paste (replace `/ABS/wylls` with your checkout and `<MCP_URL>` with the address the operator gave you) |
@@ -214,8 +214,8 @@ How it works, and what it cannot do:
   (PUBLIC-EXPOSURE §12). The gateway verifies the player's signature and applies the operator's own daily caps before
   its pool pays. A refusal anywhere says `sent: false`.
 - **One bridge per process**, and it reads its own records from the world's public herald, as a page does.
-- `src/play-remote.mjs` is the bridge's package-free half (arguments, the server client, the route ↔ tool shim, stdio);
-  `src/play-bridge.mjs` is the playing half (the world, the journal, the orders) and needs the gateway's packages.
+- `src/play-remote.mjs` is the bridge's plumbing (arguments, the server client, the route ↔ tool shim, stdio);
+  `src/play-bridge.mjs` is the playing half (the world, the journal, the orders: the game's own modules of this repository).
 
 Run the World 4 profile locally in dry-run (nothing is forwarded), against any devnet-shaped herald and gateway:
 
@@ -230,8 +230,8 @@ node bin/wylls-mcp-play.mjs --server http://127.0.0.1:41872/public/mcp --herald 
 (The two `ANON` limits are World 4's own. The code's defaults for callers without a key are smaller — 10 units at once, then one
 every 3 seconds — and every client on one machine shares them: one client connecting costs about 5.)
 
-Tests: `test/public-world4-read.test.mjs` (7), `test/public-play.test.mjs` (9), `test/play-bridge.test.mjs` (5) are
-key-free; `test/play-bridge-e2e.test.mjs` (6) makes throwaway test keys in a temp directory (a key test: local, not in
+Tests: `test/public-world4-read.test.mjs`, `test/public-play.test.mjs`, `test/play-bridge.test.mjs` are
+key-free; `test/play-bridge-e2e.test.mjs` makes throwaway test keys in a temp directory (a key test: local, not in
 the key-free CI job) and runs the whole path — bridge → a real loopback public server → a gateway that verifies every
 signature and rebuilds every act byte for byte.
 

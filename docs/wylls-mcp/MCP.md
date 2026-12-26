@@ -77,7 +77,7 @@ Not listed: `harvest` (free), `plot`, a march to any other tile. The list follow
 | Kind | What it tells |
 |---|---|
 | `battle` | a battle in which you had troops: `at` (and `place`: `castle` with its `nation`, `marker`, `camp`, `home`, a `stop` on the way to the marker); `yours[]` and `others[]`, each with its `unit`, its `troops` before and what is `left` of them, and its `fate`: `stays`; `goes-home` (it came and was thrown back: what is left comes home as the same army, or into the reserve when your province has no room for one more); `steps-aside` (it stood there, lost, and moved to the tile `to` beside it, where another army of its nation stands); `reserve` (it stood there and was thrown off, or you broke it up: what is left is in the reserve); `marches` (it had its orders to leave); `destroyed`; `garrison: true` for a village's own; `nation: null` for barbarians; the `loot` of a camp |
-| `army-arrived` | an army of yours has arrived and lost nobody: the same fields |
+| `army-arrived` | an army of yours has arrived and lost nobody: the same fields. Also when another army came to a tile of yours that was full: at most six stand on one tile, and the smallest goes home whole (`fate`: `reserve`) |
 | `castle-changed` | the castle of nation `a`: `from` whom, and who holds it now (`b`) |
 | `marker-changed` | `a` has lost the marker after `held` turns; `b` holds it now |
 | `caravan-delivered`, `caravan-taken` | your `goods` have reached the great work; `b` has taken a caravan of `a` on the road (one of yours, or one your army took, with your `loot`). What your stores have no room for is lost, here and with a ruin |
@@ -85,7 +85,7 @@ Not listed: `harvest` (free), `plot`, a march to any other tile. The list follow
 | `mediation-kept`, `mediation-broken` | what became of a truce you mediated between `a` and `b` |
 | `council-session` | who was `chosen` (null: nobody) and how often `inRow`, the votes counted for each nation (`counts`) |
 | `finds-appeared`, `find-taken` | what lies near the marker, and that it was taken: a `vein` by the nation `a`; a `ruin` by you (`a` is you, with its `goods`) or, with no `a`, by another nation |
-| `exile-vote`, `exiled` | who was voted out (`b`; missing: nobody), the `counts`; until when |
+| `exile-vote`, `exiled` | who was voted out (`b`; missing: nobody) and with how many `votes`; until when |
 | `pact-formed`, `pact-extended`, `pact-expired`, `betrayal`, `traitor-marked`, `last-bell` | the pacts of all nations |
 | `offer-received`, `offer-declined`, `joint-came`, `joint-missed`, `gift-received`, `phrase-received` | addressed to you |
 | `win-threat` | nation `a` is `near` a win, or next to it (`check`), on a `path` |
