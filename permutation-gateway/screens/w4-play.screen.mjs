@@ -293,4 +293,50 @@ for (const view of Object.keys(VIEWS)) {
     await until('the order has landed', async () => sent(g).length === 2);
     assert.deepEqual(sent(g), [['SetSession', null], ['Build', null]]); assert.equal(w.player(key.own).session, key.play); await page.waitForTimeout(3_000); await g.say('built'); await g.shot('built');
   }, { keyEnds: -3_600, ordersADay: 2 }));
+
+  // ---------------------------------------------------------------- the gateway does not answer as the page opens
+  test(`${view}: the gateway starts anew, or a hall full of people asks it at once: nobody is sent for a wallet, the page asks again by itself, and a march pressed meanwhile waits for the answer`, { timeout: 280_000 }, () => play(view, 'no-answer', async g => {
+    const { s, w, page, key, marches } = g;
+    /** What the page asks the gateway once as it opens. `how(n)`: what becomes of the n-th question (null: it is answered). */
+    const silent = async (page, how) => { const at = []; await page.route('**/gw/f/devnet-play/act/context', async r => { if (!r.request().postData()?.includes('act-info')) return r.continue(); const a = how(at.push(Date.now())); return a === null ? r.continue() : a === 'lost' ? r.abort('connectionreset') : r.fulfill(a); }); return at; };
+    const LIMITED = { status: 429, headers: { 'retry-after': '1' }, json: { error: 'too many requests; slow down', code: 'RateLimited' } }, DOWN = { status: 502, json: { error: 'RelayUnavailable', code: 'RelayUnavailable' } };
+    // ---- a visitor without a wallet
+    const ctx = await browser.newContext({ ...VIEWS[view], locale: 'ja-JP', timezoneId: 'Asia/Tokyo' }), errors = [], read = []; let open = false;
+    await ctx.addInitScript(() => { for (const [k, v] of Object.entries({ 'ps-lang': 'ja', 'ps-fintro:v1': '1', 'wylls-bgm:v1': '{"v":1,"on":false}', 'ps-ffx:v1': '{"muted":true}' })) localStorage.setItem(k, v); const wall = Date.now; globalThis.__ahead = 0; Date.now = () => wall() + globalThis.__ahead; });
+    try {
+      const v = await ctx.newPage(), entry = v.locator('[data-guest-entry]').first(), start = v.locator('[data-act="guest-join"]'); v.on('pageerror', e => errors.push(e.message));
+      const asked = await silent(v, n => (open ? null : n === 1 ? 'lost' : n === 2 ? LIMITED : DOWN));
+      const shot = async what => { if (SHOTS) await v.screenshot({ path: join(SHOTS, `${view}-no-answer-visitor-${what}.png`) }); };
+      const look = async () => { read.push((await v.locator('.nation-confirm').innerText().catch(() => '')).replace(/\s*\n\s*/g, ' / ')); return read.at(-1); };
+      await v.goto(`${s.url}/frontier/index.html`);
+      await until('the visitor is asked for a nation', async () => (await look()).length > 0); await until('the page has asked', async () => { await look(); return asked.length > 0; });
+      await until('it says that it prepares', async () => /参加の準備をしています…/.test(await look())); await shot('waits');
+      await until('it asks again by itself, soon at first', async () => { await look(); return asked.length >= 3; }, 20_000);
+      assert.match(await look(), /参加の準備をしています…/); assert.ok(asked[2] - asked[1] >= 1_000, 'not before the time the gateway named'); assert.equal(await start.count(), 0);
+      await v.evaluate(() => { globalThis.__ahead = 60_000; });   // (a minute later)
+      await until('it says that nobody answers, and that it goes on by itself', async () => /参加の受付から返事がありません。このページが自分で確かめ続けるので、読み込み直さなくて大丈夫です。/.test(await look()), 45_000); await shot('a-minute-later');
+      open = true;
+      await until('the start button is there', () => start.isVisible(), 45_000); await look(); await shot('answered');
+      assert.match(read.at(-1), /インストールもいりません。参加の手続きは運営が引き受けます。/); await v.locator('[data-recovery="way"]').waitFor({ state: 'visible' });   // (and the way back for whoever has a recovery file)
+      const n = asked.length; await v.waitForTimeout(5_000); assert.equal(asked.length, n, 'answered: not asked again');
+      for (const t of read) assert.doesNotMatch(t, /ウォレット|自分の鍵/, t);
+      assert.deepEqual(errors, []);
+    } finally { await ctx.close(); }
+    // ---- a player who has a village: the same page, no answer yet
+    s.to(32, 400); let there = false; const asks = await silent(page, () => (there ? null : DOWN));
+    await g.open(); await until('the page has asked', async () => asks.length > 0); await hosts(page);
+    await page.locator('[data-act="compose"]').first().click();
+    await page.locator('#mc-title').waitFor({ state: 'attached' });
+    await tapTile(page, { ...CASTLE, tile: w.castle(CASTLE.p, CASTLE.q).tile });
+    const go = page.locator('[data-act="march-send"]:not([disabled])').first(), waits = page.locator('.tx-busy', { hasText: '先に、サーバーの返事を待っています…' });
+    await go.waitFor({ state: 'attached' }); await go.click(); await waits.waitFor({ state: 'visible' }); await g.shot('march-waits');
+    await page.locator('.tx-refused', { hasText: 'サーバーが応じませんでした。少し待ってから、もう一度試してください。' }).waitFor({ state: 'visible', timeout: 30_000 }); await g.say('no answer'); await g.shot('march-no-answer');
+    assert.doesNotMatch(await g.text(), /取引を組み立て|ウォレット/); assert.deepEqual([marches.length, s.sentBy(key.own).length, await page.evaluate(async () => (await import('/frontier/fstate.mjs')).FS.guest)], [0, 0, true]);
+    // ---- pressed again: the answer comes while it waits, and the army leaves
+    await g.depart(async () => { await waits.waitFor({ state: 'visible' }); there = true; });
+    assert.deepEqual(sent(g), [['Depart', null]]);
+    // ---- and 「この村の鍵」, at the end of the village's tab, offers the file as it does on a page that was answered at once
+    await page.locator('#tabs [data-tab="holding"]').click(); const save = page.locator('[data-recovery-card] [data-do="save"]'); await save.waitFor({ state: 'attached' }); await save.scrollIntoViewIfNeeded(); await save.waitFor({ state: 'visible' });
+    assert.match((await page.locator('[data-recovery-card]').innerText()).replace(/\s+/g, ' '), /この村の鍵 この村を開けるのは、いまはこのブラウザだけです。/); await g.shot('village-key');
+  }));
 }

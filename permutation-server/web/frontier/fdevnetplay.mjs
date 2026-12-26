@@ -39,14 +39,17 @@ const hexOf = h => (h instanceof Uint8Array ? [...h].map(b => b.toString(16).pad
 /**
  * Whether this page may play the pinned devnet world itself: `{origin, pin, rulesetHash, localPlay, post}` → a frozen
  * `{relay, programId, seasonAddress, seasonId, rulesetHash, lane}`, or null (off; the ordinary path stays). One read
- * (the gateway's info: its own configuration), nothing sent.
+ * (the gateway's info: its own configuration), nothing sent. `lost(e)`: told when that null is no word of the gateway's — it
+ * did not answer, starts anew or has too many questions (`e` may name a wait, fagain.mjs), or the world is not read yet.
  */
-export async function readDevnetPlay({ origin, pin, rulesetHash, localPlay = null, post = postLocalAct }) {
+export async function readDevnetPlay({ origin, pin, rulesetHash, localPlay = null, post = postLocalAct, lost = null }) {
   if (localPlay || !pin || pin.cluster !== 'devnet' || typeof origin !== 'string' || !origin) return null;
   const season = pin.addresses?.season ?? pin.seasonAddress ?? null, hash = hexOf(rulesetHash);
-  if (!address(pin.programId) || !address(season) || !/^[0-9a-f]{64}$/.test(hash ?? '')) return null;
+  if (!address(pin.programId) || !address(season)) return null;
+  if (!/^[0-9a-f]{64}$/.test(hash ?? '')) { lost?.({}); return null; }
   let v;
-  try { v = await post(origin, DEVNET_ACT_CONTEXT_PATH, { schema: DEVNET_ACT_INFO_SCHEMA }); } catch { return null; }
+  try { v = await post(origin, DEVNET_ACT_CONTEXT_PATH, { schema: DEVNET_ACT_INFO_SCHEMA }); }
+  catch (e) { if (e?.refused !== true || (e.status === 429 || e.status >= 500) && e.code !== 'NoRelay') lost?.(e); return null; }
   return devnetPlayOf(v, { origin, programId: pin.programId, season, seasonId: String(pin.seasonId), rulesetHash: hash });
 }
 

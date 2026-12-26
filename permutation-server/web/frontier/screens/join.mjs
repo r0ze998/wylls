@@ -162,7 +162,7 @@ export function renderNations(FS) {
         : guest.show ? guestJoin(FS, guest, pick, busy)
         // (p2-w4-guest-join-jp-audit: a devnet page that has not read its gateway's word yet, and no key app found — whether
         //  this world starts a visitor without one is not known for a moment: a waiting line, not a prompt for a key)
-        : FS.devnetPlayPending && keyAppCount(FS.walletList) === 0 ? html`<p class="nc-early" role="status" data-guest-entry="pending">${L`参加の準備をしています…`}</p>`
+        : FS.devnetPlayPending && keyAppCount(FS.walletList) === 0 ? html`<p class="nc-early" role="status" data-guest-entry="pending">${waitingLine(FS)}</p>`
         : html`<div class="nc-wallet"><span class="nc-wallet-k">${L`始めるには、先に自分の鍵を選びます。`}</span>${walletButtons(FS)}</div>`}
       ${FS.recovery?.way?.() ?? ''}`}
     </div>
@@ -174,7 +174,7 @@ export function renderNations(FS) {
       : L`読み込みの間に世界か鍵の状態が変わったので、さきほどの「始める」は取り消しました（何も送っていません）。もう一度押してください。`}</p>` : ''}
     ${nationFull(FS) ? fallbackNation(FS, busy) : ''}
     ${FS.sample?.demo ? demoRestoreNote(FS.sample.demo) : ''}
-    <p class="nc-note">${FS.sample?.demo?.war === true ? '' : FS.sample?.demo ? (FS.sample.demo.save?.on ? L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、進み具合はこのブラウザに保存されます（遊び始めてから、画面上の「最初から」でやり直せます）。` : L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、ページを開き直すと最初からになります。`) : guest.show || FS.browserKey ? L`国を選ぶだけで始められます。最初の村の場所は自動で決まります。` : territoryEnabled(FS) ? L`国を選ぶだけで始められます。この開発版の進行は、サーバーを再起動すると最初からになります。` : FS.localPlay ? L`この試験用の世界では、このページのテスト用の鍵が自分で署名します（確認画面も、ゲーム内の鍵もありません）。` : FS.devnetPlay?.sponsoredVillage === true ? L`devnet では、参加と最初の村の手数料と家賃は運営が立て替えます（1回ずつ、1日の上限があります）。そのあとは、あなたの鍵が命令ごとに1回だけ署名し、手数料と家賃もその鍵から払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.devnetPlay?.sponsoredJoin === true ? L`devnet では、参加の手数料と家賃は運営が立て替えます（1日の上限があります）。参加のあとは、あなたの鍵が命令ごとに1回だけ署名し、手数料と家賃もその鍵から払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.devnetPlay ? L`devnet では、あなたの鍵が命令ごとに1回だけ署名し、手数料と家賃もその鍵から払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.wallet ? L`鍵アプリが2回、確認を求めます。ゲーム内の鍵を作るための署名と、参加のための署名です。` : L`自分の鍵を使うのは、参加の署名のときだけです。そのあとの操作はこの端末のゲーム内の鍵が署名し、手数料はゲーム側が立て替えます（テスト用の SOL で、価値はありません）。`}${pick && !FS.sample?.demo ? html` ${pick.free === null ? L`この国の土地に村を置ける場所の数は、いまは分かりません。` : L`この国の土地には、村を置ける場所があと約 ${fmtNum(pick.free)} あります。`}` : ''}${deadlineLine(FS) ? html` <span class="nc-deadline-in">${deadlineLine(FS)}</span>` : ''}</p>
+    <p class="nc-note">${FS.sample?.demo?.war === true ? '' : FS.sample?.demo ? (FS.sample.demo.save?.on ? L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、進み具合はこのブラウザに保存されます（遊び始めてから、画面上の「最初から」でやり直せます）。` : L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、ページを開き直すと最初からになります。`) : guest.show || FS.browserKey ? L`国を選ぶだけで始められます。最初の村の場所は自動で決まります。` : FS.devnetPlayPending ? '' : territoryEnabled(FS) ? L`国を選ぶだけで始められます。この開発版の進行は、サーバーを再起動すると最初からになります。` : FS.localPlay ? L`この試験用の世界では、このページのテスト用の鍵が自分で署名します（確認画面も、ゲーム内の鍵もありません）。` : FS.devnetPlay?.sponsoredVillage === true ? L`devnet では、参加と最初の村の手数料と家賃は運営が立て替えます（1回ずつ、1日の上限があります）。そのあとは、あなたの鍵が命令ごとに1回だけ署名し、手数料と家賃もその鍵から払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.devnetPlay?.sponsoredJoin === true ? L`devnet では、参加の手数料と家賃は運営が立て替えます（1日の上限があります）。参加のあとは、あなたの鍵が命令ごとに1回だけ署名し、手数料と家賃もその鍵から払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.devnetPlay ? L`devnet では、あなたの鍵が命令ごとに1回だけ署名し、手数料と家賃もその鍵から払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.wallet ? L`鍵アプリが2回、確認を求めます。ゲーム内の鍵を作るための署名と、参加のための署名です。` : L`自分の鍵を使うのは、参加の署名のときだけです。そのあとの操作はこの端末のゲーム内の鍵が署名し、手数料はゲーム側が立て替えます（テスト用の SOL で、価値はありません）。`}${pick && !FS.sample?.demo ? html` ${pick.free === null ? L`この国の土地に村を置ける場所の数は、いまは分かりません。` : L`この国の土地には、村を置ける場所があと約 ${fmtNum(pick.free)} あります。`}` : ''}${deadlineLine(FS) ? html` <span class="nc-deadline-in">${deadlineLine(FS)}</span>` : ''}</p>
     ${deadlineLine(FS) ? html`<p class="nc-note nc-deadline">${deadlineLine(FS)}</p>` : ''}
     ${FS.localPlay?.aiNear ? html`<p class="nc-note nc-ai-near">${L`起動オプション --ai-near：あなたの最初の村が建つと、AIの住民が1人、いちばん近いほかの国に入り、近くに村を出します（その1人は、上の「AIあり」の印には入っていません）。`}</p>` : ''}
     ${renderWorldLines(FS)}
@@ -188,6 +188,8 @@ export function renderNations(FS) {
   </section>`;
 }
 
+/** (launch-lane3) While the gateway has not said yet whether this world starts a visitor without a key: it is being prepared; after about a minute ('long') that nobody answers, and that the page goes on asking (controller.mjs `gateway`). Nor is it known then who signs and who pays: the small print says nothing of it. */
+const waitingLine = FS => (FS.devnetPlayPending === 'long' ? againTexts.noAnswer?.() : null) ?? L`参加の準備をしています…`;
 /** The guest entry's state for this page (realworld.mjs guestEntry over FS). */
 // (p2-w4-guest-join-jp-audit: `sponsored` — this world's gateway pays the Join and the first village, fdevnetplay.mjs;
 //  `wallets` — the key apps found, null before the page listed them: a visitor with none gets the guest entry without the demo)
@@ -205,14 +207,14 @@ export function guestJoin(FS, g, pick, busy = false) {
   // (launch-lane3: `later`: when a place opens, in the visitor's own clock, or that the read failed; until those words are here
   //  — fagain-text.mjs — the waiting line: the page does ask again by itself, controller.mjs askSponsorAgain)
   const later = g.open || g.asking ? null : g.unread ? againTexts.notKnown : waitNamed(g) ? againTexts.placesAgain : null;
-  const status = g.asking || (later === undefined) ? L`準備なしで参加できるか確かめています…`
+  const status = FS.devnetPlayPending ? waitingLine(FS) : g.asking || (later === undefined) ? L`準備なしで参加できるか確かめています…`
     : g.open ? L`インストールもいりません。参加の手続きは運営が引き受けます。`
     : later ? later(g)
     : g.why === 'SponsorCapReached' ? L`今日の分の、準備なしの参加はいっぱいになりました。明日また来てください。`
     : L`準備なしの参加は、まだ開いていません。開くまでは、自分の鍵を使って参加できます。`;
   // (the welcome is for a guest from the demo; `arrived` is absent on an entry made before this slice: then it is one)
   const hi = g.arrived === false ? null : g.nation !== null && pick?.faction === g.nation ? L`体験版からようこそ。体験版と同じ${pick.name}を選んであります。ほかの旗を押せば変えられます。` : pick ? L`体験版からようこそ。` : L`体験版からようこそ。旗を一つ選んでください。`;
-  return html`<div class="nc-guest" data-guest-entry="${g.asking ? 'asking' : g.open ? 'open' : 'closed'}" data-guest-why="${g.why ?? ''}">
+  return html`<div class="nc-guest" data-guest-entry="${FS.devnetPlayPending ? 'pending' : g.asking ? 'asking' : g.open ? 'open' : 'closed'}" data-guest-why="${g.why ?? ''}">
     ${hi === null ? '' : html`<p class="nc-guest-hi">${hi}</p>`}
     <button type="button" class="btn primary nc-btn" data-stable="join-go" data-act="guest-join" ${raw(go ? '' : 'disabled')}>${icon('banner')}${pick ? L`${pick.name}で始める` : L`国を選んで始める`}</button>
     <p class="nc-early" role="status">${status}</p>
@@ -516,7 +518,8 @@ export function render(FS) {
   //  page makes no in-game key there (controller.mjs confirmHome `!devnetPlay`; the nation card says 「ゲーム内の鍵は作り
   //  ません」). This card stood over the rim request's wait — its 「記録を待っています…」 line and 「もう一度確かめる」 — and
   //  over the whole ticket turn, offering 「鍵を作り直す」 for a key devnet never uses)
-  if (!FS.resident && !FS.localPlay && !FS.devnetPlay && (!FS.session || FS.sessionProblem)) return renderSessionFix(FS);
+  // (launch-lane3: nor while a devnet page has no answer of its gateway yet)
+  if (!FS.resident && !FS.localPlay && !FS.devnetPlay && !FS.devnetPlayPending && (!FS.session || FS.sessionProblem)) return renderSessionFix(FS);
   if (stage === 'ticket') return renderTicket(FS);
   if (stage === 'provisional') return renderProvisional(FS);
   if (stage === 'final') return html`<p>${L`村が確定しました。「村」から始めましょう。`}</p>`;

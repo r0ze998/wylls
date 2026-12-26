@@ -105,6 +105,11 @@ export const placesAgain = g => L`いまは、準備なしの参加の空きが�
 /** The start screen while the read failed: not known is not "closed". */
 export const notKnown = () => L`準備なしで参加できるか、確かめられませんでした。少したつと、自動でもう一度確かめます。`;
 
+/** The start screen while the gateway has not said for about a minute whether a visitor can start here (fagain.mjs askUntil). */
+export const noAnswer = () => L`いまは、参加の受付から返事がありません。このページが自分で確かめ続けるので、読み込み直さなくて大丈夫です。`;
+/** While an order waits for that answer (controller.mjs afterAnswer). */
+export const asking = () => L`先に、サーバーの返事を待っています…`;
+
 /** The operator pays no order of a player without a wallet now, so none can be sent. */
 const nothingPaid = () => L`運営は、いま命令の手数料を払っていません。また払うようになるまで、この村への命令は送れません。`;
 /** The world does not pay the marches of a player without a wallet (yet): said before anything is written, and after a refusal that says so (fguest-act.mjs guestMarchClosedText). `none`: it pays no other order either (FS.ordersUnpaid). */
