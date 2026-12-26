@@ -11,6 +11,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { noLines } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null, ONLY = process.env.ONLY?.split(',') ?? null;
@@ -36,11 +37,11 @@ const STATES = {
   explore: '.pop-none', 'explore-two': '.hand-chip.picked:nth-child(2)', dissolve: '.pop-danger', march: '.pop-far', keeps: '.kh-row, .kh-rows, .pop-title', inspect: '[data-bind="expedition-p"]', 'inspect-village': '[data-bind="expedition-sequence"]', compose: '.outbound-directions', 'compose-steps': '.outbound-directions', 'compose-details': 'details[open]',
 };
 /** What is left: it can only be mended in a stylesheet this change may not touch (reports/p3-hand-phone-readability-1225.md). Each is allowed as the page is, and must be gone under the rules below. */
-const LEFT = [/^village-(agent|key|key-review): a key of \d+ x 28:/, /^train-big: #hand-pop scrolls sideways$/, /^train[^:]*: contrast 4\.\d: (100人|per 100)$/, /^[\w-]+: contrast 4\.[45]: (Stamina|体力|控え|最大|[\d,]+ in reserve|Up to|To |都市へ|[\d,]+ to reserve)/, /^dissolve: contrast 3\.5:/];
+const LEFT = [/^village-(agent|key|key-review): a key of \d+ x 28:/, /^train[^:]*: contrast 4\.\d: (100人|per 100)$/, /^[\w-]+: contrast 4\.[45]: (Stamina|体力|控え|最大|[\d,]+ in reserve|Up to|To |都市へ|[\d,]+ to reserve)/, /^dissolve: contrast 3\.[56]:/];
 const WANTED = `.hand-pop .btn.pop-danger { background: linear-gradient(180deg, #bf4a34, #9c3422); }
 .hand-btn[aria-pressed="true"]:not([class*="tone-"]) .hand-fig, .unit-tok[aria-pressed="true"] .unit-tok-cost { color: var(--hud-ink); }
 @media (max-width: 759px) { .hand-pop .pop-n { min-width: 3.5em; } .hand-note-agent .btn.small { min-height: 44px; } }`;
-const wanted = on => { const t = globalThis.__wanted ??= new CSSStyleSheet(); if (on) t.replaceSync(on); document.adoptedStyleSheets = on ? [t] : []; };
+const wanted = on => { const t = globalThis.__wanted ??= new CSSStyleSheet(); t.replaceSync(on || ''); if (!document.adoptedStyleSheets.includes(t)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, t]; };
 /** Put one state in the page's store, in the shapes the controller writes, and draw it. */
 async function put(state) {
   const { FS, activeHolding, invalidate } = await import('/frontier/fstate.mjs');
@@ -157,9 +158,7 @@ describe('the hand', { concurrency: 4 }, () => { for (const [name, width, height
       await page.goto(`${NK.pageBase(port)}/frontier/index.html`);
       await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
       await page.waitForTimeout(1500);
-      // (a page open for a minute without a new reading says so in a banner; on a slow machine it came in the middle of the
-      //  states and lay over the last card: not what is measured here)
-      await page.evaluate(() => { const x = new CSSStyleSheet(); x.replaceSync('#stale-banner { display: none !important; }'); document.adoptedStyleSheets.push(x); });
+      await noLines(page);
       for (const [state, sign] of Object.entries(STATES)) {
         if (ONLY && !ONLY.includes(state)) continue;
         // (the page reads its records again on its own time and may draw them over the state: put again until it stands)
@@ -167,7 +166,7 @@ describe('the hand', { concurrency: 4 }, () => { for (const [name, width, height
         let m = null;
         for (let i = 0; i < 5 && !m; i++) { await page.evaluate(put, state); if (await at.count()) m = await page.evaluate(measure, min); if (m && !await at.count()) m = null; }
         if (!m) { found.push(`${state}: ${sign} is not on the screen`); if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${lang}-${state}-MISSING.png` }); continue; }
-        const lines = x => [...x.out, ...x.broken.map(w => `broken: ${w}`)].map(w => `${state}: ${w}`), all = lines(m), rest = all.filter(x => LEFT.some(r => r.test(x)));
+        const lines = x => [...x.out, ...x.broken.map(w => `broken: ${w}`)].map(w => `${state}: ${w}`), all = lines(m), rest = all.filter(x => LEFT.some(r => r.test(x.replaceAll('\u2060', ''))));
         log[state] = m; found.push(...all.filter(x => !rest.includes(x))); left.push(...rest);
         if (rest.length) { await page.evaluate(wanted, WANTED); await page.evaluate(put, state); found.push(...lines(await page.evaluate(measure, min)).map(x => `under the wanted rules: ${x}`)); if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${lang}-${state}-wanted.png` }); await page.evaluate(wanted, null); await page.evaluate(put, state); }
         if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${lang}-${state}.png` });

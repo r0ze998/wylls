@@ -1,14 +1,15 @@
 # External AI starter bot — watch and reason about a Wylls world in one minute
 
 A copy-and-run starter kit for an AI agent (or its developer) that wants to read a Wylls world over its **public
-MCP endpoint**. Four small files, **no dependency**, no install step, no account, no key:
+MCP endpoint**. A few small files, **no dependency**, no install step, no account, no key:
 
 | File | What it is |
 |---|---|
 | `mcp-client.mjs` | a minimal MCP client over HTTP (JSON-RPC 2.0): `initialize`, `tools/list`, `tools/call`, timeouts, retries, clear errors |
 | `strategy.mjs` | the "mind": a pure, deterministic starter strategy. **Replace it with your own.** |
 | `bot.mjs` | the runnable loop and its command line |
-| `test/starter-bot.test.mjs` | end-to-end tests against a mock MCP server (no network, no key) |
+| `play.mjs`, `stdio-fetch.mjs` | **playing**: starts the player's own local bridge and runs the bot over it (see "Playing"); needs the repository |
+| `test/starter-bot.test.mjs`, `test/stdio-fetch.test.mjs` | end-to-end tests against a mock MCP server (no network, no key) |
 | `test/mcp-starter-bot-e2e.test.mjs`, `test/e2e-harness.mjs` | the bot against the **real** public MCP server on this machine (see "End-to-end smoke"); needs the whole repository, not only this folder |
 
 Needs Node.js 20 or newer. Nothing else.
@@ -83,19 +84,50 @@ The bot reads the server's tool list at start and adapts. It never guesses a too
 
 | The server lists | The bot |
 |---|---|
-| the six public read tools (`get_world_season`, `get_standings`, `get_nations`, `get_sieges`, `get_season_final`, `get_public_holding`) — the public server today | observes and advises; `--mode play` runs as advisor and says "this server is read-only" |
-| also world tools (`get_world_status`, `get_keep_history`, `get_map_view`, …) | uses them when they are listed (a better clock, keep history for a contested keep) |
+| the six public read tools (`get_world_season`, `get_standings`, `get_nations`, `get_sieges`, `get_season_final`, `get_public_holding`) — the public server's default | observes and advises; `--mode play` runs as advisor and says "this server is read-only" |
+| also world tools (`get_world_guide`, `get_world_status`, `get_keep_history`, `get_map_view`, …) | uses them when they are listed (a better clock, keep history for a contested keep) |
 | also a play loop (`play_status`, `play_options`, `play_act`) | `--mode play` chooses among the orders the server **offers** this turn |
-| only forward tools (`submit_signed_entry`, …) | `--mode play` runs as advisor: those tools carry an order already made by the player's own key, and this kit holds no key |
+| only forward tools (`submit_signed_entry`, …) | `--mode play` runs as advisor: those tools carry an order already made by the player's own key, and this kit holds no key. To play there, use `play.mjs` (below) |
 
 ### Playing
 
-This kit holds no key and never makes one, so by itself it reads and advises. It plays only through a server that
-offers the play loop: there the **server side** holds the player's own test key and offers a list of valid orders
-each turn; the bot only picks one id from that list (`play_act {choice}`), one order per turn. An order is never
-repeated by the client after it may have reached the server: a lost answer is reported, not retried.
+This kit holds no key and never makes one. The public server holds none either: it only forwards orders that a player's
+own key has signed. So playing needs the player's **local bridge** from this repository
+(`workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs`), and `play.mjs` starts it for you:
 
-Start with `--mode play --dry-run` and read what it would ask for.
+```text
+play.mjs ── the bot picks ONE offered order ──▶ your local bridge (your two TEST keys, signs here) ──▶ the public MCP server ──▶ the world
+```
+
+Once per checkout, in the repository root:
+
+```sh
+(cd permutation-gateway && npm ci --ignore-scripts)
+```
+
+See what it would order now. Nothing is asked for; the bridge makes its two test key files on the first run:
+
+```sh
+node examples/external-ai-starter-bot/play.mjs --url <MCP_URL> --once --dry-run
+```
+
+Play one order a turn (10 minutes) until Ctrl-C:
+
+```sh
+node examples/external-ai-starter-bot/play.mjs --url <MCP_URL> --nation 2
+```
+
+- `play.mjs` takes `bot.mjs`'s options, without `--mode`. Options after `--` go to the bridge:
+  `… -- --dir /absolute/dir --max-sends-day 20 --token-file /absolute/key-file`. The bridge does not read `WYLLS_MCP_KEY`:
+  a server that asks for a key gets it from `--token-file` (mode 0600).
+- If you copied this folder elsewhere, add `--bridge <REPO>/workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs`.
+- The keys are TEST keys in the bridge's folder (default `~/.wylls-mcp-play/<server host>`, mode 0600). The operator pays the
+  fees: never send anything to these addresses, and never put a real key there. `touch <that folder>/HALT` stops every send.
+- `--dry-run` is the bot's: it asks for nothing. A **server** can be in dry-run mode too: then the order is signed and checked,
+  nothing is sent, and the bot prints `checked, not sent: the server is in dry-run mode`. The world does not change, so it
+  offers the same first step again next turn.
+- An order is never repeated after it may have reached the server: a lost answer is reported, not retried.
+- Marches are not offered yet.
 
 ## Make it yours
 
@@ -152,10 +184,10 @@ console.log(r.ok ? r.value.standings.factions : r.error);
 ## Tests
 
 ```sh
-node --test examples/external-ai-starter-bot/test/starter-bot.test.mjs
+node --test examples/external-ai-starter-bot/test/starter-bot.test.mjs examples/external-ai-starter-bot/test/stdio-fetch.test.mjs
 ```
 
-They start a mock MCP server on an ephemeral port of this machine and cover: `initialize` + `tools/list` +
+The second file runs the bot over a local bridge made of two in-memory streams. The first ones start a mock MCP server on an ephemeral port of this machine and cover: `initialize` + `tools/list` +
 `tools/call`, observe and advisor modes, play-tool detection and `--dry-run`, 429 and 5xx retries, timeouts, and
 malformed or refused answers. No real network, no key.
 

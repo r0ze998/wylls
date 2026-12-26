@@ -17,7 +17,7 @@
 .kh-sig { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-size: var(--t1); }
 .kh-sig-k { opacity: .8; }
 .kh-sig code { padding: 1px 6px; border-radius: 4px; background: rgba(0,0,0,.2); font: 600 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .02em; white-space: nowrap; }
-.kh-copy { min-height: 24px; padding: 1px 8px; border: 1px solid rgba(201,162,74,.75); border-radius: 6px; background: linear-gradient(180deg, #24463e, #152b26); color: var(--ivory); font: 650 11px/1.4 var(--ui); cursor: pointer; }
+.kh-copy { min-height: 24px; padding: 1px 8px; border: 1px solid rgba(201,162,74,.75); border-radius: 6px; background: linear-gradient(180deg, #24463e, #152b26); color: var(--ivory); font: 650 11px/1.4 var(--ui); white-space: nowrap; cursor: pointer; }
 .kh-copy:hover { border-color: var(--brass-hi); }
 .kh-copy:focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 2px; }
 
@@ -41,12 +41,12 @@
 .kh-row.off { opacity: .8; cursor: not-allowed; }
 .kh-row-where { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .kh-row-names { display: grid; min-width: 0; }
-.kh-row-name { font: 700 var(--t2)/1.25 var(--display); letter-spacing: .02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kh-row-name { font: 700 var(--t2)/1.25 var(--display); letter-spacing: .02em; overflow: hidden; text-overflow: ellipsis; } /* (its pieces are `.nowrap`: hud/keephand.mjs rowName) */
 /* (fix-lp29-fog-fort) the capture demo's prepared fort: a small tag BEFORE the province name (verify-pr311: after it, the
    name's ellipsis cut the tag away at 1280 px, EN and JA alike); its fogged defenders label may wrap, as the odds' does */
-.kh-row-demo { display: inline-block; margin-right: 4px; padding: 0 5px; border-radius: 8px; background: var(--hud-ink-2, #555); color: #fff; font-size: var(--t1); font-weight: 600; vertical-align: 1px; }
+.kh-row-demo { display: inline-block; margin-right: 4px; padding: 0 5px; border-radius: 8px; background: var(--hud-ink-2, #555); color: #fff; font-size: var(--t1); font-weight: 600; vertical-align: 1px; white-space: nowrap; }
 .kh-fig-fog .kh-fig-k { white-space: normal; }
-.kh-row-holder { color: var(--hud-ink-2); font-size: var(--t1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kh-row-holder { color: var(--hud-ink-2); font-size: var(--t1); overflow: hidden; text-overflow: ellipsis; }
 .kh-coords { opacity: .8; }
 .kh-fig { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: 6px; align-items: center; min-width: 0; }
 .kh-fig .ic { grid-row: span 2; width: 16px; height: 16px; color: var(--brass-hi); }
@@ -80,6 +80,12 @@
    the container), so the name takes the row's first line and the figures the second below 680 px; the odds' words (and
    「守りに向かう」 at 320 px) wrap, the arrival keeps its width) */
 @container (max-width: 679px) { .kh-row { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 6px; } .kh-row-where { grid-column: 1 / -1; } .kh-odds-defend .kh-fig-v { white-space: normal; } .kh-fig-hold, .kh-row-go { display: none; } }
+/* (a phone of 375 px or less: the figures beside the odds took all the room they wished and left the odds none, "od/ds" in the demo's first
+   list at 360 px and nothing at all at 320. Now the odds keep their longest word whole and the defenders' label wraps — it needs no "…"
+   then, which Chrome drew over the blank half of its closing bracket. Under 310 px the odds have a line of their own, lower on the
+   key where its ground is lighter: "Too few" is a shade lighter there, 4.3 to 4.9 against it.) */
+@container (max-width: 339px) { .kh-row { grid-template-columns: auto minmax(min-content, 1fr) max-content; } .kh-fig-odds { grid-template-columns: 16px minmax(min-content, 1fr); } .kh-fig-fog .kh-fig-k { text-overflow: clip; } }
+@container (max-width: 309px) { .kh-row { grid-template-columns: minmax(0, 1fr) auto; } .kh-fig-odds { grid-column: 1 / -1; order: 1; } .kh-fig-odds.kh-odds-poor .kh-fig-v { color: #f59a7e; } }
 
 /* ---- the keep's panel (the province's inspector; the nation tab) */
 #panel-body .kp, .kp { margin: 12px 0 0; padding: 0 0 10px; border: 0; border-radius: 10px; overflow: hidden; background: var(--plate-bg); color: var(--hud-ink); box-shadow: 0 0 0 1px var(--brass-lo), 0 0 0 2px rgba(0,0,0,.35), 0 6px 16px rgba(0,0,0,.28), var(--plate-edge); }
@@ -259,8 +265,23 @@
 .report .stores td:nth-child(n + 3) { white-space: normal; }
 .report .stores .person { flex-wrap: wrap; gap: 2px 8px; }
 .report .stores .person-name { overflow-wrap: normal; word-break: keep-all; }
-:lang(ja) .report :is(p, li, td, .doc-place) { word-break: auto-phrase; }
-@media (max-width: 759px) { .report .rep-ref .kh-copy { min-height: var(--target); } }
+:lang(ja) .report :is(p, li, td, .doc-place, .mine-mark) { word-break: auto-phrase; }
+:lang(ja) .report .mine-mark { text-wrap: balance; } /* (「（あなたの国の全軍｜勢）」 at 360 px: for that rule 「全軍」 is a phrase; two lines of like length break before it) */
+/* (Safari has no auto-phrase, and there a cell that may wrap was as narrow as one letter: 「突 / 撃」 upright. A stance is held
+   whole; a fate too, up to four letters, and only a longer one parts.) */
+@supports not (word-break: auto-phrase) {
+  :lang(ja) .report .stores td { word-break: keep-all; }
+  :lang(ja) .report .stores td:nth-child(4) { min-width: calc(4em + 6px); overflow-wrap: anywhere; }
+}
+@media (max-width: 759px) { .report .rep-ref .kh-copy { min-height: var(--target); min-width: var(--target); } }
+/* a phone narrower than 375 px (many are 360): the host table in the size it has in the drawer below and 6 px into the paper's margin on
+   either side, or its last column runs off the sheet; the province on its own line, as there: at 320 px it ran under the turn's chip */
+@media (max-width: 374px) {
+  .report .stores { width: calc(100% + 12px); margin-left: -6px; margin-right: -6px; font-size: var(--t1); }
+  .report .stores :is(th, td) { padding-left: 2px; padding-right: 2px; }
+  .report .doc-head { flex-wrap: wrap; gap: var(--s1) var(--s2); }
+  .report .doc-titles { flex-basis: 100%; }
+}
 /* the drawer beside the map: the two sides as on a phone, face over figures (they were printed over each other), the title on its own line */
 @media (min-width: 760px) {
   .panel:not([data-doc="wide"]) .report .doc-head { flex-wrap: wrap; gap: var(--s1) var(--s2); }
@@ -274,6 +295,24 @@
   .panel:not([data-doc="wide"]) .report .stores { font-size: var(--t1); }
 }
 @media (min-width: 1600px) { .report-proof .facts, .report-proof .verify-steps { font-size: var(--t2); line-height: 1.6; } .report-proof code { font-size: 14px; } }
+
+/* ---- how many to train (hud/hand.mjs countRow), on a phone: with 「最大 30,000」 among its presets the row ran past the card's edge at
+   390 px, with 「最大 900」 too at 375 px and less, and that key was cut. The number keeps its five digits, the keys their 44 px; below
+   350 px the middle one of three presets gives way (200: one press of + from 100). A second line for them would leave no room above the
+   card's foot for the troops themselves on a low phone (320 x 568: 11 px). */
+@media (max-width: 409px) {
+  .hand-pop .pop-count { gap: 4px; } .hand-pop .pop-count .pop-n { flex: none; min-width: 3.5em; white-space: nowrap; }
+  .hand-pop .pop-presets .btn { padding-inline: 6px; }
+}
+@media (max-width: 349px) { .hand-pop .pop-presets .btn:nth-child(2):nth-last-child(2) { display: none; } }
+
+/* ---- the guide's one sentence in a phone's resting sheet (hud/hud.mjs renderNextRow; one line there, frontier.css): on a phone narrower
+   than the 390 px it was measured at, 「この野営地へ進軍を準備する」 ended in "…". A size down, as in English, and 8 px more room. */
+@media (max-width: 389px) {
+  .next-row-go { gap: 6px; padding-inline: 6px; }
+  .panel[data-sheet="peek"] .next-row-t strong { font-size: var(--t2); letter-spacing: 0; }
+  html[lang="en"] .panel[data-sheet="peek"] .next-row-t strong { letter-spacing: -.02em; }
+}
 
 /* ---- the demo sheet (`?fx=hand-…`: a sample from real records, under the demo tag; hud/handdemo.mjs) */
 .hand-demo { position: fixed; z-index: 60; right: var(--edge); top: calc(var(--strip) + var(--edge)); width: var(--drawer-w); max-height: calc(100dvh - var(--strip) - 2 * var(--edge)); overflow: auto; padding: 12px; border-radius: 8px; background: var(--sheet); color: var(--ink); box-shadow: var(--paper-edge), var(--shadow); font: var(--t2)/1.5 var(--ui); }

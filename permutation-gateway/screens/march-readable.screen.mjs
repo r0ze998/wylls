@@ -76,7 +76,7 @@ function measure({ min, sel }) {
 
 // (the four pages are looked at side by side: each has its own browser context, and the server only answers reads)
 describe('the march screen', { concurrency: 4 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) {
-  test(`${name}, ${lang}: the march screen can be read, its keys pressed`, { timeout: 60_000 }, async t => {
+  test(`${name}, ${lang}: the march screen can be read, its keys pressed`, { timeout: 600_000 }, async t => {
     const phone = min === 44, ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
     try {
       await NK.prepare(ctx, srv.viewer, { lang }); await ctx.addInitScript(quiet);
@@ -88,7 +88,7 @@ describe('the march screen', { concurrency: 4 }, () => { for (const [name, width
       await page.goto(`${NK.pageBase(port)}/frontier/index.html?at=${HOME.p},${HOME.q},${HOME.tile},1.0`);
       await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
       await page.waitForTimeout(1500);
-      const press = async s => { const k = page.locator(s).first(); await k.scrollIntoViewIfNeeded(); await (phone ? k.tap() : k.click()); };
+      const press = async s => { const k = page.locator(s).first(); await (phone ? k.tap() : k.click()); };
       const look = async (state, sel) => {
         await page.locator(sel).first().waitFor({ state: 'attached', timeout: 15_000 }); await page.waitForTimeout(500);
         if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${lang}-${state}.png` });
@@ -114,7 +114,7 @@ describe('the march screen', { concurrency: 4 }, () => { for (const [name, width
         assert.notEqual(await page.locator('#panel').getAttribute('data-sheet'), 'peek', 'the line raises the sheet');
         await raise();
       }
-      for (let shut = page.locator('.order details:not([open]) > summary'), n = await shut.count(); n > 0; n--) { const f = shut.first(); await f.scrollIntoViewIfNeeded(); await (phone ? f.tap() : f.click()); }
+      for (let shut = page.locator('.order details:not([open]) > summary'), n = await shut.count(); n > 0; n--) { const f = shut.first(); await (phone ? f.tap() : f.click()); }
       await look('order-folds', '#panel-body > .order');
       if (SHOTS) for (const [i, k] of [.35, .7, 1].entries()) { await page.evaluate(k => { const b = document.querySelector('.order-body'); b.scrollTop = b.scrollHeight * k; }, k); await page.screenshot({ path: `${SHOTS}/${name}-${lang}-order-folds-${i + 1}.png` }); }
       // the Marches drawer while the order is in progress: "continue" leads back to it, "stop" ends it

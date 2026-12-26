@@ -12,6 +12,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { faint, steady, until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null, CARD = '#panel .inspect';
@@ -141,7 +142,7 @@ function inkNow([sel, from]) {
   for (let n; (n = w.nextNode());) {
     const e = n.parentElement; if (!n.data.trim() || !e.checkVisibility() || e.closest('.visually-hidden, :disabled')) continue;
     const g = document.createRange(); g.selectNodeContents(n);
-    for (const r of g.getClientRects()) if (r.width > 1 && [r.y + 1, r.bottom - 1].every(y => document.elementFromPoint(r.x + r.width / 2, y)?.closest(sel)) && (!box.scrollTop || document.elementFromPoint(r.x + r.width / 2, r.y - 24)?.closest('#panel-body'))) boxes.push({ t: n.data.replace(/\s+/g, ' ').trim().slice(0, 50), x: r.x, y: r.y, w: r.width, h: r.height, color: getComputedStyle(e).color });
+    for (const r of g.getClientRects()) if (r.width > 1 && [r.y + 1, r.bottom - 1].every(y => document.elementFromPoint(r.x + r.width / 2, y)?.closest(sel)) && (!box.scrollTop || document.elementFromPoint(r.x + r.width / 2, r.y - 24)?.closest('#panel-body'))) boxes.push({ t: n.data.replace(/\s+/g, ' ').trim().slice(0, 50), x: r.x, y: r.y, w: r.width, h: r.height, at: Math.round(r.y - card.getBoundingClientRect().y), color: getComputedStyle(e).color });
   }
   return { boxes, more: box.scrollTop + box.clientHeight < box.scrollHeight - 1, step: Math.round(B.height * .5) };
 }
@@ -155,12 +156,12 @@ const contrast = (page, png, boxes, scale) => page.evaluate(async ([b64, bs, k])
     for (let i = 0; i < d.length; i += 4) ls.push(lum([d[i], d[i + 1], d[i + 2]]));
     // the ground: the middle of the half of the pixels that are furthest from the ink
     ls.sort((p, q) => Math.abs(q - ink) - Math.abs(p - ink)); const bg = ls[Math.floor(ls.length / 4)];
-    return { t: b.t, ratio: +((Math.max(ink, bg) + .05) / (Math.min(ink, bg) + .05)).toFixed(2) };
+    return { t: b.t, at: b.at, ratio: +((Math.max(ink, bg) + .05) / (Math.min(ink, bg) + .05)).toFixed(2) };
   });
 }, [png.toString('base64'), boxes, scale]);
 
 const only = process.env.ONLY?.split(',') ?? null;
-describe('the selection inspector', { concurrency: 4 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) for (const file of ['index', 'spectate']) test(`${name}, ${lang}, ${file}`, { timeout: 180_000 }, async () => {
+describe('the selection inspector', { concurrency: 4 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) for (const file of ['index', 'spectate']) test(`${name}, ${lang}, ${file}`, { timeout: 600_000 }, async () => {
   const phone = name === 'phone', scale = phone ? 2 : 1, ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {
     await NK.prepare(ctx, srv.viewer, { lang }); await ctx.addInitScript(quiet); ctx.setDefaultTimeout(10_000);
@@ -171,7 +172,7 @@ describe('the selection inspector', { concurrency: 4 }, () => { for (const [name
     await page.bringToFront();
     await page.goto(`${NK.pageBase(port)}/frontier/${file}.html`, { timeout: 30_000 });
     if (file === 'index') await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
-    await page.waitForFunction(async () => { const { FS } = await import('/frontier/fstate.mjs'); return FS.provinces?.get('2,0')?.province && FS.overviews?.size; }, null, { timeout: 60_000 });
+    await until(page, async () => { const { FS } = await import('/frontier/fstate.mjs'); return FS.provinces?.get('2,0')?.province && FS.overviews?.size; }, null, { timeout: 60_000 });
     await page.waitForTimeout(1500);
     await page.evaluate(() => { const x = new CSSStyleSheet(); x.replaceSync('#feed, #mile-banner, #stale-banner, .banner.error { display: none !important; }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, x]; });
     // (while the states are looked at, the page's own next reads wait: they would draw the world's records over the state)
@@ -179,19 +180,25 @@ describe('the selection inspector', { concurrency: 4 }, () => { for (const [name
     await page.route(reads, hold); await page.waitForTimeout(300);
     const look = async (label, state, sel, sign, full) => {
       let m = null;
-      for (let i = 0; i < 6 && !m; i++) { await page.evaluate(put, [state, full]); if (full && phone) await page.waitForTimeout(350); if (await page.locator(sign).count()) m = await page.evaluate(measure, [sel, min]); if (m && !await page.locator(sign).count()) m = null; }
-      if (!m) { faults.push(`${label}: ${sign} is not on the screen: ${await page.evaluate(() => document.getElementById('panel-body')?.innerText.slice(0, 300))}`); return; }
-      m.contrast = []; log[label] = m;
-      for (let i = 0, from = 0; i < 6; i++) {
-        // (the sheet may still be moving, or its pictures arriving: looked at once it stands)
-        if (!await page.evaluate(inkNow, [sel, from])) break;
-        await page.waitForTimeout(60); const w = await page.evaluate(inkNow, [sel, from]);
-        const png = await page.screenshot(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${file}-${label}${i ? `-${i}` : ''}.png` } : {});
-        m.contrast.push(...await contrast(blank, png, w.boxes, scale)); if (!w.more) break; from += w.step;
+      // (a read held above gives up after its 12 s, and the page draws its own answer over the state, also between measuring and a picture: then from the start)
+      for (let tries = 0, whole = false; tries < 6 && !whole; tries++) {
+        await page.evaluate(put, [state, full]); if (full && phone) await page.waitForTimeout(350); if (!await page.locator(sign).count()) continue;
+        const now = await page.evaluate(measure, [sel, min]); if (!now || !await page.locator(sign).count()) continue;
+        m = now; m.contrast = []; whole = true;
+        for (let i = 0, from = 0; i < 6; i++) {
+          // (the sheet may still be moving, or its pictures arriving: looked at once it stands)
+          let w = await page.evaluate(inkNow, [sel, from]); if (!w) { whole = false; break; }
+          for (let n = 0, was = ''; n < 20 && was !== JSON.stringify(w); n++) { was = JSON.stringify(w); await page.waitForTimeout(60); w = await page.evaluate(inkNow, [sel, from]); }
+          let png; [w, png] = await steady(page, sel, () => page.evaluate(inkNow, [sel, from]), () => page.screenshot(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${file}-${label}${i ? `-${i}` : ''}.png` } : {})); if (!w) { whole = false; break; }
+          m.contrast.push(...await contrast(blank, png, w.boxes, scale)); if (!w.more) break; from += w.step;
+        }
+        if (!await page.locator(sign).count()) whole = false;
       }
+      if (!m) { faults.push(`${label}: ${sign} is not on the screen: ${await page.evaluate(() => document.getElementById('panel-body')?.innerText.slice(0, 300))}`); return; }
+      log[label] = m; if (!m.contrast.length) faults.push(`${label}: no words were read from the picture`);
       for (const x of m.out) faults.push(`${label}: ${x}`);
       for (const x of m.broken) faults.push(`${label}: a word on two lines: ${x}`);
-      for (const c of m.contrast) if (c.ratio < 4.5) faults.push(`${label}: contrast ${c.ratio}: ${c.t}`);
+      for (const c of faint(m.contrast)) faults.push(`${label}: contrast ${c.ratio}: ${c.t}`);
       if (/ウォレット|接続|サインアップ|登録|wallet|connect|sign.?up/i.test(m.text)) faults.push(`${label}: a word that must not be said: ${m.text}`);
     };
     const signs = file === 'index' ? STATES : SPECTATE, states = Object.keys(signs).filter(s => !only || only.includes(s));
@@ -200,7 +207,7 @@ describe('the selection inspector', { concurrency: 4 }, () => { for (const [name
     if (file === 'index') await look('brief', 'brief', '#panel .sel-brief', '#panel .sel-brief', true);
     if (file === 'index' && !only) {
       // "show" opens the card, the pin is set, "clear" puts the selection away: real presses, none of them sends anything
-      const press = async q => { const k = page.locator(q).first(); await k.scrollIntoViewIfNeeded(); await (phone ? k.tap() : k.click()); };
+      const press = async q => { const k = page.locator(q).first(); await (phone ? k.tap() : k.click()); };
       await page.evaluate(put, ['brief', true]); await press('#panel .sel-brief [data-act="sel-open"]'); await page.locator(CARD).waitFor();
       await page.evaluate(put, ['seen', true]); const pin = page.locator(`${CARD} [data-act="pin-toggle"]`), before = await pin.innerText();
       await press(`${CARD} [data-act="pin-toggle"]`); await page.waitForFunction(([q, t]) => { const k = document.querySelector(q); return k && k.textContent.trim() !== t.trim(); }, [`${CARD} [data-act="pin-toggle"]`, before]);

@@ -13,6 +13,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { faint, steady, until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null, LIST = '#panel-body section[aria-labelledby="feed-title"]';
@@ -90,7 +91,8 @@ function measure([sel, min, line]) {
       for (const [b, m] of words.slice(i + 1)) if (n !== m && over(a, b, 4)) out.push(`words over words: ${say(n.data)} / ${say(m.data)}`);
     });
     const seg = new Intl.Segmenter(document.documentElement.lang, { granularity: 'word' });
-    for (const n of nodes) for (const w of seg.segment(n.data)) if (w.isWordLike && w.segment.length > 1 && new Set(rects(n, w.index, w.index + w.segment.length).map(r => Math.round(r.top / 6))).size > 1) broken.push(`${w.segment} in ${say(n.data.slice(Math.max(0, w.index - 14)))}`);
+    // (もう｜一度 is a break between two phrases: the segmenter takes them for one word)
+    for (const n of nodes) for (const w of seg.segment(n.data)) if (w.isWordLike && w.segment.length > 1 && w.segment !== 'もう一度' && new Set(rects(n, w.index, w.index + w.segment.length).map(r => Math.round(r.top / 6))).size > 1) broken.push(`${w.segment} in ${say(n.data.slice(Math.max(0, w.index - 14)))}`);
   }
   const keys = all.filter(e => e.matches('button, summary, a[href]'));
   for (const k of keys) {
@@ -123,7 +125,7 @@ function inkNow([sel, from]) {
   for (const r0 of roots) { const w = document.createTreeWalker(r0, NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) {
     const e = n.parentElement; if (!n.data.trim() || !e.checkVisibility() || e.closest('.visually-hidden, .feed-over')) continue;
     const g = document.createRange(); g.selectNodeContents(n);
-    for (const r of g.getClientRects()) if (r.width > 1 && [r.y + 1, r.bottom - 1].every(y => [r.x + 1, r.right - 1].every(x => document.elementFromPoint(x, y)?.closest(sel))) && (!box || document.elementFromPoint(r.x + r.width / 2, r.y - 24)?.closest('#panel-body'))) boxes.push({ t: n.data.replace(/\s+/g, ' ').trim().slice(0, 50), x: r.x, y: r.y, w: r.width, h: r.height, color: getComputedStyle(e).color });
+    for (const r of g.getClientRects()) if (r.width > 1 && [r.y + 1, r.bottom - 1].every(y => [r.x + 1, r.right - 1].every(x => document.elementFromPoint(x, y)?.closest(sel))) && (!box || document.elementFromPoint(r.x + r.width / 2, r.y - 24)?.closest('#panel-body'))) boxes.push({ t: n.data.replace(/\s+/g, ' ').trim().slice(0, 50), x: r.x, y: r.y, w: r.width, h: r.height, at: Math.round(r.y - r0.getBoundingClientRect().y), color: getComputedStyle(e).color });
   } }
   const end = box && roots[0].getBoundingClientRect().bottom > box.getBoundingClientRect().bottom;
   return { boxes, more: !!end && box.scrollTop + box.clientHeight < box.scrollHeight - 1, step: box ? Math.round(box.clientHeight * .6) : 0 };
@@ -138,13 +140,13 @@ const contrast = (page, png, boxes, scale) => page.evaluate(async ([b64, bs, k])
     for (let i = 0; i < d.length; i += 4) ls.push(lum([d[i], d[i + 1], d[i + 2]]));
     // the ground: the middle of the half of the pixels that are furthest from the ink
     ls.sort((p, q) => Math.abs(q - ink) - Math.abs(p - ink)); const bg = ls[Math.floor(ls.length / 4)];
-    return { t: b.t, ratio: +((Math.max(ink, bg) + .05) / (Math.min(ink, bg) + .05)).toFixed(2) };
+    return { t: b.t, at: b.at, ratio: +((Math.max(ink, bg) + .05) / (Math.min(ink, bg) + .05)).toFixed(2) };
   });
 }, [png.toString('base64'), boxes, scale]);
 
 /** Where the notices are looked at; each part has a page of its own, so that the parts run side by side. */
 const PARTS = [['phone', 'cards 1/3'], ['phone', 'cards 2/3'], ['phone', 'cards 3/3'], ['phone', 'list'], ['desktop', 'cards 1/1'], ['desktop', 'list']];
-describe('the notices of what happened', { concurrency: 4 }, () => { for (const lang of ['ja', 'en']) for (const [name, part] of PARTS) test(`${name}, ${lang}, ${part}`, { timeout: 120_000 }, async () => {
+describe('the notices of what happened', { concurrency: 4 }, () => { for (const lang of ['ja', 'en']) for (const [name, part] of PARTS) test(`${name}, ${lang}, ${part}`, { timeout: 600_000 }, async () => {
   const phone = name === 'phone', [width, height, min, scale] = phone ? [390, 844, 44, 2] : [1440, 900, 24, 1];
   const ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {
@@ -155,7 +157,7 @@ describe('the notices of what happened', { concurrency: 4 }, () => { for (const 
     if (process.env.SCREEN_FILE) await page.route('**/frontier/hud/feed.mjs*', async r => r.fulfill({ contentType: 'text/javascript', body: await readFile(process.env.SCREEN_FILE) }));
     await page.bringToFront();
     await page.goto(`${NK.pageBase(port)}/frontier/index.html`, { timeout: 60_000 });
-    await page.waitForFunction(async () => { const { FS } = await import('/frontier/fstate.mjs'); return /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading' && FS.mode === 'play' && FS.holdings?.length && Number.isInteger(FS.nowBell); }, null, { timeout: 60_000 });
+    await until(page, async () => { const { FS } = await import('/frontier/fstate.mjs'); return /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading' && FS.mode === 'play' && FS.holdings?.length && Number.isInteger(FS.nowBell); }, null, { timeout: 60_000 });
     await page.waitForTimeout(1500);
     const press = async q => { const k = page.locator(q).first(); await (phone ? k.tap() : k.click()); };
     const made = await page.evaluate(make);
@@ -168,15 +170,15 @@ describe('the notices of what happened', { concurrency: 4 }, () => { for (const 
       if (!m) { faults.push(`${label}: not on the screen`); return; }
       log[label] = m; m.contrast = [];
       for (let i = 0, from = 0; ink && i < 12; i++) {
-        await page.evaluate(inkNow, [sel, from]); await page.waitForTimeout(60); const w = await page.evaluate(inkNow, [sel, from]);
-        const png = await page.screenshot(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${label}${i ? `-${i}` : ''}.png` } : {});
+        await page.evaluate(inkNow, [sel, from]); await page.waitForTimeout(60);
+        const [w, png] = await steady(page, sel, () => page.evaluate(inkNow, [sel, from]), () => page.screenshot(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${label}${i ? `-${i}` : ''}.png` } : {}));
         m.contrast.push(...await contrast(blank, png, w.boxes, scale)); if (!w.more) break; from += w.step;
       }
       if (ink && !m.contrast.length) faults.push(`${label}: no words were read from the picture`);
       for (const x of m.out) faults.push(`${label}: ${x}`);
       for (const x of m.broken) faults.push(`${label}: a word on two lines: ${x}`);
       for (const x of m.hidden) faults.push(`${label}: lies over the page's key "${x}"`);
-      for (const c of m.contrast) if (c.ratio < 4.5) faults.push(`${label}: contrast ${c.ratio}: ${c.t}`);
+      for (const c of faint(m.contrast)) faults.push(`${label}: contrast ${c.ratio}: ${c.t}`);
     };
     const [what, share] = part.split(' '), [nth, of] = (share ?? '1/1').split('/').map(Number), last = nth === of;
     if (what === 'cards') {

@@ -17,6 +17,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null, CARD = '#dial-pop';
@@ -159,7 +160,7 @@ describe("the turn dial's card", { concurrency: 8 }, () => { for (const place of
     if (process.env.CSS_FILE) await page.route('**/frontier/frontier.css*', async r => r.fulfill({ contentType: 'text/css', body: `${await readFile(new URL('../../permutation-server/web/frontier/frontier.css', import.meta.url), 'utf8')}\n${await readFile(process.env.CSS_FILE, 'utf8')}` }));
     await page.bringToFront();
     await page.goto(`${NK.pageBase(port)}/frontier/${place}.html`, { timeout: 60_000 });
-    await page.waitForFunction(async play => { const { FS } = await import('/frontier/fstate.mjs'); return /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading' && Number.isInteger(FS.nowBell) && (!play || (FS.mode === 'play' && FS.holdings?.length && FS.provinces?.size)); }, place === 'index', { timeout: 60_000 });
+    await until(page, async play => { const { FS } = await import('/frontier/fstate.mjs'); return /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading' && Number.isInteger(FS.nowBell) && (!play || (FS.mode === 'play' && FS.holdings?.length && FS.provinces?.size)); }, place === 'index', { timeout: 60_000 });
     await page.waitForTimeout(1500);
     const press = async q => { const e = page.locator(q); await (phone ? e.tap() : e.click()); };
     await press('#bell-pill'); await page.locator(CARD).waitFor();
@@ -176,12 +177,14 @@ describe("the turn dial's card", { concurrency: 8 }, () => { for (const place of
       m.contrast = [];
       for (let at = 0, i = 0; i < 12; i++) {
         // (the page may write its own pace over the state's between the measurement and the picture: then both are taken again)
+        // (the card counts down: a picture that takes longer than a second is one of another second, with every word where it was)
+        const stand = x => JSON.stringify(x.boxes.map(b => [b.t.replace(/\d/g, '0'), Math.round(b.x), Math.round(b.y), b.color]));
         let w, png, still = false;
         for (let n = 0; n < 6 && !still; n++) {
           if (n) await page.evaluate(put, state);
           w = await page.evaluate(inkNow, [CARD, at]);
           png = await page.screenshot({ clip: w.clip, ...(SHOTS ? { path: `${SHOTS}/${place}-${name}-${lang}-${state}${i ? `-${i}` : ''}.png` } : {}) });
-          still = JSON.stringify((await page.evaluate(inkNow, [CARD, at])).boxes) === JSON.stringify(w.boxes);
+          still = stand(await page.evaluate(inkNow, [CARD, at])) === stand(w);
         }
         if (!still) faults.push(`${state}: the card did not stand still for its picture`);
         m.contrast.push(...await contrast(blank, png, w.boxes.map(b => ({ ...b, x: b.x - w.clip.x, y: b.y - w.clip.y })), scale)); if (!w.more) break; at += w.step;

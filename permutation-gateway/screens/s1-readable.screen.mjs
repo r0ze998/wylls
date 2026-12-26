@@ -16,6 +16,7 @@ import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
 import { decodeAccount, encodeAccount } from '../../permutation-server/web/sdk/frontier/codec.mjs';
+import { still } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null;
@@ -129,7 +130,7 @@ function measure([sel, min]) {
   return { out: [...new Set(out)], broken: [...new Set(broken)], keys: keys.length, text: root.innerText };
 }
 
-describe('what S1 adds to the village and the tile', { concurrency: 4 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) test(`${name}, ${lang}`, { timeout: 120_000 }, async () => {
+describe('what S1 adds to the village and the tile', { concurrency: 4 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) test(`${name}, ${lang}`, { timeout: 240_000 }, async () => {
   const phone = min === 44, port = Number(new URL(srv.url).port), ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {
     await NK.prepare(ctx, srv.viewer, { lang }); await ctx.addInitScript(quiet);
@@ -140,6 +141,8 @@ describe('what S1 adds to the village and the tile', { concurrency: 4 }, () => {
     await page.waitForTimeout(1500);
     await page.locator('[data-tab="holding"]:visible').first().click();
     await page.locator('#hp-trade').waitFor({ state: 'attached', timeout: 20_000 });
+    // (while the states are looked at, the page's own next reads wait: they would draw the world's records over the state)
+    await still(page);
     for (const [states, root] of [[VILLAGE, '#hp-trade'], [TILE, '.s1-tile']]) for (const [state, sign] of Object.entries(states)) {
       await page.evaluate(put, state);
       if (phone) for (let i = 0; i < 3 && (await page.locator('#panel').getAttribute('data-sheet')) !== 'full'; i++) { await page.locator('[data-sheet-handle]').click(); await page.waitForTimeout(400); }

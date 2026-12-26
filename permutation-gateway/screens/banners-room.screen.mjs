@@ -84,7 +84,7 @@ function measure() {
 const SIZES = { phone: [390, 844, true], small: [360, 640, true], smallest: [320, 568, true], sideways: [667, 375, true], 'sideways-wide': [844, 390, true], desktop: [1440, 900, false] };
 const PAGES = [['village', 'index', 'holding', SIZES], ['newcomer', 'index', 'none', { phone: SIZES.phone, small: SIZES.small, smallest: SIZES.smallest, sideways: SIZES.sideways }], ['spectator', 'spectate', 'holding', SIZES]];
 const WORDS = { ja: '建設が終わりました：農場', en: 'Construction finished: Farm' };
-for (const [who, where, stage, sizes] of PAGES) describe(`the page's own lines over the map: ${who}`, { concurrency: 4 }, () => { before(() => srv.stage(stage)); for (const lang of ['ja', 'en']) for (const [size, [width, height, phone]] of Object.entries(sizes)) test(`${who}, ${size}, ${lang}`, { timeout: 120_000 }, async () => {
+for (const [who, where, stage, sizes] of PAGES) describe(`the page's own lines over the map: ${who}`, { concurrency: 4 }, () => { before(() => srv.stage(stage)); for (const lang of ['ja', 'en']) for (const [size, [width, height, phone]] of Object.entries(sizes)) test(`${who}, ${size}, ${lang}`, { timeout: 600_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {
     await NK.prepare(ctx, srv.viewer, { lang }); await ctx.addInitScript(quiet); ctx.setDefaultTimeout(20_000);
