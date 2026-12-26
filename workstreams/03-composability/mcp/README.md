@@ -194,7 +194,7 @@ What the client then sees: the server's read tools unchanged, plus three:
 
 | Tool | What it does |
 |---|---|
-| `play_status` | your public address and nation, whether you have entered and have a village, its stores, works under way and reserve (troops at home that are in no army), your armies (where each stands, or when it arrives), the turn, what the operator pays, your own sends today, and how your last marches ended |
+| `play_status` | your public address and nation, whether you have entered and have a village, its stores, works under way and reserve (troops at home that are in no army), your armies (where each stands, or when it arrives), the turn, what the operator pays, your own sends today, what became of your last orders, and how your last marches ended |
 | `play_options` | every order you may ask for this turn, each with an id, why, and what holds it back; plus the built-in rule's suggestion. Where marches are open, at most one march or defence: which keep, who holds it, its guard, when the army arrives |
 | `play_act {choice}` | does ONE order (an id from `play_options`, or `"suggested"`, which goes only while it is what you were last told; `"wait"` sends nothing): signed on your machine, sent through the operator's sponsored relay; answers landed / failed / refused (nothing sent) / unknown; on a server in dry-run mode `dryRun: true` and why nothing was sent |
 
@@ -227,11 +227,20 @@ How it works, and what it cannot do:
   (`<dir>/bridge.turn`), and each reads what the others did, so one order a turn and one set of daily limits count for all of
   them. (An AI in one window finds the other windows' orders in `lastOrders`.) A call waits for another client's at most 30 seconds from its own arrival on; then the answer is `PlayerBusy` and
   nothing was done. A client that was ended in the middle of a call, or stands still, keeps the others out for about 20
-  seconds at most; if it had signed an order by then, nobody knows whether that left, and no new order goes for two minutes.
-  If it goes on after that, it answers `TurnLost` and sends no order any more.
+  seconds at most; if it had signed an order by then, nobody knows whether that left, and no new order goes for two minutes,
+  nor in the rest of that turn. If it goes on after that, it answers `TurnLost` and sends no order any more.
 - **An order can be stopped until it leaves**: by the HALT file, or when the client gives the call up
   (`notifications/cancelled`: somebody stopped it, or it took the client too long), also while it waits for its turn or for
-  room at the server. What has left is never called back.
+  room at the server. What has left is never called back. Closing the client does not stop an order that is
+  under way: the bridge finishes it, or is ended by a signal in the middle of it (as above).
+- **An order that gets too old on its way is signed anew.** A signed order can land for about half a minute. When it has waited
+  over 15 seconds for room at the server, or the world's gateway answers that its blockhash is over, nothing was sent: the
+  bridge makes it once more in the same call, and it counts as one send. A second time, or for a march, the answer is
+  `not-sent` with `BlockhashExpired`, and the order can be asked for again (a march a few turns later).
+- **A server that does not answer is no word on the order.** When this server, the herald or the gateway cannot be asked just
+  then, before the order leaves, nothing is held back: the bridge rests for half a minute at most. When that happens after the
+  order was handed over, it is `unknown` and never sent again; `play_status` says later what became of it (`lastOrders`:
+  `landed`, `failed`, or `expired-unknown` when no landing was seen and it cannot land any more).
 - The bridge reads its own records from the world's public herald, as a page does.
 - `src/play-remote.mjs` is the bridge's plumbing (arguments, the server client, the route ↔ tool shim, stdio);
   `src/play-bridge.mjs` is the playing half (the world, the journal, the orders: the game's own modules of this repository);
