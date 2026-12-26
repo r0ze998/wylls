@@ -374,6 +374,9 @@ struct Chain {
     /// The keeper has a node of its own, a paid plan: fifty calls a second and
     /// five transactions, and nobody beside it.
     own: bool,
+    /// So many more of a public node's sends than [`METHODS`] says are taken by
+    /// others.
+    busy: usize,
     /// How much later still the anchors of one turn do.
     late: (u32, Duration),
     /// For how long after its anchor the Reveals of one turn's marches get
@@ -1027,6 +1030,8 @@ impl Chain {
             .iter()
             .find(|m| m.0 == method)
             .unwrap_or_else(|| panic!("a call no keeper on devnet makes: {method}"));
+        let sends = method == "sendTransaction";
+        let others = others + if sends { self.busy } else { 0 };
         let burst = self
             .bursts
             .entry(method.into())
@@ -1552,6 +1557,7 @@ fn chain(n: usize, orders: u32, marching: u32, age: u32, archive_after: i64) -> 
         reads: 0,
         slow: Duration::ZERO,
         own: false,
+        busy: 0,
         late: (0, Duration::ZERO),
         lost: (0, Duration::ZERO),
         opened: vec![],
@@ -2487,14 +2493,21 @@ async fn fkc_pace_a_catch_up_with_enough_money_raises_no_alarm() {
 }
 
 /// World 4's keeper stopped with too much in its 150 march wallets and nothing
-/// in the 32 that pay for the turns. The next one moves it: 180 transfers that
-/// share a public node's ten sends with everything else take longer than five
-/// minutes, and only then it looks who can pay. It said that its money was
-/// gone, with 60 SOL in the funders.
+/// in the 32 that pay for the turns. The next one moves it, and looks who can
+/// pay behind the last of 180 transfers. While others send half of what a
+/// public node takes, that is long after the five minutes in which a top-up
+/// that is not stuck has come. It said that its money was gone, with 60 SOL in
+/// the funders.
 #[tokio::test(start_paused = true)]
 async fn fkc_pace_a_purse_that_is_being_filled_is_not_empty() {
-    let mut r = Run::mortal("purse", 3).await;
+    let dir = format!("wylls-keeper-pace-purse-{}", std::process::id());
+    let store = std::env::temp_dir().join(dir);
+    let _ = std::fs::remove_dir_all(&store);
+    // (nobody plays, as in World 4: else the keeper has the orders of 200 turns
+    // to read before it writes anything)
+    let mut r = Run::on(Some(store), 3, 67, 0, 0).await;
     r.until(TURN * 6).await;
+    r.node.chain().busy = 4;
     tokio::time::sleep(TURN * 200).await;
     r.pay(15_000_000_000);
     let pools = &r.k.payers;
@@ -2509,16 +2522,25 @@ async fn fkc_pace_a_purse_that_is_being_filled_is_not_empty() {
     }
     r.starts_again(RESTART).await;
     r.said.clear();
-    r.until(r.node.now() + TURN * 3).await;
+    let (back, mut waited) = (r.node.now(), 0);
+    for look in 1..=180 {
+        r.until(back + Duration::from_secs(10) * look).await;
+        let since = r.k.health.funding.as_ref().and_then(|f| f.unpaid_since);
+        waited = waited.max(since.map_or(0, |s| unix_at(r.node.now()) - s));
+    }
     r.report("a stop of 200 turns, World 4's wallets");
+    say(&format!("  writes waited for money for {waited} s"));
     for l in r.said.iter().filter(|l| l.contains("money")) {
         say(&format!("  {l}"));
     }
+    assert!(waited > crate::health::UNPAID_GRACE_SECS, "{waited} s");
     let word = |w: &str| r.said.iter().filter(|l| l.contains(w)).count();
     assert!(word("the funders are filling the wallets") > 0);
     assert_eq!((word("money critical"), word("money empty")), (0, 0));
+    // (one that has just paid may stand before its next top-up)
     let last = r.k.health.funding.as_ref().expect("a reading");
-    assert_eq!((last.unpaid_total(), last.money.delay.can_pay), (0, 32));
+    let can_pay = last.money.delay.can_pay;
+    assert!(can_pay > 24, "{can_pay} of 32 can pay");
 }
 
 /// systemd starts a keeper that has died again after five seconds.
