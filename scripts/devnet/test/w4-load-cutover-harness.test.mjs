@@ -245,7 +245,7 @@ test('cut-over dry run: the shipped World 4 templates are GO; without the sponso
     // p2-vps-gateway-sponsor-parity-1223: env/world4/gateway.env.example carries the live gateway's switches and caps
     const go = await runDryRun({ tmpRoot });
     assert.equal(go.schema, DRYRUN_SCHEMA); assert.deepEqual(failedIds(go), []);
-    assert.equal(go.verdict, 'GO'); assert.deepEqual(go.counts, { PASS: 27, FAIL: 0, WARN: 0, INFO: 3 });
+    assert.equal(go.verdict, 'GO'); assert.deepEqual(go.counts, { PASS: 28, FAIL: 0, WARN: 0, INFO: 3 });
     assert.equal(go.overlay, null); assert.equal(go.overlayApplied, false);
     // a gateway.env whose sponsor line is empty (the generic template's "off") is the old finding: NO-GO on parity only
     const off = await runDryRun({ inject: 'sponsor-flags-off', tmpRoot });
@@ -287,12 +287,13 @@ test('cut-over dry run: the shipped World 4 templates are GO; without the sponso
   assert.match(fs.readFileSync(path.join(REPO_ROOT, 'docs/frontier/devnet/SPONSORED-JOIN-RUNBOOK.md'), 'utf8'), /--sponsor-first-village --sponsor-join-daily-count 60 --sponsor-join-daily-sol 0\.3/);
 });
 
-test('cut-over dry run: each of the 19 injected faults is NO-GO on its own check', async () => {
-  assert.equal(Object.keys(INJECTIONS).length, 19);
+test('cut-over dry run: each of the 20 injected faults is NO-GO on its own check', async () => {
+  assert.equal(Object.keys(INJECTIONS).length, 20);
   for (const [name, want] of Object.entries(INJECTIONS)) {
     const s = await runDryRun({ overlay: 'world4', inject: name });
     assert.equal(s.verdict, 'NO-GO', name);
     assert.ok(failedIds(s).includes(want), `${name}: ${want} in ${failedIds(s).join(', ')}`);
+    if (name === 'misspelt-rpc-name') assert.deepEqual(failedIds(s), [want, 'config.rpc-urls-reach-the-gateway'], 'and the program would not get that address');
   }
   await assert.rejects(runDryRun({ inject: 'nope' }), /unknown injection/);
 });

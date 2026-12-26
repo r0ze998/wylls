@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEVNET_GENESIS_HASH, HARDENING, PIN_CHECK, lintDir, lintUnit, parseUnit } from '../production/unit-lint.mjs';
+import { ARGS_FROM_ENV, DEVNET_GENESIS_HASH, HARDENING, PIN_CHECK, lintDir, lintUnit, parseUnit } from '../production/unit-lint.mjs';
 import os from 'node:os';
 import { parseRanges, rangeMatcher } from '../../../workstreams/03-composability/mcp/src/shared-ranges.mjs';
 import { AiSupervisor, validateConfig } from '../ai-supervisor-lib.mjs';
@@ -107,7 +107,7 @@ test('the keeper never gives up: without it the world stands still. Its pauses g
 });
 
 test('(G-15 / G-16) every unit that passes an rpc.env URL names --cluster devnet; the keeper template names it in keeper.toml; an empty fallback is documented as none', () => {
-  const withRpc = fs.readdirSync(UNITS).filter((f) => f.endsWith('.service')).filter((f) => /--rpc(?:-fallback)? \$\{WYLLS_RPC_/.test(fs.readFileSync(path.join(UNITS, f), 'utf8').split('\n').find((l) => l.startsWith('ExecStart=')) ?? ''));
+  const withRpc = fs.readdirSync(UNITS).filter((f) => f.endsWith('.service')).filter((f) => /--rpc(?:-fallback)? (?:\$\{|env:)WYLLS_RPC_/.test(fs.readFileSync(path.join(UNITS, f), 'utf8').split('\n').find((l) => l.startsWith('ExecStart=')) ?? ''));
   assert.deepEqual(withRpc.sort(), ['wylls-gateway.service', 'wylls-herald.service', 'wylls-world4-judges.service']);
   for (const f of withRpc) {
     const text = fs.readFileSync(path.join(UNITS, f), 'utf8');
@@ -164,7 +164,20 @@ test('secrets reach services only as credentials: units name credential files, n
   assert.ok(g.LoadCredential.includes('gateway-operator.token:/etc/wylls/credentials/gateway-operator.token'));
   assert.ok(!(g.EnvironmentFile ?? []).some((f) => /gateway-operator/.test(f)), 'no operator-token EnvironmentFile');
   // (G-2) the fallback comes from rpc.env too, never inline
-  assert.match(g.ExecStart[0], /--rpc \$\{WYLLS_RPC_PRIMARY\} --rpc-fallback \$\{WYLLS_RPC_FALLBACK\}/);
+  assert.match(g.ExecStart[0], /--rpc env:WYLLS_RPC_PRIMARY --rpc-fallback env:WYLLS_RPC_FALLBACK/);
+});
+
+test('the RPC\'s address, with the provider\'s key in it, stands on no command line but the herald\'s, which cannot take it in another way yet', async () => {
+  const start = (f) => parseUnit(fs.readFileSync(path.join(UNITS, f), 'utf8')).sections.Service.ExecStart?.join('\n') ?? '';
+  assert.deepEqual(fs.readdirSync(UNITS).filter((f) => f.endsWith('.service') && /\$\{?WYLLS_RPC_/.test(start(f))), ['wylls-herald.service']);
+  assert.match(fs.readFileSync(path.join(UNITS, 'wylls-herald.service'), 'utf8'), /# THE RPC'S ADDRESS STANDS ON THIS COMMAND LINE/);
+  for (const f of ['wylls-gateway.service', 'wylls-world4-judges.service']) {
+    const ok = fs.readFileSync(path.join(UNITS, f), 'utf8'); assert.deepEqual(rules(f, ok), []);
+    for (const bad of [ok.replace('env:WYLLS_RPC_PRIMARY', '${WYLLS_RPC_PRIMARY}'), ok.replace('env:WYLLS_RPC_FALLBACK', '$WYLLS_RPC_FALLBACK'), ok.replace(` ${ARGS_FROM_ENV}`, '')]) { assert.notEqual(bad, ok); assert.deepEqual([...new Set(rules(f, bad))], ['S8'], bad.match(/^ExecStart=.*$/m)[0].slice(0, 200)); }
+  }
+  // the words are put in place inside the program, before it looks; a name that is not set is an empty word, and nothing else is touched
+  const before = process.argv; process.env.WYLLS_TEST_ADDRESS = 'https://rpc.example/key'; process.argv = ['node', 'p', '--rpc', 'env:WYLLS_TEST_ADDRESS', '--rpc-fallback', 'env:WYLLS_TEST_NOT_SET', 'env:lower', 'xenv:WYLLS_TEST_ADDRESS'];
+  try { await import('../production/args-from-env.mjs'); assert.deepEqual(process.argv, ['node', 'p', '--rpc', 'https://rpc.example/key', '--rpc-fallback', '', 'env:lower', 'xenv:WYLLS_TEST_ADDRESS']); } finally { process.argv = before; delete process.env.WYLLS_TEST_ADDRESS; }
 });
 
 test('env / config templates carry placeholders only: no key material, devnet only, no live tunnel host', () => {
@@ -452,7 +465,8 @@ test('a program started through the link /opt/wylls/current must know that it wa
   const dir = new URL('../production/systemd/', import.meta.url);
   let seen = 0;
   for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.service'))) {
-    for (const [, before] of fs.readFileSync(new URL(f, dir), 'utf8').matchAll(/^Exec\w+=.*?\/opt\/wylls\/current\/node\/bin\/node (.*?)\/opt\/wylls\/current\/src\/\S+\.mjs/gm)) {
+    // (a module that is loaded before the program is no program: args-from-env.mjs)
+    for (const [, before] of fs.readFileSync(new URL(f, dir), 'utf8').replaceAll(`${ARGS_FROM_ENV} `, '').matchAll(/^Exec\w+=.*?\/opt\/wylls\/current\/node\/bin\/node (.*?)\/opt\/wylls\/current\/src\/\S+\.mjs/gm)) {
       seen++; assert.equal(before, '--preserve-symlinks-main ', f);
     }
   }

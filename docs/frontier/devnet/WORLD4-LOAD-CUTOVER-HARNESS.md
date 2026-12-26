@@ -157,14 +157,14 @@ moving the world stay r0ze's decisions.
 | plan | the §11 order as a step model: never two keepers or two gateways on one seed; the tunnel last | §11 |
 | health | `/h/season` names World 4; keeper API 401 without a token; the gateway through `/gw`; the genesis gate; a read survives a primary 429 storm; the status view says OK | §6, §9, §13 |
 
-`--inject NAME` breaks one thing on purpose. All 19 injections end NO-GO on their own check (tested): a placeholder
-left, world 3's program, port 41920, a keeper port mismatch, a mainnet RPC host, an undefined unit variable, a missing
-credential, a 0644 credential, an emptied sponsor line, `User=root`, a wrong start order, a corrupted release, a lost journal backup, two
+`--inject NAME` breaks one thing on purpose. All 20 injections end NO-GO on their own check (tested): a placeholder
+left, world 3's program, port 41920, a keeper port mismatch, a mainnet RPC host, an undefined unit variable, a misspelt name
+of an RPC address, a missing credential, a 0644 credential, an emptied sponsor line, `User=root`, a wrong start order, a corrupted release, a lost journal backup, two
 keepers, a mainnet or testnet genesis, a herald on the wrong world, a keeper that is down, a failed unit.
 
 ### Result today: GO with the templates as shipped
 
-Since p2-vps-gateway-sponsor-parity-1223 the default run (no `--overlay`) is **GO** (27 pass, 3 info).
+Since p2-vps-gateway-sponsor-parity-1223 the default run (no `--overlay`) is **GO** (28 pass, 3 info).
 
 The live World 4 gateway on the Mac runs with operator-paid Joins, first villages and act fees (60 a day, 0.3 SOL,
 per wallet 1, per network 3, per guest 1; acts 2,000 / 200 / 400) and with the research acts. The templates now carry
@@ -222,8 +222,8 @@ SOL.
 Two more things the dry run reports:
 
 - **The caps reset if the state file is not copied.** A gateway started on an empty `relay-state.json` gives a wallet
-  that already had its free Join a second one that day. Runbook §11 step 3 already says to copy the state with the
-  seed; the dry run proves why.
+  that already had its free Join a second one that day. The move takes the state along with the seed
+  (`state-backup.mjs`, runbook §11); the dry run proves why.
 - **F-2: no unit runs World 4's judges.** `wylls-world-goals.service` is world 3's judge. No world-4 judges process
   runs on the Mac today either, so nothing is lost by the move; whether the VPS should run one is Q-W4LC-3. (Draft
   #900 ships the unit; F-2 then disappears from the report.)

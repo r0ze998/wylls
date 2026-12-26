@@ -29,9 +29,12 @@ StateDirectoryMode=0700
 LogsDirectory=wylls/herald
 WorkingDirectory=/var/lib/wylls/herald
 ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA256SUMS
-ExecStart=/opt/wylls/current/bin/frontier-herald --data /var/lib/wylls/herald/data --program ${WYLLS_PROGRAM} --season ${WYLLS_SEASON} --rpc ${WYLLS_RPC_PRIMARY} --rpc-fallback ${WYLLS_RPC_FALLBACK} --source rpc --cluster devnet --rpc-min-gap-ms ${HERALD_RPC_MIN_GAP_MS} --poll-ms ${HERALD_POLL_MS} --pull-max ${HERALD_PULL_MAX} --clock-ms ${HERALD_CLOCK_MS} --listen 127.0.0.1:${HERALD_PORT} --web /opt/wylls/current/src/permutation-server/web --relay 127.0.0.1:${GATEWAY_PUBLIC_PORT} --public-host ${HERALD_PUBLIC_HOST} --keeper-health /run/wylls/keeper/health.json
+ExecStart=/opt/wylls/current/bin/frontier-herald --data /var/lib/wylls/herald/data --program ${WYLLS_PROGRAM} --season ${WYLLS_SEASON} --rpc ${WYLLS_RPC_PRIMARY} --rpc-fallback ${WYLLS_RPC_FALLBACK} --source rpc --cluster devnet --rpc-min-gap-ms ${HERALD_RPC_MIN_GAP_MS} --poll-ms ${HERALD_POLL_MS} --pull-max ${HERALD_PULL_MAX} --clock-ms ${HERALD_CLOCK_MS} --listen 127.0.0.1:${HERALD_PORT} --web /opt/wylls/current/src/permutation-server/web --relay 127.0.0.1:${GATEWAY_PUBLIC_PORT} --public-host ${HERALD_PUBLIC_HOST} --keeper-health /run/wylls/keeper/health.json $HERALD_ORIGIN_ARGS
 # --keeper-health: the report the keeper writes there (wylls-keeper.service); /h/status gives it on as `keeper`, and the watch reads it: a
 # keeper that is running out of money, or silent, is told before turns stop. No file yet, or an older keeper: `report` is "none", nothing else.
+# $HERALD_ORIGIN_ARGS (world.env, without braces: nothing, or two words): the world's first transaction. It counts when the herald has no history
+# yet: an RPC that no longer has that transaction then leaves it empty and failing, and the watch tells; without it, it would show a world
+# without its beginning and say that it has caught up.
 # --rpc-fallback (v1-rpc-fallback): up to 3 comma-separated URLs from rpc.env. An EMPTY WYLLS_RPC_FALLBACK = no fallback
 # (G-16): the herald starts and reads --rpc alone; keep the flag as written (${...} passes one empty argument).
 # --cluster devnet is also the cluster guard (G-15): every non-loopback --rpc / --rpc-fallback URL is asked
@@ -40,6 +43,8 @@ ExecStart=/opt/wylls/current/bin/frontier-herald --data /var/lib/wylls/herald/da
 # also the idle keep-alive time), --max-connections 16384, --body-timeout 30/60 (v1-herald-gw-body: a /gw body must
 # arrive within it after its head, else 408 RequestTimeout + close). Behind cloudflared / nginx every peer is loopback
 # (the second number). Append e.g. --body-timeout 30/30 to ExecStart only to change one; `off` disables it.
+# THE RPC'S ADDRESS STANDS ON THIS COMMAND LINE, key and all: frontier-herald cannot take it in another way yet. So never show anybody the
+# output of `ps`, of `systemctl status wylls-herald` or of `journalctl -o verbose`. (The Node services say env:NAME.)
 # Header-auth provider: add LoadCredential=rpc-header:/etc/wylls/credentials/rpc-header and append
 # --rpc-header-file %d/rpc-header to ExecStart (one `Name: value` line, sent to the primary only, never logged).
 Restart=always

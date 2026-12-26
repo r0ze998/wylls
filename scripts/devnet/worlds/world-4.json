@@ -5,6 +5,8 @@
   "label": "World 4",
   "profile": "../devnet-world4-profile.json",
   "seasonAddress": "9uW8wKQrdVrUMNgFTCW7Rk6spALbeppocbc3cBBG5nwx",
+  "originNote": "The world's first transaction, for good on the chain: the one that put its program there. Nothing of this world can be older. A history that begins later has a hole at its start.",
+  "origin": { "slot": 534604576, "signature": "64ANcPpKHKX8nyjDd9JvTr3L6L7Ne5rwyEQF9upcRWJyYmV555nEmSnUPaDYrGof6ayj9Z22H64RGbUqwngU5ffe" },
   "freeStart": true,
   "funds": [
     { "key": "keeper", "label": "keeper funders", "ja": "ターンを進める係（キーパー）の財布", "minSol": 1, "minEach": 0.1, "solPerDay": 2 },

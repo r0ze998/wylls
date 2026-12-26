@@ -91,7 +91,7 @@ export const SOURCE_PATHS = Object.freeze(['permutation-gateway', 'permutation-s
 /** Where `npm ci --ignore-scripts` runs inside src/. */
 export const NPM_DIRS = Object.freeze(['permutation-gateway', 'workstreams/03-composability/mcp']);
 /** Files the units execute from src/: each must exist in a staged release. */
-export const ENTRY_POINTS = Object.freeze(['permutation-gateway/src/frontier/server.mjs', 'scripts/devnet/production/state-backup.mjs', 'permutation-gateway/src/frontier/devnet-world-goals.mjs',
+export const ENTRY_POINTS = Object.freeze(['permutation-gateway/src/frontier/server.mjs', 'scripts/devnet/production/state-backup.mjs', 'scripts/devnet/production/args-from-env.mjs', 'permutation-gateway/src/frontier/devnet-world-goals.mjs',
   'permutation-gateway/src/frontier/devnet-world4-judges.mjs', 'scripts/devnet/world-watch.mjs', 'scripts/devnet/alert.mjs',
   'scripts/devnet/worlds/world-3.json', 'scripts/devnet/worlds/world-4.json', 'scripts/devnet/ai-supervisor.mjs',
   'scripts/devnet/production/status-view.mjs', 'workstreams/03-composability/mcp/bin/wylls-mcp-public.mjs',
@@ -541,6 +541,10 @@ export async function preflight(ctx) {
   if (diff.length) bad('world.env', `differs from ${world.profile}: ${diff.join('; ')}`);
   else say('OK', 'world.env', `world ${worldNo}: program ${String(prof.programId).slice(0, 8)}…, season ${want.WYLLS_SEASON}, ports as the profile`);
   if (env.WYLLS_RULESET_HASH && !/^[0-9a-f]{64}$/.test(env.WYLLS_RULESET_HASH)) bad('world.env', 'WYLLS_RULESET_HASH is not 64 hex');
+  // the world's first transaction: a herald that starts with an empty store and is not given it begins wherever its RPC's memory begins, and
+  // says that it has caught up
+  const file = path.join('scripts/devnet/worlds', `world-${worldNo}.json`), { origin } = JSON.parse(fs.readFileSync([relDir && path.join(relDir, 'src', file), path.join(REPO, file)].find((p) => p && fs.existsSync(p)), 'utf8'));
+  if (origin && env.HERALD_ORIGIN_ARGS !== `--origin ${origin.signature}`) bad('world.env', `HERALD_ORIGIN_ARGS is not \`--origin\` with the first transaction of world ${worldNo} (${file}): the herald could begin in the middle of the world's history and nobody would be told`);
 
   // RPC URLs: rpc.env and keeper.toml. Lines name a variable / position and scheme + host only.
   const rpcEnv = parseEnv(read(`${ETC}/credentials/rpc.env`) ?? '');

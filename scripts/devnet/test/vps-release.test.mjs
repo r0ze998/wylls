@@ -414,7 +414,7 @@ function readyHost({ files = {} } = {}) {
   install(ctxOf(root, { world: 4 }));
   fillConfig(root);
   // a release that satisfies preflight: the real entry-point names (empty files) + node_modules dirs, then pinned
-  for (const e of ENTRY_POINTS) r.w(e, '// stand-in\n');
+  for (const e of ENTRY_POINTS) r.w(e, e.endsWith('.json') ? fs.readFileSync(path.join(PROD, '../../..', e), 'utf8') : '// stand-in\n');
   for (const d of NPM_DIRS) r.w(`${d}/node_modules/.keep`, '');
   for (const [f, t] of Object.entries(files)) r.w(f, t);
   r.git('add', '-f', ...ENTRY_POINTS, ...NPM_DIRS.map((d) => `${d}/node_modules/.keep`), ...Object.keys(files)); r.git('commit', '-q', '-m', 'three');
@@ -466,6 +466,11 @@ test('preflight catches each blocker: another cluster, a repeated URL, a Mac bin
   assert.ok(ph.fails.some((l) => /placeholders: CHANGE-ME left in: \/etc\/wylls\/herald\.env/.test(l)));
   const w3 = await run(({ root }) => { const p = path.join(root, 'etc/wylls/world.env'); fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace('WYLLS_SEASON=4', 'WYLLS_SEASON=3')); });
   assert.ok(w3.fails.some((l) => /world\.env: differs from scripts\/devnet\/devnet-world4-profile\.json: WYLLS_SEASON=3 \(profile: 4\)/.test(l)));
+  // the world's first transaction: without it the herald would not notice that its RPC has forgotten the beginning
+  for (const [to, i] of [['HERALD_ORIGIN_ARGS=', 0], ['# HERALD_ORIGIN_ARGS', 1], ['HERALD_ORIGIN_ARGS=--origin another', 2]]) {
+    const o = await run(({ root }) => { const p = path.join(root, 'etc/wylls/world.env'), t = fs.readFileSync(p, 'utf8'); assert.match(t, /^HERALD_ORIGIN_ARGS=--origin \w{80,}$/m); fs.writeFileSync(p, t.replace(/^HERALD_ORIGIN_ARGS=.*$/m, to)); });
+    assert.equal(o.fails.length, 2, `${i}: ${o.fails.join('\n')}`); assert.match(o.fails[1], /^preflight: 1 problem/); assert.match(o.fails[0], /world\.env: HERALD_ORIGIN_ARGS is not `--origin` with the first transaction of world 4/);
+  }
   const both = await run(({ root }) => fs.copyFileSync(path.join(PROD, 'systemd/wylls-world-goals.service'), path.join(root, 'etc/systemd/system/wylls-world-goals.service')));
   assert.ok(both.fails.some((l) => /both judge units are installed/.test(l)));
   // checked as world 3: everything of world 4 is the wrong world

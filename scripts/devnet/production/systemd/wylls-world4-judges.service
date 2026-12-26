@@ -6,7 +6,8 @@
 # archive-w4.jsonl, world 3's judge archive.jsonl).
 # RPC: primary first, then the fallback (--rpc repeated; an empty WYLLS_RPC_FALLBACK = no fallback). --cluster devnet:
 # every URL is asked its genesis hash before its first read and is never read when it is another chain. The URLs come
-# from /etc/wylls/credentials/rpc.env (root 0400, read by systemd before the user switch); errors name `rpc #n`.
+# from /etc/wylls/credentials/rpc.env (root 0400, read by systemd before the user switch), and only their names stand on the command line
+# (env:NAME, args-from-env.mjs); errors name `rpc #n`.
 # --program: a herald of another program (world 3's) is refused. Lint: node scripts/devnet/production/unit-lint.mjs
 [Unit]
 Description=WYLLS devnet world 4 judges (flag keeps, science, marker)
@@ -33,7 +34,7 @@ StateDirectoryMode=0750
 LogsDirectory=wylls/world-goals
 WorkingDirectory=/opt/wylls/current/src
 ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA256SUMS
-ExecStart=/opt/wylls/current/node/bin/node --preserve-symlinks-main /opt/wylls/current/src/permutation-gateway/src/frontier/devnet-world4-judges.mjs --herald http://127.0.0.1:${HERALD_PORT} --rpc ${WYLLS_RPC_PRIMARY} --rpc ${WYLLS_RPC_FALLBACK} --cluster devnet --program ${WYLLS_PROGRAM} --dir /var/lib/wylls/world-goals --every-ms ${GOALS_EVERY_MS}
+ExecStart=/opt/wylls/current/node/bin/node --preserve-symlinks-main --import /opt/wylls/current/src/scripts/devnet/production/args-from-env.mjs /opt/wylls/current/src/permutation-gateway/src/frontier/devnet-world4-judges.mjs --herald http://127.0.0.1:${HERALD_PORT} --rpc env:WYLLS_RPC_PRIMARY --rpc env:WYLLS_RPC_FALLBACK --cluster devnet --program ${WYLLS_PROGRAM} --dir /var/lib/wylls/world-goals --every-ms ${GOALS_EVERY_MS}
 # StateDirectoryMode 0750 + UMask 0027 let group wylls (the gateway) read answer.json; nothing in it is secret.
 Restart=always
 RestartSec=30
