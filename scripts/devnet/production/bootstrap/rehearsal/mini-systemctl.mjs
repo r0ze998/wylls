@@ -3,6 +3,8 @@
 // the unit files that install.sh put there and really does what they say: EnvironmentFile, LoadCredential, StateDirectory, every
 // ExecStartPre, then ExecStart as a process of its own, and a oneshot's ExecStopPost. Paths of the server are turned into paths under the directory.
 // NOT done, and so not proven: users and groups, the hardening lines, Restart=, timers firing, boot. Those need a real server.
+// `dies UNIT` is no command of systemd's: the unit's program is killed, and the unit is where Restart= puts it, in the pause before its
+// next start. As with systemd, a start in that pause only waits for its end, and a stop ends it.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -52,6 +54,7 @@ const ended = (unit, ok) => { save(unit, ok ? { ended: true } : { failed: 'exit-
 function start(unit) { const before = process.umask(); try { return startUnit(unit); } finally { process.umask(before); } }
 function startUnit(unit) {
   if (active(unit)) return 0;
+  if (rec(unit).waits) { console.error(`${unit} waits for its next start, and this start with it`); return 1; }
   if (!unit.startsWith('wylls-') || unit.endsWith('.timer')) { save(unit, { flag: true }); note(unit, 'flag'); return 0; }
   const file = path.join(ROOT, 'etc/systemd/system', unit);
   if (!fs.existsSync(file)) { console.error(`Unit ${unit} not found.`); return 5; }
@@ -107,9 +110,10 @@ async function stop(unit) {
 process.on('uncaughtException', (e) => { fs.mkdirSync(LOG, { recursive: true }); fs.appendFileSync(path.join(LOG, 'mini-systemctl.log'), `${process.argv.slice(2).join(' ')}: ${e.stack}\n`); process.exit(1); });
 const args = process.argv.slice(2), cmd = args.find((a) => !a.startsWith('-')), units = args.filter((a) => /\.(service|timer)$/.test(a));
 let code = 0;
-if (cmd === 'is-active') { const on = units.every(active); console.log(on ? 'active' : 'inactive'); code = on ? 0 : 3; }
-else if (cmd === 'show') console.log(units.map((u) => { const have = fs.existsSync(path.join(ROOT, 'etc/systemd/system', u)), on = active(u), r = rec(u); return `Id=${u}\nLoadState=${have ? 'loaded' : 'not-found'}\nActiveState=${on ? 'active' : r.failed ? 'failed' : 'inactive'}\nSubState=${on ? 'running' : r.failed ? 'failed' : 'dead'}\nResult=${r.failed ?? 'success'}\nNRestarts=0\nExecMainExitTimestampMonotonic=${r.ended ? 1 : 0}`; }).join('\n\n'));
+if (cmd === 'is-active') { const on = units.every(active); console.log(on ? 'active' : units.some((u) => rec(u).waits) ? 'activating' : 'inactive'); code = on ? 0 : 3; }
+else if (cmd === 'show') console.log(units.map((u) => { const have = fs.existsSync(path.join(ROOT, 'etc/systemd/system', u)), on = active(u), r = rec(u); return `Id=${u}\nLoadState=${have ? 'loaded' : 'not-found'}\nActiveState=${on ? 'active' : r.waits ? 'activating' : r.failed ? 'failed' : 'inactive'}\nSubState=${on ? 'running' : r.waits ? 'auto-restart' : r.failed ? 'failed' : 'dead'}\nResult=${r.failed ?? 'success'}\nNRestarts=0\nExecMainExitTimestampMonotonic=${r.ended ? 1 : 0}`; }).join('\n\n'));
 else if (cmd === 'start' || (cmd === 'enable' && args.includes('--now'))) for (const u of units) code ||= start(u);
 else if (cmd === 'stop' || (cmd === 'disable' && args.includes('--now'))) for (const u of units) code ||= await stop(u);
+else if (cmd === 'dies') for (const u of units) { const r = rec(u); if (r.pid > 0 && alive(r.pid)) process.kill(r.pid, 'SIGKILL'); save(u, { waits: true }); note(u, 'died'); }
 else if (cmd === 'restart') for (const u of units) { await stop(u); code ||= start(u); }
 process.exitCode = code;

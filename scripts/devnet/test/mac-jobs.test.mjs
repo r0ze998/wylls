@@ -72,13 +72,16 @@ test('two keepers never run: started by hand, two jobs at once, a list of progra
   const hand = spawn('/bin/zsh', [at('run & more/world4', LOOPS.keeper)], { env, detached: true, stdio: 'ignore' }); hand.done = new Promise((r) => hand.on('close', r)); started.push(hand);
   await until('the keeper by hand', () => ups('keeper') === n0 + 1);
   // the job waits beside it, and starts it when that one has ended: a loop that was started by hand gives up for good
-  const job = start(k); await until('it waits beside the one started by hand', () => /waits beside .*it runs already/.test(job.out)); assert.equal(ups('keeper'), n0 + 1); await kill(hand); await until('it took over', () => ups('keeper') === n0 + 2);
+  const job = start(k); await until('it waits beside the one started by hand', () => /waits: it runs already/.test(job.out)); assert.equal(ups('keeper'), n0 + 1); await kill(hand); await until('it took over', () => ups('keeper') === n0 + 2);
   // … and again when its own ends, whoever ended it
   process.kill(Number(fs.readFileSync(at('ups'), 'utf8').trim().split('\n').at(-1).split(' ')[1]), 'SIGKILL'); await until('it is started again', () => ups('keeper') === n0 + 3); assert.match(job.out, /ended with \d+.*again in 0\.3 s/); await kill(job);
-  const p0 = ups('keeper'), pair = [start(k), start(k)]; await new Promise((r) => setTimeout(r, 3000)); assert.ok(ups('keeper') - p0 <= 1, 'two at once: one at most'); for (const c of pair) await kill(c);
+  const p0 = ups('keeper'), pair = [start(k), start(k)]; await until('one of the two', () => ups('keeper') > p0); await new Promise((r) => setTimeout(r, 2500)); assert.equal(ups('keeper') - p0, 1, 'two at once: one starts it, and they do not wait for each other'); for (const c of pair) await kill(c);
   const talk = spawn('/bin/zsh', ['-c', `sleep 20; : ${at('run & more/world4', LOOPS.keeper)}`.replace(/&/g, '\\&')], { env, detached: true, stdio: 'ignore' }); talk.done = new Promise((r) => talk.on('close', r)); started.push(talk);
   const m = ups('keeper'), sure = start(k); await until('the keeper, although a shell mentions its name', () => ups('keeper') === m + 1); await kill(sure); await kill(talk);
-  const blind = start(k, { WYLLS_PS: '/usr/bin/false' }); assert.equal(await blind.done, 0); assert.match(blind.out, /could not be listed/);
+  // nobody can say what runs: the others stay off; the keeper, whose job must not end, asks again
+  const none = start(byName('gateway'), { WYLLS_PS: '/usr/bin/false' }); assert.equal(await none.done, 0); assert.match(none.out, /stays off: .*could not be listed/);
+  put('dark', ''); put('ps-later', `#!/bin/sh\n[ -e "${at('dark')}" ] && exit 1\nexec "${at('ps')}"\n`, 0o755); const b0 = ups('keeper'), blind = start(k, { WYLLS_PS: at('ps-later') });
+  await until('it waits', () => /waits: .*could not be listed/.test(blind.out)); assert.equal(ups('keeper'), b0); fs.rmSync(at('dark')); await until('it can be seen again', () => ups('keeper') === b0 + 1); await kill(blind);
 });
 test('the keeper from before the repair is never started by its job: not at first, not when it is put back while the job waits; the repaired one is', { skip, timeout: 90_000 }, async () => {
   const n0 = ups('keeper'), off = /stays off: .*bin\/frontier-keeper is .*older/; put('answers', 'x');

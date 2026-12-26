@@ -720,7 +720,7 @@ export function switchLink(ctx, commit) {
 }
 
 /**
- * Restart the running units of RESTART_ORDER one at a time → {restarted: [...], failed: unit | null, journalBackup}.
+ * Restart the running units of RESTART_ORDER one at a time (and one that died and waits for systemd's next start: it is meant to run) → {restarted: [...], failed: unit | null, journalBackup}.
  * `must`: units to bring up even when they are not running now (a rollback: the units the failed upgrade restarted,
  * one of which is dead; `reset-failed` first, in case it hit its start limit).
  */
@@ -732,7 +732,10 @@ function restartAll(ctx, { from, backupJournal, must = [] }) {
   for (const u of RESTART_ORDER) {
     const active = sc('is-active', u);
     if (active.status === null) { say('PLAN', 'restart', `${u}: restart if active, then wait until active (≤ ${waitS} s)`); continue; }
-    if (active.status !== 0 && !must.includes(u)) { const died = active.stdout === 'failed'; say(died ? 'WARN' : 'NOTE', 'restart', `${u} is not running (${active.stdout || 'inactive'}): left alone${died ? `. Nobody stopped it, it died: systemctl reset-failed ${u} && systemctl start ${u}` : ''}`); continue; }
+    // (the keeper never gives up, and waits up to 5 minutes: left alone it would start on this release unseen, on the only copy of its journal)
+    const waits = active.stdout === 'activating';
+    if (waits) say('NOTE', 'restart', `${u} had died and waited for its next start`);
+    if (active.status !== 0 && !waits && !must.includes(u)) { const died = active.stdout === 'failed'; say(died ? 'WARN' : 'NOTE', 'restart', `${u} is not running (${active.stdout || 'inactive'}): left alone${died ? `. Nobody stopped it, it died: systemctl reset-failed ${u} && systemctl start ${u}` : ''}`); continue; }
     if (active.status !== 0) sc('reset-failed', u);
     if (u === 'wylls-keeper.service' && backupJournal) {
       sc('stop', u);

@@ -95,11 +95,30 @@ test('mac-job.sh --again (the keeper): a loop that gave up is started again for 
   // it ran for a good while (six times the longest pause): the pauses begin anew
   put(at('good'), ''); const had = pauses(c).length; await until('a good run', () => pauses(c).length > had + 1); fs.rmSync(at('good')); assert.equal(pauses(c).at(-1), '0.1');
   // somebody started it by hand: this one waits beside it, says so once, and starts it when that one has given up
-  put(at('by-hand'), ''); await until('it waits beside the other', () => /waits beside .*pid 77/.test(c.out)); const n = runs(); await new Promise((r) => { setTimeout(r, 600); }); assert.equal(runs(), n); assert.equal(c.out.match(/waits beside/g).length, 1);
+  put(at('by-hand'), ''); await until('it waits beside the other', () => /waits: .*pid 77/.test(c.out)); const n = runs(); await new Promise((r) => { setTimeout(r, 600); }); assert.equal(runs(), n); assert.equal(c.out.match(/waits: /g).length, 1);
   fs.rmSync(at('by-hand')); await until('it took over', () => runs() > n);
   // the older program was put back; the world has moved: it stays off, and launchd leaves it alone (0)
   put(program, 'the old one'); assert.equal(await c.done, 0); assert.match(c.out, /stays off: .*older one/); put(program, 'the REPAIRED one');
   const d = go(), m = runs(); await until('it runs again', () => runs() > m); fs.writeFileSync(at('MOVED-TO-SERVER'), ''); assert.equal(await d.done, 0); assert.match(d.out, /stays off: the world runs on the server/); const last = runs(); assert.equal(await go().done, 0); assert.equal(runs(), last);
+});
+
+test('mac-job.sh --again: what does not answer holds the keeper up for a while only, and only at its first start; the other programs wait for it', slow, async () => {
+  const dir = mk('unanswered'), at = (n) => path.join(dir, n), loop = at('loop.sh'); put(at('ps'), "#!/bin/sh\necho '1 launchd'\n"); put(loop, `#!/bin/zsh\nprint run >> $1\nexit 1\n`);
+  const go = (n, ...more) => run(path.join(MAC, 'mac-job.sh'), [n, dir, '--unless', 'loop.sh', ...more, '--wait', `file://${at('nowhere')}`, '--wait', `file://${at('nor-here')}`, '--', ZSH, loop, at(n)], { WYLLS_PS: at('ps'), MAC_JOB_PAUSE: '0.01', MAC_JOB_AGAIN: '0.1' });
+  const other = go('gateway'), c = go('keeper', '--again'); await until('it waits', () => /waits for/.test(c.out)); assert.equal(lines(at('keeper')).length, 0);
+  await until('three starts', () => lines(at('keeper')).length >= 3); assert.match(c.out, /does not answer: it starts all the same/); assert.equal(c.out.match(/waits for/g).length, 1, 'not again after a death');
+  await until('the other one has asked for longer', () => (other.out.match(/waits for/g) ?? []).length >= 2); assert.equal(lines(at('gateway')).length, 0);
+});
+
+test('mac-job.sh: of two that would start the same program the one with the lower number does it, and the other one waits beside it', slow, async () => {
+  const dir = mk('pair'), at = (n) => path.join(dir, n), loop = at('loop.sh'); put(loop, '#!/bin/zsh\nprint run >> $1\nsleep 30\n');
+  /** One of the two; the other one, with the number `pid`, is only a line in the list. */
+  const beside = (pid) => {
+    put(at(`ps-${pid}`), `#!/bin/sh\necho '${pid} /bin/zsh /somewhere/mac-job.sh keeper /run --unless loop.sh --again -- /bin/zsh /run/loop.sh'\n`);
+    return run(path.join(MAC, 'mac-job.sh'), ['keeper', dir, '--unless', 'loop.sh', '--again', '--', ZSH, loop, at(`ran-${pid}`)], { WYLLS_PS: at(`ps-${pid}`), MAC_JOB_PAUSE: '0.01', MAC_JOB_AGAIN: '0.05' });
+  };
+  const lower = beside(9_999_999), higher = beside(1); await until('the lower one starts it', () => lines(at('ran-9999999')).length === 1); await until('the higher one waits', () => /waits: it runs already \(pid 1\)/.test(higher.out));
+  await new Promise((r) => { setTimeout(r, 1000); }); assert.deepEqual(lines(at('ran-1')), [], 'and goes on waiting'); assert.doesNotMatch(lower.out, /waits/);
 });
 
 test('world-watch-loop.sh, one look for launchd: a loop started by hand for this world watches already. Two looks a second apart would count as "seen twice"', slow, async () => {

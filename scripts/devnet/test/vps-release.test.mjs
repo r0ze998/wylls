@@ -15,6 +15,7 @@ import { BUILD_COMMANDS, DEVNET_GENESIS, ENTRY_POINTS, ENV_TARGETS, HOST_SCRIPTS
   context, currentRelease, importClosure, install, keeperClusterProblems, parseArgs, parseEnv, parseSums, preflight, readHistory, redactUrl, releaseKnowsClusterGuard,
   rollback, rpcUrlProblems, stage, status, tomlTopString, verifySums, writeSums } from '../production/vps-release.mjs';
 import { DEVNET_GENESIS_HASH } from '../production/unit-lint.mjs';
+import { bringUp, main as move, tools as moveTools } from '../production/bootstrap/world-move.mjs';
 
 const TOOL = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'production', 'vps-release.mjs');
 const PROD = path.dirname(TOOL);
@@ -79,18 +80,20 @@ function makeNode(node = elf(62, 'node')) {
 /** A stand-in systemctl: `active` = the set of running units; `failOn(release)` = units that die on that release. */
 function fakeSystemd(root, { active = RESTART_ORDER.filter((u) => u !== 'wylls-world-goals.service'), dieOn = {} } = {}) {
   const calls = [];
-  const up = new Set(active);
+  const up = new Set(active), waits = new Set(); // waits: died, and systemd starts it again in some minutes
   const cur = () => { try { return path.basename(fs.readlinkSync(path.join(root, 'opt/wylls/current'))); } catch { return null; } };
   const spawn = (cmd, args) => {
     calls.push(args.join(' '));
-    const [verb, unit] = args;
-    if (verb === 'is-active') return { status: up.has(unit) ? 0 : 3, stdout: up.has(unit) ? 'active' : 'failed' };
-    if (verb === 'stop') up.delete(unit);
+    const [verb] = args, unit = args.at(-1), begins = verb === 'start' || (verb === 'enable' && args.includes('--now')), ends = verb === 'stop' || (verb === 'disable' && args.includes('--now'));
+    if (verb === 'is-active') return { status: up.has(unit) ? 0 : 3, stdout: up.has(unit) ? 'active' : waits.has(unit) ? 'activating' : 'failed' };
+    if (begins && waits.has(unit)) return { status: 1, stdout: '' }; // (such a start only waits for the end of the pause: service_start() in systemd says EAGAIN)
+    if (ends || verb === 'restart') waits.delete(unit);
+    if (ends) up.delete(unit);
     // a process started while `current` is a release it dies on does not stay up (the old process ran on until then)
-    if (verb === 'start' || verb === 'restart') { if ((dieOn[cur()] ?? []).includes(unit)) up.delete(unit); else up.add(unit); }
+    if (begins || verb === 'restart') { if ((dieOn[cur()] ?? []).includes(unit)) up.delete(unit); else up.add(unit); }
     return { status: 0, stdout: '' };
   };
-  return { spawn, calls, up };
+  return { spawn, calls, up, waits };
 }
 const ctxOf = (root, o = {}) => context({ root, quiet: true, sleep: () => {}, ...o });
 const levels = (ctx, level) => ctx.lines.filter((l) => l.level === level).map((l) => `${l.key}: ${l.detail}`);
@@ -738,6 +741,24 @@ test('activate: a unit that does not come back → automatic rollback to the rel
   assert.ok(!sd.up.has('wylls-gateway.service'));
   assert.equal(rollback(ctxOf(root, o)).to, r.c1);
   assert.ok(sd.up.has('wylls-gateway.service'), 'the manual rollback starts the unit the failed activate left dead');
+});
+
+test('activate and rollback: a keeper that died and waits for its next start is meant to run: its journal is kept, it starts on the new release, and has to stay up there', () => {
+  const K = 'wylls-keeper.service', r = makeRepo(), root = mk('root'), dieOn = {}, sd = fakeSystemd(root, { dieOn }), o = { spawn: sd.spawn, systemctl: 'x', waitS: 4 }; stageOne(root, r, r.c1); stageOne(root, r, r.c2);
+  const dead = () => { sd.up.delete(K); sd.waits.add(K); sd.calls.length = 0; }, acts = () => sd.calls.filter((c) => c.endsWith(K) && !c.startsWith('is-active')).map((c) => c.split(' ')[0]);
+  activate(ctxOf(root, { ...o, release: r.c1 })); const state = path.join(root, 'var/lib/wylls/keeper'); fs.mkdirSync(state, { recursive: true }); fs.writeFileSync(path.join(state, 'keeper.journal.sqlite'), 'made up');
+  dead(); const up = activate(ctxOf(root, { ...o, release: r.c2 })); assert.equal(up.failed, null); assert.ok(up.restarted.includes(K)); assert.deepEqual(acts().slice(-2), ['stop', 'start']); assert.ok(up.journalBackup, 'the journal is kept'); assert.ok(sd.up.has(K));
+  dead(); rollback(ctxOf(root, o)); assert.ok(sd.up.has(K)); assert.equal(acts().at(-1), 'restart');
+  dieOn[r.c2] = [K]; dead(); const bad = activate(ctxOf(root, { ...o, release: r.c2 })); assert.deepEqual([bad.failed, bad.rolledBack, bad.rollbackFailed], [K, true, null]); assert.ok(sd.up.has(K), 'it runs on the release before');
+});
+
+test('world-move: a service that died and waits for its next start is started at once; and before it is off for good, `back` does not say that the old machine may start', async () => {
+  const K = 'wylls-keeper.service', root = mk('root'), sd = fakeSystemd(root, { active: [] }), o = { go: true, root, systemctl: 'x', spawn: sd.spawn, quiet: true, waitS: 1 };
+  const up = () => bringUp(moveTools(o), o, K, async () => ''), acts = () => sd.calls.splice(0).filter((c) => !c.startsWith('is-active')), back = (spawn = sd.spawn) => move(['back', '--go', '--root', root, '--systemctl', 'x'], { spawn, quiet: true });
+  sd.waits.add(K); await up(); assert.ok(sd.up.has(K)); assert.deepEqual(acts(), [`stop ${K}`, `reset-failed ${K}`, `enable --now ${K}`]);
+  await up(); assert.deepEqual(acts(), [`enable --now ${K}`], 'one that runs is left alone');
+  sd.up.delete(K); sd.waits.add(K); assert.equal((await back()).ok, true); assert.deepEqual([...sd.up, ...sd.waits], []);
+  for (const says of ['active', 'activating', 'deactivating']) await assert.rejects(back((cmd, args) => (args[0] === 'is-active' ? { status: says === 'active' ? 0 : 3, stdout: `${says}\n` } : { status: 1, stdout: '' })), /must NOT start yet/, says);
 });
 
 test('the units follow the release: activate, an activate that fails, rollback; install leaves the running release\'s own alone', () => {

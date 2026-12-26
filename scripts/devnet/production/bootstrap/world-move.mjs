@@ -46,7 +46,7 @@ const readOr = (f, or = null) => { try { return fs.readFileSync(f, 'utf8'); } ca
 /** Move, also from one file system to another (/etc and /var may be two): the copy is whole before the original goes. */
 function moveAway(from, to) { try { fs.renameSync(from, to); } catch (e) { if (e.code !== 'EXDEV') throw e; fs.cpSync(from, to, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true }); fs.rmSync(from, { recursive: true }); } }
 
-function tools(o) {
+export function tools(o) {
   const ctx = context({ ...o, world: WORLD, dryRun: !o.go }), real = ctx.root === '/';
   if (o.portShift && real) stop('--port-shift is for a rehearsal under --root');
   if (o.go && real && process.getuid() !== 0) stop('run it as root (sudo)');
@@ -72,19 +72,24 @@ function tools(o) {
     req.on('timeout', () => req.destroy()); req.on('error', () => done({ status: 0 })); req.end(body);
   });
   const active = (u) => ctx.sc('is-active', u).status === 0;
+  /** It does not run, and will not by itself. One that died and waits for systemd to start it again (up to 5 minutes, the keeper) says `activating`, one that is still being stopped `deactivating`; no answer is no yes. */
+  const off = (u) => { const w = ctx.sc('is-active', u).stdout; return ['inactive', 'failed', 'unknown'].includes(w) || (!w && !real); };
   const memory = () => JSON.parse(read(DONE) ?? '{}');
   const remember = (k, v) => put(DONE, `${JSON.stringify({ ...memory(), [k]: v ?? new Date().toISOString() }, null, 2)}\n`);
-  return { ctx, real, put, dir, own, read, env, world, port, ask, active, memory, remember, say: ctx.say };
+  return { ctx, real, put, dir, own, read, env, world, port, ask, active, off, memory, remember, say: ctx.say };
 }
 
 /** Ask once a second until the answer is '' or the time is over → the last answer. */
 async function asked(seconds, ask) { for (const until = Date.now() + seconds * 1000; ;) { const why = await ask(); if (!why || Date.now() > until) return why; await new Promise((r) => { setTimeout(r, 1000); }); } }
 
 /** Start one unit (and at every boot) and wait until `proof` is '' ; otherwise say why not and stop. */
-async function bringUp(t, o, unit, proof) {
+export async function bringUp(t, o, unit, proof) {
   if (!o.go) { t.say('PLAN', 'start', unit); return; }
   const ran = t.active(unit);
-  if (!ran) t.ctx.sc('reset-failed', unit); // (a unit that hit its start limit would refuse the next start)
+  if (!ran) {
+    if (!t.off(unit)) t.ctx.sc('stop', unit); // (it died and waits for its next start: a plain start would only wait with it)
+    t.ctx.sc('reset-failed', unit); // (a unit that hit its start limit would refuse the next start)
+  }
   t.ctx.sc('enable', '--now', unit);
   let why = await asked(Number(o.waitS ?? 60), () => (t.active(unit) ? proof() : 'it does not run'));
   if (!why && !ran) { await new Promise((r) => { setTimeout(r, 3000); }); // (one that starts, answers and dies)
@@ -174,7 +179,7 @@ async function state(o) {
   const about = JSON.parse(readOr(path.join(from, 'BUNDLE.json'), '{}'));
   const bad = bundleProblems({ about, sums, files, digest: (f) => sha256File(path.join(from, f)), world: { world: WORLD, program: t.world.program, season: t.world.world }, nowMs: Date.now(), restore: o.restore });
   if (bad.length) stop(`the bundle cannot be used:\n  - ${bad.join('\n  - ')}`);
-  for (const u of ORDER.writers) if (o.go && t.active(u)) stop(`${u} runs on this server: its files would be changed under it. \`back\` stops it`);
+  for (const u of ORDER.writers) if (o.go && !t.off(u)) stop(`${u} runs on this server, or starts again by itself in a moment: its files would be changed under it. \`back\` stops it`);
   const rpc = rpcOf(t); if (!rpc) stop(`${CRED}/rpc.env is not filled`);
   const plan = []; // [abs, data, item]
   for (const s of STATE) {
@@ -287,7 +292,7 @@ async function back(o) {
   for (const u of STOP_ORDER) {
     if (!o.go) { t.say('PLAN', 'stop', u); continue; }
     t.ctx.sc('disable', '--now', u);
-    if (t.active(u)) stop(`${u} still runs: the old machine must NOT start yet`);
+    if (!t.off(u)) stop(`${u} still runs, or would start again by itself: the old machine must NOT start yet`);
     t.say('OK', 'stop', u);
   }
   if (!o.go) return { ok: true };
@@ -302,7 +307,7 @@ async function where(o) {
   const t = tools({ ...o, go: false }), m = t.memory();
   const sc = context({ ...o, dryRun: false, quiet: true }).sc;
   for (const k of ['readers', 'state', 'writers', 'public']) t.say(m[k] ? 'OK' : 'NOTE', k, m[k] ? (m[k].at ?? m[k]) : 'not done');
-  for (const u of [...ORDER.readers, ...ORDER.writers, ...ORDER.public]) t.say(sc('is-active', u).status === 0 ? 'OK' : 'NOTE', 'unit', `${u} ${sc('is-active', u).status === 0 ? 'runs' : 'does not run'}`);
+  for (const u of [...ORDER.readers, ...ORDER.writers, ...ORDER.public]) { const a = sc('is-active', u), runs = a.status === 0; t.say(runs ? 'OK' : 'NOTE', 'unit', `${u} ${runs ? 'runs' : a.stdout === 'activating' ? 'does not run: it ended and waits for its next start' : 'does not run'}`); }
   if (sc('is-active', ORDER.readers[0]).status === 0) { const why = await heraldProof(t, true); t.say(why ? 'NOTE' : 'OK', 'herald', why || 'has caught up with the chain'); }
   return { ok: true };
 }

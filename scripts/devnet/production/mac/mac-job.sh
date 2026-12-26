@@ -5,27 +5,29 @@
 #      there: it was cut off, nothing has moved, and the world goes on here
 #   2. does the program run already, started by hand? Then this one stays away. (Who only reads or edits its loop file runs nothing: VIEWERS)
 #   3. (the keeper) is FILE the right one? Not without the words TEXT in it: the keeper from before the repair must not start again
-#   4. does everything it needs answer? It waits for that: after a restart the network and the herald come up later than this
+#   4. does everything it needs answer? It waits for that: after a restart the network and the herald come up later than this. (The keeper
+#      waits 5 minutes and then starts all the same: with an RPC of its own it needs neither the herald nor the public RPC)
 #
 #   mac-job.sh NAME RUN-DIR [--files N] [--unless TEXT]… [--again] [--knows FILE TEXT] [--wait URL]… -- PROGRAM ARG…
 # Ends with 0 when it stays away: launchd then leaves it alone (KeepAlive.SuccessfulExit = false).
-# --again (the keeper): PROGRAM is a loop that gives up. This one does not: it asks all four again and starts it anew, after 1, 2, 4 and from
+# --again (the keeper): PROGRAM is a loop that gives up. This one does not: it asks 1 to 3 again and starts it anew, after 1, 2, 4 and from
 # then on every 5 minutes. And while one runs that was started by hand, it waits beside it and takes over when that one ends.
 set -u
 NAME=${1:?}; RUN=${2:?}; shift 2
 MARK=$RUN/MOVED-TO-SERVER
-unless=(); waits=(); files= program= knows= again= why= beside=
+unless=(); waits=(); files= program= knows= again= why= later= rival=
 pauses=(${=MAC_JOB_AGAIN:-60 120 240 300})
 VIEWERS='bat|cat|code|diff|ed|emacs|git|grep|head|less|man|more|nano|nvim|open|rg|sed|shellcheck|tail|vi|view|vim|vimdiff|wc' # (the list of bootstrap/move-lib.mjs)
 while (( $# )) && [[ $1 != -- ]]; do case $1 in --again) again=1; shift; continue;; --unless) unless+=("$2");; --wait) waits+=("$2");; --files) files=$2;; --knows) program=$2; knows=${3:?}; shift;; *) print -u2 "mac-job: unknown argument $1"; exit 0;; esac; shift 2; done
 (( $# > 1 )) || { print -u2 "mac-job: no program"; exit 0; }
 shift
 say() { print -r -- "$(date '+%F %T %Z') $NAME: $1"; }
-# Must it stay away? $why = the reason; $beside = it is only that the program runs already
+# Must it stay away? $why = the reason; $later = one that passes: the program runs already, or nobody can say. No, but $rival: another mac-job
+# would start the same program
 away() {
   local list line t first= pid
-  beside=
-  list=$(${WYLLS_PS:-/bin/ps} -axo pid=,command=) && [[ -n $list ]] || { why="the running programs could not be listed"; return 0; }
+  later= rival=
+  list=$(${WYLLS_PS:-/bin/ps} -axo pid=,command=) && [[ -n $list ]] || { why="the running programs could not be listed" later=1; return 0; }
   if [[ -e $MARK ]]; then
     first=${"$(<$MARK)"%%$'\n'*}
     if [[ $first =~ '^packing ([0-9]+) (.+)$' ]] && [[ ! -e $match[2] ]]; then
@@ -41,7 +43,12 @@ away() {
     [[ ${${=line}[1]} == $$ ]] && continue
     # (a shell that was handed a text, `zsh -c '…'`, only talks about the program; what it starts has a line of its own)
     [[ $line =~ '^ *[0-9]+ ([^ ]*/)?-?(sh|bash|zsh|dash) -[a-z]*c' || $line =~ "^ *[0-9]+ ([^ ]*/)?($VIEWERS) " ]] && continue
-    for t in $unless; do [[ $line == *$t* ]] && { why="it runs already (pid ${${=line}[1]})" beside=1; return 0; }; done
+    for t in $unless; do
+      [[ $line == *$t* ]] || continue
+      pid=${${=line}[1]}
+      # (two of these would wait for each other for ever: the one with the lower number goes on. What the other one started has a line of its own)
+      if [[ $line == */mac-job.sh\ * ]] && (( pid > $$ )); then rival=1; else why="it runs already (pid $pid)" later=1; return 0; fi
+    done
   done
   [[ -n $knows ]] || return 1
   LC_ALL=C /usr/bin/grep -aqF -e "$knows" -- "$program" 2>/dev/null && return 1
@@ -50,22 +57,31 @@ away() {
 }
 stays() {   # (asked again a few times: after a kill the old copy may need a moment to be gone, and nobody would start this one later)
   local i
-  for i in 1 2 3 4; do away || return 1; (( i < 4 )) && sleep ${MAC_JOB_PAUSE:-5}; done
-  away
+  for i in 1 2 3 4; do
+    (( i == 1 )) || sleep ${MAC_JOB_PAUSE:-5}
+    away && continue
+    [[ -n $rival ]] || return 1
+    # (the other one may have been about to start it: then it runs by now)
+    sleep ${MAC_JOB_PAUSE:-5}; away || return 1
+  done
 }
 answered() {
-  local u n
+  local u; local -F most=$(( 60 * ${MAC_JOB_PAUSE:-5} )) since=$SECONDS said   # (5 minutes)
   for u in $waits; do
-    n=0
-    until /usr/bin/curl -s -o /dev/null --max-time 10 -- $u; do (( n++ % 60 )) || say "waits for ${u%%\?*}"; sleep ${MAC_JOB_PAUSE:-5}; done
+    said=$(( -most ))
+    until /usr/bin/curl -s -o /dev/null --max-time 10 -- $u; do
+      [[ -n $again ]] && (( SECONDS - since >= most )) && { say "${u%%\?*} does not answer: it starts all the same"; return; }
+      (( SECONDS - said < most )) || { said=$SECONDS; say "waits for ${u%%\?*}"; }
+      sleep ${MAC_JOB_PAUSE:-5}
+    done
   done
 }
 typeset -F SECONDS
 tries=0 looks=0
 while true; do
   if stays || { answered; stays; }; then   # (minutes may have passed)
-    [[ -n $again && -n $beside ]] || { say "stays off: $why"; exit 0; }
-    (( looks++ % 60 )) || say "waits beside the other one: $why. When that one ends, it is started here"
+    [[ -n $again && -n $later ]] || { say "stays off: $why"; exit 0; }
+    (( looks++ % 60 )) || say "waits: $why. It is started here when that is over"
     sleep $pauses[1]; continue
   fi
   looks=0
@@ -75,6 +91,7 @@ while true; do
   say "starts"
   [[ -n $again ]] || exec "$@"
   began=$SECONDS; "$@"; code=$?
+  waits=() # (that was for the time after a restart of the Mac; from now on the pauses do)
   # (half an hour was a good run: the next pause is the shortest again)
   (( SECONDS - began < 6 * pauses[-1] )) || tries=0
   (( tries < $#pauses )) && (( ++tries ))

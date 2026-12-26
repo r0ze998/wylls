@@ -84,6 +84,7 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
   const node = (...a) => [process.execPath, [...move, ...a, ...M(15)]], atOnce = (...a) => [process.execPath, [...move, ...a, ...M(1)]];
   /** The guide's step after `cutover readers`: wait until `where` says that the herald has caught up. (Before that, `cutover writers` starts nothing.) */
   const caughtUp = async (name) => { const says = /herald +has caught up with the chain/; let r; for (let i = 0; i < 40; i++) { r = await run(...node('where')); if (says.test(r.out)) break; await new Promise((x) => { setTimeout(x, 500); }); } check(name, says.test(r.out), r.out.slice(-900)); };
+  const systemctl = (...a) => [process.execPath, [env.WYLLS_SYSTEMCTL, ...a]];
   const snapshot = (of = () => true) => Object.fromEntries(listFiles(root).filter((f) => !/^(\.|run\/|var\/log\/|etc\/wylls\/(backup|move\.json)|opt\/)/.test(f) && of(f)).map((f) => [f, `${fs.statSync(path.join(root, f)).mode & 0o777} ${sha(fs.readFileSync(path.join(root, f)))}`]));
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   /** The hourly unit had its place for the open copy, and nothing is in it any more. */
@@ -97,7 +98,7 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
       await step(`${which}: install.sh`, ...inst(...hosts, '--go'), { says: /all settings are filled/ });
       await step(`${which}: cutover readers`, ...node('cutover', 'readers', '--commit', commit, '--go')); await caughtUp(`${which}: \`where\` says when the herald has caught up`);
     };
-    const systemctl = (...a) => [process.execPath, [env.WYLLS_SYSTEMCTL, ...a]], J = 'var/lib/wylls/keeper/keeper.journal.sqlite';
+    const J = 'var/lib/wylls/keeper/keeper.journal.sqlite';
     /** Everything of STATE on the server, as it must come back: contents, and for the journal its rows. */
     const held = () => Object.fromEntries(STATE.filter((s) => !s.special).flatMap((s) => { const at = path.join(root, s.to); if (s.sqlite) return [[s.to, marches(at)]]; if (!fs.existsSync(at)) return []; return s.tree ? listFiles(at).filter((f) => f !== 'supervisor-health.json').map((f) => [`${s.to}/${f}`, sha(fs.readFileSync(path.join(at, f)))]) : [[s.to, sha(fs.readFileSync(at))]]; }));
     await ready('server 1');
@@ -130,10 +131,10 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     check('… and their supervisor is up all the same', (await run(...systemctl('is-active', 'wylls-ai-supervisor.service'))).status === 0);
     const now = fs.readFileSync(path.join(root, 'var/lib/wylls/world-goals/archive-w4.jsonl'));
     check('… and the judge took up its old history', sha(now.subarray(0, kept.length)) === sha(kept));
-    await otherReleases(systemctl);
+    await otherReleases();
   }
   /** An older release and back, then a broken one: the units come and go with the programs that they start. */
-  async function otherReleases(systemctl) {
+  async function otherReleases() {
     const P = 'src/scripts/devnet/production', AI = 'wylls-ai-supervisor.service', at = (c, f = '') => path.join(root, 'opt/wylls/releases', c, f), unit = (u) => fs.readFileSync(path.join(root, 'etc/systemd/system', u), 'utf8');
     /** A copy of the release that runs, under another name, with a few of its files changed. */
     const make = (c, edits) => {
@@ -294,9 +295,14 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     const at = (level) => seen.checks.filter((l) => l.level === level).map((l) => l.key), other = at('FAIL').filter((k) => !/^(residents\.act$|public|mcp|cert|disk)/.test(k));
     check('the watch sees the turns advance and every unit up; it says that no resident acts (they are switched off) and that the made-up address is not there', other.length === 0 && at('FAIL').includes('residents.act') && ['turns.posted', 'turns.behind', 'backup', 'mcp.answer', 'keeper.report', 'funds.pools'].every((k) => at('OK').includes(k)), JSON.stringify(seen.checks.map((l) => `${l.level} ${l.key}`)));
     await step('where', ...node('where'), { says: /OK +public/ });
+    // the keeper dies: systemd starts it again by itself, after a pause that has grown to minutes. Until then it does not run, and it is not off
+    const K = 'wylls-keeper.service', dies = () => run(...systemctl('dies', K)); await dies();
+    await step('the keeper died and waits for its next start: `where` says so', ...node('where'), { says: /wylls-keeper\.service does not run: it ended and waits for its next start/ });
+    await step('… and `cutover writers`, once more, does not wait with it', ...node('cutover', 'writers', '--old-machine-stopped', '--go'), { says: /OK +start +wylls-keeper\.service/ });
+    check('… it runs, and goes on after what it had read since', (await run(...systemctl('is-active', K))).status === 0 && keeperSaid() === 'it goes on after record 3', keeperSaid());
 
     // --- a backup that is made but cannot be sent away must reach a person: the unit fails, alert-send leaves it to the watch, the watch tells
-    const systemctl = (...a) => [process.execPath, [env.WYLLS_SYSTEMCTL, ...a]], look = () => run(...systemctl('start', 'wylls-status.service'));
+    const look = () => run(...systemctl('start', 'wylls-status.service'));
     fs.rmSync(path.join(root, 'etc/wylls/credentials/alert.env')); fs.writeFileSync(path.join(root, 'etc/wylls/credentials/alert.env'), `WYLLS_ALERT_FORMAT=json\nWYLLS_ALERT_URL=http://127.0.0.1:${CHAIN + shift}/told\n`, { mode: 0o400 });
     const items = (kind) => told.flatMap((m) => m.items).filter((i) => i.key === 'job.backup' && i.kind === kind).length;
     await look(); await look(); check('nobody hears of the backup while it is sent', items('fail') === 0, JSON.stringify(told));
@@ -309,7 +315,8 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
 
     // --- and back
     await step('back', ...node('back', '--go'), { says: /nothing here writes any more/ });
-    await step('back, twice', ...node('back', '--go'));
+    await dies(); await step('no state is put under a keeper that waits for its next start', ...node('cutover', 'state', '--from', bundle, '--go'), { want: 1, says: /wylls-keeper\.service runs on this server, or starts again by itself/ });
+    await step('back, twice: that one is stopped for good too', ...node('back', '--go'));
     check('every writer is stopped, and none had to be killed', !/killed/.test(fs.readFileSync(path.join(root, '.starts.jsonl'), 'utf8')) && ORDER.writers.every((u) => fs.readFileSync(path.join(root, '.units', `${u}.json`), 'utf8') === '{}'));
     // the server's state goes back to the old machine, which goes on with its own settings
     const toml = fs.readFileSync(path.join(was.run, 'keeper-a/keeper.toml'), 'utf8'), J = 'var/lib/wylls/keeper/keeper.journal.sqlite', back2 = path.join(T, 'packed-back');
@@ -324,7 +331,7 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     check('the restart jobs of the old machine were off since its last copy, and may start again now', wasOff && !moved());
     check('the old machine has the march of the server, its own settings, and what it had before beside it', /accepted on the server/.test(marches(path.join(was.run, 'keeper-a/keeper.journal.sqlite'))) && toml === fs.readFileSync(path.join(was.run, 'keeper-a/keeper.toml'), 'utf8') && fs.readdirSync(path.join(was.run, 'keeper-a')).some((f) => /^keeper\.journal\.sqlite\.before-/.test(f)));
 
-    check('… and what the keeper has read of the chain since, on the server', same(store(oldJ), store(serverJ)) && JSON.parse(fs.readFileSync(`${oldJ}.feed/manifest.json`, 'utf8')).next_seq === 4);
+    check('… and what the keeper has read of the chain since, on the server', same(store(oldJ), store(serverJ)) && JSON.parse(fs.readFileSync(`${oldJ}.feed/manifest.json`, 'utf8')).next_seq === 5);
 
     const old = madeUpBundle(path.join(T, 'old'), { about: { takenAt: new Date(Date.now() - 5 * 86_400_000).toISOString(), writersStopped: false } });
     await step('another state over the one that is there is refused', ...node('cutover', 'state', '--from', old, '--restore', '--go'), { want: 1, says: /is there already and is not the bundle's|is left from another journal/ });
