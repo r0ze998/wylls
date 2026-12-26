@@ -43,13 +43,13 @@ the six nations.
   can delete the key by themselves when you have not tapped or clicked anything on the site for 7 days: with the file you
   can come back then too.
 - **Whoever has the file can command the village.** The page says so before every save. Do not send it to anyone: nobody can
-  stop that later. Keep it somewhere else than on the same device. It holds no money, and it does not turn the village back
-  in time. The operator never asks for it, and cannot make it again if you lose it.
+  stop that later. Keep it in another place too, not only on the same device. It holds no money, and it does not turn the
+  village back in time. The operator never asks for it, and cannot make it again if you lose it.
 - **To come back**, open the game on the other browser or device and press "Come back with a recovery file". From then on
   that one commands the village, and the one before can only watch. You can change it back in the Village tab ("Command it
-  from this device"). Names, map marks and notes stay in the browser before. A host that is under way still arrives; until
-  then the new device does not show where it goes or its stance. The key on the old device is not deleted: before you give a
-  device away, clear this site's data in its browser.
+  from this device"). Names, map marks and notes stay in the browser you used before. A host that is under way still
+  arrives; until then the new device does not show where it goes or its stance. The key on the old device is not deleted:
+  before you give a device away, clear this site's data in its browser.
 - A village that was started before the page had recovery files cannot get one. A few browsers cannot make one; the page says
   so. In a page opened inside another app (X, for example) a file sometimes cannot be saved: open the game in Safari or
   Chrome first, and start there.
@@ -60,8 +60,9 @@ the six nations.
 - **Do not start in a private window.** The page usually lets you, but the key is deleted when you close the window, and
   without a recovery file you cannot get back to the village.
 - The key works for 30 days after you join. From a week before the end the page renews it by itself while it is open; if
-  you were away longer, it does so when you open the page again. It also belongs to one address: if the address of the
-  game's page changes, the key is not found, and only the recovery file brings you back.
+  you were away longer, it does so when you open the page again. The operator pays the fee for it; while that is switched
+  off, the key cannot be renewed. It also belongs to one address: if the address of the game's page changes, the key is not
+  found, and only the recovery file brings you back.
 - The browser must be Chrome or Edge 137, Firefox 129 or Safari 17, or later.
 - The key holds no SOL. The operator pays your Join, your first village and the fee of harvesting, building, training and
   mustering, each inside a daily limit.
@@ -73,7 +74,7 @@ the six nations.
   wide land, a pledge to research.
 - **Two of the world goals (§5) are out of reach without a wallet.** A technology needs a pledge. For the flag keeps, the
   keeps that count lie in the wide land: only an expedition gets there, and it needs SOL of your own. The unexplored marker
-  needs at least a march.
+  needs at least a march, and an expedition if it stands in the wide land.
 - When the day's free starts are used up, the page says "Today's joins without setup are all taken. Please come back
   tomorrow."
 
