@@ -1159,8 +1159,15 @@ impl Chain {
         while recent.front().is_some_and(|t| at - *t >= LIMIT_FOR) {
             recent.pop_front();
         }
-        let limit = knob("LIMIT", LIMIT);
-        let takes = (at < *burst || limit > LIMIT) && recent.len() + others < limit;
+        let (limit, sends) = (knob("LIMIT", LIMIT), knob("SENDS", 0));
+        let paid = limit > LIMIT;
+        let limit = if method == "sendTransaction" && sends > 0 {
+            sends
+        } else {
+            limit
+        };
+        let others = if paid { 0 } else { others };
+        let takes = (at < *burst || paid) && recent.len() + others < limit;
         if takes {
             recent.push_back(at);
         }
@@ -2693,17 +2700,28 @@ async fn table_of_the_repair() {
     let (full, before) = (money(&r), held(&r));
     tokio::time::sleep(TURN * stop).await;
     let back = r.node.now();
-    say(&format!("REPAIR a stop of {stop} turns, SHARED={} LIMIT={} GAP={}: {} anchors and {} caches from before", knob("SHARED", 0), knob("LIMIT", LIMIT), knob("GAP", 400), before.0, before.1));
-    for h in 1..=40u32 {
+    say(&format!("REPAIR a stop of {stop} turns, SHARED={} LIMIT={} GAP={} SENDS={}: {} anchors and {} caches from before", knob("SHARED", 0), knob("LIMIT", LIMIT), knob("GAP", 400), knob("SENDS", 0), before.0, before.1));
+    // (HOURS: how long it goes on looking after it has caught up)
+    let (mut most, mut done) = ((0f64, 0), None);
+    for h in 1..=knob("HOURS", 40) as u32 {
         let at = back + TURN * 6 * h;
         r.until(at).await;
-        let (left, (a, c)) = (r.lag(at), held(&r));
-        say(&format!("REPAIR   hour {h}: {left} turns behind, {:.3} SOL out of the wallets, {a} anchors and {c} caches", full - money(&r)));
-        if left <= 2 {
+        let (left, (a, c), out) = (r.lag(at), held(&r), full - money(&r));
+        if out > most.0 {
+            most = (out, h);
+        }
+        if done.is_none() || h % 6 == 0 {
+            say(&format!("REPAIR   hour {h}: {left} turns behind, {out:.3} SOL out of the wallets, {a} anchors and {c} caches"));
+        }
+        if left <= 2 && done.is_none() {
+            done = Some(h);
+            r.report(&format!("REPAIR of {stop} turns"));
+        }
+        if done.is_some() && knob("HOURS", 0) == 0 {
             break;
         }
     }
-    r.report(&format!("REPAIR of {stop} turns"));
+    say(&format!("REPAIR   caught up after {done:?} hours; the most out of the wallets: {:.3} SOL after {} hours", most.0, most.1));
     say(&format!(
         "  taken from the herald: {}",
         r.node.chain().taken

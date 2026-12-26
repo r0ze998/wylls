@@ -1889,7 +1889,7 @@ mod tests {
             // 24 anchors and the archive of their half day (72..144: part 1)
             let of_region = |r: u8| {
                 let bells = 100 + r as u32..100 + r as u32 + BACKFILL_AHEAD;
-                let anchors = bells.map(move |b| addrs.anchor(b, r));
+                let anchors = bells.map(|b| addrs.anchor(b, r));
                 anchors.chain([addrs.archive(r, 1)]).collect::<Vec<_>>()
             };
             let regions = 0..BACKFILL_REGIONS_PER_TICK as u8;
