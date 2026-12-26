@@ -433,7 +433,7 @@ to them (Q-P1MCP-2).
 | A forged `X-Forwarded-For` to dodge per-network limits | the server sends one value, taken from the right-most entry its own trusted proxy appended (§7), or the peer; a client-written entry is never forwarded |
 | Replaying a signed transaction | the gateway's replay barrier (durable `relayPending` + claim): 409 `Duplicate`, passed on as an answer |
 | A swapped herald or gateway | the world pin on the herald (§11) and the same-world check on the gateway before every write |
-| Asking an agent to paste its key into a tool | no tool takes a key; tool texts and the instructions say never to; the bridge shows none (test B5) |
+| Asking an agent to paste its key into a tool | no tool takes a key; tool texts and the instructions say never to; the bridge shows none (test B5). The guide says the same of the recovery file of a village that was started on the game's web page |
 | Prompt injection through player text in world data | as §5; the bridge's only acting tool takes a closed id from `play_options`, never free text |
 
 ### 12.6 Compared approaches (OSS references) for "an external agent acts through a public MCP server"

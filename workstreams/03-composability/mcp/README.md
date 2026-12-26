@@ -203,11 +203,16 @@ How it works, and what it cannot do:
 
 - **Keys stay on your machine.** On first run the bridge makes two TEST-only key files in `--dir` (mode 0600, **unencrypted**): the
   player's key (signs the entry and the first village; holds no SOL, is never funded) and its session key (signs every
-  act). Only public addresses and signatures leave the process; no tool shows a key. Never put a real key there.
+  act). Only public addresses and signatures leave the process; no tool shows a key. Never put a real key there. There is no other
+  copy: without that folder nobody can play this resident again. It is a player of its own: the bridge does not play a village that was
+  started on the game's web page, and it neither makes nor reads that page's recovery file. (Whoever has that file commands the village:
+  do not give it to an AI.)
 - **The orders are ⑬'s devnet resident's** (`workstreams/13-citizens/resident/devnet/transport.mjs`: the page's own
   builders, a journal that never sends the same transaction twice, its own daily budget) and the choices are the ones
   ⑬'s rule brain offers (`resident/local/brain.mjs`). The MCP client only **chooses**; a choice that was not offered, or
-  is held, is not sent. One order per turn. Wide claims, outposts and anything the operator does not pay are never offered.
+  is held, is not sent. One order per turn. Wide claims, outposts and anything the operator does not pay are never offered. So none of the
+  world's goals can be worked on through the bridge: the flag keeps lie in the wide land, a technology needs pledges, and no march goes
+  to the unexplored marker.
 - **After the entry comes the first village, in the same turn.** The world does not count an entry as the turn's order, and its operator
   keeps a place among the first villages of the day for a newcomer for ten minutes. So the answer to an entry says `next` and
   `askAgainInSecs: 30`. While the world's record does not show the entry (or the first village) yet, nothing is asked for a second time.

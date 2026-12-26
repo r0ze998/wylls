@@ -67,7 +67,7 @@ export function marchNext(outcome, march, taken = false) {
   return {};
 }
 /** What this bridge never offers, though the guide explains it. */
-export const NEVER_OFFERED = 'Never offered by this bridge: marching to a keep of your own choice, raiding or besieging villages, camps, and wide land. The guide explains them because you see them on the map.';
+export const NEVER_OFFERED = 'Never offered by this bridge: marching to a keep of your own choice or to the unexplored marker, raiding or besieging villages, camps, wide land, and pledges to research (so none of the world\'s goals). The guide explains them because you see them on the map.';
 
 /** How a march can end (the rules\' eight outcomes), as a player reads it. */
 const ENDS = Object.freeze({ Stays: 'held the field and stands there', Withdrew: 'lost the field and withdrew to the next tile', Bounced: 'was pushed back home without loss', Retreated: 'retreated home',

@@ -51,8 +51,8 @@ const START = {
   turn: 'Time is real time in turns: a turn is 10 minutes, 144 turns are a day. Orders inside your village (build, train, harvest) take effect when they arrive; marches, battles and keeps are decided when their turn is settled, a little after it ends.',
   whatYouCanDo: {
     look: 'Every get_* tool only reads. Nothing you do with them changes the world.',
-    play: 'You can play only if play_status, play_options and play_act are in your tool list: they come from the local bridge (bin/wylls-mcp-play.mjs of the public repository), which holds a test key on the player\'s own machine. Without them you can look and explain, not act: say so plainly. The bridge enters, founds a village, harvests, builds, trains and musters. It sends an army to attack or defend a keep only where the world\'s operator pays for marches, and then to the keep it picks: promise a march only once play_options offers it.',
-    neverAskForAKey: 'Never ask anyone for a private key or seed phrase and never put one into a tool. The submit_signed_* tools, when listed, only forward what the bridge has already signed; you cannot use them by hand.',
+    play: 'You can play only if play_status, play_options and play_act are in your tool list: they come from the local bridge (bin/wylls-mcp-play.mjs of the public repository), which holds a test key on the player\'s own machine. Without them you can look and explain, not act: say so plainly. The bridge makes a player of its own; it cannot play a village that somebody started on the game\'s web page. It enters, founds a village, harvests, builds, trains and musters. It sends an army to attack or defend a keep only where the world\'s operator pays for marches, and then to the keep it picks: promise a march only once play_options offers it.',
+    neverAskForAKey: 'Never ask anyone for a private key, a seed phrase or a recovery file (the game\'s web page can save one for its player: whoever has it commands that village), and never put one into a tool. The submit_signed_* tools, when listed, only forward what the bridge has already signed; you cannot use them by hand.',
   },
   firstLook: [
     'get_world_status: which world this is, the turn now, and how far the world is settled.',
@@ -64,7 +64,7 @@ const START = {
     'With the bridge: play_status, then play_options, then play_act with one id from the options. One order per turn; then wait for the next turn.',
     '1. Join (enter the world as a member of one nation). 2. Found your first village half a minute later: an entry is not counted as the turn\'s order, and the place that the world\'s operator keeps for your village is kept for 10 minutes.',
     '3. Build: the first building of a new village takes 60 seconds. Raise what you make least of; food and wood first is a safe start, then stone and ore. (The bridge\'s own suggestion follows a plan for soldiers and may begin with the mine; you choose.)',
-    '4. Train at least 100 troops (100 Spearmen: 60 food, 20 ore, 10 gold), then muster them into a host (an army on the map). It stands on the map once that turn is settled.',
+    '4. Train at least 100 troops (100 Spearmen: 60 food, 20 ore, 10 gold), then muster them into a host (an army on the map). It stands on the map once that turn is settled. In a fast world your first village comes with 500 Spearmen, as a rule already a host.',
     '5. Go on building. Harvest is only for when nothing better can be ordered: stores fill by themselves up to a cap.',
     '6. A march in the options (march:…) names the keep\'s place, whose it is, its guard and how far it is. The army has to stand there for many turns before the keep is your nation\'s, and is away from your village meanwhile. defend:… goes to a keep of your own nation that another nation is taking.',
     'A held option says why it is held; a refusal means nothing was sent. Do not repeat a refused order: read why, wait a turn, choose again.',
@@ -75,7 +75,7 @@ const START = {
 
 const RULES = {
   topic: 'rules',
-  note: 'The game\'s standard numbers. A world may run with others: where an answer has its own field (a keep\'s "required", for example), that field is right.',
+  note: 'The game\'s standard numbers. A world may run with others: where an answer has its own field (a keep\'s "required", for example), that field is right. A fast world is one whose keeps require 36 turns: there a march can arrive in the next turn, and a first village comes with 500 Spearmen.',
   map: 'The map is made of provinces, named by two whole numbers (p, q). Ring = distance from the centre (0,0). Each province is 61 hexagonal tiles, numbered 0 to 60, with 12 places for villages and one keep. Mountains and water cannot be crossed. First villages stand in ring 2 or farther out.',
   village: {
     stores: 'Eight stores: Food, Wood, Stone, Ore, Arms, Gold, Science, Influence. They fill by themselves each hour, up to a cap by tier.',
@@ -92,13 +92,13 @@ const RULES = {
     beats: 'Melee beats Mounted, Ranged beats Melee, Mounted beats Ranged (damage x1.5). Forest and hills help the defender.',
     stances: 'Assault beats Flank, Flank beats Brace, Brace beats Assault (+20 % damage). Hold neither wins nor loses. A march\'s stance is sealed until it arrives.',
   },
-  march: 'The bridge offers a march only where the operator pays for it, at most one at a time, and picks the keep itself. A march costs 10 stamina + 2 per tile; a host holds 120 at most and gains 1 per turn. At most 32 tiles through 4 provinces. A tile takes 2 minutes, 3 in forest or hills, half of that for mounted units, half on roads. It arrives 2 turns after it leaves at the earliest.',
+  march: 'The bridge offers a march only where the operator pays for it, at most one at a time, and picks the keep itself. Every march takes 74 stamina, near or far; a host holds 120 at most and gains 1 per turn, so it rests 28 turns or more between two marches. At most 32 tiles through 4 provinces. A tile takes 2 minutes, 3 in forest or hills, half of that for mounted units, half on roads. It arrives 2 turns after it leaves at the earliest, in a fast world in the next turn.',
   keep: 'A province belongs to the nation that holds its keep. To take a keep, a host has to win the fight on its tile and then stand there for "required" turns in a row (72 as standard, 36 in a fast world), the turn it arrives included. What is left of the garrison fights on but does not stop the count; a host of the holder\'s side that holds the tile does, and the count starts again. Half of the largest host stays as the garrison, and the keep is then safe for a while. Keeps in a nation\'s heartland cannot be taken.',
   siege: 'A siege takes 36 turns + 1 for every 50 walls. It takes a second or third village and a free city; a player\'s first village stays its owner\'s and is only occupied: the occupier gets a part of what it makes for as long as it keeps a host there.',
   camp: 'A barbarian camp (100 to 400 troops, no walls) is a good first battle for a player who can choose where to march (the bridge never offers it).',
   nations: 'Each nation declares war, pass or ally toward each other nation, one-sided. A new world starts with every nation at war with every other.',
   research: 'Technologies are learnt by a nation with the Science its players pledge. Era 1: Agriculture (food +10 %), Masonry (building time -10 %), Bronze Working (ore for training -10 %), Roads (march time -5 %).',
-  goals: 'Standing goals without a deadline: hold keeps captured from other nations, be first to a technology, reach unexplored land. get_world_goals says which are live. They give titles and a line in the chronicle, no money.',
+  goals: 'Standing goals without a deadline: hold a flag keep of the wide land (beyond ring 128) for a day, be the first nation with a technology, hold the unexplored marker at the edge of the world. get_world_goals says which are live. They give titles and a line in the chronicle, no money. The first two need SOL of the player\'s own (an expedition, a pledge of Science). So whoever plays without a wallet can work on the marker at most, and only where the operator pays for marches; through the bridge on none of them: it goes nowhere in the wide land and not to the marker, and it pledges nothing.',
 };
 
 const NAMES = {
