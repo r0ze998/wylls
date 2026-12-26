@@ -22,7 +22,7 @@ import { localPlayRequested, localLauncherRequested, openLocalPlayGate, localPla
 import { localPersistPage } from './flocalplay.mjs';
 import { sessionSettled } from './flocalplay-session.mjs';
 import { currentEphemeralWallet } from './fephemeral-wallet.mjs';
-import { staleBannerView, endedBannerView, rereadLabel } from './stale-banner.mjs';
+import { staleBannerView, endedBannerView, settlingBannerView, rereadLabel } from './stale-banner.mjs';
 import { isNotOpen, notOpenBannerView, readWorldOpen } from './world-not-open.mjs';
 import { createWorldWatch, worldStateOf, worldEndedWord } from './flocalplay-ended.mjs';
 // B21: the launcher that stopped answering (a plain line, not only the dial's red mark) and the test-world box that is told
@@ -392,6 +392,8 @@ function renderChip() {
     if (!FS.worldEnded && FS.launcherLost) Object.assign(v, launcherLostBannerView({ kept: FS.localPlay?.wideLand || FS.localPlay?.clockScale ? false : undefined }));
     // (page-not-open-yet) the world is not created yet: said here, calmly, with when it opens — never on the red line
     if (FS.notOpen && !FS.season && !FS.worldEnded && !FS.launcherLost) Object.assign(v, notOpenBannerView(FS.notOpen));
+    // (loud-keeper) the world's turns are resolved late or not at all: stale-banner.mjs says whether this or what stands on the line goes first
+    Object.assign(v, settlingBannerView(FS.record, v));
     if (banner.dataset && (banner.dataset.notOpen === '1') !== !!v.notOpen) { if (v.notOpen) banner.dataset.notOpen = '1'; else delete banner.dataset.notOpen; }
     if (banner.dataset && (banner.dataset.lost === '1') !== !!v.lost) { if (v.lost) banner.dataset.lost = '1'; else delete banner.dataset.lost; }
     banner.hidden = v.hidden;
