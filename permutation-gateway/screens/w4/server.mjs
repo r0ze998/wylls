@@ -5,8 +5,8 @@
 //                the operator's daily book) over a stand-in for the RPC, whose chain is the simulated world. So a player's
 //                march is checked as on devnet: the message byte for byte, the session key's signature, the tip, the caps.
 //                POST /f/relay, the way a player's key gets a later end (SetSession), reads the transaction, checks its
-//                signature and counts it with the relay's own code too (src/frontier/routes/relay.mjs); its own quota per
-//                Citizen and its wait for an earlier send are not part of this;
+//                signature and its blockhash and counts it with the relay's own code too (src/frontier/routes/relay.mjs);
+//                its own quota per Citizen, its memory of copies and its wait for an earlier send are not part of this;
 //   /session.mjs is served with one line more: the page asks there whether the answer is the payer's signature of the very
 //                message it sent, and the stand-in's bytes are none.
 //   /start       an empty page of the same origin, where the play lets the page's own code make its browser key.
@@ -28,6 +28,8 @@ import { checkRelayShape, drainGuard, feeOf } from '../../src/frontier/shapes.mj
 import { ChainView, simulateWatching } from '../../src/frontier/chain.mjs';
 import { wireTransaction } from '../../client/src/solana-tx.mjs';
 import { errorResponse } from '../../src/routes/errors.mjs';
+import { BlockhashBook } from '../../src/send.mjs';
+import { ReplayCache } from '../../src/guards.mjs';
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.wasm': 'application/wasm',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
@@ -73,8 +75,11 @@ export async function startW4({ turn, into = 400, seed = 'w4', marches = true, o
   const b64 = bytes => Buffer.from(bytes).toString('base64');
   const connection = {
     getAccountInfo: async k => { const a = world.account(k.toBase58()); return a && { data: Buffer.from(a.data[0], 'base64') }; },
-    simulateTransaction: async tx => { const r = world.dry(Buffer.from(tx.serialize())); return { value: { err: r.err ?? null, logs: [], accounts: [{ lamports: PAYER_LAMPORTS - costOf(r.x) }] } }; } };
-  const relay = { cfg: flags, programId: world.program, joinSponsor: book, chain: new ChainView({ connection, addresses: { season: world.address, seasonId: world.seasonId }, now: () => clock.t * 1000 }) };
+    simulateTransaction: async tx => { const r = world.dry(Buffer.from(tx.serialize())); return { value: { err: r.err ?? null, logs: [], accounts: [{ lamports: PAYER_LAMPORTS - costOf(r.x) }] } }; },
+    getLatestBlockhash: async () => (await rpc('getLatestBlockhash')).result.value };
+  const ms = () => clock.t * 1000;
+  const relay = { cfg: flags, programId: world.program, joinSponsor: book, store: { state: {}, save() {} }, relayed: new ReplayCache({ now: ms }), blockhashes: new BlockhashBook(connection, { now: ms }),
+    chain: new ChainView({ connection, addresses: { season: world.address, seasonId: world.seasonId }, now: ms }) };
   /** POST /f/relay: the relay's own reading and rules, then the stand-in's signature in place of the payer's. */
   async function relayed(req, body) {
     const { tx, shape } = await parseAndClassify(relay, body);
@@ -93,7 +98,7 @@ export async function startW4({ turn, into = 400, seed = 'w4', marches = true, o
   async function gateway(method, path, body) {
     const req = { surface: 'public', ip: '203.0.113.7', json: async () => body };
     if (method === 'POST' && path === '/f/relay') return relayed(req, body);
-    if (method === 'GET' && path === '/f/relay') return { ok: true, feePayer: payer, blockhash: address(`blockhash ${++hashes}`), lastValidBlockHeight: height() + 150, programId: world.program, quota: { left: 38, resetsAt: Math.floor(clock.t) + 3600, lamportsLeft: '400000000' } };
+    if (method === 'GET' && path === '/f/relay') return { ok: true, feePayer: payer, ...await relay.blockhashes.latest(), programId: world.program, quota: { left: 38, resetsAt: Math.floor(clock.t) + 3600, lamportsLeft: '400000000' } };
     if (method === 'GET' && path === '/f/quota') return { ok: true, left: 38, resetsAt: Math.floor(clock.t) + 3600, lamportsLeft: '400000000' };
     if (method === 'GET' && path === '/f/sponsor/join') return { on: true, available: true, firstVillage: { on: true, available: true } };
     if (method === 'GET' && path.startsWith('/f/tx/')) { const s = landed.get(decodeURIComponent(path.slice(6))); return s ? { state: s.err ? 'failed' : 'landed', slot: s.slot } : { state: 'pending', slot: null }; }
