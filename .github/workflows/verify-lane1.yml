@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       max-parallel: 7
       matrix:
-        what: [own-dear, own-never, own-first, own-says_with_10, base-keeper, purse]
+        what: [rest-0of4, rest-1of4, rest-2of4, rest-3of4]
     steps:
       - uses: actions/checkout@v7
       - name: Rust toolchain
@@ -32,23 +32,3 @@ jobs:
           key: frontier-node-deps-${{ hashFiles('frontier-node/Cargo.lock', 'frontier-node/rust-toolchain.toml') }}
       - name: Check
         run: bash .github/verify-lane1/run.sh ${{ matrix.what }}
-  keys:
-    name: the list of key-using tests, on the checked commit
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: 94546e3bcc001abbb448436d383f1a49e8ec8db9
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - name: Scan
-        run: |
-          python3 -c "import yaml"
-          for c in 94546e3bcc001abbb448436d383f1a49e8ec8db9 393fba14ce56bf534f1a7c5c1e185ae6b21b8ebc; do
-            git checkout -q $c; git log -1 --format='%H %s'; git diff --stat 6374bfee0 HEAD | tail -1
-            node scripts/ci/scan-node-key-tests.mjs --check; echo "exit $?"
-            python3 scripts/ci/check-ci-keyfree.py .github/workflows/ci.yml .github/workflows/pages-demo.yml; echo "exit $?"
-          done

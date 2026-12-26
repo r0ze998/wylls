@@ -158,6 +158,11 @@ FAULTS = {
   ".retain(|at| *at > last || r.now - at < REFUSED_FOR);", ".retain(|at| last < i64::MAX && r.now - at < REFUSED_FOR);"),
  "x04-somebody-elses-reveal-is-called-refused": (K + "play.rs",
   "self.refusals.extend((!stands).then_some(why));", "let _ = stands;\n                            self.refusals.push(why);"),
+ # ---- new: "the funders are filling the wallets"
+ "y01-filling-without-end": (K + "health.rs", "(!filling || waited >= FILLING_AT_MOST);", "!filling;"),
+ "y02-filling-though-nothing-lands": (K + "health.rs", "        if fills > self.filled.0 {\n", "        if fills >= self.filled.0 {\n"),
+ "y03-empty-funders-are-called-filling": (K + "health.rs", "if unpaid_total > 0 && (short || stuck) {", "if unpaid_total > 0 && stuck {"),
+ "y04-one-transfer-counts-for-an-hour": (K + "health.rs", "const FILLED_FOR: i64 = 600;", "const FILLED_FOR: i64 = 3_600;"),
  # ---- new: the start, and the marches
  "w01-a-start-ends-when-the-node-is-silent": (K + "start.rs",
   "            Err(NotYet::Later(e)) => e,\n", "            Err(NotYet::Later(e)) if began.elapsed() >= Duration::ZERO => return Err(e),\n            Err(NotYet::Later(e)) => e,\n"),

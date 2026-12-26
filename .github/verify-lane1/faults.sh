@@ -5,7 +5,7 @@ here=$(cd "$(dirname "$0")" && pwd); n=${1%of*}; m=${1#*of}; log=$RUNNER_TEMP/fa
 part() { timeout 1500 cargo test --locked --no-fail-fast "$@" >> "$log" 2>&1; }
 lib="tg6_ fkc_ v290_ test_gaps_6_ ci_keyfree::"
 i=0
-for f in $(python3 -I "$here/plant.py" . list); do
+for f in $(python3 -I "$here/plant.py" . list | grep -E "${ONLY:-.}"); do
   i=$((i+1)); [ $(( i % m )) -eq "$n" ] || continue
   git checkout -q -- . ; bash "$here/one-word.sh" . > /dev/null; python3 -I "$here/plant.py" . "$f" || { echo "FAULT $f: not planted"; continue; }
   : > "$log"; t0=$SECONDS

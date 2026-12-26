@@ -51,6 +51,8 @@ case $what in
       echo "REPEAT $i: $(grep '^test result' "$RUNNER_TEMP/run.log") $(grep -E '^test .* FAILED' "$RUNNER_TEMP/run.log" | tr '\n' ' ')"
       grep -A1 'panicked at' "$RUNNER_TEMP/run.log" | cut -c1-400
     done ;;
+  rest-*) # those that only the test which was always red had met, with every part this time; and the newest line
+    ONLY="^(f02|f03|r04|r05|r07|r08|x01|x02|x04|y0)" bash "$here/faults.sh" "${what#rest-}" ;;
   faults-*) bash "$here/faults.sh" "${what#faults-}" ;;
 esac
 echo "== $1: $r"
