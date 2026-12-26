@@ -122,10 +122,10 @@ fn ports(env: &str, default: u16) -> Ports {
 }
 const SOL: u64 = 1_000_000_000;
 /// sha256 of the devnet build of the playable lane (P14 b, reports/p14b-drop-conquest.md; the committed verifier fixture).
-const DEVNET_SO_SHA256: &str = "67a33c9231560fe95280d00d56b02dc778213c83030e403e3d853ebb651206b3";
+const DEVNET_SO_SHA256: &str = "245ce1abcdb48d59aaec9e74eb571f5316e89302b02ae877bd3976b9245d0d34";
 /// The same program's `program_hash` (trailing zeros stripped; `solana-verify`'s form, printed by the build script).
 const DEVNET_PROGRAM_HASH: &str =
-    "8dcaef873758b981df191a33f5e38bfb90afbf9ae673d2589641adf9f40174bb";
+    "96c8e677c9587861b375265ce84012379064d733c413c23bb42e95ce7da49056";
 /// The first of the 32 committed real quicknet rounds (`fclient/fixtures/quicknet`): the genesis round.
 const GENESIS_ROUND: u64 = 32_551_361;
 /// P8/P9 (devnet-page-war): a later shipped genesis round, so that the arrival bell [`rim::war::ARRIVE_BELL`]'s
@@ -189,7 +189,7 @@ fn devnet_build(conquest: bool) -> (&'static str, &'static str, &'static str) {
             "3,657,488",
         )
     } else {
-        (DEVNET_SO_SHA256, DEVNET_PROGRAM_HASH, "3,447,064")
+        (DEVNET_SO_SHA256, DEVNET_PROGRAM_HASH, "3,517,568")
     }
 }
 
