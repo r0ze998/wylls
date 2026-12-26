@@ -10,6 +10,7 @@
 // Keyless: the keyless viewer, no server, no browser (what a press does on the page is demo/war-next-check.mjs's).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createHeadlessMatch } from '../mcp/headless-match.mjs';
 import { adviceOf } from '../demo/src/demoadvice.mjs';
 import { createGuess } from '../demo/src/guesspin.mjs';
@@ -80,6 +81,14 @@ test('the words fit a phone\'s two lines in both languages, for every reason', (
     assert.ok(s.length <= (l === 'ja' ? 20 : 38) && !/undefined|null/.test(s), `${s.length}: ${s}`);
   }
   assert.equal(N.NEXT_TEXT.en.wait('march', 1, 'host forming'), 'Next march in 1 turn (host forming)');
+});
+
+test('a label\'s tail in brackets is never broken inside: on a phone\'s two lines it goes to the second one whole', () => {
+  const html = l => N.buttonHtml([{ id: 'order:build', kind: 'village', label: { en: N.NEXT_TEXT.en.wait('march', 4, 'stamina low'), ja: '建物を建てる（空きあり）' } }], l);
+  assert.match(html('ja'), /<span class="nb-t">建物を建てる<span class="nb-p">（空きあり）<\/span><\/span>/);
+  assert.match(html('en'), /<span class="nb-t">Next march in 4 turns <span class="nb-p">\(stamina low\)<\/span><\/span>/);
+  assert.match(N.buttonHtml([{ id: 'x', kind: 'village', label: { en: 'Open <b>', ja: '建設をひらく' } }], 'en'), /<span class="nb-t">Open &lt;b&gt;<\/span>/, 'nothing in brackets: as before');
+  assert.match(readFileSync(new URL('../demo/src/nextbtn.mjs', import.meta.url), 'utf8'), /#war-next \.nb-p\{white-space:nowrap\}/);
 });
 
 test('over whole matches: whatever the guide and the to-do list say, the first suggestion that asks for an order is one the world takes', async () => {

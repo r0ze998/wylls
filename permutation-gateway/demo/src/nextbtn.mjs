@@ -345,13 +345,15 @@ export function standDown(steps, mem, turn, followed = false) {
   return out;
 }
 
+/** (lane6) A label's tail in brackets stays whole: on a phone's two lines "（空きあり）" goes to the second one, never broken inside. */
+const withTail = label => esc(label).replace(/[(（][^()（）]{1,18}[)）]$/, m => `<span class="nb-p">${m}</span>`);
 /** The button's inner HTML for `steps` in language `l` (pure). */
 export function buttonHtml(steps, l = 'en') {
   const s = steps[0];
   if (!s) return '';
   // (ui-trim-1217, owner r0ze 2026-12-17: no 「ほか N」 / "+N" count badge — the long press still lists everything waiting,
   //  and the button's name for a screen reader still says the count: render's aria-label)
-  return `<span class="nb-ic" aria-hidden="true">${s.kind === 'watch' ? '⏳' : s.kind === 'urgent' ? '!' : s.kind === 'result' ? '⚑' : '➜'}</span><span class="nb-t">${esc(s.label[l] ?? s.label.en)}</span>`;
+  return `<span class="nb-ic" aria-hidden="true">${s.kind === 'watch' ? '⏳' : s.kind === 'urgent' ? '!' : s.kind === 'result' ? '⚑' : '➜'}</span><span class="nb-t">${withTail(s.label[l] ?? s.label.en)}</span>`;
 }
 /** The list (long press): every step, the first marked. */
 export function listHtml(steps, l = 'en') {
@@ -400,6 +402,7 @@ const CSS = `
 #war-next .nb-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 #war-next.nb-compact{padding:5px 8px;gap:5px}
 #war-next.nb-compact .nb-t{display:none}
+#war-next .nb-p{white-space:nowrap}
 /* (ui-trim-1217, owner r0ze 2026-12-17: the top strip's guide chip and this button said the same step — while this button
    shows the guide's step with its words, the chip stands down; the steps list beside it stays) */
 body:has(#war-next[data-nb-kind="guide"]:not([hidden]):not(.nb-compact)) #attn-pill[data-next="guide"]{display:none}
