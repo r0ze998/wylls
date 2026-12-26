@@ -8,9 +8,10 @@
 // the resident's signatures. The player's Citizen and first village are put into the world by the test (joining is not what
 // is shown here), and the world's clock is moved forward between two looks. Nothing leaves this machine; muted.
 //
-// The last three plays of each size are about THE ORDER KEY'S 30 DAYS (permutation-server/web/frontier/fkeyrenew.mjs): the
+// Three plays of each size are about THE ORDER KEY'S 30 DAYS (permutation-server/web/frontier/fkeyrenew.mjs): the
 // test says how long the key still works, and the player's own clock shows the world's hour, as it would. The transaction the
-// page sends is read, checked and counted by the relay's own code.
+// page sends is read, checked and counted by the relay's own code. The last two: answers that are lost on their way to the
+// page, of an order the world has taken, and of the gateway as the page opens.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -47,8 +48,13 @@ async function tileAt(page, at) {
     return { x: x.x, y: x.y, on: document.elementFromPoint(x.x, x.y)?.tagName ?? null };
   }, at);
 }
-/** On a phone the open card covers half the map: a finger drags the map until the tile stands clear of it, as a player does. */
+/** The open card covers a part of the map, on a phone half of it: a finger, or the mouse, drags the map until the tile stands clear of it, as a player does. */
 async function dragIntoSight(page, at) {
+  if (page.viewportSize().width >= 600) {
+    const x = await tileAt(page, at), to = { x: 700, y: 450 };
+    if (x.on !== 'CANVAS') { await page.mouse.move(to.x, to.y); await page.mouse.down(); await page.mouse.move(2 * to.x - x.x, 2 * to.y - x.y, { steps: 10 }); await page.mouse.up(); }
+    return;
+  }
   const cdp = await page.context().newCDPSession(page), touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
   for (let i = 0, x = await tileAt(page, at); i < 4 && (x.on !== 'CANVAS' || x.y > 380); i++, x = await tileAt(page, at)) {
     const from = { x: 195, y: 340 }, by = { x: Math.max(-120, Math.min(120, 195 - x.x)), y: Math.max(-150, Math.min(60, 270 - x.y)) };
@@ -131,6 +137,12 @@ async function play(view, scene, act, { keyEnds = null, ordersADay = null } = {}
   } finally { if (SHOTS) await page.screenshot({ path: join(SHOTS, `${view}-${scene}-end.png`) }).catch(() => {}); await ctx.close(); await s.close(); }
 }
 const hosts = page => page.locator('#tabs [data-tab="hosts"]').click();
+/** Open land two tiles from the player's village. */
+function openLand({ w, home }) {
+  const pv = w.provinces().find(x => x.p === PLAYER.p && x.q === PLAYER.q), b = tileHex(PLAYER.p, PLAYER.q, home.tile), far = i => { const a = tileHex(PLAYER.p, PLAYER.q, i); return Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r)); };
+  const land = pv.terrain.findIndex((t, i) => t === 0 && far(i) === 2 && !pv.sites.includes(i) && pv.keep.tile !== i);
+  assert.ok(land >= 0); return land;
+}
 
 for (const view of Object.keys(VIEWS)) {
   test(`${view}: the player sends the army without a wallet and holds a castle; the resident defends it; both read how it ended`, { timeout: 280_000 }, () => play(view, 'battle', async g => {
@@ -191,9 +203,7 @@ for (const view of Object.keys(VIEWS)) {
   }));
 
   test(`${view}: out and home again: the army stands on open land, rests, and the player sends it back to the village`, { timeout: 280_000 }, () => play(view, 'home', async g => {
-    const { s, w, page } = g, pv = w.provinces().find(x => x.p === PLAYER.p && x.q === PLAYER.q), at = i => tileHex(PLAYER.p, PLAYER.q, i), far = i => { const a = at(i), b = at(g.home.tile); return Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r)); };
-    const land = Array.from({ length: 61 }, (_, i) => i).find(i => far(i) === 2 && pv.terrain[i] === 0 && !pv.sites.includes(i) && pv.keep.tile !== i);
-    assert.ok(Number.isInteger(land));
+    const { s, page } = g, land = openLand(g);
     s.to(32, 400);
     await g.open(); await hosts(page);
     await page.locator('[data-act="compose"]').first().click();
@@ -293,6 +303,43 @@ for (const view of Object.keys(VIEWS)) {
     await until('the order has landed', async () => sent(g).length === 2);
     assert.deepEqual(sent(g), [['SetSession', null], ['Build', null]]); assert.equal(w.player(key.own).session, key.play); await page.waitForTimeout(3_000); await g.say('built'); await g.shot('built');
   }, { keyEnds: -3_600, ordersADay: 2 }));
+
+  // ---------------------------------------------------------------- an order whose answer is lost on its way
+  test(`${view}: the answer to a march is lost, again and again: the page finds out by itself what became of it, also when it was away or closed meanwhile, and the same army marches again`, { timeout: 280_000 }, () => play(view, 'lost-answer', async g => {
+    const { s, w, page, key, marches } = g, land = openLand(g);
+    // (`lose`: the next order reaches the gateway and the chain, its answer does not come back; `away`: from that moment on the page reads nothing of the world either, as a phone in a pocket)
+    let lose = null, away = false, lost = 0;
+    await page.route('**/gw/f/devnet-play/march/sponsored', async r => { if (!lose) return r.continue(); away = lose === 'and away'; lose = null; await r.fetch(); await r.abort('connectionreset'); lost++; });
+    await page.route('**/h/**', r => (away ? r.abort('internetdisconnected') : r.continue()));
+    /** The answer of the `n`-th lost order has not come: the page says that it does not know yet, and that nothing is to be done. */
+    const unknown = async n => { await until('the answer is lost', async () => lost === n); await page.locator('.tx-unconfirmed', { hasText: '進軍の命令が世界に届いたかどうかを、まだ確かめられていません。自動で確かめています。送り直す必要はありません。' }).waitFor({ state: 'visible' }); };
+    const ON_ITS_WAY = /送信済みだった進軍は記録されました。軍勢は進軍中です。/;
+    /** The army has rested since its march that arrived in `turn`; its order card, out to the open land or home again. */
+    const rested = async turn => { await g.live(turn + 50, 420); await g.seesTurn(turn + 50); };
+    const out = async () => {
+      await hosts(page); await page.locator('[data-act="compose"]').first().click(); await page.locator('#mc-title').waitFor({ state: 'attached' });
+      await dragIntoSight(page, { p: PLAYER.p, q: PLAYER.q, tile: land }); await tapTile(page, { p: PLAYER.p, q: PLAYER.q, tile: land });
+    };
+    const home = async () => { await hosts(page); await page.locator('[data-act="host-return"]:not([disabled])').first().click(); await page.getByRole('button', { name: '命令を続ける' }).click(); await page.locator('#mc-title').waitFor({ state: 'attached' }); };
+    s.to(32, 400);
+    await g.open(); await out();
+    // ---- lost: the world's record, read a moment later, shows the army on its way
+    lose = 'the answer'; const first = await g.depart(async () => { await unknown(1); await g.shot('not-known'); });
+    await g.says('found on its way', ON_ITS_WAY); await g.shot('on-its-way');
+    // ---- lost again, and the page is back only when the army is home and its march is in no list any more
+    await rested(first); await home();
+    lose = 'and away'; const second = await g.depart(async () => {
+      await unknown(2); await g.live(marches.at(-1).fields.arrive_bell + 3, 420); assert.deepEqual(w.transits(key.own), []);
+      away = false; await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });   // (what the browser says when the page is on the screen again)
+    });
+    await g.says('found at home', /この軍勢の進軍は終わりました。.*軍勢はいま、村にいます。/); await g.say('home'); await g.shot('at-home');
+    // ---- and out again, at the first press; lost a third time, and the tab is closed at once: the page that is opened again finds the army on its way
+    await rested(second); await out();
+    lose = 'the answer'; const third = await g.depart(async () => { await unknown(3); await page.goto(`${s.url}/start`); await g.open(); }); assert.ok(third > second && second > first);
+    await g.says('found by the page opened again', ON_ITS_WAY); await g.shot('opened-again');
+    assert.deepEqual(sent(g), Array(3).fill(['Depart', null]));
+    await until('two marches are over, the last is on its way, none is held', async () => (await page.evaluate(async () => (await import('/frontier/fstate.mjs')).FS.book.map(e => e.state))).join() === 'settled,settled,landed');
+  }));
 
   // ---------------------------------------------------------------- the gateway does not answer as the page opens
   test(`${view}: the gateway starts anew, or a hall full of people asks it at once: nobody is sent for a wallet, the page asks again by itself, and a march pressed meanwhile waits for the answer`, { timeout: 280_000 }, () => play(view, 'no-answer', async g => {

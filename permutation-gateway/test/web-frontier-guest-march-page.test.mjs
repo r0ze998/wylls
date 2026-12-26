@@ -64,12 +64,15 @@ const TURN = 10, GENESIS = 1_796_000_000 - TURN * 600 - 300;
 const clock = { t: (GENESIS + TURN * 600 + 300) * 1000 };
 const SEASON = { programVersion: 3, layoutVersion: 2, endBell: 9999, bellSecs: 600, dormantAfterSecs: 86_400, releaseAfterSecs: 172_800, minLead: 2, maxLead: 72, minRevealPriorityMilli: 1000, revealCuLimit: 200_000, revealLoadedLimit: 64_000,
   marchFee: 0n, sealBond: 0n, genesisTs: BigInt(GENESIS), drandGenesis: BigInt(QUICKNET.genesis), drandPeriod: QUICKNET.period, seedMargin: 30, rulesetHash: bytes(HASH), conquestParams: { keepBells: 72 } };
-const VILLAGE = { p: 2, q: 0, site: 2, gen: 0 }, HOST = hostId({ ...VILLAGE, seq: 1 }), OTHER = hostId({ ...VILLAGE, seq: 2 });
+const VILLAGE = { p: 2, q: 0, site: 2, gen: 0 }, [HOST, OTHER, THIRD] = [1, 2, 3].map(seq => hostId({ ...VILLAGE, seq }));
 const village = transit => ({ ...VILLAGE, tile: 20, faction: 0, state: 2, order: 1, tier: 0, flags: 0, production: baseProduction(0), upkeep: Array(8).fill(0n), stores: [], reserve: Array(8).fill(0), queue: [],
   transit, explore: { state: 0 }, lastOwnerAction: 1000n, finalTs: 1n, shieldUntil: 0n });
 const army = id => ({ id, unit: 0, state: 1, tile: 20, troops: 500_000, staminaValue: 120, staminaBell: TURN, readyBell: TURN, pendOp: 0, fromBell: TURN });
 // (a founded village: Citizen flag bit 2 = the first village is final, no open ticket — fland.mjs landState)
 const CITIZEN = { faction: 0, wallet: new Uint8Array(32).fill(0x77), ticketEscrow: 0n, holding: [VILLAGE], ticketBell: 0xffffffff, ticketNext: 0, ticketSites: [], flags: 4, slots: 1 };
+// (this world stands still in its turn TURN. `chain.transits = []` empties the herald's list for the next test; it brings no army home: on the chain a march's record is freed only when its arrival turn is over
+//  (contract §5.11), and only then can the same army leave again, for a later turn. The same army for the same arrival turn is the march it has sent already, and the page refuses it as that (marchbook.mjs addSealed).
+//  So from "refused before the send" on it is THIRD that is sent, an army that has not left yet. One army's whole course, sent, lost, found, home and sent again: web-frontier-guest-march.test.mjs)
 const chain = { transits: [], slot: 1_000, bell: TURN };
 const NO = { ok: false, code: 'NotFound' };
 const herald = new Proxy({
@@ -77,7 +80,7 @@ const herald = new Proxy({
   me: async () => ({ ok: true, citizen: CITIZEN, slots: [],
     holdings: [village([0, 1].map(slot => { const t = chain.transits.find(x => x.transitSlot === slot); return { state: t?.state ?? 0, hostId: BigInt(t?.host ?? 0), arriveBell: t?.arriveBell ?? 0, departBell: t?.departBell ?? 0, sealRoot: bytes(t?.sealRoot ?? '00'.repeat(32)), flags: 0 }; }))],
     record: { v: 1, latestSlot: chain.slot, transits: chain.transits } }),
-  province: async (p, q) => (p === 2 && q === 0 ? { ok: true, seq: '1', slot: String(chain.slot), bell: chain.bell, province: { p, q, gen: 0, resolvedNext: chain.bell, entries: [army(HOST), army(OTHER)], ticketCohorts: [] } } : NO),
+  province: async (p, q) => (p === 2 && q === 0 ? { ok: true, seq: '1', slot: String(chain.slot), bell: chain.bell, province: { p, q, gen: 0, resolvedNext: chain.bell, entries: [army(HOST), army(OTHER), army(THIRD)], ticketCohorts: [] } } : NO),
 }, { get: (t, k) => t[k] ?? (k === 'then' ? undefined : async () => NO) });
 
 /** The gateway: its info, and its march. `pays` the switch; `march` what it does with a POST (null: it takes it). */
@@ -218,9 +221,9 @@ test('refused before the send: the player\'s limit (with the time from which it 
   chain.transits = []; await later();
   for (const [code, http, extra, words] of [['SponsorMarchWalletLimit', 429, { retryAt: 1_796_003_600 }, /あなたが費用なしで出せる進軍は、いまは残っていません。.+ を過ぎたら、もう一度押してください。/], ['LocalActRejected', 422, { detail: { program_code: 26 } }, /前のターンの決着がまだでした/], ['OperatorLowFunds', 503, {}, /いまは送れませんでした/]]) {
     gate.march = () => refusal(http, { ok: false, code, error: code, ...extra });
-    assert.ok(plan(OTHER), code); await press();
+    assert.ok(plan(THIRD), code); await press();
     const text = toast(); assert.match(text, words, code); assert.match(text, /進軍は送られていません/, code); assert.doesNotMatch(text, /署名|ウォレット|undefined/, code);
-    assert.equal(String(FS.compose?.host.id), String(OTHER), `${code}: the card is still there`); assert.deepEqual([FS.orders[0].state, FS.orders[0].sent], ['refused', false]);
+    assert.equal(String(FS.compose?.host.id), String(THIRD), `${code}: the card is still there`); assert.deepEqual([FS.orders[0].state, FS.orders[0].sent], ['refused', false]);
     FS.compose = null;
   }
 });
@@ -228,31 +231,31 @@ test('refused before the send: the player\'s limit (with the time from which it 
 test('the world stops paying marches: the refusal says so kindly, the switch is read again, and the next press opens no card', async () => {
   const asked = gate.info;
   gate.pays = false; gate.march = () => refusal(403, { ok: false, code: 'SponsorMarchOff', error: 'off' });
-  assert.ok(plan(OTHER)); await press();
+  assert.ok(plan(THIRD)); await press();
   assert.equal(said(), guestMarchClosedText()); assert.equal(gate.info, asked + 1, 'asked again at once');
   FS.compose = null; FS.notice = null; const n = gate.marches.length;
-  assert.equal(plan(OTHER), null, 'no order card'); assert.equal(FS.compose, null);
+  assert.equal(plan(THIRD), null, 'no order card'); assert.equal(FS.compose, null);
   assert.equal(said(), guestMarchClosedText()); assert.doesNotMatch(toast(), /できませんでした|もう一度/, 'how the world is, not an order that failed');
   assert.equal(gate.info, asked + 1, 'not asked at every press');
   assert.equal(FS.marchShut(), true); await C.ACTIONS['march-send'](); assert.equal(gate.marches.length, n);
   // it opens: within a minute of a press the page knows, and the card opens
-  gate.pays = true; clock.t += C.MARCH_PAYS_EVERY_MS; assert.equal(plan(OTHER), null); await settled();
-  assert.equal(gate.info, asked + 2); assert.ok(plan(OTHER)); assert.equal(FS.marchShut(), false);
+  gate.pays = true; clock.t += C.MARCH_PAYS_EVERY_MS; assert.equal(plan(THIRD), null); await settled();
+  assert.equal(gate.info, asked + 2); assert.ok(plan(THIRD)); assert.equal(FS.marchShut(), false);
 });
 
 test('the order card on the page: no word of a wallet, the Standard tip only — whatever is asked for', () => {
-  assert.ok(plan(OTHER));
+  assert.ok(plan(THIRD));
   const card = FS.guestCard(marchCard(FS)); assert.doesNotMatch(card.replace(/<[^>]*>/g, ' '), /ウォレット|署名/);
   const tip = FS.compose.tip; C.bind('tip', '999999'); assert.equal(FS.compose.tip, tip);
 });
 
 test('the tab was closed after the send: the page that opens again finds the march and tells', async () => {
   chain.transits = []; gate.march = () => { throw new Error('the line broke'); };
-  assert.ok(plan(OTHER)); await press(); assert.equal(keptBook().filter(e => e.state === 'sent').length, 1); await later(1);
+  assert.ok(plan(THIRD)); await press(); assert.equal(keptBook().filter(e => e.state === 'sent').length, 1); await later(1);
   // (another load of the page's controller over the same store: a new page has none of the old one's memory)
   const page = await import('../../permutation-server/web/frontier/controller.mjs?reopened');
   FS.orders = []; FS.compose = null; FS.notice = null; sets(gate.marches.at(-1)); clock.t += 30_000;
   page.useHerald(herald);
   await start(page);
-  assert.equal(said(), guestLookText('landed')()); assert.deepEqual(keptBook().filter(e => e.host === String(OTHER)).map(e => e.state).at(-1), 'landed');
+  assert.equal(said(), guestLookText('landed')()); assert.deepEqual(keptBook().filter(e => e.host === String(THIRD)).map(e => e.state).at(-1), 'landed');
 });
