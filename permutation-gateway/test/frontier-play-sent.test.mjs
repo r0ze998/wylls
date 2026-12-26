@@ -15,9 +15,9 @@ const digests = r => r.entries().map(([d]) => d);
 test('the last orders of the last day are kept, the oldest go first', () => {
   const clock = { t: T0 }, store = memStore(), r = playSentRecord(store, { now: () => clock.t, keep: { orders: 3, ms: 60_000 } });
   for (let i = 1; i <= 5; i++) r.note(digestOf(i), entryAt(clock.t));
-  assert.deepEqual(digests(r), [3, 4, 5].map(digestOf), 'three at most');
-  // (what is SAVED is looked at here: `entries` drops the old ones by itself, so it cannot tell whether the file still has them)
-  assert.deepEqual(Object.keys(store.state.playSent), [3, 4, 5].map(digestOf), 'and no more in the file');
+  // (what is SAVED is looked at first: `entries` drops the old ones by itself, so after it nobody can tell what the file had)
+  assert.deepEqual(Object.keys(store.state.playSent), [3, 4, 5].map(digestOf), 'three at most in the file');
+  assert.deepEqual(digests(r), [3, 4, 5].map(digestOf), 'and no more for a start');
   clock.t += 30_000; r.note(digestOf(6), entryAt(clock.t));
   clock.t += 31_000; r.note(digestOf(7), entryAt(clock.t)); assert.deepEqual(Object.keys(store.state.playSent), [6, 7].map(digestOf), 'none older than its time in the file');
   delete store.state.playSent[digestOf(7)]; clock.t -= 1_000;
