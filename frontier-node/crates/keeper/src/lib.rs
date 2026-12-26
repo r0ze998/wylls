@@ -5283,13 +5283,17 @@ mod tests {
     /// keeper-marches: an anchor that got lost on its way goes out once more
     /// before the pass goes on. Everything of its turn waits for it, and on a
     /// public node the next pass is minutes away; on a chain of its own it
-    /// comes with the next slot.
+    /// comes with the next slot. One that the look has seen on chain does not.
     #[tokio::test(start_paused = true)]
     async fn fkc_marches_a_lost_anchor_goes_out_again_in_the_same_pass() {
         use std::sync::atomic::Ordering::SeqCst;
         let info = fclient::beacon::quicknet_info();
         let season = crate::testkit::season(1_000_000, 100, &info);
-        for (feed, times) in [(FeedSource::Rpc, 2), (FeedSource::Localnet, 1)] {
+        for (feed, landed, times) in [
+            (FeedSource::Rpc, false, 2),
+            (FeedSource::Rpc, true, 1),
+            (FeedSource::Localnet, false, 1),
+        ] {
             let mut k = ksp_keeper(0, 750_000_000);
             k.start().await.unwrap();
             k.port.moving.store(true, SeqCst);
@@ -5298,8 +5302,14 @@ mod tests {
             k.engine.set_feed_ready(true);
             let read = k.payers.refresh_at_least(&k.port, fkc::SLOT, 0);
             read.await.unwrap();
-            ksp_write(&mut k, beacon::backfill_key(5, 0, 1), "anchor-multi", 5);
+            let key = beacon::backfill_key(5, 0, 1);
+            ksp_write(&mut k, key.clone(), "anchor-multi", 5);
             let (cfg, addrs) = (k.cfg.clone(), k.addrs.clone());
+            if landed {
+                let d = crate::testkit::bell_anchor(addrs.season_id, 5, 0, 0, 1);
+                let there = crate::testkit::acct(addrs.program, d);
+                k.port.inner.put(addrs.anchor(5, 0), there);
+            }
             let mut t = Tick {
                 slot: fkc::SLOT,
                 now: bell_end(season.genesis_ts, 5),
@@ -5314,7 +5324,8 @@ mod tests {
                 assert_eq!(r.sent, 0, "{feed:?}");
             }
             k.post_anchors(&mut t, &mut r, 5..=5).await;
-            assert_eq!(r.sent, times, "{feed:?}");
+            assert_eq!(r.sent, times, "{feed:?} {landed}");
+            assert_eq!(k.engine.is_pending(&key), !landed, "{feed:?}");
         }
     }
 
