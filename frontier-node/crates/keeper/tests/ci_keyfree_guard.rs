@@ -27,8 +27,10 @@ use std::path::Path;
 
 /// Every lib test `-- ci_keyfree::` selects (module path as `cargo test`
 /// prints it). ci.yml's `--min` must equal this length.
-const SELECTED: [&str; 23] = [
+const SELECTED: [&str; 25] = [
     "beacon::tests::ci_keyfree::a_late_anchor_gets_its_seed_when_it_can_be_archived",
+    "beacon::tests::ci_keyfree::a_combined_anchor_takes_the_rent_of_what_is_missing",
+    "beacon::tests::ci_keyfree::a_turn_is_posted_when_all_its_anchors_are",
     "beacon::tests::ci_keyfree::backfill_posts_missing_anchors_behind_the_window",
     "beacon::tests::ci_keyfree::multi_keys_parse",
     "beacon::tests::ci_keyfree::backfill_is_bounded_per_tick",

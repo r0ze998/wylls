@@ -4,6 +4,7 @@
 // (frontier-node/crates/herald/tests/conn_limits.rs C5). Key-free: no chain, no key, no socket.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { RateLimiter } from '../src/guards.mjs';
 import { errorResponse, RouteError } from '../src/routes/errors.mjs';
@@ -55,6 +56,23 @@ async function call(handle, method, url, { ip = '127.0.0.1', headers = {} } = {}
   });
   return { status: res.status, headers: res.headers, json: JSON.parse(Buffer.from(res.body).toString()) };
 }
+
+// A state file that could not be written answered with Node's own words: the full path of the file on the machine. (Found by the
+// independent check of the combined gateway branch, 2026-12-26.)
+test('a fault of the gateway\'s own machine: the answer names no file and no address of it, the log does; what the chain or the RPC said is answered as before', async () => {
+  const lines = [], ctx = { cfg: { cluster: 'localnet', heraldPeer: '127.0.0.1' }, limiter: new RateLimiter(), keeperGuard: { count() {} }, funds: { async check() {} }, log: l => lines.push(l) };
+  let fail; try { writeFileSync('/nowhere/of/this/machine/relay-state.json', 'x'); } catch (e) { fail = e; }
+  assert.match(fail.message, /nowhere/);
+  const refusedAt = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:8899'), { code: 'ECONNREFUSED', errno: -61, syscall: 'connect', address: '127.0.0.1', port: 8899 });
+  for (const surface of ['public', 'operator']) for (const [e, secret] of [[fail, /nowhere|relay-state/], [refusedAt, /127\.0\.0\.1|8899/]]) {
+    const handle = createFrontierHandler(ctx, { surface, routes: { 'GET /f/season': async () => { throw e; } } });
+    const r = await call(handle, 'GET', '/f/season');
+    assert.deepEqual([r.status, r.json.code], [500, null]); assert.doesNotMatch(JSON.stringify(r.json), secret); assert.ok(r.json.error.length > 20);
+    assert.match(lines.at(-1), secret, 'the operator reads what it was');
+  }
+  assert.equal(errorResponse(new Error('failed to get balance: 429 Too Many Requests')).body.error, 'failed to get balance: 429 Too Many Requests');
+  assert.deepEqual([errorResponse(new Error('custom program error: 0x1b')).status, errorResponse(new Error('custom program error: 0x1b')).body.code], [409, 'TickFrozen']);
+});
 
 test('the Frontier public listener: the per-address 429 carries Retry-After; the answers before it do not', async () => {
   const ctx = {

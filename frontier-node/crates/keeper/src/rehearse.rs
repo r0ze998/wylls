@@ -46,7 +46,7 @@ pub(super) fn round(r: u64) -> Beacon {
     if !known.contains_key(&r) {
         let hash = fclient::beacon::QUICKNET_CHAIN_HASH;
         let hosts = ["api.drand.sh", "api2.drand.sh", "api3.drand.sh"];
-        let sig = (0..12).find_map(|i| {
+        let sig = (0..90).find_map(|i| {
             let url = format!("https://{}/{hash}/public/{r}", hosts[i % hosts.len()]);
             let args = ["-sf", "--max-time", "10", url.as_str()];
             let got = std::process::Command::new("curl")
@@ -56,7 +56,7 @@ pub(super) fn round(r: u64) -> Beacon {
             let v: Option<Value> = serde_json::from_slice(&got.stdout).ok();
             let sig = v.and_then(|v| Some(v["signature"].as_str()?.to_string()));
             if sig.is_none() {
-                std::thread::sleep(Duration::from_secs(2));
+                std::thread::sleep(Duration::from_secs(2 + i as u64 / 6));
             }
             sig
         });
@@ -350,6 +350,8 @@ async fn the_repair_of_world_4() {
         errors: BTreeMap::new(),
         chunks: 0,
         apart: 0,
+        said: vec![],
+        paid: false,
     };
     let full = money(&r);
     let mut then = 0;
@@ -370,6 +372,29 @@ async fn the_repair_of_world_4() {
         say(&format!(
             "REPAIR   hour {h}: {near} ordinary and {wide} wide provinces, {rings} and {wide_rings} rings; the longest pass {most:?} s"
         ));
+        // (what the owner would read in the log of this hour)
+        let lines: Vec<String> = r.said.drain(..).collect();
+        let warnings = lines.iter().filter(|l| l.starts_with("WARNING"));
+        say(&format!(
+            "REPAIR   hour {h}: {} lines, {} of them WARNING",
+            lines.len(),
+            warnings.count()
+        ));
+        let of = |w: &str| lines.iter().filter(|l| l.contains(w)).collect::<Vec<_>>();
+        if let Some(l) = of("money ").last() {
+            say(&format!("SAID   {l}"));
+        }
+        for w in [
+            "money critical",
+            "money empty",
+            "left the keeper's wallets",
+            "lost",
+            "refuse",
+        ] {
+            for l in of(w).iter().take(2) {
+                say(&format!("SAID! {l}"));
+            }
+        }
         // (keeper-rent: what is left from before the stop, and what waits)
         let old = |m: &[u8; 8], at: usize| {
             let c = r.node.chain();

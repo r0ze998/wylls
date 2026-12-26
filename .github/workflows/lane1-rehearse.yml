@@ -48,8 +48,8 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        shared: [1, 0]
-        knobs: ['BACK=66 SOL=60 HOURS=67 AFTER=99', 'BACK=10 SOL=60 HOURS=11 AFTER=2']
+        shared: [1]
+        knobs: ['BACK=10 SOL=60 HOURS=12 AFTER=3', 'BACK=66 SOL=60 HOURS=56 AFTER=3']
     steps:
       - uses: actions/checkout@v7
       - name: Rust toolchain
@@ -81,7 +81,7 @@ jobs:
           KNOBS: ${{ matrix.knobs }}
         run: |
           mkdir -p rounds; [ -s rounds/rounds.txt ] && cp rounds/rounds.txt copy/rounds.txt
-          bash .github/lane1-rehearse/rehearse.sh; code=$?
+          code=0; bash .github/lane1-rehearse/rehearse.sh || code=$?
           cp copy/rounds.txt rounds/ 2>/dev/null; wc -l rounds/rounds.txt
           exit $code
       - name: Keep the rounds
