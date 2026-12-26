@@ -127,7 +127,7 @@ test('the keeper\'s own report: what keeps it from working is said with its caus
   // `stuck` and `lost` as frontier-node/crates/herald/src/settling.rs hands them on: always there, with nulls inside while nothing is wrong
   const none = { stuck: { by: null, secs: null }, lost: { ordinary: 0, wide: 0, lastAt: null } };
   const look = (k) => Object.fromEntries(keeperChecks({ keeper: { report: 'fresh', ageSecs: 5, funding: { level: 'ok', daysLeft: 12 }, ...k } }, undefined, NOW).map((c) => [c.key, c]));
-  assert.deepEqual([look(none)['keeper.report'].level, look(none)['keeper.marches'].level], ['OK', 'OK']);
+  assert.deepEqual([look(none)['keeper.report'].level, look(none)['keeper.marches'].level], ['OK', 'OK']); assert.match(look(none)['keeper.marches'].detail, /since it started$/, 'it knows nothing of the time before');
   assert.deepEqual([look({})['keeper.report'].level, look({})['keeper.marches']], ['OK', undefined], 'an older herald: nothing is said about either');
   // a full disk: not one transaction goes out until somebody makes room, so that is told at once; a node may come back by itself
   const stuck = (by, secs) => look({ ...none, stuck: { by, secs } })['keeper.report'];
@@ -493,6 +493,39 @@ test('a server\'s units: the watch says so when it is not told how the jobs ende
   assert.deepEqual((await look({ units: `${all}\n\n${stray.replaceAll('failed', 'inactive')}`, jobs: job({}) })).bad, [], 'one that is not used here is not missing');
   const lost = await look({ units: all, jobs: job({ ActiveState: 'failed', Result: 'exit-code' }) });
   assert.deepEqual([lost.bad, (await look({ units: all, jobs: job({ ActiveState: 'activating' }) }, lost.state)).bad], [['FAIL job.backup'], ['FAIL job.backup']], 'remembered from one run to the next');
+});
+
+test('what a look leaves out because one source is broken is known to be left out: a trouble that was told is not "over" because nobody can see it', async () => {
+  const w4 = loadWorld('4'), clock = { now: NOW }, own = { settling: { state: 'ok', lagTurns: 1 }, keeper: { report: 'fresh', ageSecs: 5, funding: { level: 'ok', daysLeft: 12 }, stuck: { by: null, secs: null }, lost: { ordinary: 0, wide: 0, lastAt: null } } };
+  const herald = heraldFetch(healthy(), clock, { status: own }), chain = chainFetch(healthy(), clock, { sol: () => Array(4).fill(30) });
+  const unit = (Id, o = {}) => Object.entries({ Id, LoadState: 'loaded', ActiveState: 'active', SubState: 'running', Result: 'success', NRestarts: '0', ...o }).map(([k, v]) => `${k}=${v}`).join('\n');
+  const files = {
+    wallets: JSON.stringify({ keeper: [WALLET('A')] }), 'public-host-file': '127.0.0.1,play.example.test', 'mcp-env': 'WYLLS_MCP_PUBLIC_PORT=41246\nWYLLS_MCP_PUBLIC_ORIGIN=https://mcp.example.test\n',
+    ps: w4.processes.map((p, i) => ` ${100 + i} 01:00:00 /x/${p.all.join(' ')}`).join('\n'), units: w4.units.map((u) => unit(u.unit)).join('\n\n'), jobs: unit('wylls-backup.service', { ActiveState: 'inactive', SubState: 'dead', ExecMainExitTimestampMonotonic: '9' }),
+    refusals: 'seconds 3600\nkeeper\n', supervisor: JSON.stringify({ schema: 'wylls-ai-supervisor-health-v1', updatedAt: new Date(NOW * 1000).toISOString(), operatorDay: 'd1', fleet: { totalResidents: 6, running: 6, totalSendsToday: 10 } }),
+    'alert-state': JSON.stringify({ at: NOW, channel: 'discord', outside: 'set', heartbeat: 'ok' }), judges: '', backups: '',
+  };
+  const dead = () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); }, none = () => { throw Object.assign(new Error('x'), { code: 'EACCES' }); };
+  /** One look at everything there is to watch. `no` = the file that cannot be read; `url` = [what is asked, the answer in its place]. */
+  const look = async ({ no = null, url = null } = {}) => (await watch(args(...Object.keys(files).flatMap((k) => [`--${k}`, k])), w4, null, quietIo({
+    read: (f) => (f === no ? none() : files[f]), mtime: () => (no === 'judges' ? none() : NOW - 60), newest: () => (no === 'backups' ? none() : NOW - 60), free: () => (no === 'disk' ? none() : 1e12),
+    fetch: async (u, init) => {
+      const { host, pathname } = new URL(u);
+      if (url?.[0].test(`${host}${pathname}`)) return url[1]();
+      if (pathname === '/public/mcp') return answer(405, '');
+      if (host.startsWith('127.') || pathname === '/h/season') return herald(`http://127.0.0.1${pathname}`);
+      return host === 'play.example.test' ? answer(200, PAGE) : chain(u, init).then((r) => { r.headers.set('date', new Date(NOW * 1000).toUTCString()); return r; });
+    } }))).report.checks;
+  const well = await look(); assert.deepEqual(well.filter((c) => c.level !== 'OK').map((c) => `${c.key}: ${c.detail}`), ['funds.relay'].map((k) => `${k}: ${well.find((c) => c.key === k).detail}`), 'everything is watched, and all of it is well (no address was given for the relay\'s wallet)');
+  const broken = { herald: { url: [/^127.*\/h\//, dead] }, 'another world': { url: [/^127.*\/h\/season$/, () => answer(200, { ...season, seasonAddress: WALLET('Z') })] }, 'the herald\'s status': { url: [/^127.*\/h\/status$/, dead] }, 'the land': { url: [/^127.*\/h\/(world|province)/, dead] },
+    'a silent keeper': { url: [/^127.*\/h\/status$/, () => answer(200, { ingest: { state: 'ok' }, settling: own.settling, keeper: { report: 'silent', ageSecs: 900 } })] }, gateway: { url: [/\/gw\//, dead] }, RPC: { url: [/solana/, dead] },
+    'the public page': { url: [/^play/, dead] }, 'the MCP server': { url: [/^127.*\/public\/mcp/, dead] }, 'the public MCP': { url: [/^mcp/, dead] }, ...Object.fromEntries([...Object.keys(files), 'disk'].map((f) => [`the file of ${f}`, { no: f }])) };
+  const gone = [];
+  for (const [what, how] of Object.entries(broken)) {
+    const c = await look(how); assert.ok(c.some((x) => x.level !== 'OK' && well.find((y) => y.key === x.key)?.level !== x.level), `${what}: it is said`);
+    gone.push(...well.map((x) => x.key).filter((k) => !c.some((x) => x.key === k) && !hidden(k, c)).map((k) => `${what}: ${k}`));
+  }
+  assert.deepEqual(gone, [], 'these lines are gone, and nothing says that they are unknown');
 });
 
 test('judges, disk, channel: age, free space, and whether anybody is told', () => {

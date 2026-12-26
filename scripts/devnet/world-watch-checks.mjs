@@ -143,7 +143,8 @@ function workCheck(stuck) {
 function lostCheck(lost, now) {
   if (!Number.isFinite(lost?.ordinary)) return null;
   const whole = Number(lost.wide) || 0, n = lost.ordinary + whole, last = Number.isFinite(lost.lastAt) ? lost.lastAt : now;
-  if (n === 0 || now - last >= DAY) return check('OK', 'keeper.marches', 'no march was lost in the last 24 hours', '直近24時間に、間に合わなかった進軍はありません');
+  if (n === 0) return check('OK', 'keeper.marches', 'the keeper has lost no march since it started', 'ターンを進める係（キーパー）が起動してから、間に合わなかった進軍はありません');
+  if (now - last >= DAY) return check('OK', 'keeper.marches', `no march was lost in the last 24 hours (${n} before, the last one at ${jst(last)})`, '直近24時間に、間に合わなかった進軍はありません');
   return check('WARN', 'keeper.marches', `${n} marches lost troops since the keeper started, because it did not reveal them in time${whole ? ` (${whole} of them lost all)` : ''}; the last one at ${jst(last)}`,
     `ターンを進める係（キーパー）が間に合わず、プレイヤーの進軍が兵を失いました（起動してから${n}件、最後は${jst(last)}）`);
 }
@@ -460,15 +461,17 @@ const HIDES = Object.freeze({
   'herald.answer': ['world', 'herald', 'turns', 'keeper', 'funds.pools', 'gateway'],
   'world.identity': ['herald', 'turns', 'keeper', 'funds.pools', 'gateway'],
   'herald.ingest': ['turns.herald', 'keeper', 'funds.pools'], // /h/status itself did not answer
+  'keeper.report': ['funds.pools', 'keeper.marches'], // a silent keeper
   'turns.read': ['turns'],
-  'rpc.answer': ['turns.cause'],
+  'rpc.answer': ['turns.cause', 'clock'], // (our clock is compared with the time in its answers)
   'gateway.answer': ['gateway.chain'],
   'public.page': ['public.world', 'public.cert'],
   'mcp.answer': ['public.mcp', 'public.mcp-cert'],
-  'public.mcp': ['public.mcp-cert'],
+  'public.mcp': ['mcp.answer', 'public.mcp-cert'], // (its settings file: both addresses stand in it)
   'process.list': ['process'],
   'service.list': ['service'],
   'job.list': ['job'],
+  'alert.channel': ['alert.heartbeat'],
 });
 /** Was `key`, which these checks do not mention, left out because something else is wrong? */
 export const hidden = (key, checks) => checks.some((c) => c.level !== 'OK' && c.key !== key && (HIDES[c.key] ?? []).some((k) => key === k || key.startsWith(`${k}.`)));
