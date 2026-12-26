@@ -894,6 +894,24 @@ const WITNESS_BEHIND_MAX: u32 = 30;
 
 impl RpcPoll {
     async fn pull_checked(&mut self) -> PortResult<Vec<TxRecord>> {
+        let (newest_first, unchecked) = self.list().await?;
+        let batch = self.max_batch.max(1);
+        self.fetch(newest_first, batch, &unchecked).await
+    }
+
+    /// keeper-marches: a pull that fetches nothing. The node's history goes
+    /// on from the last signature (every check of a pull), and so many
+    /// signatures are new. The cursor stays: the next pull lists them again.
+    pub async fn check(&mut self) -> PortResult<usize> {
+        let (new, _) = self.list().await?;
+        self.held_back += new.len();
+        self.backlog = Some(self.held_back);
+        Ok(self.held_back)
+    }
+
+    /// The new signatures, newest first, and what about them could not be
+    /// checked. None while a witness is behind: they are held back.
+    async fn list(&mut self) -> PortResult<(Vec<SigInfo>, Vec<&'static str>)> {
         self.held_back = 0;
         self.rest.clear();
         if let Some(r) = &self.refused {
@@ -943,7 +961,7 @@ impl RpcPoll {
         }
         self.check_origin(&newest_first)?;
         // Reasons the batch (if archived) leaves unchecked.
-        let mut unchecked: Vec<&str> = vec![];
+        let mut unchecked: Vec<&'static str> = vec![];
         if self.last.is_none() && self.origin.is_none() {
             unchecked.push(reason::FIRST_PULL_UNANCHORED);
         }
@@ -959,8 +977,7 @@ impl RpcPoll {
                     WitnessSaw::Behind if self.witness_behind < WITNESS_BEHIND_MAX => {
                         self.witness_behind += 1;
                         self.held_back = newest_first.len();
-                        self.backlog = Some(self.held_back);
-                        return Ok(vec![]);
+                        return Ok((vec![], vec![]));
                     }
                     WitnessSaw::Behind | WitnessSaw::Lacks => {
                         self.witness_behind = 0;
@@ -971,8 +988,7 @@ impl RpcPoll {
             }
             Some(_) => {}
         }
-        let batch = self.max_batch.max(1);
-        self.fetch(newest_first, batch, &unchecked).await
+        Ok((newest_first, unchecked))
     }
 
     /// The next [`RpcPoll::piece`] of the batch the last pull began; empty

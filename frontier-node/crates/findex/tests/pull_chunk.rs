@@ -209,6 +209,38 @@ async fn a_batch_in_pieces_is_listed_once() {
     assert_eq!(slots, (10..140).collect::<Vec<u64>>());
 }
 
+/// keeper-marches: a check lists what is new, sees whether the history goes on
+/// from the last signature, and neither fetches a transaction nor moves the
+/// cursor.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_check_fetches_nothing() {
+    let chain = Chain::with_transfers(30, 10);
+    let mut late: Vec<(String, u64)> = chain.sigs.lock().unwrap().split_off(20);
+    let url = chunk_rpc::start(chain.clone()).await;
+    let mut poll = RpcPoll::new(url, recipient());
+    assert_eq!(poll.pull().await.unwrap().len(), 20);
+    let fetched = |c: &Chain| c.count("getTransaction");
+    let before = (fetched(&chain), poll.cursor());
+    assert_eq!(poll.check().await.unwrap(), 0);
+    let last = late.split_off(5);
+    chain.sigs.lock().unwrap().extend(late);
+    for _ in 0..2 {
+        assert_eq!(poll.check().await.unwrap(), 5);
+        assert_eq!((poll.held_back(), poll.backlog()), (5, Some(5)));
+    }
+    assert_eq!((fetched(&chain), poll.cursor()), before);
+    assert_eq!(poll.pull().await.unwrap().len(), 5);
+
+    // The node no longer has the last one: a gap, as for a pull.
+    {
+        let mut sigs = chain.sigs.lock().unwrap();
+        sigs.pop();
+        sigs.extend(last);
+    }
+    let gap = poll.check().await.unwrap_err().to_string();
+    assert!(gap.contains("history gap"), "{gap}");
+}
+
 /// verify-pr288: the chunked archive holds exactly the records (`TxRecord`
 /// ==, seq and post-states included) of one unchunked run, also when
 /// account reads fail on a chunk's first or last read or mid-chunk: no
