@@ -218,6 +218,17 @@ export function rpcHealthReport(cfg) {
 
 const why = (e, r) => (r ? `HTTP ${r.status}` : e?.name === 'TimeoutError' ? 'timeout' : e?.name === 'SyntaxError' ? 'not JSON' : 'unreachable');
 
+/** How long the relay's own Connection waits for one answer; a scan of a program's accounts takes a provider longer. */
+export const RELAY_RPC_TIMEOUT_MS = 10_000;
+export const RELAY_SCAN_TIMEOUT_MS = 60_000;
+/**
+ * A `fetch` that gives up. Node waits 300 s for an answer that never comes, and meanwhile everything that shares the call
+ * (a blockhash, the pool's balance) or stands behind it waits too. A request with a signal of its own keeps that one. A
+ * send that is given up has an UNKNOWN outcome, like any send that failed: nothing here asks twice.
+ */
+export const timedFetch = f => (input, init = {}) => (f ?? globalThis.fetch)(input, { ...init,
+  signal: init.signal ?? AbortSignal.timeout(methodsOf(init.body)?.includes('getProgramAccounts') ? RELAY_SCAN_TIMEOUT_MS : RELAY_RPC_TIMEOUT_MS) });
+
 /** The JSON-RPC method names in a request body (one object or a batch); null when it is not JSON-RPC. */
 function methodsOf(body) {
   if (typeof body !== 'string') return null;
