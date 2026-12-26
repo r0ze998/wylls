@@ -55,8 +55,8 @@ import { attachAgentWallet } from './agent/gateway.mjs';
 import { AgentKeyring } from './agent/keyring.mjs';
 import { AgentObserver, AgentScheduler, llmDecider, ruleDecider } from './agent/runner.mjs';
 import { createLlm } from '../../citizens/mind/llm.mjs';
-import { createFrontierApps } from './app.mjs';
-import { readFallbackFetch, fallbackLogger, rpcHealthOf } from './rpc-fallback.mjs';
+import { createFrontierApps, everyMinute } from './app.mjs';
+import { readFallbackFetch, fallbackLogger, rpcHealthOf, timedFetch } from './rpc-fallback.mjs';
 import { FRONTIER_DIR, OPERATOR_TOKEN_FILE, existingKeypair, loadFrontierConfig, persistInitialRelayState, requireExistingRelayFiles, runIdentity, sameRun, secretFile,
   validateAgentDepositSends, validateRelayRecords } from './config.mjs';
 import { InviteBook } from './invites.mjs';
@@ -105,14 +105,16 @@ export function createPublicServer(handler, { requestTimeoutMs = PUBLIC_REQUEST_
 
 /** Build and start the relay; returns `{ctx, servers, ports, close()}`. */
 /**
- * The relay's Connection: without --rpc-fallback exactly `new Connection(cfg.rpc, 'confirmed')`; with it, reads that
- * fail in transport on one URL are asked of the next (rpc-fallback.mjs), every write goes to cfg.rpc only.
+ * The relay's Connection: `new Connection(cfg.rpc, 'confirmed')` whose every call gives up after a while (timedFetch);
+ * with --rpc-fallback, reads that fail in transport on one URL are asked of the next (rpc-fallback.mjs), every write goes
+ * to cfg.rpc only.
  * (p1-vps-migration-blockers) The URL list has one health object per cfg (rpcHealthOf): a circuit breaker per URL,
  * counters for GET /f/operator/rpc and, with --cluster devnet, a genesis check of each fallback before its first read.
  */
 export function relayConnection(cfg, { log = console.log, fetch: f } = {}) {
-  if (!cfg.rpcFallback?.length) return new Connection(cfg.rpc, 'confirmed');
-  return new Connection(cfg.rpc, { commitment: 'confirmed', fetch: readFallbackFetch({ urls: [cfg.rpc, ...cfg.rpcFallback], ...(f ? { fetch: f } : {}), onFallback: fallbackLogger(log), health: rpcHealthOf(cfg, { log }) }) });
+  const timed = timedFetch(f);
+  return new Connection(cfg.rpc, { commitment: 'confirmed', fetch: !cfg.rpcFallback?.length ? timed
+    : readFallbackFetch({ urls: [cfg.rpc, ...cfg.rpcFallback], fetch: timed, onFallback: fallbackLogger(log), health: rpcHealthOf(cfg, { log }) }) });
 }
 
 export async function startFrontierRelay(cfg, { log = console.log, connection = relayConnection(cfg, { log }) } = {}) {
@@ -164,9 +166,14 @@ export async function startFrontierRelay(cfg, { log = console.log, connection = 
   const pub = cfg.publicPort ? createPublicServer(apps.public) : null;
   const ports = { operator: await listen(operator, cfg.port, '127.0.0.1') };
   if (pub) ports.public = await listen(pub, cfg.publicPort, cfg.publicHost);
+  // (only now: a gateway started a second time by mistake gets no ports, and must not write the running one's file)
+  const tidy = everyMinute(apps.ctx), minute = () => { try { tidy(); } catch (e) { log(`frontier relay: the state file could not be written: ${e.message}`); } };
+  minute();
+  const minutes = setInterval(minute, 60_000);
+  minutes.unref();
   log(`frontier relay: program ${cfg.programId} season ${cfg.seasonId} (${apps.ctx.addresses.season}); pool ${pool.size} payers; `
     + `operator 127.0.0.1:${ports.operator}${pub ? `, public ${cfg.publicHost}:${ports.public}` : ''}${gateKey ? `; join gate ${gateKey.publicKey.toBase58()}` : ''}`);
-  const close = () => { agents?.stop(); apps.ctx.expeditionPreview?.close(); apps.ctx.expeditionPrepare?.close(); apps.ctx.expeditionDepartPrepare?.close(); return Promise.all([operator, pub].filter(Boolean).map(s => new Promise(r => s.close(r)))); };
+  const close = () => { clearInterval(minutes); agents?.stop(); apps.ctx.expeditionPreview?.close(); apps.ctx.expeditionPrepare?.close(); apps.ctx.expeditionDepartPrepare?.close(); return Promise.all([operator, pub].filter(Boolean).map(s => new Promise(r => s.close(r)))); };
   return { ctx: apps.ctx, servers: { operator, public: pub }, ports, close, agents };
 }
 
