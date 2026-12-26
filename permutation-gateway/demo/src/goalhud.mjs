@@ -26,6 +26,7 @@ import { project } from '../../../permutation-server/web/map.mjs';
 import { createLabelPass } from '../../../permutation-server/web/frontier/map/labelpass.mjs';
 import { placeNotices, phoneMarch, sideLift, sideWide, sideWideRoom, PILL_ONLY, SHORT_SHEET } from './phonelayout.mjs';
 import { SIDEWAYS, ROOM_NOTICE, sideWideFit } from './phonelayout.mjs';   // (polish-vtp7: titleRowWanted; room-notice-a11y: resultKeys)
+import { headRow } from './phonelayout.mjs';   // (lane6-corner)
 import { redrawLoop } from './redraw.mjs';
 import { loadOf, lootOf } from '../../screens/demoeconomy.mjs';
 // (path-economy: the great work's tile states, carts, roads and moments — visual only, economyfx.mjs; lazy-pathfx,
@@ -3610,9 +3611,9 @@ export function cornerRail(rail, view = globalThis) {
  * step that leads to a button in it). It opens OVER the column, from under the top bar down. Kept at the column's head, as every
  * other card of this corner is, it grew up instead: behind the top bar, past the screen's edge, and the button it was opened for
  * with it. `gap` is the corner's own (above the column), `tall` the card's whole content, `viewH` the window's height; 360 px and
- * 40vh are the card's cap in this corner (the style sheet above), 88 its place under the bar (fit()).
+ * 40vh are the card's cap in this corner (the style sheet above), `over` its place under the bar and its row of buttons (fit()).
  */
-export const openGap = ({ gap, tall, viewH }) => Math.max(12, Math.min(gap, Math.floor(viewH - 88 - Math.min(360, viewH * 0.4, tall))));
+export const openGap = ({ gap, tall, viewH, over = 88 }) => Math.max(12, Math.min(gap, Math.floor(viewH - over - Math.min(360, viewH * 0.4, tall))));
 /** (lane6) The turns until this page may send orders again once it has none left: from what the relay last said of its allowance (`FS.quota`), or null. */
 export function ordersBackOf(FS) {
   const at = FS?.quota?.resetsAt, b = Number.isInteger(at) && FS.clock ? bellAt(FS.clock.genesisTs, at) : null;
@@ -3713,11 +3714,13 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
    * (The × gives the focus to the map; the key that was pressed keeps it.)
    */
   const handAside = () => {
-    const x = narrow() || sideWide(doc) ? null : doc.querySelector?.('.hand:not([hidden]) [data-act="hand-close"]'), at = doc.activeElement;
+    if (narrow() || sideWide(doc)) return;
+    card.classList.remove('dg-off');   // (lane6-corner: it was away for want of room — the button it is opened for takes the focus at once)
+    const x = doc.querySelector?.('.hand:not([hidden]) [data-act="hand-close"]'), at = doc.activeElement;
     if (!x) return;
     x.click(); at?.focus?.({ preventScroll: true });
   };
-  let handUp = false;
+  let handUp = false, cornerLeast = 0;
   card.addEventListener('click', e => {
     const b = e.target.closest?.('[data-dg]');
     if (!b) return;
@@ -4203,16 +4206,23 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
         if (sheet?.dataset?.drawer === 'open' && sheet.dataset.doc !== 'wide' && sheet.dataset.doc !== 'stage') tops.push(...floorOf('#panel'));
         const floor = tops.length ? Math.min(...tops) : innerHeight - 12;
         const corner = Math.max(12, Math.ceil(innerHeight - floor + 8));
-        const bottom = card.classList.contains('dg-forced') ? openGap({ gap: corner, tall: card.scrollHeight + 2, viewH: innerHeight }) : corner;
+        // (lane6-corner, 2026-12-26: under the row with "Search the map" and "Start over", whose foot is y 100 — the card began at y 80, on both buttons)
+        const over = Math.max(80, headRow(doc) + 8);
+        const bottom = card.classList.contains('dg-forced') ? openGap({ gap: corner, tall: card.scrollHeight + 2, viewH: innerHeight, over: Math.max(88, over) }) : corner;
         const bv = `${bottom}px`;
         if (card.style.getPropertyValue?.('--dg-corner-bottom') !== bv) card.style.setProperty?.('--dg-corner-bottom', bv);
         if (rail0?.getBoundingClientRect) doc.documentElement?.style?.setProperty?.('--corner-rail', `${cornerRail(rail0)}px`);
-        // span: how tall the corner card may grow before it meets the top bar (floor − 88), at most 360.
+        // span: how tall the corner card may grow before it meets that row (without one the top bar: floor − 88), at most 360.
         // room: the same gap the desktop judged check prints (rail top − 112 − 8). A drafted march is tight under 420 of that.
         // (fix-demo-sideways-goal-card-overlap-1223: 1366x768 EN with the village bar up — 61 px of room above "While you
         //  wait" — stood the card at y 69, 11 px above its place (80), over the row above it: where the room holds the
         //  header and the race line whole, the card is that room, not 72 px)
-        const least = parseFloat(shortRoom(card, '0px')), span = Math.max(least >= 34 ? Math.min(72, least) : 72, Math.floor(floor - 88));
+        // (lane6-corner: with less room than that the card is away while what stands below is up, as on a phone — it went on over the row, behind the
+        //  top bar. Away it has no height to read: the last one is kept. Opened by a press, `dg-forced`, it stands over the column all the same)
+        if (card.getClientRects?.().length !== 0) cornerLeast = parseFloat(shortRoom(card, '0px'));
+        const least = cornerLeast, span = Math.max(least >= 34 ? Math.min(72, least) : 72, Math.floor(floor - 8 - over));
+        met = least >= 34 && floor - 8 - over < least && !card.classList.contains('dg-forced');
+        card.classList.toggle('dg-off', met);   // (before the notices are placed: they take the card's place)
         const room = Math.max(72, Math.floor(floor - 112 - 8));
         const capPx = Math.min(360, span);
         short = capPx < 150;

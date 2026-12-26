@@ -147,10 +147,11 @@ test('[G2] the obstacles are the strip, the bar and its cards; the map\'s contro
 });
 
 test('[G3] the desktop corner card\'s least height is its header and race line when that is under 72 px', () => {
-  const m = GOAL.match(/\n\s*const least = parseFloat\(shortRoom\(card, '0px'\)\), span = (Math\.max\([^\n]*\));\n/);
+  const m = GOAL.match(/\n\s*const least = cornerLeast, span = (Math\.max\([^\n]*\));\n/);
   // (the expression is pinned as text and worked here by the same words: no source text is run)
-  assert.equal(m?.[1], 'Math.max(least >= 34 ? Math.min(72, least) : 72, Math.floor(floor - 88))');
-  const span = (least, floor) => Math.max(least >= 34 ? Math.min(72, least) : 72, Math.floor(floor - 88));
+  // (lane6-corner, 2026-12-26: `over` is the card's place, 80 without the row of buttons at the head of the column, 108 under it)
+  assert.equal(m?.[1], 'Math.max(least >= 34 ? Math.min(72, least) : 72, Math.floor(floor - 8 - over))');
+  const over = 80, span = (least, floor) => Math.max(least >= 34 ? Math.min(72, least) : 72, Math.floor(floor - 8 - over));
   assert.equal(span(44, 149), 61, '1366x768 EN, village bar up: 61 px of room — the card is 80–141, it was 69–141');
   assert.equal(149 - 8 - span(44, 149), 80, 'its top at its place');
   assert.equal(span(44, 168), 80, '1366x768 JA: as before');
@@ -158,7 +159,7 @@ test('[G3] the desktop corner card\'s least height is its header and race line w
   assert.equal(span(0, 149), 72, 'no header measured (the card away): 72 as before');
   assert.equal(span(20, 149), 72, 'a header under 34 px is not a measure');
   assert.equal(span(90, 149), 72, 'a header and race line over 72 px: 72 as before (the cap then grows to them)');
-  assert.equal(span(44, 120), 44, 'less room than the header: the header whole, the card rises by the rest only');
+  assert.equal(span(44, 120), 44, 'less room than the header: the header whole — the card is away then (web-frontier-demo-lane6-next.test.mjs)');
   assert.match(GOAL, /const capPx = Math\.min\(360, span\);/);
 });
 

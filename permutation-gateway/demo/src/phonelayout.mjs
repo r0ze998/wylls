@@ -790,11 +790,18 @@ export function buildPickShort(doc = globalThis.document) {
  * `cardTop` the card's top, `under` the top bar's foot, `first` the first notice's height, `whole` the column's, `across`
  * the feet of what stands across the right column's head (a milestone's line, an error line, the dial of a narrow window),
  * `keys` the top of what stands under it (the map's keys, an online room's card, a wide card of the bar). A column taller
- * than its place scrolls inside (`cap`, 0: none). Pure.
+ * than its place scrolls inside (`cap`, 0: none). `row` (lane6-corner): the foot of the row at the head of the corner, headRow. Pure.
  */
 export const WIDE_NOTICE = 72;
-export function wideNotices({ cardTop, under, first, whole, across = [], keys }) {
-  const room = Math.floor(cardTop - under - 16), top = Math.ceil(Math.max(under + 12, ...across.map(b => b + 8))), right = Math.floor(keys - 8 - top);
+/**
+ * (lane6-corner, 2026-12-26) The foot of the row with "Search the map" and "Start over", at the head of the left column (`#hud-tl`), screen px; 0 without one.
+ * On a wide screen the goal card and the notices stand under it: at nine of thirteen window sizes the folded card lay on both buttons, at two more a notice.
+ * With the search open: under its hits. `right`: only what begins left of it.
+ */
+export const headRow = (doc, right = 372) => Math.max(0, ...[...(doc.querySelectorAll?.('#hud-tl .search-row > *') ?? [])].filter(shown).map(e => e.getBoundingClientRect())
+  .filter(r => r.width > 0 && r.height > 0 && r.left < right).map(r => Math.ceil(r.bottom)));
+export function wideNotices({ cardTop, under, row = 0, first, whole, across = [], keys }) {
+  const room = Math.floor(cardTop - Math.max(under, row) - 16), top = Math.ceil(Math.max(under + 12, ...across.map(b => b + 8))), right = Math.floor(keys - 8 - top);
   const cap = r => (whole > r ? Math.max(40, r) : 0);
   if (room >= Math.max(WIDE_NOTICE, first) || room >= right) return { spot: 'corner', top: 0, cap: cap(room) };
   return { spot: 'top', top, cap: cap(right) };
@@ -808,7 +815,7 @@ function wideSpot(doc, feed, cardTop) {
   const w = feed.getBoundingClientRect().width, l = vw - 12 - w, r = vw - 12, meets = b => b.right > l && b.left < r;
   const under = Math.max(0, ...boxes('.topbar').map(b => b.bottom));
   return wideNotices({
-    cardTop, under, first: list[0].getBoundingClientRect().height, whole: feed.scrollHeight,
+    cardTop, under, row: headRow(doc, 12 + w), first: list[0].getBoundingClientRect().height, whole: feed.scrollHeight,
     across: boxes('#mile-banner, #stale-banner, #error-line, .dial').filter(b => meets(b) && b.top < vh / 3).map(b => b.bottom),
     keys: Math.min(vh, ...boxes('.lenses, .map-tools, .minimap, #war-next, #wylls-online.play, #hand-pop[data-mode="card"]').filter(b => meets(b) && b.top > under + 40).map(b => b.top)),
   });
@@ -830,9 +837,11 @@ export function placeNotices(card, doc = globalThis.document) {
       drawerBand(doc, 0);
       const viewH = doc.defaultView?.innerHeight ?? 0;
       const cr = card.getClientRects?.().length ? card.getBoundingClientRect() : null;
-      const bottom = cr && cr.height > 0 && viewH ? Math.max(8, Math.ceil(viewH - cr.top + 8)) : 0;
+      // (lane6-corner: the card is away for want of room, goalhud.mjs fit — the notices take its place, above what stands below)
+      const gap = cr || !card.classList.contains('dg-off') ? NaN : parseFloat(card.style.getPropertyValue('--dg-corner-bottom'));
+      const edge = cr && cr.height > 0 ? cr.top : viewH - gap + 8, bottom = viewH && Number.isFinite(edge) ? Math.max(8, Math.ceil(viewH - edge + 8)) : 0;
       // (lane6-notices: no room there for one notice, under the top bar at the right: wideNotices)
-      const at = bottom ? wideSpot(doc, feed, cr.top) : null, top = at?.spot === 'top';
+      const at = bottom ? wideSpot(doc, feed, edge) : null, top = at?.spot === 'top';
       feed.style.top = top ? `${at.top}px` : 'auto';
       feed.style.right = top ? '12px' : 'auto';
       feed.style.left = top ? 'auto' : '12px';

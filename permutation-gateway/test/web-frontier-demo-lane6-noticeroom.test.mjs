@@ -112,3 +112,27 @@ test('the next-step button stands clear of the map\'s own keys, also when the ho
   assert.deepEqual(at(home, [keys]), at(home, []), 'at home nothing moves');
   assert.match(readFileSync(new URL('../demo/src/nextbtn.mjs', import.meta.url), 'utf8'), /const AVOID = \[[^\]]*'\.lenses'\];/, 'the page hands the row over');
 });
+
+// (the checker's 13 windows of 2026-12-26: where the goal card begins with the village's card up, and with nothing in hand; the row's foot is y 100)
+const ROW = { '#hud-tl .search-row > *': [{ l: 12, t: 64, r: 48, b: 100 }, { l: 54, t: 64, r: 230, b: 100 }] };
+const TOPS = { '768x1024': [108, 486], '820x1180': [202, 642], '1024x768': [108, 230], '1280x720': [108, 182], '1280x800': [108, 262], '1366x768': [108, 230], '1440x789': [108, 129], '1440x900': [108, 240], '1536x864': [108, 204], '1680x1050': [108, 390],
+  '1920x970': [108, 310], '1920x1080': [108, 420], '2560x1440': [462, 780] };
+test('no notice stands on "Search the map" and "Start over", and the newest one is whole on the screen: 13 windows', () => {
+  for (const [size, tops] of Object.entries(TOPS)) for (const cardTop of tops) for (const notices of [[62], [94], [94, 62], [94, 94, 94]]) {
+    const [vw, vh] = size.split('x').map(Number), at = place(page({ vw, vh, cardTop, notices, more: ROW })), say = `${size}, the card at ${cardTop}, notices ${notices}: ${JSON.stringify(at)}`;
+    assert.ok(at.t >= (at.l < 230 ? 100 : BAR), `clear of the row and the bar — ${say}`);
+    assert.ok(at.first.b <= at.b && at.b <= vh, `the newest whole — ${say}`);
+  }
+});
+
+test('the goal card away for want of room: the notices do not go to the screen\'s edge with it', () => {
+  // (1280x800, "While you wait" up to y 54: goalhud.mjs keeps the corner's gap on the card while it is away)
+  const pg = page({ vw: 1280, vh: 800, cardTop: 0, notices: [94, 62], more: ROW });
+  pg.card.getClientRects = () => []; pg.card.getBoundingClientRect = () => rect({ l: 0, t: 0, r: 0, b: 0 }); pg.card.classList = classes('dg-off'); pg.card.style.getPropertyValue = k => (k === '--dg-corner-bottom' ? '754px' : '');
+  const at = place(pg);
+  assert.equal(at.r, 1280 - 12, JSON.stringify(at)); assert.ok(at.t >= BAR && at.first.b <= at.b);
+  // … and with room above what stands below, they stand there, in the corner
+  const low = page({ vw: 1280, vh: 800, cardTop: 0, notices: [94], more: ROW });
+  low.card.getClientRects = () => []; low.card.classList = classes('dg-off'); low.card.style.getPropertyValue = k => (k === '--dg-corner-bottom' ? '500px' : '');
+  const b = place(low); assert.deepEqual([b.l, b.b], [12, 300]);
+});

@@ -268,8 +268,10 @@ test('the pact card: a gift the village cannot pay is greyed with what it has, a
 /**
  * goalhud.mjs on a stand-in page: a wide screen's left column with lane 5's boxes of 2026-12-26 (1440x900, the village's card
  * and "While you wait" up: 102 px are left above the card), no browser. `hand` the village's card: `press` = its × was pressed.
+ * `row` the foot of the row with "Search the map" and "Start over", `handTop` / `rail` where the village's card and "While you wait"
+ * stand, `tall` the goal card's whole content, `head` its header.
  */
-async function corner({ width = 1440, height = 900, hand = true, panel = null } = {}) {
+async function corner({ width = 1440, height = 900, hand = true, panel = null, row = 0, handTop = 190, rail = [408, 773], tall = 700, head = 34, race = true } = {}) {
   const keep = ['setInterval', 'requestAnimationFrame', 'getComputedStyle', 'matchMedia', 'MutationObserver', '__wyllsDemo', 'innerWidth', 'innerHeight'].map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
   const frames = [], put = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true }), byId = new Map(), S = { hand, panel, closed: 0, focus: [] };
   put('setInterval', () => 1); put('requestAnimationFrame', f => frames.push(f)); put('MutationObserver', undefined); put('innerWidth', width); put('innerHeight', height);
@@ -292,14 +294,17 @@ async function corner({ width = 1440, height = 900, hand = true, panel = null } 
   const close = { click: () => { S.closed++; S.hand = false; doc.activeElement = { focus() {} }; } };
   const doc = { visibilityState: 'visible', activeElement: key, createElement: make, getElementById: k => byId.get(k) ?? null, elementFromPoint: () => null, elementsFromPoint: () => [], addEventListener() {},
     querySelector: q => (q === '.hand:not([hidden]) [data-act="hand-close"]' && S.hand ? close : null),
-    querySelectorAll: q => (q === '.hand:not([hidden])' ? (S.hand ? [at(box(190, 397, 12, 532))] : []) : q.startsWith('#rail') ? [at(box(408, 773, 12, 300))] : q === '#panel' && S.panel ? [at(box(S.panel, height - 12, 12, 372))] : []) };
+    querySelectorAll: q => (q === '#hud-tl .search-row > *' ? (row ? [at(box(row - 36, row, 12, 48)), at(box(row - 36, row, 54, 230))] : []) : q === '.hand:not([hidden])' ? (S.hand ? [at(box(handTop, handTop + 207, 12, 532))] : []) : q.startsWith('#rail') ? [at(box(...rail, 12, 300))] : q === '#panel' && S.panel ? [at(box(S.panel, height - 12, 12, 372))] : []) };
   doc.documentElement = make('html'); doc.head = make('head'); doc.body = make('body');
   const side = make('section'); side.id = 'panel'; side.dataset.doc = ''; if (panel) side.dataset.drawer = 'open';
   startGoalHud(doc, { FS: null, read: async () => null });
-  const card = byId.get('demo-goal'); card.parts.header = at(box(0, 34)); card.parts['.dg-race'] = at(box(34, 58));
+  const card = byId.get('demo-goal'), away = () => card.classList.contains('dg-off'), part = b => ({ getClientRects: () => card.getClientRects(), getBoundingClientRect: () => (away() ? box(0, 0, 0, 0) : b) });
+  card.scrollHeight = tall; card.getClientRects = () => (away() ? [] : [1]);   // (a card that is away has no box, and nothing in it has)
+  card.parts.header = part(box(0, head)); if (race) card.parts['.dg-race'] = part(box(head, head + 24));
   return { S, card, frame() { for (const f of frames.splice(0)) f(0); }, show() { card.send('click', { target: { closest: () => ({ dataset: { dg: 'fold' } }) } }); },
-    /** The card's top edge on the screen when its content is taller than the cap: from the gap under it. */
-    top: () => height - parseFloat(card.style.getPropertyValue('--dg-corner-bottom')) - Math.min(360, height * 0.4), done() { for (const [k, d] of keep) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; } };
+    away, high: () => Math.min(tall + 2, card.classList.contains('dg-forced') ? Math.min(360, height * 0.4) : parseFloat(card.style.maxHeight)),
+    /** The card's top edge on the screen: from the gap under it, its content and its cap. */
+    top() { return height - parseFloat(card.style.getPropertyValue('--dg-corner-bottom')) - this.high(); }, done() { for (const [k, d] of keep) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; } };
 }
 
 test('a goal card opened with no room above the left column: the village\'s card gives the corner up, and the card opens inside the screen', async () => {
@@ -332,4 +337,41 @@ test('a goal card opened with no room above the left column: the village\'s card
     q.S.hand = true; q.frame(); q.frame();
     assert.equal(q.card.classList.contains('dg-forced'), false);
   } finally { q.done(); }
+});
+
+/**
+ * The walletless War on 13 windows, measured in the built page by the checker of 2026-12-26 (the same numbers in Japanese and English; the village's card up,
+ * the goal card folded, 298 px tall): `floor` the top of what stands under the goal card, `place` where that card began when it had room enough.
+ */
+const WINDOWS = [['768x1024', 361], ['820x1180', 508, 202], ['1024x768', 247], ['1280x720', 406], ['1280x800', 265], ['1366x768', 247], ['1440x789', 259], ['1440x900', 289], ['1536x864', 268], ['1680x1050', 377], ['1920x970', 330], ['1920x1080', 408], ['2560x1440', 768, 462]];
+test('the goal card stands under "Search the map" and "Start over", not on them: 13 windows', async () => {
+  for (const [size, floor, place = 108] of WINDOWS) {
+    const [width, height] = size.split('x').map(Number), p = await corner({ width, height, row: 100, handTop: floor, rail: [height - 60, height - 12], tall: 296, head: 40, race: false });
+    try {
+      p.frame(); p.frame();
+      assert.deepEqual([p.away(), p.top()], [false, place], `${size}: the row's foot is y 100`);
+      assert.ok(p.top() + p.high() <= floor - 8, `${size}: and it ends above what stands below`);
+    } finally { p.done(); }
+  }
+  // an open card without the village's card (1440x789: 434 px above "While you wait"), and one opened over the column
+  const p = await corner({ height: 789, hand: false, row: 100, rail: [434, 700] });
+  try { p.frame(); p.frame(); assert.deepEqual([p.card.classList.contains('dg-short'), p.top()], [false, 108]); } finally { p.done(); }
+  const q = await corner({ hand: false, panel: 200, row: 100 });
+  try { q.frame(); q.frame(); q.show(); q.frame(); q.frame(); assert.deepEqual([q.card.classList.contains('dg-forced'), q.top()], [true, 108]); } finally { q.done(); }
+});
+
+test('no room for even its header under that row: the goal card is away, stays away, and opens at a press', async () => {
+  // 1280x800 in Japanese, turn 19: "While you wait" reaches up to y 54, the village's card stands under it — the goal card lay behind the top bar, at y 1
+  const p = await corner({ width: 1280, height: 800, row: 100, handTop: 522, rail: [54, 484], tall: 298, head: 40, race: false });
+  try {
+    p.frame();
+    for (let i = 0; i < 5; i++) { p.frame(); assert.equal(p.away(), true, `look ${i}: it has no height to read now, and does not come back for one look`); }
+    p.show();
+    assert.equal(p.away(), false, 'at the press, not a look later: the button it was opened for takes the focus');
+    p.frame(); p.frame();
+    assert.deepEqual([p.away(), p.card.classList.contains('dg-forced')], [false, true]);
+    assert.ok(p.top() >= 108, `under the row: ${p.top()}`);
+    p.show(); p.frame(); p.frame();
+    assert.equal(p.away(), true, 'folded again: away as before');
+  } finally { p.done(); }
 });
