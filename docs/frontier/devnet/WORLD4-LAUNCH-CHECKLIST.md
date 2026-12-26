@@ -18,8 +18,9 @@ held).
 - The program and the world record are on devnet, but the world has **no public address**: the temporary tunnel names used
   for smoke tests no longer resolve, and no other address exists.
 - **Its turns stand still.** By the clock the world is past turn 770, while its 67 inner provinces were last brought up to
-  date at turns 69–84. An address before the keeper has caught up would open a map that does not move. Repairing it or
-  starting a new world is the owner's choice (draft #1023).
+  date at turns 69–84. An address before the keeper has caught up would open a map that does not move. r0ze chose between
+  the two ways in draft #1023 on 2026-12-26: World 4 is repaired, and no new world is started. The repair has not run yet;
+  it spends devnet SOL, so it waits for r0ze's OK.
 - Its services, the judges (§6) and the AI residents' supervisor (§7) run on the operator's Mac, not on a VPS.
 - There are no approved terms, privacy text or contact address (§8).
 
