@@ -472,8 +472,8 @@ struct Seen {
     no_start: u64,
     /// What it said at the end of each trouble of five minutes or more.
     said: BTreeMap<String, u64>,
-    /// The most a turn or march wallet held, in parts of its ceiling.
-    fullest: f64,
+    /// The most a turn or march wallet held, in parts of its ceiling, when, and which.
+    fullest: (f64, Duration, Option<Address>),
     /// When the present process began.
     born: Duration,
     /// Marches a process took for lost although they stood in their place: revealed before it began (the model writes no
@@ -694,15 +694,13 @@ async fn run_on(r: &mut Run, at: Duration, seen: &mut Seen) {
         lift_what_is_over(r, None, now);
         for p in [&r.k.payers.reveal, &r.k.payers.delay] {
             let c = r.node.chain();
-            let most = p
-                .keys
-                .iter()
-                .filter_map(|w| c.accounts.get(&w.pubkey()))
-                .map(|a| a.lamports)
-                .max();
-            seen.fullest = seen
-                .fullest
-                .max(most.unwrap_or(0) as f64 / p.ceiling.max(1) as f64);
+            for w in &p.keys {
+                let has = c.accounts.get(&w.pubkey()).map_or(0, |a| a.lamports);
+                let part = has as f64 / p.ceiling.max(1) as f64;
+                if part > seen.fullest.0 {
+                    seen.fullest = (part, now, Some(w.pubkey()));
+                }
+            }
         }
     }
 }
@@ -785,18 +783,54 @@ fn judge(name: &str, r: &Run, seen: &mut Seen) {
         .map(|w| w.pubkey())
         .collect();
     let mut strangers = 0;
+    let mut ups: HashMap<Address, Vec<(Duration, u64)>> = HashMap::new();
     for x in c.landed.values() {
         let m = tx::from_wire(&x.wire).expect("a transaction").message;
         for ix in &m.instructions {
             if m.account_keys[ix.program_id_index as usize] == addr::system_program() {
-                strangers += usize::from(!own.contains(&m.account_keys[ix.accounts[1] as usize]));
+                let to = m.account_keys[ix.accounts[1] as usize];
+                strangers += usize::from(!own.contains(&to));
+                if x.err.is_none() {
+                    ups.entry(to).or_default().push((x.at, u64_at(&ix.data, 4)));
+                }
             }
         }
     }
     drop(c);
+    // A wallet filled twice: a second top-up lands while the first one's was hardly read.
+    let (mut fills, mut twice) = (0, vec![]);
+    for (w, list) in &mut ups {
+        list.sort();
+        fills += list.len();
+        for two in list.windows(2) {
+            if two[1].0 - two[0].0 < SECOND * 180 {
+                twice.push(format!(
+                    "{} at {} s and {} s ({:.4} and {:.4} SOL)",
+                    &w.to_string()[..4],
+                    two[0].0.as_secs(),
+                    two[1].0.as_secs(),
+                    two[0].1 as f64 / 1e9,
+                    two[1].1 as f64 / 1e9
+                ));
+            }
+        }
+    }
     say(&format!(
-        "OWN {name}: {all} marches had their window, {lost} lost, the keepers said {said} ({} of those they took for lost had been revealed before the process began, {} while it ran); {} behind at the end; {} troubles; it ended itself {} times and could not start {} times, and World 4's supervisor would have given up {} times; the fullest wallet at {:.2} of its ceiling; {strangers} transfers to a stranger; errors {:?}",
-        seen.taken_before, seen.taken_own, r.lag(now), seen.bad.len(), seen.exits, seen.no_start, seen.given_up, seen.fullest, r.errors
+        "OWN {name}:   {fills} top-ups landed, {} within three minutes of the one before: {:?}",
+        twice.len(),
+        &twice[..twice.len().min(12)]
+    ));
+    if let (part, at, Some(w)) = &seen.fullest {
+        let list = ups.get(w).cloned().unwrap_or_default();
+        let list: Vec<String> = list
+            .iter()
+            .map(|(t, n)| format!("{:.4} SOL at {} s", *n as f64 / 1e9, t.as_secs()))
+            .collect();
+        say(&format!("OWN {name}:   the fullest wallet held {part:.2} of its ceiling at {} s; its top-ups: {list:?}", at.as_secs()));
+    }
+    say(&format!(
+        "OWN {name}: {all} marches had their window, {lost} lost, the keepers said {said} ({} of those they took for lost had been revealed before the process began, {} while it ran); {} behind at the end; {} troubles; it ended itself {} times and could not start {} times, and World 4's supervisor would have given up {} times; {strangers} transfers to a stranger; errors {:?}",
+        seen.taken_before, seen.taken_own, r.lag(now), seen.bad.len(), seen.exits, seen.no_start, seen.given_up, r.errors
     ));
     for (what, n) in seen.said.iter().chain(&seen.why) {
         say(&format!("OWN {name}:   {n} times: {what}"));
@@ -898,6 +932,46 @@ storms! {
     own_storm_6: 6, 85, 144, 30, 6;
     own_storm_7: 7, 0, 288, 30, 6;
     own_storm_8: 8, 600, 288, 30, 9;
+}
+
+/// So many marches a turn for three hours, on the public node and on a busier one, and with the herald's archive.
+async fn many(marches: u32, more: usize, shared: bool) {
+    let name = format!("many-{marches}-{more}-{shared}");
+    knob(|k| {
+        *k = Knobs {
+            more_others: more,
+            shared,
+            ..Knobs::default()
+        }
+    });
+    let mut r = Run::with(67, 30 + marches, marches).await;
+    let at = TURN * 18;
+    r.until(at).await;
+    judge(&name, &r, &mut Seen::default());
+    r.report(&format!("OWN {name}"));
+    knob(|k| *k = Knobs::default());
+}
+macro_rules! manys {
+    ($($name:ident: $marches:expr, $more:expr, $shared:expr;)*) => {$(
+        #[tokio::test(start_paused = true)]
+        async fn $name() {
+            many($marches, $more, $shared).await;
+        }
+    )*};
+}
+manys! {
+    own_many_12: 12, 0, false;
+    own_many_30: 30, 0, false;
+    own_many_60: 60, 0, false;
+    own_many_90: 90, 0, false;
+    own_many_120: 120, 0, false;
+    own_many_60_with_the_herald: 60, 0, true;
+    own_many_120_with_the_herald: 120, 0, true;
+    own_many_30_busier: 30, 1, false;
+    own_many_60_busier: 60, 1, false;
+    own_many_30_much_busier: 30, 2, false;
+    own_many_60_much_busier: 60, 2, false;
+    own_many_60_much_busier_with_the_herald: 60, 2, true;
 }
 
 /// A new process every ten minutes in a catch-up of 300 turns, now and then away for longer.
