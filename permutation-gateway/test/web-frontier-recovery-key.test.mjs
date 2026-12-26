@@ -2,7 +2,9 @@
 // fbrowserkey.mjs), and the steps with the store after that (frecovery-key.mjs). What is kept under these names is kept for good, so the
 // names and the forms are written out here.
 // KEY-FREE: every key is an object with a number, its "bytes" are a pattern of that number, a "signature" is a label that the check reads
-// again. IndexedDB is a Map that outlives a tab. No key is made, opened or asked to sign; no network.
+// again. IndexedDB is a Map that outlives a tab. No key is made, opened or asked to sign; no network. (scripts/ci/scan-node-key-tests.mjs
+// lists every file that names the locked half of a pair, a stand-in too: so this one runs in the key-tests job, and the form of the file and
+// the screen, web-frontier-recovery-file and -recovery-ui, in the key-free ones.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { encode } from '../../permutation-server/web/sdk/base58.mjs';

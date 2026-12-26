@@ -115,18 +115,21 @@ export async function createW4({ program = b58(sha256(new TextEncoder().encode('
   const emit = (kind, bell, fields) => { log.push({ seq: 100 + log.length, slot: slotOf(at), kind, bell, body: toBase64(ps2(kind, bell, fields)) }); };
   let at = now();
   const ownerOf = id => { const h = hostParts(id); return h ? holdings.get(`${h.p},${h.q},${h.site}`) ?? null : null; };
-  /** A Citizen: `session` signs its orders until `sessionExpiry`. */
-  function join({ wallet, session, nation, sessionExpiry = null }) {
+  /** A Citizen: `session` signs its orders until `sessionExpiry`; `granted`: its first village is the one World 4 gives at the start (home.mjs HOME_GRANTED), so that the page welcomes it with its first card. */
+  function join({ wallet, session, nation, sessionExpiry = null, granted = false }) {
     if (players.has(wallet)) throw new Error('this wallet has joined');
-    const c = { wallet, session, sessionExpiry: sessionExpiry ?? Math.floor(at) + 30 * R.DAY, faction: nation, tag: new DataView(unb58(A.of('Citizen', { wallet })).slice(0, 8).buffer).getBigUint64(0, true), joinBell: bellOf(at), bucketMilli: W4.base.bucket_burst * 1000, bucketT: Math.floor(at - GENESIS_TS), lastActionTs: Math.floor(at), arrivals: 0, seals: [] };
+    const c = { wallet, session, granted, sessionExpiry: sessionExpiry ?? Math.floor(at) + 30 * R.DAY, faction: nation, tag: new DataView(unb58(A.of('Citizen', { wallet })).slice(0, 8).buffer).getBigUint64(0, true), joinBell: bellOf(at), bucketMilli: W4.base.bucket_burst * 1000, bucketT: Math.floor(at - GENESIS_TS), lastActionTs: Math.floor(at), arrivals: 0, seals: [] };
     players.set(wallet, c);
     return c;
   }
+  /** A village's own ore, thousandths an hour (permutation-rules arms.rs `terrain_ore_per_hour`): 4, and what the hills, mountains and iron within two tiles of its province add. */
+  const oreOf = (pv, tile) => { const at = TILE_OFFSETS[tile]; return (4 + Math.min(30, TILE_OFFSETS.reduce((n, o, i) => { const q = o.q - at.q, r = o.r - at.r; return i === tile || Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) > 2 ? n : n + ({ 3: 2, 4: 3 }[pv.terrain[i]] ?? 0) + (pv.resource[i] === 2 ? 4 : 0); }, 0))) * MILLI; };
   /** Its first village at `site` of its nation's province, with World 4's starter army; `stores`, `reserve`: over the starter kit. */
   function found({ wallet, p, q, site, stores = null, reserve = null, army = STARTER_HOST }) {
     const c = players.get(wallet), pv = provinces.get(key(p, q)), t = Math.floor(at), b = bellOf(t);
     if (!c || !pv || pv.siteMirror[site].state === 1 || site >= pv.siteCount) throw new Error(`no village for ${wallet} at ${p},${q},${site}`);
     const H = { ...R.foundHolding(t, 0), wallet, citizen: c, p, q, site, gen: 0, tile: pv.sites[site], state: 2, faction: c.faction, flags: 0, hostSeq: army ? 1 : 0, shieldUntil: t + W4.conquest.shield_secs, reserve: [0, 0, 0, 0, 0, 0, 0, 0], transit: [null, null, null, null], escrow: 0n, finalTs: t };
+    H.terrainOre = H.production[3] = H.stores[3].rate = oreOf(pv, H.tile);
     if (stores) stores.forEach((v, i) => { H.stores[i].value = v * MILLI; H.stores[i].cap = Math.max(H.stores[i].cap, v * MILLI); });
     if (reserve) H.reserve = [...reserve];
     holdings.set(`${p},${q},${site}`, H);
@@ -365,12 +368,12 @@ export async function createW4({ program = b58(sha256(new TextEncoder().encode('
       emit(34, bellOf(t), { host_id: tr.hostId, outcome, seal_code: 0, troops, tip: tr.tip, fee: BigInt(W4.base.march_fee), bond: BigInt(W4.base.seal_bond) });
     });
   }
-  let opened = FIRST_TURN - 1, resolved = FIRST_TURN - 2;
+  let opened = FIRST_TURN - 1, resolved = FIRST_TURN - 2, openAfter = OPEN_AFTER;
   /** Brings the world to `now`: every seal whose beacon value is out, every province's turns in order, every return. */
   function settle() {
     const t = Math.max(at, now());
     for (;;) {
-      const o = bs(opened + 2) + OPEN_AFTER, r = bs(resolved + 2) + resolveAfter();
+      const o = bs(opened + 2) + openAfter, r = bs(resolved + 2) + resolveAfter();
       if (Math.min(o, r) > t) break;
       if (o <= r) { at = Math.max(at, o); openSeals(++opened, at); continue; }
       at = Math.max(at, r); resolved++;
@@ -385,11 +388,11 @@ export async function createW4({ program = b58(sha256(new TextEncoder().encode('
   }
 
   // ---------------------------------------------------------------- what the chain and the herald show
-  const citizenBytes = c => encode('Citizen', { wallet: unb58(c.wallet), session: unb58(c.session), sessionExpiry: c.sessionExpiry, faction: c.faction, flags: 1 | 4, holdingsN: [...holdings.values()].filter(H => H.citizen === c).length, joinBell: c.joinBell, bucketMilli: c.bucketMilli, bucketT: c.bucketT,
+  const citizenBytes = c => encode('Citizen', { wallet: unb58(c.wallet), session: unb58(c.session), sessionExpiry: c.sessionExpiry, faction: c.faction, flags: 1 | (c.refugee ? 16 : 4) | (c.granted ? 32 : 0), holdingsN: [...holdings.values()].filter(H => H.citizen === c).length, joinBell: c.joinBell, bucketMilli: c.bucketMilli, bucketT: c.bucketT,
     holding: [...holdings.values()].filter(H => H.citizen === c).map(H => ({ p: H.p, q: H.q, site: H.site, gen: H.gen })), ticketBell: NO_BELL, citizenTag: c.tag, lastActionTs: c.lastActionTs, arrivals: c.arrivals });
   const holdingBytes = H => encode('Holding', { p: H.p, q: H.q, site: H.site, gen: H.gen, tile: H.tile, state: H.state, ownerCitizen: unb58(A.of('Citizen', { wallet: H.wallet })), faction: H.faction, order: H.order, tier: H.tier, flags: H.flags, ticketBell: NO_BELL, foundedTs: H.foundedTs, foundedDay: 0, hostSeq: H.hostSeq,
     lastOwnerAction: Math.floor(H.lastOwnerAction), shieldUntil: H.shieldUntil, stores: H.stores.map(s => ({ ...s, t0: Math.floor(s.t0) })), production: H.production, upkeep: H.upkeep, queue: H.queue.map(q => (q ? { doneAt: q.doneAt, kind: q.kind, arg: q.arg, delta: q.delta } : {})), walls: H.walls, reserve: H.reserve,
-    transit: H.transit.map(x => { if (!x) return {}; const { seal: _s, open: _o, ...tr } = x; return tr; }), escrow: H.escrow, finalTs: H.finalTs });
+    transit: H.transit.map(x => { if (!x) return {}; const { seal: _s, open: _o, ...tr } = x; return tr; }), escrow: H.escrow, finalTs: H.finalTs, terrainOre: H.terrainOre });
   const hostsOf = H => [...provinces.values()].flatMap(pv => pv.entries.filter(e => e.state !== ES.FREE && ownerOf(e.id) === H).map(e => ({ pv, e })));
   /** The account at `address` as an RPC row, or null. */
   function account(address) {
@@ -485,5 +488,8 @@ export async function createW4({ program = b58(sha256(new TextEncoder().encode('
       put(to, { ...e, tile });
       return e.id;
     },
-    remove(id) { for (const pv of provinces.values()) for (const e of pv.entries) if (e.state !== ES.FREE && same(e.id, id)) R.clearEntry(e); } };
+    remove(id) { for (const pv of provinces.values()) for (const e of pv.entries) if (e.state !== ES.FREE && same(e.id, id)) R.clearEntry(e); },
+    /** … a player who has lost the only village (prog/citizen.rs: a refugee, who keeps the player's record); and a keeper that comes `secs` after a turn's end from now on, inside the time it has for it. */
+    lose(wallet) { for (const [k, H] of holdings) if (H.wallet === wallet) { for (const pv of provinces.values()) for (const e of pv.entries) if (e.state !== ES.FREE && ownerOf(e.id) === H) R.clearEntry(e); const pv = provinces.get(key(H.p, H.q)); pv.siteMirror[H.site] = mirror(); pv.eventSeq++; holdings.delete(k); H.citizen.refugee = true; } },
+    late(secs) { openAfter = secs; } };
 }
