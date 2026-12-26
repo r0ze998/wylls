@@ -359,6 +359,9 @@ test('status view: systemctl show blocks; start-limit-hit and failed are FAIL, r
   // a server has the judge of its own world: the other world's is "not-found", and that is no failure (it was one, at every run)
   const gone = { Id: 'wylls-world-goals.service', LoadState: 'not-found', ActiveState: 'inactive', SubState: 'dead', Result: 'success', NRestarts: '0' }, fine = { Id: 'wylls-herald.service', LoadState: 'loaded', ActiveState: 'active', SubState: 'running', Result: 'success', NRestarts: '0' };
   assert.deepEqual([fromUnits([fine, gone]).level, fromUnits([fine, gone]).detail, fromUnits([gone]).level], ['OK', '1 unit(s), 0 not OK; not installed: wylls-world-goals.service', 'FAIL']);
+  // … and closing it is no crash: cloudflared lets go of players who are still connected (30 s, unless it is told otherwise) well before systemd kills it, which would be Result=timeout
+  const T = parseUnit(fs.readFileSync(path.join(UNITS, 'wylls-tunnel.service'), 'utf8')).sections.Service, grace = Number(/^TUNNEL_GRACE_PERIOD=(\d+)s$/.exec(T.Environment?.[0])?.[1]);
+  assert.ok(grace > 0 && grace <= Number(T.TimeoutStopSec[0]) / 2, `cloudflared waits ${grace} s, systemd ${T.TimeoutStopSec[0]} s`);
   // the door closed on purpose (`systemctl disable --now wylls-tunnel`): named; world-watch.mjs says whether it is missed. Stopped alone, or crashed, is not that
   const off = { Id: 'wylls-tunnel.service', LoadState: 'loaded', ActiveState: 'inactive', SubState: 'dead', Result: 'success', NRestarts: '0', UnitFileState: 'disabled' }, tunnel = (o) => fromUnits([fine, { ...off, ...o }]);
   assert.deepEqual([tunnel({}).level, tunnel({}).detail], ['OK', '1 unit(s), 0 not OK; switched off: wylls-tunnel.service']); assert.deepEqual([tunnel({ UnitFileState: 'enabled' }), tunnel({ UnitFileState: undefined }), tunnel({ ActiveState: 'failed', Result: 'exit-code' })].map((r) => r.level), ['FAIL', 'FAIL', 'FAIL']);

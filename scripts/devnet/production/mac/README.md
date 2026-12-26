@@ -54,7 +54,7 @@ World 4 is repaired on this Mac, before it moves to a server. How: `docs/frontie
 
 1. **Somebody is told.** Step 2 above, with both addresses, and the test message arrives.
 2. **The Mac stays up.** On the mains, the lid open, and no macOS update that installs itself (above).
-3. **Five jobs are loaded** (steps 3 and 4 above): `watch` and `awake`, which work at once, and `herald`, `keeper` and `world-goals`, which stay away from the ones that you started by hand and bring them back after a restart. If the game is closed meanwhile, copy only these five: whatever lies in `~/Library/LaunchAgents` starts at the next login, and `tunnel` would open the game.
+3. **Four jobs are loaded** (steps 3 and 4 above): `watch` and `awake`, which work at once, and `herald` and `world-goals`, which stay away from the ones that you started by hand and bring them back after a restart. Copy only these four. Whatever lies in `~/Library/LaunchAgents` starts at the next login; so `tunnel`, `gateway`, `residents` and `mcp` wait until the game opens again. **`keeper` comes last, when the keeper of the repair runs.** Loaded while none runs, it starts the one that is in the run directory: the old one, or the new one before anybody said so.
 4. **The herald hears the keeper** (`--keeper-health`, above). Without it nobody sees how much money is left.
 5. **The watch knows that the door is closed**, if you close it: `echo "World 4 is repaired" > ~/.wylls-watch/world-4/door-closed`. Without this it tells you every six hours that nobody can open the game. Delete the file when you open it again.
 

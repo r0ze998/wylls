@@ -331,7 +331,12 @@ async function publicPart(o, world, now, x, { shut, off }) {
     if (!r.error && host !== o.publicHost) checks.push({ ...certCheck({ host, cert: await x.cert(host), now, limits: world.limits.certDays }), key: 'public.mcp-cert' });
   };
   if (o.publicHost) await page(o.publicHost);
-  else if (o.publicHostFile) { const t = named(o.publicHostFile, 'public.page', '公開アドレス'); if (t !== null) await page(publicName(t)); }
+  else if (o.publicHostFile) {
+    // (the tunnel writes this file: while the door is closed there need be no address in it, and not even the file)
+    let known = null; if (shut) try { known = publicName(x.read(o.publicHostFile)); } catch { /* no address */ }
+    const t = shut && !known ? null : named(o.publicHostFile, 'public.page', '公開アドレス');
+    if (t !== null) await page(publicName(t)); else if (shut) checks.push(closedLine('public.page', shut));
+  }
   else if (shut) checks.push(closedLine('public.page', shut));
   else checks.push(line('WARN', 'public.page', 'no public address given: whether strangers can open the game is not checked', '公開アドレスの指定がなく、外から開けるか確認していません'));
   if (o.mcpHost) await (shut ? checks.push(closedLine('public.mcp', shut)) : mcp(o.mcpHost));
