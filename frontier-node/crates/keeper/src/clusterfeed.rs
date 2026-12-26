@@ -22,8 +22,8 @@
 //! history from cursor 0 (the SAME records with the SAME numbers as before
 //! the restart, so every derived state is rebuilt exactly as today), but
 //! from disk; only the new tail is fetched from the cluster. No restored
-//! record is served until the first poll after the restart has succeeded:
-//! that poll runs the poller's continuity check (findex G2: the node's
+//! record is served until the node was asked whether its history goes on
+//! from there: the poller's continuity check (findex G2: the node's
 //! history must still reach the stored last signature with nothing in
 //! between), so a stored tip the node does not hold (pruned, another
 //! cluster, a forged or damaged store) is a detected gap. Then — and when
@@ -31,18 +31,22 @@
 //! cursor ↔ last record) — the store is moved aside to
 //! `<dir>.discarded-<unix ms>` (never deleted) and the keeper does today's
 //! full read into a fresh store. A missing store is a first start: today's
-//! full read.
+//! full read. The check is one listing ([`RpcPoll::check`]); the tail is
+//! fetched once a reader has come to the end of what was stored
+//! (keeper-marches: before that the keeper reveals the marches the last one
+//! left open, `Keeper::left_open`).
 //!
 //! **A full read in chunks (keeper-firstread-chunk).** One poll fetches at
 //! most `feed_pull_max` transactions (default 500; findex
 //! `RpcPoll::max_batch`, the herald's `--pull-max`), oldest first; the rest
 //! stay listed for the next polls. Each chunk is appended to the store
-//! (with the cursor after it) before it is served, so a keeper killed
-//! mid-read restarts from its last stored chunk (`Restored`, the checked
-//! tail read) instead of from 0. Before this a first read was ONE poll of
-//! the whole history and nothing was stored until it returned (world 3:
-//! ≈ 10 h for 20,970 transactions, all lost on a restart). The records,
-//! their numbers and the final cursor are the same as one unchunked poll's.
+//! (with the cursor after it, [`PIECE`] by [`PIECE`] as they come) before it
+//! is served, so a keeper killed mid-read restarts from its last stored
+//! piece (`Restored`, the checked tail read) instead of from 0. Before this
+//! a first read was ONE poll of the whole history and nothing was stored
+//! until it returned (world 3: ≈ 10 h for 20,970 transactions, all lost on a
+//! restart). The records, their numbers and the final cursor are the same as
+//! one unchunked poll's.
 //! While chunks remain the feed answers `Unavailable` at the head (never an
 //! empty page, so game writes stay held), the tick ends there, and the next
 //! tick fetches the next chunk: in between every tick runs what it runs
@@ -252,6 +256,13 @@ pub fn describe(o: &StoreOpened) -> String {
     }
 }
 
+/// keeper-marches: so many transactions of a chunk are stored together. On a
+/// public node each takes a second. A keeper that died before a chunk was
+/// complete read it all again: one that died every six minutes never got
+/// through the history of a stop, and one that died in the middle of a turn
+/// read a minute or two again while its reveal windows ran.
+pub const PIECE: usize = 25;
+
 /// The polled log behind [`ClusterPort::feed`].
 pub struct Polled {
     pub poll: RpcPoll,
@@ -265,6 +276,8 @@ pub struct Polled {
     /// A restored log not yet checked against the node (the first poll
     /// after a restart): nothing of it is served.
     unproven: bool,
+    /// How many records were restored.
+    kept: usize,
     /// The last poll stopped at `RpcPoll::max_batch` with more listed
     /// (a read in chunks: keeper-firstread-chunk).
     chunked: bool,
@@ -276,7 +289,8 @@ pub struct Polled {
 pub const PROGRESS_LOG_EVERY: Duration = Duration::from_secs(60);
 
 impl Polled {
-    pub fn new(poll: RpcPoll, pacing: FeedPacing) -> Polled {
+    pub fn new(mut poll: RpcPoll, pacing: FeedPacing) -> Polled {
+        poll.piece = PIECE;
         Polled {
             poll,
             pacing,
@@ -287,6 +301,7 @@ impl Polled {
             held_back: 0,
             store: None,
             unproven: false,
+            kept: 0,
             chunked: false,
             progress_at: None,
         }
@@ -318,6 +333,7 @@ impl Polled {
                 self.poll.restore(&cursor);
                 let n = recs.len();
                 self.log = recs;
+                self.kept = n;
                 self.unproven = true;
                 self.store = Some(st);
                 StoreOpened::Restored(n)
@@ -334,6 +350,11 @@ impl Polled {
     /// Whether the restored log still waits for its first checked poll.
     pub fn unproven(&self) -> bool {
         self.unproven
+    }
+
+    /// The last record an earlier process has stored ([`ChainPort::feed_kept`]).
+    pub fn kept(&self) -> Cursor {
+        Cursor(self.kept as u64)
     }
 
     /// Records held (the log's last seq).
@@ -402,6 +423,12 @@ impl Polled {
             }
             return self.at_head();
         }
+        if self.unproven {
+            self.prove().await?;
+            if a < self.log.len() {
+                return Ok(self.page(a));
+            }
+        }
         let before = self.store.as_ref().map(|_| self.poll.cursor());
         let mut got = 0;
         let pulled = match self.poll.pull().await {
@@ -413,12 +440,18 @@ impl Polled {
         };
         match pulled {
             Ok(()) => {
-                self.unproven = false;
                 self.backoff = Duration::ZERO;
                 self.last_err = None;
+                let had = self.log.len();
+                let rest = self.pull_rest().await;
+                got += self.log.len() - had;
                 self.held_back = self.poll.held_back();
                 self.chunked = self.held_back > 0 && got >= self.poll.max_batch;
                 self.next = Some(Instant::now() + self.pacing.poll);
+                // (what was stored before a failure is served all the same)
+                if let Err(e) = rest {
+                    self.back_off(&e);
+                }
                 self.note_progress();
                 if a < self.log.len() {
                     Ok(self.page(a))
@@ -426,7 +459,23 @@ impl Polled {
                     self.at_head()
                 }
             }
-            Err(PortError::Unavailable(m)) if self.unproven && m.starts_with("history gap") => {
+            Err(e) => {
+                self.back_off(&e);
+                Err(e)
+            }
+        }
+    }
+
+    /// Checks the restored log against the node: from then on it is served.
+    async fn prove(&mut self) -> PortResult<()> {
+        match self.poll.check().await {
+            Ok(_) => {
+                self.unproven = false;
+                self.backoff = Duration::ZERO;
+                self.last_err = None;
+                Ok(())
+            }
+            Err(PortError::Unavailable(m)) if m.starts_with("history gap") => {
                 // The stored tip is not on the node's history (or not
                 // without a gap): nothing of it was served; start over.
                 let n = self.log.len();
@@ -437,14 +486,32 @@ impl Polled {
                 )))
             }
             Err(e) => {
-                self.backoff = (self.backoff * 2)
-                    .max(self.pacing.poll)
-                    .min(self.pacing.max_backoff);
-                self.next = Some(Instant::now() + self.backoff);
-                self.last_err = Some(e.to_string());
+                self.back_off(&e);
                 Err(e)
             }
         }
+    }
+
+    /// The rest of the chunk whose first piece was just stored: each piece is
+    /// stored before the next is fetched.
+    async fn pull_rest(&mut self) -> PortResult<()> {
+        loop {
+            let before = self.store.as_ref().map(|_| self.poll.cursor());
+            let recs = self.poll.pull_rest().await?;
+            if recs.is_empty() {
+                return Ok(());
+            }
+            self.keep(recs, before)?;
+        }
+    }
+
+    /// A poll failed: the next one waits, after each failure twice as long.
+    fn back_off(&mut self, e: &PortError) {
+        self.backoff = (self.backoff * 2)
+            .max(self.pacing.poll)
+            .min(self.pacing.max_backoff);
+        self.next = Some(Instant::now() + self.backoff);
+        self.last_err = Some(e.to_string());
     }
 
     /// One stderr line per [`PROGRESS_LOG_EVERY`] while the history is read
@@ -576,6 +643,7 @@ impl Polled {
         self.log.clear();
         self.poll.restore(&Value::Null);
         self.unproven = false;
+        self.kept = 0;
         self.next = None;
         self.backoff = Duration::ZERO;
         self.last_err = None;
@@ -856,6 +924,12 @@ impl ChainPort for ClusterPort {
         match &self.feed {
             None => self.port.feed(after).await,
             Some(m) => m.lock().await.read(after).await,
+        }
+    }
+    async fn feed_kept(&self) -> Cursor {
+        match &self.feed {
+            None => Cursor(0),
+            Some(m) => m.lock().await.kept(),
         }
     }
     async fn feed_scan(
