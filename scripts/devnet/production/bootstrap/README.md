@@ -103,6 +103,8 @@ The move:
 
 **To close the door** (nobody can open the game; the turns go on): `systemctl disable --now wylls-tunnel`. To open it: `systemctl enable --now wylls-tunnel`. The watch knows a tunnel that was switched off like this and raises no alarm about it. With `stop` alone it does, and the next restart of the server would open the door again.
 
+**A server without AI residents** (the move with `--without-residents`): add `--without residents` to `WATCH_EXTRA_ARGS` in `/etc/wylls/status.env`, or the watch misses them. **When they act on this server later, take it out again**, or nobody hears that they stop. The watch reads that file at every look, so nothing has to be started anew. If it was forgotten, the watch says so itself, once a day.
+
 If it goes wrong: `node $B/world-move.mjs back --go` stops everything that writes or lets people in. If the server's keeper or gateway ever ran, the server's state is the newer one: carry it back before the old keeper starts, or the marches accepted here are forgotten. On the server: `state-backup.mjs pack --last --server --recipient /etc/wylls/backup-recipient.pem --out <directory>`. (It puts the open copy into memory. After about three weeks the state no longer fits there: `mkdir -m 700 /root/open`, and `TMPDIR=/root/open` in front of the command.) On your own computer: `open`. On the old machine: `state-backup.mjs lay <opened directory> --old-machine <run directory> --residents-config … --mcp-keys …`; it keeps that machine's own settings files and renames what was there. Then start the old loops.
 
 ## Backup, and what to do when the server is lost

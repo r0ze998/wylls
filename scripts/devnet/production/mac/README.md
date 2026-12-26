@@ -123,10 +123,12 @@ node scripts/devnet/production/ask-secrets.mjs rpc --world 4
 It asks (in Japanese; `--en` for English) for the address that the provider shows for **devnet**, and shows nothing of what you paste. Then it asks that RPC, once, which chain it serves: any other than devnet is refused. Then it wants to know whether the world has caught up or its repair is still to come or to end, and how many calls a second your contract allows. Nothing that runs has changed by then. It prints these lines, to be typed one after the other; the page does not open in between:
 
 1. `mac-rpc.mjs stop`: the herald ends, and the keeper if it is the repaired one. The keeper from before the repair is left alone: the repair stops it and puts another in its place.
-2. `mac-rpc.mjs switch`: from now on `keeper-a/keeper.toml` and `run-herald-w4.sh` name the new RPC first, and the public one second, for the hours when the first does not answer. No other line changes. If the repair has made its copies of the two already (`.before-repair`, `.repair`), they get the same lines, so its next steps fit.
-3. `mac-rpc.mjs start`: the herald starts, and the keeper, but only if line 1 ended it: during the repair the keeper's start has its own moment. It looks whether both stay up.
+2. `mac-rpc.mjs switch`: from now on `keeper-a/keeper.toml` and `run-herald-w4.sh` name the new RPC first, and the public one second, for the hours when the first does not answer (what that means: below). No other line changes. If the repair has made its copies of the two already (`.before-repair`, `.repair`), they get the same lines, so its next steps fit.
+3. `mac-rpc.mjs start`: the herald starts, and the keeper, but only if line 1 ended it and it has not run since: during the repair the keeper's start has its own moment. It looks whether both stay up.
 
 **Back to the public RPC**, at the pace that they had there: `mac-rpc.mjs back` in place of line 2. It deletes the provider's address and key from the run directory.
+
+**While the first does not answer**, both go on with the public one. It answers about one call of a kind in a second and refuses the rest; they wait, and go on. So all is slower, and the gateway and the judges, which ask it too, can be refused now and then. For an hour that is no trouble. Does the first not come back, because the calls of the month are used up or the contract has ended? Then type "back to the public RPC", above: that brings the right pace too.
 
 **When the world has caught up**, start `ask-secrets.mjs rpc` once more, keep the address with Enter, and choose "it has caught up", then the three lines. At the pace of the repair the calls of a month can run out.
 

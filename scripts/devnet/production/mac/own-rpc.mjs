@@ -2,9 +2,12 @@
 // name it: keeper-a/keeper.toml and the herald's loop, run-herald-w4.sh. mac-rpc.mjs puts them in place. Nothing is started or stopped here.
 //
 // Both ask the same one: on the public RPC the herald reads less than a keeper with its own writes, and the page falls hours behind. The
-// public one stays the second address of both: they go on there, slower, while the first does not answer. The provider's key goes into a
-// file of its own when the provider takes it in a header. In the address it would stand in the list of running programs: the herald is
-// told its address on its command line.
+// public one stays the second address of both: they go on there, slower, while the first does not answer. (Each has one pace for both
+// addresses. The public one refuses what is too much of a kind. Then that kind of call waits the ten seconds it is told, and the keeper of
+// the repair asks less often for a while: fclient/src/rpc.rs, Pacer.)
+//
+// The provider's key goes into a file of its own when the provider takes it in a header. In the address it would stand in the list of
+// running programs: the herald is told its address on its command line, and in no other way.
 import fs from 'node:fs';
 import path from 'node:path';
 

@@ -10,7 +10,7 @@
 // switch and back change the lines about the RPC and no other, in the files as they are at that moment: what the repair of World 4 has
 // changed in them stays, and its own copies of the two get the same lines. A program reads them when it starts, so neither does anything
 // while one of the two runs. The keeper from before the repair is left alone: the repair stops it and puts another in its place. And start
-// starts no keeper that stop did not end: during the repair that has its own moment.
+// starts no keeper that stop did not end, or that has run since then: during the repair that has its own moment.
 // Exit 0 = done; 1 = not done, and why; 2 = wrong use.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -89,19 +89,24 @@ async function main(argv) {
   };
   const all = (n) => { const r = running(n); return [...r.loops, ...r.programs]; };
 
+  /** Ends what runs of `n`: each is told once, the loops first. → is nothing left? */
+  const end = (n) => { const told = new Set(); return until(() => { const left = all(n); for (const pid of left) if (!told.has(pid)) { told.add(pid); try { process.kill(pid, 'SIGTERM'); } catch (e) { if (e.code !== 'ESRCH') throw e; } } return !left.length && !loaded(n); }, 30); };
+  /** The mark that stop has ended the keeper. It holds until a keeper writes into its journal again: then it has run since, and whoever ended that one had a reason. */
+  const mark = () => write(F.stopped, '', 0o600), time = (f) => fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs ?? 0, dir = path.dirname(F.keeper);
+  const marked = () => fs.existsSync(F.stopped) && fs.readdirSync(dir).every((f) => !f.startsWith('keeper.journal.sqlite') || time(path.join(dir, f)) <= time(F.stopped));
+
   const verbs = {
     async stop() {
       const ended = [];
       for (const n of ['keeper', 'herald']) {
         if (n === 'keeper' && !repaired()) { say(W.old); continue; }
-        const job = loaded(n), told = new Set();
+        const job = loaded(n);
         if (!job && !all(n).length) { say(W.off(W[n])); continue; }
         if (!ended.length) say(W.patience);
-        if (n === 'keeper') write(F.stopped, '', 0o600);
+        if (n === 'keeper') mark(); // (now too: this may be cut off while it waits)
         if (job) launchctl('bootout', `${domain}/${label(n)}`);
-        /** Is nothing left? What is, is told to end, once each: the loops first. */
-        const gone = () => { const left = all(n); for (const pid of left) if (!told.has(pid)) { told.add(pid); try { process.kill(pid, 'SIGTERM'); } catch (e) { if (e.code !== 'ESRCH') throw e; } } return !left.length && !loaded(n); };
-        if (!await until(gone, 30)) { say(W.still(W[n], all(n).join(W.and))); return 1; }
+        const gone = await end(n); if (n === 'keeper') mark();
+        if (!gone) { say(W.still(W[n], all(n).join(W.and))); return 1; }
         ended.push(n);
       }
       // a loop that was not recognised as one starts its program anew after 5 seconds, with the settings that it had
@@ -116,7 +121,7 @@ async function main(argv) {
       for (const n of ['herald', 'keeper']) {
         if (n === 'keeper' && !repaired()) { say(W.old); continue; }
         if (all(n).length) say(W.runs(W[n]));
-        else if (n === 'keeper' && !fs.existsSync(F.stopped)) say(loaded(n) ? W.job(W[n]) : W.notMine);
+        else if (n === 'keeper' && !marked()) say(loaded(n) ? W.job(W[n]) : W.notMine);
         else {
           const job = loaded(n) ? launchctl('kickstart', `${domain}/${label(n)}`) : fs.existsSync(plist(n)) ? launchctl('bootstrap', domain, plist(n)) : null;
           if (job && job.status !== 0) say(W.refused(W[n], (job.stderr || job.stdout || `${job.status}`).trim()));
@@ -124,7 +129,7 @@ async function main(argv) {
           else if (n === 'keeper') { say(W.job(W[n])); continue; } // (it waits until the herald answers)
           // a setting that a program refuses ends it at once, and its loop starts it anew every 5 seconds
           let first; await until(() => { first = running(n).programs[0]; return first; }, 20); await wait(7);
-          if (!first || !running(n).programs.includes(first)) { say(W.dies(W[n], loopOf[n])); return 1; }
+          if (!first || !running(n).programs.includes(first)) { if (n === 'keeper') { await end(n); mark(); } say(W.dies(W[n], loopOf[n])); return 1; }
           say(W.started(W[n]));
         }
       }
