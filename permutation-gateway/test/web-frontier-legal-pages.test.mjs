@@ -251,6 +251,10 @@ test('both pages say how a village started without a wallet can be lost', () => 
     // since iOS 14 not by Safari alone: https://webkit.org/blog/10882/app-bound-domains/ ("enabled by default in all WKWebView applications")
     for (const w of ['サイトデータを消したとき|ブラウザのデータを消したとき', 'プライベートブラウズの画面を閉じたとき', '端末をなくしたとき', 'iPhone と iPad のブラウザ（Safari も、ほかのブラウザも）と、Mac の Safari では、このサイトを 7 日間さわらない', '（URL）が変わ']) assert.match(ja, new RegExp(w), name);
     for (const w of ["When you clear the site's data|when you clear the browser's data", 'close a private window', 'lose the device', 'The browsers on iPhone and iPad \\(Safari and the others\\) and Safari on a Mac (also )?delete (them|it) by themselves when you have not tapped or clicked anything on this site for 7 days', 'address \\(URL\\) of the game\'s page changes']) assert.match(en, new RegExp(w), name);
+    // Safari's list of website data has one entry for a domain with all its subdomains (tracking-prevention above, "Website or site";
+    // WebKit's WebsiteDataStore.cpp): the demo and the world, once both stand under one name. The sentence is true before that day too.
+    assert.match(ja, /体験版と本物の世界のアドレスが同じ名前で終わるとき(?=[^<]*Safari)[^<]*体験版のデータを消(?:すと|しても)/, `${name}: the demo's data and the key in Safari`);
+    assert.match(en, /[Ww]hen the addresses of the demo and of the real world end in the same name(?=[^<]*Safari)[^<]*(?:delete|deleting) the demo's data/, `${name}: the demo's data and the key in Safari`);
     // the key's own end. The operator does not pay for a new one and the page cannot ask for it (when it can: change both pages)
     assert.ok(ja.includes(`参加してから ${days} 日で`) && en.includes(`${days} days after you joined`), `${name}: ${days} days`);
     const renews = !/SetSession: Object\.freeze\(\{ code: 'SponsorActNotAllowed'/.test(acts);
