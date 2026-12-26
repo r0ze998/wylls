@@ -404,6 +404,8 @@ export async function runDryRun({ overlay = null, inject = null, keep = false, t
     add('plan.never-two-keepers-or-gateways', 'MUST', '§11', planProblems(steps), `${steps.length} steps: Mac gateway + keeper stop → journal backup → copy → VPS keeper → gateway → tunnel last`);
 
     // ---- post-cut-over health against loopback mocks (§6 "checks before the tunnel", §9) ----------------------------------
+    // (no short time limits here: the mocks are this process, so a machine that is busy for a second would look like a dead service;
+    //  a service that is really down refuses the connection at once)
     const world = { cluster: 'devnet', program: W.WYLLS_PROGRAM, season: Number(W.WYLLS_SEASON) };
     const cluster = await createRpcCluster({ fallbacks: Math.max(1, fallbacks.length) });
     servers.push(cluster);
@@ -412,7 +414,7 @@ export async function runDryRun({ overlay = null, inject = null, keep = false, t
       const bad = await createRpcNode({ name: 'wrong-cluster', genesis: inject === 'mainnet-genesis' ? MAINNET_GENESIS : TESTNET_GENESIS, secretPath: '/v2/STAGING-other' });
       servers.push(bad); rpcUrls = [cluster.urls[0], bad.url];
     }
-    const gate = await genesisGate(rpcUrls, { call: rpcCall({ timeoutMs: 2_000 }) });
+    const gate = await genesisGate(rpcUrls, { call: rpcCall() });
     add('health.genesis-gate', 'MUST', '§5, §13', gate.ok ? [] : gate.urls.filter(u => !u.ok).map(u => u.why), `${gate.urls.length} RPC URLs answer devnet's genesis hash (mock nodes stand in for rpc.env's URLs: no real RPC is called)`);
     const gateway = await createMockGateway({ gw, limits: liveLimits, routeLimits: publicRouteLimits(), clock, rpcUrls: cluster.urls, store: vpsStore, world });
     servers.push(gateway);
@@ -425,7 +427,7 @@ export async function runDryRun({ overlay = null, inject = null, keep = false, t
     if (inject === 'keeper-down') await servers.at(-1).close();
     const season = await exchange(`${herald.url}/h/season`);
     add('health.herald-names-world4', 'MUST', '§6 checks', [season.status !== 200 && `/h/season answered ${season.status}`, season.body?.program !== profile.programId && '/h/season names another program', season.body?.season !== profile.operator.seasonId && `/h/season names season ${season.body?.season}`, season.body?.cluster !== 'devnet' && 'not devnet'], `/h/season: program ${profile.programId.slice(0, 8)}…, season ${profile.operator.seasonId}, devnet`);
-    let ks = null; try { ks = (await exchange(`${keeperUrl}/v1/status`, { timeoutMs: 1_000 })).status; } catch { ks = 'no answer'; }
+    let ks = null; try { ks = (await exchange(`${keeperUrl}/v1/status`)).status; } catch { ks = 'no answer'; }
     add('health.keeper-api-up-and-closed', 'MUST', '§6 checks', ks === 401 ? [] : [`the keeper API answered ${ks} without a token (expected 401: up, token required)`], 'GET /v1/status without a token → 401');
     const viaGw = await exchange(`${herald.url}/gw/f/season`, { headers: { 'X-Sim-Peer': '203.0.113.60' } });
     add('health.gateway-through-the-herald', 'MUST', '§6 checks', viaGw.status === 200 && viaGw.body?.program === W.WYLLS_PROGRAM ? [] : [`/gw/f/season answered ${viaGw.status}`], 'GET /gw/f/season → 200, the same program');

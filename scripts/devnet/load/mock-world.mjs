@@ -237,7 +237,7 @@ export function rpcCall({ timeoutMs = 10_000, signal } = {}) {
  * `routeLimits`: publicRouteLimits(); `store`: `{state, save()}`. `secrets`: values the gateway holds and must never
  * show (they are only held: nothing here uses them).
  */
-export async function createMockGateway({ gw, limits, routeLimits, clock, rpcUrls, store, world, secrets = {}, port = 0, rpcTimeoutMs = 2_000, log = () => {} }) {
+export async function createMockGateway({ gw, limits, routeLimits, clock, rpcUrls, store, world, secrets = {}, port = 0, rpcTimeoutMs = 10_000, log = () => {} }) {
   const { RouteError } = gw;
   const call = rpcCall({ timeoutMs: rpcTimeoutMs });
   const fallbackEvents = [];
