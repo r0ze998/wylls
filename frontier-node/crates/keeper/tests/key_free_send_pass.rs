@@ -21,7 +21,7 @@ use std::path::Path;
 const PREFIXES: [&str; 4] = ["tg6_", "fkc_", "v290_", "test_gaps_6_"];
 
 /// Every lib test the filter selects (module path as `cargo test` prints it).
-const SELECTED: [&str; 121] = [
+const SELECTED: [&str; 123] = [
     "engine::tests::tg6_hundred_send_pass_refreshes_every_16_sends",
     "engine::tests::tg6_send_pass_refreshes_after_15_seconds",
     "engine::tests::tg6_sent_reveal_requests_32000_cu_per_lane",
@@ -69,6 +69,8 @@ const SELECTED: [&str; 121] = [
     "health::tests::fkc_health_the_turns_behind_are_paid_first",
     // keeper-reserve: a top-up reaches the writes that need it
     "health::tests::fkc_reserve_money_taken_out_is_not_money_spent",
+    "health::tests::fkc_health_after_a_catch_up_the_days_count_until_the_rent_is_back",
+    "health::tests::fkc_health_turns_nobody_has_looked_at_hold_their_rent_if_settled",
     "front::tests::fkc_reserve_the_old_spare_was_the_archives_rent",
     "front::tests::fkc_reserve_every_write_kind_is_listed",
     "tests::fkc_reserve_money_sent_later_is_seen_without_a_restart",
