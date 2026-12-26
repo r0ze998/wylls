@@ -13,7 +13,8 @@ use fclient::clock::SeasonClock;
 use fclient::decode::Season;
 use fclient::ports::*;
 use fclient::Address;
-use keeper_core::beacon::{keep_bells, BeaconDuty};
+use keeper_core::archive::plan_archive;
+use keeper_core::beacon::{keep_bells, BeaconDuty, RENT_FROM};
 use keeper_core::config::{FeedSource, KeeperConfig};
 use keeper_core::engine::{Engine, EngineParams};
 use keeper_core::journal::{Attempt, Journal};
@@ -148,23 +149,24 @@ impl Fx {
             },
         );
     }
-    /// Anchors of every region on chain for `bells`.
+    /// Anchors of every region on chain for `bells`, posted as they ended.
     fn anchors(&self, bells: std::ops::Range<u32>) {
-        use layout::bell_anchor as l;
         for b in bells {
-            for r in 0..16u8 {
-                let mut d = vec![0u8; size::BELL_ANCHOR];
-                put(&mut d, 0, magic::BELL_ANCHOR);
-                put(&mut d, layout::sh::SEASON_ID, &7u64.to_le_bytes());
-                put(&mut d, l::BELL, &b.to_le_bytes());
-                put(&mut d, l::REGION, &[r]);
-                put(
-                    &mut d,
-                    l::A,
-                    &(self.season.genesis_ts + (b as i64 + 1) * 600).to_le_bytes(),
-                );
-                self.put_account(self.addrs.anchor(b, r), d);
-            }
+            self.posted(b..b + 1, b);
+        }
+    }
+    /// The same, posted when bell `at` ended.
+    fn posted(&self, bells: std::ops::Range<u32>, at: u32) {
+        use layout::bell_anchor as l;
+        let a = self.season.genesis_ts + (at as i64 + 1) * 600;
+        for (b, r) in bells.flat_map(|b| (0..16u8).map(move |r| (b, r))) {
+            let mut d = vec![0u8; size::BELL_ANCHOR];
+            put(&mut d, 0, magic::BELL_ANCHOR);
+            put(&mut d, layout::sh::SEASON_ID, &7u64.to_le_bytes());
+            put(&mut d, l::BELL, &b.to_le_bytes());
+            put(&mut d, l::REGION, &[r]);
+            put(&mut d, l::A, &a.to_le_bytes());
+            self.put_account(self.addrs.anchor(b, r), d);
         }
     }
     fn cache(&self, b: u32, r: u8, n: u8) {
@@ -277,6 +279,14 @@ async fn without_the_archive_role_nothing_more_is_read() {
     x.anchors(B_NOW - 600..B_NOW);
     let (calls, _) = x.plan().await;
     assert_eq!((calls, x.duty.float_read), (41, 0));
+    // (keeper-rent: nor kept for an archive nobody makes)
+    x.journal = Some(Journal::open(std::path::Path::new(":memory:")).unwrap());
+    x.posted(1_000..1_030, B_NOW - 1);
+    x.duty.want(1_000, 3);
+    x.plan().await;
+    assert!(x.duty.wanted.is_empty() && x.duty.late.is_empty());
+    let j = x.journal.as_ref().unwrap();
+    assert_eq!(j.cursor(RENT_FROM).unwrap(), None);
 }
 
 /// A failed float read holds nothing back and is tried again.
@@ -333,14 +343,25 @@ async fn float_anchors_take_the_probe_budget_last() {
 }
 
 fn seed_row(j: &Journal, b: u32, r: u8, n: u8) {
+    row(
+        j,
+        "seed",
+        format!("s{b}-{r}-{n}"),
+        format!("seed:{b}:{r}:{n}"),
+        b,
+        Some(r),
+    );
+}
+
+fn row(j: &Journal, kind: &str, sig: String, key: String, b: u32, region: Option<u8>) {
     j.record_attempt(&Attempt {
-        sig: format!("s{b}-{r}-{n}"),
-        kind: "seed".into(),
+        sig,
+        kind: kind.into(),
         tag: None,
-        object_key: format!("seed:{b}:{r}:{n}"),
+        object_key: key,
         write_id: None,
         bell: Some(b),
-        region: Some(r),
+        region,
         class: "D".into(),
         payer: "P".into(),
         bid_milli: 100,
@@ -654,4 +675,105 @@ async fn a_probe_that_finds_two_caches_remembers_the_second() {
     let other = if primary == 3 { 200 } else { 3 };
     assert_eq!(x.duty.extra_nonces[&(b, 0)], [other].into());
     assert_eq!(x.duty.dup_suspects(b, 0, primary, None), vec![other]);
+}
+
+/// keeper-rent: a keeper stood still for weeks and has caught up since. Behind
+/// the reach lie the anchors from before the stop with their caches, and those
+/// the catch-up posted, some of them two days ago. The journal says from which
+/// bell on: they are read once, after the float scan and not while a province
+/// waits for the anchor of a bell back there, and nobody looks for caches the
+/// late ones cannot have.
+#[tokio::test]
+async fn what_a_long_stop_left_behind_the_reach_is_found_through_the_journal() {
+    let mut x = Fx::new(2 * DAY, public);
+    let j = Journal::open(std::path::Path::new(":memory:")).unwrap();
+    for b in 980..1_000 {
+        let (sig, key) = (format!("a{b}"), format!("anchor-multi:{b}:0"));
+        row(&j, "anchor-multi", sig, key, b, None);
+    }
+    for b in (980..1_000).chain(B_NOW - 6..B_NOW) {
+        x.anchors(b..b + 1);
+        for r in 0..16 {
+            seed_row(&j, b, r, 5);
+            x.cache(b, r, 5);
+        }
+    }
+    x.posted(1_000..1_010, B_NOW - 300);
+    x.posted(1_010..1_050, B_NOW - 100);
+    x.journal = Some(j);
+    let from = |x: &Fx| x.journal.as_ref().unwrap().cursor(RENT_FROM).unwrap();
+    x.duty.want(1_060, 3);
+    for _ in 0..30 {
+        x.plan().await;
+        assert!(x.behind().await.0 <= 5);
+    }
+    assert_eq!(x.duty.float_found, 0, "a province waits");
+    assert_eq!(from(&x).as_deref(), Some("980"), "still to read");
+    x.duty.wanted.clear();
+    *x.port.fail_on.lock().unwrap() = Some(x.addrs.anchor(1_005, 7));
+    assert!(x.part(true).await.is_err(), "tried again");
+    x.port.take();
+    *x.port.fail_on.lock().unwrap() = None;
+    let mut parts = vec![];
+    while parts.last() != Some(&0) {
+        parts.push(x.behind().await.0);
+        assert_eq!(x.plan().await.0, 0);
+        assert!(parts.len() < 60, "{parts:?}");
+    }
+    // (500 anchors a part, and once the caches the journal names)
+    assert!(parts.iter().all(|&n| n <= 5 + 4), "{parts:?}");
+    assert_eq!(parts.len() - 1, (B_NOW as usize - 576 - 980).div_ceil(31));
+    let known = |x: &Fx| (x.duty.anchors.len(), x.duty.late.len());
+    assert_eq!(known(&x), (36 * 16, 40 * 16));
+    // Those from before the stop can go at once, the others with their seeds.
+    let batches = |x: &Fx| plan_archive(&x.duty.anchors, x.now, 2 * DAY).len();
+    assert_eq!(batches(&x), 20usize.div_ceil(8) * 16);
+    assert_eq!(from(&x).as_deref(), Some("948"), "a margin for the caches");
+    // The rest is due.
+    x.now += 200 * 600;
+    x.plan().await;
+    assert_eq!(known(&x), (76 * 16, 0));
+    assert_eq!(x.behind().await.0, 0);
+    // What is archived is not forgotten: a duty that knows it on chain must
+    // hear of it. For the next process it is.
+    for a in x.duty.anchors.values_mut() {
+        a.archived = true;
+    }
+    x.anchors(3_198..3_200);
+    x.plan().await;
+    assert_eq!(known(&x), (78 * 16, 0));
+    assert_eq!(from(&x).as_deref(), Some("3166"));
+}
+
+/// keeper-rent: nothing is read twice because of it. A process that was away
+/// for less than the reach has the same bill as before, one that was away for
+/// longer finds what its predecessor had not archived yet.
+#[tokio::test]
+async fn the_journal_says_from_where_on_there_is_rent() {
+    for (away, older) in [
+        (0, 0),
+        (200, 0),
+        (400, (B_NOW + 400 - 576) - (B_NOW - 289 - 32)),
+    ] {
+        let mut x = steady(public);
+        for _ in 0..30 {
+            x.plan().await;
+            x.behind().await;
+        }
+        all_known(&x);
+        x.now += i64::from(away) * 600;
+        x.duty = BeaconDuty::new(x.cfg.regions.clone());
+        for _ in 0..60 {
+            x.plan().await;
+            x.behind().await;
+        }
+        all_known(&x);
+        let first = x.duty.float_scan.unwrap().1;
+        let reach = (first - (B_NOW + away - 576) + older) as u64 * 16;
+        // (behind an anchor that is gone the journal's cache is looked for)
+        let gone = |b: u32| b < B_NOW - 289;
+        let looked = (B_NOW + away - 576 - older..first).filter(|&b| gone(b));
+        let caches = looked.count() as u64 * 16;
+        assert_eq!(x.duty.float_read, reach + caches, "{away} bells away");
+    }
 }

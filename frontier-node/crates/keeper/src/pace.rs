@@ -2279,6 +2279,40 @@ async fn fkc_pace_a_keeper_of_anchors_alone_goes_on_after_a_restart() {
     }
 }
 
+/// keeper-rent: what a long catch-up locks comes back. The keeper is away for
+/// 300 turns, 44 more than its window; it posts their anchors, dies among them,
+/// and another process archives those it has not posted itself, and the ones
+/// from before the stop.
+#[tokio::test(start_paused = true)]
+async fn fkc_pace_the_rent_of_a_long_stop_comes_back() {
+    let mut r = Run::with(67, 0, 0).await;
+    r.until(TURN * 3).await;
+    tokio::time::sleep(TURN * 300).await;
+    let back = r.node.now();
+    r.dies(back + TURN * 3, RESTART).await;
+    let old = |r: &Run| {
+        let c = r.node.chain();
+        let of = |m: &[u8; 8], bell: usize| {
+            let all = c.accounts.values().filter(|a| a.data.starts_with(m));
+            all.filter(|a| u32_at(&a.data, bell) < 47).count()
+        };
+        let anchors = of(magic::BELL_ANCHOR, l::bell_anchor::BELL);
+        (anchors, of(magic::SEED_CACHE, l::seed_cache::BELL))
+    };
+    let mut held = vec![old(&r)];
+    for hour in 1..=6 {
+        r.until(back + TURN * 6 * hour).await;
+        held.push(old(&r));
+    }
+    r.report("67 provinces without players, a stop of 300 turns");
+    say(&format!(
+        "  anchors and caches of turns 0 to 46, every hour: {held:?}"
+    ));
+    assert!(held[0].0 > 100, "{held:?}");
+    assert_eq!(held[6], (0, 0), "{held:?}");
+    assert!(r.lag(r.node.now()) <= 2 && r.errors.is_empty());
+}
+
 /// systemd starts a keeper that has died again after five seconds.
 const RESTART: Duration = Duration::from_secs(5);
 
