@@ -209,9 +209,14 @@ await clear('T0');
 // keyboard: Tab reaches it; ArrowUp opens the list; Escape closes it and gives the focus back
 await btn.focus();
 check(await focused('#war-next'), 'the button takes the keyboard focus');
-await page.keyboard.press('ArrowUp'); await sleep(300);
-const rows0 = await page.locator('#nb-list [data-nb-i]').count();
-s = await steps();
+// (the list shows what waited when it opened, and a step may come or go before the look: opened once more then)
+let rows0 = 0;
+for (let i = 0; i < 2; i++) {
+  await page.keyboard.press('ArrowUp'); await sleep(300);
+  rows0 = await page.locator('#nb-list [data-nb-i]').count(); s = await steps();
+  if (rows0 === s.length || i) break;
+  await page.keyboard.press('Escape'); await sleep(200);
+}
 check(rows0 === s.length && rows0 > 1, `ArrowUp lists everything waiting (${rows0} rows = ${s.length} steps)`);
 check(await focused('#nb-list .nb-row'), 'the list has the focus');
 await shot('2-list');
