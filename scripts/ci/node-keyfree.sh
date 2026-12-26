@@ -10,6 +10,8 @@
 #      reads is refused, exit 4, instead of running unscanned), and
 # runs them with scripts/ci/no-keys-guard.mjs preloaded, so a key operation
 # reached through an import throws NoKeysGuard instead of using a key.
+# No list of tests, no pass: every pattern must match a file and one file at least must be left to run,
+# or it stops with exit 7 (a renamed file, a slip in a pattern or an empty $(...) used to end in "0 files", exit 0).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 dir="$1"; shift
@@ -35,15 +37,23 @@ for v in RUNEXEC_BIN RUNEXEC_VIEW_BIN; do
   fi
 done
 cd "$root/$dir"
-run=() unlisted=()
+run=() unlisted=() nothing=()
 for g in "$@"; do
+  hit=
   for f in $g; do
     [ -f "$f" ] || continue
+    hit=1
     if grep -qxF "$dir/$f" "$list"; then continue; fi
     if grep -qE "$pat" "$f"; then unlisted+=("$dir/$f"); continue; fi
     run+=("$f")
   done
+  [ -n "$hit" ] || nothing+=("$g")
 done
+if [ $# -eq 0 ] || [ ${#nothing[@]} -gt 0 ]; then
+  printf 'no test list: %s (not run)\n' "$([ $# -eq 0 ] && echo "no pattern given for $dir" || echo "in $dir nothing matches")" >&2
+  [ ${#nothing[@]} -eq 0 ] || printf '  %s\n' "${nothing[@]}" >&2
+  exit 7
+fi
 if [ ${#unlisted[@]} -gt 0 ]; then
   printf 'names a key API but is not in scripts/ci/node-key-tests.txt (not run):\n' >&2
   printf '  %s\n' "${unlisted[@]}" >&2
@@ -52,6 +62,6 @@ fi
 if [ ${#run[@]} -gt 0 ]; then
   node "$root/scripts/ci/scan-node-key-tests.mjs" --covers "${run[@]/#/$dir/}"
 fi
-if [ ${#run[@]} -eq 0 ]; then echo "key-free run: 0 files in $dir (nothing matched; node --test is not started, so it discovers nothing)"; exit 0; fi
+if [ ${#run[@]} -eq 0 ]; then echo "no test list: every file named in $dir is on scripts/ci/node-key-tests.txt, none is left to run (not run)" >&2; exit 7; fi
 echo "key-free run: ${#run[@]} files in $dir ($(grep -c "^$dir/" "$list" || true) left out, listed)"
 exec node --import "$root/scripts/ci/no-keys-guard.mjs" --test "${run[@]}"

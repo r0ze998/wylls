@@ -30,6 +30,7 @@ import { layoutOf, encodeAccount } from '../../permutation-server/web/sdk/fronti
 import { rulesetFor } from '../../permutation-server/web/sdk/frontier/profile.mjs';
 import { createDevnetPlayAct, devnetPlayConfigProblems, DEVNET_ACT_COMMANDS, DEVNET_RESEARCH_ACT_COMMANDS, DEVNET_RESEARCH_CONTEXT_SCHEMA, DEVNET_RESEARCH_CACHE_MS, DEVNET_RESEARCH_STALE_MS, CLOCK_SYSVAR } from '../src/frontier/devnet-play-act.mjs';
 import { LocalActError } from '../src/frontier/local-play-act.mjs';
+import { RouteError } from '../src/routes/errors.mjs';
 import { viewOf } from '../src/frontier/world-research.mjs';
 import { worldBytes, nationBytes } from './research-fixtures.mjs';
 
@@ -101,7 +102,8 @@ function joined({ cfgOver = {}, holding = row(holdingBytes()), wide = row(wideBy
     posts.push([origin, path, body]);
     const step = { [DEVNET_ACT_CONTEXT_PATH]: 'context', [DEVNET_ACT_SUBMIT_PATH]: 'submit', [DEVNET_ACT_STATUS_PATH]: 'status' }[path];
     try { return JSON.parse(JSON.stringify(await flow[step](JSON.parse(JSON.stringify(body))))); }
-    catch (e) { if (e instanceof LocalActError) throw Object.assign(new Error('refused'), { code: e.code, refused: true, status: e.status }); throw e; }
+    // (launch lane 2: "the RPC gave no answer" is a RouteError, so that it can say when to try again; the page gets its code and status as any refusal's)
+    catch (e) { if (e instanceof LocalActError || e instanceof RouteError) throw Object.assign(new Error('refused'), { code: e.code, refused: true, status: e.status }); throw e; }
   };
   const deps = (over = {}) => ({ allowed: () => ({ ok: true, relay: ORIGIN }), identity: () => IDENTITY, rulesetHash: () => HASH, signer: () => SIGNER, post, lane: LANE, sign, ...over });
   return { flow, rpc, sent, posts, post, deps, asked, clockMs };

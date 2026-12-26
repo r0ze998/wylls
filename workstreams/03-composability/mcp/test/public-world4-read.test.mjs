@@ -28,7 +28,7 @@ const state = () => ({ record: worldRecord(),
   nations: { v: 1, stances: stances(), proposals: [{ faction: 0, id: 1, kind: 'stance', targetFaction: 1, value: 0, state: 'open' }, { faction: 2, id: 2, kind: 'stance', state: 'passed' }], expelled: [], domesticRaids: [] },
   sieges: { v: 1, bell: 30, sieges: Array.from({ length: 120 }, (_, i) => ({ key: `sg:${i}`, p: 2, q: 0, site: i % 12, status: 'progressing' })), keeps: [{ p: 2, q: 0, holder: 2, contender: 1, progress: 3, required: 6 }, { p: 3, q: 0, holder: 2, contender: null }] },
   days: { 0: Array.from({ length: 170 }, (_, i) => ({ seq: String(i + 1), bell: 30, sig: '5'.repeat(88), kind: 'keep_taken', p: 2, q: 0, site: null, march: null, from: 1, to: 2, citizens: [], detail: {} })) },
-  events: Array.from({ length: 130 }, (_, i) => ({ seq: String(i + 1), slot: 9, sig: 's', kind: 91, bell: 30, body_b64: 'AAAA', decoded: { kind: 91, name: 'CARAVAN_SENT', key: `k${i}`, payload: i === 0 ? { big: 'x'.repeat(900) } : { n: BigInt(i) } } })) });
+  events: Array.from({ length: 130 }, (_, i) => ({ seq: String(i + 1), slot: 9, sig: 's', kind: 91, bell: 30, body_b64: 'AAAA', decoded: { kind: 91, name: 'CARAVAN_SENT', key: { p: 2, q: -1, host_id: String(i) }, payload: i === 0 ? { big: 'x'.repeat(900) } : { n: BigInt(i) } } })) });
 
 test('R1 the world tools are listed only with the operator\'s switch; all read-only; no key needed when anonymous access is on', async () => {
   const gw = scriptedGateway();
@@ -115,6 +115,7 @@ test('R5 the chronicle of a day and the event feed', async () => {
     const e = (await s.tool('get_events', {})).out;
     assert.deepEqual([e.events.length, e.next, e.more, e.events[0].name, e.events[1].payload.n], [50, '50', true, 'CARAVAN_SENT', '1']);
     assert.deepEqual(e.events[0].payload, { cut: true }, 'a large payload is cut, and says so');
+    assert.deepEqual(e.events[1].key, { p: 2, q: -1, host_id: '1' }, 'the key as the herald writes it: an object (server.rs record_json)');
     assert.ok(!JSON.stringify(e).includes('body_b64'));
     const tail = (await s.tool('get_events', { after: '100', limit: 100 })).out;
     assert.deepEqual([tail.events.length, tail.next, tail.more, tail.events[0].seq], [30, '130', false, '101']);

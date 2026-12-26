@@ -197,7 +197,7 @@ test('P4 the server\'s start hands the world\'s salt, the key ring and the reten
   const at = s => { const i = src.indexOf(s); assert.ok(i >= 0, `the start has: ${s}`); assert.equal(src.indexOf(s, i + 1), -1, `once: ${s}`); return i; };
   const settings = at('const s = publicSettings(process.env);');
   const world = at('const { auditSalt, saltSaid } = await applyWorldRecord({ reader, keys, auditFile: s.audit, auditSalt: s.auditSalt, log });');
-  const audit = at('audit = createAudit({ file: s.audit, ip: s.auditIp, salt: auditSalt, server: \'public\', retentionDays: s.auditRetentionDays, files: s.auditFiles, budget: PUBLIC_AUDIT_BUDGET });');
+  const audit = at('audit = createAudit({ file: s.audit, ip: s.auditIp, salt: auditSalt, server: \'public\', retentionDays: s.auditRetentionDays, files: s.auditFiles, budget: PUBLIC_AUDIT_BUDGET, log });');
   const handler = at('const handler = createPublicHandler({ mcp, keys, anonymous: s.anonymous, allowedHosts: s.allowedHosts, origin: s.origin, origins: s.origins, limits: s.limits, audit, trustProxy: s.trustProxy, shared, log });');
   // (v1-herald-harden: the listener has the public timeouts, src/public-timeouts.mjs)
   const listen = at('const srv = await listen(handler, { port: s.port, host: s.host, createServer: createPublicServer });');
