@@ -143,6 +143,15 @@ test('the address is copied the new way, else the old one (many apps\' screens r
   assert.equal(await copyText('A', { nav: no, doc: page(false) }), false); assert.equal(await copyText('A', { nav: no, doc: page(new Error('x')) }), false); assert.equal(field.gone, true, 'the helper field does not stay'); assert.equal(await copyText('A', { nav: no, doc: null }), false);
 });
 
+// (the first picture of it: a button of the right size whose words nobody could read — the page's plain button is ink for parchment)
+test('the warning\'s own sheet: every text on it stands out from what is painted under it (WCAG AA, 4.5)', () => {
+  const css = readFileSync(new URL('../../permutation-server/web/frontier/fkeepvillage.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rule = sel => css.slice(css.indexOf(sel + ' {')).match(/\{([^}]*)\}/)[1], hex = s => [...s.matchAll(/#([0-9a-f]{6})\b/gi)].map(m => [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16) / 255));
+  const of = (r, p) => hex(new RegExp(`(?:^|[;\\s])${p}:([^;]*)`).exec(r)[1]), lum = c => c.map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const least = r => Math.min(...of(r, 'background').map(g => { const [a, b] = [lum(of(r, 'color')[0]), lum(g)].sort((x, y) => y - x); return (a + 0.05) / (b + 0.05); }));
+  for (const sel of ['.nations > .nc-app', '.nc-app .btn']) assert.ok(least(rule(sel)) >= 4.5, `${sel}: ${least(rule(sel))}`);
+});
+
 test('source: asked after the key is made, and at a return with a kept key; neither is waited for, and no key goes into it', () => {
   const ctl = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8');
   const i = ctl.indexOf("'guest-join': async () => {"), body = ctl.slice(i, ctl.indexOf('\n  },\n', i));

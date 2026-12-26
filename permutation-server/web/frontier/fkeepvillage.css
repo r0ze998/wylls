@@ -5,5 +5,6 @@
 .nations > .nc-app { margin: 0 0 8px; padding: 8px 10px 10px; border: 2px solid #f0c45a; border-radius: 8px; background: #33220a; color: #fff3d4; font-size: var(--t2); line-height: 1.45; }
 .nc-app p { margin: 0 0 8px; font-weight: 600; overflow-wrap: anywhere; }
 .nc-app .nc-app-url { padding: 6px 8px; border-radius: 6px; background: rgba(0,0,0,.35); font-size: var(--t1); font-weight: 500; -webkit-user-select: all; user-select: all; }
-.nc-app .btn { width: 100%; min-height: 44px; }
+/* (the page's plain button is ink for parchment: on this ground nobody could read it) */
+.nc-app .btn { width: 100%; min-height: 44px; border: 1px solid #f3e3b3; background: linear-gradient(180deg, #f7ecc9, #dcc689); color: #14251f; font-weight: 700; }
 .nc-app-field { position: fixed; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; }
