@@ -215,6 +215,7 @@ for (const [moment, tries, begin] of MOMENTS) {
     rmSync(halt); assert.equal((await tell(b, 'play_status')).mySendsToday.sends, tries); g.clock.t += 30 * tries;
     const given = await begin(g, p, () => say('{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":2,"reason":"stopped"}}'), () => order(2));
     assert.deepEqual([given, g.handed], [null, []], 'no answer, and nothing left'); g.clock.t += 30 * tries;
+    const { lastOrders } = await tell(b, 'play_status'); assert.ok(lastOrders.every(o => o.state === 'not-sent'), JSON.stringify(lastOrders));   // (where the tool's text sends a client that got no answer)
     const r = await tell(b, 'play_act', { choice }); assert.deepEqual([r.outcome, g.handed.length], ['landed', 1], JSON.stringify(r));
   }));
 }
