@@ -410,18 +410,35 @@ export function guestMarchAnswer(r, said = null) {
 }
 
 /**
- * The order card (hud/marchcard.mjs, written for every devnet page) as this player reads it: its one sentence about a
- * wallet replaced — by the reason, when the order cannot be sent as it stands —, and only the tip the operator pays — the
- * Season's minimum, "Standard" — left to choose; once its order is signed (`left`), a card that says so and offers to close,
- * not to cancel. `card`: the card's markup as a string; anything it does not know is left as it was.
+ * What stands beside the button of an order that can be sent, waits or is being sent: the order in one line out of the card's
+ * own markup (its parts are escaped there) — where to, the arrival turn, the odds of a fight where the defenders are known —, then what
+ * a press does: sends it for good, or (`lags`) waits for the province's turn first.
  */
-export function guestOrderCard(card, { tip, left = false } = {}) {
-  const text = String(card);
+function orderInShort(text, lags) {
+  const [, to, parts] = /<strong class="os-dest">([^<]*)<\/strong>([\s\S]*?)<\/button>/.exec(text) ?? [], turn = /\d[\d,]*/.exec((parts ?? '').replace(/<[^>]*>/g, ' '))?.[0], odds = /mc-odds-(?!free)[a-z]+">\s*<p class="mc-odds-head"><strong>([^<]*)</.exec(text)?.[1];
+  const order = !to || !turn ? null : odds ? L`${to}へ、ターン ${turn} に到着（見込み：${odds}）。` : L`${to}へ、ターン ${turn} に到着。`;
+  const press = /class="order-pending"/.test(text) ? L`州のターンの決着を待っています。整いしだい、1回だけ送ります。`
+    : lags ? L`押すと、州のターンの決着を待ってから1回だけ送ります。送った命令は取り消せません。` : L`送った命令は取り消せません。`;
+  return order ? `${order}${lang() === 'ja' ? '' : ' '}${esc(press)}` : esc(press);
+}
+
+/**
+ * The order card (hud/marchcard.mjs, written for every devnet page) as this player reads it: its one sentence about a
+ * wallet replaced — by the order in short, by what a press waits for while the province is behind, or by the reason when
+ * the order cannot be sent as it stands —, and only the tip the operator pays — the Season's minimum, "Standard" — left to
+ * choose; once its order is signed (`left`), a card that says so and offers to close, not to cancel. The long rule of what
+ * a press does goes from over the keys to the end of the order: over them, the two sentences left 4 to 18 px of a phone's
+ * card for the order, and a player pressed without having seen the place, the turn or the odds (seen on the five sizes of
+ * 2026-12-26). `card`: the card's markup as a string; anything it does not know is left as it was. `busy`: it is being sent.
+ */
+export function guestOrderCard(card, { tip, left = false, busy = false } = {}) {
+  const text = String(card), grey = /data-act="march-send-wait" disabled/.test(text), listed = /<ul class="problems"><li>([^<]+)</.exec(text)?.[1], long = /<p class="order-irrev order-local-rule">[\s\S]*?<\/p>/.exec(text)?.[0] ?? '';
   // (a main button that cannot be pressed: beside it the first reason of the card's own list, which stands far up in the
-  //  scrolled part. Not while the order waits for its turn or is being sent: the card says that itself)
-  const why = !left && /data-act="march-send-wait" disabled/.test(text) && !/class="(order-pending|send-track)"/.test(text) ? /<ul class="problems"><li>([^<]+)</.exec(text)?.[1] : null;
-  const rule = why ?? esc(left ? L`命令を送っています。もう取り消せません。このカードを閉じても、軍勢は出発します。` : L`州のターンの決着が遅れていても、押せば待ちます。整いしだい、この命令を1回だけ送ります。待っているあいだは何も送りません。`);
-  return text
+  //  scrolled part; while the way is still looked for that list has "no way there" already, so not then. Not while the
+  //  order waits for its turn or is being sent; the steps of a send that failed stay on the card and are no such sign)
+  const looking = L`道のりを探しています…`, why = !left && !busy && grey && !/class="order-pending"/.test(text) ? (text.includes(`<span class="mc-route">${looking}`) ? looking : listed) : null;
+  const rule = why ?? (left ? esc(L`命令を送っています。もう取り消せません。このカードを閉じても、軍勢は出発します。`) : orderInShort(text, !grey && !!listed));
+  return text.replace(long, '').replace(/<\/div>(\s*<footer class="order-foot">)/, (_, foot) => `${long}</div>${foot}`)
     .replace(/(<p class="order-irrev order-devnet-rule">[\s\S]*?<span>)[^<]*(<\/span><\/p>)/, (_, a, b) => `${a}${rule}${b}`)
     .replace(/<input type="radio" name="tip" data-bind="tip" value="(\d+)"/g, (all, v) => (v === String(tip) ? all : `${all} disabled`))
     .replace(/(<button [^>]*data-act="compose-close">)[^<]*(?=<\/button>)/g, (all, a) => (left ? `${a}${esc(L`閉じる`)}` : all));

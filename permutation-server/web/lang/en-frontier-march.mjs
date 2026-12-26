@@ -19,8 +19,12 @@ export default {
   '進軍をやめました。命令は送っていません。軍勢は動いていません。': 'The march was stopped. No order was sent, and the host has not moved.',
   '進軍の命令は、もう送っています。取り消せません。結果がわかりしだい、ここでお知らせします。': 'The march order is already being sent and cannot be taken back. You will be told here as soon as its outcome is known.',
   '命令を送っています。もう取り消せません。このカードを閉じても、軍勢は出発します。': 'The order is being sent. It can no longer be taken back. The host leaves even if you close this card.',
+  '{0}へ、ターン {1} に到着（見込み：{2}）。': 'To {0}, arriving on turn {1} (outlook: {2}).',
+  '{0}へ、ターン {1} に到着。': 'To {0}, arriving on turn {1}.',
+  '送った命令は取り消せません。': 'Once sent, an order cannot be taken back.',
+  '押すと、州のターンの決着を待ってから1回だけ送ります。送った命令は取り消せません。': 'A press waits for the province to finish its turn, then sends the order once. Once sent, it cannot be taken back.',
+  '州のターンの決着を待っています。整いしだい、1回だけ送ります。': 'Waiting for the province to finish its turn. The order is then sent once.',
   '軍勢はいま、村にいます。': 'The host is now at your village.',
   '軍勢はいま、州 {0},{1} にいます。': 'The host is now in Province {0},{1}.',
   'この軍勢は、いま見あたりません。': 'The host is not to be found now.',
-  '州のターンの決着が遅れていても、押せば待ちます。整いしだい、この命令を1回だけ送ります。待っているあいだは何も送りません。': "If the province's turn is not resolved yet, pressing waits for it. The order is sent once, as soon as it can be. Nothing is sent while it waits.",
 };

@@ -512,7 +512,7 @@ test('the page: the card put away while the relay is still asked — "stopped, n
   const x = world(), off = slowly(x, '/march/sponsored'), z = page(x), no = z.send(); await soon(); z.close(); x.chain.sim = { InstructionError: [2, { Custom: 26 }] }; off(); await no;
   assert.equal(z.notices.at(-1).ok, false); assert.equal(z.notices.at(-1).retry, false); assert.equal(z.FS.compose, null);
   // (the card on the screen is told that its order is signed: FS.guestCard)
-  assert.match(CTL, /guestOrderCard\(card, \{ tip: tipOptions\(FS\.season\)\[0\]\.lamports, left: !!FS\.compose && guestSending\?\.left === FS\.compose \}\)/);
+  assert.match(CTL, /guestOrderCard\(card, \{ tip: tipOptions\(FS\.season\)\[0\]\.lamports, left: !!FS\.compose && guestSending\?\.left === FS\.compose, busy: !!FS\.compose\?\.sending \}\)/);
   // (the card still open, as ever: put away by the success, the page on its map)
   const y = page(world()); await y.send(); assert.deepEqual([y.FS.compose, y.FS.tab, y.FS.selected, y.notices.at(-1).ok], [null, 'map', null, true]);
 });
@@ -678,19 +678,41 @@ function cardOf(over = {}, now = {}, compose = {}) {
   FS.compose = { holding: home, host: { ...entry, troops: 500, ...now.host }, origin: { p: 2, q: 0 }, stance: 1, retreat: 'never', ratio: null, tip: String(tipOptions(CARD_SEASON)[0].lamports), quick: [], dest: { p: 4, q: -1, tile: 60 }, route: { hexes: 13, dirs: [0], provinces: [{ p: 2, q: 0 }, { p: 4, q: -1 }], secs: 1800 }, earliest: 12, arriveBell: 12, ...compose };
   return String(marchCard(FS));
 }
-test('a card that cannot be sent says why beside its grey button, not that pressing waits; one that waits for its turn, or can be sent, keeps its rule', () => {
+test('a card that cannot be sent says why beside its grey button; one whose press waits says that; one that can be sent says where to, when, and that it cannot be taken back', () => {
   const rule = c => /<p class="order-irrev order-devnet-rule">[\s\S]*?<span>([^<]*)<\/span>/.exec(c)?.[1], grey = c => /data-act="march-send-wait" disabled/.test(c), tip = String(tipOptions(CARD_SEASON)[0].lamports);
   for (const l of ['ja', 'en']) {
     setLang(l);
-    const says = (...x) => { const c = guestOrderCard(cardOf(...x), { tip }); return [grey(c), rule(c)]; }, waits = says()[1];
-    assert.match(waits, l === 'ja' ? /押せば待ちます/ : /pressing waits/);
+    const says = (...x) => { const c = guestOrderCard(cardOf(...x), { tip, busy: x[2]?.sending === true }); return [grey(c), rule(c)]; };
+    const to = /<strong class="os-dest">([^<]*)</.exec(cardOf())[1], order = l === 'ja' ? `${to}へ、ターン 12 に到着。` : `To ${to}, arriving on turn 12. `;
+    const goes = `${order}${l === 'ja' ? '送った命令は取り消せません。' : 'Once sent, an order cannot be taken back.'}`;
+    assert.deepEqual(says(), [false, goes]);
     // an army that has just left, and one that rests
     assert.deepEqual(says({}, { away: true }), [true, failureText({ code: 'HostInTransit' })]);
     assert.deepEqual(says({}, { host: { readyBell: 40 } }), [true, failureText({ code: 'Cooldown' })]);
     // the turn before it is not finished: a press waits, and while it does the card says what it waits for
     const lag = { provinces: new Map([['2,0', { province: { p: 2, q: 0, resolvedNext: 8, entries: [], ticketCohorts: [] } }]]) };
-    assert.deepEqual(says(lag), [false, waits]); assert.deepEqual(says(lag, {}, { pending: { untilBell: 12 } }), [true, waits]); assert.deepEqual(says({}, {}, { sending: true }), [true, waits]);
+    assert.deepEqual(says(lag), [false, `${order}${l === 'ja' ? '押すと、州のターンの決着を待ってから1回だけ送ります。送った命令は取り消せません。' : 'A press waits for the province to finish its turn, then sends the order once. Once sent, it cannot be taken back.'}`]);
+    assert.deepEqual(says(lag, {}, { pending: { untilBell: 12 } }), [true, `${order}${l === 'ja' ? '州のターンの決着を待っています。整いしだい、1回だけ送ります。' : 'Waiting for the province to finish its turn. The order is then sent once.'}`]); assert.deepEqual(says({}, {}, { sending: true }), [true, goes]); assert.deepEqual(says(lag, {}, { sending: true, step: 'saved' }), [true, goes]);
+    // the steps of a send that failed stay on the card: the grey button has its reason all the same
+    assert.deepEqual(says({}, { host: { readyBell: 40 } }, { step: 'saved' }), [true, failureText({ code: 'Cooldown' })]);
+    // the way there is still looked for (the card's own list has "no way there" already), and there is none
+    assert.deepEqual(says({}, {}, { route: null, arriveBell: null }), [true, l === 'ja' ? '道のりを探しています…' : 'Finding the route…']);
+    assert.deepEqual(says({}, {}, { route: null, arriveBell: null, routeError: 'NoPath' }), [true, failureText({ code: 'NoPath' })]);
     assert.equal(rule(guestOrderCard(cardOf({}, { away: true }), { tip, left: true })), l === 'ja' ? '命令を送っています。もう取り消せません。このカードを閉じても、軍勢は出発します。' : 'The order is being sent. It can no longer be taken back. The host leaves even if you close this card.');
+  }
+  setLang('ja');
+});
+
+test('beside the button: where the army goes, on which turn it arrives, and the odds where the defenders are known', () => {
+  const rule = c => /<p class="order-irrev order-devnet-rule">[\s\S]*?<span>([^<]*)<\/span>/.exec(c)?.[1], tip = String(tipOptions(CARD_SEASON)[0].lamports);
+  // (the card's own markup, with another place, turn and defenders put in: the name of a keep has an apostrophe in English)
+  const odds = (w, id = 'weak') => c => c.replace('</div>\n    <footer', `<div class="mc-odds mc-odds-${id}">\n      <p class="mc-odds-head"><strong>${w}</strong><span class="muted">x 1</span></p></div></div>\n    <footer`);
+  const put = c => c.replace(/(<strong class="os-dest">)[^<]*/, '$1Dunmar&#39;s keep').replace(/(<strong class="os-dest">[\s\S]*?<span class="os-part">[\s\S]*?<\/svg>[^<\d]*)12/, '$11,034');
+  for (const [l, word, want] of [['ja', 'やや不利', 'Dunmar&#39;s keepへ、ターン 1,034 に到着（見込み：やや不利）。送った命令は取り消せません。'], ['en', 'Slightly behind', 'To Dunmar&#39;s keep, arriving on turn 1,034 (outlook: Slightly behind). Once sent, an order cannot be taken back.']]) {
+    setLang(l); const c = put(cardOf()); assert.match(c, /1,034/);
+    assert.equal(rule(guestOrderCard(odds(word)(c), { tip })), want); 
+    // (nobody there — the player's own village is such a place — is no odds of a fight: not said)
+    const bare = want.replace(/（見込み：[^）]*）| \(outlook: [^)]*\)/, ''); assert.equal(rule(guestOrderCard(c, { tip })), bare); assert.equal(rule(guestOrderCard(odds('守り手なし', 'free')(c), { tip })), bare);
   }
   setLang('ja');
 });
@@ -706,9 +728,12 @@ test('the order card as this player reads it: no word of a wallet, only the tip 
     const shown = after.replace(/<[^>]*>/g, ' ');   // (what is read, not the markup)
     assert.doesNotMatch(shown, OF_A_WALLET, OF_A_WALLET.exec(shown)?.[0]);
     assert.deepEqual(TIPS(after), [[std, false, true], ...more.map(v => [v, true, false])], 'the operator pays the Standard tip only');
-    // (the two changes and nothing more: the same card once both are taken out)
-    const bare = m => m.replace(/(order-devnet-rule">[\s\S]*?<span>)[^<]*</, '$1<').replace(/ disabled/g, '');
-    assert.equal(bare(after), bare(before));
+    // (the three changes and nothing more: the same card once they are taken out; the third: the long rule stands at the end of
+    //  the order, not over the keys: there it left 4 to 18 px of a phone's card for the order itself)
+    const long = /<p class="order-irrev order-local-rule">[\s\S]*?<\/p>/, bare = m => m.replace(/(order-devnet-rule">[\s\S]*?<span>)[^<]*</, '$1<').replace(/ disabled/g, '').replace(long, '');
+    assert.equal(bare(after), bare(before)); assert.equal(long.exec(after)[0], long.exec(before)[0]);
+    const foot = m => m.slice(m.indexOf('<footer class="order-foot">')); assert.match(foot(before), long); assert.doesNotMatch(foot(after), long);
+    assert.ok(after.includes(`${long.exec(after)[0]}</div>`) && after.indexOf('order-local-rule') > after.indexOf('data-fold="o-more"'), 'the last line of the order itself');
     assert.equal(guestOrderCard('<p>x</p>', { tip: std }), '<p>x</p>');
     // (once the order is signed: no "cancel" that cannot cancel; the card says so and can still be closed)
     const close = c => /<button type="button" class="btn quiet" data-act="compose-close">([^<]*)<\/button>/.exec(c)?.[1], gone = guestOrderCard(before, { tip: std, left: true });

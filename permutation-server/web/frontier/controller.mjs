@@ -6054,7 +6054,7 @@ export async function startPlay({ herald: h, cfg }) {
   //  order card in their words: a function of the card's markup, or null while the file is not there or not needed)
   Object.defineProperty(FS, 'marchShut', { configurable: true, enumerable: false, value: guestMarchShut });
   Object.defineProperty(FS, 'marchUnpaid', { configurable: true, enumerable: false, get: marchUnpaidNow });
-  Object.defineProperty(FS, 'guestCard', { configurable: true, enumerable: false, get: () => (guestMarch && browserKeyNow() ? card => guestMarch.guestOrderCard(card, { tip: tipOptions(FS.season)[0].lamports, left: !!FS.compose && guestSending?.left === FS.compose }) : null) });
+  Object.defineProperty(FS, 'guestCard', { configurable: true, enumerable: false, get: () => (guestMarch && browserKeyNow() ? card => guestMarch.guestOrderCard(card, { tip: tipOptions(FS.season)[0].lamports, left: !!FS.compose && guestSending?.left === FS.compose, busy: !!FS.compose?.sending }) : null) });
   // (… and whether this devnet page is still reading its gateway's info: until then the nation screen cannot know whether
   //  the world starts a visitor without a key app, and shows a waiting line instead of a prompt)
   Object.defineProperty(FS, 'devnetPlayPending', { configurable: true, enumerable: false, get: () => devnetFeedsPending && !localPlay && io.pinned()?.cluster === 'devnet' });
