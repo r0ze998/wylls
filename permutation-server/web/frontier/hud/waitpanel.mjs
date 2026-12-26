@@ -184,16 +184,16 @@ export function upkeepPaidAgain(FS, horizon) {
 
 /**
  * (fix-loop24) What a standing host (state 1) waits for once its province has caught up with the turn, from its own
- * record alone: `{why: 'resting', turn}` before its ready turn, `{why: 'stamina', turn, stamina}` short of the stamina a
- * departure takes (the rule of keephand.mjs waitOf), or null — it may march then.
+ * record alone, by the rule of keephand.mjs waitOf — the later of two turns: `{why: 'resting', turn}` its ready turn,
+ * `{why: 'stamina', turn, stamina}` the turn it has the stamina a departure takes; or null — it may march then.
  */
 export function settledWait(FS, r) {
   const bell = FS?.nowBell ?? 0;
   if (!r || r.state !== 1) return null;
-  if (Number.isInteger(r.readyBell) && bell < r.readyBell) return { why: 'resting', turn: r.readyBell, stamina: null };
-  const st = Number(r.stamina);
-  if (Number.isFinite(st) && st < DEPART_STAMINA) return { why: 'stamina', turn: Math.max(bell + DEPART_STAMINA - st, Number.isInteger(r.readyBell) ? r.readyBell : 0), stamina: st };
-  return null;
+  // (lane6, 2026-12-26: the later of the two turns, as keephand.mjs waitOf — a host that rests until 36 with 28 of 74 stamina may march at 81)
+  const st = Number(r.stamina), rest = Number.isInteger(r.readyBell) ? r.readyBell : 0, back = bell + (Number.isFinite(st) ? Math.max(0, DEPART_STAMINA - st) : 0);
+  if (bell < rest && rest >= back) return { why: 'resting', turn: rest, stamina: null };
+  return back > bell ? { why: 'stamina', turn: back, stamina: st } : null;
 }
 
 /**
