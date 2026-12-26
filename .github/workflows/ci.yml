@@ -105,7 +105,9 @@ jobs:
       - name: Run living-world simulation tests
         run: node --test permutation-state-prototype/world/core.test.mjs
       - name: Run civilization strategy simulation tests
-        run: node --test permutation-state-prototype/civilization/*.test.mjs
+        # (through the script: with these files renamed, `node --test` and a pattern that matches nothing fail on Node 20 only;
+        #  from Node 21 on that is a run of 0 tests, exit 0)
+        run: scripts/ci/node-keyfree.sh permutation-state-prototype/civilization '*.test.mjs'
       - name: Validate recorded proof result
         run: python3 -m json.tool permutation-state-prototype/proof/qa-proof-result.json >/dev/null
       - name: CI stays key-free on push and pull request
@@ -415,10 +417,11 @@ jobs:
         working-directory: .
         run: scripts/ci/node-keyfree.sh scripts/ai-metrics 'test/*.test.mjs'
       # The playtest tools (scripts/playtest, launch-lane5): whole matches of the in-page world played by the script's rules,
-      # what is recorded of them and what is compared. No browser, no network, no key. (Skipped until the folder is there.)
+      # what is recorded of them and what is compared. No browser, no network, no key. (Skipped only while there is no such
+      # folder: with the folder there and its tests renamed, the script finds no list and stops.)
       - name: Playtest tools tests (key-free)
         working-directory: .
-        if: hashFiles('scripts/playtest/test/*.test.mjs') != ''
+        if: hashFiles('scripts/playtest/**') != ''
         run: scripts/ci/node-keyfree.sh scripts/playtest 'test/*.test.mjs'
       # The external AI starter bot (examples/external-ai-starter-bot, p2-external-ai-starter-bot-1223): a no-dependency MCP
       # client, a pure strategy and a CLI, tested end to end against a mock MCP server on an ephemeral loopback port.
