@@ -65,6 +65,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
+      # launch-lane7 (2026-12-26), in every job that runs Node tests or frontier-node's: Linux hands out "any free port" from
+      # 32768 up, and some 280 test files name fixed ports of their own below 49152 (nearly all 41xxx). Now and then a server
+      # that asked for any port got the one another file was about to open, and a job was red by chance (EADDRINUSE, "port
+      # 419xx refused"). A Mac hands them out from 49152 up; with this line Linux does too: 8,831 gateway tests in one run
+      # without such a clash. scripts/tests/test_ci_jobs.py keeps it in place. A new fixed port belongs below 49152.
+      - name: Free ports start at 49152 (the fixed ones of the tests lie below)
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="49152 65535"
       - uses: actions/setup-node@v7
         with:
           node-version: 20
@@ -79,6 +86,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      - name: Free ports start at 49152 (the fixed ones of the tests lie below)
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="49152 65535"
       - uses: actions/setup-node@v7
         with:
           node-version: 20
@@ -135,6 +144,9 @@ jobs:
       # finds). On a small tree in a temp directory.
       - name: No test list, no test run (node-keyfree.sh and the guard on a temp tree)
         run: python3 -I scripts/tests/test_node_keyfree.py
+      # launch-lane7 (2026-12-26): the free-port line before the first test of every job that needs it; the key job's parts
+      - name: The jobs of this file, free ports and the parts of key-tests (reads ci.yml only)
+        run: python3 scripts/tests/test_ci_jobs.py
       # test-gaps-23 (#403 docs-dev-fix re-linked 29 documents by hand, nothing checked them): every repository link in a
       # tracked Markdown file names a file that exists, and its #anchor a heading there (GitHub's slug). The links broken
       # before this check are listed in the baseline, which may only shrink (a fixed link fails until its line goes).
@@ -176,6 +188,8 @@ jobs:
         working-directory: permutation-state-solana-receipt-spike
     steps:
       - uses: actions/checkout@v7
+      - name: Free ports start at 49152 (the fixed ones of the tests lie below)
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="49152 65535"
       - uses: dtolnay/rust-toolchain@1.89.0
         with:
           components: rustfmt, clippy
@@ -362,6 +376,8 @@ jobs:
         working-directory: permutation-gateway
     steps:
       - uses: actions/checkout@v7
+      - name: Free ports start at 49152 (the fixed ones of the tests lie below)
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="49152 65535"
       - uses: actions/setup-node@v7
         with:
           node-version: 20
@@ -507,6 +523,8 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@v7
+      - name: Free ports start at 49152 (the fixed ones of the tests lie below)
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="49152 65535"
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -533,6 +551,8 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@v7
+      - name: Free ports start at 49152 (the fixed ones of the tests lie below)
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="49152 65535"
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -554,6 +574,8 @@ jobs:
         node: [20, 22]
     steps:
       - uses: actions/checkout@v7
+      - name: Free ports start at 49152 (the fixed ones of the tests lie below)
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="49152 65535"
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
@@ -575,6 +597,8 @@ jobs:
         node: [20, 22]
     steps:
       - uses: actions/checkout@v7
+      - name: Free ports start at 49152 (the fixed ones of the tests lie below)
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="49152 65535"
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
@@ -590,6 +614,8 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@v7
+      - name: Free ports start at 49152 (the fixed ones of the tests lie below)
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="49152 65535"
       - uses: actions/setup-node@v7
         with:
           node-version: 20
@@ -893,6 +919,8 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@v7
+      - name: Free ports start at 49152 (the fixed ones of the tests lie below)
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="49152 65535"
       # test-gaps-13: what this job builds must not read a feature merged OFF (#317, #329): scripts/ci/flag-off.py
       - name: Flag-off sources poisoned (everything below must build and hash without them)
         run: python3 scripts/ci/flag-off.py poison rust
@@ -1203,6 +1231,8 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@v7
+      - name: Free ports start at 49152 (the fixed ones of the tests lie below)
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="49152 65535"
       - name: Rust toolchain (frontier-node/rust-toolchain.toml pins 1.95.0)
         run: rustup toolchain install 1.95.0 --profile minimal --component clippy
       # (Q-VP443-1 (a): restore only here; the save step at the end of this job runs on main only)
@@ -1494,6 +1524,8 @@ jobs:
         node: [20, 22]
     steps:
       - uses: actions/checkout@v7
+      - name: Free ports start at 49152 (the fixed ones of the tests lie below)
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="49152 65535"
       - name: Rust toolchain
         run: rustup toolchain install 1.89.0 --profile minimal
       - uses: actions/setup-node@v7
@@ -1531,6 +1563,8 @@ jobs:
       WYLLS_MUTE_BELT_LOG: /tmp/wylls-mute-belt.jsonl
     steps:
       - uses: actions/checkout@v7
+      - name: Free ports start at 49152 (the fixed ones of the tests lie below)
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="49152 65535"
       - uses: actions/setup-node@v7
         with:
           node-version: 20
@@ -2257,13 +2291,26 @@ jobs:
           node scripts/browser/mute-belt-report.mjs --log "$WYLLS_MUTE_BELT_LOG" --workflow .github/workflows/ci.yml --job walletless-demo --dir permutation-gateway/screens --shard "${{ matrix.shard }}"
 
   key-tests:
-    name: Key-using tests (manual, owner-approved only)
+    name: Key-using tests, ${{ matrix.part }} (manual, owner-approved only)
     if: github.event_name == 'workflow_dispatch' && inputs.key_tests == 'approved'
     runs-on: ubuntu-24.04
+    # launch-lane7 (2026-12-26): six parts, each on a machine of its own. In one piece the first red step ended the job and
+    # nobody saw what stood behind it: at 93cf737b4 that would have been the LiteSVM suite, with the keeper, the gateway and
+    # the demo unseen. Now a part goes on after a red command and names it ("RED COMMAND: ..."); one red command makes the
+    # part red, and "Re-run failed jobs" repeats the red parts only. Minutes measured at 93cf737b4 (runs 51888488497 and,
+    # for the gateway, 51900459862): gateway 35, svm 20, node-debug 75, node-release 60, playable 19, demo 55.
+    # A step names its part in its `if:`; one without it runs in all six.
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [gateway, svm, node-debug, node-release, playable, demo]
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: Free ports start at 49152 (the fixed ones of the tests lie below)
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="49152 65535"
       # test-gaps-13: what this job builds must not read a feature merged OFF (#317, #329): scripts/ci/flag-off.py
       - name: Flag-off sources poisoned (everything below must build and hash without them)
         run: python3 scripts/ci/flag-off.py poison rust
@@ -2277,71 +2324,114 @@ jobs:
           sh -c "$(curl -sSfL https://release.anza.xyz/v3.1.9/install)"
           echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
       - name: Program tests against the SBF build (builds it with scripts/build-program.sh)
-        run: permutation-chain/svm-tests/run.sh
+        if: ${{ !cancelled() && matrix.part == 'svm' }}
+        run: |
+          set +e; rc=0; trap 'rc=1; echo "RED COMMAND: $BASH_COMMAND"' ERR
+          permutation-chain/svm-tests/run.sh --no-fail-fast
+          exit $rc
         env:
           RELEASE_CHECK: ${{ (startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/')) && '1' || '' }}
       - name: Frontier SBF v2 build, twice
-        if: hashFiles('scripts/build-frontier.sh') != ''
+        if: ${{ !cancelled() && matrix.part == 'svm' && hashFiles('scripts/build-frontier.sh') != '' }}
         run: scripts/build-frontier.sh --twice
       - name: Prize SBF v2 build
+        if: ${{ !cancelled() && matrix.part != 'demo' }}
         run: scripts/build-prize.sh
       - name: Prize SBF v2 build with settlement windows (⑰, --features epochs)
+        if: ${{ !cancelled() && matrix.part != 'demo' }}
         run: scripts/build-prize.sh --features epochs
       - name: Prize SBF v2 build with world goals (win-conditions §10.1, --features goals)
+        if: ${{ !cancelled() && matrix.part != 'demo' }}
         run: scripts/build-prize.sh --features goals
+      # In one piece the LiteSVM step below had built these before the later tests, which read them; svm builds its own.
+      - name: Frontier programs for the parts that read them (built, no test run)
+        if: ${{ !cancelled() && (startsWith(matrix.part, 'node') || matrix.part == 'playable' || matrix.part == 'gateway') }}
+        run: scripts/build-frontier.sh && cd permutation-frontier/svm-tests && ./run.sh --release --no-run
+        env:
+          PRIZE_SO: ${{ github.workspace }}/permutation-prize/target/deploy/permutation_prize.so
       - name: Frontier LiteSVM suite (G1-G13 against the SBF build)
-        if: hashFiles('permutation-frontier/svm-tests/run.sh') != ''
+        if: ${{ !cancelled() && matrix.part == 'svm' && hashFiles('permutation-frontier/svm-tests/run.sh') != '' }}
         working-directory: permutation-frontier/svm-tests
-        run: ./run.sh --release
+        run: |
+          set +e; rc=0; trap 'rc=1; echo "RED COMMAND: $BASH_COMMAND"' ERR
+          ./run.sh --release --no-fail-fast
+          exit $rc
         env:
           RELEASE_CHECK: ${{ (startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/')) && '1' || '' }}
           PRIZE_SO: ${{ github.workspace }}/permutation-prize/target/deploy/permutation_prize.so
       - name: Prize pool LiteSVM format, lints and tests
+        if: ${{ !cancelled() && matrix.part == 'svm' }}
         working-directory: permutation-prize/svm-tests
         env:
           # Named explicitly, so a missing epochs build fails instead of skipping (verify-pr54 D-8).
           PRIZE_EPOCH_SO: ${{ github.workspace }}/permutation-prize/target/deploy-epochs/permutation_prize.so
         run: |
+          set +e; rc=0; trap 'rc=1; echo "RED COMMAND: $BASH_COMMAND"' ERR
           cargo fmt --all -- --check
           cargo clippy --locked --all-targets -- -D warnings
-          cargo test --locked --release
+          cargo test --no-fail-fast --locked --release
           # The legacy suite against the epochs build too: the feature changes no legacy behaviour.
-          PRIZE_SO="$GITHUB_WORKSPACE/permutation-prize/target/deploy-epochs/permutation_prize.so" cargo test --locked --release --test pool
+          PRIZE_SO="$GITHUB_WORKSPACE/permutation-prize/target/deploy-epochs/permutation_prize.so" cargo test --no-fail-fast --locked --release --test pool
           # ... and against the goals build (the feature changes no legacy behaviour either).
-          PRIZE_SO="$GITHUB_WORKSPACE/permutation-prize/target/deploy-goals/permutation_prize.so" cargo test --locked --release --test pool
-      - name: frontier-node workspace tests
-        if: hashFiles('frontier-node/Cargo.toml') != ''
+          PRIZE_SO="$GITHUB_WORKSPACE/permutation-prize/target/deploy-goals/permutation_prize.so" cargo test --no-fail-fast --locked --release --test pool
+          exit $rc
+      - name: frontier-node workspace tests (debug build)
+        if: ${{ !cancelled() && matrix.part == 'node-debug' && hashFiles('frontier-node/Cargo.toml') != '' }}
         working-directory: frontier-node
         run: |
+          set +e; rc=0; trap 'rc=1; echo "RED COMMAND: $BASH_COMMAND"' ERR
           rustup toolchain install 1.95.0 --profile minimal
-          cargo test --locked --workspace
-          cargo test --locked --release --workspace
-      - name: Operator playable lane end to end (devnet .so fixture, keeper, drand-replay fixture rounds, herald; ports 41450-41459, 41560-41565, 41590-41595, 41650-41655, 41950-41955 (P8, the legacy war), 41500-41505 (P11, the rim to wide expedition), 41670-41675 (P14, a third party's wide Free City conquest), 41540-41545 (PEND, the season's end with frontier-operator end-season); P7, P9 and P10 need a browser and skip)
-        if: hashFiles('frontier-node/Cargo.toml') != ''
+          cargo test --no-fail-fast --locked --workspace
+          exit $rc
+      - name: frontier-node workspace tests (release build)
+        if: ${{ !cancelled() && matrix.part == 'node-release' && hashFiles('frontier-node/Cargo.toml') != '' }}
         working-directory: frontier-node
         run: |
+          set +e; rc=0; trap 'rc=1; echo "RED COMMAND: $BASH_COMMAND"' ERR
+          rustup toolchain install 1.95.0 --profile minimal
+          cargo test --no-fail-fast --locked --release --workspace
+          exit $rc
+      - name: Operator playable lane end to end (devnet .so fixture, keeper, drand-replay fixture rounds, herald; ports 41450-41459, 41560-41565, 41590-41595, 41650-41655, 41950-41955 (P8, the legacy war), 41500-41505 (P11, the rim to wide expedition), 41670-41675 (P14, a third party's wide Free City conquest), 41540-41545 (PEND, the season's end with frontier-operator end-season); P7, P9 and P10 need a browser and skip)
+        if: ${{ !cancelled() && matrix.part == 'playable' && hashFiles('frontier-node/Cargo.toml') != '' }}
+        working-directory: frontier-node
+        run: |
+          set +e; rc=0; trap 'rc=1; echo "RED COMMAND: $BASH_COMMAND"' ERR
           # (with `playable-lane`: P5 runs keeper A's wide rings and `wide-tickets` role; P3/P4 leave them off)
           cargo build --locked -p keeper --features playable-lane --bin frontier-keeper
           cargo build --locked -p drand-replay --bin drand-replay
           cargo build --locked -p herald --bin frontier-herald
-          cargo test --locked -p stack --features playable-lane --test operator_playable
+          cargo test --no-fail-fast --locked -p stack --features playable-lane --test operator_playable
+          exit $rc
+      # The files are those of `npm test` (package.json; test_ci_jobs.py compares). The limit: a file that leaves a server open
+      # never ends, and the job stood still for it until it was stopped by hand; now that file is cut off after 25 minutes
+      # and named. Never --test-force-exit instead: it leaves tests out without a word.
       - name: Gateway and web tests (all, including the listed key tests)
+        if: ${{ !cancelled() && matrix.part == 'gateway' }}
         working-directory: permutation-gateway
         run: |
+          set +e; rc=0; trap 'rc=1; echo "RED COMMAND: $BASH_COMMAND"' ERR
           npm ci --ignore-scripts
-          npm test
+          # Tests here read Rust sources, the poisoned ones too: these are given back first. Nothing is built after this line.
+          git -C .. checkout -- $(git -C .. diff --name-only -- '*.rs')
+          node --test --test-timeout=1500000 test/*.test.mjs screens/logic.screen.mjs
+          exit $rc
       - name: Receipt adapter tests (all)
+        if: ${{ !cancelled() && matrix.part == 'demo' }}
         working-directory: permutation-state-solana-receipt-spike
         run: |
+          set +e; rc=0; trap 'rc=1; echo "RED COMMAND: $BASH_COMMAND"' ERR
           npm ci --ignore-scripts
           npm test
+          exit $rc
       - name: Walletless demo play-through (Playwright; the page signs with its test Dev Wallet)
+        if: ${{ !cancelled() && matrix.part == 'demo' }}
         working-directory: permutation-gateway/demo
         # test-gaps-29: the runtime mute belt, as in walletless-demo (on this step only: the cargo and npm tests above run as before)
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
           WYLLS_MUTE_BELT_LOG: /tmp/wylls-mute-belt.jsonl
         run: |
+          set +e; rc=0; trap 'rc=1; echo "RED COMMAND: $BASH_COMMAND"' ERR
           npm ci --ignore-scripts
           npx playwright-core install --with-deps chromium
           # (solo-war-p6: the classic demo's play-throughs — the switch at 'classic', the code the site serves at ?classic=1;
@@ -2399,8 +2489,10 @@ jobs:
           node war-save-split-check.mjs --dir dist-war --lang en
           node war-save-split-check.mjs --dir dist-war --lang ja --phone --width 390 --height 844
           node smoke-save.mjs --dir dist-war --lang en --mute-game --query classic=1 --only save,bad,reset
+          exit $rc
       # test-gaps-29: every browser script of the play-through logged its launches, every browser muted
       - name: Every browser this job started ran muted (the runtime belt's log)
+        if: ${{ !cancelled() && matrix.part == 'demo' }}
         env:
           WYLLS_MUTE_BELT_LOG: /tmp/wylls-mute-belt.jsonl
         run: node scripts/browser/mute-belt-report.mjs --log "$WYLLS_MUTE_BELT_LOG" --workflow .github/workflows/ci.yml --job key-tests --dir permutation-gateway/demo
