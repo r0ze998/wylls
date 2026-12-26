@@ -591,6 +591,7 @@ export default {
   // (lane6, 2026-12-26: a march that was refused, with the reason; the last march of a host in this war — hud/marchcard.mjs)
   'まだ送られていません。{0}。': 'Not sent yet. {0}.',
   'まだ送られていません。{0}。もう一度、封をして出発してください。': 'Not sent yet. {0}. Seal and depart once more.',
+  '{0}。もう一度、封をして出発してください。': '{0}. Seal and depart once more.',
   'この軍勢の最後の進軍です。体力が戻る前に、戦争が終わります。': 'This is the host\'s last march: the war ends before its stamina is back.',
   '到着で戦うと、この軍勢の最後の進軍になるかもしれません。': 'If it fights on arrival, this may be the host\'s last march.',
   '到着で戦うと、この軍勢の最後の進軍になるかもしれません。体力が戻る前に、戦争が終わるからです。': 'If it fights on arrival, this may be the host\'s last march: the war may end before its stamina is back.',
