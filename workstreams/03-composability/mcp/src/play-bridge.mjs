@@ -39,6 +39,7 @@ import { MARCH_LIMITS, MARCH_ORDER, turnKeptFor } from '../../../13-citizens/res
 import { createDevnetMarches } from '../../../13-citizens/resident/devnet/march.mjs';
 import { createOrderKey } from '../../../13-citizens/resident/devnet/orderkey.mjs';
 import { localCandidates, localRule, failKey, noteOutcome, LOCAL_LIMITS } from '../../../13-citizens/resident/local/brain.mjs';
+import { noteCaravan } from '../../../13-citizens/resident/local/caravan.mjs';
 import { discoverDevnet, createDevnetTransport, createBudget, createSigMap, heraldGetJson, operatorDay, WORST_LAMPORTS } from '../../../13-citizens/resident/devnet/transport.mjs';
 import { SHIM_BASE, BRIDGE_INFO, SERVER_PLAY_TOOLS, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, DRY_RUN_SAYS, DRY_RUN_AHEAD, HALTED, nationNote, nationOf, storeName, gatewayShim, heraldUrl, mayAct, saidCode, DRY_RUN_OUTCOME, TOO_OLD, sentOn, sendsOnSays } from './play-remote.mjs';
 import { NEVER_OFFERED, isMarch, sameAim, aimOf, tellMarch, marchNote, marchNext, newsOf, musterFor, marchesView, armiesOf, keepWords, chosenWar } from './play-march.mjs';
@@ -220,16 +221,17 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
    * is no lost one while the chain does not answer (play-orders.mjs UNHEARD_MS). What a failed one holds back is counted from its own turn, however late it is heard of. → the lines settled now.
    */
   const settle = async (W, st, obs) => {
-    const done = [];
+    const all = [];
     for (const l of openLines(st)) {
-      const word = await wordOn(W, l, obs), line = st.journal[l.key];
+      const word = await wordOn(W, l, obs), line = st.journal[l.key], done = { ...l, order: { name: l.order, fields: l.fields } };
       if (!word && now() - (l.signedAtMs ?? 0) < (silent && isFirst(l) ? UNHEARD_MS : OPEN_LINE_MS)) continue;
       line.state = word ?? 'expired-unknown';
-      if (word) noteOutcome(st, { ...l, order: { name: l.order, fields: l.fields } }, word, { bell: l.bell, limits: lim }); else if (silent) line.unheard = true;
+      // (what the runner writes down of an order that it sees landed or failed: runner.mjs localStep)
+      if (word) { noteOutcome(st, done, word, { bell: l.bell, limits: lim }); noteCaravan(st, done, word, { bell: obs.bell }); } else if (silent) line.unheard = true;
       if (word === 'failed') placeGone(st, { order: l.order, outcome: word, bell: l.bell });
-      done.push({ ...l, state: line.state });
+      all.push({ ...l, state: line.state });
     }
-    return done;
+    return all;
   };
   /** What entries and first villages that never landed (`done`: settled now) could have cost the operator: this bridge's own limit of the day counts it no more. (One of an earlier day is in that day's count.) */
   const notSpent = (W, done) => done.filter(l => l.state === 'expired-unknown' && isFirst(l) && operatorDay(l.signedAtMs).day === W.budget.view().day).map(l => (l.kind === 'join' ? WORST_LAMPORTS.Join : WORST_LAMPORTS.village));

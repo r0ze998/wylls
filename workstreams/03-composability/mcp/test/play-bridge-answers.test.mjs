@@ -791,6 +791,11 @@ test('A36d the world cannot be read right after the key got its later end, becau
   const { error } = await tell(b, 'play_act', { choice }); assert.deepEqual([error?.code, error?.sent, g.handed], ['WrongWorldAddress', false, ['/f/relay']], JSON.stringify(error)); assert.match(error.message, /new\.example/);
   on = false; g.says = null; g.clock.t += 20; assert.equal((await tell(b, 'play_act', { choice })).outcome, 'landed'); assert.equal(g.handed.length, 2);
 }));
+test('A20c a caravan whose answer was lost and that the chain says left: the built-in plan knows of it, as of any order that landed at once', () => run({}, async g => {
+  const p = g.player('a', RICH), last = g.w.turn() - 1; left(g, p, { [`b${last}`]: { ...line(g, 'caravan', 'SendCaravan', {}, 'unknown', last), meta: { seq: 3 } } }, { names: { 'own caravan': '3'.repeat(88) }, lastActBell: last }); chainSays('landed');
+  await tell(g.bridge(p), 'play_act', { choice: 'wait' }); const { caravans, journal } = JSON.parse(readFileSync(path.join(p.dir, 'state.json'), 'utf8')); assert.deepEqual([journal[`b${last}`].state, caravans?.sent], ['landed', { seq: 3, bell: g.w.turn() }]);
+}));
+
 for (const [how, stop] of [['a HALT file', (p, _c) => writeFileSync(path.join(p.dir, 'HALT'), '')], ['its client', (_p, c) => c.abort()]]) {
   test(`A36 an order that ${how} stops while the key gets its later end does not go`, () => run({}, async g => {
     const p = g.player('a', { ...RICH, keyEnds: 3 * DAY }), b = g.bridge(p), choice = await act(g), c = new AbortController(); g.says = at => { if (at === '/f/relay') stop(p, c); return null; };
@@ -929,6 +934,11 @@ test('A45 a player with no village yet hears in how many seconds to ask again ov
     const o = await tell(b, 'play_options'), r = await tell(b, 'play_act', { choice: 'suggested' }); assert.deepEqual([o.canActNow, o.askAgainInSecs, r.did, r.sent, r.askAgainInSecs], [false, 300, 'blocked', false, 300], JSON.stringify([o, r]));
     g.clock.t += 300; g.w.settle(); assert.equal((await tell(b, 'play_options')).canActNow, true);
   });
+  // (what it can ask for is held back for longer than that: no look of the next minutes finds anything new)
+  await run({ into: 300 }, async g => {
+    const p = g.newcomer('a'), turn = g.w.turn(); left(g, p, entry(g, 'refused'), { lastActBell: turn, failures: { Join: { count: 1, until: turn + 4, code: 'SponsorJoinOff' } } }); const b = g.bridge(p);
+    const o = await tell(b, 'play_options'), r = await tell(b, 'play_act', { choice: 'suggested' }); assert.deepEqual([o.canActNow, o.askAgainInSecs, r.did, r.sent, r.askAgainInSecs], [false, undefined, 'blocked', false, undefined], JSON.stringify([o, r]));
+  });
 });
 
 /** From now on the server says that it, and its operator, play in the season `me.id` (null: in the one they do). */
@@ -948,27 +958,30 @@ for (const [what, herald] of [['--herald names it', HOST], ['the server itself s
       const r = await tell(b, name, args); assert.deepEqual([r.ok, r.error?.code, r.error?.sent], [false, 'WrongWorldAddress', false], `${name}: ${JSON.stringify(r)}`);
       assert.ok(r.error.message.includes('season 999') && r.error.message.includes(`season ${g.w.seasonId}`) && r.error.message.includes(HOST), r.error.message); assert.equal(/--herald/.test(r.error.message), herald !== null, r.error.message);
     }
-    assert.deepEqual(g.handed, []); plays.id = null; const o = await tell(b, 'play_options'); assert.equal(o.canActNow, true, JSON.stringify(o)); assert.equal((await tell(b, 'play_act', { choice: await act(g) })).outcome, 'landed');
+    // (also when an order is the first thing asked for)
+    assert.deepEqual(g.handed, []); plays.id = null; const r = await tell(b, 'play_act', { choice: 'suggested' }); assert.equal(r.outcome, 'landed', JSON.stringify(r)); g.pass(); assert.equal((await tell(b, 'play_options')).canActNow, true);
   }));
 }
 
+const budgetOf = p => JSON.parse(readFileSync(path.join(p.dir, 'devnet-budget.json'), 'utf8'));
+/** So much of the operator's money the player's bridge has counted today. */
+const spent = (g, p, lamports, sends = 2) => writeFileSync(path.join(p.dir, 'devnet-budget.json'), JSON.stringify({ schema: 'ws13-devnet-budget-v1', day: operatorDay(g.clock.t * 1000).day, sends, lamports, lastSendMs: 0, pausedUntilMs: 0, why: null }));
 test('A47 first villages whose orders never arrived: what they could have cost is given back to the bridge\'s own limit of the day once they cannot land any more, so that a later one goes', async () => {
-  const VILLAGE = 7_162_640, budgetOf = p => JSON.parse(readFileSync(path.join(p.dir, 'devnet-budget.json'), 'utf8'));
+  const VILLAGE = 7_162_640;
   await run({ into: 5 }, async g => {
     const p = g.citizen('a'), b = g.bridge(p); let broken = true; const inner = globalThis.fetch;
     globalThis.fetch = async (url, init) => { if (broken && init?.body && JSON.parse(init.body).params?.name === 'submit_signed_village') throw new TypeError('fetch failed'); return inner(url, init); };
     for (let n = 0; n < 4; n++) { const r = await tell(b, 'play_act', { choice: 'suggested' }); assert.deepEqual([r.did, r.outcome], ['act', 'unknown'], `${n}: ${JSON.stringify(r)}`); assert.deepEqual([budgetOf(p).sends, budgetOf(p).lamports], [1, VILLAGE], `${n}`); g.pass(); }
     const o = await tell(b, 'play_options'); assert.deepEqual([o.canActNow, o.myLimit], [true, undefined], JSON.stringify(o));
     // (given back once, also when the bridge starts again right after)
-    writeFileSync(path.join(p.dir, 'devnet-budget.json'), JSON.stringify({ ...budgetOf(p), lastSendMs: g.clock.t * 1000 }));
-    for (const again of [b, g.bridge(p)]) { assert.equal((await tell(again, 'play_act', { choice: 'suggested' })).sent, false); assert.equal(budgetOf(p).lamports, 0); }
-    g.clock.t += 20; broken = false; g.says = sentSomewhere; assert.equal((await tell(g.bridge(p), 'play_act', { choice: 'suggested' })).outcome, 'unknown'); assert.deepEqual([g.handed, budgetOf(p).lamports], [['/f/relay'], VILLAGE]);
+    writeFileSync(path.join(p.dir, 'devnet-budget.json'), JSON.stringify({ ...budgetOf(p), lamports: 2 * VILLAGE, lastSendMs: g.clock.t * 1000 }));
+    for (const again of [b, g.bridge(p)]) { assert.equal((await tell(again, 'play_act', { choice: 'suggested' })).sent, false); assert.equal(budgetOf(p).lamports, VILLAGE); }
+    g.clock.t += 20; broken = false; g.says = sentSomewhere; assert.equal((await tell(g.bridge(p), 'play_act', { choice: 'suggested' })).outcome, 'unknown'); assert.deepEqual([g.handed, budgetOf(p).lamports], [['/f/relay'], 2 * VILLAGE]);
   });
   // (a look says so too, before an order has written it down; and one of the operator's day before gives nothing back to this day)
   for (const [day, turn, into, counted, then] of [['the same day', 60, 200, 2 * VILLAGE, 2 * VILLAGE], ['the day before', 90, 30, 10_000, 10_000 + VILLAGE]]) await run({ turn, into }, async g => {
     const p = g.citizen('a'), last = turn - 1, ago = { ...line(g, 'home', 'PlaceHome', { p: 0, q: 2, site: 1 }, 'unknown', last), signedAtMs: (g.clock.t - 130) * 1000 }; left(g, p, { [`b${last}`]: ago }, { lastActBell: last });
-    writeFileSync(path.join(p.dir, 'devnet-budget.json'), JSON.stringify({ schema: 'ws13-devnet-budget-v1', day: operatorDay(g.clock.t * 1000).day, sends: 2, lamports: counted, lastSendMs: 0, pausedUntilMs: 0, why: null }));
-    const b = g.bridge(p), o = await tell(b, 'play_options'); assert.deepEqual([o.canActNow, budgetOf(p).lamports], [true, counted], `${day}: ${JSON.stringify(o)}`);
+    spent(g, p, counted); const b = g.bridge(p), o = await tell(b, 'play_options'); assert.deepEqual([o.canActNow, budgetOf(p).lamports], [true, counted], `${day}: ${JSON.stringify(o)}`);
     g.says = sentSomewhere; assert.equal((await tell(b, 'play_act', { choice: 'suggested' })).did, 'act', day); assert.equal(budgetOf(p).lamports, then, day);
   });
 });
@@ -978,8 +991,9 @@ const FIRST = [['an entry', 'newcomer', 'join', 'Join', g => ({ faction: 2, sess
 for (const [what, who, kind, order, fields] of FIRST) {
   const begins = (g, ago) => { const p = g[who]('a'), last = g.w.turn() - 1; left(g, p, { [`b${last}${kind === 'join' ? ':join' : ''}`]: { ...line(g, kind, order, fields(g), 'unknown', last), signedAtMs: (g.clock.t - ago) * 1000 } }, { names: { [`own ${kind}`]: '3'.repeat(88) }, lastActBell: last }); return p; };
   test(`A48 ${what} that landed by the chain's word at a look, when the chain does not answer at the order right after: the word is kept, and nothing is asked for a second time`, () => run({ into: 60 }, async g => {
-    const p = begins(g, 130); let word = 'landed'; chainSays(() => word); const b = g.bridge(p); assert.equal((await tell(b, 'play_status')).lastOrders[0].state, 'landed'); word = null;
+    const p = begins(g, 130); let word = 'landed'; chainSays(() => word); spent(g, p, 8_000_000); const b = g.bridge(p); assert.equal((await tell(b, 'play_status')).lastOrders[0].state, 'landed'); word = null;
     const r = await tell(b, 'play_act', { choice: 'suggested' }); assert.deepEqual([r.did, r.sent, r.askAgainInSecs, g.handed], ['wait', false, 30, []], JSON.stringify(r)); assert.match(r.why, /the world's record does not show it yet/);
+    assert.equal(budgetOf(p).lamports, 8_000_000, 'what landed has cost what it cost');
   }));
   test(`A48b ${what} that the chain could not be asked about is not taken for lost: nothing goes for some minutes, and that is said; it goes on by the chain's word, or after ten minutes without one`, async () => {
     for (const end of ['the chain says that it does not know it', 'no word for ten minutes']) await run({ into: 60 }, async g => {
@@ -992,8 +1006,9 @@ for (const [what, who, kind, order, fields] of FIRST) {
   });
 }
 test('A48c an order of the village waits two minutes for the chain\'s word, answered or not: the next one can do no harm', () => run({}, async g => {
-  const b = g.bridge(g.player('a', RICH)), first = await act(g); let word = 'pending'; chainSays(() => word); assert.equal((await tell(b, 'play_act', { choice: first })).outcome, 'unknown'); word = null;
-  g.clock.t += 100; assert.equal((await tell(b, 'play_options')).canActNow, false); g.clock.t += 21; g.pass(500); const o = await tell(b, 'play_options'); assert.deepEqual([o.canActNow, (await tell(b, 'play_act', { choice: o.options.find(x => !x.held && x.kind !== 'muster').id })).did], [true, 'act'], JSON.stringify(o));
+  const p = g.player('a', RICH), b = g.bridge(p), first = await act(g); let word = 'pending'; chainSays(() => word); assert.equal((await tell(b, 'play_act', { choice: first })).outcome, 'unknown'); word = null;
+  g.clock.t += 100; assert.equal((await tell(b, 'play_options')).canActNow, false); g.clock.t += 21; assert.equal((await tell(b, 'play_status')).lastOrders[0].state, 'expired-unknown');
+  g.pass(500); const o = await tell(b, 'play_options'); assert.deepEqual([o.canActNow, (await tell(b, 'play_act', { choice: o.options.find(x => !x.held && x.kind !== 'muster').id })).did], [true, 'act'], JSON.stringify(o)); assert.equal(budgetOf(p).lamports, 20_000);
 }));
 
 test('A50 the places of the player\'s nation cannot be read just now: that is said, and in half a minute they are asked for again; it is no word on whether one is free', () => run({}, async g => {
