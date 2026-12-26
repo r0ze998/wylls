@@ -58,10 +58,10 @@ export const GUEST_LOOK_EVERY_MS = 5_000, GUEST_OVER_FROM_MS = 45_000, GUEST_UNS
 const WIRE_MAX = 1232, B64_MAX = 1700;
 
 const custom = err => { const c = Array.isArray(err?.InstructionError) ? err.InstructionError[1]?.Custom : undefined; return Number.isInteger(c) && c >= 0 && c <= 0xffffffff ? c : null; };
-/** What a refusal carries beside its code: the program's own number (from the send, or read from the simulation's error), and when to ask again (fagain.mjs). */
+/** What a refusal carries beside its code: the program's own number (from the send, or read from the simulation's error), when to ask again (fagain.mjs), and `tooOld`: it waited longer than its blockhash lives. */
 const extrasOf = e => {
   const d = e?.detail, pc = Number.isInteger(d?.program_code) && d.program_code >= 0 && d.program_code <= 0xffffffff ? d.program_code : custom(d?.err);
-  return { ...(pc !== null ? { programCode: pc } : {}), ...againPart(e), ...(e?.refused === true && Number.isInteger(e.status) ? { httpStatus: e.status } : {}) };
+  return { ...(pc !== null ? { programCode: pc } : {}), ...(d?.err === 'BlockhashNotFound' ? { tooOld: true } : {}), ...againPart(e), ...(e?.refused === true && Number.isInteger(e.status) ? { httpStatus: e.status } : {}) };
 };
 /** The relay's status answer → `'landed' | 'failed' | 'expired' | 'pending'`, or null for one that is not of its form. */
 function statusWord(v, signature) {

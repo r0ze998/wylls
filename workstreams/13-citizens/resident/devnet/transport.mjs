@@ -76,8 +76,10 @@ export const OPERATOR_WAIT_MS = 30 * 60_000;
  * ten minutes): nothing was sent, and it is no word on the order. Asked again, as a new transaction, after that wait, else
  * after `NODE_BUSY_WAIT_MS`.
  */
-export const NODE_BUSY_CODES = Object.freeze(['LocalActRpcUnavailable', 'LocalMarchRpcUnavailable']);
+export const NODE_BUSY_CODES = Object.freeze(['LocalActRpcUnavailable', 'LocalMarchRpcUnavailable', 'Unavailable']);
 export const NODE_BUSY_WAIT_MS = 10_000;
+/** The order waited longer than its blockhash lives: the gateway says so before it sends (#1038). No word on the order: it is made anew in the same turn. */
+const tooOld = r => r.code === 'BlockhashExpired' || (r.code === 'LocalActRejected' && r.detail?.err === 'BlockhashNotFound');
 /** Whether a refusal says something about the operator (its money, its limits, its node) and nothing about the order: the same order may be asked again. */
 export const operatorsReason = code => [NODE_BUSY_CODES, OPERATOR_WAIT_CODES, DAILY_CAP_CODES, MARCH_CAP_CODES].some(l => l.includes(code));
 /**
@@ -267,14 +269,16 @@ export function createDevnetTransport({ gateway, world, wallet, session, budget,
       // (a refusal the relay answered before sending: nothing reached the chain; a signature made and no answer: unknown.
       //  launch-lane3, 2026-12-26: and so is a server error. The relay says 504 RelayOutcomeUnknown once the bytes may have
       //  left, and names the transaction; a server in between gives up without a code. Only the relay's own coded 503 comes
-      //  before its send. A name that is not the payer's signature of this very message is not followed.)
-      const mayHaveLeft = r.httpStatus ? r.httpStatus >= 500 && !(r.httpStatus === 503 && r.code !== 'Unavailable') : !['MessageRefused', 'BuildFailed', 'TooLarge', 'NoPin'].includes(r.code);
+      //  before its send — `Unavailable` is the relay's own when it has its reason and a wait with it: a first village asked
+      //  for before its node has seen the Join. A name that is not the payer's signature of this very message is not followed.)
+      const relaysOwn = r.httpStatus === 503 && (r.code !== 'Unavailable' || (Number.isSafeInteger(r.retryIn) && r.error !== 'HTTP 503'));
+      const mayHaveLeft = r.httpStatus ? r.httpStatus >= 500 && !relaysOwn : !['MessageRefused', 'BuildFailed', 'TooLarge', 'NoPin'].includes(r.code);
       if (provisional && mayHaveLeft) {
         const tx = typeof r.signature === 'string' && await feePayerSigned(signedMessage, r.signature) ? r.signature : null;
         if (tx) sigs.set(provisional, tx);
         return { outcome: 'unknown', code: r.code ?? 'RelayNoAnswer', signature: provisional, ...(tx ? { txSignature: tx } : {}), detail: r.error ? String(r.error).slice(0, 300) : null };
       }
-      return { outcome: 'refused', code: r.code ?? 'RelayRefused', signature: provisional, detail: r.error ? String(r.error).slice(0, 300) : null, holdNotSent: !provisional && !operatorsReason(r.code), notSent: true, ...againPart(r) };
+      return { outcome: 'refused', code: r.code ?? 'RelayRefused', signature: provisional, detail: r.error ? String(r.error).slice(0, 300) : null, holdNotSent: !provisional && !operatorsReason(r.code), notSent: true, ...(tooOld(r) ? { passing: true } : {}), ...againPart(r) };
     }
     sigs.set(provisional, r.signature);
     return { outcome: 'sent', code: null, signature: provisional, txSignature: r.signature, detail: null };
@@ -306,8 +310,9 @@ export function createDevnetTransport({ gateway, world, wallet, session, budget,
       //  the chain, and so have bytes it knows from before (LocalActMessageUsed): unknown, never re-sent, and followed by
       //  the transaction's signature where the answer names it)
       const before = e.refused === true && (String(e.code).startsWith('Sponsor') || ['LocalActInvalid', 'LocalActSigner', 'LocalActMessageMismatch', 'LocalActRejected',
-        'LocalActRpcUnavailable', 'LocalActNotAllowed', 'LocalActShape', 'BadRequest', 'RateLimited', 'OperatorLowFunds', 'NotFound'].includes(e.code));
-      if (before) return { outcome: 'refused', code: e.code, signature: provisional, notSent: true, detail: String(e.message ?? '').slice(0, 300), ...againPart(e),
+        'LocalActRpcUnavailable', 'LocalActNotAllowed', 'LocalActShape', 'LocalActCitizen', 'LocalActHolding', 'LocalActWideHolding', 'LocalActNotYourVillage', 'LocalActProvinceAbsent',
+        'BadRequest', 'RateLimited', 'OperatorLowFunds', 'NotFound'].includes(e.code));
+      if (before) return { outcome: 'refused', code: e.code, signature: provisional, notSent: true, detail: String(e.message ?? '').slice(0, 300), ...againPart(e), ...(tooOld(e) ? { passing: true } : {}),
         ...(e.code === 'LocalActRejected' && e.detail ? { detail: JSON.stringify(e.detail).slice(0, 300) } : {}) };
       const tx = isSignature(e.detail?.signature) ? e.detail.signature : null;
       if (tx) sigs.set(provisional, tx);

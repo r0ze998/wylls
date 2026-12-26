@@ -368,7 +368,7 @@ export function createDevnetMarches({ herald: base, gateway, world, wallet, sess
     // (refused before anything was sent: by the page's own check, the seal, the book, or the gateway)
     if (own) memory.drop(own);
     if (out.code === 'SponsorMarchOff') { open = false; askedAt = now(); }
-    const turned = TURN_CHANGED.includes(said?.programCode) || Object.hasOwn(TRANSIENT_DEPART, out.code), again = turned || operatorsReason(out.code);   // (no word on the march itself)
+    const turned = TURN_CHANGED.includes(said?.programCode) || Object.hasOwn(TRANSIENT_DEPART, out.code), again = turned || said?.tooOld === true || operatorsReason(out.code);   // (no word on the march itself)
     memory.refund({ nextTurn: again });
     return { outcome: 'refused', code: out.code, signature: own, notSent: true, holdNotSent: !own && !again,
       detail: out.step !== 'sent' ? `my own check before the send (${out.step})${out.problems ? `: ${out.problems.join(', ')}` : ''}` : Number.isInteger(said?.programCode) ? `the program would refuse it (${said.programCode})` : null,
