@@ -20,6 +20,7 @@ import { devnetPlayRoutes, DEVNET_PLAY_PUBLIC_ROUTES } from '../src/frontier/rou
 import { FRONTIER_PUBLIC_ROUTES } from '../src/frontier/app.mjs';
 import { LocalMarchError, localMarchMessage, localMarchIntent, LOCAL_MARCH_SUBMIT_SCHEMA } from '../src/frontier/local-play-march.mjs';
 import { LocalActError } from '../src/frontier/local-play-act.mjs';
+import { RouteError } from '../src/routes/errors.mjs';
 import { readFallbackRpc } from '../src/frontier/rpc-fallback.mjs';
 
 const W = await createEphemeralWallet({ cluster: 'localnet', hostname: '127.0.0.1', localPlay: true });   // (a test wallet; only its key signs here)
@@ -53,8 +54,9 @@ function joined({ province = row(provinceBytes()), blockhashValid = true, status
     if (method === 'getLatestBlockhash') return { result: { context: { slot: 90 }, value: { blockhash: BLOCKHASH, lastValidBlockHeight: 300 } } };
     if (method === 'getMultipleAccounts') return { result: { context: { slot: 91 }, value: params[0].map(a => (a === CITIZEN_AT ? row(citizenBytes()) : a === HOLDING_AT ? row(holdingBytes()) : a === PROVINCE_AT ? province : null)) } };
     if (method === 'sendTransaction') { sent.push(params[0]); return { result: encode(Buffer.from(params[0], 'base64').subarray(1, 65)) }; }
-    if (method === 'isBlockhashValid') return { result: { context: { slot: 94 }, value: blockhashValid } };
-    if (method === 'getSignatureStatuses') return { result: { context: { slot: 95 }, value: [statusValue] } };
+    // (a blockhash is no longer valid 150 slots later, at the earliest)
+    if (method === 'isBlockhashValid') return { result: { context: { slot: blockhashValid ? 94 : 244 }, value: blockhashValid } };
+    if (method === 'getSignatureStatuses') return { result: { context: { slot: blockhashValid ? 95 : 245 }, value: [statusValue] } };
     return { error: { code: -1 } };
   }) });
   const routeOf = { [P.DEVNET_MARCH_SUBMIT_PATH]: 'marchSubmit', [P.DEVNET_MARCH_STATUS_PATH]: 'marchStatus', '/gw/f/devnet-play/act/context': 'context' };
@@ -62,7 +64,8 @@ function joined({ province = row(provinceBytes()), blockhashValid = true, status
   const post = async (origin, path, body) => {
     posts.push([origin, path, body]);
     try { return JSON.parse(JSON.stringify(await flow[routeOf[path]](JSON.parse(JSON.stringify(body))))); }
-    catch (e) { if (e instanceof LocalActError || e instanceof LocalMarchError) throw Object.assign(new Error('refused'), { code: e.code, refused: true, status: e.status }); throw e; }
+    // (launch lane 2: "the RPC gave no answer" is a RouteError, so that it can say when to try again; the page gets its code and status as any refusal's)
+    catch (e) { if (e instanceof LocalActError || e instanceof LocalMarchError || e instanceof RouteError) throw Object.assign(new Error('refused'), { code: e.code, refused: true, status: e.status }); throw e; }
   };
   const book = P.memoryStorage();
   const sender = P.createLocalMarchSender({ allowed: () => ({ ok: true, relay: ORIGIN }), open: () => true, identity: () => IDENTITY, rulesetHash: () => HASH, signer: () => SIGNER,

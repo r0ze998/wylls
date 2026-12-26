@@ -7,11 +7,14 @@
 //   P4 MCP over stdio by hand: initialize, tools/list, tools/call, ping, notifications, bad lines; HALT stops play_act only
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, chmodSync, rmSync, symlinkSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
-import { createRemote, gatewayShim, createStdioHandler, serverUrl, heraldUrl, parseArgs, readToken, SHIM_BASE, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, SERVER_PLAY_TOOLS, DRY_RUN_AHEAD, DRY_RUN_SAYS, nationNote, nationOf, storeName } from '../src/play-remote.mjs';
+import { createRemote, gatewayShim, createStdioHandler, serverUrl, heraldUrl, parseArgs, readToken, SHIM_BASE, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, SERVER_PLAY_TOOLS, DRY_RUN_AHEAD, DRY_RUN_SAYS, nationNote, nationOf, storeName, saidCode, mayAct, DRY_RUN_OUTCOME, NOT_OFFERED } from '../src/play-remote.mjs';
 import { PLAY_TOOLS } from '../src/public-play.mjs';
+import { startedAs } from '../src/started-as.mjs';
+import { GUIDE } from '../src/world-guide.mjs';
 import { scriptedGateway, playServer, lookSigned, PLAYER, SESSION, POOL } from './play-fixture.mjs';
 
 test('P1 arguments', () => {
@@ -205,4 +208,57 @@ test('P6 the nation: the first start keeps one, it can change until an entry may
   for (const line of [['join', 'landed'], ['join', 'signed'], ['join', 'sent'], ['join', 'unknown'], ['join', 'expired-unknown'], ['home', 'refused'], ['harvest', 'landed']]) {
     assert.throws(() => nationOf({ state: at(4, line), asked: 2, own: 4 }), e => e.code === 'NationFixed' && /already asked to enter Ember \(nation 4\)/.test(e.message), line.join());
   }
+});
+
+test('P7 an answer that does not say whether a transaction left is never told as "refused, not sent"', async () => {
+  let answer; const shim = gatewayShim({ call: async () => answer });
+  const post = p => shim(`${SHIM_BASE}${p}`, { method: 'POST', body: JSON.stringify({ tx: 'AAAA' }) });
+  for (const [status, body] of [[500, { error: 'boom' }], [500, null], [502, { code: 'Bad' }], [504, { code: 'RelayOutcomeUnknown', error: 'unknown' }], [503, null]]) {
+    answer = { ok: true, value: { status, body } };
+    for (const p of ['/f/join', '/f/relay']) await assert.rejects(post(p), TypeError, `${p} ${status}`);
+  }
+  // the gateway's own coded refusals pass as they are: nothing was sent
+  for (const [status, code] of [[503, 'SponsorBookUnavailable'], [429, 'SponsorDailyCount'], [409, 'RelayPending'], [400, 'BadRequest']]) {
+    answer = { ok: true, value: { status, body: { code, error: 'x' } } };
+    assert.deepEqual([(await post('/f/join')).status, (await (await post('/f/join')).json()).code], [status, code]);
+  }
+  // a read that failed is only a failed read
+  answer = { ok: true, value: { status: 500, body: null } };
+  assert.equal((await shim(`${SHIM_BASE}/f/relay`)).status, 500);
+});
+
+test('P8 a refusal of the server keeps its name; only a limit is told as a limit', async () => {
+  let answer; const shim = gatewayShim({ call: async () => answer });
+  const of = async error => { answer = { ok: false, error: { sent: false, message: 'why', ...error } }; const r = await shim(`${SHIM_BASE}/f/join`, { method: 'POST', body: '{"tx":"AAAA"}' }); return [r.status, (await r.json()).code]; };
+  assert.deepEqual(await of({ code: 'WrongWorld', retryable: false }), [403, 'BadRequest'], 'another world: waiting does not help');
+  assert.deepEqual(await of({ code: 'TooManySessions', retryable: true, retryAfterSecs: 900 }), [429, 'RateLimited']);
+  assert.equal(saidCode('RateLimited', 'TooManySessions: 3 playing sessions are already open'), 'TooManySessions');
+  assert.equal(saidCode('BadRequest', 'WrongWorld: the gateway serves another world'), 'WrongWorld');
+  assert.equal(saidCode('SponsorActDailyCount', 'used up: 5'), 'SponsorActDailyCount');
+  assert.equal(saidCode('RateLimited', 'slow down'), 'RateLimited');
+  assert.equal(saidCode(null, null), null);
+});
+
+test('P9 whether an order may go now: a HALT file, an open order and the bridge\'s own wait all say no, and why', () => {
+  assert.deepEqual(mayAct({ now: 5 }), { canActNow: true });
+  const h = mayAct({ halted: true, now: 5 });
+  assert.equal(h.canActNow, false); assert.match(h.blocked, /HALT/);
+  assert.deepEqual(mayAct({ blocked: 'already acted', now: 5 }), { canActNow: false, blocked: 'already acted' });
+  assert.deepEqual(mayAct({ wait: { untilMs: 60_000, why: 'my own gap' }, now: 5 }), { canActNow: false, myLimit: { why: 'my own gap', until: '1970-01-01T00:01:00.000Z' } });
+  assert.deepEqual(mayAct({ wait: { untilMs: 4, why: 'over' }, now: 5 }), { canActNow: true });
+  assert.equal(DRY_RUN_OUTCOME, 'dry-run');
+  assert.match(NOT_OFFERED, /[Mm]arch/); assert.match(NOT_OFFERED, /attack/);
+  assert.match(BRIDGE_INSTRUCTIONS, /attack/);
+  // no promise about the page: a guest can march there only where the operator pays for it
+  assert.doesNotMatch(NOT_OFFERED + GUIDE.rules.march + GUIDE.rules.camp, /page/);
+});
+
+test('P10 a program started through a link to it, or to a folder above it, starts', () => {
+  const file = fileURLToPath(new URL('../bin/wylls-mcp-play.mjs', import.meta.url)), url = new URL('../bin/wylls-mcp-play.mjs', import.meta.url).href;
+  const d = mkdtempSync(path.join(os.tmpdir(), 'wylls-link-'));
+  try {
+    symlinkSync(file, path.join(d, 'play')); symlinkSync(path.dirname(path.dirname(file)), path.join(d, 'current'));
+    assert.deepEqual([file, path.join(d, 'play'), path.join(d, 'current', 'bin', 'wylls-mcp-play.mjs')].map(f => startedAs(url, f)), [true, true, true]);
+    assert.deepEqual([undefined, '', d, fileURLToPath(import.meta.url), path.join(d, 'none')].map(f => startedAs(url, f)), [false, false, false, false, false]);
+  } finally { rmSync(d, { recursive: true, force: true }); }
 });

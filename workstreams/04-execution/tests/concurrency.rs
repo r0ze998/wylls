@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
@@ -121,6 +121,15 @@ impl Lcg {
 /// One world, `runs` runs, `n` executor threads with their own store
 /// connections, lossy sends, a feed that duplicates and reverses, and
 /// (optionally) a canceller. Returns the db path and the sim.
+///
+/// The threads run by the machine's scheduler, the chain's clock is this
+/// function's. The clock waits for the threads: by wall time alone the slots
+/// ran ahead of them on a busy machine (they queue for the store's write
+/// lock), and the runs then stopped as they should or were over too soon for
+/// the test. CI saw all three: attempts that expired before they were sent
+/// (AttemptsExhausted), a run at its deadline that had only waited its turn
+/// (Expired), and every later cancel after its run was done ("the race was
+/// not exercised", cancelled 0).
 fn stress(
     name: &str,
     runs: usize,
@@ -147,6 +156,10 @@ fn stress(
             _ => SendFault::LandLater(0),
         });
     }
+    // More attempts than sends that never land: which run draws which fault is
+    // up to the scheduler, and one run could draw three of them.
+    let lost = |f: &&SendFault| **f == SendFault::Timeout;
+    let max_attempts = 1 + w.faults.send.iter().filter(lost).count() as u32;
     let mut ids = vec![];
     let mut specs = vec![];
     for i in 0..runs {
@@ -155,6 +168,7 @@ fn stress(
         let mut sp = spec(&format!("s{i:02}"), &s);
         sp.stock = stock;
         sp.deadline_slot = 2_000;
+        sp.budget.max_attempts = max_attempts;
         ids.push(sp.run_id.clone());
         specs.push(sp);
     }
@@ -171,13 +185,33 @@ fn stress(
     // requested: the race this stress is for (a cancel arriving while its run
     // is in flight) then always happens. Without the gate, a canceller
     // scheduled late on a loaded machine found every run already finished
-    // ("the race was not exercised", cancelled 0). The later cancels keep
-    // their timing and still race the running executors. The clock waits at
+    // ("the race was not exercised", cancelled 0). The later cancels come at
+    // their own slots and still race the running executors. The clock waits at
     // the same gate.
     let go = Arc::new(AtomicBool::new(!cancel));
+    // Which runs are cancelled, and at which slot: the first at the gate, each
+    // other one up to 7 slots after the one before.
+    let mut picks: Vec<(String, u64)> = vec![];
+    if cancel {
+        let mut rng = Lcg(seed ^ 0xC0FFEE);
+        for id in &ids {
+            if rng.next() % 2 == 0 {
+                let wait = rng.next() % 8;
+                let at = picks.last().map_or(0, |last| last.1 + wait);
+                picks.push((id.clone(), at));
+            }
+        }
+    }
+    // What the clock and the threads tell each other: the slots that passed,
+    // the cancels requested, and the slot at which each executor last looked
+    // at the clock (the start of its latest tick).
+    let passed = Arc::new(AtomicU64::new(0));
+    let asked = Arc::new(AtomicU64::new(0));
+    let looked: Arc<Vec<AtomicU64>> = Arc::new((0..n).map(|_| AtomicU64::new(0)).collect());
     let mut threads = vec![];
     for k in 0..n {
         let (db, sim, stop, go) = (db.clone(), sim.clone(), stop.clone(), go.clone());
+        let (passed, looked) = (passed.clone(), looked.clone());
         threads.push(thread::spawn(move || {
             while !go.load(Ordering::SeqCst) && !stop.load(Ordering::SeqCst) {
                 thread::sleep(Duration::from_millis(1));
@@ -189,6 +223,7 @@ fn stress(
             let mut rng = Lcg(seed ^ (k as u64 + 1));
             let mut ticks = 0u64;
             while !stop.load(Ordering::SeqCst) {
+                looked[k].store(passed.load(Ordering::SeqCst), Ordering::SeqCst);
                 ex.tick().expect("tick");
                 ticks += 1;
                 // Stall now and then, long enough for a lease to lapse.
@@ -200,7 +235,8 @@ fn stress(
         }));
     }
     let canceller = cancel.then(|| {
-        let (db, ids, stop, go) = (db.clone(), ids.clone(), stop.clone(), go.clone());
+        let (db, picks, stop, go) = (db.clone(), picks.clone(), stop.clone(), go.clone());
+        let (passed, asked) = (passed.clone(), asked.clone());
         thread::spawn(move || {
             // Opens the gate however this thread ends (a panic included), so the
             // executors and the clock never wait on a canceller that died: the
@@ -213,27 +249,21 @@ fn stress(
             }
             let _open = OpenOnDrop(go.clone());
             let store = Store::open(&db).unwrap();
-            let mut rng = Lcg(seed ^ 0xC0FFEE);
-            let mut picks: Vec<(String, u64)> = vec![];
-            for id in &ids {
-                if rng.next() % 2 == 0 {
-                    picks.push((id.clone(), rng.next() % 4_000));
-                }
-            }
-            for (i, (id, wait)) in picks.iter().enumerate() {
-                if i > 0 {
-                    thread::sleep(Duration::from_micros(*wait));
-                }
-                let at = store.request_cancel(id).unwrap();
-                if i == 0 {
-                    assert!(
-                        at.is_some_and(|s| !s.terminal()),
-                        "{id}: the first cancel finds its run in flight ({at:?})"
-                    );
-                    go.store(true, Ordering::SeqCst);
+            for (i, (id, at)) in picks.iter().enumerate() {
+                while passed.load(Ordering::SeqCst) < *at && !stop.load(Ordering::SeqCst) {
+                    thread::sleep(Duration::from_micros(50));
                 }
                 if stop.load(Ordering::SeqCst) {
                     break;
+                }
+                let found = store.request_cancel(id).unwrap();
+                asked.fetch_add(1, Ordering::SeqCst);
+                if i == 0 {
+                    assert!(
+                        found.is_some_and(|s| !s.terminal()),
+                        "{id}: the first cancel finds its run in flight ({found:?})"
+                    );
+                    go.store(true, Ordering::SeqCst);
                 }
             }
             // The run cancelled before the gate opened: not a race.
@@ -246,9 +276,24 @@ fn stress(
     while !go.load(Ordering::SeqCst) {
         thread::sleep(Duration::from_millis(1));
     }
-    for _ in 0..4_000 {
+    // A slot passes when no executor is 10 slots behind (three leases, so one
+    // that stalls still loses its lease; a sixth of an attempt's validity, so
+    // what it signed can still land) and every cancel due by now was asked for
+    // (the executors go on meanwhile). A thread that died is not waited for:
+    // its join() below tells why it died.
+    let may_pass = |slot: u64| {
+        let due = picks.iter().filter(|p| p.1 <= slot).count() as u64;
+        let near = |l: &AtomicU64| slot < l.load(Ordering::SeqCst) + 10;
+        let over = canceller.as_ref().is_none_or(|c| c.is_finished());
+        looked.iter().all(near) && (over || asked.load(Ordering::SeqCst) >= due)
+    };
+    for slot in 0..4_000 {
         thread::sleep(Duration::from_micros(500));
+        while !may_pass(slot) && !threads.iter().any(|t| t.is_finished()) {
+            thread::sleep(Duration::from_micros(100));
+        }
         sim.with(|w| w.advance(1));
+        passed.store(slot + 1, Ordering::SeqCst);
         let open = ids
             .iter()
             .filter(|id| {

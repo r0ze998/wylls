@@ -97,7 +97,8 @@ test('F2 the guide\'s names and numbers are the game\'s own tables', () => {
     assert.deepEqual([g.makes, g.perHour, g.cost], [b.resource === 'Horses' ? 'Arms' : b.resource, b.perHour, named(b.cost)], g.name);
   }
   const R = GUIDE.rules, has = (text, ...parts) => { for (const p of parts) assert.ok(text.includes(String(p)), `${p} in: ${text}`); };
-  has(R.village.basePerHour, `Food ${BASE_PROD[0]}`, `Wood ${BASE_PROD[1]}`, `Stone ${BASE_PROD[2]}`, `Gold ${BASE_PROD[5]}`, `Science ${BASE_PROD[6]}`, `about ${ORE_BASE_PER_HOUR}`);
+  has(R.village.basePerHour, `Food ${BASE_PROD[0]}`, `Wood ${BASE_PROD[1]}`, `Stone ${BASE_PROD[2]}`, `Gold ${BASE_PROD[5]}`, `Science ${BASE_PROD[6]}`, `${ORE_BASE_PER_HOUR} to ${ORE_BASE_PER_HOUR + 30}`);
+  assert.match(R.siege, /first village/); assert.match(R.march, /bridge/); assert.match(R.camp, /bridge/); assert.match(GUIDE.start.whatYouCanDo.play, /attack/);
   has(R.village.tiers, QUEUE_SLOTS.join(', '), STORE_CAP.map(n => n.toLocaleString('en-US')).join(', '));
   for (const up of TIER_UP.filter(Boolean)) has(R.village.tiers.replace(/ (Wood|Stone|Gold)/g, ''), `${[up.cost[1], up.cost[2], up.cost[5]].map(n => n.toLocaleString('en-US')).join(' + ')} (${up.secs / 3600} h)`);
   has(R.village.walls, `+${WALLS.step}`, `${WALLS.stone} Stone`, `${WALLS.secs / 3600} hours`, WALLS.max.toLocaleString('en-US'));
@@ -156,10 +157,10 @@ test('F5 a healthy world is up to date; an unread clock or an old one is said, n
   const at = async (turn, o) => { const s = await serverAt(turn, o); try { return (await s.tool(o?.tool ?? 'get_nations', {})).out.asOf; } finally { await s.close(); } };
   for (const turn of [80, 81, 82]) { const a = await at(turn); assert.deepEqual([a.turnsBehind, a.says.startsWith('Up to date')], [turn - 79, true]); }
   assert.match((await at(83)).says, /^Behind/);
-  // the standings are counted once an hour: they say their own turn, not the world's, and an hour behind is their usual state
-  const hourly = { state: { ...world(), standings: { v: 1, bell: 77, factions: [] } }, tool: 'get_standings' };
-  assert.deepEqual([(await at(86, hourly)).turn, (await at(86, hourly)).says.slice(0, 10)], [77, 'Up to date']);
-  assert.match((await at(87, hourly)).says, /^Behind/);
+  // the standings say their own turn, not the world's; the herald writes them again with every settled turn (standings.rs)
+  const stand = { state: { ...world(), standings: { v: 1, bell: 77, factions: [] } }, tool: 'get_standings' };
+  assert.deepEqual([(await at(80, stand)).turn, (await at(80, stand)).says], [77, 'Up to date: turns settle a little after they end.']);
+  assert.match((await at(81, stand)).says, /^Behind/);
   const unread = await at(null);
   assert.deepEqual([unread.turn, unread.clockTurn, unread.turnsBehind], [79, null, null]);
   assert.match(unread.says, /not known how old/);
