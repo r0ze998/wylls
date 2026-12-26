@@ -4668,6 +4668,8 @@ function cycleHolding(dir) {
 
 /** Close the drawer ("Map", the drawer's ×, Escape): back to the world. */
 function shutDrawer({ focus = false } = {}) {
+  // (lane6, 2026-12-26) The order card goes as its own 「やめる」 puts it away. The order stood on, so the card was back at once: its × and Escape did nothing
+  if (FS.mode === 'play' && FS.compose && !FS.compose.sending && drawerOf(FS)?.kind === 'march') ACTIONS['compose-close']();
   clearInspection(FS); clearOutbound(FS);
   // the details of what the hand holds were open: they close, the hand keeps its thing
   if (FS.mode === 'play' && FS.inspectOpen && drawerOf(FS)?.kind === 'inspect' && hand.subjectOf(FS)) { FS.inspectOpen = false; invalidate('map', 'panel', 'tabs', 'rail'); if (focus) handEl?.querySelector('.hand-btn')?.focus?.({ preventScroll: true }); return; }
@@ -4888,6 +4890,8 @@ export const HUD_ACTIONS = {
     const open = drawerOf(FS)?.kind === d.tab;
     // on a phone a press on the open tab while the sheet rests at its peek lifts the sheet instead
     if (open && phone() && sheetRef?.state() === 'peek') { sheetRef.set('half'); return; }
+    // ("Map" pressed under the order card: the order stays, as before)
+    if (d.tab === 'map' && open === false && drawerOf(FS)?.kind === 'march') return;
     if (d.tab === 'map' || open) { shutDrawer(); return; }
     FS.report = null; FS.practice = null; FS.guideOpen = false;
     ackHomeGrant();

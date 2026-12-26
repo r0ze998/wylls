@@ -7,7 +7,8 @@ import { readFileSync } from 'node:fs';
 import * as W from '../screens/world.mjs';
 import { createHeadlessMatch } from '../mcp/headless-match.mjs';
 import { decode } from '../../permutation-server/web/frontier/fcodec.mjs';
-import { checkMarch } from '../../permutation-server/web/frontier/fmarch.mjs';
+import { checkMarch, sendMarch } from '../../permutation-server/web/frontier/fmarch.mjs';
+import { statusOf } from '../../permutation-server/web/frontier/hud/status.mjs';
 import { clientText } from '../../permutation-server/web/frontier/fi18n.mjs';
 import { composerMarch, destShieldedOf } from '../../permutation-server/web/frontier/screens/march.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
@@ -64,4 +65,22 @@ test('the words, in both languages', () => {
   setLang('en');
   assert.equal(clientText('Shielded'), 'That village is shielded.');
   assert.equal(clientText('OwnShielded'), 'While your own village is shielded, it cannot march on another nation\'s village');
+});
+
+// ------------------------------------------------------------------ a refusal for good (written by lane 6, 2026-12-26)
+// The answer of the War's order limit says `retry: false`; every other order passes the world's whole answer on, sendMarch kept only
+// its code and words. So the notice of a refused march offered "Try again", which could only be refused again.
+const bytes = n => new Uint8Array(n).fill(7);
+const march = { season: SEASON, nowBell: 41, resolvedNext: 40, holding: { state: 2, p: 2, q: 0, site: 0, faction: 0, transit: [{ state: 0 }, { state: 0 }] }, host: { id: 7n, tile: 3, troops: 100_000, unit: 0, state: 1, pendOp: 0, stamina: 120, staminaValue: 120, staminaBell: 41 },
+  dest: { p: 2, q: 0, tile: 33 }, route: { dirs: [0], provinces: [{ p: 2, q: 0 }], secs: 600 }, earliest: null, arriveBell: 43, stance: 1, retreat: { choice: 'never' }, tip: 14_671n, holdingAddress: 'h' };
+const send = answer => { const m = new Map(); return sendMarch(march, { seal: async () => ({ ok: true, salt: bytes(16), commit: bytes(32), sealRoot: bytes(32), ctHash: bytes(32), seal: bytes(80), round: 1 }), clock: { genesisTs: 0 }, publicKey: null, bookKey: 'k', session: null, accounts: null,
+  storage: { get: k => m.get(k) ?? null, set: (k, v) => { m.set(k, v); return true; } }, submit: async () => answer, track: async () => ({ ok: true }) }); };
+
+test('a refusal for good stays one: the march\'s answer keeps `retry: false`, and the notice has no "Try again"', async () => {
+  const problems = checkMarch(march); assert.deepEqual(problems, [], problems.join());
+  const r = await send({ ok: false, code: 'QuotaExceeded', error: 'no more', retry: false, turns: 32 });
+  assert.deepEqual([r.ok, r.step, r.code, r.retry], [false, 'sent', 'QuotaExceeded', false]);
+  assert.equal(statusOf({ notice: { ...r, busy: false, unsent: 'march-send' }, compose: null }, { canRetry: true })?.retry, false);
+  // any other refusal is as before: nothing is said about trying again
+  assert.equal(Object.hasOwn(await send({ ok: false, code: 'TipNotPreset' }), 'retry'), false);
 });
