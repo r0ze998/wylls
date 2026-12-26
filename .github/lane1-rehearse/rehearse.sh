@@ -2,7 +2,7 @@
 # The rehearsal of World 4's repair (never merged): rehearse.sh, from the repository's root. SHARED=0|1.
 set -uo pipefail
 export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=1 CARGO_TERM_COLOR=never RUST_BACKTRACE=1
-export WORLD4_COPY="$PWD/copy" BACK=20 SOL=45 HOURS=19 AFTER=3
+export WORLD4_COPY="$PWD/copy" BACK=44 SOL=45 HOURS=42 AFTER=42
 [ "$SHARED" = 0 ] && unset SHARED
 head -1 copy/world.txt; wc -l copy/world.txt copy/transactions.jsonl; cat copy/state
 cd frontier-node || exit 1

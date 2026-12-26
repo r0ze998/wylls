@@ -289,6 +289,13 @@ async fn the_repair_of_world_4() {
             "REPAIR hour {h}: {left} turns behind, provinces {} turns apart, {:.3} SOL out of the wallets, {} anchors, {} caches, {archives} archives; errors {:?}",
             r.apart_now(), full - money(&r), count(&r, magic::BELL_ANCHOR), count(&r, magic::SEED_CACHE), r.errors
         ));
+        let kinds = [magic::PROVINCE, b"PSFXWPV1", b"PSF1RING", b"PSFXWRS1"];
+        let [near, wide, rings, wide_rings] = kinds.map(|m| count(&r, m));
+        let passes = r.passes.iter().filter(|p| p.0 + TURN * 6 >= at);
+        let most = passes.map(|p| p.1.as_secs()).max();
+        say(&format!(
+            "REPAIR   hour {h}: {near} ordinary and {wide} wide provinces, {rings} and {wide_rings} rings; the longest pass {most:?} s"
+        ));
         then += u32::from(left <= 2);
         if then > knob("AFTER", 3) as u32 {
             break;

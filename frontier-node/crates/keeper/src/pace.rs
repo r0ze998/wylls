@@ -677,10 +677,11 @@ impl Chain {
                     let a = real::to_acc(a);
                     if a.data.starts_with(magic::PROVINCE) && !self.provinces.contains(k) {
                         self.provinces.push(*k);
-                        self.others.insert(
-                            format!("opened a province at turn {}", c.at.as_secs() / 600),
-                            1,
-                        );
+                        let day = c.at.as_secs() / 86_400;
+                        *self
+                            .others
+                            .entry(format!("ordinary provinces opened on day {day}"))
+                            .or_default() += 1;
                     }
                     self.accounts.insert(*k, a);
                 }
@@ -1166,7 +1167,11 @@ impl Chain {
         } else {
             limit
         };
-        let others = if paid { 0 } else { others };
+        let others = if paid {
+            0
+        } else {
+            others.min(knob("OTHERS", 9))
+        };
         let takes = (at < *burst || paid) && recent.len() + others < limit;
         if takes {
             recent.push_back(at);
@@ -1706,6 +1711,10 @@ fn config(program: Address) -> KeeperConfig {
     c.delay_floor = 50_000_000;
     c.lazy_provinces = true;
     c.provinces_reach = 3;
+    if real::ON.load(std::sync::atomic::Ordering::Relaxed) {
+        (c.extend, c.extend_max_ring) = (true, 128);
+        (c.rim_per_wedge, c.wide_rings, c.wide_per_wedge) = (6, 3, 6);
+    }
     let mut roles = vec![
         "beacon",
         "archive",
