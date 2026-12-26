@@ -2411,6 +2411,18 @@ mod tests {
         w.after(5);
         assert_eq!(w.round().await, vec![]);
         assert_eq!(w.words(&m), "revealed");
+        w.port.put(place, there.clone());
+        // One that the process before this one revealed: the feed does not
+        // show it yet, and this one has sent nothing. It saw it in its place
+        // once; the next answer comes from a node that is behind.
+        w.duty = ExpeditionDuty::default();
+        w.after(5);
+        assert_eq!(w.round().await, vec![]);
+        assert_eq!(w.words(&m), "revealed");
+        w.port.accounts.lock().unwrap().remove(&place);
+        w.after(5);
+        assert_eq!(w.round().await, vec![]);
+        assert_eq!(w.words(&m), "revealed");
         w.port.put(place, there);
         // One another keeper revealed after this one had given it up.
         let why = "refused".to_string();
