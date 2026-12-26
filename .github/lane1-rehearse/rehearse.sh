@@ -12,6 +12,9 @@ said=$RUNNER_TEMP/said.txt; began=$(date +%s)
 cargo test --locked -p keeper --features playable-lane --lib -- --exact pace::real::the_repair_of_world_4 --include-ignored --nocapture > "$said" 2>&1; code=$?
 echo "== $(( $(date +%s) - began )) s, $(wc -l < "$said") lines, exit $code"
 grep -E '^ *(REPAIR|COPY|OTHER|MOST|taken|the earlier)|passes, p50|the longest pass|seconds a turn|calls a turn|transactions a turn|^test |panicked' "$said" | cut -c1-1800
+echo "== the rim"; grep -E '^RIM ' "$said" | cut -c1-240
+f=$(ls -1 "$WORLD4_COPY"/rim-*.txt 2>/dev/null | head -1)
+if [ -n "$f" ]; then echo "== the rim's file, gzip and base64 ($(wc -l < "$f") lines)"; gzip -9c "$f" | base64 -w 3000 | sed 's/^/RIMFILE /'; echo "== end of the rim's file"; fi
 echo "== what the keeper said, by its first words"
 grep -vE '^ *(REPAIR|COPY|OTHER|MOST)' "$said" | sed -E 's/[0-9]+/N/g' | cut -c1-110 | sort | uniq -c | sort -rn | head -70
 echo "== the last lines"; tail -40 "$said" | cut -c1-1200

@@ -91,6 +91,7 @@ fn copy(dir: &Path) -> (Chain, u64, i64) {
     );
     let mut c = chain(37, 0, 0, 0, 172_800);
     c.program = program;
+    c.rng = StdRng::seed_from_u64(knob("SEED", 37) as u64);
     (c.accounts, c.provinces, c.said) = (HashMap::new(), vec![], vec![]);
     let mut svm = litesvm::LiteSVM::new()
         .with_sigverify(false)
@@ -361,8 +362,9 @@ async fn the_repair_of_world_4() {
         paid: false,
     };
     let full = money(&r);
-    let mut then = 0;
+    let (mut then, mut gone_on) = (0, 0);
     say(&format!("REPAIR {full:.3} SOL in the wallets"));
+    BEGAN.store(begin.as_millis() as u64, Ordering::Relaxed);
     for h in 1..=knob("HOURS", 19) as u32 {
         let at = begin + TURN * 6 * h;
         r.until(at).await;
@@ -423,8 +425,23 @@ async fn the_repair_of_world_4() {
             r.k.beacon.anchors.len(),
             r.k.beacon.late.len()
         ));
-        if left <= 2 && then == 0 {
-            keep(&dir, &r.node.chain(), at.as_secs() / TURN.as_secs(), left);
+        if WATCH.get().is_none() {
+            let c = r.node.chain();
+            let fr = c
+                .accounts
+                .values()
+                .find(|a| a.data.starts_with(magic::FRONTIER))
+                .expect("the Frontier");
+            let rings = u16::from_le_bytes([fr.data[64], fr.data[65]]);
+            if rings >= knob("RIM_FROM", 118) as u16 {
+                watch(&dir, &c, at);
+            }
+        }
+        if wide >= 108 {
+            gone_on += 1;
+            if gone_on > 1 {
+                break;
+            }
         }
         then += u32::from(left <= 2);
         if then > knob("AFTER", 3) as u32 {
@@ -502,4 +519,155 @@ reveal_floor = 36000000
         "SETTINGS {:?}; gaps {:?} and {:?} ms",
         c.rpc, c.rpc_min_gap_ms, c.rpc_feed_gap_ms
     ));
+}
+
+static BEGAN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// The file of what is seen at the rim, and what the herald has not read yet.
+static WATCH: OnceLock<Mutex<(std::fs::File, Vec<(usize, String)>)>> = OnceLock::new();
+
+fn hms(at: Duration) -> String {
+    let s = (at.as_millis() as u64).saturating_sub(BEGAN.load(Ordering::Relaxed)) / 1_000;
+    format!("{}:{:02}:{:02}", s / 3_600, s / 60 % 60, s % 60)
+}
+
+/// From now on: the world as it is (but anchors, caches, archives) into the file, then every write that [`seen`] keeps.
+fn watch(dir: &Path, c: &Chain, at: Duration) {
+    use std::io::Write as _;
+    let mut f =
+        std::fs::File::create(dir.join(format!("rim-{}.txt", std::process::id()))).expect("a file");
+    let short = [magic::BELL_ANCHOR, magic::SEED_CACHE, b"PSF1ARCH"];
+    let mut all: Vec<_> = c
+        .accounts
+        .iter()
+        .filter(|(_, a)| a.owner == c.program)
+        .collect();
+    all.retain(|(_, a)| !short.iter().any(|m| a.data.starts_with(*m)));
+    all.sort_by_key(|(k, _)| k.to_string());
+    writeln!(
+        f,
+        "T {} {} {}",
+        at.as_millis(),
+        unix_at(at),
+        BEGAN.load(Ordering::Relaxed)
+    )
+    .unwrap();
+    for (k, a) in all {
+        writeln!(
+            f,
+            "B {k} {} {} {}",
+            a.lamports,
+            a.owner,
+            B64.encode(&a.data)
+        )
+        .unwrap();
+    }
+    say(&format!(
+        "RIM {}: watching from turn {} on",
+        hms(at),
+        at.as_secs() / TURN.as_secs()
+    ));
+    let _ = WATCH.set(Mutex::new((f, vec![])));
+}
+
+/// A write that has landed: rings, their seeds, new provinces of the ordinary and the wide land.
+pub(super) fn seen(
+    (nth, settled): (usize, usize),
+    c: &Ctx,
+    k: &Address,
+    was: Option<&Account>,
+    a: &Account,
+) {
+    use std::io::Write as _;
+    let Some(w) = WATCH.get() else { return };
+    let ring = |p: i64, q: i64| (p.abs() + q.abs() + (p + q).abs()) / 2;
+    let at16 = |d: &[u8], o: usize| i16::from_le_bytes([d[o], d[o + 1]]) as i64;
+    let d = &a.data;
+    let what = if d.starts_with(magic::FRONTIER) {
+        let n = |d: &[u8]| {
+            (
+                u16::from_le_bytes([d[64], d[65]]),
+                u16::from_le_bytes([d[66], d[67]]),
+            )
+        };
+        let before = was.map(|x| n(&x.data));
+        if before == Some(n(d)) {
+            return;
+        }
+        format!("rings opened {} (the outermost allowed {})", n(d).0, n(d).1)
+    } else if d.starts_with(b"PSF1RING") {
+        if was.is_some_and(|x| x.data == *d) {
+            return;
+        }
+        let ring = u16::from_le_bytes([d[16], d[17]]);
+        let n = |x: &[u8]| u16::from_le_bytes([x[72], x[73]]);
+        if was.is_some_and(|x| n(&x.data) != n(d)) {
+            format!("ring {ring} counts {} provinces", n(d))
+        } else {
+            format!(
+                "ring {ring} {}",
+                ["?", "asked for its seed", "has its seed"][d[18].min(2) as usize]
+            )
+        }
+    } else if d.starts_with(b"PSFXWRS1") {
+        if was.is_some_and(|x| x.data == *d) {
+            return;
+        }
+        format!(
+            "wide ring seed: {}",
+            if was.is_some() {
+                "changed"
+            } else {
+                "asked for"
+            }
+        )
+    } else if (d.starts_with(magic::PROVINCE) || d.starts_with(b"PSFXWPV1")) && was.is_none() {
+        let (p, q) = (at16(d, 64), at16(d, 66));
+        format!(
+            "{} province ({p},{q}) of ring {}",
+            if d.starts_with(magic::PROVINCE) {
+                "ordinary"
+            } else {
+                "wide"
+            },
+            ring(p, q)
+        )
+    } else {
+        return;
+    };
+    let mut w = w.lock().unwrap();
+    let turn = c.at.as_secs() / TURN.as_secs();
+    writeln!(
+        w.0,
+        "E {} {} {nth} {turn} {settled} {k} {} {} {}",
+        c.at.as_millis(),
+        c.now,
+        a.lamports,
+        a.owner,
+        B64.encode(d)
+    )
+    .unwrap();
+    say(&format!(
+        "RIM {} turn {turn}, settled {settled}: {what}",
+        hms(c.at)
+    ));
+    w.1.push((nth, what));
+}
+
+/// The herald has read (and captured) the first `n` transactions by `at`.
+pub(super) fn herald_has(n: usize, at: Duration) {
+    use std::io::Write as _;
+    let Some(w) = WATCH.get() else { return };
+    let mut w = w.lock().unwrap();
+    if w.1.iter().any(|x| x.0 < n) {
+        let (done, left): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut w.1).into_iter().partition(|x| x.0 < n);
+        w.1 = left;
+        writeln!(w.0, "H {} {n}", at.as_millis()).unwrap();
+        say(&format!(
+            "RIM {}: the herald has {} of these, the last: {}",
+            hms(at),
+            done.len(),
+            done.last().unwrap().1
+        ));
+    }
 }

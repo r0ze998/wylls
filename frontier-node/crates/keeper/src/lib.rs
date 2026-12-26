@@ -4070,8 +4070,20 @@ mod tests {
         assert_eq!(k.journal.as_ref().unwrap().in_flight().unwrap().len(), 1);
     }
 
+    /// From which slots on a keeper has asked for the balances of its wallets.
+    /// (What it reads behind them, as the rent, may be of any slot.)
+    fn wallets_asked_from(k: &Tg6Keeper) -> Vec<u64> {
+        let wallets = k.payers.all_addresses();
+        let calls = k.port.calls.lock().unwrap();
+        let slots = k.port.min_context_slots.lock().unwrap();
+        assert_eq!(calls.len(), slots.len());
+        let reads = calls.iter().zip(slots.iter());
+        let asked = reads.filter(|(keys, _)| keys.iter().any(|a| wallets.contains(a)));
+        asked.map(|(_, slot)| *slot).collect()
+    }
+
     #[tokio::test]
-    async fn legacy_expired_care_requires_finalized_reconciliation() {
+    async fn fkc_legacy_expired_care_requires_finalized_reconciliation() {
         let program = Address::new_from_array([0x5f; 32]);
         let mut cfg = KeeperConfig::new(program, 7, Address::new_from_array([0xbe; 32]));
         cfg.roles.clear();
@@ -4084,12 +4096,12 @@ mod tests {
         journal.record_attempt(&attempt).unwrap();
         let port = crate::testkit::FakePort::default();
         port.set_clock(200, 1_000);
-        let mut k = Keeper::new(
+        let mut k = Keeper::with_payer_keys(
             cfg,
             port,
-            crate::testkit::FakeDrand::new(),
-            &[1; 32],
+            crate::testkit::PublicDrand,
             Some(journal),
+            crate::testkit::FakeSigner::payer,
         )
         .unwrap();
         k.start().await.unwrap();
@@ -4122,11 +4134,14 @@ mod tests {
             .has_expired_attempt(PAYER_CARE_KIND)
             .unwrap());
         assert_eq!(k.engine.care_settled_slot(), Some(199));
-        assert_eq!(k.port.min_context_slots.lock().unwrap().last(), Some(&199));
+        assert_eq!(wallets_asked_from(&k).last(), Some(&199));
     }
 
+    /// A top-up failed in slot 95 and the keeper starts again: a node that is
+    /// behind still shows the wallets as they were before it, and from old
+    /// balances the same transfer could be paid twice.
     #[tokio::test]
-    async fn finalized_failed_care_requires_fresh_fee_balance_at_restart() {
+    async fn fkc_finalized_failed_care_requires_fresh_fee_balance_at_restart() {
         use std::sync::atomic::Ordering;
 
         let program = Address::new_from_array([0x5f; 32]);
@@ -4148,12 +4163,12 @@ mod tests {
                 code: None,
             },
         );
-        let mut k = Keeper::new(
+        let mut k = Keeper::with_payer_keys(
             cfg,
             port,
-            crate::testkit::FakeDrand::new(),
-            &[1; 32],
+            crate::testkit::PublicDrand,
             Some(journal),
+            crate::testkit::FakeSigner::payer,
         )
         .unwrap();
         assert!(k
@@ -4164,7 +4179,7 @@ mod tests {
         assert_eq!(k.engine.care_settled_slot(), Some(95));
         k.port.max_context_slot.store(101, Ordering::SeqCst);
         assert_eq!(k.start().await.unwrap(), 0);
-        assert_eq!(k.port.min_context_slots.lock().unwrap().last(), Some(&95));
+        assert_eq!(wallets_asked_from(&k), [95, 95], "one read in each start");
         assert_eq!(
             k.journal
                 .as_ref()
