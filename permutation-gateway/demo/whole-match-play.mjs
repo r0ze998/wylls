@@ -37,7 +37,7 @@ import { base, pairKey, sha256 } from '../../scripts/playtest/lib/record.mjs';
 import { summarize } from '../../scripts/playtest/lib/report.mjs';
 import { appendPartial, MATCHES, pageDigest, readPartial, writeSet, writeSums } from '../../scripts/playtest/lib/store.mjs';
 import { describeTree, REPO } from '../../scripts/playtest/lib/tree.mjs';
-import { castleOf, fits, pageNotes, pickOf, samePrompt, stuckWhy, wantsOf } from '../../scripts/playtest/lib/pagenotes.mjs';
+import { atRest, castleOf, fits, pageNotes, pickOf, samePrompt, stuckWhy, wantsOf } from '../../scripts/playtest/lib/pagenotes.mjs';
 import { pageJobs, withBeat } from '../../scripts/playtest/lib/jobs.mjs';
 import { serveStatic } from './serve.mjs';
 import { playerEyes } from './whole-match-eyes.mjs';
@@ -193,6 +193,7 @@ async function playMatch(srv, browser, watch, { device, seat, seed }, log, beat)
       await sleep(400);
       const bad = (await wm('answers', before)).refused;
       if (bad.length) { const said = await wm('notices'); (row.refused ??= []).push({ prompt: p.label, kind: p.kind, orders: bad, said }); row.stuck ??= { prompt: p.label, kind: p.kind, why: 'refused', orders: bad, said }; }
+      await promptAtRest();
       let q = await wm('prompt');
       // (a guess the page took is followed by the next one, or by none; the same one still standing: it led nowhere)
       if (wantsOf(p).note) { for (let i = 0; i < 10 && samePrompt(p, q); i++) { await sleep(200); q = await wm('prompt'); } if (samePrompt(p, q)) row.stuck ??= { prompt: p.label, kind: p.kind, why: 'nothing' }; }
@@ -232,8 +233,7 @@ async function playMatch(srv, browser, watch, { device, seat, seed }, log, beat)
       if (clock.late) continue;
     }
     await sleep(WAIT);
-    // (the page reads the new turn in its own time: its suggestion is taken when it has stood still for a moment)
-    for (let i = 0, was = null, still = 0; i < 14 && still < 3; i++) { const q = await wm('prompt'), k = `${q?.id}|${q?.label}|${q?.how}`; still = k === was ? still + 1 : 0; was = k; await sleep(180); }
+    await promptAtRest();
   }
   end ??= await world();
   at = 'the end of the match';
@@ -280,17 +280,34 @@ async function playMatch(srv, browser, watch, { device, seat, seed }, log, beat)
     return sentAny;
   }
 
+  /** The castle to press once the map has come to rest: it flies after a press, longer on a busy machine, and a press meanwhile lands beside the castle. */
+  async function castleAtRest(looks) {
+    let c = null;
+    for (let i = 0; i < looks; i++) {
+      const was = c;
+      c = castleOf(await page.evaluate(() => globalThis.__wmCastles()));
+      if (atRest(was, c)) break;
+      await sleep(150);
+    }
+    return c;
+  }
+  /** The page reads a new turn, and what an order changed, in its own time: its suggestion is taken when it has stood still for a moment. */
+  async function promptAtRest() {
+    for (let i = 0, was = null, still = 0; i < 14 && still < 3; i++) { const q = await wm('prompt'), k = `${q?.id}|${q?.label}|${q?.how}`; still = k === was ? still + 1 : 0; was = k; await sleep(180); }
+  }
+
   /**
    * The order card asks for a place on the map: press the nearest castle of another nation where it stands on the screen (castleOf);
-   * none in the picture: the card's own way to a far place first (it zooms out; a press there brings the place nearer, the
-   * next one chooses it). → whether the card has a destination now.
+   * none in the picture: the card's own way to a far place first (it zooms out; pressed once more when the map did not follow;
+   * a press there brings the place nearer, the next one chooses it). → whether the card has a destination now.
    */
   async function pressMap(row) {
-    for (let n = 0; n < 4; n++) {
-      const c = castleOf(await page.evaluate(() => globalThis.__wmCastles()));
+    let zooms = 0;
+    for (let n = 0; n < 5; n++) {
+      const c = await castleAtRest(n ? 30 : 5);
       if (c) row.presses.push({ on: 'map', text: `the castle of nation ${c.nation}`, gave: await pressAt(c) });
       else {
-        const far = (await wm('controls')).find(x => x.act === 'hand-far' && x.how === 'seen' && !x.off), at = far && n === 0 ? await wm('spot', far.i) : null;
+        const far = (await wm('controls')).find(x => x.act === 'hand-far' && x.how === 'seen' && !x.off), at = far && zooms++ < 2 ? await wm('spot', far.i) : null;
         if (!at || at.how) return false;
         row.presses.push({ on: far.act, text: far.text, gave: await pressAt(at) });
       }

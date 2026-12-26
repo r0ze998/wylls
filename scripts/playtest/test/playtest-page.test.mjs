@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { playerEyes } from '../../../permutation-gateway/demo/whole-match-eyes.mjs';
-import { castleOf, fits, pageNotes, pickOf, promptName, REPEAT_FROM, samePrompt, stuckWhy, wantsOf } from '../lib/pagenotes.mjs';
+import { atRest, castleOf, fits, pageNotes, pickOf, promptName, REPEAT_FROM, samePrompt, stuckWhy, wantsOf } from '../lib/pagenotes.mjs';
 import { onThePage } from '../lib/report.mjs';
 
 const first = (label, x = {}) => wantsOf({ kind: 'guide', label, ...x }).acts[0];
@@ -42,6 +42,13 @@ test('an army is sent to the nearest castle on the screen where none of the play
   assert.equal(castleOf([held, away, near, next]), near, 'the castle the army stands on is no place to march to, and one outside the picture cannot be pressed');
   assert.equal(castleOf([held, away]), null, 'with no other castle in the picture the card\'s own way to a far place is next');
   assert.equal(castleOf([]), null);
+});
+test('a castle is pressed when the map has come to rest, not while it flies past', () => {
+  const c = { nation: 5, x: 700, y: 210 };
+  assert.equal(atRest(c, { ...c, x: 700.4 }), true);
+  assert.equal(atRest(c, { ...c, x: 640 }), false, 'the map still moves');
+  assert.equal(atRest(c, { ...c, nation: 1 }), false, 'another castle has come nearer');
+  assert.deepEqual([atRest(null, c), atRest(c, null), atRest(null, null)], [false, false, false], 'one look alone says nothing');
 });
 test('an order the game refused is written down with what the page said, and is no followed suggestion', () => {
   const lib = [{ id: 'path:science', kind: 'path', label: 'Science: Build a Library (best tile)' }], no = { prompt: 'Science: Build a Library (best tile)', orders: ['Build:Insufficient'], said: ['Not enough wood'] };
