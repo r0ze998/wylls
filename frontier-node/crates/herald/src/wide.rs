@@ -117,6 +117,11 @@ impl WideIndex {
         })
     }
 
+    /// The captured wide Provinces, each with its account's address.
+    pub(crate) fn captured_provinces(&self) -> impl Iterator<Item = (WideCoord, [u8; 32])> + '_ {
+        self.provinces.iter().map(|(at, key)| (*at, *key))
+    }
+
     fn remove_inventory(&mut self, key: &[u8; 32]) {
         if let Some(binding) = self.inventory_of.remove(key) {
             if let Some(keys) = self.inventory.get_mut(&binding) {

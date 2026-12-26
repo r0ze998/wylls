@@ -438,6 +438,9 @@ pub mod err {
     pub const TRANSIT_STATE: u32 = E::TransitState.code();
     pub const COMMIT_MISMATCH: u32 = E::CommitMismatch.code();
     pub const NEED_ARRIVAL_DAY: u32 = E::NeedArrivalDay.code();
+    /// The payer cannot pay for what the instruction creates (or the village
+    /// for what it wants).
+    pub const INSUFFICIENT: u32 = E::Insufficient.code();
     pub const DEPARTURE_UNSETTLED: u32 = E::DepartureUnsettled.code();
     pub const OUT_OF_ORDER: u32 = E::OutOfOrder.code();
     pub const NOT_QUIET: u32 = E::NotQuiet.code();

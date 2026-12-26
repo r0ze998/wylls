@@ -275,14 +275,23 @@ async fn a_request_that_reached_the_relay_is_not_retried() {
     );
 }
 
+/// An address nobody listens on, and that no other test is given when it
+/// asks for a free port: the system takes those from 32768 on (macOS: 49152).
+/// A free one that was let go went to another test's relay, which answered
+/// here (CI, 2026-12-26).
+fn closed() -> SocketAddr {
+    (20_000 + std::process::id() as u16 % 10_000..)
+        .map(|port| SocketAddr::from(([127, 0, 0, 1], port)))
+        .find(|a| TcpListener::bind(a).is_ok())
+        .unwrap()
+}
+
 /// A refused connect sent nothing, so it is tried once more: a relay that
 /// is listening again by then answers. A relay still down is one 502.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_refused_connect_is_tried_once_more() {
-    let l = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = l.local_addr().unwrap().port();
-    drop(l);
-    let h = herald("gw-refused", format!("127.0.0.1:{port}")).await;
+    let addr = closed();
+    let h = herald("gw-refused", addr.to_string()).await;
     let (status, v) = post(h, "/gw/f/nudge", NUDGE).await;
     assert_eq!(
         (status, v["code"].as_str()),
@@ -291,9 +300,6 @@ async fn a_refused_connect_is_tried_once_more() {
 
     // The relay comes back between the two tries: the herald waits
     // GW_RECONNECT_PAUSE (200 ms) after the refusal; it is back after 20 ms.
-    let l = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = l.local_addr().unwrap();
-    drop(l);
     let h = herald("gw-refused-back", addr.to_string()).await;
     let up = std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(20));
