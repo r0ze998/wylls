@@ -592,4 +592,6 @@ export default {
   "ほかの目標（大建造物）は、この世界にはまだありません": "The other goal (wonder) is not in this world yet",
   // (launch-lane3: an order the operator did not pay, should fagain-text.mjs not have come: fi18n.mjs failureText)
   'いまは送れませんでした。': 'It could not be sent just now.',
+  // (2026-12-26: a march on another nation's village while one's own is shielded — fi18n.mjs OwnShielded)
+  '自分の村が保護中のあいだは、ほかの国の村へ進軍できません': 'While your own village is shielded, it cannot march on another nation\'s village',
 };

@@ -33,7 +33,7 @@ import { settled, copyNumber, buildSecs, doneAfterQueue, grownSince, ITEM_TIER_U
 import { exploreResultTurn, exploreResultWords } from './hud/orderparts.mjs';
 import { planTicket } from './fjoin.mjs';
 import { toggleTile } from './screens/explore.mjs';
-import { composerArrival, composerMarch, destOpenOf, routeArrival } from './screens/march.mjs';
+import { composerArrival, composerMarch, draftHostNow, destOpenOf, routeArrival } from './screens/march.mjs';
 import { intentOf as pendingIntentOf, pendable, armPending, createPendingDriver, SETTLE_CODES, provinceLag, PENDING_LAG_TURNS, settleNow } from './flocalplay-pending.mjs';
 import { musterIntentOf, nearTurnEnd, musterPress, sameWorld as sameMusterIdentity, sameHolding, stillSame as musterStill, musterLastAct } from './flocalplay-muster-wait.mjs';
 import { handModel as handModelOf, musterDraft } from './hud/hand.mjs';
@@ -3600,6 +3600,10 @@ async function setDestination(dest) {
  */
 export function composeTick() {
   const c = FS.compose;
+  // (2026-12-26: the draft follows its host as well — screens/march.mjs draftHostNow — and ends when the host stands elsewhere)
+  const at = draftHostNow(FS, c);
+  if (at?.gone) { FS.compose = null; invalidate('panel', 'map'); return true; }
+  if (at && ['state', 'pendOp', 'troops', 'staminaValue', 'staminaBell', 'readyBell'].some(k => at.host[k] !== c.host[k])) { c.host = at.host; invalidate('panel'); }
   if (!c || c.sending || !c.route || !c.dest || !FS.season || !FS.clock) return false;
   // (the earliest turn only ever moves on)
   const fresh = FS.kernel ? earliestBell(FS.kernel, { lead: minLeadOf(FS.season), genesisTs: FS.clock.genesisTs, departTs: now() + margin(), secs: c.route.secs }) : null;

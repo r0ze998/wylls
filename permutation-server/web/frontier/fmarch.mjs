@@ -227,6 +227,11 @@ export function checkMarch(m) {
   // (B14, loop-play3: the program's Reveal needs the destination's Province; a march sealed for a place without one was
   //  accepted and never revealed. `destOpen` false: the page knows the place is not open land; unknown is not refused)
   else if (m.destOpen === false) add('DestinationNotOpen');
+  // (2026-12-26, playtest problem 11: the program's Reveal refuses a march that ends on another nation's shielded village, and
+  //  any march on one while the host's own village is shielded: the host comes home with half its troops, and nobody had
+  //  said a word. `destShielded`: screens/march.mjs destShieldedOf; not known is not refused)
+  else if (m.destShielded === 'theirs') add('Shielded');
+  else if (m.destShielded === 'own') add('OwnShielded');
   if (!m.route) add('NoPath');
   else if (m.route.dirs.length < 1 || m.route.dirs.length > MAX_PATH_STEPS || m.route.provinces.length > MAX_PATH_PROVINCES) add('Path');
   const w = arrivalWindow(m.season, m.nowBell, m.earliest);
