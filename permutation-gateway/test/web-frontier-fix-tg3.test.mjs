@@ -104,6 +104,17 @@ function fixtureFS({ rate = 1, bell = 100, accelerated = rate !== 1, rateKnown =
 function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32; }; }
 
 // ------------------------------------------------------------------ T2
+test('.ics (p3-calendar-phone-readability): events of one turn stand at one time and keep their order, however the clock goes on while the list is made', () => {
+  setTermsPace(() => 1);
+  const FS = fixtureFS(), t0 = FS.chain.now(), row = FS.marches[0];
+  let reads = 0;
+  FS.chain.now = () => t0 + reads++ / 1000;   // (a real clock: a millisecond later at each reading)
+  FS.marches = ['a', 'b', 'c'].map(host => ({ ...row, entry: { ...row.entry, host } }));
+  const evs = cal.calendarEvents(FS, { nowMs: 1_790_000_000_000 });
+  assert.deepEqual(evs.map(e => e.uid.split('@')[0]), ['marchArrival-a', 'marchArrival-b', 'marchArrival-c', 'reportDue-a', 'reportDue-b', 'reportDue-c']);
+  for (const kind of ['marchArrival', 'reportDue']) assert.equal(new Set(evs.filter(e => e.kind === kind).map(e => e.startMs)).size, 1, kind);
+});
+
 test('T2 .ics: the report time IS the wait panel\'s (reportEtaAt), at every pace, window and margin', () => {
   const r = rng(2622);
   assert.equal(cal.REPORT_LAG_SECS, undefined, 'no calendar-only lag any more');

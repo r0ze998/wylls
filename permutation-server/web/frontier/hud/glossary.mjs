@@ -45,12 +45,13 @@ export const TERMS = Object.freeze({
 /** The "?" button after a term (`key` in TERMS). */
 export const termButton = key => (TERMS[key] ? html`<button type="button" class="term-q" data-act="term" data-term="${key}" aria-label="${L`${TERMS[key].name()}とは`}" aria-haspopup="dialog">?</button>` : '');
 
-/** The popover's body for one term. */
+/** The popover's body for one term. (`village-read` is borrowed for its one rule, no Japanese word broken over two lines,
+ *  people/leaders.css; the list below has it from the card it stands in) */
 export function renderTerm(key) {
   const t = TERMS[key];
   if (!t) return '';
   return html`<div class="res-pop-head"><strong>${t.name()}</strong><span></span><button type="button" class="btn small pop-x" data-act="term-close" aria-label="${L`閉じる`}">${icon('close')}</button></div>
-    <p>${t.text()}</p><p><button type="button" class="btn small" data-act="glossary-open">${L`用語集を開く`}</button></p>`;
+    <p class="village-read">${t.text()}</p><p><button type="button" class="btn small" data-act="glossary-open">${L`用語集を開く`}</button></p>`;
 }
 
 /** The glossary (More): every term and its definition. */

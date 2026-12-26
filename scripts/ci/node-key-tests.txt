@@ -229,6 +229,7 @@ permutation-gateway/test/web-frontier-fix-loop11.test.mjs
 permutation-gateway/test/web-frontier-fix-loop12.test.mjs
 permutation-gateway/test/web-frontier-fix-loop29.test.mjs
 permutation-gateway/test/web-frontier-fix-war-relations-btn-1223.test.mjs
+permutation-gateway/test/web-frontier-glossary-readable.test.mjs
 permutation-gateway/test/web-frontier-guest-join.test.mjs
 permutation-gateway/test/web-frontier-infinite-zoomout.test.mjs
 permutation-gateway/test/web-frontier-leader-art.test.mjs

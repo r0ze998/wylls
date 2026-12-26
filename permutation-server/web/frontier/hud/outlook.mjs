@@ -212,15 +212,25 @@ export function outlookNext(next, outlook = [], { buildTarget = false } = {}) {
   if (!next || next.kind !== 'guide' || !buildList) return next;
   const x = (outlook ?? []).find(o => outlookActs(o).some(a => a.act));
   if (!x) return next;
-  const a = outlookActs(x).find(y => y.act), line = String(outlookLine(x));
+  const a = outlookActs(x).find(y => y.act), line = String(lineOf(x));   // (one line, and read aloud: no joiners)
   return { ...next, title: line, short: a.short ?? a.label, label: a.short ?? a.label, text: L`${next.kicker}：${line}（${a.label}）`, hint: line, act: a.act, data: a.data, outlook: x.kind };
 }
 
 const one = x => fmtNum(Math.round(x * 10) / 10, { maximumFractionDigits: 1 });
 const usesWords = x => [...x.items.map(i => BUILDINGS[BUILD_ITEMS[i].resource]), ...(x.train ? [L`ライバルの城の勝ちに備える ${unitCount(UNIT_ORDER[x.train.unit], x.train.n)}`] : []), ...(x.caravan ? [L`大建造物への隊商`] : [])].join(lang() === 'ja' ? '\u30fb' : ', ');
 
+/**
+ * (p3-outlook-phone-readability) A name and its figure stay on one line where the words wrap — 「金 155/20 ✓」, "turn 118",
+ * "200 Spearmen" —, and a dot between two stores ends a line, never starts one: no-break spaces, and word joiners inside a
+ * Japanese name (else the line would break in it: 「鉱 / 石 45/40」). The same words. Pure. (\u30fc is the long-vowel mark, which
+ * Unicode counts to no one script. No look-behind in either rule: an iPhone before iOS 16.4 cannot read a module that has one.)
+ */
+const together = s => String(s).replace(/(\p{L}) (?=[+\d])|(\d) (?=\p{Lu})| (?=[✓·])/gu, (_, a = '', b = '') => `${a}${b}\u00a0`)
+  .replace(/(?:\p{sc=Han}+\p{sc=Hira}*|[\p{sc=Kana}\u30fc]+|\p{sc=Hira}+)(?=\u00a0[+\d])/gu, w => [...w].join('\u2060'));
+
 /** One outlook item in one line (plain text, the current language). */
-export function outlookLine(x) {
+export const outlookLine = x => together(lineOf(x));
+function lineOf(x) {
   if (x.kind === 'troops') {
     const who = unitCount(UNIT_ORDER[x.unit], x.n);
     const parts = x.parts.map(p => `${RESOURCES[RESOURCE_ORDER[p.r]]} ${fmtNum(p.have)}/${fmtNum(p.need)}${p.secs === 0 ? ' ✓' : ''}`).join(' · ');

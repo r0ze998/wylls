@@ -7,7 +7,9 @@
 // tests). It runs no page, herald or world, and sends nothing.
 //   Expected, case by case:
 //   H1 refresh keeps the provinces the viewer's record says its hosts stand in (every village's), with the context it
-//      was read under; nothing more is read; another viewer, herald or world lets it go
+//      was read under; nothing more is read for it; another viewer, herald or world lets it go. (lane 6, 2026-12-26: beside
+//      those provinces, one whose copy the page still holds with a host that the record no longer names — it marched off or
+//      was beaten — is read once more: the old copy listed it for good. leftProvinces; run in web-frontier-demo-lane6-hosts)
 //   H2 a province named there and not held is said as not read — with how its last read went and the existing pure
 //      re-read of that province. And (CORRECTED — the first version looked only at how many provinces were unread, so
 //      "the list is not there" read as "nothing unread" and the screen fell to "you have no hosts"):
@@ -57,8 +59,8 @@ const rf = fnOf(ctl, 'export async function refresh() {'), card = fnOf(hs, 'expo
 
 test('H1 where the viewer\'s hosts stand is kept, and nothing more is read', () => {
   order(rf, "if (applyMeResult(me) === 'error') return;", 'if (me.ok) FS.hostPlaces = { places: hostProvinces(me.record, null), ctx: contextSeq, world };',
-    'if (me.ok) for (const pq of hostProvinces(me.record, h ? { p: h.p, q: h.q } : null)) { await loadEnvelope(pq.p, pq.q); if (!currentViewer()) return; }');
-  assert.equal((codeOf(rf).match(/loadEnvelope\(/g) ?? []).length, 3, 'the three province reads it made: the villages, the prototype\'s ring, the hosts\' provinces');
+    'if (me.ok) for (const pq of [...hostProvinces(me.record, h ? { p: h.p, q: h.q } : null), ...leftProvinces(FS)]) { await loadEnvelope(pq.p, pq.q); if (!currentViewer()) return; }');
+  assert.equal((codeOf(rf).match(/loadEnvelope\(/g) ?? []).length, 3, 'the three province reads it made: the villages, the prototype\'s ring, the hosts\' provinces (and those they are gone from)');
   order(fnOf(ctl, 'function resetViewer('), 'FS.incomingRead = null;', 'FS.hostPlaces = null;');
   order(fnOf(ctl, 'export function adoptPinnedWorld() {'), 'FS.hostPlaces = null;', 'dropOtherWorldConquest(world);');
   assert.ok(fnOf(ctl, 'export function useHerald(h) {').split('\n')[0].includes('FS.hostPlaces = null;'), 'useHerald');

@@ -32,11 +32,11 @@ export const CAL_KINDS = Object.freeze(['hostReady', 'marchArrival', 'reportDue'
 
 /**
  * The wall time (ms) of chain time `t`, or null when the page cannot say: no chain "now" yet, the world's clock stands,
- * or a fast clock's pace is not known (the wait panel's `wallOf`, from this page's chain "now").
+ * or a fast clock's pace is not known (the wait panel's `wallOf`, from this page's chain "now", or from `chainNow`, the
+ * chain time read together with `nowMs`).
  */
-export function wallMsOf(FS, t, nowMs = Date.now()) {
+export function wallMsOf(FS, t, nowMs = Date.now(), chainNow = typeof FS?.chain?.now === 'function' ? FS.chain.now() : null) {
   const c = FS?.chain;
-  const chainNow = typeof c?.now === 'function' ? c.now() : null;
   if (!Number.isFinite(chainNow) || !Number.isFinite(t) || !(Number(c?.rate ?? 1) > 0)) return null;
   const w = wallOf(t, chainNow, nowMs);
   return w === null ? null : Math.round(w * 1000);
@@ -64,8 +64,11 @@ export function calendarEvents(FS, { nowMs = Date.now() } = {}) {
   const g = Number(FS.clock.genesisTs), bell = Number.isInteger(FS.nowBell) ? FS.nowBell : null;
   if (!Number.isFinite(g) || bell === null) return [];
   const out = [];
+  // (one reading of the clock for the whole list: read again for each event, two events of one turn came out a millisecond
+  //  apart, the later-made one first, and their rows changed places from one drawing to the next)
+  const chainNow = FS.chain.now();
   const add = (kind, subject, b, chainT, title, desc) => {
-    const startMs = wallMsOf(FS, chainT, nowMs);
+    const startMs = wallMsOf(FS, chainT, nowMs, chainNow);
     if (startMs === null || startMs <= nowMs) return;
     out.push({ uid: `${kind}-${String(subject).replace(/[^A-Za-z0-9_.-]/g, '_')}@wylls.invalid`, kind, bell: b, startMs, title: inEachLang(title), desc: inEachLang(desc) });
   };

@@ -474,7 +474,7 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     (in check) cannot win before the war ends; one that still can keeps "Stop the leader" (ai-stamp-words, owner
     Q-LCW-2 (a): only the words — what the AI says and does is unchanged). The chronicle's "Dunmar is one step from a win
     by the flag castles" becomes "Dunmar cannot win by the flag castles before the war ends (3/3)". Outside the War
-    nothing changes;
+    nothing changes. One castle short of the need, from turn 52 on (lane6): no hold that begins then ends before the war does, so the strip says "◆ Dunmar 2/3" (dimmed), not "near a win", and neither a notice nor the banner tells it;
   - "Next rival attack wave in N turns (rival hosts about 100; their leader about 120)" ("in 1 turn"; "this turn" when the
     wave is due now): the other nations' hosts of that wave and your rival leader's, which marches 20 % more (owner
     Q-BH7-2 (b), fix-bh7). Once both are at the 30,000 cap it reads "(about 30,000 troops a host)".
@@ -869,7 +869,7 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   line keeps the count (fix-lp81, loop-play81 LP81-1; owner 07:30 item 16 = Q-LP77-2 ★a; `goalhud.mjs` `councilNobody`).
   **On a phone** (upright, or held sideways; fix-0730-ui, owner 07:30 12-09 item 16 = Q-LP77-2 ★a) the banner comes after
   the turn banner — 1.5 s after the council's choice is read, later while "Turn N / A new turn" is still up, 3.5 s at the
-  most —, smaller, in the band under the dial (sideways: left of the dial, its foot on the goal card's top), so it stands
+  most —, smaller, in the band under the dial, right of the map's two buttons (search, layers), which stay free (sideways: left of the dial, its foot on the goal card's top), so it stands
   neither on the open goal card nor on the turn banner; and the notice with the same words ("Warning: the world council
   chose Aster (1/2)…", "The world council chose your nation (1/2).") is not written there — the banner says it once (the
   card still flashes; the card's council line and "Race" line carry it afterwards). A desktop is as before: at once, in the

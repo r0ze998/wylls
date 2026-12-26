@@ -33,9 +33,10 @@ export const returnWords = Object.freeze({
 });
 
 
-/** The card itself, for a model of originalReturnModel. */
+/** The card itself, for a model of originalReturnModel. (`village-read`: the page's class that keeps a Japanese word on one
+ * line, people/leaders.css; on a phone the closing line read 「行っ / ていません」) */
 export function returnCard(returning) {
-  return html`<section class="expedition-return" data-return-phase="${returning.phase}" aria-label="${L`帰還の手順`}">
+  return html`<section class="expedition-return village-read" data-return-phase="${returning.phase}" aria-label="${L`帰還の手順`}">
           <p class="pop-line"><strong>${returnWords.title(returning.phase)}</strong></p>
           <p class="pop-line">${returnWords.detail(returning.detail)}</p>
           ${returning.steps.length ? html`<ol>${returning.steps.map(step=>html`<li data-return-step="${step.id}" data-step-state="${step.status}">${step.status==='proposal' ? html`<strong>${returnWords.step(step.id)}</strong>` : returnWords.step(step.id)}</li>`)}</ol>` : ''}

@@ -46,15 +46,15 @@ test('Q-BLD3-3 (a): the number\'s breakdown from the world\'s parts — "12 + 3 
 test('Q-BLD3-3 (a): the list rows, the screen reader\'s line and the "started" notice carry it (EN/JA)', () => {
   setLang('en');
   const card = String(P.plotPickCard(FS));
-  assert.match(card, /<strong class="plot-rate">Food \+18<span class="plot-sum"> \(12 \+ 3 grassland \+ 3 wheat\)<\/span><\/strong>/);
-  assert.match(card, /<strong class="plot-rate">Food \+14<span class="plot-sum"> \(12 \+ 2 plains\)<\/span><\/strong>/);
+  assert.match(card, /<strong class="plot-rate">Food \+18<\/strong><span class="plot-sum"> \(12 \+ 3 grassland \+ 3 wheat\)<\/span>/);
+  assert.match(card, /<strong class="plot-rate">Food \+14<\/strong><span class="plot-sum"> \(12 \+ 2 plains\)<\/span>/);
   assert.match(card, /<strong class="plot-rate">Food \+12<\/strong>/, 'no bonus: no breakdown');
   assert.match(P.plotTileWords(FS, 0, wheatGrass), /Farm here: Food \+18\/h \(12 \+ 3 grassland \+ 3 wheat\)\. Best tile$/);
   assert.equal(P.plotPlacedWords(0, wheatGrass), 'Started a Farm on a Grassland tile (Food +18/h = 12 + 3 grassland + 3 wheat)');
   assert.equal(P.plotPlacedWords(1, bare), 'Started a Lumber camp on a Forest tile (Wood +10/h)', 'no bonus: as before');
   setLang('ja');
-  assert.match(String(P.plotPickCard(FS)), /食料 \+18<span class="plot-sum">（12＋草原3＋小麦3）<\/span>/);
-  assert.equal(P.plotPlacedWords(0, wheatGrass), '農場を草原のマスに建て始めました（食料 +18/時＝12＋草原3＋小麦3）');
+  assert.match(String(P.plotPickCard(FS)), /食料 \+18<\/strong><span class="plot-sum">（12＋草原3＋小麦3）<\/span>/);
+  assert.equal(P.plotPlacedWords(0, wheatGrass), '農場を草原のマスに建て始めました（食料 +18/\u2060時＝12＋草原3＋小麦3）');
   setLang('en');
   // the page's notice is plotPlacedWords of the world's own option (which carries `parts`)
   assert.match(src('../../permutation-server/web/frontier/controller.mjs'), /const o = spot \? \(FS\.plots\?\.options\?\.\[item\] \?\? \[\]\)\.find\(x => x\.p === spot\.p && x\.q === spot\.q && x\.tile === spot\.tile\)/);

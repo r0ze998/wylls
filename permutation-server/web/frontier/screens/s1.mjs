@@ -653,7 +653,8 @@ export function renderS1Tile(FS, sel) {
     ${offer('s1-vault', { p: m.p, q: m.q, tile: m.idx }, L`${S1_WORDS.vault()}を建てる`, m.build.vault)}
     ${m.build.structures.map(o => offer('s1-structure', { p: m.p, q: m.q, tile: m.idx, kind: o.kind }, L`${kindWord(o.kind)}を建てる`, o))}</ul>
     <p class="muted">${L`費用は選んでいる村の蔵から払います。物見櫓はまわりの動きを知らせ、柵と要塞は通る敵を止めます。`}</p>`)}`;
-  return html`<div class="s1-tile">${here.length ? html`<ul class="list s1-here">${here}</ul>` : ''}${plan}${stops}${raids}${seize}${siege}${expel}${build}</div>`;
+  // (p3-s1-phone-readability: `village-read` is the page's rule that keeps a Japanese word on one line, people/leaders.css)
+  return html`<div class="s1-tile village-read">${here.length ? html`<ul class="list s1-here">${here}</ul>` : ''}${plan}${stops}${raids}${seize}${siege}${expel}${build}</div>`;
 }
 
 /** The village's S1 card (screens/holding.mjs). */
@@ -767,8 +768,9 @@ export function renderS1Village(FS) {
       ? L`地図で選んだ場所：${placeWord(planned)}。行き先の欄の最初の選択にしました。欄で選び直すと、送るのは選び直した場所です。`
       : L`地図で選んだ場所：${placeWord(planned)}。出発地の欄の最初の選択にしました。欄で選び直すと、出発するのは選び直した場所です。`}${planned.other ? L`ここはほかの人の場所です。着いた荷はその人のものになります。` : ''}${L`運ぶものと量は、あなたが入れてください。`} ${unpick}</p>`
     : pl.fort !== null ? html`<p class="notice" role="status" data-plan="fort" data-plan-id="${pl.id ?? ''}">${L`地図で選んだ要塞：マス ${pl.fort}。要塞の欄の最初の選択にしました。欄で選び直すと、兵を入れるのは選び直した要塞です。入れる人数は、あなたが決めてください。`} ${unpick}</p>` : '';
-  const haveText = s => (s.kind === 'vault' && !s.known ? L`在庫はまだ読み込んでいません`
-    : s.have.slice(0, 6).map((v, i) => (v > 0 ? `${RESOURCES[RESOURCE_ORDER[i]]} ${fmtNum(Math.floor(v))}` : '')).filter(Boolean).join(' · ') || L`空`);
+  // (p3-s1-phone-readability: what each start holds stands in a list under the field, not in its options: a closed list
+  //  shows one line, and the goods after the first were cut there on a phone and on a desktop)
+  const haveText = s => (s.kind === 'vault' && !s.known ? L`在庫はまだ読み込んでいません` : costLine(haveOf6(s)) || L`空`);
   const dstOption = (d, i) => html`<option value="${i}" data-key="${placeKey(d)}" ${raw(i === firstDst ? 'selected' : '')}>${placeWord(d)}${d.other && Number.isInteger(d.faction) ? ` · ${factionName(d.faction)}` : ''}</option>`;
   const ownDst = m.destinations.map((d, i) => [d, i]).filter(([d]) => !d.other), otherDst = m.destinations.map((d, i) => [d, i]).filter(([d]) => d.other);
   const ownListed = ownDst.filter(([d]) => dstListed(d));
@@ -778,7 +780,8 @@ export function renderS1Village(FS) {
   const off = caravansOff(FS);
   const offLine = off ? html`<p class="blocked" id="s1-caravan-off" role="status">${L`この世界では隊商を送れません。行き先の一覧は見るだけです。`}</p>` : '';
   const send = ownDst.length >= 2 || (m.sources.length && otherDst.length) ? html`${offLine}<form class="vform" data-form="s1-caravan">
-    <label class="field">${L`出発地`}<select name="src" data-plan="${pl?.src ?? ''}">${m.sources.map((s, i) => html`<option value="${i}" data-have="${haveOf6(s).join(',')}" ${raw(i === firstSrc ? 'selected' : '')}>${placeWord(s)} — ${s.locked ? errorText('CapturePending') : haveText(s)}</option>`)}</select></label>
+    <label class="field">${L`出発地`}<select name="src" data-plan="${pl?.src ?? ''}">${m.sources.map((s, i) => html`<option value="${i}" data-have="${haveOf6(s).join(',')}" ${raw(i === firstSrc ? 'selected' : '')}>${placeWord(s)}</option>`)}</select></label>
+    <ul class="list s1-src-stores">${m.sources.map(s => html`<li>${placeWord(s)} <span class="muted">${s.locked ? errorText('CapturePending') : haveText(s)}</span></li>`)}</ul>
     <label class="field">${L`行き先`}<select name="dst" data-plan="${pl?.dst ?? ''}">${dstAsk}${otherDst.length
       ? html`${ownListed.length ? html`<optgroup label="${L`あなたの場所`}">${ownListed.map(([d, i]) => dstOption(d, i))}</optgroup>` : ''}<optgroup label="${L`ほかの人の場所`}">${otherDst.map(([d, i]) => dstOption(d, i))}</optgroup>`
       : ownListed.map(([d, i]) => dstOption(d, i))}</select></label>

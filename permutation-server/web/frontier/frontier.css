@@ -740,6 +740,16 @@ body[data-stage="none"] :is(.lenses, .map-btn[data-map="home"]) { display: none;
   .panel:has(#panel-body > .order) #panel-body { flex: 1 1 auto; min-height: 0; }
   .panel[data-sheet="peek"]:has(#panel-body > .order) { max-height: max(var(--peek), 196px); }
   .panel[data-sheet="peek"] .order-body { display: none; }
+  /* (lane6, 2026-12-26: with no destination chosen yet the folded part held the only choices there are, and nothing said so:
+     the next-step button's "Choose land to march to" opened a card with a Cancel button. The nearby places stand, under
+     their own heading, in one row above the foot, swiped sideways; the raised sheet has the rest) */
+  .panel[data-sheet="peek"] .order-empty .order-body { display: block; flex: none; min-height: 0; padding: 0; overflow: visible; }
+  .panel[data-sheet="peek"] .order-empty .order-body > :not(.quick-dest, :has(+ .quick-dest)) { display: none; }
+  .panel[data-sheet="peek"] .order-empty .quick-dest { display: grid; grid-auto-flow: column; grid-auto-columns: max-content; justify-content: start; margin: 0; padding: 2px 2px 6px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  /* (…and the foot's two lines share one, so that the row costs the map little) */
+  .panel[data-sheet="peek"] .order-empty .order-foot { display: flex; align-items: center; gap: 8px; }
+  .panel[data-sheet="peek"] .order-empty .order-sum { flex: 1 1 auto; width: auto; min-width: 0; margin: 0; }
+  .panel[data-sheet="peek"] .order-empty .order-acts { flex: none; margin: 0; }
   .panel[data-sheet="peek"] .order-foot { border-top: 0; padding-top: 2px; }
   /* at rest: the plate and the one next thing in the peek; the to-do lines below them, for a raised sheet */
   .panel[data-drawer="closed"] #panel-body { padding: 0 10px 10px; }
@@ -918,6 +928,8 @@ legend { padding: 0 4px; font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 /* recs-a11y (owner Q-A11Y-5 (b)): the player's own "Motion: Reduced / Off" (More → Settings) — the same rule (app.mjs syncMotionClass) */
 html.motion-calm, html.motion-calm * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+/* (:root, "line-break: strict", is for Japanese; in an English line Safari reads it as leave to end the line after the slash of "+2.7/turn") */
+:root:not(:lang(ja)) { line-break: auto; }
 
 /* ---- the selection inspector (hud/inspect.mjs): a compact card, the name first */
 p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2) 0; }
@@ -1212,6 +1224,19 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
 .chron-line:active { background: rgba(31,111,103,.22); }
 .chron-go-mark { flex: none; display: inline-flex; align-items: center; gap: 3px; font: 600 var(--t1)/1.2 var(--ui); color: var(--teal, #1f6f67); white-space: nowrap; }
 .chron-go-mark .ic { width: 13px; height: 13px; }
+/* (p3-chronicle-phone-readability) Lines that wrap, read on a 390 px phone and in the 350 px drawer: a line's last word
+   does not stand alone, and Japanese breaks between phrases where the browser can (「ボ / レアリス」 was one name on two
+   lines). A line without a place starts where the lines with one do. */
+.chron-text, .war-digest .highlights li > span, .war-digest .hl-go > span { text-wrap: pretty; }
+:is(.chron-text, .war-digest) .mine-mark { white-space: nowrap; }
+:lang(ja) :is(.chron-text, .war-digest .highlights li > span, .war-digest .hl-go > span) { word-break: auto-phrase; }
+.chron-lines > li > .chron-text { padding-left: 4px; }
+/* the digest's lines (screens/digest.mjs): a wrapped line hangs under its words, not under the nation's mark, and "Turn 47"
+   stays in one piece; each part's heading stands clear of the rule that ends the part before it */
+.war-digest .highlights li > span, .war-digest .hl-go > span { min-width: 0; padding-left: 18px; }
+.war-digest .highlights li > span > .swatch:first-child, .war-digest .hl-go > span > .swatch:first-child { margin-left: -18px; }
+.war-digest .hl-go .muted { white-space: nowrap; }
+.war-digest .digest-part + .digest-part { margin-top: var(--s3); }
 .bells { display: grid; }
 /* the turn sheet inside "More → details" (screens/bell.mjs, bare) */
 .bell-sheet { margin: var(--s2) 0; }
@@ -2329,6 +2354,11 @@ body[data-kind="wait"] .plate .plate-go[data-act="join-open"] { display: none; }
   .tx-refused .tx-what, .tx-refused .tx-why { grid-column: 1 / -1; }
   .tx-refused .tx-why { font-size: var(--t1); line-height: 1.5; color: var(--hud-ink-2); }
 }
+/* (narrower than 360 px: a refusal's title is one word in Japanese and lay with its last two letters under the retry key; the mark before it makes room) */
+@media (max-width: 359px) {
+  .tx-refused .toast-icon { display: none; }
+  .tx-refused .toast-kind { grid-column: 1 / 3; }
+}
 @media (max-width: 759px) {
   /* the nation choice pulled down to its peek: the line that says what to do, whole (its heading's words were half under the bar) */
   .panel[data-sheet="peek"][data-kind="nation"] .nations-head { display: none; }
@@ -2633,6 +2663,9 @@ body[data-kind="wait"] .plate .plate-go[data-act="join-open"] { display: none; }
      1280 / 1366 px. The rule further down that hides the column under a card was undone for this panel by the "stays"
      rule above; while a card is open it is hidden with the rest of the column, and back when the card closes */
   body[data-hand="village"]:has(#hand-pop[data-mode="card"]:not([hidden])) .rail .waitp { visibility: hidden; }
+  /* (lane6) …and with the bar up the rest of the column, hidden, takes no room: it kept its 113 px, so a short window (1366 × 650,
+     1280 × 640) had "While you wait" pushed up over "Search the map" and "Start over", with those 113 px empty under it */
+  body:not(.dpl-sideways-ok):not([data-live-wait])[data-hand="village"] .rail > :not(.waitp) { display: none; }
   /* the corners stand above the bar's rows (it is taller than the dock) */
   body[data-hand="village"] :is(.rail, .minimap, .map-tools), body[data-hand="host"] :is(.rail, .minimap, .map-tools) { bottom: calc(var(--hand-h, 118px) + 2 * var(--edge)); }
   .hand { max-width: calc(100vw - 2 * var(--edge)); }
@@ -2734,7 +2767,7 @@ body[data-kind="wait"] .plate .plate-go[data-act="join-open"] { display: none; }
 .tl { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .tl-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 32px; padding: 2px 0; }
 .tl-row > .ic { width: 17px; height: 17px; color: var(--brass-hi); }
-.tl-row.warn > .ic, .tl-row.refused > .ic { color: var(--amber); }
+.tl-row.tl-warn > .ic, .tl-row.refused > .ic { color: var(--amber); }
 .tl-row.refused .tl-text { color: var(--hud-ink-2); }
 .tl-why { display: block; font-size: var(--t1); color: var(--amber); }
 .tl-acts { display: inline-flex; gap: 2px; }
@@ -2986,6 +3019,11 @@ body:has(#wide-world:not([hidden])) :is(.hud-tl, .map-tools, .minimap, .rail, .p
 .inspect > .c-head .c-side .chip > .leader { display: none; }
 .inspect > .c-head .c-side .chip { gap: 5px; padding: 2px 8px; }
 .inspect > .c-head h3 { overflow-wrap: break-word; text-wrap: balance; }
+/* (a name longer than its column parts inside it; it ran under the nation's chip on a phone 320 px wide) */
+.inspect > .c-head .c-titles { grid-template-columns: minmax(0, 1fr); }
+/* (a far village's place has numbers of up to nineteen digits: the line under the title pushed the title under the stamp) */
+.wide-village > .c-head .c-titles { grid-template-columns: minmax(0, 1fr); }
+.wide-village > .c-head .c-sub { overflow-wrap: anywhere; }
 
 /* ---- the spectator's standings on the rail: what is so now comes first (when the season ends, the scores or that they
    are being read, the key that reads them again), and the rule that explains the score closes the card as its small
@@ -3024,6 +3062,45 @@ body:has(#wide-world:not([hidden])) :is(.hud-tl, .map-tools, .minimap, .rail, .p
   body:not([data-stage="none"]):not(:has(.plate-main[data-act="home"])):has(#stale-banner:not([hidden])) .banner.error { top: calc(var(--strip) + 8px + 3 * var(--target) + 20px + 48px); }
   body:not([data-stage="none"]):not(:has(.plate-main[data-act="home"])):has(.banner:not([hidden])) .feed { top: calc(var(--strip) + 8px + 3 * var(--target) + 20px + 48px); }
   body:not([data-stage="none"]):not(:has(.plate-main[data-act="home"])):has(#stale-banner:not([hidden])):has(#error-line:not([hidden])) .feed { top: calc(var(--strip) + 8px + 3 * var(--target) + 20px + 96px); }
+}
+/* The page's own lines over the map had places meant for a banner of one line. It has two on a wide screen and two to six
+   on a phone, and it can stand for hours (turns resolved late, or not at all): the red line hid its last lines, and on a
+   play page a notice began under its foot, and under the red line. While the red line is up (on a phone: a notice too)
+   the banner keeps to one line; the whole sentence is back when they go. A banner with a button (local play's re-read)
+   stays whole. */
+body:has(#error-line:not([hidden])) #stale-banner:not(:has(button)) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@media (max-width: 759px) {
+  body:has(.feed .toast) #stale-banner:not(:has(button)) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  /* two rows of map keys, or none (the nation choice): the banner stands right under the dial, whose bell hangs 16 px into
+     it and lay on its first line (the words begin under the bell); the red line stands under the second row, whose key it
+     touched on a narrow phone, and a notice under the red line */
+  body:is([data-stage="none"], :has(.plate-main[data-act="home"])) #stale-banner { padding-top: 18px; }
+  body:is([data-stage="none"], :has(.plate-main[data-act="home"])) #error-line { top: calc(var(--strip) + 104px); }
+  body:is([data-stage="none"], :has(.plate-main[data-act="home"])):has(#error-line:not([hidden])) .feed { top: calc(var(--strip) + 104px + 48px); }
+}
+/* (narrower than 360 px "Unknown error (HTTP503)" takes two lines) */
+@media (max-width: 359px) { body:is([data-stage="none"], :has(.plate-main[data-act="home"])):has(#error-line:not([hidden])) .feed { top: calc(var(--strip) + 104px + 68px); } }
+/* (on such a phone a word of five letters that is held whole is wider than a key of the village's bar: it may part there) */
+@media (max-width: 359px) { .hand-why .nowrap { white-space: normal; } }
+/* The English title of a card with a place beside it, "Form a host · Form at: Town of Ramar (the village's tile)", turns at its own
+   spaces below 375 px: held on one line it left the place 60 px of 320, five lines of it, and the card's keys went under the edge. */
+@media (max-width: 374px) { :lang(en) .pop-head .nowrap { white-space: normal; } }
+/* The training card on a low phone (an iPhone SE in Safari has 375 x 553): its foot with the amounts slides over its title row, and it lay
+   over the middle of the ×, which then did not answer: with a host on the tile on every such phone, and since "Form a / host" and the
+   reasons under it take a line more on the bar, before the first troops too. The × lies above that foot, in the card's corner, and the
+   bar gives the line back out of its own air. */
+.hand-pop[data-pop="train"] .pop-x { z-index: 2; }
+@media (max-width: 759px) and (max-height: 600px) and (orientation: portrait) {
+  .hand { gap: 2px; padding-block: 2px 4px; } .hand-btn { padding-block: 4px 3px; }
+  .hand-pop[data-pop="train"] .pop-x { align-self: flex-start; margin-top: -10px; }
+}
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 759px) {
+  /* …held sideways the village's bar is 115 px under the strip: both lines are low, and the red one stands close under the
+     banner, or in its place, so that a notice keeps its own above the bar (it was behind it). A block of its own: the other
+     sideways block holds the nation picker's rules and nothing else (web-frontier-test-gaps-54-sideways-picker.test.mjs) */
+  body:is([data-stage="none"], :has(.plate-main[data-act="home"])) :is(#stale-banner, #error-line) { padding-block: 3px; }
+  body:is([data-stage="none"], :has(.plate-main[data-act="home"])):not(:has(#stale-banner button)) #error-line { top: calc(var(--strip) + 36px); }
+  body:is([data-stage="none"], :has(.plate-main[data-act="home"])):not(:has(#stale-banner button)):has(#stale-banner:not([hidden])) #error-line { top: calc(var(--strip) + 36px + 31px); }
 }
 
 /* (round 42: the boundary editor's rules stand before the film's frame, which closes the stylesheet — web-frontier-pretake-frame.test.mjs) */
@@ -3178,6 +3255,8 @@ html[lang="en"] .unit-picks-costs .unit-pick > :not(.unit-card):not(input) { gri
 }
 .nchat-badge { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--ember); color: #fff; font: 700 11px/16px var(--ui); text-align: center; }
 .nchat-panel { position: fixed; z-index: 40; top: calc(var(--strip) + 8px); right: var(--edge); width: min(380px, calc(100vw - 2 * var(--edge))); max-height: calc(100vh - var(--strip) - 24px); display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--brass-lo); border-radius: 10px; background: var(--card); color: var(--ink); font: 400 var(--t2)/1.45 var(--ui); box-shadow: var(--shadow); }
+/* (on a low screen the opened rules leave no room for the rest: "Send" hung under the panel, off the screen of a phone of 320 x 568) */
+.nchat-panel { overflow-y: auto; overscroll-behavior: contain; }
 .nchat-panel[hidden] { display: none; }
 .nchat-head { display: flex; align-items: center; gap: 8px; }
 .nchat-title { flex: 1; margin: 0; font: 700 var(--t3)/1.2 var(--ui); }
@@ -3287,7 +3366,11 @@ body[data-nchat="open"] .panel[data-drawer="open"][data-doc=""] { visibility: hi
    bottom sheets; Apple HIG "Sheets"; Unciv's popups over the unit table); WCAG 2.2 SC 1.4.10 Reflow (a short viewport). */
 @media (max-height: 500px) {
   body:has(#hand-pop[data-mode="card"]:not([hidden]):not([data-pick="build"])) #hand { display: none; }
-  /* (its order stays in reach while the card scrolls: the phone's sticky foot, for the train card) */
+}
+/* (the training card's order stays in reach while the card scrolls: the phone's sticky foot. (lane6) In every low window, not only under 500 px:
+   at 1366 x 650, the usual window of a small laptop, half of "Train 100 Spearmen" stood below the card's visible part, in
+   English nearly all of it since "Cross-bowman" takes two lines, and at 1024 x 768 the whole key) */
+@media (max-height: 800px) {
   .hand-pop[data-pop="train"][data-mode="card"] .pop-foot { position: sticky; bottom: -12px; z-index: 1; margin-inline: -10px; padding: 8px 10px 4px; background: linear-gradient(180deg, rgba(16,34,31,0), #10221f 14px); }
 }
 @media (max-height: 500px) and (min-width: 760px) {
@@ -3512,6 +3595,9 @@ body.dpl-play #feed>.toast.leaving{transform:none}
 @media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) and (max-width: 759px){
 body.dpl-play.dpl-sideways-ok .hand :is(.hand-fig,.hand-why),body.dpl-play.dpl-sideways-ok .hand .hand-note{display:none}
 body.dpl-play.dpl-sideways-ok .hand .hand-btn{grid-template-columns:22px auto;grid-template-rows:auto;justify-items:start;justify-content:center;align-content:center;align-items:center;column-gap:6px;min-height:44px;padding:2px 4px}
+/* (an English word parted for the narrow key of a phone held upright (hud/hand.mjs wordLines) stands on one line here, where the key is wide enough) */
+:is(body.opening-low,body.dpl-play.dpl-sideways-ok) .hand .hand-word:has(br){white-space:normal;text-wrap:balance}
+:is(body.opening-low,body.dpl-play.dpl-sideways-ok) .hand .hand-word br{display:none}
 body.dpl-play.dpl-sideways-ok #panel[data-drawer="closed"][data-sheet="peek"] #panel-body:has(>.plate>.plate-main){display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);align-items:center;column-gap:8px;padding-bottom:4px}
 body.dpl-play.dpl-sideways-ok #panel[data-drawer="closed"][data-sheet="peek"] #panel-body:has(>.plate>.plate-main)>*{grid-column:1/-1;min-width:0}
 body.dpl-play.dpl-sideways-ok #panel[data-drawer="closed"][data-sheet="peek"] #panel-body:has(>.plate>.plate-main)>.plate{grid-column:1}
