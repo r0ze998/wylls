@@ -199,6 +199,8 @@ export function startAgentWallet(cfg, ctx, { connection, pool, log = console.log
     lock.release();
     throw e;
   }
+  // (only now: locked, so nobody is writing one, and the file is there, whole and this run's. Without it a copy may be the last there is.)
+  if (savedState !== null) store.dropLeftCopies();
   store.state ??= {};
   let custodyKey;
   try {

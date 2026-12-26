@@ -430,24 +430,26 @@ test('COMING BACK TO A PENDING Join / PlaceHome: asked once at this scope\'s rel
   // THE CONTROLLER: in local play the home choice's re-check is this one — never the ordinary tracker — and its note is
   // cleared only on landed (a Join whose Citizen is seen) or failed; unknown and a changed scope return without touching it
   const ctl = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8');
-  const from = ctl.indexOf('if (saved.pending && playLane()) {'), local = ctl.slice(from, ctl.indexOf('} else if (saved.pending) {', from));
+  const from = ctl.indexOf("if (saved.pending && playLane() && saved.pending.via !== 'relay') {"), local = ctl.slice(from, ctl.indexOf('} else if (saved.pending) {', from));
   assert.ok(from > 0); assert.doesNotMatch(local, /tx\.track|'expired'/);
   assert.match(local, /const s = await localAct\.recheckLocalPending\(localActLedger, lscope, saved\.pending, \{ origin: g\.relay, still, lane: pl\.lane \}\);\n\s+if \(s\.state === 'left' \|\| !still\(\)\) return;\n\s+if \(s\.state === 'other-scope'\) return error\('PendingHome',/);
   assert.ok(local.indexOf("if (s.state === 'other-scope') return error('PendingHome'") < local.indexOf('await refresh();'), 'a note of another scope returns before anything is read or cleared');
   assert.match(local, /await refresh\(\);\n\s+if \(!still\(\)\) return;\n\s+if \(FS\.homeGrant\) return;/);
   assert.match(local, /if \(saved\.pending\.kind === 'Join' && FS\.citizen\) saveHomePatch\(\{ pending: null \}\);\n\s+else if \(s\.state === 'failed'\) saveHomePatch\(\{ pending: null \}\);\n\s+else return error\('PendingHome',/);
   // the note is WRITTEN with the scope of the send, by both of its writers in local play
-  assert.match(ctl, /onSent: \(r, sentUnder\) => saveHomePatch\(\{ pending: \{ kind: 'PlaceHome', signature: r\.signature, \.\.\.\(typeof sentUnder\?\.scope === 'string' \? \{ scope: sentUnder\.scope \} : \{\}\) \} \}\),/);
+  assert.match(ctl, /onSent: \(r, sentUnder\) => saveHomePatch\(\{ pending: \{ kind: 'PlaceHome', signature: r\.signature, \.\.\.\(fv \? \{ via: 'relay' \} : typeof sentUnder\?\.scope === 'string' \? \{ scope: sentUnder\.scope \} : \{\}\) \} \}\),/);
   assert.match(ctl, /onSent: \(r, sentUnder\) => \{ if \(FS\.homeChoice\?\.busy\) saveHomePatch\(\{ pending: \{ kind: 'Join', signature: r\.signature, \.\.\.\(typeof sentUnder\?\.scope === 'string' \? \{ scope: sentUnder\.scope \} : \{\}\) \} \}\); \},/);
   // (fix-devnet-join-wait: a third case, the same rule — a rim village request's note (FileTicket) is cleared when the
   //  page SEES its ticket or its village; a landed send not shown yet is WAITED for (waitForOwn), never cleared unseen)
   assert.equal([...local.matchAll(/saveHomePatch\(\{ pending: null \}\)/g)].length, 3, 'the note is cleared in exactly those three cases');
   assert.match(local, /if \(saved\.pending\.kind === 'FileTicket' && ticketShown\(\)\) \{ saveHomePatch\(\{ pending: null \}\); return; \}/);
   assert.match(local, /if \(s\.state === 'landed'\) \{[\s\S]*?if \(!await waitForOwn\(shown, \{ what: [^\n]*still: \(\) => still\(\) && mine\(\) \}\)\) return notShown\(/);
-  assert.match(ctl, /onSent: \(r, sentUnder\) => saveHomePatch\(\{ pending: \{ kind: 'FileTicket', signature: r\.signature, \.\.\.\(typeof sentUnder\?\.scope === 'string' \? \{ scope: sentUnder\.scope \} : \{\}\) \} \}\),/);
+  assert.match(ctl, /onSent: \(r, sentUnder\) => saveHomePatch\(\{ pending: \{ kind: 'FileTicket', signature: r\.signature, \.\.\.\(fv \? \{ via: 'relay' \} : typeof sentUnder\?\.scope === 'string' \? \{ scope: sentUnder\.scope \} : \{\}\) \} \}\),/);
   // outside local play the re-check is what it was, with the same wait for a landed Join / PlaceHome not shown yet
-  assert.match(ctl, /\} else if \(saved\.pending\) \{\n\s+pending\('confirming'\);\n\s+const tracked = await tx\.track\(saved\.pending\.signature\);\n\s+await refresh\(\);\n\s+if \(FS\.homeGrant\) return;\n[\s\S]{0,900}?\n\s+if \(saved\.pending\.kind === 'Join' && FS\.citizen\) saveHomePatch\(\{ pending: null \}\);\n\s+else if \(!tracked\.ok && \['failed', 'expired'\]\.includes\(tracked\.state\)\) saveHomePatch\(\{ pending: null \}\);/);
+  assert.match(ctl, /\} else if \(saved\.pending\) \{\n\s+pending\('confirming'\);\n\s+const tracked = await tx\.track\(saved\.pending\.signature\);\n\s+await refresh\(\);\n\s+if \(FS\.homeGrant\) return;\n[\s\S]{0,1600}?\n\s+if \(saved\.pending\.kind === 'Join' && FS\.citizen\) saveHomePatch\(\{ pending: null \}\);\n\s+else if \(!tracked\.ok && \['failed', 'expired'\]\.includes\(tracked\.state\)\) saveHomePatch\(\{ pending: null \}\);/);
   assert.match(ctl, /if \(tracked\.ok && saved\.pending\.kind === 'Join' && !FS\.citizen\) \{\n\s+if \(!await waitForOwn\(\(\) => !!FS\.citizen, \{ what: 'join', still: mine \}\)\) return notShown\('join'\);/);
+  // (item25-1-village, 2026-12-07: a rim village request the operator paid for is asked about there too: once it landed its ticket is waited for, and the note goes when the ticket is shown)
+  assert.match(ctl, /if \(FS\.homeGrant\) return;\n(?:\s+\/\/[^\n]*\n)*\s+if \(saved\.pending\.kind === 'FileTicket'\) \{\n\s+if \(tracked\.ok && !ticketShown\(\) && !await waitForOwn\(ticketShown, \{ what: 'ticket', still: mine \}\)\) return notShown\('ticket'\);\n\s+if \(ticketShown\(\)\) \{ saveHomePatch\(\{ pending: null \}\); return; \}\n\s+\}/);
 });
 
 test('the controller: the six are held from the moment they are sent, an unconfirmed outcome is recorded as that (never refused), a held order is only asked about; Join and PlaceHome need no in-game key in local play', () => {

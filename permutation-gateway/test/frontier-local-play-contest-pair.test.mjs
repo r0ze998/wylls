@@ -86,33 +86,33 @@ test('the runner\'s first line must state exactly this pair, and a one-player ru
   assert.equal(runnerPairAgrees({ contest_pair: { ...ok.contest_pair, extra: 1 } }, B), false);
 });
 
-const stub = name => new Promise(resolve => {
+// (every server is closed by its test's own clean-up, registered before it opens: one left open by a failed check keeps
+//  this file, and every result behind it, waiting for ever)
+const stub = (t, name) => new Promise((resolve, reject) => {
   const seen = [];
   const s = http.createServer((req, res) => { seen.push(req.url); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ from: name, path: req.url })); });
-  s.listen(0, '127.0.0.1', () => resolve({ s, port: s.address().port, seen }));
+  t.after(() => new Promise(r => { s.close(r); s.closeAllConnections(); }));
+  s.once('error', reject); s.listen(0, '127.0.0.1', () => resolve({ port: s.address().port, seen }));
 });
-const listen = proxy => new Promise(r => proxy.listen(0, '127.0.0.1', () => r(proxy.address().port)));
+const listen = (t, proxy) => new Promise((resolve, reject) => {
+  t.after(() => proxy.closeNow());
+  proxy.once('error', reject); proxy.listen(0, '127.0.0.1', () => resolve(proxy.address().port));
+});
+/** Through a proxy made with port 0: it checks the Host header against the port it was made with, so the request says localhost:0. */
+const get = async (port, p) => JSON.parse(await new Promise((resolve, reject) => {
+  http.get({ host: '127.0.0.1', port, path: p, agent: false, headers: { host: 'localhost:0' } }, res => { let b = ''; res.setEncoding('utf8'); res.on('data', d => { b += d; }); res.on('end', () => resolve(b)); }).on('error', reject);
+}));
 
-test('the second player\'s proxy sends /gw to ITS relay (prefix removed) and everything else to the shared herald', async () => {
-  const herald = await stub('herald'), relayB = await stub('relay-b');
+test('the second player\'s proxy sends /gw to ITS relay (prefix removed) and everything else to the shared herald', async t => {
+  const herald = await stub(t, 'herald'), relayB = await stub(t, 'relay-b');
   const launcherPort = 41999;
-  const proxyB = createWorldProxy({ port: 0, targetPort: herald.port, launcherPort, relayPort: relayB.port });
-  const portB = await listen(proxyB);
-  // (the proxy checks its own host name: re-created on the port it got)
-  await proxyB.closeNow?.() ?? proxyB.close();
-  const pb = createWorldProxy({ port: portB, targetPort: herald.port, launcherPort, relayPort: relayB.port });
-  await new Promise(r => pb.listen(portB, '127.0.0.1', r));
-  const get = async (port, p) => (await fetch(`http://localhost:${port}${p}`)).json();
+  const portB = await listen(t, createWorldProxy({ port: 0, targetPort: herald.port, launcherPort, relayPort: relayB.port }));
   assert.deepEqual(await get(portB, '/gw/f/local-play/info'), { from: 'relay-b', path: '/f/local-play/info' });
   assert.deepEqual(await get(portB, '/h/status'), { from: 'herald', path: '/h/status' });
   // the first player's proxy (no relay port) keeps sending /gw to the herald, which forwards to the first relay
-  const pa0 = createWorldProxy({ port: 0, targetPort: herald.port, launcherPort });
-  const portA = await listen(pa0); await pa0.closeNow?.() ?? pa0.close();
-  const pa = createWorldProxy({ port: portA, targetPort: herald.port, launcherPort });
-  await new Promise(r => pa.listen(portA, '127.0.0.1', r));
+  const portA = await listen(t, createWorldProxy({ port: 0, targetPort: herald.port, launcherPort }));
   assert.deepEqual(await get(portA, '/gw/f/local-play/info'), { from: 'herald', path: '/gw/f/local-play/info' });
   assert.deepEqual(relayB.seen, ['/f/local-play/info'], 'the first player\'s page never reaches the second relay');
-  await (pb.closeNow?.() ?? pb.close()); await (pa.closeNow?.() ?? pa.close()); herald.s.close(); relayB.s.close();
 });
 
 test('the pair option is accepted with the capture demo or on any natural world (B16), and the second slot is reserved for it', async () => {
@@ -122,7 +122,7 @@ test('the pair option is accepted with the capture demo or on any natural world 
   assert.match(src, /if \(second !== null && \(!c\.contestPair \|\| \(demo === null && !natural\) \|\| !validWallet\(second\) \|\| second === wallet \|\| slot \+ 1 >= WORLD_LIMIT\)\) throw fault\('InvalidContestPair', 503\);/);
   // (the second relay is pinned to the second wallet; the first relay keeps the first)
   assert.match(src, /launch\('relay-b', process\.execPath, \[path\.join\(c\.root, 'permutation-gateway\/src\/frontier\/local-play-relay-server\.mjs'\), \.\.\.relayArgsFor\(second, pairPorts\.relay\)\]\);/);
-  assert.match(src, /const relayArgs = \(conquest = \[\]\) => relayArgsFor\(wallet, relay, conquest\);/);
+  assert.match(src, /const relayArgs = \(conquest = \[\]\) => \[\.\.\.relayArgsFor\(wallet, relay, conquest\), \.\.\.\(arenaSide \? \[[^\n]*\] : \[\]\)\];/);
 });
 
 // ---------------------------------------------------------------- B16 (loop-play3, fix-b14-b16): two people in a KEPT world
