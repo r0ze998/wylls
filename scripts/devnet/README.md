@@ -253,6 +253,12 @@ that you do without it.
 **What it needs from the operator** (none of it is in the repository): the public addresses of the wallets that pay
 (`production/env/watch-wallets.json.example`), the public host name, the channel.
 
+**While a world that stood still is repaired** (hours), for a person who looks: `node scripts/devnet/world-catchup.mjs --world 4`.
+Turns still missing, turns settled in the last hour, SOL left against SOL needed, and one sentence at the end: it goes well, it
+is too slow, or the money ends before the turns do (exit 0, or 2 when somebody must act; 1 when it cannot be said yet). One GET
+on this machine, nothing else. Japanese; `--en` for English. It needs the herald and the keeper of the repair
+(`docs/frontier/devnet/WORLD4-DEPLOY-RUNBOOK.md` §10.1).
+
 ## Live-stack health check (`health.mjs`, `health-loop.sh`)
 
 World 3 only by default. For any world, and for messages to a person, use `world-watch.mjs` above.

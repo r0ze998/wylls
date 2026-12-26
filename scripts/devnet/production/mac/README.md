@@ -60,9 +60,17 @@ World 4 is repaired on this Mac, before it moves to a server. How: `docs/frontie
 - **The Mac stays awake.** On the mains, the lid open, and the `awake` job loaded, or `caffeinate -is` in a window of its own.
 - **The herald hears the keeper** (`--keeper-health`, above). Without it nobody sees how much money is left.
 
+How it goes, at any time (this only reads and starts nothing):
+
+```
+node scripts/devnet/world-catchup.mjs --world 4
+```
+
+It shows the turns that are still missing, how many were settled in the last hour, the SOL that is left and the SOL that it takes. The last line says it in one sentence: it goes well, it is too slow, or the money ends first. In the keeper's first hour it says that it is too early. (`--en`: in English. The herald runs without `--keeper-health`? Add `--file <run directory>/keeper-a/keeper.journal.sqlite.health.json`.)
+
 If it is interrupted, start the keeper again with the same journal: it goes on where it was. What it had written before still holds SOL; that comes back 48 hours after each was written, but only while the keeper runs.
 
-It is over when `http://127.0.0.1:41240/h/status` says `"settling":{"state":"ok"`. Let the keeper run on: most of the SOL comes back in the two days after that.
+It is over when the command says so (`http://127.0.0.1:41240/h/status`: `"settling":{"state":"ok"`). Let the keeper run on: most of the SOL comes back in the two days after that.
 
 ## Logs
 
