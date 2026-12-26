@@ -46,6 +46,16 @@ export function stackTop(boxes, vh) {
   return tops.length ? Math.min(...tops) : vh - 12;
 }
 /**
+ * (p3-livehud-phone-readability-1225) The bar's box with the strip of five marks that rides its top edge: from the strip's
+ * top when the strip stands on the bar (it meets the bar's top edge, within its width). The strip alone is not enough for
+ * stackTop: with a sheet open in the corner the bar is lifted, the strip's own foot is then above CORNER_LOW of the screen,
+ * and it did not count — at 1440 × 900 EN and 1280 × 800 it lay over the last 27 px of the notice, across its "View". Pure.
+ */
+export function barBox(bar, strip) {
+  const on = bar && strip && strip.width > 0 && strip.top < bar.top && strip.bottom >= bar.top - GAP && strip.left >= bar.left && strip.left + strip.width <= bar.left + bar.width;
+  return on ? { top: strip.top, bottom: bar.bottom, left: bar.left, width: bar.width, height: bar.bottom - strip.top } : bar;
+}
+/**
  * Where the notices stand on a wide screen: `bottom` (px from the screen's foot) just above the stack's top `top`, and
  * `cap`, the column's max-height down from `under` (the foot of what stands at the top left: the search button), at least
  * 72 px (one notice; it scrolls inside). Pure.
@@ -269,6 +279,11 @@ export function fitLive(doc = globalThis.document) {
   const feed = doc.getElementById('feed');
   const under = underOf(doc);
   const drawerOpen = body.dataset.drawer === 'open' || doc.getElementById('panel')?.dataset.drawer === 'open';
+  // (p3-livehud-phone-readability-1225) a village's bar hides the column on a wide screen, and its `--corner-rail` is 0 from
+  //  then on: written before the measuring, for the column's foot stands on it there (frontier.css). Written after it (below)
+  //  the cap was measured from the foot the column was leaving, and for a frame "While you wait" stood over the search
+  //  button (1440 × 900 EN: its top at y 81, the button's foot at 100; 1024 × 768: y 74)
+  if (!side && (win.innerWidth ?? 0) >= CORNER_MIN_W && !shown(doc.getElementById('rail'))) setVar(root, '--corner-rail', '0px');
   // (fix-sideways-wait-column-1223: the column's top on a phone held sideways, for the stylesheet — set before the measuring,
   //  which reads the column's foot — and what the measuring found)
   setVar(root, '--live-under', side && !narrow ? `${Math.ceil(under + GAP)}px` : null);
@@ -313,7 +328,8 @@ export function fitLive(doc = globalThis.document) {
   setVar(root, '--corner-rail', `${shown(rail) ? Math.ceil(rail.getBoundingClientRect().height) : 0}px`);
   const panel = doc.getElementById('panel');
   const sheet = panel?.dataset.drawer === 'open' && panel.dataset.doc !== 'wide' && panel.dataset.doc !== 'stage' && body.dataset.doc !== 'wide' && body.dataset.doc !== 'stage';
-  const top = stackTop([...boxes(doc, '#rail, #rail > *, .hand:not([hidden]), .tabs'), ...(sheet ? boxes(doc, '#panel') : [])], vh);
+  const strip = boxes(doc, '.tabs')[0];
+  const top = stackTop([...boxes(doc, '#rail, #rail > *, .tabs'), ...boxes(doc, '.hand:not([hidden])').map(b => barBox(b, strip)), ...(sheet ? boxes(doc, '#panel') : [])], vh);
   const { bottom, cap } = feedPlace(top, vh, under);
   setVar(root, '--corner-feed-bottom', `${bottom}px`);
   const spot = feedSpot(top, vh, under, (feed && noticeEnds(feed)[0]) || 0);

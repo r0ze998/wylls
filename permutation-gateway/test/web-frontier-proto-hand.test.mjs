@@ -41,7 +41,8 @@ import * as orders from '../../permutation-server/web/frontier/proto/orders.mjs'
 afterEach(() => { setLang('ja'); orders.enable(false); });
 const WEB = new URL('../../permutation-server/web/', import.meta.url);
 const read = f => readFileSync(new URL(f, WEB), 'utf8');
-const flat = x => [x].flat(Infinity).map(String).join('');
+// (as it reads: without the joiners, the no-break spaces and the spans that keep a word on one line, lang/ja-lines.mjs)
+const flat = x => [x].flat(Infinity).map(String).join('').replaceAll('\u2060', '').replaceAll('\u00a0', ' ').replace(/<span class="nowrap">([^<]*)<\/span>/g, '$1');
 const text = x => flat(x).replace(/<[^>]+>/g, ' ').replace(/&#39;/g, '\'').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 const SEASON = decode('Season', Buffer.from(JSON.parse(readFileSync(new URL('fixtures/frontier/season.json', import.meta.url), 'utf8')).bytes_b64, 'base64'));
 const acct = (kind, values) => decode(kind, encodeAccount(kind, { SEASON_ID: 1n, ...values }), { seasonId: 1 });
