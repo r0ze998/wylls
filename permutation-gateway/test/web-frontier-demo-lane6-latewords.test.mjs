@@ -65,7 +65,7 @@ test('without the late words the card is whole and says nothing false, and no no
   GOAL.takeLateWords(lateWords);
   const m3 = GOAL.newsOf(g2, g3, [], {}, told, m2.owed), said = m3.fresh.map(a => inLang('en', () => GOAL.alertNotice(a).words.en));
   assert.deepEqual(m3.fresh.map(a => a.kind).sort(), ['castleIn', 'routed'], said.join(' / '));
-  assert.ok(said.some(w => w.includes(`183 troops, arriving turn ${base.turn + 4}.`)) && !said.some(w => w.includes(`turn ${base.turn + 2}`)), `only the army that is still on its way: ${said.join(' / ')}`);
+  assert.ok(said.some(w => w.startsWith(`Turn ${base.turn + 4}: enemy at your castle, 183 troops`)) && !said.some(w => w.includes(`turn ${base.turn + 2}`)), `only the army that is still on its way: ${said.join(' / ')}`);
   assert.equal(m3.owed, null);
   for (const a of m3.fresh) told.add(a.key);
   assert.deepEqual(GOAL.newsOf(g3, later(4, { inbound: g3.inbound, routs: [rout] }), [], {}, told, m3.owed), { fresh: [], owed: null }, 'told once');
@@ -82,6 +82,22 @@ test('without the late words the card is whole and says nothing false, and no no
   assert.ok(more > 10 && closed > 0, `${more} cards say more, ${closed} of them that no council comes`);
   assert.deepEqual(['captured', 'castleIn', 'decides', 'held', 'routed', 'stoodLost'].filter(k => k !== 'decides' && !kinds.has(k)), [], [...kinds].join(' '));
   for (const [k, w] of [[-3, /Another can leave in 2 turns/], [-2, /Another can leave in 2 turns/], [-1, /Aster arrives turn \d+ \(183 troops\)/]]) assert.match(full.en.at(k).card, w);
+});
+
+test('a phone shows one line of a notice, for four seconds: its first words carry the news', async () => {
+  // (owner r0ze 2026-12-11, Q-LP89-1 (a): one line on a phone, a tap opens it. About eighteen Japanese or thirty-six English letters fit at 390 px)
+  const line = s => { let n = 0, out = ''; for (const c of s) { n += c.charCodeAt(0) < 0x2000 ? 0.5 : 1; if (n > 18) break; out += c; } return out; };
+  const FIRST = {
+    castleIn: [/^Turn \d+: enemy at your castle, \d+ t/, /^敵\d+兵がターン \d+ に城へ着きます/], routed: [/^Your host lost \d+ of its \d+ troops/, /^軍勢が\d+兵を失い、村へ戻りました/],
+    held: [/^Keep guarding: the result comes/, /^まだ守り続けてください：/], stoodLost: [/^(?:Your \d+ troops were beaten|The guard of \d+ was beaten)/, /^(?:あなたの|守備隊)\d+兵が(?:.+に)?敗れました/], ruin: [/^A ruin gave your village 120 wood/, /^遺跡から木材120・石材120/],
+  };
+  const records = await moments(), seen = new Set(), ruin = { key: 'ruin:1', kind: 'ruin', bell: records[0].turn, castle: null, at: { p: 1, q: 1, tile: 3 }, got: { wood: 120, stone: 120, gold: 40, science: 20 }, full: false, k: 1 };
+  const alerts = [ruin, ...records.flatMap((g, i) => [records[i - 1], { ...g, inbound: [], stood: [], routs: [] }].filter(Boolean).flatMap(prev => GOAL.goalAlerts(prev, g)))];
+  for (const a of alerts) if (FIRST[a.kind]) {
+    seen.add(a.kind);
+    for (const [k, l] of ['en', 'ja'].entries()) { const w = inLang(l, () => GOAL.alertNotice(a).words[l]); assert.match(line(w), FIRST[a.kind][k], w); }
+  }
+  assert.deepEqual([...seen].sort(), Object.keys(FIRST).sort());
 });
 
 test('the late words: the same entries in both languages, no word the player never sees', () => {

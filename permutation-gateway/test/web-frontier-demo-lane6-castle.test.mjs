@@ -86,17 +86,22 @@ test('the notices: the march once, then the loss with what became of the guard, 
   assert.equal(new Set(coming.map(a => a.key)).size, coming.length, 'each march once');
   assert.ok(told.every(a => a.kind !== 'stoodLost'), 'the guard\'s end is said with the loss, not twice');
   const first = coming[0], n = alertNotice(first);
-  assert.match(n.words.en, /^Warning: an enemy marches on Aster's castle: \w+, \d+ troops, arriving turn \d+\. 110 on guard\.$/);
-  assert.match(n.words.ja, /^警告：アステルの城へ敵が進軍中：.+ \d+兵（ターン \d+ に到着）。守っている兵：110。$/);
+  assert.match(n.words.en, /^Turn \d+: enemy at your castle, \d+ troops \(\w+, Aster's castle\)\. 110 on guard\.$/);
+  assert.match(n.words.ja, /^敵\d+兵がターン \d+ に城へ着きます（.+、アステルの城）。城の守りは110兵です。$/);
   assert.match(alertNotice({ ...first, help: true }).words.en, /To help it, press Hosts → march a host, then "March here" beside that castle\.$/);
   assert.match(alertNotice({ ...first, help: true }).words.ja, /助けに行くには、軍勢 → 進軍を開き、その城の「ここへ進軍」を押します。$/);
   assert.match(alertNotice({ ...first, guard: 0 }).words.en, /Nobody is on guard\.$/);
+  assert.match(alertNotice({ ...first, guard: 0 }).words.ja, /城を守る兵はいません。$/);
+  // (two on the road to one castle: how many, from which turn, then each)
+  const two = alertNotice({ ...first, hosts: [first.hosts[0], { ...first.hosts[0], nation: 4, troops: 100, arrive: first.hosts[0].arrive + 1 }] }).words;
+  assert.match(two.en, /^From turn (\d+): 2 enemy hosts at your castle \(Aster's castle\): \w+ with \d+ troops, turn \1; Ember with 100 troops, turn \d+\. 110 on guard\.$/);
+  assert.match(two.ja, /^敵2軍がターン (\d+) から城へ着きます（アステルの城）：.+ \d+兵（ターン \1）、エンバー 100兵（ターン \d+）。城の守りは110兵です。$/);
   assert.deepEqual([WARNING(first), n.lead, n.p, n.q, n.tile], [true, true, first.castle.p, first.castle.q, first.castle.tile], 'a warning, with the castle to go to');
   const w = alertNotice(lost).words;
   assert.match(w.en, /took Aster's castle, your nation's castle .* Its guard of 110: (none are left|\d+ went home)\.$/);
   assert.match(w.ja, /城の守備隊110兵：(全滅しました|\d+兵が村へ帰りました)。$/);
   // two warnings of one look: the castle to be attacked comes before a rival near its win
-  assert.match(alertsNotice([{ kind: 'near', nation: 3, k: 2, need: 3, key: 'near', bell: 1, castle: null }, first]).words.en, /^Warning: an enemy marches on Aster's castle/);
+  assert.match(alertsNotice([{ kind: 'near', nation: 3, k: 2, need: 3, key: 'near', bell: 1, castle: null }, first]).words.en, /^Turn \d+: enemy at your castle/);
 });
 
 test('troops beaten on the marker or in the open, and troops that held: a notice of their own', () => {
@@ -104,15 +109,15 @@ test('troops beaten on the marker or in the open, and troops that held: a notice
   const x = (o = {}) => ({ host: '5', nation: 0, unit: 0, had: 400, left: 0, end: 'gone', by: [2], bell: 138, told: 140, at: { p: 2, q: 1, tile: 9 }, what: 'land', mine: true, ...o });
   const one = stood => goalAlerts({ ...g, stood: [] }, { ...g, stood });
   const words = (stood, l) => alertNotice(one(stood)[0]).words[l];
-  assert.match(words([x()], 'en'), /^Your 400 troops in the open field were beaten by Cinder \(turn \d+\): none are left\.$/);
-  assert.match(words([x()], 'ja'), /^野外にいたあなたの400兵がシンダーに敗れました（ターン \d+）。全滅しました。$/);
-  assert.match(words([x({ what: 'marker', end: 'home', left: 90 })], 'en'), /^Your 400 troops on the unexplored marker were beaten by Cinder .*: 90 went back to your village's reserve\.$/);
-  assert.match(words([x({ what: 'marker', end: 'home', left: 90 })], 'ja'), /^未踏の印にいたあなたの400兵が.*90兵が村へ戻り、控えの兵になりました。$/);
-  assert.match(words([x({ end: 'moved', left: 90, what: 'castle', whose: 0 })], 'en'), /^Your 400 troops at Aster's castle were beaten .*: 90 fell back to a tile nearby\.$/);
+  assert.match(words([x()], 'en'), /^Your 400 troops were beaten in the open field by Cinder \(turn \d+\): none are left\.$/);
+  assert.match(words([x()], 'ja'), /^あなたの400兵がシンダーに敗れました：野外（ターン \d+）。全滅しました。$/);
+  assert.match(words([x({ what: 'marker', end: 'home', left: 90 })], 'en'), /^Your 400 troops were beaten on the unexplored marker by Cinder .*: 90 went back to your village's reserve\.$/);
+  assert.match(words([x({ what: 'marker', end: 'home', left: 90 })], 'ja'), /^あなたの400兵がシンダーに敗れました：未踏の印（ターン \d+）。90兵が村へ戻り、控えの兵になりました。$/);
+  assert.match(words([x({ end: 'moved', left: 90, what: 'castle', whose: 0 })], 'en'), /^Your 400 troops were beaten at Aster's castle .*: 90 fell back to a tile nearby\.$/);
   const held = one([x({ end: 'held', left: 250 })]);
   assert.deepEqual(held.map(a => [a.kind, WARNING(a)]), [['stoodHeld', false]], 'not a warning');
-  assert.match(alertNotice(held[0]).words.en, /^Your troops in the open field beat off Cinder \(turn \d+\): 250 of 400 are left\.$/);
-  assert.match(alertNotice(held[0]).words.ja, /^野外にいるあなたの兵がシンダーを退けました（ターン \d+）。400兵のうち 250兵が残っています。$/);
+  assert.match(alertNotice(held[0]).words.en, /^Cinder was beaten off in the open field \(turn \d+\): 250 of your 400 troops are left\.$/);
+  assert.match(alertNotice(held[0]).words.ja, /^シンダーを退けました：野外（ターン \d+）。あなたの400兵のうち 250兵が残っています。$/);
   assert.deepEqual(one([x({ end: 'held', left: 250, what: 'castle', whose: 0 })]), [], 'a castle that held is said by its own notice, with what is left');
   // told once: the next look, and a reload (the save's section)
   const now = { ...g, stood: [x()], inbound: [{ host: '9', nation: 2, troops: 183, arrive: 142, castle: CASTLE, guard: 0 }] };

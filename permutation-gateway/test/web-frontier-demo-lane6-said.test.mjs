@@ -65,8 +65,8 @@ test('three castles held long: the card and one notice say it is not won yet, an
   assert.match(card(g50, JA), /まだ勝ちは決まっていません。このターンに着く敵に、城を奪い返されることがあります。/);
   const held = told(g49, g50).filter(x => x.kind === 'held');
   assert.equal(held.length, 1);
-  assert.equal(held[0].en, 'All 3 flag castles held long ✓ Not won yet: an army that arrives this turn can still take a castle back. The result comes in 2 turns.');
-  assert.equal(held[0].ja, '旗の城を3つとも守り切りました ✓ まだ勝ちは決まっていません。このターンに着く敵に、城を奪い返されることがあります。2ターン後に結果が出ます。');
+  assert.equal(held[0].en, 'Keep guarding: the result comes in 2 turns. All 3 flag castles held long ✓ Not won yet: an army that arrives this turn can still take a castle back.');
+  assert.equal(held[0].ja, 'まだ守り続けてください：2ターン後に結果が出ます。旗の城を3つとも守り切りました ✓ まだ勝ちは決まっていません。このターンに着く敵に、城を奪い返されることがあります。');
   assert.equal(held[0].warns, false, 'it does not flash as an attack does');
   assert.equal(held[0].lead, true, 'but on a phone, which shows one notice, it is the one shown');
   assert.deepEqual(told(g50, g51).filter(x => x.kind === 'held' || x.kind === 'decides'), [], 'once');
@@ -104,7 +104,7 @@ test('a rival at 100 %: only an army already on its way can stop it; the marker\
   assert.match(card(b), new RegExp(`Marker held for ${hold} turns ✓ Victory is being confirmed: the result comes in 2 turns\\. ?Not won yet: an army that arrives this turn can still take it\\.`));
   assert.match(card(b, JA), new RegExp(`印を${hold}ターン守り切りました ✓ 勝利を確かめています。2ターン後に結果が出ます。 ?まだ勝ちは決まっていません。このターンに着く敵に、印を奪われることがあります。`));
   const [h] = told(a, b).filter(x => x.kind === 'held');
-  assert.equal(h.en, `Marker held for ${hold} turns ✓ Not won yet: an army that arrives this turn can still take it. The result comes in 2 turns.`);
+  assert.equal(h.en, `Keep guarding: the result comes in 2 turns. Marker held for ${hold} turns ✓ Not won yet: an army that arrives this turn can still take it.`);
 });
 
 test('a countdown at zero says that the result is awaited, not "0 turns left"', () => {
@@ -263,8 +263,8 @@ test('a ruin dug up is told with what the village really received, those of one 
   const [x] = said, cache = x.g.mapChanges.rules.ruinCache, k = x.a.k;
   assert.equal(k, 2, 'the marker\'s holder reaches both ruins at once');
   assert.deepEqual(x.a.got, Object.fromEntries(Object.entries(cache).map(([r, n]) => [r, n * k])));
-  assert.equal(x.en, `Your host dug up 2 ruins near the marker (turn ${x.a.bell}): your village received ${cache.wood * k} wood, ${cache.stone * k} stone, ${cache.gold * k} gold, ${cache.science * k} science.`);
-  assert.match(x.ja, new RegExp(`遺跡を2つ掘り当てました（ターン ${x.a.bell}）。村に木材${cache.wood * k}・石材${cache.stone * k}・金${cache.gold * k}・科学${cache.science * k}が入りました。$`));
+  assert.equal(x.en, `2 ruins gave your village ${cache.wood * k} wood, ${cache.stone * k} stone, ${cache.gold * k} gold, ${cache.science * k} science (turn ${x.a.bell}): your host dug them up near the marker.`);
+  assert.match(x.ja, new RegExp(`^遺跡2つから木材${cache.wood * k}・石材${cache.stone * k}・金${cache.gold * k}・科学${cache.science * k}が村に入りました（ターン ${x.a.bell}）。軍勢が未踏の印の近くで掘り当てました。$`));
   const grown = Math.max(...x.after.map((n, i) => n - x.before[i]));
   assert.ok(grown >= cache.wood * k, `the stores grew by ${grown} on the turn it is told`);
   assert.equal(x.warns, false);
@@ -292,8 +292,8 @@ test('a full store takes only its room, and the notice says so; what another nat
   assert.ok(x.a.full && x.a.got.wood > 0 && x.a.got.wood < 10_000_000, JSON.stringify(x.a.got));
   assert.ok(x.a.got.wood <= wood, `${x.a.got.wood} wood told, ${wood} in store`);
   assert.equal(x.a.got.stone, 5 * x.a.k);
-  assert.match(x.en, /your village received [\d,]+ wood, 10 stone\. Its stores are full: the rest was lost\.$/);
-  assert.match(x.ja, /村に木材[\d,]+・石材10が入りました。蔵がいっぱいで、残りは失われました。$/);
+  assert.match(x.en, /^2 ruins gave your village [\d,]+ wood, 10 stone \(turn \d+\): .* The stores are full: the rest was lost\.$/);
+  assert.match(x.ja, /^遺跡2つから木材[\d,]+・石材10が村に入りました（ターン \d+）。.*蔵がいっぱいで、残りは失われました。$/);
   // a ruin another nation dug up: told to nobody here, and how full its stores are is not in the record
   const st = structuredClone(live.goal()), f = st.mapChanges.finds.find(y => y.kind === 'ruin');
   Object.assign(f, { by: 3 });
