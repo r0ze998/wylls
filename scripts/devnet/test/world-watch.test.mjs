@@ -123,6 +123,25 @@ test('the keeper\'s own report: silent is a FAIL, its money by its word AND by t
   assert.match(said.en, /312 writes NOT paid for; wallets that can pay: delay 32\/32, reveal 0\/150; more has to be sent$/); assert.match(said.ja, /書けなかった処理が312件あります。足りない分の補充が必要です$/);
 });
 
+test('the keeper\'s own report: what keeps it from working is said with its cause, and marches that were lost are told for a day', () => {
+  // `stuck` and `lost` as frontier-node/crates/herald/src/settling.rs hands them on: always there, with nulls inside while nothing is wrong
+  const none = { stuck: { by: null, secs: null }, lost: { ordinary: 0, wide: 0, lastAt: null } };
+  const look = (k) => Object.fromEntries(keeperChecks({ keeper: { report: 'fresh', ageSecs: 5, funding: { level: 'ok', daysLeft: 12 }, ...k } }, undefined, NOW).map((c) => [c.key, c]));
+  assert.deepEqual([look(none)['keeper.report'].level, look(none)['keeper.marches'].level], ['OK', 'OK']);
+  assert.deepEqual([look({})['keeper.report'].level, look({})['keeper.marches']], ['OK', undefined], 'an older herald: nothing is said about either');
+  // a full disk: not one transaction goes out until somebody makes room, so that is told at once; a node may come back by itself
+  const stuck = (by, secs) => look({ ...none, stuck: { by, secs } })['keeper.report'];
+  assert.deepEqual([stuck('journal', 0), stuck('node', 120), stuck('node', 900), stuck('pass', 899), stuck('write', 3600), stuck(null, 120)].map((c) => c.level), ['FAIL', 'WARN', 'FAIL', 'WARN', 'FAIL', 'WARN']);
+  assert.match(stuck('journal', 420).detail, /^the keeper has got nothing done for 7 min: .*\(is the disk full\?\)$/); assert.match(stuck('journal', 420).ja, /7分.*ディスク/);
+  assert.match(stuck(null, 120).detail, /for 2 min: the cause has a name that this watch does not know/);
+  const lost = (ordinary, wide, ago) => look({ ...none, lost: { ordinary, wide, lastAt: NOW - ago } })['keeper.marches'];
+  assert.deepEqual([lost(1, 0, 60), lost(0, 2, 86_000), lost(3, 1, 86_500)].map((c) => c.level), ['WARN', 'WARN', 'OK']);
+  assert.match(lost(3, 1, 60).detail, /^4 marches .* the last one at 2026-\d\d-\d\d \d\d:\d\d:\d\d JST/); assert.match(lost(3, 1, 60).ja, /4件/);
+  // a stand-in may use words that the real one does not have: once the herald's own file is in this tree, every name read here must stand in it
+  const rs = new URL('../../../frontier-node/crates/herald/src/settling.rs', import.meta.url);
+  if (fs.existsSync(rs)) for (const w of ['report', 'ageSecs', 'stuck', 'by', 'journal', 'node', 'write', 'pass', 'secs', 'lost', 'ordinary', 'wide', 'lastAt', 'daysLeft', 'unpaidWrites', 'solShort', 'delayCanPay', 'revealCanPay']) assert.ok(fs.readFileSync(rs, 'utf8').includes(`"${w}"`), w);
+});
+
 test('money: planning number first, then the measured one; a top-up is not spending; one dry wallet is a failure', () => {
   const spec = { key: 'keeper', label: 'k', ja: 'k', minSol: 1, minEach: 0.1, solPerDay: 2 };
   const f = (sols, samples = [], wallets = sols.map(() => 'w')) => fundsCheck({ spec, wallets, sols, seen: { who: wallets.join(' '), samples }, now: NOW }).check;
@@ -361,10 +380,14 @@ test('a wrong clock of this machine is said first of all: every "minutes late" b
   assert.match((await look(-3600))[0].ja, /60分遅れています/);
 });
 
-test('the herald answers with a page that is not JSON: that is said, not "HTTP 200"; no late turn is no cause to look for', async () => {
+test('the herald answers with a page that is not JSON, or refuses every read: that is said, not "HTTP 200"; no late turn is no cause to look for', async () => {
   const w = healthy(), clock = { now: NOW }, herald = heraldFetch(w, clock), io = (season) => quietIo({ fetch: async (u, i) => (!u.startsWith('http://127.') ? chainFetch(w, clock)(u, i) : season && u.endsWith('/h/season') ? answer(200, PAGE) : herald(u)) });
   const r = (await watch(args(), loadWorld('4'), null, io(true))).report.checks; assert.match(r.find((c) => c.key === 'herald.answer').detail, /does not answer: its answer is not the one expected/);
   assert.equal(level((await watch(args(), loadWorld('4'), null, io(false))).report.checks, 'turns.cause'), 'OK');
+  // (a damaged archive: the herald stays up for the page alone and refuses every read. Its own word for it is what one looks for in its log)
+  const refusing = quietIo({ fetch: async (u, i) => (!u.startsWith('http://127.') ? chainFetch(w, clock)(u, i) : new URL(u).pathname.startsWith('/h/') ? answer(503, { ok: false, code: 'ArchiveRefused' }) : herald(u)) });
+  const down = (await watch(args(), loadWorld('4'), null, refusing)).report.checks.find((c) => c.key === 'herald.answer');
+  assert.equal(down.level, 'FAIL'); assert.match(down.detail, /does not answer: HTTP 503 \(ArchiveRefused\)$/); assert.match(down.ja, /HTTP 503（ArchiveRefused）$/);
 });
 
 test('the players\' door: a dead gateway is a FAIL; free starts off or used up are said', async () => {

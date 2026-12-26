@@ -283,7 +283,7 @@ async function worldPart(world, prev, now, x) {
   // another world's turns say nothing about this one
   if (id.level !== 'OK') return { h, late: false, turns: prev?.turns ?? null, checks: [id] };
   const t = turnsCheck({ season: h.season, nexts: h.nexts, posted: h.posted, lookedBack: h.lookedBack, prev: prev?.turns ?? null, now, limits: world.limits.turns });
-  const checks = [id, ingestCheck(h.status, now), ...t.checks, settlingCheck(h.status), ...keeperChecks(h.status, world.limits.days)].filter(Boolean);
+  const checks = [id, ingestCheck(h.status, now), ...t.checks, settlingCheck(h.status), ...keeperChecks(h.status, world.limits.days, now)].filter(Boolean);
   if (h.unread > 0 && !checks.some((c) => c.key === 'turns.read')) checks.push(line('WARN', 'turns.read', `${h.unread} of the herald's land and seed pages gave no answer this time`, `画面用サーバーの土地や乱数のページのうち${h.unread}件が読めませんでした`));
   // the players' door (herald → gateway): does it answer, can a newcomer start for free now, and does it still reach the chain?
   const door = doorCheck({ r: await get(x.fetch, `${world.herald}/gw/f/sponsor/join`, { seconds: 10 }), free: world.freeStart, now });

@@ -123,9 +123,34 @@ export function settlingCheck(status) {
   return check(lv, 'turns.herald', `the herald itself says: ${s.state ?? '?'}${lag !== null ? `, the middle province ${lag} turns behind` : ''}`, `サーバー自身の報告: ターンの処理は「${word}」${lag !== null ? `（まん中の土地で${lag}ターン遅れ）` : ''}`);
 }
 
+/** What keeps the keeper from its work, by the word of its report (`stuck.by`; the error itself stands in its log only). */
+const STUCK = Object.freeze({
+  journal: { en: 'nothing can be sent, because its journal cannot be written (is the disk full?)', ja: '自分の台帳に書けないため、何も送れません（ディスクが一杯かもしれません）' },
+  node: { en: 'the RPC node takes no transaction', ja: 'チェーンの窓口（RPC）が、送信を受け付けません' },
+  write: { en: 'no transaction can be made', ja: '送るものを作れません' },
+  pass: { en: 'every pass ends in an error (can it read the chain?)', ja: '毎回、途中で失敗しています（チェーンを読めていない疑いがあります）' },
+});
+const UNKNOWN_CAUSE = { en: 'the cause has a name that this watch does not know', ja: '理由はこの見張りの知らない言葉です' };
+
+/** Is the keeper at work? A full disk is a failure at once: nothing goes out until somebody makes room. A node may come back by itself, as for the herald: 15 minutes. */
+function workCheck(stuck) {
+  if (!stuck?.by && !Number.isFinite(stuck?.secs)) return check('OK', 'keeper.report', 'the keeper reports', 'ターンを進める係（キーパー）は報告を続けています'); // (nothing wrong, or a herald that does not say it)
+  const min = Math.round((stuck.secs ?? 0) / 60), why = STUCK[stuck.by] ?? UNKNOWN_CAUSE;
+  return check(stuck.by === 'journal' || stuck.secs >= 900 ? 'FAIL' : 'WARN', 'keeper.report', `the keeper has got nothing done for ${min} min: ${why.en}`, `ターンを進める係（キーパー）が${min}分間、仕事をできていません: ${why.ja}`);
+}
+
+/** Marches that the keeper did not reveal in time: their players lost troops, and nothing brings them back. Told for a day after the last one. */
+function lostCheck(lost, now) {
+  if (!Number.isFinite(lost?.ordinary)) return null;
+  const whole = Number(lost.wide) || 0, n = lost.ordinary + whole, last = Number.isFinite(lost.lastAt) ? lost.lastAt : now;
+  if (n === 0 || now - last >= DAY) return check('OK', 'keeper.marches', 'no march was lost in the last 24 hours', '直近24時間に、間に合わなかった進軍はありません');
+  return check('WARN', 'keeper.marches', `${n} marches lost troops since the keeper started, because it did not reveal them in time${whole ? ` (${whole} of them lost all)` : ''}; the last one at ${jst(last)}`,
+    `ターンを進める係（キーパー）が間に合わず、プレイヤーの進軍が兵を失いました（起動してから${n}件、最後は${jst(last)}）`);
+}
+
 /** The keeper's own report, `/h/status` `keeper` (absent unless the herald is given the keeper's health file). It sees what an
- *  address list cannot: whether the pool wallets can still pay. → [is it writing at all?, its money] */
-export function keeperChecks(status, limits = DEFAULT_LIMITS.days) {
+ *  address list cannot: whether the pool wallets can still pay. → [does it write, and work?, the marches it lost, its money] */
+export function keeperChecks(status, limits = DEFAULT_LIMITS.days, now = Date.now() / 1000) {
   const k = status?.keeper;
   if (!k || typeof k !== 'object') return [];
   if (k.report === 'silent') return [check('FAIL', 'keeper.report', `the keeper has written nothing for ${Math.round((k.ageSecs ?? 0) / 60)} min: it is dead or stuck`, `ターンを進める係（キーパー）が${Math.round((k.ageSecs ?? 0) / 60)}分間、何も報告していません`)];
@@ -134,10 +159,10 @@ export function keeperChecks(status, limits = DEFAULT_LIMITS.days) {
   const lv = worst([{ ok: 'OK', low: 'WARN', critical: 'FAIL', empty: 'FAIL' }[f.level] ?? 'WARN', days === null ? 'OK' : below(days, limits)]);
   const can = [['delay', w.delayCanPay, w.delay], ['reveal', w.revealCanPay, w.reveal]].filter(([, a, b]) => Number.isFinite(a) && Number.isFinite(b));
   const count = `the keeper's own count: ${f.level ?? '?'}${days !== null ? `, ${days.toFixed(1)} days left` : ''}${unpaid ? `, ${unpaid} writes NOT paid for` : ''}${can.length ? `; wallets that can pay: ${can.map(([n, a, b]) => `${n} ${a}/${b}`).join(', ')}` : ''}`;
-  return [check('OK', 'keeper.report', 'the keeper reports', 'ターンを進める係（キーパー）は報告を続けています'),
+  return [workCheck(k.stuck), lostCheck(k.lost, now),
     check(lv, 'funds.pools', `${count}${f.solShort > 0 ? `; ${f.solShort} SOL short` : ''}`,
       `キーパー自身の計算: ${days !== null ? `あと約${days.toFixed(1)}日分` : '残り日数は不明'}${unpaid ? `。残高不足で書けなかった処理が${unpaid}件あります` : ''}${f.solShort > 0 ? '。足りない分の補充が必要です' : ''}`,
-      `${count}${f.solShort > 0 ? '; more has to be sent' : ''}`)];
+      `${count}${f.solShort > 0 ? '; more has to be sent' : ''}`)].filter(Boolean);
 }
 
 /** Is it this world the herald serves? Watching the wrong world is how the freeze of 12-21 went unseen. */
@@ -270,7 +295,9 @@ export function doorChainCheck({ r, prev = null, now, seconds = 15 }) {
 /** Why there is no usable answer, for the log and for the person. `r` = {status, ok, body} from the reader, or {error}. */
 export function noAnswer(r, seconds) {
   if (r.error) return netError(r.error, seconds);
-  return r.ok ? { en: 'its answer is not the one expected', ja: '答えの形が違います' } : { en: `HTTP ${r.status}`, ja: `HTTP ${r.status}` };
+  if (r.ok) return { en: 'its answer is not the one expected', ja: '答えの形が違います' };
+  const code = /^[A-Za-z]\w{2,39}$/.test(r.body?.code ?? '') ? r.body.code : null; // our own programs' word for it, as in their logs: ArchiveRefused, WritesPaused
+  return { en: `HTTP ${r.status}${code ? ` (${code})` : ''}`, ja: `HTTP ${r.status}${code ? `（${code}）` : ''}` };
 }
 
 /**

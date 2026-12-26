@@ -220,7 +220,8 @@ On a server `wylls-status.timer` runs the same two programs (`production/systemd
 | `turns.posted`: the slowest region's public seed, in turns after a turn began | 5 | 7 |
 | `turns.behind`: the province furthest behind the clock, in turns | 6 | 12 |
 | `turns.advance`: minutes since any province settled a turn | 15 | 25 |
-| `turns.herald`, `keeper.report`, `funds.pools`: what the herald and the keeper say themselves, when they do | behind, low | stopped, silent, critical |
+| `turns.herald`, `keeper.report`, `funds.pools`: what the herald and the keeper say themselves, when they do | behind, low, gets nothing done | stopped, silent, critical, nothing done for 15 min or because of a full disk |
+| `keeper.marches`: marches that the keeper did not reveal in time (their players lost troops), when the herald says it | one in the last 24 h | |
 | `turns.cause` (only while turns are late): is the herald behind the chain, or do the turns not settle on the chain? | | |
 | `funds.*`: days the wallets of `--wallets` last at the rate they really shrink (a planning number for the first 6 hours) | 7 | 2, or one funder dry |
 | `public.*`: the page, the right world behind it, the public MCP, days left on the certificate | 14 days | 3 days, or not reachable |
