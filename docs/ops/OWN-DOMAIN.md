@@ -2,8 +2,7 @@
 
 For the operator. Japanese: [OWN-DOMAIN.ja.md](OWN-DOMAIN.ja.md). Written on 2026-12-26 from the pages linked at the end.
 
-**Nothing here runs before the domain is bought and r0ze has said yes to that step.** `<DOMAIN>` stands for it. No guide on
-`main` names it until it is ours: a name nobody owns can be registered by anyone.
+**Every step here waits until r0ze has said yes to it.** `<DOMAIN>` stands for the name.
 
 This guide holds the names and the demo's move. The shared world and the MCP server are reached through a tunnel and have a
 guide of their own: step 2 of `scripts/devnet/production/bootstrap/README.md` (it comes with the server work) and the template
@@ -48,7 +47,7 @@ the next one, its MCP server gets a name with its number on the same day (`mcp4.
   either of the two keeps both for the next seven days in which Safari is used. When the names go into use, the game's note on
   the key and the privacy page have to say the first of these.
 
-## 2. Once, right after the purchase
+## 2. First, and only once
 
 1. **The account.** Two-factor sign-in at Cloudflare; auto-renew stays on (it is on from the start; §4).
 2. **Prove the name to GitHub** ([GitHub's steps][gh-verify]). Your picture → **Settings** (your own, not the repository's) →
