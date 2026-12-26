@@ -3,18 +3,22 @@
 //
 //   node scripts/devnet/production/ask-secrets.mjs alert --world 4      whom the watch on this Mac tells: ~/.wylls-watch/world-4/alert.env
 //   node scripts/devnet/production/ask-secrets.mjs alert --file FILE    the same values into FILE (on a server, as root: /etc/wylls/credentials/alert.env)
+//   node scripts/devnet/production/ask-secrets.mjs rpc --world 4        which RPC the keeper and the herald on this Mac ask (mac/own-rpc.mjs)
+//        --run DIR                                                      where the world runs (~/wylls-devnet-run/world4)
 //        --en                                                           English questions (Japanese without it)
 //
 // What is typed or pasted is shown nowhere: on the screen stands only how long it is and whose address (discord.com), it is on no
 // command line and in no log. It reads from a terminal and from nothing else. The test message goes out BEFORE anything is written;
 // Ctrl-C, at any time, leaves everything as it was. The file can be read by its owner alone (a mode that is stricter stays), its
-// comments stay, and Enter keeps a value that is there already.
+// comments stay, and Enter keeps a value that is there already. `rpc` changes nothing that runs: it writes rpc/next.json in the run
+// directory, once the RPC has said that it serves devnet, and prints the lines that put it in place (mac/mac-rpc.mjs).
 // Exit 0 = written, and the test was taken; 1 = written, the test was not; 2 = wrong use; 130 = stopped by the person, nothing written.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { FORMATS, channelOf, envOf, readEnvFile, tryOut } from '../alert.mjs';
+import { askRpc, filesOf, unfit } from './mac/own-rpc.mjs';
 
 const TEMPLATE = fileURLToPath(new URL('./env/alert.env.example', import.meta.url));
 const NAMES = { discord: 'Discord', slack: 'Slack', ntfy: 'ntfy' };
@@ -106,16 +110,17 @@ async function askAlert({ old, ask, say, W, here }) {
   return { WYLLS_ALERT_FORMAT: format, WYLLS_ALERT_URL: url, WYLLS_ALERT_TOKEN: token.toLowerCase() === 'none' ? '' : token, WYLLS_HEARTBEAT_URL: beat.toLowerCase() === 'none' ? 'none' : beat };
 }
 /** Whose address: the last two parts of its name, no more (the first may be secret). */
-const hostOf = (v) => { try { const h = new URL(v).hostname; return /^[\d.]+$/.test(h) ? h : h.split('.').slice(-2).join('.'); } catch { return ''; } };
+export const hostOf = (v) => { try { const h = new URL(v).hostname; return /^[\d.]+$/.test(h) ? h : h.split('.').slice(-2).join('.'); } catch { return ''; } };
 
 export function parseArgs(argv) {
-  const o = { what: null, world: null, file: null, en: false };
+  const o = { what: null, world: null, file: null, run: null, en: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], v = () => { const x = argv[++i]; if (x === undefined || x.startsWith('--')) throw new Error(`${a} needs a value`); return x; };
-    if (a === '--world') o.world = v(); else if (a === '--file') o.file = path.resolve(v()); else if (a === '--en') o.en = true;
-    else if (a === 'alert' && !o.what) o.what = a; else throw new Error(`unknown argument ${a.startsWith('-') ? a : '(secret values are asked for, they never stand on the command line)'}`);
+    if (a === '--world') o.world = v(); else if (a === '--file') o.file = path.resolve(v()); else if (a === '--run') o.run = path.resolve(v()); else if (a === '--en') o.en = true;
+    else if ((a === 'alert' || a === 'rpc') && !o.what) o.what = a; else throw new Error(`unknown argument ${a.startsWith('-') ? a : '(secret values are asked for, they never stand on the command line)'}`);
   }
-  if (!o.what) throw new Error('say what to ask for: alert');
+  if (!o.what) throw new Error('say what to ask for: alert or rpc');
+  if (o.what === 'rpc' ? o.file !== null || o.world === null : o.run !== null) throw new Error('rpc takes --world N and --run DIR, alert takes --world N or --file FILE');
   if ((o.world === null) === (o.file === null)) throw new Error('--world N (this Mac) or --file FILE, one of the two');
   if (o.world !== null && !/^\d{1,3}$/.test(o.world)) throw new Error('--world takes the number of a world');
   return o;
@@ -125,17 +130,19 @@ export function parseArgs(argv) {
 export async function main(argv, io = {}) {
   const x = { input: process.stdin, output: process.stdout, error: (t) => console.error(t), home: os.homedir(), uid: process.getuid?.(), fetch: globalThis.fetch, restMs: 150, ...io };
   let o; try { o = parseArgs(argv); } catch (e) { x.error(`ask-secrets: ${e.message}`); return 2; }
-  const bad = !x.input.isTTY || !x.output.isTTY ? 'it asks a person: start it in a terminal window, without a pipe' : o.world !== null && x.uid === 0 ? 'without sudo: the watch runs as you, and could not read a file of root' : null;
+  const bad = !x.input.isTTY || !x.output.isTTY ? 'it asks a person: start it in a terminal window, without a pipe' : o.world !== null && x.uid === 0 ? 'without sudo: what reads the file runs as you, and could not read one of root' : null;
   if (bad) { x.error(`ask-secrets: ${bad}`); return 2; }
   const W = WORDS[o.en ? 'en' : 'ja'], here = o.world === null ? W.machine : W.mac, file = o.file ?? path.join(x.home, '.wylls-watch', `world-${o.world}`, 'alert.env');
-  const say = (t) => x.output.write(`${t}\n`);
+  const say = (t) => x.output.write(`${t}\n`), F = o.what === 'rpc' ? filesOf(o.run ?? path.join(x.home, 'wylls-devnet-run', `world${o.world}`), o.world) : null;
+  const no = F && unfit(F); if (no) { x.error(`ask-secrets: ${no}`); return 2; }
   let text, mode = 0o600; // what stands there now
-  try { text = fs.readFileSync(file, 'utf8'); mode &= fs.statSync(file).mode; } catch (e) { if (e.code !== 'ENOENT') { x.error(`ask-secrets: cannot read ${file} (${e.code})`); return 2; } text = fs.readFileSync(TEMPLATE, 'utf8'); }
+  if (!F) try { text = fs.readFileSync(file, 'utf8'); mode &= fs.statSync(file).mode; } catch (e) { if (e.code !== 'ENOENT') { x.error(`ask-secrets: cannot read ${file} (${e.code})`); return 2; } text = fs.readFileSync(TEMPLATE, 'utf8'); }
   let stop; const stopped = new Promise((_, no) => { stop = () => no(new Stopped()); }); stopped.catch(() => {});
   const keys = quietKeys(x.input, stop, x.restMs), or = (p) => Promise.race([p, stopped]);
   /** One question until its answer is right. `read` = the answer → {is, kept?} or {why}; `shown` = what the screen says about it. */
-  const ask = async (question, read, shown) => { for (;;) { x.output.write(`\n${question}\n  > `); const r = read(await or(keys.line())); if (!('why' in r)) { say(shown(r.is, r.kept)); return r.is; } say(`\n    ${W.why[r.why]}`); } };
+  const ask = async (question, read, shown) => { for (;;) { x.output.write(`\n${question}\n  > `); const r = read(await or(keys.line())); if (!('why' in r)) { say(shown(r.is, r.kept)); return r.is; } say(`\n    ${W.why[r.why] ?? r.why}`); } };
   try {
+    if (F) { const code = await askRpc({ F, world: o.world, en: o.en, line: (verb) => commandLine(verb, o), t: { say, ask, or, fetch: x.fetch, write, hostOf, words: W } }); if (code === 'stop') throw new Stopped(); return code; }
     say(W.head(o.world));
     for (let old = envOf(text); ;) {
       const values = await askAlert({ old, ask, say, W, here }), next = withValues(text, values), env = envOf(next), who = NAMES[values.WYLLS_ALERT_FORMAT] ?? W.json;
@@ -158,8 +165,14 @@ export async function main(argv, io = {}) {
   } finally { keys.close(); }
 }
 
+/** What a person types to put the RPC in place, for the folder this was started in. */
+function commandLine(verb, o) {
+  const file = fileURLToPath(new URL('./mac/mac-rpc.mjs', import.meta.url)), near = path.relative(process.cwd(), file), q = (p) => (/^[\w./-]+$/.test(p) ? p : `'${p}'`);
+  return `node ${q(near.startsWith('..') ? file : near)} ${verb} --world ${o.world}${o.run ? ` --run ${q(o.run)}` : ''}${o.en ? ' --en' : ''}`;
+}
+
 /** The whole file or none of it, and at no moment readable by anybody else. */
-function write(file, text, mode) {
+export function write(file, text, mode) {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.new`;
   try { fs.writeFileSync(tmp, text, { mode: 0o600, flag: 'wx' }); fs.chmodSync(tmp, mode); fs.renameSync(tmp, file); } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }

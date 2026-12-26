@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VIEWERS } from '../production/bootstrap/move-lib.mjs';
 import { jobsOf, plist } from '../production/mac/mac-lib.mjs';
+import { saying, wordsFor } from '../production/mac/own-rpc.mjs';
 import { KEEPER_WORDS } from '../production/release-files.mjs';
 import { loadWorld, parseArgs } from '../world-watch.mjs';
 
@@ -55,6 +56,8 @@ test('the keeper has an RPC of its own and the herald asks another: a NOTE, beca
   for (const [h, k] of [[`--rpc ${PUB} --source rpc`, toml(OWN, PUB)], [`--source rpc --rpc "${OWN}"`, toml(PUB)], ['\\\n  --rpc https://other.example/x', toml(OWN)]]) { const said = notes(h, k); assert.equal(said.length, 1, h); assert.match(said[0], /herald.*same RPC.*keeper|keeper.*same RPC.*herald/s); assert.doesNotMatch(said[0], /SECRET|own\.example|api\.devnet/); }
   // the same one (its key in the address, or in a file of its own); one that stands in a variable: nobody can tell; no such file
   for (const [h, k] of [[`--rpc ${OWN}`, toml(OWN, PUB)], ['--rpc https://own.example --rpc-header-file /x', toml(OWN)], [`--rpc '${PUB}/' --rpc-min-gap-ms 250`, toml(PUB)], ['--rpc $RPC', toml(OWN)], [`--rpc ${PUB}`, null]]) assert.deepEqual(notes(h, k), [], h);
+  // what `ask-secrets.mjs rpc` puts into the two files is read here as one and the same, wherever the key stands; in one of them alone it is not
+  for (const [url, header] of [['https://own.example/', 'X-Api-Key: SECRET'], [OWN, null]]) { const w = wordsFor({ url, header, gap: 20, heraldGap: 100 }, '/r/rpc/header'), h = saying('herald', `--rpc ${PUB} --source rpc`, w.herald), k = saying('keeper', toml(PUB), w.keeper); assert.deepEqual([notes(h, k), notes(h, toml(PUB)).length, notes(`--rpc ${PUB}`, k).length], [[], 1, 1], url); }
 });
 
 test('the keeper\'s job names the program and the words by which it knows the repaired one; while the old one lies there, a person is told', () => {

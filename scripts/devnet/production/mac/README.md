@@ -70,7 +70,7 @@ Before it starts, in this order:
 1. **Somebody is told.** Step 2 above, with both addresses, and the test message arrives.
 2. **The Mac stays up.** On the mains, the lid open, and no macOS update that installs itself (above).
 3. **Four jobs are loaded** (steps 3 and 4 above): `watch` and `awake`, which work at once, and `herald` and `world-goals`, which stay away from the ones that you started by hand and bring them back after a restart. (When the herald is exchanged, its job does not take over by itself: "A job that stayed away", above.) Copy only these four. Whatever lies in `~/Library/LaunchAgents` starts at the next login; so `tunnel`, `gateway`, `residents` and `mcp` wait until the game opens again. **`keeper` comes last: to load it is to start the keeper of the repair.** Loaded earlier, it would start that one as soon as it lies in the run directory and the old one has ended, before anybody said so. (The old one it does not start.) So when the repair says "start the keeper", load this job (`launchctl bootstrap gui/$UID ~/Library/LaunchAgents/local.wylls.w4.keeper.plist`) and do not start its loop by hand: a loop alone gives up for good after five quick deaths.
-4. **The herald hears the keeper** (`--keeper-health`, above): without it nobody sees how much money is left. **And it asks the same RPC.** If the keeper gets an RPC of its own for the repair (`rpc` in `keeper-a/keeper.toml`), give the herald the same address (`--rpc` in `run-herald-w4.sh`, and `--rpc-header-file` if the keeper has an `rpc_header_file`). On the public RPC it reads less than such a keeper writes: the page would fall hours behind, and the watch with it, while the repair goes well. `mac-jobs.mjs` says NOTE as long as the two differ.
+4. **The herald hears the keeper** (`--keeper-health`, above): without it nobody sees how much money is left. **And it asks the same RPC.** If the keeper gets an RPC of its own for the repair, the herald gets the same one ("An RPC of its own", below, does both). On the public RPC it reads less than such a keeper writes: the page would fall hours behind, and the watch with it, while the repair goes well. `mac-jobs.mjs` says NOTE as long as the two differ.
 5. **The watch knows that the door is closed**: `echo "World 4 is repaired" > ~/.wylls-watch/world-4/door-closed`. Without this it tells you every six hours that nobody can open the game, and never that all is well again. Delete the file when you open the door. (The game opens for strangers all the while? Then leave this out.)
 6. **The AI residents are left out**: `"residents": null` in your settings, as in the example. Each of them stops for good after 500 decisions, and that is no part of the repair. (So it is in every version before #1054. From the one that has `workstreams/13-citizens/resident/devnet/limits.mjs` on there is no such limit.) Put them back when they act again, that is after they were started with a version without that limit: fill in `"residents"`, make the jobs anew, load `residents`, and load `watch` anew (`bootout`, then `bootstrap`). If they are in your settings all the same, then behind a closed door one that has stopped is a quiet message of its own, once a day; with the door open it is an alarm.
 7. **Ask whether all of it is so**, five minutes after the last change (this only reads, and starts nothing):
@@ -101,6 +101,26 @@ If the keeper is interrupted, its job starts it again with the same journal, and
 
 It is over when the command says so (`http://127.0.0.1:41240/h/status`: `"settling":{"state":"ok"`). Let the keeper run on. For two more days the SOL in its wallets gets less, and that is no fault: what it left as a deposit comes back 48 hours after each turn was written. That is a part of what went out, not all of it.
 
+## An RPC of its own
+
+The public RPC is slow, and it may refuse for hours. If you pay a provider for one, put its address in like this. It can be done before the repair, in the middle of it or afterwards. In a terminal window, in the folder of this checkout:
+
+```
+node scripts/devnet/production/ask-secrets.mjs rpc --world 4
+```
+
+It asks (in Japanese; `--en` for English) for the address that the provider shows for **devnet**, and shows nothing of what you paste. Then it asks that RPC, once, which chain it serves: any other than devnet is refused. Then it wants to know whether the world has caught up or its repair is still to come or to end, and how many calls a second your contract allows. Nothing that runs has changed by then. It prints these lines, to be typed one after the other; the page does not open in between:
+
+1. `mac-rpc.mjs stop`: the herald ends, and the keeper if it is the repaired one. The keeper from before the repair is left alone: the repair stops it and puts another in its place.
+2. `mac-rpc.mjs switch`: from now on `keeper-a/keeper.toml` and `run-herald-w4.sh` name the new RPC first, and the public one second, for the hours when the first does not answer. No other line changes. If the repair has made its copies of the two already (`.before-repair`, `.repair`), they get the same lines, so its next steps fit.
+3. `mac-rpc.mjs start`: the herald starts, and the keeper, but only if line 1 ended it: during the repair the keeper's start has its own moment. It looks whether both stay up.
+
+**Back to the public RPC**, at the pace that they had there: `mac-rpc.mjs back` in place of line 2. It deletes the provider's address and key from the run directory.
+
+**When the world has caught up**, start `ask-secrets.mjs rpc` once more, keep the address with Enter, and choose "it has caught up", then the three lines. At the pace of the repair the calls of a month can run out.
+
+The key is a secret. Helius takes it in a header: then it stands in one file, `rpc/header` in the run directory, which nobody but you can read. Where it has to stay in the address, the list of running programs (`ps`) shows it as long as the herald runs; the tool says so. The gateway and the judges stay on the public RPC, which is enough for them. None of this has been tried with a real provider yet.
+
 ## Logs
 
 Nothing on this Mac deletes a log: neither the `launchd-w4-*.log` files nor those of loops that you started by hand. And a gateway whose code does not know `quotaSecret` yet writes visitors' addresses into its log. The privacy page says that logs are kept for about 30 days and that the gateway writes no address. So the page comes out after the move, and once the old records are gone.
@@ -114,4 +134,4 @@ Nothing on this Mac deletes a log: neither the `launchd-w4-*.log` files nor thos
 
 ## Test
 
-`test/mac-lib.test.mjs` reads what stands in the jobs. `test/mac-jobs.test.mjs` writes them for a made-up run directory and starts what they name, as launchd would: after a restart, a second time, with a program already running, and after the move. `test/mac-scripts.test.mjs` runs the scripts in front of them. launchd itself takes no part, and no real restart was made.
+`test/mac-lib.test.mjs` reads what stands in the jobs. `test/mac-jobs.test.mjs` writes them for a made-up run directory and starts what they name, as launchd would: after a restart, a second time, with a program already running, and after the move. `test/mac-scripts.test.mjs` runs the scripts in front of them, and stop, switch, start and back with made-up programs. launchd itself takes no part, and no real restart was made.
