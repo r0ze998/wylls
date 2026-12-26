@@ -371,6 +371,11 @@ struct Chain {
     reads: u64,
     /// How much later than usual every transaction lands.
     slow: Duration,
+    /// How much later still the anchors of one turn do.
+    late: (u32, Duration),
+    /// For how long after its anchor the Reveals of one turn's marches get
+    /// lost.
+    lost: (u32, Duration),
     /// When each anchor landed, by turn and region.
     opened: Vec<((u32, u8), Duration)>,
 }
@@ -1210,10 +1215,19 @@ impl Chain {
                         "an anchor sent before the keeper knew the marches of its turn"
                     );
                 }
-                let arrives = self.rng.gen_range(0..LOST) > 0;
+                let mut arrives = self.rng.gen_range(0..LOST) > 0;
+                let late = anchored(&t, &self.program).any(|turn| turn == self.late.0);
+                let late = if late { self.late.1 } else { Duration::ZERO };
                 for ix in t.message.instructions.iter() {
                     if body::tag_of(&ix.data).ok() == Some(Ix::Reveal) {
                         let d = body::Reveal::decode(&ix.data).expect("Reveal");
+                        let m = &self.marches[march_of(&d)];
+                        if m.arrive == self.lost.0 {
+                            let at = (m.arrive, m.region());
+                            let mut opened = self.opened.iter().filter(|o| o.0 == at);
+                            let opened = opened.next().expect("an anchor").1;
+                            arrives &= now >= opened + self.lost.1;
+                        }
                         let what = ["lost on its way", "sent"][usize::from(arrives)];
                         self.marches[march_of(&d)].tries.push((now, what.into()));
                     }
@@ -1221,7 +1235,7 @@ impl Chain {
                 if arrives && !self.landed.contains_key(&sig) {
                     self.sent += 1;
                     let takes = Duration::from_millis(self.rng.gen_range(600..2_600));
-                    let at = now + self.slow + takes;
+                    let at = now + self.slow + late + takes;
                     self.flying.insert((at, self.sent), (t, wire));
                 }
                 json!(sig.to_string())
@@ -1530,6 +1544,8 @@ fn chain(n: usize, orders: u32, marching: u32, age: u32, archive_after: i64) -> 
         flaky: HashSet::new(),
         reads: 0,
         slow: Duration::ZERO,
+        late: (0, Duration::ZERO),
+        lost: (0, Duration::ZERO),
         opened: vec![],
     }
 }
@@ -2253,6 +2269,47 @@ async fn fkc_pace_late_landings_lose_no_march() {
     say(&format!("  turns behind, every 10 min: {behind:?}"));
     assert!(behind[behind.len() - 1] <= 2, "{behind:?}");
     r.check();
+}
+
+/// The keeper stays with the marches of one turn, whose Reveals get lost. The
+/// anchor of the next turn went out with the first one's, and lands when the
+/// keeper has stopped looking for it. Its marches are revealed then, and do not
+/// wait for the others. (Now and then a look lasts long enough to see it all
+/// the same. A keeper that forgot it failed every second time, so: four times.)
+#[tokio::test(start_paused = true)]
+async fn fkc_pace_a_late_anchor_is_seen_while_others_are_revealed() {
+    for _ in 0..4 {
+        // (three marches a turn, to one place, and no other order)
+        let mut r = Run::with(67, 3, 3).await;
+        r.until(TURN * 5).await;
+        tokio::time::sleep(TURN * 3).await;
+        {
+            let mut c = r.node.chain();
+            // (one can land for 36 s, as long as its blockhash is good)
+            c.late = (6, Duration::from_secs(27));
+            c.lost = (5, Duration::from_secs(150));
+        }
+        // How long after its anchor each march of `turn` was revealed.
+        let of = |r: &Run, turn: u32| -> Vec<Duration> {
+            let c = r.node.chain();
+            let opened: HashMap<(u32, u8), Duration> = c.opened.iter().copied().collect();
+            let marches = c.marches.iter().filter(|m| m.left && m.arrive == turn);
+            let after = marches.filter_map(|m| Some(m.revealed? - opened[&(turn, m.region())]));
+            after.collect()
+        };
+        let last = r.node.now() + TURN * 12;
+        while of(&r, 5).len() + of(&r, 6).len() < 6 && r.node.now() < last {
+            r.until(r.node.now() + TURN).await;
+        }
+        let (busy, late) = (of(&r, 5), of(&r, 6));
+        say(&format!(
+            "  the first turn's {busy:?}, the late one's {late:?}"
+        ));
+        assert_eq!((busy.len(), late.len()), (3, 3));
+        assert!(busy.iter().all(|a| *a >= Duration::from_secs(150)));
+        assert!(late.iter().all(|a| *a < Duration::from_secs(120)));
+        r.check();
+    }
 }
 
 /// Windows are open when a part of a pass ends: their anchors landed after the

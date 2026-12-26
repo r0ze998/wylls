@@ -2010,6 +2010,11 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                     self.beacon.hold = polled;
                 }
                 let served = self.marches(&mut late, &mut r).await?;
+                if served && std::mem::take(&mut self.beacon.found) > 0 {
+                    // (one landed meanwhile: the node takes them after all)
+                    let left = self.engine.send_candidates(Some(&ANCHOR_KINDS));
+                    more |= self.beacon.more || !left.is_empty();
+                }
                 if !(polled && more && served) || began.elapsed() >= WINDOWS_FOR {
                     break;
                 }
@@ -2611,6 +2616,9 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         loop {
             if t.polled() {
                 self.follow_reveals(t, r).await;
+                if self.engine.on_its_way(&ANCHOR_KINDS) {
+                    self.follow_anchors(t).await;
+                }
             }
             if !self.play_on() {
                 break;
@@ -2672,9 +2680,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         if self.feed_from.is_none() {
             return self.left_open(&mut t, r).await;
         }
-        // (a look that fails is made again in the next part)
-        let looked = self.beacon.see_landed(&t, &self.port, &mut self.engine);
-        let _ = looked.await;
+        self.follow_anchors(&t).await;
         let bell = t.clock.bell_at(t.now).unwrap_or(0);
         let ended = bell.checked_sub(1);
         let opens = ended.filter(|&b| self.opens_at_its_end(&season, b));
@@ -2856,6 +2862,21 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         if let Ok(clock) = self.port.clock().await {
             (t.slot, t.now) = (clock.slot, clock.unix_timestamp);
             self.health.saw_clock(t.now);
+        }
+    }
+
+    /// keeper-marches: looks for the anchors that were still on their way when
+    /// the pass stopped looking for them. One that has landed has opened its
+    /// turn's windows, and the marches in them ask for it again. (A pass stays
+    /// with the marches of other turns for up to four minutes, and nobody looked
+    /// meanwhile: with every transaction landing twelve seconds late a march was
+    /// revealed five seconds before its window closed.)
+    async fn follow_anchors(&mut self, t: &Tick<'_>) {
+        let before = self.beacon.found;
+        let looked = self.beacon.see_landed(t, &self.port, &mut self.engine);
+        let _ = looked.await; // (one that fails is made again with the next)
+        if self.beacon.found > before {
+            self.play.new_anchors();
         }
     }
 
