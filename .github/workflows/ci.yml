@@ -105,14 +105,16 @@ jobs:
       - name: Run living-world simulation tests
         run: node --test permutation-state-prototype/world/core.test.mjs
       - name: Run civilization strategy simulation tests
-        run: node --test permutation-state-prototype/civilization/*.test.mjs
+        # (through the script: with these files renamed, `node --test` and a pattern that matches nothing fail on Node 20 only;
+        #  from Node 21 on that is a run of 0 tests, exit 0)
+        run: scripts/ci/node-keyfree.sh permutation-state-prototype/civilization '*.test.mjs'
       - name: Validate recorded proof result
         run: python3 -m json.tool permutation-state-prototype/proof/qa-proof-result.json >/dev/null
       - name: CI stays key-free on push and pull request
         run: |
           python3 -c 'import yaml' 2>/dev/null || pip install --user pyyaml==6.0.2
           python3 scripts/ci/check-ci-keyfree.py .github/workflows/ci.yml .github/workflows/pages-demo.yml
-          # fix-ci-keeper-filter: the cargo test count guard and its use on every filtered keeper lib run
+          # fix-ci-keeper-filter: the cargo test count guard, and its use on every Rust run that names its tests
           python3 -I scripts/tests/test_cargo_test_count.py
       # (test-gaps-10: the checker's walletless-demo smoke rule on small workflow files; #309, finish-pr309 N6)
       - name: Key-free checker, demo smoke rule (temp workflow files; no browser)
@@ -415,10 +417,11 @@ jobs:
         working-directory: .
         run: scripts/ci/node-keyfree.sh scripts/ai-metrics 'test/*.test.mjs'
       # The playtest tools (scripts/playtest, launch-lane5): whole matches of the in-page world played by the script's rules,
-      # what is recorded of them and what is compared. No browser, no network, no key. (Skipped until the folder is there.)
+      # what is recorded of them and what is compared. No browser, no network, no key. (Skipped only while there is no such
+      # folder: with the folder there and its tests renamed, the script finds no list and stops.)
       - name: Playtest tools tests (key-free)
         working-directory: .
-        if: hashFiles('scripts/playtest/test/*.test.mjs') != ''
+        if: hashFiles('scripts/playtest/**') != ''
         run: scripts/ci/node-keyfree.sh scripts/playtest 'test/*.test.mjs'
       # The external AI starter bot (examples/external-ai-starter-bot, p2-external-ai-starter-bot-1223): a no-dependency MCP
       # client, a pure strategy and a CLI, tested end to end against a mock MCP server on an ephemeral loopback port.
@@ -673,7 +676,9 @@ jobs:
       # harness's muster/return test fails on main too: reports/expansion-gameplay-1.md).
       - name: Program host tests (wide claim reach, neutral wide land)
         if: hashFiles('permutation-frontier/Cargo.toml') != ''
-        run: cargo test --locked -p permutation-frontier --features wide-world-experimental --lib -- map_growth_runtime_tests::wide_land::wide_claim_reaches_from_the_nations_land_not_only_from_home map_growth_runtime_tests::wide_land::wide_land_opens_unowned_under_the_neutral_rule --exact
+        run: |
+          cargo test --locked -p permutation-frontier --features wide-world-experimental --lib -- map_growth_runtime_tests::wide_land::wide_claim_reaches_from_the_nations_land_not_only_from_home map_growth_runtime_tests::wide_land::wide_land_opens_unowned_under_the_neutral_rule --exact 2>&1 | tee "$RUNNER_TEMP/program-wide-reach.log"
+          python3 -I scripts/ci/cargo-test-count.py "$RUNNER_TEMP/program-wide-reach.log" --min 2 --name map_growth_runtime_tests::wide_land::wide_claim_reaches_from_the_nations_land_not_only_from_home --name map_growth_runtime_tests::wide_land::wide_land_opens_unowned_under_the_neutral_rule
       # territory-impl (owner 2026-11-24 12:09 T-1..T-8, E-Q1, U3): the player-territory flow through the real dispatch
       # (tile claims, upkeep, decay, villages on own tiles, conquest transfer, no idle-home release), single-threaded
       # (the harness shares the test clock), and the territory model of frontier-abi.
@@ -694,7 +699,8 @@ jobs:
         if: hashFiles('permutation-frontier/Cargo.toml') != ''
         run: |
           cargo test --locked -p permutation-frontier --features wide-world-experimental --lib -- --skip map_growth_runtime_tests::wide_land::wide_land_host_musters_resolves_dissolves_and_returns_through_the_envelope --test-threads=1
-          cargo test --locked -p frontier-abi --features world-index-experimental --lib -- world_index::territory world_index::rules world_index::land world_index::research world_index::resolve world_index::wide_ix::tests::set_research_rule_encodes_and_routes
+          cargo test --locked -p frontier-abi --features world-index-experimental --lib -- world_index::territory world_index::rules world_index::land world_index::research world_index::resolve world_index::wide_ix::tests::set_research_rule_encodes_and_routes 2>&1 | tee "$RUNNER_TEMP/abi-world-index.log"
+          python3 -I scripts/ci/cargo-test-count.py "$RUNNER_TEMP/abi-world-index.log" --min 61 --name world_index::territory --name world_index::rules --name world_index::land --name world_index::research --name world_index::resolve --name world_index::wide_ix::tests::set_research_rule_encodes_and_routes
       # test-gaps-13: the .so itself is built only in key-tests, so here each feature set scripts/build-frontier*.sh hand
       # to cargo-build-sbf is type-checked on the poisoned tree (rights-test-beacon = rights-experimental,test-beacon).
       - name: "Flag-off: every program feature set the build scripts ship compiles without the flag-off sources"
@@ -802,12 +808,15 @@ jobs:
         run: |
           cargo test --locked -p permutation-rules --features capacity-preview
           # territory preview (owner Q-2): the kernel and its committed vectors (the page/AI copy checks the same file)
-          cargo test --locked -p permutation-rules --features territory-preview territory
+          cargo test --locked -p permutation-rules --features territory-preview territory 2>&1 | tee "$RUNNER_TEMP/rules-territory.log"
+          python3 -I scripts/ci/cargo-test-count.py "$RUNNER_TEMP/rules-territory.log" --min 11 --name territory
           # ⑪(b) declarative effects, slices 1-2 (Lock/Release + replay + the step-chain head); ext-kernel's interpreter
           # wraps it, and all of ext-kernel's tests run in workstreams/11-extensions/ext-kernel (workstream-crates job)
-          cargo test --locked -p permutation-rules --features declarative-effects effects
+          cargo test --locked -p permutation-rules --features declarative-effects effects 2>&1 | tee "$RUNNER_TEMP/rules-effects.log"
+          python3 -I scripts/ci/cargo-test-count.py "$RUNNER_TEMP/rules-effects.log" --min 10 --name effects
           # (test-gaps-13: the ruleset hash goldens are the same with the flag on)
-          cargo test --locked -p permutation-rules --features declarative-effects --test frontier_shared ruleset_hash
+          cargo test --locked -p permutation-rules --features declarative-effects --test frontier_shared ruleset_hash 2>&1 | tee "$RUNNER_TEMP/rules-ruleset-hash.log"
+          python3 -I scripts/ci/cargo-test-count.py "$RUNNER_TEMP/rules-ruleset-hash.log" --min 1 --name ruleset_hash
           # (test-gaps-2: includes capacity::custody_address_vectors_tests — the ⑨ pool/job, ⑩ lot and ② grant addresses
           #  with their generation, and the two lanes, written to frontier-abi/vectors/custody-addresses.txt and checked
           #  current; the page's builders replay the file in web-frontier-custody-test-gaps / -rights-test-gaps)
@@ -816,14 +825,16 @@ jobs:
           cargo test --locked -p permutation-frontier --features custody-preview
           cargo test --locked -p permutation-frontier --features capacity-preview,custody-preview
           # ②+⑨+⑩ coexist (workstream 4 rev 8): the one registry, and the combined build on S1 (0x3005)
-          cargo test --locked -p frontier-abi --lib --features capacity-preview,land-preview,conquest-dispatch-experimental,feature-coexist feature_registry
+          cargo test --locked -p frontier-abi --lib --features capacity-preview,land-preview,conquest-dispatch-experimental,feature-coexist feature_registry 2>&1 | tee "$RUNNER_TEMP/abi-feature-registry.log"
+          python3 -I scripts/ci/cargo-test-count.py "$RUNNER_TEMP/abi-feature-registry.log" --min 10 --name feature_registry
           cargo test --locked -p permutation-frontier --lib --features coexist-experimental -- --test-threads=1
           # ⑥ chain link slice 2: byte parity with workstreams/06-creation (both vector files, both ways; the JS half
           # runs in creation06), randomized round-trips and mutations, and the proposed numbers still free in rev 8
           cargo test --locked -p frontier-abi --features creation-experimental --test creation_parity
           # ⑥ chain link slice 3: the PS2 record bodies 120/121, both vector files both ways (JS half in creation06)
           cargo test --locked -p frontier-abi --features creation-experimental --test creation_log_parity
-          cargo test --locked -p frontier-abi --features creation-experimental --lib creation::
+          cargo test --locked -p frontier-abi --features creation-experimental --lib creation:: 2>&1 | tee "$RUNNER_TEMP/abi-creation.log"
+          python3 -I scripts/ci/cargo-test-count.py "$RUNNER_TEMP/abi-creation.log" --min 7 --name creation::
       # ⑪(b) slice 4: the page preview, frontier-wasm `ext-preview` (ext_describe + ext_dry_run over the ONE interpreter,
       # permutation-rules' effects::run). Host tests through the frame protocol (describe of every op, NotInSlice and
       # UnknownOp, random-manifest parity with effects::run, hostile author names), then the wasm32 preview module (a
@@ -1028,7 +1039,8 @@ jobs:
         if: hashFiles('frontier-node/Cargo.toml') != ''
         working-directory: frontier-node
         run: |
-          cargo test --locked -p itest --features localnet-land-play --lib capture_demo::tests::
+          cargo test --locked -p itest --features localnet-land-play --lib capture_demo::tests:: 2>&1 | tee "$RUNNER_TEMP/itest-capture-demo.log"
+          python3 -I ../scripts/ci/cargo-test-count.py "$RUNNER_TEMP/itest-capture-demo.log" --min 18 --name capture_demo::tests::
           cargo test --locked -p itest --features localnet-land-play --test test_gaps_7_fold
           cargo test --locked -p itest --features localnet-land-play --test test_gaps_8_pair
       # Q16-1 = A (prize gate): the verifier's PLAYABLE lane (program version
@@ -1068,9 +1080,11 @@ jobs:
         run: |
           cargo clippy --locked -p verify --features playable-lane --all-targets -- -D warnings
           # test-gaps-territory: VWL's settle_into over the shared Q-LP17-1 (b) upkeep vectors (pure, no archive, no key)
-          cargo test --locked -p verify --features playable-lane --lib -- vwl_wide_land::territory::
+          cargo test --locked -p verify --features playable-lane --lib -- vwl_wide_land::territory:: 2>&1 | tee "$RUNNER_TEMP/verify-territory.log"
+          python3 -I ../scripts/ci/cargo-test-count.py "$RUNNER_TEMP/verify-territory.log" --min 2 --name vwl_wide_land::territory::
           # verifier-clock-fix: genesis::ClockRule's slot decision, re-take and final-state survival (pure)
-          cargo test --locked -p verify --features playable-lane --lib -- genesis::clock_rule::
+          cargo test --locked -p verify --features playable-lane --lib -- genesis::clock_rule:: 2>&1 | tee "$RUNNER_TEMP/verify-clock-rule.log"
+          python3 -I ../scripts/ci/cargo-test-count.py "$RUNNER_TEMP/verify-clock-rule.log" --min 7 --name genesis::clock_rule::
           # verify-pr799: V7's research-record exemption (records beyond the modelled instructions' own only; pure)
           cargo test --locked -p verify --features playable-lane --lib -- checks::v7_replay::tests:: 2>&1 | tee "$RUNNER_TEMP/verify-v7-research.log"
           python3 -I ../scripts/ci/cargo-test-count.py "$RUNNER_TEMP/verify-v7-research.log" --min 1 --name checks::v7_replay::tests::
@@ -1134,13 +1148,16 @@ jobs:
         working-directory: frontier-node
         run: |
           cargo clippy --locked -p stack --features playable-lane --all-targets -- -D warnings
-          cargo test --locked -p stack --features playable-lane --lib operator::
+          cargo test --locked -p stack --features playable-lane --lib operator:: 2>&1 | tee "$RUNNER_TEMP/stack-operator.log"
+          python3 -I ../scripts/ci/cargo-test-count.py "$RUNNER_TEMP/stack-operator.log" --min 18 --name operator::
           # devnet-end-season (verify-pr180): end-season's plan, order, refunds and flag checks (pure; no key)
-          cargo test --locked -p stack --features playable-lane --lib operator_end::
+          cargo test --locked -p stack --features playable-lane --lib operator_end:: 2>&1 | tee "$RUNNER_TEMP/stack-operator-end.log"
+          python3 -I ../scripts/ci/cargo-test-count.py "$RUNNER_TEMP/stack-operator-end.log" --min 8 --name operator_end::
           # devnet-72bell-pair (PKF): why PPAIR's OUT leg is TEST-sealed (the shipped real quicknet rounds give a
           # season at most one real arrival bell; public signatures verified only), PCAP's lag report and PPAIR's
           # OUT tile (pure). No key is generated, derived or signed.
-          cargo test --locked -p stack --features playable-lane --test operator_playable -- p1_ p2_ pkf_
+          cargo test --locked -p stack --features playable-lane --test operator_playable -- p1_ p2_ pkf_ 2>&1 | tee "$RUNNER_TEMP/stack-operator-playable.log"
+          python3 -I ../scripts/ci/cargo-test-count.py "$RUNNER_TEMP/stack-operator-playable.log" --min 5 --name p1_ --name p2_ --name pkf_
       # (Q-VP443-1 (a), owner 2026-12-04: only a run on main writes the big Rust cache; pull requests only read it, so
       #  their copies no longer push main's out of the 10 GB Actions cache. Saved after the job's steps passed, as
       #  actions/cache did in its post step.)

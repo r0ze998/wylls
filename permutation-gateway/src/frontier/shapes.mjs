@@ -18,9 +18,8 @@
 //   CloseStructure: 0;
 // * who is charged: a player shape its citizen, a settle shape its
 //   requester's citizen (the requester signed the request and is, on chain,
-//   that citizen's wallet or unexpired session key), else the client-address
-//   bucket; never the citizen the settle names.
-import { addressBucket } from '../guards.mjs';
+//   that citizen's wallet or unexpired session key), else the client's
+//   address (quota.mjs `addressKey`); never the citizen the settle names.
 import { baseFee, departEscrow, rent, seasonTipMin, tipPresets } from '../../client/src/frontier/fees.mjs';
 import { layoutOf } from '../../client/src/frontier/codec.mjs';
 import { DEPART_TAG, FILE_TICKET_TAG, JOIN_TAG, PLACE_HOME_TAG, FILE_OUTPOST_TAG, DECLARE_SIEGE_TAG, BUILD_VAULT_TAG, SEND_CARAVAN_TAG, BUILD_STRUCTURE_TAG, PROPOSE_TAG } from '../../client/src/frontier/shapes.mjs';
@@ -137,11 +136,11 @@ export function lamportsPerDay(season, departs = 24) {
  * The quota key a shape is charged to: a player shape its citizen; a settle
  * shape the citizen its requester was verified against (`requesterCitizen`,
  * the Citizen address whose wallet or unexpired session key signed the
- * request), else the client-address bucket. A requester key alone never
- * opens a bucket of its own (integ-W2 review of W2-D: a fresh key per
- * request escaped the quota).
+ * request), else null: the client's address is charged (quota.mjs
+ * `addressKey`). A requester key alone never opens a bucket of its own
+ * (integ-W2 review of W2-D: a fresh key per request escaped the quota).
  */
-export function quotaKeyOf(shape, { requesterCitizen = null, ip }) {
-  if (shape.kind === 'player' && shape.accounts.citizen) return `citizen:${shape.accounts.citizen}`;
-  return requesterCitizen ? `citizen:${requesterCitizen}` : `addr:${addressBucket(ip)}`;
+export function quotaKeyOf(shape, { requesterCitizen = null } = {}) {
+  const citizen = shape.kind === 'player' && shape.accounts.citizen ? shape.accounts.citizen : requesterCitizen;
+  return citizen ? `citizen:${citizen}` : null;
 }
