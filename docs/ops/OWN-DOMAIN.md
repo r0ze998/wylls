@@ -63,9 +63,9 @@ the next one, its MCP server gets a name with its number on the same day (`mcp4.
 Choose a quiet hour, best before the launch is announced: from the switch (step 3) until the certificate is there (step 4)
 nobody can start the demo.
 
-The blocks are for one terminal window, from the first to the last: the first one sets the name that the others use. They carry
-no remarks behind the commands, because a zsh in which somebody types does not know `# …` as a remark: it refuses the line or
-hands the words to the program.
+The blocks are for one terminal window, from the first to the last: the first one sets the name that the others use. Without it,
+the lines that enter the name or publish for it stop with an error. The blocks carry no remarks behind the commands, because a
+zsh in which somebody types does not know `# …` as a remark: it refuses the line or hands the words to the program.
 
 **Step 1: the records.** Cloudflare → the domain → **DNS** → **Records**. All of them **DNS only** (grey cloud): GitHub makes
 the certificate only while the name leads to [GitHub's own addresses][gh-manage].
@@ -98,34 +98,43 @@ It must print the nine values above and nothing else.
 The proof of §2 rules that out, and in this order the old address never leads to a name that does not answer yet.)
 
 **Step 2: the files for the new name.** From here on the public site changes: r0ze's yes comes first. The first line says what
-the files are built for, the second builds and publishes them, the third shows how far that is.
+the files are built for, the second reads it back from GitHub.
 
 ```sh
 gh variable set DEMO_DOMAIN -R r0ze998/wylls --body "${D:?}"
-gh workflow run pages-demo.yml -R r0ze998/wylls --ref main
-gh run list -R r0ze998/wylls -w pages-demo.yml -L 1
+gh variable get DEMO_DOMAIN -R r0ze998/wylls
+```
+
+**It has to print `<DOMAIN>`, right to the letter.** The build refuses what is not a host name, but nothing after this notices a
+mistyped one. If it prints an error or another name, stop here. The next lines build the files and publish them. They ask for
+the name once more, because a publish without it ends green as well: an empty variable means the files for today's address.
+
+```sh
+test "$(gh variable get DEMO_DOMAIN -R r0ze998/wylls)" = "${D:?}" &&
+  gh workflow run pages-demo.yml -R r0ze998/wylls --ref main ||
+  echo 'STOP: nothing was published'
 ```
 
 **Wait until the new files are out**, still at the old address, where they work too. From 24 to 26 December 2026 publishing
 took between one minute and 1 hour 49 minutes, nearly all of it waiting for a machine. If the run fails, the public site stays
-as it was. The files are out when this prints `https://<DOMAIN>/`. Compare it letter by letter: the build refuses what is not a
-host name, but nothing else notices a mistyped one.
+as it was. The first line shows how far it is (a new run needs some seconds to appear there). The files are out when the second
+prints `https://<DOMAIN>/`.
 
 ```sh
+gh run list -R r0ze998/wylls -w pages-demo.yml -L 1
 curl -s https://r0ze998.github.io/wylls/ | grep -o 'og:url" content="[^"]*'
 ```
 
 (With the name first, the old files would stand at the new name until then, and there every mistyped path reloads without end:
 their "not found" page leads to `/wylls/`, which does not exist there.)
 
-**Step 3: the switch.** GitHub now serves the site at the new name.
+**Step 3: the switch.** GitHub now serves the site at the new name, and the same files are published once more. GitHub's pages do
+not say whether that is needed after a change of the name; it harms nothing.
 
 ```sh
-gh api -X PUT repos/r0ze998/wylls/pages -f cname="${D:?}"
+gh api -X PUT repos/r0ze998/wylls/pages -f cname="${D:?}" &&
+  gh workflow run pages-demo.yml -R r0ze998/wylls --ref main
 ```
-
-GitHub's pages do not say whether the files have to be published again after this. If step 5 finds GitHub's own "not found"
-page at the new name, run the second line of step 2 once more.
 
 **Step 4: HTTPS.** GitHub gets the certificate by itself. Its pages say [up to an hour][gh-trouble] in one place and
 [up to 24 hours][gh-manage] in another. Until it is there **and** "Enforce HTTPS" is on, the old address sends visitors to

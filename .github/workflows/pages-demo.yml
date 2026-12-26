@@ -23,8 +23,8 @@
 # Set = the build for the ROOT of that name: --base / and link previews at https://<name>/. The variable only decides
 # how the files are built; which name GitHub serves them at is the custom domain in Settings -> Pages. The order: the
 # name is bought and its records answer, this variable, one publish, and only when those files are out, the custom
-# domain. The other way round the old files stand at the new name, and there their 404 page reloads without end. (A CNAME
-# file is not needed: GitHub ignores it when a workflow publishes.)
+# domain and one more publish. The other way round the old files stand at the new name, and there their 404 page reloads
+# without end. (A CNAME file is not needed: GitHub ignores it when a workflow publishes.)
 #
 # Actions are pinned to full commit SHAs (this workflow can write to Pages and
 # mint an OIDC token); the tag each SHA was taken from is in the comment.
