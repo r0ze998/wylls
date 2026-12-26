@@ -173,6 +173,11 @@ impl Money {
             .saturating_sub(self.reveal.wants)
     }
 
+    /// The wallets that can pay for a write.
+    fn can_pay(&self) -> usize {
+        self.reveal.can_pay + self.delay.can_pay
+    }
+
     /// How much more the wallets below their floor need than the funders
     /// (and the wallets above their ceiling) can give.
     pub fn short_by(&self) -> u64 {
@@ -1093,9 +1098,13 @@ impl Health {
 
     fn funding_of(&self, r: &Reading<'_>) -> Funding {
         let unpaid_total: usize = r.unpaid.values().sum();
+        // (each top-up that arrives shows that the money does come: a keeper
+        // that starts with 32 dry turn wallets needs minutes to fill them)
+        let none_came = |x: &&Funding| r.money.can_pay() <= x.money.can_pay();
         let unpaid_since = (unpaid_total > 0).then(|| {
             self.funding
                 .as_ref()
+                .filter(none_came)
                 .and_then(|x| x.unpaid_since)
                 .unwrap_or(r.now)
         });
