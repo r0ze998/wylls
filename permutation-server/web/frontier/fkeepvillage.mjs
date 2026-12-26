@@ -1,7 +1,7 @@
 // KEEPING A VILLAGE STARTED WITHOUT A KEY APP (launch-lane3 2026-12-25). Its key lives in this browser only and cannot be
 // copied (fbrowserkey.mjs: by design). What this module does needs no key and changes nothing about it: it asks the browser
-// not to throw the page's data away, knows the browsers that do so after a week, and knows the screens inside other apps,
-// whose data an ordinary browser never sees.
+// not to throw the page's data away, says so where a browser does it by itself, and warns inside another app's screen, whose
+// data an ordinary browser never sees.
 // This is the part of the first load; what the start screen says of it is fkeepvillage-text.mjs. No key, no chain.
 
 /**
@@ -18,11 +18,12 @@ export async function askToKeep({ storage = globalThis.navigator?.storage, ua = 
   } catch { return 'unknown'; }
 }
 
-/** `keepNotes.html(g)`: what the start screen says of it (fkeepvillage-text.mjs writes itself in); until then its one old line stands (screens/join.mjs guestJoin). */
+/** What the start screen says of it: `html(g)` under the start button, `above(g)` over the nations (fkeepvillage-text.mjs writes itself in); until then the one old line stands (screens/join.mjs guestJoin). `draw`: draw again. */
 export const keepNotes = {};
 let asked = null;
 /** Bring that file: as a real world's page starts, and again at the start screen's next question if it failed. Never in the walletless demo, which keeps no village. `then`: draw again. */
 export function loadKeepNotes(then = null) {
   if (globalThis.__wyllsDemo || keepNotes.html) return null;
+  keepNotes.draw = then;
   return asked ??= import('./fkeepvillage-text.mjs').then(() => { then?.(); }, e => { asked = null; console.error('frontier keep notes:', e); });
 }

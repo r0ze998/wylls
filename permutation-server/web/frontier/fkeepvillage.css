@@ -1,0 +1,9 @@
+/* The warning of the start screen inside another app (fkeepvillage-text.mjs; launch-lane3 2026-12-26). Loaded by that module only on
+   such a screen: no usual browser asks for it. The live page's CSP (style-src 'self') takes no inline <style>, so it is its
+   own sheet, as devnetnotice.css. It has to be read before anything is pressed: over the nations, in full on the
+   smallest phones (375 x 553, in both languages), and not to be taken for one of the page's quiet notes. */
+.nations > .nc-app { margin: 0 0 8px; padding: 8px 10px 10px; border: 2px solid #f0c45a; border-radius: 8px; background: #33220a; color: #fff3d4; font-size: var(--t2); line-height: 1.45; }
+.nc-app p { margin: 0 0 8px; font-weight: 600; overflow-wrap: anywhere; }
+.nc-app .nc-app-url { padding: 6px 8px; border-radius: 6px; background: rgba(0,0,0,.35); font-size: var(--t1); font-weight: 500; -webkit-user-select: all; user-select: all; }
+.nc-app .btn { width: 100%; min-height: 44px; }
+.nc-app-field { position: fixed; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; }
