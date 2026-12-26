@@ -5,13 +5,14 @@ root=$(git rev-parse --show-toplevel); here=$root/.github/verify-lane1; cd "$roo
 export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_TERM_COLOR=never
 r=0
 fast() { export CARGO_PROFILE_DEV_OPT_LEVEL=2 CARGO_PROFILE_TEST_OPT_LEVEL=2; }
-own() { # my own scenarios whose name begins with own_$1; the keeper's own lines are left out
+own() { # my own scenarios whose name begins with own_<argument>; the keeper's own lines are left out
   python3 -I "$here/hooks.py" . "$here/own.rs" || return 1
   fast
   cargo test --locked -p keeper --lib --no-run || return 1
-  cargo test --locked -p keeper --lib -- "pace::own::own_$1" --nocapture --test-threads 4 2>&1 | grep -v '^fclient rpc:\|^frontier-keeper:' | cut -c1-1800
+  cargo test --locked -p keeper --lib -- "${@/#/pace::own::own_}" --nocapture --test-threads 4 2>&1 | grep -v '^fclient rpc:\|^frontier-keeper:' | cut -c1-1800
 }
 case $1 in
+  own-more) own says refused drand || r=1 ;;
   own-*) own "${1#own-}" || r=1 ;;
   repeat) # how often does a model test turn red by chance?
     fast

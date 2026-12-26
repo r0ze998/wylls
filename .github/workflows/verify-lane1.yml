@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       max-parallel: 7
       matrix:
-        what: [own-storm, own-many, own-deaths, own-week]
+        what: [own-more]
     steps:
       - uses: actions/checkout@v7
       - name: Rust toolchain
@@ -32,21 +32,3 @@ jobs:
           key: frontier-node-deps-${{ hashFiles('frontier-node/Cargo.lock', 'frontier-node/rust-toolchain.toml') }}
       - name: Check
         run: bash .github/verify-lane1/run.sh ${{ matrix.what }}
-  back-and-forth:
-    name: what one version has written, gone on with by the other
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
-        with:
-          ref: f98d06cda47e5d9ce39856a43f5284af510bf8a0
-          path: bf/old
-      - uses: actions/checkout@v7
-        with:
-          ref: 4e4add9837d1b6bcc91eeba7cffcbb076f0bace5
-          path: bf/new
-      - name: Rust toolchain
-        run: rustup toolchain install 1.95.0 --profile minimal --component clippy,rustfmt
-      - name: Check
-        run: bash .github/verify-lane1/bf/run.sh "$PWD/bf"

@@ -25,6 +25,8 @@ pub(super) struct Knobs {
     more_others: usize,
     /// Meanwhile the node answers every call with an error.
     blind: Range<Duration>,
+    /// Meanwhile no relay of drand answers.
+    no_rounds: Range<Duration>,
     /// The program refuses these.
     refuse: Vec<Ix>,
     calls: VecDeque<Duration>,
@@ -115,6 +117,10 @@ pub(super) fn headers(wait: (String, String)) -> Vec<(String, String)> {
 
 pub(super) fn blind(now: Duration) -> bool {
     knob(|k| k.blind.contains(&now))
+}
+
+pub(super) fn no_rounds(now: Duration) -> bool {
+    knob(|k| k.no_rounds.contains(&now))
 }
 
 pub(super) fn refuses(kind: Ix) -> bool {
@@ -422,14 +428,32 @@ async fn says(name: &str, k: Knobs, each: u64) {
     let mut was = String::new();
     let mut minutes: BTreeMap<String, u64> = BTreeMap::new();
     let mut left = 0;
+    // (the first is true: the test took the funders' money down to `each`)
+    let mut alarms = 0;
     while left < 60 && r.node.now() < b.back + HOUR * 40 {
         let at = r.node.now() + SECOND * 60;
         r.until(at).await;
         left = if r.lag(r.node.now()) > 2 { 0 } else { left + 1 };
+        let gone = |l: &&String| l.contains("left the keeper's wallets");
+        for l in r.k.health.lines.iter().filter(gone).skip(alarms) {
+            let l: String = l.chars().take(64).collect();
+            say(&format!(
+                "OWN {name}: alarm {} at {:.2} h, {} behind: {l}",
+                alarms + 1,
+                b.hours(&r),
+                r.lag(r.node.now())
+            ));
+            alarms += 1;
+        }
         let (now, more) = face(&r);
         *minutes.entry(now.clone()).or_default() += 1;
         if now != was {
             say(&format!("OWN {name}: {:.2} h: {now} ({more})", b.hours(&r)));
+            let last = r.k.health.lines.iter().rev().find(|l| l.contains("money"));
+            say(&format!(
+                "OWN {name}:   its last line: {}",
+                last.map_or("-", |l| l.as_str())
+            ));
             was = now;
         }
     }
@@ -453,6 +477,19 @@ async fn own_says_in_a_healthy_catch_up() {
 #[tokio::test(start_paused = true)]
 async fn own_says_on_a_paid_node() {
     says("says-paid-14-each", paid(5, Some(1)), 14_000_000_000).await;
+}
+#[tokio::test(start_paused = true)]
+async fn own_says_on_a_paid_node_that_says_nothing() {
+    says("says-paid-no-retry-after", paid(5, None), 14_000_000_000).await;
+}
+#[tokio::test(start_paused = true)]
+async fn own_says_on_a_paid_node_with_a_gap_of_100() {
+    let k = Knobs {
+        gap: Some(100),
+        feed_gap: Some(100),
+        ..paid(5, Some(1))
+    };
+    says("says-paid-gap-100", k, 14_000_000_000).await;
 }
 #[tokio::test(start_paused = true)]
 async fn own_says_with_little_money() {
@@ -1036,12 +1073,37 @@ async fn own_refused_for_half_a_day() {
             say(&format!("OWN {}:   {now} ({more})", b.name));
         }
         knob(|k| k.refuse = vec![]);
-        let at = r.node.now() + HOUR * 3;
-        r.until(at).await;
-        b.say(&r);
+        catches_up(&mut r, &b, 60).await;
         for l in lines(&r) {
             say(&format!("OWN {}:   {l}", b.name));
         }
         r.report(&format!("OWN refused-{what}"));
     }
+}
+
+/// No relay of drand answers for half a day: no seed, no beacon log; what does it cost, is it said, does it go on afterwards?
+#[tokio::test(start_paused = true)]
+async fn own_drand_away_for_half_a_day() {
+    knob(|k| *k = Knobs::default());
+    let mut r = Run::start(67, ORDERS).await;
+    r.until(TURN * 6).await;
+    let b = Books {
+        name: "drand-away".into(),
+        had: purse(&r),
+        back: r.node.now(),
+    };
+    b.say(&r);
+    knob(|k| k.no_rounds = b.back..b.back + HOUR * 12);
+    for _ in 0..4 {
+        let at = r.node.now() + HOUR * 3;
+        r.until(at).await;
+        b.say(&r);
+        let (now, more) = face(&r);
+        say(&format!("OWN {}:   {now} ({more})", b.name));
+    }
+    catches_up(&mut r, &b, 60).await;
+    for l in lines(&r) {
+        say(&format!("OWN {}:   {l}", b.name));
+    }
+    r.report("OWN drand-away");
 }

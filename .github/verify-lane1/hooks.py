@@ -18,6 +18,7 @@ patch(K / "pace.rs", [
  ("        let (takes, trip) = self.takes(method, now);\n", "        let (takes, trip) =\n            own::shared(self, method, &req[\"params\"]).unwrap_or_else(|| self.takes(method, now));\n"),
  ("                headers: vec![wait],", "                headers: own::headers(wait),"),
  ("    fn fault(&mut self, method: &str, p: &Value, now: Duration) -> Option<&'static str> {\n", "    fn fault(&mut self, method: &str, p: &Value, now: Duration) -> Option<&'static str> {\n        if own::blind(now) {\n            return Some(\"Internal error\");\n        }\n"),
+ ("        tokio::time::sleep(Duration::from_millis(120)).await;\n", "        tokio::time::sleep(Duration::from_millis(120)).await;\n        if own::no_rounds(self.0.now()) {\n            return Err(PortError::Unavailable(\"no relay answers\".into()));\n        }\n"),
  ("        use l::{anchor_archive as ar, beacon_log as lg, frontier as fr};\n        match kind {", "        use l::{anchor_archive as ar, beacon_log as lg, frontier as fr};\n        if own::refuses(kind) {\n            return Err(6_999);\n        }\n        match kind {"),
 ])
 patch(K / "health.rs", [("if self.lines.len() >= 64 {", "if self.lines.len() >= 1_000_000 {")])
