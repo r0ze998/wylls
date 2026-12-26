@@ -26,6 +26,19 @@ case $1 in
       gw_relay_reset pull_chunk test_gaps_7 chat_keyfree; c=$((c + $?))
     WS19_GOLDEN_WRITE=1 cargo test --locked -p herald --test ws19_map_contract
     echo "== recorded answers"; git --no-pager diff -U1 -- crates/herald/tests/golden; echo "== end of recorded answers" ;;
+  spread-*) # <times>[p]: every pace test so many times, one after another in four lanes: what it measured (p: the build of World 4)
+    times=${1#spread-}; f=(); [[ $times == *p ]] && f=(--features playable-lane); times=${times%p}
+    export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_DEBUG=0
+    cargo test --release --locked -p keeper "${f[@]}" --lib --no-run || exit 1
+    bin=$PWD/$(ls -t target/release/deps/keeper_core-* | grep -v '\.d$' | head -1); echo "the tests: $bin"
+    out=$RUNNER_TEMP/said; mkdir -p "$out"; a=0; b=0; c=0
+    mapfile -t tests < <("$bin" --list 2>/dev/null | sed -n 's/^\(pace::fkc_[a-z0-9_]*\): test$/\1/p'); echo "${#tests[@]} tests"
+    for n in $(seq "$times"); do for t in "${tests[@]}"; do
+      while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n; done
+      ( cd crates/keeper && "$bin" --exact "$t" --nocapture > "$out/${t#pace::}.$n" 2>&1 ) &
+    done; done; wait
+    for f in "$out"/*; do echo "##### $(basename "$f")"; grep -A1 -E "settled after|last anchor after|turns behind|marches: |armies: |provinces apart|anchors and caches of turns|^test |panicked" "$f" | grep -vE '^--$|throttled|Compiling' | cut -c1-420; done
+    grep -L "^test result: ok" "$out"/* | sed 's/^/NOT OK /' ;;
   tails-*) # how long the slowest Reveal takes when so many marches have their windows opened together
     sed -i -E "s/(OPEN_MARCHES: usize = )[0-9]+/\1${1#tails-}/" crates/keeper/src/beacon.rs; grep -n "OPEN_MARCHES: usize" crates/keeper/src/beacon.rs
     cargo test --locked -p keeper --lib --no-run || exit 1
