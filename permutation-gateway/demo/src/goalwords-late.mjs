@@ -87,7 +87,10 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
       castleFrom: turn => `counts from turn ${turnNo(turn)}`,
       homeArmy: (k, lead, castles) => `A nation that lost its castle comes back for it with a large army: up to ${num(k)} troops, up to ${num(lead)} against a nation that took ${castles} castles.`,
       strongArmy: 'Against pikemen, crossbowmen or knights, rival nations come with pikemen too.',
-      comesBack: (n, k) => `${n} may come back for it with a large army (up to ${num(k)} troops).`,
+      // (a room: people rule some of the nations and nobody is told which, so the lines speak of the built-in rulers alone, and the notice names no number)
+      homeArmyRoom: (k, lead, castles) => `A built-in ruler whose castle was taken comes back for it with a large army: up to ${num(k)} troops, up to ${num(lead)} against a nation that took ${castles} castles.`,
+      strongArmyRoom: 'Against pikemen, crossbowmen or knights, built-in rulers come with pikemen too.',
+      comesBack: (n, k) => `${n} may come back for it with a large army${k === null ? '' : ` (up to ${num(k)} troops)`}.`,
       markerFrom: turn => `The marker starts counting at turn ${turnNo(turn)}.`,
       ruinGives: list => `A ruin near the marker gives ${list}.`,
       lootFood: 'What your host takes from a rival caravan becomes food in your village.',
@@ -142,7 +145,9 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
       castleFrom: turn => `ターン ${turnNo(turn)} から数えます`,
       homeArmy: (k, lead, castles) => `城を取られた国は、大きな軍（${num(k)}兵まで。城を${castles}つ取った国には${num(lead)}兵まで）で取り返しに来ます。`,
       strongArmy: '強い兵（長槍兵・弩兵・騎士）で守る国には、ほかの国も長槍兵で来ます。',
-      comesBack: (n, k) => `${n}が、大きな軍（${num(k)}兵まで）で取り返しに来ることがあります。`,
+      homeArmyRoom: (k, lead, castles) => `組み込みの君主は、城を取られると、大きな軍（${num(k)}兵まで。城を${castles}つ取った国には${num(lead)}兵まで）で取り返しに来ます。`,
+      strongArmyRoom: '強い兵（長槍兵・弩兵・騎士）で守る国には、組み込みの君主も長槍兵で来ます。',
+      comesBack: (n, k) => `${n}が、大きな軍${k === null ? '' : `（${num(k)}兵まで）`}で取り返しに来ることがあります。`,
       markerFrom: turn => `未踏の印は、ターン ${turnNo(turn)} から数え始めます。`,
       ruinGives: list => `印の近くの遺跡からは、${list}が出ます。`,
       lootFood: 'ほかの国の隊商から奪った荷は、村の食料になります。',
@@ -205,10 +210,12 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
   const countsFrom = (rules, start, turn) => { const from = start + (rules?.countFrom ?? 0); return rules?.countFrom > 0 && Number.isInteger(start) && turn < from + rules.holdBells ? from : null; };
   /** (F2) The army a nation may still send for its own castle (the record's `pact.home`: screens/personaworld.mjs PERSONA_WAR), or null once it sends none. */
   const homeOf = g => (g?.pact?.home && Number.isInteger(g.posted) && g.turn - g.posted < g.pact.home.until ? g.pact.home : null);
-  /** (F2) Who may come back for castle `c`, just taken by the player, and with how many at most: `{army: {nation, troops}}`, or null (its own nation does not fight the player, or sends no such army any more). */
+  /** Whether this page plays in a room with other people (matchplay.mjs). */
+  const inRoom = () => Number.isInteger(globalThis.__wyllsOnlineSeat);
+  /** (F2) Who may come back for castle `c`, just taken by the player, and with how many at most: `{army: {nation, troops}}` (`troops` null in a room: a person sends what they like), or null (its own nation does not fight the player, or sends no such army any more). */
   function taken(g, c) {
     const home = homeOf(g), k = g.castles.filter(x => x.holder === g.player && x.nation !== g.player).length;
-    return home && c.nation !== g.player && !pactPeace(g, g.player, c.nation, g.turn) ? { army: { nation: c.nation, troops: k >= home.castles ? home.leader : home.troops } } : null;
+    return home && c.nation !== g.player && !pactPeace(g, g.player, c.nation, g.turn) ? { army: { nation: c.nation, troops: inRoom() ? null : k >= home.castles ? home.leader : home.troops } } : null;
   }
   /** Its sentence, with the gap before it. */
   const army = (a, t) => `${lang() === 'ja' ? '' : ' '}${t.comesBack(nationName(a.army.nation), a.army.troops)}`;
@@ -221,7 +228,7 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
     if (!g.war || !Number.isInteger(g.posted)) return out;
     const castles = countsFrom(g.rules, g.posted, g.turn), marker = x?.rules ? countsFrom(x.rules, x.start, g.turn) : null, home = homeOf(g), cache = g.mapChanges?.rules?.ruinCache;
     if (castles !== null) out.castlesFrom = t.castlesFrom(castles);
-    if (g.pact?.home) out.armies = [home ? t.homeArmy(home.troops, home.leader, home.castles) : '', t.strongArmy].filter(Boolean).join(gap);
+    if (g.pact?.home) out.armies = [home ? (inRoom() ? t.homeArmyRoom : t.homeArmy)(home.troops, home.leader, home.castles) : '', inRoom() ? t.strongArmyRoom : t.strongArmy].filter(Boolean).join(gap);
     if (marker !== null) out.markerFrom = t.markerFrom(marker);
     // (until both ruins are dug up; before the first claim on the marker nobody has seen them)
     if (x && cache && !((g.mapChanges.finds ?? []).length && g.mapChanges.finds.every(f => f.kind !== 'ruin' || (f.taken !== null && f.taken !== undefined)))) out.ruins = t.ruinGives(goodsOf(cache, t));

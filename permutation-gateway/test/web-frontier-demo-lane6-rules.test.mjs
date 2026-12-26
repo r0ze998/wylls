@@ -195,6 +195,25 @@ test('a castle taken before turn 40: the notice and the card say from which turn
   assert.match(tags()[4], /^(8|9|10)\/20$/, `turn ${at(w.live.goal())}`);
 });
 
+test('in a room with other people: only the built-in rulers are said to come back and to answer strong troops, and no nation is named with a number', async () => {
+  GOAL.takeLateWords(lateWords);
+  const w = await world();
+  w.turns(5);
+  const before = w.live.goal(), g = structuredClone(before);
+  g.turn = g.posted + 12; Object.assign(g.castles[4], { holder: 0, since: g.turn });
+  const taken = () => words(GOAL.goalAlerts({ ...before, turn: g.turn - 1 }, g).find(x => x.kind === 'captured')), armies = l => rulesOnCard(before, l).armies;
+  const alone = [armies('en'), armies('ja'), taken().en, taken().ja];
+  globalThis.__wyllsOnlineSeat = 0;
+  try {
+    assert.equal(armies('en'), 'A built-in ruler whose castle was taken comes back for it with a large army: up to 400 troops, up to 600 against a nation that took 3 castles. Against pikemen, crossbowmen or knights, built-in rulers come with pikemen too.');
+    assert.equal(armies('ja'), '組み込みの君主は、城を取られると、大きな軍（400兵まで。城を3つ取った国には600兵まで）で取り返しに来ます。強い兵（長槍兵・弩兵・騎士）で守る国には、組み込みの君主も長槍兵で来ます。');
+    assert.match(taken().en, / Ember may come back for it with a large army\.$/);
+    assert.match(taken().ja, /。エンバーが、大きな軍で取り返しに来ることがあります。$/);
+  } finally { delete globalThis.__wyllsOnlineSeat; }
+  assert.deepEqual([armies('en'), armies('ja'), taken().en, taken().ja], alone, 'alone, the words r0ze was asked about');
+  assert.match(alone[2], /\(up to 400 troops\)\.$/);
+});
+
 test('the marker planted before turn 20: "from turn 20 on" for the player and of a rival, "wins in N turns" from there, and no "held ✓" before turn 60', async () => {
   GOAL.takeLateWords(lateWords);
   const w = await world();

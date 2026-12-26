@@ -176,6 +176,7 @@ owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 o
 - A nation that lost its own flag castle comes back for it with a large army until turn 45: up to **400** troops for one
   loss, up to **600** against a nation that took 3 castles.
 - Against a nation with pikemen, crossbowmen or knights the rival nations come with pikemen.
+  (In an online war these two are true of the built-in rulers; a person decides for themselves, and the card says so.)
 - A ruin near the marker gives **20 wood, 20 stone and 40 gold** (the older demo's are in §2f).
 - What your host takes from a rival caravan reaches your village as **food**.
 - A pact holds through the battle of its last turn: while the page says "1 turn left", the two nations' hosts still do not fight.
