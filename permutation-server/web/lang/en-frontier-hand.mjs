@@ -596,7 +596,8 @@ export default {
   'ページの一部を読み込めませんでした。電波のよいところで読み込み直してから、もう一度押してください。': 'Part of this page did not load. Reload the page where the connection is good, then press again.',
   // (2026-12-26: a march on another nation's village while one's own is shielded — fi18n.mjs OwnShielded)
   '自分の村が保護中のあいだは、ほかの国の村へ進軍できません': 'While your own village is shielded, it cannot march on another nation\'s village',
-  // (2026-12-26: what a player without a wallet reads of their own browser — hud/returnwords.mjs, people/ui.mjs)
+  // (2026-12-26: what a player without a wallet reads of their own browser — hud/returnwords.mjs, people/ui.mjs, screens/tracker.mjs)
+  '到着のターンが始まると、この端末が封を開けます。': 'When the arrival turn begins, this device opens the seal.',
   'このブラウザには、この世界で確認した記録がまだありません。直近 {0} ターンだけを見ています。': 'This browser holds no "seen" mark for this world yet. Only the last {0} turns are looked at.',
   'このブラウザで前に開いていた村とは別の村です。その記録は使いません。直近 {0} ターンだけを見ています。': 'This is not the village last opened in this browser; its record is not used. Only the last {0} turns are looked at.',
   '名前は、このブラウザにだけ残ります。ほかの人の画面には、まだ出ません。': 'The name is kept in this browser only. Other players do not see it yet.',

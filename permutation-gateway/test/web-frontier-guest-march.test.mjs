@@ -35,6 +35,10 @@ import { hostId } from '../../permutation-server/web/frontier/faddr.mjs';
 import { baseProduction } from '../../permutation-server/web/frontier/fland.mjs';
 import { tipOptions } from '../../permutation-server/web/frontier/fmarch.mjs';
 import { render as marchCard } from '../../permutation-server/web/frontier/hud/marchcard.mjs';
+import { render as marchList } from '../../permutation-server/web/frontier/screens/tracker.mjs';
+import { render as hostList } from '../../permutation-server/web/frontier/screens/host.mjs';
+import { attentionItems } from '../../permutation-server/web/frontier/hud/hud.mjs';
+import { pack, encodePath } from '../../permutation-server/web/frontier/seal.mjs';
 
 // (what comes after the page's first load, as a running page has it: controller.mjs startPlay and marchFile)
 await loadAgainTexts(); addEnglish({ late: MARCH_EN }); use(SPONSORED_MARCH_PARTS);
@@ -689,9 +693,10 @@ test('a limit says when marches can be sent again, in the reader\'s own time —
 
 // ------------------------------------------------------------------ the order card
 const CARD_SEASON = { programVersion: 3, layoutVersion: 2, endBell: 96, bellSecs: 600, dormantAfterSecs: 86400, releaseAfterSecs: 172800, minLead: 2, maxLead: 72, minRevealPriorityMilli: 1000, revealCuLimit: 200000, revealLoadedLimit: 64000, marchFee: 0n, sealBond: 0n };
+const armyOf = seq => ({ id: hostId({ p: 2, q: 0, site: 2, gen: 0, seq }), unit: 0, state: 1, tile: 20, troops: 500000, staminaValue: 120, staminaBell: 10, readyBell: 10, pendOp: 0, fromBell: 10 });
+const homeOf = transit => ({ p: 2, q: 0, site: 2, gen: 0, tile: 20, faction: 0, state: 2, order: 1, tier: 0, flags: 0, production: baseProduction(0), upkeep: Array(8).fill(0n), stores: [], reserve: Array(8).fill(0), queue: [], transit, explore: { state: 0 }, lastOwnerAction: 1000n, finalTs: 1n, shieldUntil: 0n });
 function cardOf(over = {}, now = {}, compose = {}) {
-  const id = hostId({ p: 2, q: 0, site: 2, gen: 0, seq: 1 }), entry = { id, unit: 0, state: 1, tile: 20, troops: 500000, staminaValue: 120, staminaBell: 10, readyBell: 10, pendOp: 0, fromBell: 10 };
-  const home = { p: 2, q: 0, site: 2, gen: 0, tile: 20, faction: 0, state: 2, order: 1, tier: 0, flags: 0, production: baseProduction(0), upkeep: Array(8).fill(0n), stores: [], reserve: Array(8).fill(0), queue: [], transit: [{ state: 0 }, ...(now.away ? [{ state: 1, hostId: id, arriveBell: 12 }] : [])], explore: { state: 0 }, lastOwnerAction: 1000n, finalTs: 1n, shieldUntil: 0n };
+  const entry = armyOf(1), home = homeOf([{ state: 0 }, ...(now.away ? [{ state: 1, hostId: entry.id, arriveBell: 12 }] : [])]);
   const FS = { mode: 'play', season: CARD_SEASON, citizen: { faction: 0 }, holdings: [home], nowBell: 10, chain: { now: () => 1000 }, land: { stage: 'final' }, inFlight: 0, provinces: new Map([['2,0', { province: { p: 2, q: 0, resolvedNext: 10, entries: [entry], ticketCohorts: [] } }]]),
     devnetPlay: { relay: ORIGIN, seasonId: '4' }, marchWaitOn: true, localPlay: null, ...over };
   FS.compose = { holding: home, host: { ...entry, troops: 500, ...now.host }, origin: { p: 2, q: 0 }, stance: 1, retreat: 'never', ratio: null, tip: String(tipOptions(CARD_SEASON)[0].lamports), quick: [], dest: { p: 4, q: -1, tile: 60 }, route: { hexes: 13, dirs: [0], provinces: [{ p: 2, q: 0 }, { p: 4, q: -1 }], secs: 1800 }, earliest: 12, arriveBell: 12, ...compose };
@@ -740,6 +745,30 @@ test('beside the button: where the army goes, on which turn it arrives, and the 
 });
 
 const TIPS = m => [...m.matchAll(/<input type="radio" name="tip" data-bind="tip" value="(\d+)"([^>]*)>/g)].map(x => [x[1], /disabled/.test(x[2]), /checked/.test(x[2])]);
+
+test('a castle has the order card\'s name in the list of marches, in the list of armies and in the word that a result is there; and that list tells this player nothing of a wallet', () => {
+  const { id } = armyOf(1), dest = { p: 4, q: -1, tile: 60 };   // (the second army is at home: the list of armies names those on the road only beside such a one)
+  const plain = pack({ version: 1, hostId: BigInt(id), arriveBell: 12, destP: dest.p, destQ: dest.q, destTile: dest.tile, stance: 1, retreatBps: 0, pathLen: 1, path: encodePath([0]).path }), b64 = b => Buffer.from(b).toString('base64');
+  const entry = { v: 1, host: String(id), transitSlot: 0, arriveBell: 12, plain_b64: b64(plain), salt_b64: b64(new Uint8Array(32)), state: 'landed', attempts: [{ route: 'self' }] };
+  const conquest = keep => ({ keeps: new Map([['4,-1', { p: 4, q: -1, tile: 60, holder: 2, troops: 300, ...keep }]]) }), hills = { terrainOf: () => ({ names: ['Hills'], terrain: Array(61).fill(0), sites: [] }) };
+  const page = over => ({ mode: 'play', citizen: { faction: 0 }, holdings: [homeOf([])], provinces: new Map([['2,0', { province: { p: 2, q: 0, resolvedNext: 11, entries: [armyOf(2)], ticketCohorts: [] } }]]), season: CARD_SEASON, nowBell: 11, chain: { now: () => 1000 }, ...hills, conquest: conquest(), guest: true,
+    marches: [{ entry, transit: { state: 1, hostId: String(id), arriveBell: 12 }, facts: { nowBell: 11, settleReady: true }, dest }], ...over });
+  const read = h => String(h).replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+  for (const l of ['ja', 'en']) {
+    setLang(l);
+    for (const [keep, name] of [[{}, l === 'ja' ? 'シンダーの砦' : "Cinder's keep"], [{ holder: 0 }, l === 'ja' ? 'あなたの国の砦' : "Your nation's keep"], [{ tile: 7 }, l === 'ja' ? '丘' : 'Hills']]) {
+      const FS = page({ conquest: conquest(keep) }), to = l === 'ja' ? `${name}へ` : `To ${name}`;
+      assert.equal(/<strong class="os-dest">([^<]*)</.exec(cardOf({ conquest: FS.conquest, ...hills }))[1].replace(/&#39;/g, "'"), name, 'the order card');
+      const list = read(marchList(FS)).replace(/&#39;/g, "'");
+      assert.ok(list.includes(` ${to} `), list); assert.doesNotMatch(list, OF_A_WALLET, OF_A_WALLET.exec(list)?.[0]);
+      assert.match(list, l === 'ja' ? /到着のターンが始まると、この端末が封を開けます。/ : /When the arrival turn begins, this device opens the seal\./);
+      const armies = read(hostList(FS)).replace(/&#39;/g, "'"); assert.ok(armies.includes(l === 'ja' ? `${name}への進軍` : name), armies); const due = attentionItems(FS).find(x => x.kind === 'settle').text; assert.ok(due.toLowerCase().includes(name.toLowerCase()), due);   // (within an English sentence: "your nation's keep", "hills")
+    }
+    // a player with a wallet is told that it is not needed, as before
+    assert.match(read(marchList(page({ guest: false }))), l === 'ja' ? /ウォレットの操作は要りません/ : /your wallet is not needed/);
+  }
+  setLang('ja');
+});
 
 test('the order card as this player reads it: no word of a wallet, only the tip the operator pays; everything else as it is', () => {
   const [std, ...more] = tipOptions(CARD_SEASON).map(o => String(o.lamports));
