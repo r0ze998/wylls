@@ -1025,7 +1025,11 @@ impl Chain {
         } else {
             limit
         };
-        let others = if paid { 0 } else { others };
+        let others = if paid {
+            0
+        } else {
+            others.min(knob("OTHERS", 9))
+        };
         let takes = (at < *burst || paid) && recent.len() + others < limit;
         if takes {
             recent.push_back(at);

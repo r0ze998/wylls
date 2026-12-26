@@ -57,8 +57,8 @@ case $1 in
       cargo test --locked -p keeper --lib -- --exact "pace::$t" --include-ignored --nocapture > "$out/$t.$n" 2>&1 &
     done; done; wait
     for f in "$out"/*; do echo "##### $f"; grep -E "passes, p50|the longest pass|transactions a turn|marches: |turns behind|turns settled|caught up|the slowest: march|^test |panicked" "$f" | cut -c1-900; done ;;
-  knobs-*) # <shared>-<limit>-<gap>-<sends>: the measuring copy of the model (knobs.py): World 4's repair and the hard cases
-    IFS=- read -r _ SHARED LIMIT GAP SENDS <<< "$1"; export SHARED LIMIT GAP SENDS=${SENDS:-0}; [[ $LIMIT == 10 ]] && unset LIMIT; [[ $GAP == 400 ]] && unset GAP
+  knobs-*) # <shared>-<limit>-<gap>-<sends>[-<others>]: the measuring copy of the model (knobs.py): World 4's repair and the hard cases
+    IFS=- read -r _ SHARED LIMIT GAP SENDS OTHERS <<< "$1"; export SHARED LIMIT GAP SENDS=${SENDS:-0} OTHERS=${OTHERS:-9}; [[ $LIMIT == 10 ]] && unset LIMIT; [[ $GAP == 400 ]] && unset GAP
     cargo test --locked -p keeper --lib --no-run || exit 1
     out=$RUNNER_TEMP/said; mkdir -p "$out"; a=0; b=0; c=0
     for x in table_of_the_repair:1049 table_of_the_repair:774 table_of_the_repair:1337 table_of_marches:1 table_of_stops:1 \

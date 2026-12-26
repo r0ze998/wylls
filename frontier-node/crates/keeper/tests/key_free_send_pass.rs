@@ -69,10 +69,10 @@ const SELECTED: [&str; 129] = [
     "health::tests::fkc_health_the_turns_behind_are_paid_first",
     // keeper-reserve: a top-up reaches the writes that need it
     "health::tests::fkc_reserve_money_taken_out_is_not_money_spent",
-    "health::tests::fkc_health_after_a_catch_up_the_days_count_until_the_rent_is_back",
-    "health::tests::fkc_health_turns_nobody_has_looked_at_hold_their_rent_if_settled",
     "health::tests::fkc_health_a_keeper_that_gets_nothing_done_says_why",
     "health::tests::fkc_health_a_lost_march_is_said_once",
+    "health::tests::fkc_health_after_a_catch_up_the_days_count_until_the_rent_is_back",
+    "health::tests::fkc_health_turns_nobody_has_looked_at_hold_their_rent_if_settled",
     "front::tests::fkc_reserve_the_old_spare_was_the_archives_rent",
     "front::tests::fkc_reserve_every_write_kind_is_listed",
     "tests::fkc_reserve_money_sent_later_is_seen_without_a_restart",

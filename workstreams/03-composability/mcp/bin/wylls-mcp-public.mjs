@@ -11,13 +11,14 @@ import { PublicReader, PUBLIC_TOOLS, WORLD_TOOLS } from '../src/public-tools.mjs
 import { createPublicMcp, createPublicHandler } from '../src/public-mcp.mjs';
 import { PlayGate, createPlay, createGatewayClient, haltFile } from '../src/public-play.mjs';
 import { createAudit, PUBLIC_AUDIT_BUDGET } from '../src/audit.mjs';
+import { serverLog } from '../src/server-log.mjs';
 import { listen } from '../src/listen.mjs';
 import { createPublicServer } from '../src/public-timeouts.mjs';
 import { sharedRanges } from '../src/shared-ranges.mjs';
 
 const s = publicSettings(process.env);
 if (s.error) { console.error(s.error); process.exit(2); }
-const log = m => process.stderr.write(`[wylls-mcp-public] ${m}\n`);
+const log = serverLog();
 let keys = null;
 if (s.keys) {
   try { keys = new KeyRing({ file: s.keys, log }); } catch (e) { console.error(e instanceof KeyFileError ? `WYLLS_MCP_PUBLIC_KEYS: ${e.message}` : 'WYLLS_MCP_PUBLIC_KEYS: the key file could not be read'); process.exit(2); }
@@ -33,7 +34,7 @@ if (s.expect) {
 // the audit salt fixed per world (src/public-world.mjs)
 const { auditSalt, saltSaid } = await applyWorldRecord({ reader, keys, auditFile: s.audit, auditSalt: s.auditSalt, log });
 let audit = null;
-try { audit = createAudit({ file: s.audit, ip: s.auditIp, salt: auditSalt, server: 'public', retentionDays: s.auditRetentionDays, files: s.auditFiles, budget: PUBLIC_AUDIT_BUDGET }); } catch { console.error('WYLLS_MCP_PUBLIC_AUDIT: the audit log could not be set up'); process.exit(2); }
+try { audit = createAudit({ file: s.audit, ip: s.auditIp, salt: auditSalt, server: 'public', retentionDays: s.auditRetentionDays, files: s.auditFiles, budget: PUBLIC_AUDIT_BUDGET, log }); } catch { console.error('WYLLS_MCP_PUBLIC_AUDIT: the audit log could not be set up'); process.exit(2); }
 // (p1-mcp-world4-public) the play tools, only when the operator set WYLLS_MCP_PUBLIC_PLAY=dry-run|on: forwards of
 // player-signed transactions to the gateway's sponsored routes behind PlayGate; this process still holds no key
 let play = null;
@@ -42,11 +43,10 @@ if (s.play.mode !== 'off') {
   play = createPlay({ reader, gate, gateway: createGatewayClient({ base: s.play.gateway }), worldUrl: s.worldUrl });
   log(`play: ${s.play.mode}${s.play.mode === 'dry-run' ? ' (nothing is forwarded)' : ''}; world gateway ${s.play.gateway}; writes without a key: ${s.play.anonymous ? 'allowed' : 'refused'}; halt file: ${s.play.halt ?? 'none'}; per day ${s.play.limits.globalWritesPerDay} writes, ${s.play.limits.globalEntriesPerDay} entries`);
 } else log('play: off (read-only)');
-// (2026-12-25) addresses that many people share: a file that cannot be used stops the start (fail closed)
+// (2026-12-25) addresses that many people share: a file that cannot be read stops the start, a wrong line in it does not
 let shared;
 if (s.sharedRanges) {
   try { shared = sharedRanges(s.sharedRanges, { log }); } catch (e) { console.error(`WYLLS_MCP_PUBLIC_SHARED_RANGES: ${e?.code ? 'the file could not be read' : e.message}`); process.exit(2); }
-  log('shared addresses: a list is set');
 }
 const mcp = createPublicMcp({ reader, tools: s.worldTools ? [...PUBLIC_TOOLS, ...WORLD_TOOLS] : PUBLIC_TOOLS, play, log });
 const handler = createPublicHandler({ mcp, keys, anonymous: s.anonymous, allowedHosts: s.allowedHosts, origin: s.origin, origins: s.origins, limits: s.limits, audit, trustProxy: s.trustProxy, shared, log });

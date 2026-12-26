@@ -5913,7 +5913,7 @@ mod tests {
             // (each turn's 16 anchors come back 288 turns after the next one)
             let back: Vec<_> = (762 - anchors..762).map(|b| (b + 289, 16)).collect();
             assert_eq!(k.health.world.back, back.into_iter().collect());
-            assert_eq!(f.behind, 761 - next, "{lines:?}");
+            assert_eq!(f.behind, Some(761 - next), "{lines:?}");
             let behind = lines.iter().filter(|l| l.contains("760 turns behind"));
             assert_eq!(behind.count(), usize::from(next == 1), "{lines:?}");
             asked.push(f.to_add(60));
