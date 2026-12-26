@@ -17,12 +17,13 @@ import { devnetIdentityOf } from '../../permutation-server/web/frontier/fdevnetp
 import { seasonAddresses } from '../../permutation-server/web/frontier/faddr.mjs';
 import { rulesetFor } from '../../permutation-server/web/sdk/frontier/profile.mjs';
 import * as RW from '../../permutation-server/web/frontier/realworld.mjs';
-import { headText, confirmedText } from '../../permutation-server/web/frontier/hud/returnwords.mjs';
+import * as returnWords from '../../permutation-server/web/frontier/hud/returnwords.mjs';
 import { renderNameForm } from '../../permutation-server/web/frontier/people/ui.mjs';
 import { guestJoin } from '../../permutation-server/web/frontier/screens/join.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 import { scanForbidden } from '../../scripts/ci/first5-audit-lib.mjs';
 
+const { headText, confirmedText } = returnWords;
 const NOW = Date.UTC(2026, 11, 26, 8, 0, 0);   // 17:00 in Japan, 03:00 in New York
 const at = (h, m = 0, s = 0) => Date.UTC(2026, 11, 26, h, m, s) / 1000;
 const MIDNIGHT = at(15);   // the operator's midnight: 00:00 of the 27th in Japan, 10:00 of the 26th in New York
@@ -169,6 +170,31 @@ test('… nor where nothing was refused: the card "while you were away" and the 
   assert.match(ja(() => headText(s('firstOnDevice'), true)), /^このブラウザには、この世界で確認した記録がまだありません。直近 \d+ ターンだけを見ています。/); assert.equal(ja(() => headText(s('newSeason'), true)), ja(() => headText(s('newSeason'))));
   const app = readFileSync(new URL('../../permutation-server/web/frontier/app.mjs', import.meta.url), 'utf8');
   assert.ok(app.includes('${returnWords.headText(s, FS.guest)} ${saved === undefined ? returnWords.confirmText(s) : returnWords.confirmedText(saved, FS.guest)}')); assert.equal(app.match(/returnWords\.(headText|confirmedText)\(/g).length, 2);
+});
+
+test('… also when the page learns only after its first look at the record that this player has no wallet: the card\'s words are made again, on the way to the list and in it', async () => {
+  const app = readFileSync(new URL('../../permutation-server/web/frontier/app.mjs', import.meta.url), 'utf8'), end = '\n}\n';
+  const from = app.indexOf('const awayHeadText = '), to = app.indexOf(end, app.indexOf('function tickFeed() {')) + end.length; assert.ok(from > 0 && to > from);
+  const open = () => {   // (a page that has just opened: `tick` is its second, `read` the herald's answer to the first look, `FS.guest` what the gateway's answer tells)
+    const FS = { mode: 'play', citizen: { faction: 1 }, chronicle: {}, guest: false, feed: [] }, effects = [], drawn = [];
+    let answered; const look = new Promise(r => { answered = r; }), reader = { scope: null, start: q => { reader.scope = q.scope; return look; }, more: () => new Promise(() => {}) }, no = () => null;
+    const summary = { mode: 'firstOnDevice', since: null, windowFrom: 3, items: [], read: { n: 0, toSeq: '9' }, confirm: { ok: true, toBell: 12 } };
+    const use = { FS, returnWords, awayReader: reader, awayBusy: false, awayBook: null, awaySent: null, awayQueue: [], heraldRef: {}, s1On: () => true, awayScopeNow: () => 'here', awayWho: () => ({ season: '4', wallet: 'W1' }), awayStore: no, awayWorld: () => 'w4', awayMe: no,
+      awayEnds: no, caravanWatchOf: () => ({ reset: no }), returnSum: { loadMarks: no, loadLast: no, summarize: () => summary }, returnRead: { AWAY_REACH: 4000 }, S1_NEWS: new Set(), onLangChange: no, renderFeed: no, reworded: x => x,
+      feedPrev: null, feed: { snapshot: () => ({ bell: 12 }), diffFeed: () => [], ownClashesFrom: x => x, bellSummary: no, pushFeed: (old, items) => [...items, ...old] }, clashTold: no, demoEnded: no, BATTLE_SPEEDS: {}, PHASE: {}, feedTile: no,
+      fxEmit: (what, x) => effects.push(...x.fresh), recordMarks: () => [], layAftermath: no, protoNews: () => [], invalidate: k => drawn.push(k) };
+    const { tickFeed } = new Function(...Object.keys(use), `${app.slice(from, to)}\nreturn { tickFeed };`)(...Object.values(use));
+    return { FS, effects, drawn, tick: tickFeed, read: async () => { answered({ scope: 'here', records: [], after: '0', complete: true }); await new Promise(r => setImmediate(r)); }, card: () => FS.feed.find(x => x.kind === 'away').text };
+  };
+  const own = headText({ mode: 'firstOnDevice', since: null, windowFrom: 3, read: { n: 0 } }, true); assert.match(own, /^このブラウザには/);
+  // the record, the gateway, then the page's next second
+  const a = open(); a.tick(); await a.read(); a.FS.guest = true; a.tick();
+  assert.ok(a.card().startsWith(own), a.card()); assert.ok(a.effects[0].text.startsWith(own), 'what the turn plays has the same words');
+  // the card stands in the list already when the gateway answers
+  const b = open(); b.tick(); await b.read(); b.tick(); assert.match(b.card(), /ウォレット/, 'not known yet'); b.drawn.length = 0;
+  b.FS.guest = true; b.tick(); assert.ok(b.card().startsWith(own), b.card()); assert.deepEqual(b.drawn, ['panel'], 'and the list is drawn again');
+  // a player with a wallet keeps their words, and nothing is made anew every second
+  const c = open(); c.tick(); await c.read(); c.tick(); const was = c.FS.feed; c.tick(); c.tick(); assert.equal(c.FS.feed, was); assert.match(c.card(), /ウォレット/);
 });
 
 test('「もう一度」 stands only where a press can bring something: not before the time a refusal names, not for what no press of this player changes; it comes back by itself', () => {
