@@ -43,7 +43,7 @@ export function madeUpBundle(dir, { about = {}, leave = [], residents = [{ id: '
   w('judges/archive-w4.jsonl', ''); w('mcp/keys.json', '{\n  "v": 1,\n  "keys": []\n}\n');
   w('residents/ai-residents.json', JSON.stringify({ world: 'world4', gateway: 'http://127.0.0.1:41233', herald: 'http://127.0.0.1:41240', stateRoot: '/Users/somebody/residents', residents }));
   for (const r of residents) w(`residents/state/${r.id}/wallet.json`, 'made up: not a key\n');
-  w('residents/state/HALT', ''); w('residents/state/supervisor-health.json', '{"old":true}\n');
+  for (const d of ['', `${residents[0]?.id}/`]) w(`residents/state/${d}HALT`, ''); w('residents/state/supervisor-health.json', '{"old":true}\n');
   w('BUNDLE.json', `${JSON.stringify({ schema: 'wylls-state-bundle-v1', world: 4, program: PROGRAM, season: 4, takenAt: new Date().toISOString(), writersStopped: true, ...about }, null, 2)}\n`);
   sums(dir); return dir;
 }

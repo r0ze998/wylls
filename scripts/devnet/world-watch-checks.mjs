@@ -432,7 +432,9 @@ export function residentsCheck({ summary: s, prev = null, now, limits = DEFAULT_
   for (const r of each) { const old = prev?.waits?.[r?.id]; if (r?.state === 'backing_off' && r.lastReason !== 'DailyCapReached') waits[r.id] = { since: old?.since ?? now }; else if (old && !old.ran) waits[r.id] = { since: old.since, ran: true }; }
   const rec = { day: s.operatorDay, sends, movedAt: moved ? now : prev.movedAt, waits };
   const quiet = (now - rec.movedAt) / 60;
-  const head = `${f.running}/${f.totalResidents} running, ${sends} orders today`;
+  // stopped by a person: with the one HALT file for them all, or with one in a resident's own folder
+  const held = (f.stopped ?? 0) + (f.haltedOperator ?? 0), all = held > 0 && held + (f.disabled ?? 0) === f.totalResidents;
+  const head = `${f.running}/${f.totalResidents} running, ${sends} orders today${f.haltedOperator > 0 && !all ? `, ${f.haltedOperator} halted on purpose (${each.filter((r) => r?.state === 'halted_operator').map((r) => r.id).join(', ')})` : ''}`;
   /** Who, and why. */
   const who = (list, a, b, word = {}) => (list.length ? `${a}${list.map((r) => { const why = String(r.lastReason ?? '?').slice(0, 80); return `${r.id}: ${word[why] ?? why}`; }).join(', ')}${b}` : '');
   if (f.haltedFatal > 0) {
@@ -442,7 +444,7 @@ export function residentsCheck({ summary: s, prev = null, now, limits = DEFAULT_
       `AI住民${f.haltedFatal}人が停止し、人の手が必要です${who(gone, '（', '）', { 'max-turns': '決めてある判断の回数を使い切りました。起動し直しても動きません' })}`), rec };
   }
   if (f.fleetCapHit) return { check: check('OK', key, `${head}; paused until ${s.operatorDayEndsAt}: ${f.fleetCapHit}`, 'AI住民は今日の上限まで動いたので休んでいます'), rec: { ...rec, movedAt: now } };
-  if (f.stopped > 0 && f.stopped + (f.disabled ?? 0) === f.totalResidents) return { check: check('WARN', key, `${head}; all halted on purpose (the HALT file)`, 'AI住民は止められています（HALTファイル）'), rec: { ...rec, movedAt: now } };
+  if (all) return { check: check('WARN', key, `${head}; all halted on purpose (the HALT file)`, 'AI住民は止められています（HALTファイル）'), rec: { ...rec, movedAt: now } };
   if (!(f.running > 0) && !(f.pausedCap > 0)) return { check: check('FAIL', key, `${head}: nobody acts`, 'AI住民が1人も動いていません'), rec };
   const lv = f.running > 0 ? atLeast(quiet, limits) : 'OK', long = each.filter((r) => { const w = waits[r?.id]; return w && !w.ran && now - w.since >= (limits.warn ?? Infinity) * 60; });
   if (lv === 'OK' && long.length) { const h = Math.floor((now - Math.min(...long.map((r) => waits[r.id].since))) / 3600); return { check: check('WARN', key, `${head}; ${long.length > 1 ? `${long.length} have` : '1 has'} not run for ${h} h${who(long, ' (', ')')}`, `AI住民${long.length}人が、${h}時間前から動いていません${who(long, '（', '）')}`), rec }; }

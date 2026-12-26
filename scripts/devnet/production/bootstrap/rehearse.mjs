@@ -261,7 +261,7 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     await step('the owner\'s key opens it', ...backup('open', sent, '--key', key, '--to', bundle), { says: /the last copy of a move/ });
     await step('cutover state without --go changes nothing', ...node('cutover', 'state', '--from', bundle), { says: /files would be placed/ });
     check('… and it changed nothing', !fs.existsSync(path.join(root, 'etc/wylls/credentials/keeper.seed')));
-    await step('cutover state', ...node('cutover', 'state', '--from', bundle, '--go'), { says: /NOTE +state +keeper\.toml: without reveal_floor = 36000000\. This keeper/ });
+    await step('cutover state', ...node('cutover', 'state', '--from', bundle, '--go'), { says: /NOTE +state +keeper\.toml: without reveal_floor = 36000000\. This keeper[\s\S]*halted by itself \(made-up\/HALT\): it stays halted here/ });
     for (const s of STATE.filter((x) => !x.tree && !x.special && fs.existsSync(path.join(bundle, x.from)))) { const f = path.join(root, s.to); check(`… ${s.to} is the old machine's, mode 0${s.mode.toString(8)}`, sha(fs.readFileSync(f)) === sha(fs.readFileSync(path.join(bundle, s.from))) && (fs.statSync(f).mode & 0o777) === s.mode); }
     check('… the marches in the keeper\'s journal are the old machine\'s', marches(path.join(root, 'var/lib/wylls/keeper/keeper.journal.sqlite')) === marches(path.join(was.run, 'keeper-a/keeper.journal.sqlite')) && marches(path.join(was.run, 'keeper-a/keeper.journal.sqlite')).length > 5);
     const [serverJ, oldJ] = [path.join(root, 'var/lib/wylls/keeper/keeper.journal.sqlite'), path.join(was.run, 'keeper-a/keeper.journal.sqlite')];

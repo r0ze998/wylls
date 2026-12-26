@@ -76,6 +76,11 @@ export const PAUSE_REASONS = Object.freeze([
   'DailyCapReached',
 ]);
 
+/** What a resident says when it stopped for a HALT file in its folder (resident/devnet/client.mjs): a person's stop, no failure. */
+export const HALT_REASON = 'halted-by-operator';
+/** What this supervisor wrote into a HALT of its own for a day's limit, until 2026-12-26. Such a one may be left over; any other is a person's. */
+export const OLD_PAUSE = /^(?:resident|fleet) (?:daily \w+|inference) cap .*\n$/;
+
 /**
  * Operator day boundaries in JST (UTC+9), matching transport.mjs operatorDay().
  */
@@ -308,10 +313,11 @@ export function computeBackoffMs(consecutiveFailures, backoff = DEFAULT_BACKOFF)
 }
 
 /**
- * Inspects a resident's last output line / error string for fatal or pause reasons.
+ * Inspects a resident's last output line / error string for a person's stop, then for fatal or pause reasons.
  */
 export function classifyExitReason(text) {
   if (!text || typeof text !== 'string') return { kind: 'transient', reason: null };
+  if (text.includes(HALT_REASON)) return { kind: 'operator', reason: HALT_REASON };
   for (const r of FATAL_REASONS) {
     if (text.includes(r)) return { kind: 'fatal', reason: r };
   }
@@ -525,8 +531,16 @@ export class AiSupervisor {
     }
   }
 
-  _residentHaltPath(resident) {
-    return path.join(resident.dir, 'HALT');
+  /**
+   * HALT in a resident's folder is a person's stop: this supervisor writes none and takes none away. A pause for a day's limit needs none (the
+   * limits are looked at anew at every tick), and could not be told from a person's stop any more once the folder was copied to another
+   * machine. Only what an older version left of its own pauses goes.
+   */
+  _halted(resident) {
+    const file = path.join(resident.dir, 'HALT');
+    if (!existsSync(file)) return false;
+    try { if (OLD_PAUSE.test(readFileSync(file, 'utf8'))) { rmSync(file); return false; } } catch { /* not ours to read or to remove: a person's */ }
+    return true;
   }
 
   _pauseForCap(slot, reason, untilMs) {
@@ -534,8 +548,6 @@ export class AiSupervisor {
     slot.capPausedUntilMs = untilMs;
     slot.state = 'paused_cap';
     slot.nextRestartAtMs = untilMs;
-    mkdirSync(slot.resident.dir, { recursive: true });
-    writeFileSync(this._residentHaltPath(slot.resident), `${reason}\n`, 'utf8');
     if (slot.child && !slot.child.killed) {
       try { slot.child.kill('SIGTERM'); } catch {}
     }
@@ -548,14 +560,12 @@ export class AiSupervisor {
       slot.capReason = null;
       slot.nextRestartAtMs = null;
       slot.state = 'idle';
-      try { rmSync(this._residentHaltPath(slot.resident), { force: true }); } catch {}
     }
   }
 
   _spawnSlot(slot) {
     const r = slot.resident;
     mkdirSync(r.dir, { recursive: true });
-    try { rmSync(this._residentHaltPath(r), { force: true }); } catch {}
 
     const args = buildResidentArgs(this.config, r, this.clientScriptPath);
     const child = this.spawnFn(this.execPath, args, {
@@ -598,6 +608,14 @@ export class AiSupervisor {
 
       const classified = classifyExitReason(`${slot.stopWhy ?? ''}\n${slot.lastOutputSnippet}`);
       slot.lastReason = classified.reason ?? slot.stopWhy ?? (code === 0 ? 'clean_exit' : `exit_${code ?? signal}`);
+
+      if (classified.kind === 'operator') {
+        // (the next tick looks whether the file is still there)
+        slot.state = 'halted_operator';
+        slot.consecutiveFailures = 0;
+        slot.nextRestartAtMs = null;
+        return;
+      }
 
       if (classified.kind === 'fatal') {
         slot.state = 'halted_fatal';
@@ -650,6 +668,13 @@ export class AiSupervisor {
     for (const slot of this.slots.values()) {
       if (slot.state === 'disabled' || slot.state === 'halted_fatal') continue;
 
+      // HALT for this one resident: it stops by itself at its next look, and nobody starts it while the file is there.
+      if (!slot.child && this._halted(slot.resident)) {
+        Object.assign(slot, { state: 'halted_operator', nextRestartAtMs: null, capPausedUntilMs: null, capReason: null });
+        continue;
+      }
+      if (slot.state === 'halted_operator') slot.state = 'idle';
+
       this._clearCapPauseIfExpired(slot, nowMs);
 
       const resEval = spendEval.perResident.get(slot.resident.id);
@@ -667,9 +692,9 @@ export class AiSupervisor {
         slot.capReason = null;
         slot.nextRestartAtMs = null;
         slot.state = 'idle';
-        try { rmSync(this._residentHaltPath(slot.resident), { force: true }); } catch {}
       }
 
+      if (slot.child) continue; // running, or told to stop and still ending: never a second one beside it
       if (slot.state === 'idle') {
         this._spawnSlot(slot);
       } else if (slot.state === 'backing_off' && slot.nextRestartAtMs !== null && nowMs >= slot.nextRestartAtMs) {
@@ -701,6 +726,7 @@ export class AiSupervisor {
       pausedCap: 0,
       backingOff: 0,
       haltedFatal: 0,
+      haltedOperator: 0,
       disabled: 0,
       stopped: 0,
       idle: 0,
@@ -712,6 +738,7 @@ export class AiSupervisor {
       else if (slot.state === 'paused_cap') counts.pausedCap += 1;
       else if (slot.state === 'backing_off') counts.backingOff += 1;
       else if (slot.state === 'halted_fatal') counts.haltedFatal += 1;
+      else if (slot.state === 'halted_operator') counts.haltedOperator += 1;
       else if (slot.state === 'disabled') counts.disabled += 1;
       else if (slot.state === 'stopped') counts.stopped += 1;
       else counts.idle += 1;

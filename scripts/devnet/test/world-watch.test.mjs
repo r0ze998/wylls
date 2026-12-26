@@ -574,6 +574,10 @@ test('the residents: quiet for hours is not "running"; a pause at the daily limi
   assert.equal(r(s({ running: 0, pausedCap: 6 }), quiet(900)), 'OK');
   assert.equal(r(s({ running: 0 })), 'FAIL');
   assert.equal(r(s({ haltedFatal: 1 })), 'FAIL');
+  // HALT in the folder of one alone: a person's wish as well. The report names it, nobody is told; all of them stopped that way is as the one file for all
+  const one = residentsCheck({ summary: s({ running: 5, haltedOperator: 1 }, { residents: [{ id: 'n-0', state: 'running' }, { id: 'n-4', state: 'halted_operator', lastReason: 'halted-by-operator' }] }), now: NOW }).check;
+  assert.equal(one.level, 'OK'); assert.match(one.detail, /^5\/6 running, 10 orders today, 1 halted on purpose \(n-4\); last order/);
+  assert.deepEqual([{ haltedOperator: 6 }, { haltedOperator: 4, disabled: 2 }, { haltedOperator: 1, stopped: 5 }, { haltedOperator: 5 }].map((f) => r(s({ running: 0, ...f }), quiet(900))), ['WARN', 'WARN', 'WARN', 'FAIL']);
   // who, and why: from "one gave up" alone nobody knows where to look
   const gone = (...why) => { const { check: c } = residentsCheck({ summary: s({ haltedFatal: why.length }, { residents: [{ id: 'n-0', state: 'running', lastReason: 'exit_1' }, ...why.map((lastReason, i) => ({ id: `n-${i + 1}`, state: 'halted_fatal', lastReason }))] }), now: NOW }); assert.equal(c.level, 'FAIL'); return c; };
   assert.match(gone('max-turns').detail, /1 gave up .*\(n-1: max-turns\)/); assert.match(gone('max-turns').ja, /AI住民1人が停止し、人の手が必要です（n-1: .*判断の回数を使い切りました。起動し直しても動きません）/); assert.doesNotMatch(gone('max-turns').ja, /n-0/);

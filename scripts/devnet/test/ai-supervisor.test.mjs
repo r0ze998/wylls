@@ -148,6 +148,8 @@ test('computeBackoffMs and classifyExitReason handle exponential growth, cap, fa
   assert.equal(classifyExitReason('OperatorLowFunds').kind, 'pause');
   assert.equal(classifyExitReason('RateLimited').kind, 'pause');
   assert.equal(classifyExitReason('ECONNRESET').kind, 'transient');
+  // (a stop by HALT is a person's, also when an order was refused for good shortly before)
+  assert.equal(classifyExitReason('{"step":"send","code":"SponsorActOff"}\n{"step":"stop","why":"halted-by-operator"}').kind, 'operator');
 });
 
 test('evaluateSpendCaps enforces per-resident SOL/sends/inference caps, fleet caps, and JST day rollover', () => {
@@ -247,22 +249,20 @@ test('AiSupervisor lifecycle: spawn, backoff restart, fatal halt, spend-cap paus
     assert.equal(spawned.length, 3);
     assert.equal(t.summary.fleet.haltedFatal, 1);
 
-    // Resident A hits daily SOL cap -> paused_cap + HALT file written + SIGTERM sent.
+    // Resident A hits daily SOL cap -> paused_cap + SIGTERM sent.
     const { day, endsAtMs } = operatorDayJst(nowMs);
     writeFileSync(path.join(cfg.residents[0].dir, 'devnet-budget.json'), JSON.stringify({ day, sends: 12, lamports: 25_000_000 }));
     t = sup.tick();
     assert.equal(t.summary.fleet.pausedCap, 1);
-    assert.ok(existsSync(path.join(cfg.residents[0].dir, 'HALT')));
     assert.equal(spawned[2].child.killed, true);
     spawned[2].child.emit('exit', 0, 'SIGTERM');
 
-    // Cross JST midnight -> cap clears, HALT removed, resident A respawns.
+    // Cross JST midnight -> cap clears, resident A respawns.
     nowMs = endsAtMs + 5000;
     t = sup.tick();
     assert.equal(t.summary.fleet.pausedCap, 0);
     assert.equal(t.summary.fleet.running, 1);
     assert.equal(spawned.length, 4);
-    assert.equal(existsSync(path.join(cfg.residents[0].dir, 'HALT')), false);
 
     // Global stop file -> stops all running residents cleanly.
     writeFileSync(cfg.stopFile, 'stop\n');
@@ -315,6 +315,146 @@ test('the log: one line when a resident starts, stops or gives up, and none whil
   assert.deepEqual(changesOf(s(['a', 'halted_fatal', 'max-turns'], ['b', 'disabled']), seen), [`${at} a: halted_fatal (max-turns)`]);
   assert.deepEqual(changesOf(s(['a', 'running', 'exit_1', 7], ['b', 'disabled']), seen), [`${at} a: running, after exit_1`]);
   assert.deepEqual(changesOf(s(['a', 'running', 'exit_1', 8], ['b', 'disabled']), seen), [`${at} a: running, after exit_1`], 'another process: it ended and began between two looks');
+});
+
+// (2026-12-26) HALT in the folder of ONE resident. Under the supervisor it did not hold: `halted-by-operator` counted as a passing failure, and
+// the next start, a second later, removed the file.
+function haltWorld() {
+  const tmp = mkTmp();
+  const clock = { ms: Date.UTC(2026, 11, 26, 3, 0, 0) };
+  const started = [];
+  const cfg = baseConfig(tmp.dir);
+  const spawnFn = (_exec, args) => {
+    const child = makeFakeChild(5000 + started.length);
+    started.push({ id: path.basename(args[args.indexOf('--dir') + 1]), child });
+    return child;
+  };
+  return {
+    ...tmp, clock, started, cfg,
+    halts: cfg.residents.map((r) => path.join(r.dir, 'HALT')),
+    supervisor: () => new AiSupervisor(cfg, { now: () => clock.ms, spawnFn }),
+    minute(sup) {
+      let t = null;
+      for (let i = 0; i < 60; i++) { clock.ms += 1000; t = sup.tick(); }
+      return t.summary;
+    },
+  };
+}
+const stateOf = (summary, id) => summary.residents.find((r) => r.id === id);
+
+test("the operator's HALT for one resident holds: nobody starts it while the file is there, a new supervisor neither; taken away, it plays on", () => {
+  const w = haltWorld();
+  try {
+    const [halt] = w.halts;
+    let sup = w.supervisor();
+    sup.tick();
+    assert.deepEqual(w.started.map((x) => x.id), ['res-a', 'res-b']);
+    w.clock.ms += 3_600_000;
+    writeFileSync(halt, ''); // `touch`
+    assert.equal(sup.tick().summary.fleet.running, 2, 'it stops by itself, at its next look');
+    assert.equal(w.started[0].child.killed, false);
+    // what resident/devnet/client.mjs says and does then
+    w.started[0].child.stdout.emit('data', '{"step":"stop","why":"halted-by-operator"}\n{"step":"stopped","why":"done"}\n');
+    w.started[0].child.emit('exit', 0, null);
+    let summary = w.minute(sup);
+    assert.equal(w.started.length, 2, 'not started again');
+    assert.equal(existsSync(halt), true, 'and the file stays');
+    assert.deepEqual([summary.fleet.running, summary.fleet.haltedOperator, summary.fleet.haltedFatal, summary.fleet.backingOff, summary.fleet.idle], [1, 1, 0, 0, 0]);
+    let a = stateOf(summary, 'res-a');
+    assert.deepEqual([a.state, a.lastReason, a.consecutiveFailures, a.restarts, a.nextRestartAt], ['halted_operator', 'halted-by-operator', 0, 0, null], "a person's stop is no failure");
+
+    // the supervisor itself is started again: only the other resident comes back
+    sup = w.supervisor();
+    w.minute(sup);
+    assert.deepEqual(w.started.slice(2).map((x) => x.id), ['res-b']);
+    assert.equal(existsSync(halt), true);
+
+    // taken away: started at the next tick
+    rmSync(halt);
+    sup.tick();
+    assert.deepEqual(w.started.slice(3).map((x) => x.id), ['res-a']);
+
+    // a resident that fell over by itself while the file was there is not started again either
+    writeFileSync(halt, 'stopped by hand\n');
+    w.started[3].child.stderr.emit('data', 'ECONNRESET');
+    w.started[3].child.emit('exit', 1, null);
+    summary = w.minute(sup);
+    a = stateOf(summary, 'res-a');
+    assert.equal(w.started.length, 4);
+    assert.equal(a.state, 'halted_operator');
+    assert.equal(readFileSync(halt, 'utf8'), 'stopped by hand\n');
+  } finally {
+    w.done();
+  }
+});
+
+test("a day's limit neither writes the operator's HALT nor ends it: that file is a person's", () => {
+  const w = haltWorld();
+  try {
+    const [haltA, haltB] = w.halts;
+    const sup = w.supervisor();
+    sup.tick();
+    assert.equal(w.started.length, 2);
+
+    // a person stops B; then both reach the day's limit
+    writeFileSync(haltB, 'by hand\n');
+    const { day, endsAtMs } = operatorDayJst(w.clock.ms);
+    for (const r of w.cfg.residents) writeFileSync(path.join(r.dir, 'devnet-budget.json'), JSON.stringify({ day, sends: 40, lamports: 0 }));
+    assert.equal(sup.tick().summary.fleet.pausedCap, 2);
+    for (const x of w.started) { assert.equal(x.child.killed, true); x.child.emit('exit', 0, 'SIGTERM'); }
+    assert.equal(existsSync(haltA), false);
+    assert.equal(readFileSync(haltB, 'utf8'), 'by hand\n', 'not written over');
+    assert.deepEqual(sup.tick().summary.residents.map((r) => r.state), ['paused_cap', 'halted_operator']);
+
+    // a person stops A too, in its pause (`touch`): the new day starts neither
+    writeFileSync(haltA, '');
+    w.clock.ms = endsAtMs + 5000;
+    const { summary } = sup.tick();
+    assert.equal(w.started.length, 2, 'the new day starts neither');
+    assert.deepEqual(summary.residents.map((r) => [r.state, r.capReason]), [['halted_operator', null], ['halted_operator', null]]);
+    assert.ok(existsSync(haltA) && existsSync(haltB));
+    for (const h of w.halts) rmSync(h);
+    sup.tick();
+    assert.equal(w.started.length, 4, 'taken away: both');
+
+    // the limit is reached while both still follow their last send, and a person stops B; then the new day begins, or the limit is gone before it
+    for (const over of ['the new day', 'the limit is gone']) {
+      rmSync(haltB, { force: true });
+      sup.tick();
+      const n = w.started.length;
+      const today = operatorDayJst(w.clock.ms);
+      const sent = (sends) => { for (const r of w.cfg.residents) writeFileSync(path.join(r.dir, 'devnet-budget.json'), JSON.stringify({ day: today.day, sends, lamports: 0 })); };
+      sent(40);
+      assert.equal(sup.tick().summary.fleet.pausedCap, 2);
+      writeFileSync(haltB, 'by hand\n');
+      if (over === 'the new day') w.clock.ms = today.endsAtMs + 5000;
+      else sent(0);
+      sup.tick();
+      assert.equal(w.started.length, n, `${over}: none beside one that has not ended`);
+      for (const x of w.started.slice(n - 2)) x.child.emit('exit', 0, null);
+      assert.deepEqual(w.minute(sup).residents.map((r) => r.state), ['running', 'halted_operator'], over);
+      assert.deepEqual(w.started.slice(n).map((x) => x.id), ['res-a'], over);
+      assert.equal(readFileSync(haltB, 'utf8'), 'by hand\n');
+    }
+  } finally {
+    w.done();
+  }
+});
+
+test('an older supervisor wrote a HALT of its own for a day\'s limit: what is left of it goes, and nothing that a person wrote does', () => {
+  const left = ['resident daily sends cap (40/40)', 'resident daily SOL cap (0.020000/0.02 SOL)', 'resident daily inference cap ($0.5000/$0.5)', 'resident inference cap is $0 (spent $0.0100)',
+    'fleet daily sends cap (100/100)', 'fleet daily SOL cap (0.050000/0.05 SOL)', 'fleet daily inference cap ($1.0000/$1)'];
+  for (const [text, stays] of [...left.map((l) => [`${l}\n`, false]), ['', true], ['stopped by hand\n', true], [`${left[0]}\nand by hand\n`, true]]) {
+    const w = haltWorld();
+    try {
+      mkdirSync(w.cfg.residents[0].dir, { recursive: true });
+      writeFileSync(w.halts[0], text);
+      w.supervisor().tick();
+      assert.deepEqual([w.started.map((x) => x.id), existsSync(w.halts[0])], [stays ? ['res-b'] : ['res-a', 'res-b'], stays], JSON.stringify(text));
+    } finally {
+      w.done();
+    }
+  }
 });
 
 test('parseCliArgs parses --config, --check, --summary-json and rejects unknown flags', () => {
@@ -449,7 +589,6 @@ test('the supervisor still pauses a resident whose recorded inference spend reac
     assert.equal(by['res-a'].state, 'running');
     assert.equal(by['res-b'].state, 'paused_cap');
     assert.match(by['res-b'].capReason, /resident daily inference cap/);
-    assert.equal(existsSync(path.join(cfg.residents[1].dir, 'HALT')), true);
     assert.deepEqual([by['res-a'].archetype, by['res-b'].archetype, by['res-c'].archetype], ['raider', 'scholar', null]);
     assert.deepEqual(by['res-a'].voice, { bell: 77, kind: 'train', by: 'template', en: 'Aster trains 100 more spearmen. It is not for defence.', ja: 'アステルが槍兵をさらに 100。守るためではない。' });
     assert.equal(by['res-b'].voice, null, 'no line yet');

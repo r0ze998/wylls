@@ -374,6 +374,7 @@ test('status view: the AI supervisor health JSON (#807 schema) → OK / WARN / F
   assert.equal(fromSupervisor(supervisor({ fleet: { haltedFatal: 1 } }), ctx).level, 'FAIL');
   const halted = fromSupervisor(supervisor({ fleet: { haltedFatal: 1 }, residents: [{ id: 'r1', state: 'running', lastReason: 'exit_1' }, { id: 'r2', state: 'halted_fatal', lastReason: 'max-turns' }] }), ctx);
   assert.deepEqual(halted.alerts.map((a) => [a.level, a.detail]), [['FAIL', '1 resident(s) gave up and need a person (r2: max-turns)']]);
+  const held = fromSupervisor(supervisor({ fleet: { running: 2, haltedOperator: 1 } }), ctx); assert.deepEqual([held.level, held.detail], ['OK', 'running 2/3, paused 0, halted 0, stopped by a person 1, 12 sends today']);
   assert.equal(fromSupervisor(supervisor({ fleet: { fleetCapHit: 'maxTotalSolDay' } }), ctx).level, 'WARN');
   assert.equal(fromSupervisor(supervisor({ fleet: { totalSolToday: 0.85 } }), ctx).level, 'WARN');
   assert.equal(fromSupervisor(supervisor({ residents: [{ id: 'r2', consecutiveFailures: 4, lastExitCode: 1, lastReason: 'exit' }] }), ctx).alerts[0].key, 'resident.r2');

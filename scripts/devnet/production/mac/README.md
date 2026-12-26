@@ -18,7 +18,7 @@ The keeper counts its own money (days left, wallets that can pay) in a file besi
 
 The watch asks about the world, and also whether the MCP server answers and whether the AI residents act, when their jobs are in your settings. A watch loop that you started by hand does the looking alone: the job leaves it to that one.
 
-**To stop the AI residents yourself:** put an empty file `HALT` into their state directory. That is no alarm; the watch only mentions it. Delete the file, and they act again.
+**To stop the AI residents yourself:** put an empty file `HALT` into their state directory. That is no alarm; the watch only mentions it. Delete the file, and they act again. One of them alone: the same with a `HALT` in its own folder there. (A supervisor from before 2026-12-26 deletes that one and starts the resident again.)
 
 ## What it cannot do
 

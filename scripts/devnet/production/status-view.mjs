@@ -69,7 +69,7 @@ export function fromSupervisor(s, { nowMs, maxAgeS }) {
   const cap = Number(f.maxTotalSolDay);
   if (Number.isFinite(sol) && Number.isFinite(cap) && cap > 0 && sol >= 0.8 * cap && !f.fleetCapHit) add('WARN', 'supervisor.spend', `devnet spend ${sol} SOL is ≥ 80 % of the day's ${cap} SOL cap`);
   const level = worst(alerts.map((a) => a.level));
-  return { level, at: Number.isFinite(atMs) ? new Date(atMs).toISOString() : null, detail: `running ${f.running ?? '?'}/${f.totalResidents ?? '?'}, paused ${f.pausedCap ?? 0}, halted ${f.haltedFatal ?? 0}, ${f.totalSendsToday ?? '?'} sends today`, alerts };
+  return { level, at: Number.isFinite(atMs) ? new Date(atMs).toISOString() : null, detail: `running ${f.running ?? '?'}/${f.totalResidents ?? '?'}, paused ${f.pausedCap ?? 0}, halted ${f.haltedFatal ?? 0}${f.haltedOperator > 0 ? `, stopped by a person ${f.haltedOperator}` : ''}, ${f.totalSendsToday ?? '?'} sends today`, alerts };
 }
 
 /** `systemctl show --property=Id,ActiveState,SubState,Result,NRestarts …` text → [{Id, ActiveState, …}]. */
