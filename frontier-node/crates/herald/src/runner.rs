@@ -376,12 +376,8 @@ impl Ingest {
     /// loud-keeper: a pull begun at chain time `at` left nothing behind
     /// ([`nothing_left`]).
     pub fn note_whole(&self, at: Option<i64>) {
-        let Ok(mut f) = self.fold.write() else {
-            return;
-        };
-        f.heard = Some(std::time::Instant::now());
-        if let Some(at) = at {
-            f.whole_at = Some(f.whole_at.map_or(at, |w| w.max(at)));
+        if let Ok(mut f) = self.fold.write() {
+            f.whole(at);
         }
     }
 

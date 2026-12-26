@@ -1,8 +1,8 @@
 // Key-free. Interrupted local persistence, a malformed receipt in a feed, partial history, malformed provenance, and
 // private facts behind public views. Imports: 12's src and adapters only (no signed allocation, no key).
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createMemory } from '../src/index.mjs';
@@ -10,7 +10,11 @@ import { SEND_ROUTES } from '../src/records.mjs';
 import { ingestReceipts, parseJsonU64 } from '../adapters/ws04-receipts.mjs';
 import { b58encode, worldFromSeason, ws12EvidencePort } from '../adapters/canonical.mjs';
 
-const tmp = () => join(mkdtempSync(join(tmpdir(), 'ws12-persist-')), 'm.jsonl');
+// Every case has a file of its own, all of them in one folder that goes when the tests are through (a run makes 42,144 of them).
+const folder = mkdtempSync(join(tmpdir(), 'ws12-persist-'));
+after(() => rmSync(folder, { recursive: true, force: true }));
+let made = 0;
+const tmp = () => join(folder, `${made += 1}.jsonl`);
 const note = i => ({ owner: 'A', bell: i, about: null, by: 'code', basis: [], text: `n${i}` });
 
 // ---------------------------------------------------------------- interrupted writes

@@ -6,7 +6,9 @@
 // so nothing is lost on a restart. GET /f/relay draws the fee payer
 // uniformly at random (OS CSPRNG, no round-robin) among the payers whose
 // last known balance is above the floor, so the account a player's
-// transaction will lock is not predictable. The pool's total feeds the
+// transaction will lock is not predictable. A payer still waiting for the
+// outcome of its last send is passed over: a transaction it signs next would
+// be refused (503 RelayPending, routes/relay.mjs). The pool's total feeds the
 // FundsGuard (503 OperatorLowFunds).
 import { createHash, randomInt } from 'node:crypto';
 import { Keypair, PublicKey } from '@solana/web3.js';
@@ -56,10 +58,10 @@ export class PayerPool {
     return this.keys.map((_, i) => i).filter(i => this.balances[i] === null || this.balances[i] >= this.minLamports);
   }
 
-  /** A fee payer drawn uniformly among the eligible ones (all of them if none is). */
-  draw() {
-    const e = this.eligible();
-    const from = e.length ? e : this.keys.map((_, i) => i);
+  /** A fee payer drawn uniformly among the eligible ones (all of them if none is); `avoid`: addresses to pass over while others are left. */
+  draw({ avoid = null } = {}) {
+    const e = this.eligible(), free = avoid?.size ? e.filter(i => !avoid.has(this.keys[i].publicKey.toBase58())) : e;
+    const from = free.length ? free : e.length ? e : this.keys.map((_, i) => i);
     return this.keys[from[this.randomIndex(from.length)]];
   }
 

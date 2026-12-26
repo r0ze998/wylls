@@ -63,6 +63,9 @@ export const PUBLIC_DEFAULTS = Object.freeze({
   globalRate: { burst: 200, everySecs: 0.02 },
   // connecting while the allowances above are used up: per key, address or IPv6 /48 (five clients at once), and for everybody
   connectRate: { burst: 15, everySecs: 2 }, connectAllRate: { burst: 150, everySecs: 0.05 },
+  // (2026-12-26) a caller without a key that has used more than half of this leaves a quarter of the server's bucket to the
+  // others. Half, not all: one that asks without pause never gets back there, so a crowd does not get through in waves
+  lightRate: { burst: 80, everySecs: 20 },
 });
 
 const text = o => [{ type: 'text', text: JSON.stringify(o) }];
@@ -161,7 +164,8 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
   const sharedConnects = new TokenBuckets({ burst: L.connectRate.burst * 4, everySecs: L.connectRate.everySecs / 10, now });
   // (audit L-10) two tables: a crowd of addresses cannot push a key's count out of the other one
   const keyQuota = new DailyQuota({ perDay: L.keyPerDay, now }), anonQuota = new DailyQuota({ perDay: L.anonPerDay, now });
-  const forKeys = keys ? Math.floor(L.globalRate.burst / 4) : 0;
+  const forKeys = keys ? Math.floor(L.globalRate.burst / 4) : 0, forLight = Math.floor(L.globalRate.burst / 4);
+  const light = new TokenBuckets({ ...L.lightRate, now });
   const challenge = (error, extra = '') => `Bearer realm="wylls-public"${error ? `, error="${error}"` : ''}${extra}`;
   const send = (res, status, obj, headers = {}) => {
     res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers });
@@ -223,7 +227,7 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
   async function body(req) {
     const chunks = [];
     let n = 0;
-    for await (const c of req) { n += c.length; if (n > MAX_BODY) return { tooLarge: true }; chunks.push(c); }
+    try { for await (const c of req) { n += c.length; if (n > MAX_BODY) return { tooLarge: true }; chunks.push(c); } } catch { return { gone: true }; }
     try { return { msg: JSON.parse(Buffer.concat(chunks).toString('utf8')) }; } catch { return { parse: true }; }
   }
 
@@ -248,7 +252,12 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
       // (security-audit) The caller's own bucket first: a request it refuses spends no global token, so one key (or
       // address) flooding past its own rate can no longer empty the global bucket and lock every other key out.
       const b = spend(p, 1);
-      const reserved = b.ok && p.kind === 'anonymous' && forKeys ? global.wait('all', forKeys + 1) : 0;
+      // (a listed shared address is many people, and has an end of its own)
+      const net = p.kind === 'anonymous' && !p.shared ? wideNetwork(p.addr) : null;
+      const heavy = net !== null && light.left(net) <= L.lightRate.burst / 2;
+      if (b.ok && net !== null) light.take(net);
+      const leave = p.kind !== 'anonymous' ? 0 : forKeys + (heavy ? forLight : 0);
+      const reserved = b.ok && leave ? global.wait('all', leave + 1) : 0;
       const g = !b.ok ? null : reserved ? { ok: false, retryAfterSecs: reserved } : global.take('all', 1);
       const over = !b.ok ? { reason: 'rate', secs: b.retryAfterSecs } : !g.ok ? { reason: 'global', secs: g.retryAfterSecs } : null;
       let r = null;
@@ -264,6 +273,8 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
       const v = req.headers['mcp-protocol-version'];
       if (v && !PROTOCOL_VERSIONS.includes(v)) return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32600, message: `unsupported MCP-Protocol-Version ${String(v).slice(0, 20)}` } });
       r ??= await body(req);
+      // (the caller hung up, or its time was over: its audit line says so; there is nobody to answer and nothing for the log)
+      if (r.gone) { note(req, { outcome: 'ClientGone' }); return send(res, 400, null); }
       if (r.tooLarge) return send(res, 413, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'the request body is too large' } });
       if (r.parse) return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error: the body is not JSON' } });
       const msg = r.msg;

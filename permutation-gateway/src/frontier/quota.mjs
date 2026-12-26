@@ -6,14 +6,17 @@
 //
 // A settle shape is charged to its requester's citizen (the requester signed
 // the request and is that citizen's wallet or unexpired session key, checked
-// on chain), else the client-address bucket, never to the citizen the
-// transaction names (I-51; v1.3: an unverified key gets no bucket of its own). Nothing is charged for a transaction whose simulation failed: the
+// on chain), else to the client's address, never to the citizen the
+// transaction names (I-51; v1.3: an unverified key gets no bucket of its own). An address is counted under a tag of the
+// game day (address-tags.mjs), so its count ends with that day: nothing of it carries over. Nothing is charged for a transaction whose simulation failed: the
 // routes hold one transaction and the kind's allowance while they check,
 // give it all back on a refusal, and keep only what they send (the lamports
-// the simulation really moved). The game
+// the simulation really moved). A key's record never goes back a day, whatever is charged or given back late around the
+// game midnight: set back, it would be filled up a second time. The game
 // day is the Clock's (`day = ⌊(now − genesis_ts) / 86,400⌋`), never the
 // wall clock; it resets at the game midnight.
 import { RouteError } from '../routes/errors.mjs';
+import { isSecret, isTag, newSecret, put, sortKeys, tagOf } from './address-tags.mjs';
 
 // A local script-bot fleet (frontier-stack runs) sends more than a person's
 // allowance: FRONTIER_RELAY_TXS_PER_DAY raises the daily transactions of
@@ -34,18 +37,52 @@ export const gameDay = (now, genesisTs) => (Number(now) <= Number(genesisTs) ? 0
 /** When game day `day` ends (Clock seconds). */
 export const dayEnd = (day, genesisTs) => Number(genesisTs) + (day + 1) * GAME_DAY_SECS;
 
+const ADDRESS = 'addr:', ofAddress = key => key.startsWith(ADDRESS);
+/** What a send's record and the log say of who was charged: the citizen's key, or only that it was an address. */
+export const chargedTo = key => (String(key).startsWith('citizen:') ? key : 'address');
+
 export class QuotaBook {
   /**
    * `store`: `{state, save()}` (config.mjs createStateStore, or an object
-   * in memory); its `state.quota` holds key → {day, left, lamports}.
+   * in memory); its `state.quota` holds key → {day, left, lamports}, and its
+   * `state.quotaSecret` {day, at, secret} what the addresses of that game day
+   * are tagged with (`at`: wall clock).
    */
-  constructor({ store = { state: {}, save() {} } } = {}) {
+  constructor({ store = { state: {}, save() {} }, now = Date.now } = {}) {
     this.store = store;
+    this.now = now;
     this.store.state ??= {};
     this.store.state.quota ??= {};
+    if (!isSecret(this.store.state.quotaSecret?.secret)) delete this.store.state.quotaSecret;
+    // (an older gateway wrote the addresses themselves down: the newest day's counts go on under tags, and what it wrote is
+    //  gone with the next save, whoever makes it)
+    const old = Object.entries(this.entries).filter(([k]) => ofAddress(k) && !isTag(k.slice(ADDRESS.length))), day = old.reduce((d, [, e]) => Math.max(d, e.day), 0);
+    for (const [k, e] of old) {
+      delete this.entries[k];
+      if (e.day !== day) continue;
+      const key = this.addressKey(k.slice(ADDRESS.length), day);
+      this.entries[key] = { ...e, left: Math.min(e.left, this.view(key, day).left) };
+    }
+    if (old.length) sortKeys(this.entries);
+    for (const a of Object.values(this.store.state.relayPending ?? {})) a.quotaKey = chargedTo(a.quotaKey);
   }
 
   get entries() { return this.store.state.quota; }
+
+  /** The key that the address in `bucket` (guards.mjs `addressBucket`) is charged under on game day `day`. */
+  addressKey(bucket, day) {
+    this.forgetAddresses(day);
+    const s = this.store.state.quotaSecret ??= { day, at: this.now(), secret: newSecret() };
+    return `${ADDRESS}${tagOf(s.secret, bucket)}`;
+  }
+
+  /** Drops what was counted by address before game day `day`, and the secret with it; without a `day`, what is a day old by the wall clock (nobody has played since: the chain's clock was not read). */
+  forgetAddresses(day = -1) {
+    const s = this.store.state.quotaSecret;
+    if (s && s.day >= day && this.now() - s.at < GAME_DAY_SECS * 1000) return;
+    delete this.store.state.quotaSecret;
+    for (const k of Object.keys(this.entries)) if (ofAddress(k)) delete this.entries[k];
+  }
 
   /** The key's entry as of `day` (not stored). */
   view(key, day) {
@@ -73,19 +110,27 @@ export class QuotaBook {
     }
   }
 
-  /** Spend one transaction and `lamports` of the key's quota (held while a transaction is checked; `refund` gives it back). */
+  /**
+   * Spend one transaction and `lamports` of the key's quota (held while a transaction is checked; `refund` gives it back).
+   * One that was looked at before midnight counts on the new day when that has begun for this key.
+   */
   charge(key, { day, lamports = 0 }) {
     const v = this.view(key, day);
-    this.entries[key] = { day, left: v.left - 1, lamports: v.lamports + Number(lamports) };
-    this.prune(day);
+    put(this.entries, key, { day: v.day, left: v.left - 1, lamports: v.lamports + Number(lamports) });
+    this.prune(v.day);
     this.store.save?.();
   }
 
-  /** Give back `txs` transactions and `lamports` held by `charge` (a refused transaction, or the unused part of an allowance). */
+  /**
+   * Give back `txs` transactions and `lamports` held by `charge` on `day` (a refused transaction, or the unused part of an
+   * allowance). After midnight the transactions carry over as unused ones do, up to the burst; the lamports were the old
+   * day's and leave the new day's alone.
+   */
   refund(key, { day, lamports = 0, txs = 1 }) {
+    if (!Object.hasOwn(this.entries, key)) return;   // (`prune` forgot it since: a new day gives this key all it can have)
     const v = this.view(key, day);
-    const l = BigInt(v.lamports) - BigInt(lamports);
-    this.entries[key] = { day, left: v.left + txs, lamports: Number(l > 0n ? l : 0n) };
+    const l = v.day > day ? BigInt(v.lamports) : BigInt(v.lamports) - BigInt(lamports);
+    this.entries[key] = { day: v.day, left: Math.min(QUOTA.burst, v.left + txs), lamports: Number(l > 0n ? l : 0n) };
     this.store.save?.();
   }
 
@@ -96,6 +141,7 @@ export class QuotaBook {
    * would give it only the day's 40 (integ-W2 review of W2-D).
    */
   prune(day) {
+    this.forgetAddresses(day);
     for (const [k, e] of Object.entries(this.entries)) {
       if (e.day >= day) continue;
       const v = this.view(k, day);

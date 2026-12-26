@@ -1,9 +1,9 @@
 # World 4 public launch: operator readiness checklist
 
-2026-12-23 (p2-public-launch-docs-readme). **PREPARE ONLY.** Nothing in this file has been bought, deployed, moved or
-announced, and writing it changed no running service. **DEVNET ONLY**: no mainnet or testnet endpoint, no real-money
-prize. Every step that spends devnet SOL, starts or restarts a live service, opens a public address or announces one
-needs r0ze's OK first; those steps are marked **[r0ze]**.
+2026-12-23 (p2-public-launch-docs-readme). **PREPARE ONLY.** Writing this file bought, moved and
+announced nothing and changed no running service (what already runs is in the state paragraph below). **DEVNET ONLY**: no
+mainnet or testnet endpoint, no real-money prize. Every step that spends devnet SOL, starts or restarts a live service,
+opens a public address or announces one needs r0ze's OK first; those steps are marked **[r0ze]**.
 
 This is one ordered list over the existing runbooks. It adds no new procedure: each step names the runbook section that
 holds the commands and the reasons. Code wins over this text, and a runbook wins over this list.
@@ -12,28 +12,41 @@ Public addresses are placeholders here: `<WORLD_URL>` (World 4's page and data),
 host>/public/mcp`). No domain is bought and no address is announced (the domain and named-tunnel work is draft #506,
 held).
 
+**State on 2026-12-25** (read from the public chain, public DNS, the process list of the operator's Mac and `main` at
+`3fa0d2929`; nothing was started, stopped or sent for it). World 4 is **not open**, and no opening date is set.
+
+- The program and the world record are on devnet, but the world has **no public address**: the temporary tunnel names used
+  for smoke tests no longer resolve, and no other address exists.
+- **Its turns stand still.** By the clock the world is past turn 770, while its 67 inner provinces were last brought up to
+  date at turns 69–84. An address before the keeper has caught up would open a map that does not move. Repairing it or
+  starting a new world is the owner's choice (draft #1023).
+- Its services, the judges (§6) and the AI residents' supervisor (§7) run on the operator's Mac, not on a VPS.
+- There are no approved terms, privacy text or contact address (§8).
+
 ## 0. What "ready" means
 
 | Area | Ready when | Section |
 |---|---|---|
 | Code on `main` | the launch pull requests are merged, CI is green, each was verified independently | §1 |
+| The world's turns | every open province is brought up to date to the current turn, and stays there while people play | §8 |
 | VPS | a pinned release is installed, `preflight` passes, a rehearsal of activate and rollback has run | §2 |
 | RPC | primary and fallback answer devnet's genesis; the fallback takes reads when the primary fails; sends stay on the primary | §3 |
 | Operator-paid joins and acts | the switches and daily caps are r0ze's decided values, the pool is funded, the off switch is known | §4 |
 | Public MCP | read-only passes its smoke test; play goes `dry-run` first, `on` only after its counters were read | §5 |
 | Judges | the World 4 judges write an answer and the gateway serves it | §6 |
 | AI residents | the supervisor's config passes `--check`, caps fit inside the operator's caps | §7 |
+| Terms, privacy, contact | r0ze approved the texts and filled their blanks, a lawyer has read them, the page links them | §8 |
 | Edge and address | one public path per host, rate limits at the edge, the address reported to r0ze before anyone hears it | §8 |
 | Rollback | each layer's way back is written down and was rehearsed where it can be | §9 |
 
 ## 1. Gate: what must be on `main` first
 
-State on 2026-12-23 (`main` at `2467887ae`). Re-read with `gh pr view <n>` before using this table.
+State on 2026-12-26 (`main` at `b964b02bc`). Re-read with `gh pr view <n>` before using this table.
 
 | What | Where | State |
 |---|---|---|
 | VPS release tool, World 4 unit and env set, gateway RPC breaker and cluster guard | #900 | merged |
-| Public MCP for World 4: reads without a key, eight more read tools, operator-paid play, the one-command bridge | #902 | merged |
+| Public MCP for World 4: reads without a key, more read tools (nine today), operator-paid play, the one-command bridge | #902 | merged |
 | AI resident archetypes, chronicle voice, "recent wars and expansions" digest | #903 | merged |
 | Soak harness, RPC failover drill, cut-over dry run | #904 | merged |
 | This checklist, the root README and the agent quick start for the public launch | #905 | merged |
@@ -43,8 +56,15 @@ State on 2026-12-23 (`main` at `2467887ae`). Re-read with `gh pr view <n>` befor
 | First-five-minutes playtest harness | #909 | merged |
 | World 4 page: no failed-request noise on a healthy page (the goals "not yet" answer is a 200) | #910 | merged |
 | The VPS gateway keeps the live operator-paid switches and caps (`GATEWAY_SPONSOR_ARGS`) | #911 | merged |
-| Live page music states and sound-effect fixes, first five minutes | #901 | **draft, not on `main`** (waits for r0ze) |
-| AI residents soak dry run; MCP starter bot end to end | #912, #913 | draft (the preflight below runs them once they are in the checkout) |
+| Live page music states and sound-effect fixes, first five minutes | #901 | merged |
+| AI residents soak dry run; MCP starter bot end to end | #912, #913 | merged (the preflight below runs both) |
+| One-command key-free preflight | #914 | merged |
+| The herald's `/` and `/frontier/` lead to the game; chat and co-op answer quietly while they are off | #915 | merged |
+| **Start without a wallet** on the World 4 page (the browser makes the key; the operator pays the join and the first village) | #916 | merged |
+| No prize line on the demo's start screen; buildings visibly at work; AI residents' diplomatic memory | #917, #918, #919 | merged |
+| Public MCP before strangers reach it: no address in the docs that nobody owns, limits that one caller cannot use up for the others, an audit log that one caller cannot flood, a guide for an AI that arrives cold, one smoke pass, one way to play | #985, #992, #993, #994, #1002, #1004, #1006 | merged |
+| Fixes for the launch itself: keeper and herald, gateway, the page, the edge, watching and moving the world, backups, the public texts | `gh pr list --repo r0ze998/wylls --state open --limit 200 --search "head:claude/ created:>=2026-12-25"` lists them | drafts on 2026-12-26, **not on `main`** |
+| A march without SOL of one's own: the gateway can pay it (`--sponsor-marches`, off in World 4), but the page on `main` cannot send one | #1025 | draft on 2026-12-26, **not on `main`** |
 | Domain and named tunnel | #506 | draft, held until a domain is bought and resolves |
 
 - [ ] Each pull request the launch depends on is merged with CI green and an independent verification (a browser
@@ -52,17 +72,17 @@ State on 2026-12-23 (`main` at `2467887ae`). Re-read with `gh pr view <n>` befor
 - [ ] Every open owner question of those pull requests is answered (Q-P1MCP-1..5, Q-P1AO-1..6; Q-P1VPS-1 / Q-W4LC-1 are answered, §4).
 - [ ] The release commit `<C>` is chosen **after** the last of them merged.
 
-Steps below that name #902, #903 or #904 were first written while those were drafts: they are on `main` now. #901 is
-the one launch draft left; a step that depends on it says so.
+Steps below that name #902, #903 or #904 were first written while those were drafts: they are on `main` now.
 
 ### One-command key-free preflight
 
-`node scripts/devnet/load/v1-launch-preflight.mjs` runs the key-free checks of this list in one go (about 20 s; no key,
+`node scripts/devnet/load/v1-launch-preflight.mjs` runs the key-free checks of this list in one go (under a minute; no key,
 no model call, no devnet request, no `node_modules`) and prints one GO / NO-GO table (`--json` for a machine): the
 cut-over dry run (§2), the RPC failover drill (§3), the soak harness in its quick form, `unit-lint.mjs`, and the
-repository's key-test scan, browser-mute and demo-guide reference checks. The AI residents soak (#912) and the MCP
-starter bot run (#913) are added when the checkout has them, and shown as `INFO / not-present` when it does not.
-Exit 0 = GO, 1 = NO-GO, 64 = bad arguments.
+repository's key-test scan, browser-mute and demo-guide reference checks, the AI residents soak (#912) and the MCP
+starter bot run (#913; an older checkout without these two shows them as `INFO / not-present`).
+Exit 0 = GO, 1 = NO-GO, 64 = bad arguments. It says nothing about the running world: it was GO on 2026-12-25 while
+World 4's turns stood still.
 
 - [ ] `node scripts/devnet/load/v1-launch-preflight.mjs` says GO on the release commit `<C>`.
 - [ ] Once World 4 has an address: `node scripts/devnet/load/v1-launch-preflight.mjs --live-readonly <WORLD_URL>
@@ -105,15 +125,17 @@ templates: `scripts/devnet/production/env/world4/` (its `README.md` lists what d
 6. - [ ] `install -d -o wylls-mcp -g wylls -m 0700 /var/lib/wylls/mcp` and its `keys.json` (0600) before the first
          start of `wylls-mcp-public` (runbook §6).
 7. - [ ] **Activate**: `vps-release.mjs activate --release <C>`; then start in order: herald → keeper → judges →
-         gateway → mcp-public → ai-supervisor → tunnel → status timer. **The tunnel last.**
+         gateway → mcp-public → ai-supervisor → tunnel → status timer → backup timer (it comes with #1019, before that there
+         is none to start). **The tunnel after every server.**
 8. - [ ] Checks before the tunnel (runbook §6): `curl -s http://127.0.0.1:41240/h/season` names World 4's program and
          world; the keeper's `/v1/status` answers 401 on 41250; `curl -s http://127.0.0.1:41233/f/goals/state` serves
          the judges' answer; the MCP smoke test against loopback (§5).
 
 **First cut-over from the Mac [r0ze]** (runbook §11; the order matters):
 
-- [ ] **Never two keepers or two gateways on one seed.** Stop the Mac's supervisors, then its gateway and keeper (saved
-      PIDs only), before the VPS keeper or gateway starts.
+- [ ] **Never two keepers or two gateways on one seed.** On the Mac stop World 4's supervisors, then its gateway and keeper
+      (saved PIDs only; World 3's stay). Then make both lists of runbook §11 again: World 3's are there, every line names a
+      program, none names World 4's. Only then may the VPS keeper or gateway start.
 - [ ] Back up the keeper journal on the Mac (`sqlite3 … .backup`), copy seeds, tokens and the journal over SSH.
 - [ ] The gateway's state file, invite secret and `resident-turns/` move **together with its seed** (a gateway started
       on an empty state file gives a returning player a second free join that day).
@@ -126,9 +148,9 @@ Runbook: [PRODUCTION-VPS-RUNBOOK.md §13](PRODUCTION-VPS-RUNBOOK.md#13-rpc-prima
 `scripts/devnet/production/rpc/rpc-endpoints.example.json`. The provider of the primary is r0ze's choice (Q-OPS-2); its
 URL is a secret and lives in `rpc.env` only.
 
-- [ ] `rpc.env`: `WYLLS_RPC_PRIMARY` (dedicated devnet endpoint) and `WYLLS_RPC_FALLBACK` (non-empty: the herald
-      refuses an empty fallback value). Both https, no credentials in the URL's user part, never a mainnet or testnet
-      host.
+- [ ] `rpc.env`: `WYLLS_RPC_PRIMARY` (dedicated devnet endpoint) and `WYLLS_RPC_FALLBACK` (a second one; an empty value
+      means "no fallback" since #907 and #908, and `preflight` then warns once). Both https, no credentials in the URL's
+      user part, never a mainnet or testnet host.
 - [ ] `vps-release.mjs preflight --world 4 --rpc-genesis`: every configured URL answers devnet's genesis hash
       `EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG`.
 - [ ] The gateway unit runs with `--cluster devnet --rpc … --rpc-fallback …` (the template does): a fallback serving
@@ -146,8 +168,8 @@ URL is a secret and lives in `rpc.env` only.
 - [ ] Judges: `--rpc` twice (primary, fallback) and `--cluster devnet` (the unit does).
 - [ ] The RPC failover drill (injected 429 storm, timeout, 502, non-JSON, reset) passes on the release commit:
       `node scripts/devnet/load/rpc-failover-drill.mjs` (also part of the one-command preflight, §1).
-- **Known limit**: the herald and keeper binaries do not ask their URLs for the genesis hash themselves; `preflight`
-  covers it at configuration time (`rpc-endpoints.example.json`, `clusterGuard`).
+- The herald (`--cluster devnet`) and the keeper (`cluster = "devnet"` in `keeper.toml`) also ask every URL for its
+  genesis hash before they use it (#907; G-15 of the runbook's §14).
 
 ## 4. Operator-paid joins, first villages and acts
 
@@ -169,7 +191,11 @@ Runbook: [SPONSORED-JOIN-RUNBOOK.md](SPONSORED-JOIN-RUNBOOK.md) (§2 limits, §2
 - [ ] The gateway's info shows what is paid: `POST <WORLD_URL>/gw/f/devnet-play/act/context` with
       `{"schema":"frontier-devnet-play-act-info-v1"}` → `join.sponsored`, `first_village.sponsored`,
       `actions.sponsored` (RESIDENT-DEVNET-RUNBOOK §2).
-- [ ] Marches stay off (`--sponsor-marches` is its own switch, off by default; the page does not call the route).
+- [ ] Marches stay off (`--sponsor-marches` is its own switch, off by default; the page does not call the route). **So a
+      player who started without a wallet can harvest, build, train and muster, but cannot march, claim a tile, found a
+      second village or pledge to research**: those need devnet SOL in the player's own wallet, and the page refuses them
+      in words. Flag keeps and the unexplored marker need a march and science needs a pledge, so **such a player can work
+      on none of World 4's three goals**. Decide whether that is enough for the opening **[r0ze]**.
 - [ ] The off switch is known: restart the gateway without the switches (on the VPS: empty `GATEWAY_SPONSOR_ARGS`
       in `/etc/wylls/gateway.env`, then `systemctl restart wylls-gateway`); the public listener then answers
       `POST /f/join` with 403 `SponsorJoinOff` (§3). The state file keeps the day's counts.
@@ -180,20 +206,24 @@ Runbooks: `workstreams/03-composability/mcp/DEVNET-RUNBOOK.md` (setup, keys, tun
 `workstreams/03-composability/mcp/PUBLIC-EXPOSURE.md` (policy, limits, abuse cases). What agents are told:
 [QUICKSTART.md](../../wylls-mcp/QUICKSTART.md).
 
-**Stage 1 — read-only (on `main`).** Six read tools, keys only, pinned to World 4.
+**Stage 1 — read-only (on `main`).** With the VPS template: six read tools, keys only, pinned to World 4. Two switches
+widen it, both off in that template: `WYLLS_MCP_PUBLIC_WORLD_TOOLS=1` adds nine more read tools, and
+`WYLLS_MCP_PUBLIC_ANONYMOUS=1` together with `WYLLS_MCP_DEVNET_OPEN_READS=1` lets callers without a key read
+(`deploy/devnet/world4-mcp.env.example` sets all three).
 
 - [ ] `/etc/wylls/mcp-public.env` from `env/world4/mcp-public.env.example`: herald `http://127.0.0.1:41240`,
       `WYLLS_MCP_PUBLIC_EXPECT_PROGRAM=Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes`, `_EXPECT_CLUSTER=devnet`,
-      `_EXPECT_WORLD=4`, port 41146, loopback host, an https `WYLLS_MCP_PUBLIC_ORIGIN`, `WYLLS_MCP_PUBLIC_TRUST_PROXY=1`,
-      the audit log with 14 days' retention.
+      `_EXPECT_WORLD=4`, port **41246** (a template from before #1003 says 41146, World 3's), loopback host, an https
+      `WYLLS_MCP_PUBLIC_ORIGIN`, `WYLLS_MCP_PUBLIC_TRUST_PROXY=1`, the audit log with 14 days' retention.
 - [ ] `workstreams/03-composability/mcp/deploy/devnet/run-devnet-mcp.sh /etc/wylls/mcp-public.env --check` → "is a
-      valid devnet setting" (it refuses a caller without a key, a bind that is not loopback, a missing pin, a missing
-      audit log, a key file that is not 0600).
+      valid devnet setting" (it refuses reading without a key unless `WYLLS_MCP_DEVNET_OPEN_READS=1`, a bind that is not
+      loopback, a missing pin, a missing audit log, a key file that is not 0600).
 - [ ] Keys: `bin/wylls-mcp-key.mjs add --file … --label … --kind ai|human|service --operator …`; the token is shown
       once and handed over privately; `revoke --id …` works without a restart.
 - [ ] Smoke test: `node workstreams/03-composability/mcp/e2e/devnet-smoke.mjs --url <origin> --token-file <file>
       --expect-program Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes --expect-cluster devnet` → 17 pass, 0 fail; first
-      against loopback, then through the tunnel.
+      against loopback, then through the tunnel. (It expects 401 without a key and exactly the six
+      tools: it fits this template, not a server with open reads or the nine extra tools. That one has its own, Stage 2.)
 - [ ] The MCP host forwards exactly one path (`^/public/mcp$`) and answers 404 for everything else.
 
 **Stage 2 — play in `dry-run` (#902, on `main`).** It puts play behind
@@ -203,6 +233,9 @@ in `dry-run`. Its own runbook holds the commands; in outline:
 - [ ] **[r0ze]** Q-P1MCP-1..5 answered (reads without a key, the MCP day caps, dry-run first, the host, the package).
 - [ ] The server runs beside the gateway with a halt file and `TRUST_PROXY=1`; its caps sit **in front of** the
       gateway's (defaults: 20 entries and 600 writes a day through MCP).
+- [ ] One whole pass as a stranger's AI, against loopback: `e2e/world4-smoke.mjs` with `--max-behind 3` (the command is in
+      DEVNET-RUNBOOK §7, step 5) → exit 0. It reads everything once and tries the play tools in dry run; it plays nothing.
+      While the world's turns stand still it fails, as it should.
 - [ ] In `dry-run` every check runs and every counter counts, and **nothing is forwarded**: run the bridge from a
       second machine, call `play_act`, and confirm 0 transaction POSTs reached the gateway.
 - [ ] Read the audit log and the counters for at least one operator day: sessions, entries, refusals by reason.
@@ -229,8 +262,10 @@ built.
       serves it, and the page's goals card fills.
 - [ ] `--replay <dir>/archive-w4.jsonl --print` rebuilds the served answer from the archive alone (the judges' backup
       is the archive: back it up, never rotate it away).
-- **State on 2026-12-23** (WORLD4-JUDGES "Not done here"): the judges are not installed beside the live World 4 herald
-  yet; installing them is an operator step with r0ze's OK. They only read: no key, no transaction, 0 SOL.
+- **State on 2026-12-25**: the judges run beside World 4's herald on the operator's Mac since 2026-12-24 (WORLD4-JUDGES,
+  "State"), but many of their chain reads are refused (HTTP 429 from their one RPC URL). They need a dedicated RPC (§3)
+  before the opening. They only read: no key, no transaction, 0 SOL. On the VPS they still have to be installed with the
+  unit above.
 
 ## 7. AI residents
 
@@ -249,6 +284,8 @@ supervisor). Program: `scripts/devnet/ai-supervisor.mjs`; template: `scripts/dev
       The four archetypes (`expansionist`, `fortifier`, `scholar`, `raider`) and the chronicle voice came with #903
       (on `main`): give each nation its archetype in the config and keep `maxInferenceUsdDay` at 0 unless r0ze sets
       a budget.
+- **State on 2026-12-25**: the supervisor runs on the operator's Mac. A resident orders what the operator pays for, so it
+  sends no march either (§4).
 - [ ] Its state directory (the residents' devnet keys, budgets) is in the encrypted daily backup (runbook §10).
 - [ ] The status view reads `supervisor-health.json` (`wylls-ai-supervisor-health-v1`): stale over 20 min or
       `haltedFatal` = FAIL.
@@ -259,16 +296,35 @@ supervisor). Program: `scripts/devnet/ai-supervisor.mjs`; template: `scripts/dev
 Runbook: [PRODUCTION-VPS-RUNBOOK.md §8](PRODUCTION-VPS-RUNBOOK.md#8-tls--tunnel-and-the-public-edge-item-4-rate-limiting),
 §9 (logs, health, alerts). Templates: `scripts/devnet/production/edge/`.
 
+- [ ] **Every forward leads to World 4**: its herald on `127.0.0.1:41240`, its public MCP on `127.0.0.1:41246`, the same two
+      numbers in the edge files and in `/etc/wylls/*.env`. The edge templates from before #1003 lead to World 3's herald
+      (41140), and they and `env/world4` say 41146 for the MCP: with those numbers a visitor reaches World 3 or nothing, and
+      an MCP whose port differs from the edge's answers 502. Check that the page behind the address names World 4's
+      program.
 - [ ] Every service stays bound to loopback; the firewall admits SSH only; TLS ends at the tunnel or proxy.
 - [ ] A proxy in front of the herald **replaces** `X-Forwarded-For` with the one visitor address (appending puts every
       visitor in one bucket).
 - [ ] An edge rate limit on `/gw/` is in place (layout A's one Cloudflare rule, or layout B's nginx zones).
 - [ ] `wylls-status.timer` runs; `status.jsonl` shows `overall` OK for a full day before the address is given out.
+- [ ] **The world moves.** `node scripts/devnet/health.mjs --profile scripts/devnet/devnet-world4-profile.json --season
+      9uW8wKQrdVrUMNgFTCW7Rk6spALbeppocbc3cBBG5nwx` (on the VPS: `wylls-status.timer` with the arguments of
+      `env/world4/status.env.example`) reports `keeper.resolve` as OK with "all caught up": every province it reads is at
+      most 6 turns behind the chain's turn. It stays so for that same day. OK without those words is not enough (up to 24
+      turns behind is still OK), and more than 144 turns behind is FAIL. On 2026-12-25 the 67 inner provinces were about
+      700 turns behind; `keeper.resolve` does not read the wide provinces.
+- [ ] **Terms, privacy and contact [r0ze].** The owner decided on 2026-12-19 (Q-OPS-1 (a)): the short notice first, full
+      terms and a privacy text after a legal review and **before an announced launch**. So: r0ze approved both texts and
+      filled every blank (who runs it, how to reach them, age, region), a lawyer has read them, the page links them, and
+      no page still says "draft".
+- [ ] Every form that asks for personal data (the public site's sign-up asks for an e-mail address and a wallet address)
+      says who receives it, what for, for how long, and how to have it deleted.
 - [ ] **[r0ze] Before anyone hears any address** (a page, a post, a README, a message to a tester): write it to r0ze's
       inbox and wait for the OK (owner rule 2026-12-07, DEVNET-RUNBOOK §3). A quick tunnel's random host is for smoke
       tests only and is never written into a document.
-- [ ] Only after that OK: replace `<WORLD_URL>` / `<MCP_URL>` in the root `README.md` and
-      `docs/wylls-mcp/QUICKSTART.md` / `QUICKSTART.ja.md` in one pull request, and issue the first agent keys.
+- [ ] Only after that OK: in one pull request, replace `<WORLD_URL>` / `<MCP_URL>` in the root `README.md` and
+      `docs/wylls-mcp/QUICKSTART.md` / `QUICKSTART.ja.md`, **and rewrite the lines that say World 4 is closed** (`README.md`,
+      `docs/frontier/PLAY-DEVNET.md` / `PLAY-DEVNET.ja.md`, and the state paragraph at the top of this file). Then issue the
+      first agent keys.
 - [ ] The page and the MCP server both say it is a test network with no money value (the page's join card and More
       sheet; the MCP server's `initialize` answer).
 

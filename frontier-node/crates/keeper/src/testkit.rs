@@ -23,6 +23,8 @@ use fclient::tx;
 pub struct FakePort {
     pub accounts: Mutex<HashMap<Address, Account>>,
     pub clock: Mutex<ClockSysvar>,
+    /// keeper-silent: what `clock()` answers first, the last one first.
+    pub clock_errors: Mutex<Vec<PortError>>,
     /// `accounts()` calls and the keys each asked for.
     pub calls: Mutex<Vec<Vec<Address>>>,
     /// Requested minimum account context slots (care freshness tests).
@@ -79,6 +81,9 @@ impl FakePort {
 
 impl ChainPort for FakePort {
     async fn clock(&self) -> PortResult<ClockSysvar> {
+        if let Some(e) = self.clock_errors.lock().unwrap().pop() {
+            return Err(e);
+        }
         let mut c = *self.clock.lock().unwrap();
         let s = self.send_slot.load(Ordering::SeqCst);
         if s > 0 {
@@ -383,6 +388,34 @@ pub fn province_v2(p: i16, q: i16, resolved_next: u32) -> Vec<u8> {
     put(&mut d, p2::RESOLVED_NEXT, &resolved_next.to_le_bytes());
     put(&mut d, p2::SCORE_NEXT_BELL, &resolved_next.to_le_bytes());
     frontier_abi::conquest_model::write_no_keep(&mut d).expect("4,736 B");
+    d
+}
+
+/// keeper-marches: a province of the wide land, open and resolved to `next`.
+#[cfg(feature = "playable-lane")]
+pub fn wide_province(
+    season_id: u64,
+    at: frontier_abi::world_index::ProvinceKey,
+    region: u8,
+    next: u32,
+) -> Vec<u8> {
+    use frontier_abi::world_index::land::{province, readiness, WideProvince};
+    let mut d = vec![0; province::SIZE];
+    WideProvince {
+        season_id,
+        world: at.world(),
+        coord: at.coord(),
+        wedge: at.coord().wedge().unwrap(),
+        region,
+        opened_bell: 1,
+        readiness: readiness::REQUIRED,
+        seed_round: 1,
+        ring_seed: [7; 32],
+        funded_lamports: 0,
+    }
+    .write_identity(&mut d)
+    .unwrap();
+    set_resolved_next(&mut d, next);
     d
 }
 

@@ -9,8 +9,8 @@
 //!      cursor and byte-identical store segments; the chunked store grows
 //!      chunk by chunk (it holds 500·k records after chunk k)
 //!   C2 killed at 36 % (the 7,549th getTransaction, mid-chunk), the restart
-//!      opens `Restored(7500)` and fetches only the 13,470 not stored (no
-//!      full re-read); the final log and store equal C1's
+//!      opens with all but the piece that was in work (`PIECE`) and fetches
+//!      only what is not stored; the final log and store equal C1's
 //!   C3 at the head, while chunks remain, the feed answers `Unavailable`
 //!      ("reading the history in chunks"), never an empty page (an empty
 //!      page = caught up = game writes allowed)
@@ -30,7 +30,7 @@ use base64::Engine;
 use fclient::ports::{ChainPort, Cursor, PortError, Signature, TxRecord};
 use fclient::rpc::{Pacer, PacerScope, RpcClient, RpcPort};
 use findex::RpcPoll;
-use keeper_core::clusterfeed::{ClusterPort, FeedPacing, StoreOpened};
+use keeper_core::clusterfeed::{ClusterPort, FeedPacing, StoreOpened, PIECE};
 use serde_json::{json, Value};
 use solana_address::Address;
 
@@ -407,13 +407,15 @@ async fn c1_c2_c3_chunked_first_read_resumes_after_a_kill_at_36_percent() {
         gets_before + gets_after,
         gets_before + N
     );
-    assert_eq!(stored % CHUNK, 0);
-    assert_eq!(
-        stored,
-        gets_before / CHUNK * CHUNK,
-        "C2: every finished chunk stored"
+    assert_eq!(stored % PIECE, 0);
+    assert!(
+        gets_before - stored <= PIECE,
+        "C2: every finished piece stored: {stored} of {gets_before}"
     );
-    assert!(stored >= 7_500, "C2: {stored}");
+    assert!(
+        stored > 7_500,
+        "C2: {stored}: also those of the chunk begun"
+    );
     assert_eq!(gets_after, N - stored, "C2: only what was not stored");
     assert_eq!(after, reference, "C2: the same log as an unchunked read");
     drop(p);

@@ -12,7 +12,7 @@
 // It lists exactly the tools the server lists and forwards each call as it is: no tool is added, renamed or dropped,
 // and nothing is written (the server has no write tool; acting is the resident's own signature: act.mjs).
 // stdout carries the MCP protocol only; notes go to stderr. Only the public address and signatures leave the process.
-import { pathToFileURL } from 'node:url';
+import { startedAs } from '../../src/started-as.mjs';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -61,4 +61,4 @@ export async function main(argv = process.argv.slice(2)) {
   return 0;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) { const c = await main(); if (c) process.exit(c); }
+if (startedAs(import.meta.url)) { const c = await main(); if (c) process.exit(c); }
