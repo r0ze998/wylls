@@ -260,8 +260,10 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
   };
   /** Until when the key that signs this player's orders works; null when the world knows another key of this player. */
   const keyEnds = obs => (obs?.orderKey?.key === keys.session.address ? new Date(obs.orderKey.at * 1000).toISOString() : null);
+  /** The most that this player's next order can cost the operator: its entry, its first village, or an act of its village. */
+  const nextCosts = obs => (obs.joined !== true ? WORST_LAMPORTS.Join : obs.holding ? WORST_LAMPORTS.act : WORST_LAMPORTS.village);
   /** What this bridge itself waits for longest before its next send (`{why, untilMs}`): its budget, its gap between two sends or a rest after a limit, or a later end of the player's key; null when for nothing. */
-  const waitOf = W => [W.budget.check(WORST_LAMPORTS.act), W.orderKey.over() ? keyNo : null].filter(Boolean).sort((a, b) => b.untilMs - a.untilMs)[0] ?? null;
+  const waitOf = (W, obs) => [W.budget.check(nextCosts(obs)), W.orderKey.over() ? keyNo : null].filter(Boolean).sort((a, b) => b.untilMs - a.untilMs)[0] ?? null;
   const status = async () => {
     const { W, obs } = await look();
     await warOf(W, obs);   // (how the marches that arrived ended is found by a look)
@@ -287,7 +289,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     const rule = late ? { choice: 'wait', why: late } : kept ? { choice: 'wait', why: `${kept}; ask again in a few minutes` } : localRule({ candidates: c.candidates });
     // (an entry is on its way: the first village goes in this same turn once the world shows it)
     const again = late || openLines(st).some(l => l.kind === 'join') ? LOOK_AGAIN_SECS : kept && !blocked ? ASK_AGAIN_SECS : null;
-    const wait = waitOf(W);
+    const wait = waitOf(W, obs);
     const options = c.candidates.map(x => offer(x.kind === 'muster' ? musterFor(x, own.find(y => y.id === x.id)) : x, W, war)), aim = aimOf(war, placesOf(W));
     shown.clear();
     if (aim) shown.set(aim.id, aim);
@@ -303,7 +305,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     if (st.world !== known) out('world', { outcome: 'entered', world: st.world, worlds: st.worlds });
     const not = (why, more) => ({ did: 'wait', turn: obs.bell, sent: false, why: `not sent: ${why}`, ...more });
     const waits = ({ why, untilMs }) => { const until = new Date(untilMs).toISOString(); return not(`this bridge waits (${why}); ask again after ${until}`, { until }); };
-    const resting = () => { const w = waitOf(W); return w?.untilMs > now() ? waits(w) : null; };
+    const resting = () => { const w = waitOf(W, obs); return w?.untilMs > now() ? waits(w) : null; };
     // (an order that no answer has settled may have landed by now: the chain is asked first, once in this call. What has landed is not asked for again while the world's record is late,
     //  and what keeps the next order back, this bridge's own wait or the end of its key, holds from here on as after any other)
     const heard = new Map(), ask = followIn(W, st, obs), follow = async (signature, name) => { if (!heard.has(signature)) heard.set(signature, await ask(signature, name).catch(() => null)); return heard.get(signature); };
@@ -313,8 +315,9 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       // (while the bridge itself waits nothing is asked for: an order refused by that wait would be held back for turns as if the world had refused it)
       const rest = resting();
       if (rest) return rest;
-      // (a key near its end, or past it, gets a later one first; where the server only rehearses, or to wait was asked for, nothing is sent)
-      if (choice !== 'wait' && W.server?.server?.mode === 'on') {
+      // (a key near its end, or past it, gets a later one first; where the server only rehearses, or to wait was asked for, nothing is sent. It signs the orders of a village:
+      //  an entry and a first village are signed by the player's own key)
+      if (choice !== 'wait' && obs.holding && W.server?.server?.mode === 'on') {
         going();
         await W.orderKey.keep();
         try { going(); } catch (e) { up = null; keyNo = null; throw e; }   // (stopped on the way: the next order asks for it anew, with no wait)

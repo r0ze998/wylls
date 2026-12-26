@@ -21,6 +21,7 @@
 //   A28 tries that never left use up nothing     A29 what nobody could look for is told as that     A30 an entry and a first village whose answers were lost: the world shows them, and the turn is used well
 //   A31 a new world: what the player's files hold of the old one counts no more     A32 the world moves, or is another one, while a client is open
 //   A33 the 30 days of the key that signs a player's orders: it gets a later end by itself     A34 or it does not     A35 not in a dry run     A36 nor for a call that was given up
+//   A38 the bridge's own limit of the day counts what the next order costs     A39 an entry and a first village need no session key
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -784,3 +785,19 @@ for (const [how, stop] of [['a HALT file', (p, _c) => writeFileSync(path.join(p.
     rmSync(path.join(p.dir, 'HALT'), { force: true }); g.says = null; g.clock.t += 30; assert.equal((await tell(b, 'play_act', { choice })).outcome, 'landed'); assert.equal(g.handed.length, 2);
   }));
 }
+
+test('A38 an entry and a first village cost the operator more than an act: where the next one does not fit into the bridge\'s own limit of the day, that is told with its end before it is tried, and none is held back as refused', () => run({ into: 5 }, async g => {
+  g.bridge(g.newcomer('b'), { limits: { maxLamportsDay: 3_000_000 } }); assert.equal((await g.ask('play_options')).canActNow, true); g.bridge(g.newcomer('b'), { limits: { maxLamportsDay: 2_000_000 } });
+  const e = await g.ask('play_options'); assert.deepEqual([e.canActNow, (await g.ask('play_act', { choice: 'join' })).until, g.handed], [false, e.myLimit?.until, []], JSON.stringify(e));
+  const b = g.bridge(g.citizen('a'), { limits: { maxLamportsDay: 10_000_000 } }), choice = (await tell(b, 'play_options')).options[0].id; g.says = () => new Response('<html>error</html>', { status: 500, headers: { 'content-type': 'text/html' } });
+  assert.equal((await tell(b, 'play_act', { choice })).outcome, 'unknown'); g.says = null; g.pass(); const o = await tell(b, 'play_options'), free = o.options.find(x => !x.held).id;
+  assert.deepEqual([o.canActNow, o.blocked], [false, undefined], JSON.stringify(o)); assert.match(o.myLimit.why, /^my own limit of 10000000 lamports of operator money today would be passed$/);
+  const r = await tell(b, 'play_act', { choice: free }); assert.deepEqual([r.did, r.sent, r.until, g.handed.length], ['wait', false, o.myLimit.until, 1], JSON.stringify(r)); assert.equal((await tell(b, 'play_options')).options.find(x => x.id === free).held, undefined);
+  g.clock.t = Date.parse(r.until) / 1000 + 1; g.w.settle(); await tell(b, 'play_act', { choice: (await tell(b, 'play_options')).options.find(x => !x.held).id }); assert.deepEqual(g.handed, ['/f/relay', '/f/relay']);
+}));
+
+test('A39 a player that entered long ago and has no village yet: its first one is signed by its own key, so it goes at once, though the session key has ended', () => run({}, async g => {
+  const p = g.enter(g.newcomer('a'), -5), b = g.bridge(p), choice = (await tell(b, 'play_options')).options[0].id;
+  g.says = () => json(503, { code: 'WorldUnavailable', error: 'the world cannot be read just now; nothing was sent', retryIn: 5 }); const r = await tell(b, 'play_act', { choice });
+  assert.deepEqual([r.did, r.order, r.code, g.handed], ['act', 'PlaceHome', 'WorldUnavailable', ['/f/relay']], JSON.stringify(r));
+}));
