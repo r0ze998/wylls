@@ -303,7 +303,9 @@ const REVEAL_KINDS: [&str; 2] = ["reveal", "exp-reveal"];
 
 /// keeper-pace: after this long a pass sends nothing more but reveals; what
 /// is left waits for the next one. So a march whose anchor landed late is
-/// looked at again in time.
+/// looked at again in time. (Tried: to go on sending for five or fifteen
+/// minutes. Every catch-up with orders took longer: what went out in that time
+/// could wait, and the provinces came to their next step later.)
 const SEND_FOR: std::time::Duration = std::time::Duration::from_secs(90);
 
 /// keeper-marches: so long a part of [`Keeper::look_behind`] may take: up to
@@ -1037,7 +1039,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         }
         #[cfg(feature = "playable-lane")]
         for closed in std::mem::take(&mut self.expeditions.lost) {
-            self.health.march_lost(Some(closed), true);
+            self.health.march_lost(closed, true);
         }
         self.see_world();
         self.health
@@ -1168,6 +1170,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 }
             }
         }
+        w.unread = 0..0; // (these are looked at now)
         Ok(())
     }
 
@@ -1519,13 +1522,12 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
     pub async fn tick(&mut self) -> Result<TickReport, String> {
         let r = self.pass().await;
         match &r {
-            Ok(rep) if rep.idle && !self.season_closed => {}
-            Ok(_) => self.health.saw_pass(None),
-            Err(why) if why.contains(clusterfeed::IN_CHUNKS) => {}
-            Err(why) => {
+            Err(why) if !why.contains(clusterfeed::IN_CHUNKS) => {
                 self.health.saw_pass(Some(why));
                 self.beat(false);
             }
+            Ok(rep) if rep.idle && !self.season_closed => {}
+            _ => self.health.saw_pass(None),
         }
         r
     }
@@ -2641,8 +2643,9 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             }
             let sent = r.sent;
             failed = self.plan_reveals(t).await?;
-            if failed.is_empty() {
+            if failed.is_empty() && !self.play.stale {
                 self.health.judged_to = Some(t.now);
+                self.health.undecided = self.undecided();
             }
             self.send_reveals(t.slot, r).await;
             served = self.to_reveal() == 0 && failed.is_empty();
@@ -2748,6 +2751,15 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             self.engine.set_feed_ready(false);
         }
         served
+    }
+
+    /// [`health::Health::undecided`].
+    fn undecided(&self) -> Option<i64> {
+        #[cfg(feature = "playable-lane")]
+        let wide = self.expeditions.undecided;
+        #[cfg(not(feature = "playable-lane"))]
+        let wide = None;
+        self.play.undecided.into_iter().chain(wide).min()
     }
 
     fn known_only(&mut self, stale: bool) {
@@ -5332,13 +5344,17 @@ mod tests {
     /// keeper-marches: an anchor that got lost on its way goes out once more
     /// before the pass goes on. Everything of its turn waits for it, and on a
     /// public node the next pass is minutes away; on a chain of its own it
-    /// comes with the next slot.
+    /// comes with the next slot. One that the look has seen on chain does not.
     #[tokio::test(start_paused = true)]
     async fn fkc_marches_a_lost_anchor_goes_out_again_in_the_same_pass() {
         use std::sync::atomic::Ordering::SeqCst;
         let info = fclient::beacon::quicknet_info();
         let season = crate::testkit::season(1_000_000, 100, &info);
-        for (feed, times) in [(FeedSource::Rpc, 2), (FeedSource::Localnet, 1)] {
+        for (feed, landed, times) in [
+            (FeedSource::Rpc, false, 2),
+            (FeedSource::Rpc, true, 1),
+            (FeedSource::Localnet, false, 1),
+        ] {
             let mut k = ksp_keeper(0, 750_000_000);
             k.start().await.unwrap();
             k.port.moving.store(true, SeqCst);
@@ -5347,8 +5363,14 @@ mod tests {
             k.engine.set_feed_ready(true);
             let read = k.payers.refresh_at_least(&k.port, fkc::SLOT, 0);
             read.await.unwrap();
-            ksp_write(&mut k, beacon::backfill_key(5, 0, 1), "anchor-multi", 5);
+            let key = beacon::backfill_key(5, 0, 1);
+            ksp_write(&mut k, key.clone(), "anchor-multi", 5);
             let (cfg, addrs) = (k.cfg.clone(), k.addrs.clone());
+            if landed {
+                let d = crate::testkit::bell_anchor(addrs.season_id, 5, 0, 0, 1);
+                let there = crate::testkit::acct(addrs.program, d);
+                k.port.inner.put(addrs.anchor(5, 0), there);
+            }
             let mut t = Tick {
                 slot: fkc::SLOT,
                 now: bell_end(season.genesis_ts, 5),
@@ -5363,7 +5385,8 @@ mod tests {
                 assert_eq!(r.sent, 0, "{feed:?}");
             }
             k.post_anchors(&mut t, &mut r, 5..=5).await;
-            assert_eq!(r.sent, times, "{feed:?}");
+            assert_eq!(r.sent, times, "{feed:?} {landed}");
+            assert_eq!(k.engine.is_pending(&key), !landed, "{feed:?}");
         }
     }
 
@@ -5593,6 +5616,39 @@ mod tests {
         }
         assert!(said(&k, "it works again"));
         assert!(k.health.stuck_json().is_null());
+        // The history holds a record this program does not know: from then on
+        // it leaves the game alone, for good.
+        k.engine.block_feed(feedguard::FeedBlock {
+            seq: 9,
+            slot: 1,
+            signature: "5x".into(),
+            reason: "unsupported".into(),
+        });
+        for secs in [0, 20] {
+            tokio::time::advance(Duration::from_secs(secs)).await;
+            k.beat(false);
+            let want = json!({"by": "feed", "secs": secs, "times": 1});
+            assert_eq!(k.health.stuck_json(), want);
+        }
+    }
+
+    /// keeper-silent: up to when the marches are judged is kept for the next
+    /// process: not before a march that has been counted (its window closes a
+    /// moment later), and not after one that can still turn out to have landed.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_loud_a_lost_march_is_counted_by_one_process() {
+        for (undecided, want) in [(None, 1_000_002), (Some(999_950), 999_949)] {
+            let mut k = ksp_keeper(0, 750_000_000);
+            k.start().await.unwrap();
+            k.beat(false);
+            k.health.judged_to = Some(1_000_000);
+            k.health.undecided = undecided;
+            k.play.lost.push(Some(1_000_002));
+            k.beat(false);
+            assert_eq!(k.health.lost.ordinary, 1);
+            let kept = k.journal.as_ref().unwrap().cursor(health::JUDGED_CURSOR);
+            assert_eq!(kept.unwrap(), Some(want.to_string()));
+        }
     }
 
     /// The last settled turn and the lag: one quiet line a turn while they
