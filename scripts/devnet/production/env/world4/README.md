@@ -20,3 +20,6 @@ Units: install `wylls-world4-judges.service` **instead of** `wylls-world-goals.s
 
 `node scripts/devnet/production/vps-release.mjs install --world 4 …` copies exactly this set (never over an existing
 file) and `preflight` checks the result.
+
+The public MCP listens on 41246 here (`MCP_PUBLIC_PORT` and `WYLLS_MCP_PUBLIC_PORT`, one number in two files), inside world 4's
+412xx block, as in `workstreams/03-composability/mcp/deploy/devnet/world4-mcp.env.example`. 41146 is world 3's.

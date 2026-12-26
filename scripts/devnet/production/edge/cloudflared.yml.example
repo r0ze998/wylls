@@ -3,8 +3,10 @@
 # domain and says go). Based on workstreams/03-composability/mcp/deploy/devnet/cloudflared-mcp.yml.example.
 # The credential (tunnel JSON) reaches cloudflared as a LoadCredential= file of wylls-tunnel.service.
 #
-# Two layouts (runbook §8): A = cloudflared → herald directly (as the Mac today); B = cloudflared → nginx (edge/
-# nginx-wylls.conf.example, per-IP limits) → herald. Layout B is below; for A use service: http://127.0.0.1:41140.
+# Two layouts (runbook §8): B = cloudflared → nginx (edge/nginx-wylls.conf.example: limits per visitor, HSTS, time limits) → herald
+# and MCP. It is below and it is the one for a public launch. A = no nginx: the two services become http://127.0.0.1:41240 (herald)
+# and http://127.0.0.1:41246 (MCP); then HSTS and "Always Use HTTPS" are switched on in the Cloudflare dashboard, and
+# nobody limits visitors of the MCP who have no key (it answers them 401 before it does any work). (World 3: 41140 and 41146.)
 tunnel: CHANGE-ME-TUNNEL-UUID
 credentials-file: /run/credentials/wylls-tunnel.service/tunnel.json
 no-autoupdate: true
@@ -17,7 +19,7 @@ ingress:
   # the ③ public MCP: exactly one path (owner rule 2026-12-07; DEVNET-RUNBOOK §3)
   - hostname: mcp.CHANGE-ME.example
     path: ^/public/mcp$
-    service: http://127.0.0.1:41146
+    service: http://127.0.0.1:41170
     originRequest:
       connectTimeout: 10s
       httpHostHeader: mcp.CHANGE-ME.example
