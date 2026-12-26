@@ -484,6 +484,26 @@ it starts again after a `kill`.
    `(cd <checkout of main> && node scripts/devnet/world-catchup.mjs --world 4 --before)`. Step 5 comes when its last line says
    "It can begin". Where a line is marked NO, do what it says (for villages that an AI plays: `"residents": null` in the settings
    of the watch).
+
+   **The judge of the world goals is started anew too** ([WORLD4-JUDGES.md](WORLD4-JUDGES.md)), before step 7: every five minutes the
+   old one asks the public node for the whole map, call after call until it is refused, and the keeper needs those calls. The new one
+   asks for the map in one call while the world grows, two from ring 99 on. Its loop file names the checkout it runs from; that has to
+   be one with the new version:
+   ```sh
+   grep -c 'PACE' <checkout of main>/permutation-gateway/src/frontier/devnet-world4-judges.mjs
+   [ -e run-world-goals-w4.sh.before-repair ] || cp -p run-world-goals-w4.sh run-world-goals-w4.sh.before-repair
+   sed 's|^SRC=.*|SRC=<checkout of main>|' run-world-goals-w4.sh.before-repair > run-world-goals-w4.sh.repair
+   put run-world-goals-w4.sh.repair run-world-goals-w4.sh && grep '^SRC=' run-world-goals-w4.sh
+   ps -axo pid,ppid,command | grep -E 'run-world-goals-w4|devnet-world4-judges' | grep -v grep
+   ```
+   The first line must print a number above 0. `kill` the loop first and the program second, wait a minute, look with `ps` again. If
+   neither is there, start it once, with its job (`launchctl kickstart gui/$UID/local.wylls.w4.world-goals`), else
+   ```sh
+   nohup /bin/zsh ~/wylls-devnet-run/world4/run-world-goals-w4.sh >/dev/null 2>&1 &
+   ```
+   It is right when `tail -3 world-goals-4-judge.log` says, within ten minutes, `marker not posted (ring 15 is the outermost, no
+   Province there)`: the old one does not say what is in the brackets. The ring grows with the world. (Once ring 128 has its
+   Provinces the line ends with `none of its 42 Provinces is free`: that is the marker's rule, not a fault. See WORLD4-JUDGES.)
 5. **[r0ze: stop the keeper]**
    ```sh
    ps -axo pid,ppid,command | grep -E 'world4/(run-keeper-w4|bin/frontier-keeper)' | grep -v grep
