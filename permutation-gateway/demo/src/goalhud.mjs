@@ -11,7 +11,8 @@
 //               the question) and "Keep looking".
 import { lang, inEachLang, fmtNum } from '../../../permutation-server/web/lang.mjs';
 import { setMatch, turnNo } from '../../../permutation-server/web/frontier/matchturn.mjs';
-import { pastWarTurns, turnTermsOn, perTurnRate, pastWar, BELL_SECS } from '../../../permutation-server/web/frontier/clock.mjs';
+import { pastWarTurns, turnTermsOn, perTurnRate, pastWar, BELL_SECS, bellAt } from '../../../permutation-server/web/frontier/clock.mjs';
+import { setOrdersBack } from '../../../permutation-server/web/frontier/fi18n.mjs';
 import { decode } from '../../../permutation-server/web/frontier/fcodec.mjs';
 import { fromBase64 } from '../../../permutation-server/web/sdk/bytes.mjs';
 import { battleScene } from '../../../permutation-server/web/frontier/people/battle.mjs';
@@ -3604,9 +3605,15 @@ export function cornerRail(rail, view = globalThis) {
   if (h && view.getComputedStyle?.(rail)?.visibility === 'hidden' && view.matchMedia?.('(max-width: 1399px)').matches) return 0;
   return h;
 }
+/** (lane6) The turns until this page may send orders again once it has none left: from what the relay last said of its allowance (`FS.quota`), or null. */
+export function ordersBackOf(FS) {
+  const at = FS?.quota?.resetsAt, b = Number.isInteger(at) && FS.clock ? bellAt(FS.clock.genesisTs, at) : null;
+  return b !== null && Number.isInteger(FS.nowBell) ? b - FS.nowBell : null;
+}
 export function startGoalHud(doc = globalThis.document, { FS = null, invalidate = null, read = (p, q, b) => fetch(`/h/clash/${p},${q}/${b}`).then(r => (r.ok ? r.json() : null)) } = {}) {
   if (!doc || doc.getElementById('demo-goal-style')) return;
   setMatch(warMatch(null));   // (war-turn-dial: the war's page says no world turn before its record is read)
+  setOrdersBack(() => ordersBackOf(FS));   // (lane6: a refused march says no turns of its own — fi18n.mjs QuotaExceeded)
   const style = doc.createElement('style');
   style.id = 'demo-goal-style'; style.textContent = `${CSS}\n${POT_CSS}`;
   doc.head.appendChild(style);
