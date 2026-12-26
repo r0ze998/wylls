@@ -464,7 +464,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       const w = waitOf(W, obs), { until, askAgainInSecs: secs } = againAt(W, obs, w?.untilMs ?? now()), march = r.order === MARCH_ORDER;
       const closed = march ? W.marches.check() : null, off = march && !closed && !W.marches.view().paidNow, to = closed ? new Date(closed.untilMs).toISOString() : until;
       Object.assign(res, w && !off ? { until: to } : {}, soon(secs));
-      if (closed || off) res.next = `${closed ? `No march can go before ${to} (${closed.why})` : 'The operator pays no march in this world now; play_options offers one again once it does'}. ${secs ? `Another order can still go in this turn: look again (play_options) in ${secs} seconds` : 'Every other order goes on'}.`;
+      if (march) res.next = `${closed ? `No march can go before ${to} (${closed.why})` : off ? 'The operator pays no march in this world now; play_options offers one again once it does' : 'This march did not leave: play_options says from when on an army can go again'}. ${secs ? `Another order can still go in this turn: look again (play_options) in ${secs} seconds` : 'Every other order goes on'}.`;
     }
     // (a dry run is refused for the transport — nothing left — but for the player it is a rehearsal that worked: say so)
     const dry = dryRuns > dryBefore;

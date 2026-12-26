@@ -11,7 +11,7 @@
 //   M14 "suggested" goes only while it is what the player was last told     M15 what the player has: works, reserve, armies
 //   M16 an army that another client of the same player sent on this computer     M17 a march stopped right before it is signed, or while it waits for room at the server
 //   M18 a march that got too old on its way, or while it waited for room at the server: nothing left, and it goes when it is asked for again
-//   M19 a march that a limit of the operator's keeps back: until when, and that another order can still go
+//   M19 a march that a limit of the operator's keeps back: until when, and that another order can still go     M20 the same of one that the gateway could not send
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, appendFileSync, writeFileSync, readdirSync, rmSync } from 'node:fs';
@@ -504,3 +504,10 @@ for (const [code, end] of [['SponsorMarchDailyCount', 9 * 3600], ['SponsorMarchW
     g.clock.t += r.askAgainInSecs; const then = await g.ask('play_options'); assert.deepEqual([then.turn, then.canActNow, armyOf(then)], [o.turn, true, null], JSON.stringify(then)); assert.equal((await g.ask('play_act', { choice: other(then).id })).outcome, 'landed');
   }));
 }
+
+test('M20 a march that did not leave because the gateway\'s own node did not answer: the options say from when on an army can go again, and as told another order still goes in this turn', () => run({ limits: MARCHES }, async g => {
+  g.bridge(g.player('m20')); const o = await g.until(mayMarch), { id } = armyOf(o); g.says = to => (/march/.test(to) ? new Response(JSON.stringify({ code: 'LocalMarchRpcUnavailable', error: 'the node did not answer', retryIn: 5 }), { status: 503, headers: { 'content-type': 'application/json' } }) : null);
+  const r = await g.ask('play_act', { choice: id }); assert.deepEqual([r.outcome, r.sent, r.code, r.askAgainInSecs], ['not-sent', false, 'LocalMarchRpcUnavailable', 20], JSON.stringify(r));
+  assert.match(r.next, /^This march did not leave: play_options says from when on an army can go again\. Another order can still go in this turn: look again \(play_options\) in 20 seconds\.$/);
+  g.clock.t += r.askAgainInSecs; const then = await g.ask('play_options'); assert.deepEqual([then.turn, then.canActNow], [o.turn, true], JSON.stringify(then)); assert.match(armyOf(then)?.held?.join() ?? '', /the next from turn/); assert.equal((await g.ask('play_act', { choice: other(then).id })).outcome, 'landed');
+}));
