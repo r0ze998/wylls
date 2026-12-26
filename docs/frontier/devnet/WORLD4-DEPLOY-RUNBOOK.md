@@ -319,6 +319,8 @@ of the missing turns can be skipped.
    restarts it, `world-watch` with a test alert that has arrived. Everything heavy on it rests.
 5. The repair has been rehearsed to the end on a copy of World 4 (§10.5).
 6. The keeper's tests that use keys have passed once on the final commit.
+7. The watch knows that the public door is closed on purpose: `node scripts/devnet/world-catchup.mjs --world 4 --before` says how to
+   mark it, and whether the repair may begin. Without the mark "not repaired yet" arrives every six hours, however well it goes.
 
 The new herald goes first (§10.3 step 4): it says in `/h/status` how far the turns are settled, and with `--keeper-health <the
 keeper's journal>.health.json` also the keeper's money and pace. The watch and `world-catchup.mjs` read both there. Where the
@@ -385,6 +387,8 @@ it starts again after a `kill`.
    bin/frontier-keeper.$V --config keeper-a/keeper.toml.repair --print-addresses | grep '^funder'
    bin/frontier-keeper.$V --config keeper-a/keeper.toml.repair --check-funding; echo "exit code $?"
    ```
+   Look the four addresses up on the chain once: they got SOL in December and paid the turn wallets. Only then do they go into
+   what r0ze is given for step 6.
 4. **[r0ze: stop and start the herald]** The old keeper may run on meanwhile: it does not use the herald.
    ```sh
    [ -e run-herald-w4.sh.before-repair ] || cp -p run-herald-w4.sh run-herald-w4.sh.before-repair
@@ -412,14 +416,20 @@ it starts again after a `kill`.
    ```
    `kill` its supervisor `run-keeper-w4.sh` first and the keeper second (the other way round the supervisor starts the old
    keeper again after five seconds). When the line above prints nothing any more, copy the keeper's memory and replace the
-   program and the settings. The key files stay where they are.
+   program and the settings. The key files stay where they are. While either still runs, both lines do nothing (the first one
+   prints it).
    ```sh
-   mkdir -m 700 keeper-a.before-repair && cp -Rp keeper-a/keeper.journal.sqlite* keeper-a.before-repair/ && sqlite3 "file:$PWD/keeper-a.before-repair/keeper.journal.sqlite?mode=ro" 'pragma quick_check; select count(*) from attempts;'
-   put bin/frontier-keeper.$V bin/frontier-keeper && put keeper-a/keeper.toml.repair keeper-a/keeper.toml && cmp bin/frontier-keeper bin/frontier-keeper.$V && cmp keeper-a/keeper.toml keeper-a/keeper.toml.repair && echo replaced
+   ! pgrep -fl 'world4/(run-keeper-w4|bin/frontier-keeper)' && mkdir -m 700 keeper-a.before-repair && cp -Rp keeper-a/keeper.journal.sqlite* keeper-a.before-repair/ && sqlite3 "file:$PWD/keeper-a.before-repair/keeper.journal.sqlite?mode=ro" 'pragma quick_check; select count(*) from attempts;'
+   ! pgrep -f 'world4/(run-keeper-w4|bin/frontier-keeper)' >/dev/null && [ -s keeper-a.before-repair/keeper.journal.sqlite ] && put bin/frontier-keeper.$V bin/frontier-keeper && put keeper-a/keeper.toml.repair keeper-a/keeper.toml && cmp bin/frontier-keeper bin/frontier-keeper.$V && cmp keeper-a/keeper.toml keeper-a/keeper.toml.repair && echo replaced
    ```
-   Not one step further before this has said `ok` and `replaced`.
+   Not one step further before this has said `ok` and `replaced`. If the first line says `File exists`, an earlier copy is in the
+   way: set it aside and begin with the first line again.
+   ```sh
+   mv keeper-a.before-repair keeper-a.before-repair.old
+   ```
 6. **[r0ze: the SOL, the amount and its source]** Once, by hand, the same amount to each of the four funders, with
-   `solana transfer` as in §4. No tool takes SOL out of the keeper's wallets again. Then this must end with 0:
+   `solana transfer` as in §4. No tool takes SOL out of the keeper's wallets again. Then count, whatever the sender's screen
+   said: this must end with 0, and `SOL now` in the row `funders` must be what was sent (0 comes with half of it, too):
    ```sh
    bin/frontier-keeper --config keeper-a/keeper.toml --check-funding; echo "exit code $?"
    ```
@@ -430,7 +440,7 @@ it starts again after a `kill`.
    It needs no special mode: it posts the anchors of the newest turns as they come and fills the gap from the oldest turn on.
    If the RPC or drand does not answer, it waits and asks again every ten seconds, also at the start.
 8. The launchd job `keeper` comes last, once the new keeper settles turns: loaded while none runs, it starts whatever lies in
-   the run directory.
+   the run directory. Beside a keeper that was started by hand it waits, and takes over when that one ends.
 
 ### 10.4 While it runs
 
@@ -456,18 +466,21 @@ The rehearsal was as fast as the test, about 130 turns an hour: by that, 1,049 t
 be moodier than both: count on ten. The first hour looks slow in both.
 
 **Stop and look** when one of these is true: after two hours the gap has not become smaller; `turns_per_hour` stays below 12
-for two hours (the clock makes 6 an hour); from the second hour on a settled turn costs more than 0.03 SOL (0.010 to 0.018 is
+for two hours (the clock makes 6 an hour); from the second hour on a settled turn costs more than 0.03 SOL (0.006 to 0.014 is
 normal; the first hour always looks dearer); `stuck` in the keeper's file has said the same for 15 minutes. (Not when `by` is
 `node` or `pass` and the herald's `unreadSecs` grows, too: then the RPC does not answer, and no SOL is spent.) What is settled
 stays settled. What is held comes back 48 h after it was posted, and only while the keeper runs. While it stands, six more
 turns are missing every hour.
 
-- **The money ends on the way:** add to the funders. The keeper goes on with its next pass, without a restart.
+- **Is SOL missing?** Only `--check-funding` decides that. The words `low`, `critical` and `empty` in the log never do by
+  themselves. It says 0: there is enough. It says 3: stop the keeper and find out why before anything is added (with the sum of
+  §10.2 it does not happen before the world has caught up).
 - **`WARNING:` lines are normal until it has caught up:** it says with every turn that it is behind. What counts is the word
-  behind `money`: `ok` or `low`. In the first ten minutes the line may end with `UNPAID: … the funders are filling the wallets`.
-  That is no fault: SOL is on its way from the four funders to the 32 wallets that pay for the turns. At `critical` or `empty`
-  look at `funders` in the same line. Near 0: add SOL. Still some SOL there: add none. The top-ups do not arrive, and the next
-  `WARNING:` says why (the RPC does not answer, for example). `left the keeper's wallets … somebody else has the keys` means
+  behind `money`. In the first ten minutes the line may end with `UNPAID: … the funders are filling the wallets`.
+  That is no fault: SOL is on its way from the four funders to the 32 wallets that pay for the turns. In the first hour it may
+  say `critical` with enough in hand: the price of a turn is measured then, on few turns (in the rehearsal "46 days left" became
+  6 and was above 20 again in the second hour). `empty` for more than ten minutes while `--check-funding` says 0: the top-ups do
+  not arrive, and the next `WARNING:` says why (the RPC does not answer, for example). `left the keeper's wallets … somebody else has the keys` means
   what it says, unless the operator took SOL out: stop the keeper and look.
 - **Its transactions were refused for hours** (a wrong setting, a node that refused everything) and the cause is cured: stop
   the keeper and start it again as in step 7. It repeats a refused write after pauses that double each time and can reach
@@ -480,11 +493,16 @@ turns are missing every hour.
   set `extend = false` and take `wide_rings` out before the start.
 - **It was stopped on the way** (the machine, a fault): start it again with the same journal. It goes on where it was. Its
   supervisor gives up after five ends within 60 seconds each: then read the log first.
-- **If it goes wrong:** stop the new keeper (the supervisor first) and leave it so. The world is as stuck as before, and no SOL is
-  spent; what is held comes back once a repaired keeper runs again. **Do not start the old keeper:** it spends what it finds and
+- **If it goes wrong:** stop the new keeper (the supervisor first) and leave it so. After step 8 begin with
+  `launchctl bootout gui/$UID/local.wylls.w4.keeper`: after a `kill` alone it is back in about two minutes. The world is as stuck
+  as before, and no SOL is spent. What was moved stays in the four funders; what is held comes back once a repaired keeper runs
+  again. **Do not start the old keeper:** it spends what it finds and
   settles four turns an hour, fewer than the clock makes. The old herald may come back
   (`put bin/frontier-herald.before-repair bin/frontier-herald`, then stop and start as in step 4; it ignores `--keeper-health`).
-  The saved journal is for a journal that cannot be opened any more, and for nothing else.
+  The saved journal is for a journal that cannot be opened any more, and for nothing else. With no keeper running:
+  ```sh
+  mkdir -m 700 keeper-a.broken && mv keeper-a/keeper.journal.sqlite* keeper-a.broken/ && cp -Rp keeper-a.before-repair/keeper.journal.sqlite* keeper-a/ && sqlite3 keeper-a/keeper.journal.sqlite 'pragma quick_check;'
+  ```
 
 | risk | |
 |---|---|
