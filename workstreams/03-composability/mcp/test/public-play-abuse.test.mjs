@@ -10,7 +10,7 @@
 //   J6 one IPv6 holder with a thousand /64 networks is one neighbour, not a thousand
 //   J7 a flood of `initialize` does not push out a session that was opened before it
 //   J8 what a gateway answer means: refused before the send, or perhaps sent (504, a coded 502)
-//   J9 refusals that are nobody's fault (busy, duplicate, the operator's cap) are not held against an honest AI
+//   J9 refusals that are nobody's fault (busy, duplicate, too old, the operator's cap) are not held against an honest AI
 //   J10 the gate alone: what a refusal gives back, and midnight
 //   J11 bytes that are no act (409 LocalActMessageMismatch) count as refused tries like a bad signature
 //   J12 thousands of junk networks together reach the gateway a few times a second, and a playing AI never waits
@@ -26,7 +26,7 @@
 //   J15 dry run: strangers can use up neither the whole server's day nor its playing places, and each caller's own limits hold
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PlayGate, PLAY_TOOLS, PLAY_DEFAULTS } from '../src/public-play.mjs';
+import { PlayGate, PLAY_TOOLS, PLAY_DEFAULTS, callersFault } from '../src/public-play.mjs';
 import { encode } from '../../../../permutation-server/web/sdk/base58.mjs';
 import { publicSettings } from '../bin/public-settings.mjs';
 import { virtualTime, socketlessServer, judgingGateway, honestWrite } from './junk-sim.mjs';
@@ -208,9 +208,10 @@ test('J8 what the gateway\'s answer means: refused before its send, or perhaps s
 });
 
 test('J9 refusals that are nobody\'s fault are not held against an honest AI', async () => {
-  for (const [status, code] of [[503, 'RelayPending'], [409, 'Duplicate'], [429, 'SponsorActDailyCount']]) {
+  const old = { err: 'BlockhashNotFound', logs: [] };
+  for (const [status, code, detail] of [[503, 'RelayPending'], [409, 'Duplicate'], [429, 'SponsorActDailyCount'], [409, 'BlockhashExpired'], [422, 'LocalActRejected', old]]) {
     const s = stage(), c = s.from('203.0.113.5');
-    s.gw.o.answer = () => ({ status, body: { error: 'x', code } });
+    s.gw.o.answer = () => ({ status, body: { error: 'x', code, ...(detail ? { detail } : {}) } });
     await c.open();
     // forty turns of "not now" (one try a minute), then the gateway has room again
     for (let i = 0; i < 40; i++) { const r = await during(s, MIN, c.tool('submit_signed_act', act(who(1, 6)))); assert.equal(r.out.status, status, `try ${i}: ${r.code}`); await s.time.run(20_000); }
@@ -218,6 +219,8 @@ test('J9 refusals that are nobody\'s fault are not held against an honest AI', a
     const r = await during(s, MIN, honestWrite(s.time, c, 'submit_signed_act', act(who(1, 6))));
     assert.deepEqual([r.ok, r.tries], [true, 1], `${code}: ${r.message}`);
   }
+  // (an act that the world itself refuses is its sender's)
+  assert.deepEqual([callersFault({ status: 422, body: { code: 'LocalActRejected', detail: { err: { InstructionError: [1, { Custom: 6001 }] } } } }), callersFault({ status: 422, body: { code: 'LocalActRejected' } })], [true, true]);
 });
 
 test('J10 the gate alone: a refused try gives the place, the day\'s units and the server\'s token back; its own pace it keeps', () => {

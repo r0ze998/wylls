@@ -126,7 +126,8 @@ export function createPublicMcp({ reader, tools: readTools = PUBLIC_TOOLS, play 
         try { out = await run(msg.params?.arguments ?? {}, { ...ctx, principal }); } catch (e) {
           if (e instanceof PublicError) return { ...reply(fail(e.code, e.message, e.extra)), outcome: e.code, full: play?.counted(name, null, e) === true };
           log(`public-mcp: ${name} threw ${String(e?.message ?? e).slice(0, 120)}`);
-          return { ...reply(fail('InternalError', 'internal error')), outcome: 'InternalError' };
+          // (a write that failed here may have left before it did)
+          return { ...reply(fail('InternalError', 'internal error', play?.writes(name) ? { sent: null } : {})), outcome: 'InternalError' };
         }
         const r = ok(out), bytes = Buffer.byteLength(JSON.stringify(r));
         if (bytes > MAX_RESULT_BYTES) return { ...reply(fail('ResultTooLarge', `the answer is over ${MAX_RESULT_BYTES} bytes, and it is not cut${askForLess(tool, msg.params?.arguments ?? {}, out, bytes)}`)), outcome: 'ResultTooLarge' };

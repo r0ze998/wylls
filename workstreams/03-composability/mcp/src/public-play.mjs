@@ -557,7 +557,12 @@ export function writeEnd({ status, body }) {
  *  route answers 409 LocalActMessageMismatch to bytes that are no act at all). */
 const CALLERS_FAULT = new Set([400, 401, 403, 404, 409, 413, 422]);
 const NOBODYS_FAULT = new Set(['Duplicate', 'AlreadyProcessed', 'BlockhashExpired', 'LocalActMessageUsed', 'LocalMarchMessageUsed', 'ResidentAlreadyActed']);
-export const callersFault = ({ status, body }) => CALLERS_FAULT.has(status) && !(status === 409 && NOBODYS_FAULT.has(body?.code));
+export const callersFault = ({ status, body }) => CALLERS_FAULT.has(status) && !(status === 409 && NOBODYS_FAULT.has(body?.code)) && !tooOld(body);
+/**
+ * The gateway refused a signed write because its blockhash is over: it waited too long on its way, nothing was sent, and it is
+ * to be signed anew. The relay's own word (entry, first village), or the reason beside an act's or a march's refusal.
+ */
+export const tooOld = body => body?.code === 'BlockhashExpired' || (body?.code === 'LocalActRejected' && body.detail?.err === 'BlockhashNotFound');
 
 /** Whether the world's operator pays marches now, by its gateway's own info answer (an older gateway has no such field: no). */
 const paysMarches = info => info?.marches?.sponsored === true && Array.isArray(info.marches.commands) && info.marches.commands.includes('Depart');
@@ -590,7 +595,8 @@ export function createPlay({ reader, gateway, gate, worldTtlMs = 15_000, now = D
     const tool = byName[name];
     // the gate first (it refuses without any gateway request), then the world check (`check(info)`: what else must hold in it), then the one POST
     const ticket = gate.admit({ sessionId: ctx.sessionId, addr: ctx.addr, tool, player, principal: ctx.principal });
-    try { check((await sameWorld(ctx)).info); } catch (e) { ticket.refused(); throw e; }
+    // (the reader's errors say nothing of a write: this one did not leave)
+    try { check((await sameWorld(ctx)).info); } catch (e) { ticket.refused(); throw e instanceof PublicError ? new PublicError(e.code, e.message, { sent: false, ...e.extra }) : e; }
     if (gate.mode === 'dry-run') { ticket.dryRun(); return { dryRun: true, sent: false, wouldForward: { route: would, player, bytes: args.bytes }, note: 'dry-run: checked and counted, nothing was forwarded' }; }
     let r;
     try { r = await send(); } catch (e) { if (e instanceof PublicError && e.extra?.sent === false) ticket.refused(); else ticket.unknown(); throw e; }
@@ -601,6 +607,8 @@ export function createPlay({ reader, gateway, gate, worldTtlMs = 15_000, now = D
 
   return {
     tools: gate.marches ? PLAY_TOOLS : Object.freeze(PLAY_TOOLS.filter(t => !t.march)), gate, argsError: playArgsError, instructions: PLAY_INSTRUCTIONS,
+    /** Whether this play tool sends an order. */
+    writes: name => byName[name]?.kind === 'write',
     /** Did this play tool's answer (or the error it threw) take a write, or perhaps send one? The audit keeps those in full (not a rehearsed one: nothing is taken, and a crowd's rehearsals would fill the log). */
     counted: (name, out, error = null) => byName[name]?.kind === 'write' && (error ? error.extra?.sent === null : out?.dryRun !== true && writeEnd(out) !== 'refused'),
     runners: {

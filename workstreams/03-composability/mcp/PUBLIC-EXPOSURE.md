@@ -395,8 +395,8 @@ its own coded 503), the playing place, the day's units and the server-wide token
 rule stops never costs one. A write that may have been sent stays counted in full: a lost answer, an uncoded 5xx, a 504
 (`RelayOutcomeUnknown`) and a 502 (`LocalActSendRefused`, which the gateway answers after its send). While a try is in
 flight its day units are held, not used: when only such holds are in the way the answer is "try again in a moment"
-(`PlayRateLimited`), never `PlayDailyCap`. Refusals that are nobody's mistake (429, 503, and the 409s for a duplicate, an
-expired blockhash or a turn already used) do not count towards a newcomer's refused tries; any other
+(`PlayRateLimited`), never `PlayDailyCap`. Refusals that are nobody's mistake (429, 503, an expired blockhash, and the 409s
+for a duplicate or a turn already used) do not count towards a newcomer's refused tries; any other
 409 does. Before, a refused try kept both its place and its server-wide token.
 
 In `dry-run` nothing is forwarded and nothing is spent, and nothing tells junk from play (2026-12-26). So the limits that

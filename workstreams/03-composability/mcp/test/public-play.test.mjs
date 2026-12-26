@@ -9,7 +9,7 @@
 //   W4 sessions: a write needs this server's Mcp-Session-Id; one session, one player; the session cap; sessions per network
 //   W5 rates and day caps; a gateway refusal gives the day caps back, a lost answer does not
 //   W6 dry-run forwards nothing; the halt file pauses writes without a restart; anonymous writes need the operator's switch
-//   W7 the world: a gateway that serves another program / cluster / world id is refused before any write
+//   W7 the world: a gateway that serves another program / cluster / world id is refused before any write; no error leaves open whether an order left when that is known
 //   W8 the audit line of a write holds no transaction, argument or address; outcomes are named
 //   W9 the module holds no key path: no key API, no signing, schema names equal the gateway's own
 //   W10 marches: no tool without the operator's number of them, no request in a world whose operator pays none
@@ -300,6 +300,15 @@ test('W7 the gateway must serve the world this server reads', async () => {
     }
     assert.equal(d.gate.day.used('w:all'), 0);
   } finally { await d.close(); }
+  // the herald is asked first: when that does not answer, no order left either
+  const far = await playServer(scriptedGateway(), { state: { down: true } });
+  try { const { error } = (await far.tool('submit_signed_act', act(), { session: await far.init() })).out; assert.deepEqual([error.code, error.sent, error.retryable], ['HeraldUnavailable', false, true]); } finally { await far.close(); }
+  // a mistake of the server's own: after an order it cannot say; a read sends nothing, and says nothing of it
+  const odd = await playServer(scriptedGateway(), { halted: () => { throw new RangeError('a mistake'); } });
+  try {
+    const session = await odd.init();
+    for (const [name, args, sent] of [['submit_signed_act', act(), null], ['get_play_info', {}, undefined]]) { const { error } = (await odd.tool(name, args, { session })).out; assert.deepEqual([name, error.code, error.sent], [name, 'InternalError', sent]); }
+  } finally { await odd.close(); }
 });
 
 test('W8 the audit line of a write: tool and outcome, never the transaction, the player, an argument or the address', async () => {
