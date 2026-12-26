@@ -13,7 +13,7 @@ once?*
 | `rpc-failover-drill.mjs` | When the primary RPC answers 429, hangs, answers 502 or garbage: do reads move to the fallback, and do sends stay on the primary? Is another cluster refused? | PASS / FAIL |
 | `vps-cutover-dryrun.mjs` | Are the VPS templates, filled for World 4, consistent — and do backup, link switch, rollback, start order and the post-cut-over checks work? | GO / NO-GO |
 
-Tests: `scripts/devnet/test/w4-load-cutover-harness.test.mjs` (16 tests, about 6 s). **CI runs them only once somebody has
+Tests: `scripts/devnet/test/w4-load-cutover-harness.test.mjs` (17 tests, about 10 s). **CI runs them only once somebody has
 reviewed them.** The job `devnet-dry-run` leaves out every file that `scripts/ci/node-key-tests.txt` lists, and this one is
 listed as long as it has no entry in `scripts/ci/node-key-reviewed.txt`: it loads the gateway's code in a way that the key
 scan cannot follow. The key-using job that is started by hand does not run this folder either. So run them yourself, from
@@ -105,7 +105,8 @@ Five faults of the primary (429 storm with `Retry-After: 10`, timeout, HTTP 502,
 connection), each through both code paths (the web3.js `fetch` and the devnet-play `rpc(method, params)`):
 
 - a read that may fall back is answered by the secondary at once — about 1 ms on loopback, never after the primary's
-  `Retry-After`; a timeout costs the read timeout (20 s in production, `RPC_FALLBACK_TIMEOUT_MS`; 120 ms in the drill);
+  `Retry-After`; a timeout costs the read timeout (20 s in production, `RPC_FALLBACK_TIMEOUT_MS`; 120 ms in the drill).
+  Only the node that hangs is given that short time: a slow machine does not look like a fault of the others;
 - the ten reads that settle a send (`PRIMARY_ONLY_READS`), `simulateTransaction` and `sendTransaction` **never** reach
   a fallback: they fail on the primary, and each send reaches it exactly once;
 - a batch holding a send goes to the primary only; a batch of reads falls over;

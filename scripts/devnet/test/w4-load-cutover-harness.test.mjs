@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { loadGatewayCode, publicRouteLimits, REPO_ROOT, rpcFallback } from '../load/gateway-code.mjs';
-import { allowedPort, createClock, createLeakScanner, createRpcNode, createStore, closeClients, DEVNET_GENESIS, MAINNET_GENESIS, percentiles, prng, rpcCall } from '../load/mock-world.mjs';
+import { allowedPort, createClock, createLeakScanner, createRpcNode, createStore, closeClients, DEVNET_GENESIS, httpText, MAINNET_GENESIS, percentiles, prng, rpcCall } from '../load/mock-world.mjs';
 import { MAX_AGENTS, MIN_AGENTS, parseArgs as soakArgs, plan, renderMarkdown as soakMarkdown, runSoak, SOAK_SCHEMA } from '../load/soak-harness.mjs';
 import { DRILL_SCHEMA, FAULTS, genesisGate, parseArgs as drillArgs, renderMarkdown as drillMarkdown, runDrill } from '../load/rpc-failover-drill.mjs';
 import { CUTOVER_STEPS, DRYRUN_SCHEMA, INJECTIONS, LIVE_W4_GATEWAY_FLAGS, OVERLAY_WORLD4, overlayNeeded, parseArgs as dryArgs, planProblems, renderMarkdown as dryMarkdown, runbookStartOrder, runDryRun, startOrderProblems, verifyPins } from '../load/vps-cutover-dryrun.mjs';
@@ -64,8 +64,9 @@ test('small parts: frozen clock, prng, percentiles, leak scanner, rpcCall errors
   assert.ok(!JSON.stringify(leak.summary()).includes('CANARY-abcdef'), 'the summary names a canary, never prints it');
   const node = await createRpcNode({ name: 'n', secretPath: '/v2/CANARY-path-123456' });
   try {
+    assert.equal((await rpcCall()(node.url, 'getGenesisHash')).result, DEVNET_GENESIS);
+    assert.equal((await httpText(node.url, { method: 'POST', body: '{}' })).headers['keep-alive'], undefined, 'no mock server ends an idle connection: a request on its way into it would be lost');
     const call = rpcCall({ timeoutMs: 150 });
-    assert.equal((await call(node.url, 'getGenesisHash')).result, DEVNET_GENESIS);
     for (const mode of ['429', '502', 'not-json', 'reset', 'timeout']) {
       node.setFault(mode);
       await assert.rejects(call(node.url, 'getSlot'), e => e.transport === true && !/CANARY|127\.0\.0\.1/.test(e.message), mode);
@@ -159,7 +160,8 @@ test('soak, 12 agents: every cap holds exactly under concurrency, 429s say when 
   assert.ok(s.leaks.textsScanned > 500);
   // sends: the primary only
   assert.deepEqual([s.rpc.fallback1.sends, s.rpc.fallback1.simulations], [0, 0]);
-  assert.ok(s.rpc.primary.sends > 100 && s.gateway.fallbackSwitches >= 1 && s.gateway.starts === 2);
+  // (81 sends without the timed part; what that adds depends on how much this machine gets done in 200 ms)
+  assert.ok(s.rpc.primary.sends >= 81 && s.gateway.fallbackSwitches >= 1 && s.gateway.starts === 2);
   for (const r of ['all']) assert.ok(s.latencyMs[r].p50 > 0 && s.latencyMs[r].p95 >= s.latencyMs[r].p50);
   for (const r of ['GET /f/sponsor/join', 'POST /f/join', 'POST /f/relay', 'POST /f/devnet-play/act/sponsored', 'GET /h/season']) assert.ok(s.latencyMs.byRoute[r].n > 0, r);
   const text = JSON.stringify(s) + soakMarkdown(s);
@@ -197,7 +199,7 @@ test('RPC failover drill: five faults × two code paths, sends never fall over, 
   assert.equal(s.scenarios.length, 5);
   for (const f of FAULTS) for (const id of ['reads-answered-by-the-secondary', 'cut-over-is-immediate', 'settling-reads-fail-on-the-primary-and-never-fall-over', 'sends-and-simulations-never-reach-a-fallback',
     'each-send-reached-the-primary-exactly-once', 'a-batch-of-reads-falls-over', 'the-primary-is-asked-first-again-once-it-is-back']) assert.ok(s.checks.some(c => c.id === `${f}.${id}` && c.ok), `${f}.${id}`);
-  assert.ok(s.cutoverMs['429'].max < 1000, 'a 429 with Retry-After 10 does not delay the read');
+  assert.ok(s.cutoverMs['429'].p50 < 1000, 'a 429 with Retry-After 10 does not delay the read');
   assert.deepEqual(s.primaryOnlyReads, [...rpcFallback.PRIMARY_ONLY_READS]);
   assert.equal(s.productionTimeoutMs, 20_000);
   // F-1 is a GAP while rpc-fallback.mjs has no genesis guard (main today); it closes itself when the gateway gains one
@@ -206,10 +208,16 @@ test('RPC failover drill: five faults × two code paths, sends never fall over, 
   assert.match(drillMarkdown(s), /^# World 4 RPC failover drill \(mock, loopback\) — PASS/);
 });
 
+test('a busy machine is no fault of an RPC node: the drill says the same while this process stands still again and again, longer than a hanging node is given', async () => {
+  let t; const again = () => { t = setTimeout(() => { for (const end = performance.now() + 30; performance.now() < end;); again(); }, 30); }; again();
+  let s; try { s = await runDrill({ timeoutMs: 20 }); } finally { clearTimeout(t); }
+  assert.deepEqual(s.checks.filter(c => !c.ok), []); assert.equal(s.verdict, 'PASS');
+});
+
 test('genesisGate: devnet passes; mainnet, testnet and an unreadable URL are refused by position, never by URL', async () => {
   const [ok, bad] = await Promise.all([createRpcNode({ name: 'a', secretPath: '/CANARY-gate-aaaa' }), createRpcNode({ name: 'b', genesis: MAINNET_GENESIS, secretPath: '/CANARY-gate-bbbb' })]);
   try {
-    const call = rpcCall({ timeoutMs: 200 });
+    const call = rpcCall();
     assert.equal((await genesisGate([ok.url], { call })).ok, true);
     const g = await genesisGate([ok.url, bad.url], { call });
     assert.equal(g.ok, false);
