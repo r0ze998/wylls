@@ -223,6 +223,9 @@ FRONTIER_OPERATOR_TOKEN=<secret> node permutation-gateway/src/frontier/server.mj
 #   --sponsor-first-village --sponsor-join-daily-count 60 --sponsor-join-daily-sol 0.3
 ```
 
+Restarting by hand: wait until the old process has ended before the new one starts. After a stop it gives its ports back at once,
+but it still finishes the orders it has begun and writes the same state file (a systemd unit waits by itself).
+
 Before it can pay anything, the relay pool (`relay/relay-master.seed`, 150 payers) needs devnet SOL above `--min-pool-sol`
 (default 1 SOL in total). Funding it is an operator transfer: also part of the OK.
 
