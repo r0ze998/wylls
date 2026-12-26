@@ -739,7 +739,7 @@ function guestLookTold(found) {
 async function guestMarchLook(record) {
   if (localPlay || !browserKeyNow()) return;
   const s = await devnetMarchSenderNow().catch(() => null);
-  if (!s?.guest || !s.sender.held(null).length) return;
+  if (!s?.guest) return;
   s.sender.look(record, { nowBell: nowBell(), behind: FS.stale?.stale === true })
     .then(found => { if (found.length && s === devnetMarchSender) { guestLookTold(found); refreshSoon(300); } }, e => console.error('frontier guest march:', e));
 }
@@ -804,12 +804,14 @@ let devnetBook = null, devnetBookOpening = null, devnetMarchSender = null, devne
 async function devnetBookNow() {
   const a = FS.wallet?.address ?? null;
   if (!devnetPlay || !a) return null;
-  if (devnetBook?.wallet === a) return devnetBook;
-  if (devnetBookOpening?.wallet !== a) {
+  if (devnetBook?.wallet !== a && devnetBookOpening?.wallet !== a) {
     const p = openDevnetBook(devnetPlay, a).then(b => { if (devnetBookOpening?.p === p) devnetBook = b; return b; }, () => null);
     devnetBookOpening = { wallet: a, p };
   }
-  const b = await devnetBookOpening.p;
+  const b = devnetBook?.wallet === a ? devnetBook : await devnetBookOpening.p;
+  // (launch-lane3: what another tab of this browser has kept since is taken in here, at every reading: its marches are
+  //  this player's too. A write that failed is said where it matters, before a send)
+  await b?.flush().catch(() => {});
   return b?.wallet === (FS.wallet?.address ?? null) ? b : null;
 }
 /** Where the march book lives: the devnet encrypted book on a devnet season (once open), the browser's otherwise. */
@@ -1617,7 +1619,7 @@ async function bellFacts(b, region, resolvedNext = null) {
 }
 
 // ------------------------------------------------------------------ the marches: this device's book against the chain
-const sameMarch = (a, b) => a.host === b.host && a.transitSlot === b.transitSlot && a.arriveBell === b.arriveBell;
+const sameMarch = book.sameEntry;
 /** The viewer's own ArrivalSlots (of any bell) as the viewer's record listed them when it was last read (`refresh`). */
 let mySlots = [];
 

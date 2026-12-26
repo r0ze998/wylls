@@ -298,7 +298,7 @@ export async function sendMarch(m, deps) {
   const save = patch => {
     current = book.mark(book.loadBook(deps.storage, deps.bookKey), entry, patch);
     book.saveBook(deps.storage, deps.bookKey, current);
-    entry = current.find(e => e.host === entry.host && e.transitSlot === entry.transitSlot && e.arriveBell === entry.arriveBell) ?? entry;
+    entry = current.find(e => book.sameEntry(e, entry)) ?? entry;
   };
   const r = await deps.submit({ name: 'Depart', accounts: deps.accounts, signer: { session: deps.session },
     fields: { host_id: BigInt(m.host.id), commit: s.commit, seal: s.seal, arrive_bell: m.arriveBell, tip: BigInt(m.tip), transit_slot: transitSlot } });

@@ -73,6 +73,8 @@ export function loadBook(storage, key) {
 export const saveBook = (storage, key, book) => storage.set(key, JSON.stringify(book));
 
 const same = (a, b) => a.host === b.host && a.transitSlot === b.transitSlot && a.arriveBell === b.arriveBell;
+/** The same march under the same seal: two tabs can each have sealed one for the same army (a caller that names no seal means the march). */
+export const sameEntry = (a, b) => same(a, b) && (!a.sealRoot_hex || !b.sealRoot_hex || a.sealRoot_hex === b.sealRoot_hex);
 
 /** `{p, q, tile, dirs}` of a march's planned route (origin and hex directions 0–5), or null. */
 export function routeOf(m) {
@@ -118,12 +120,12 @@ export function entryOf(m, random = Math.random) {
  */
 export function addSealed(book, entry) {
   const i = book.findIndex(e => same(e, entry));
-  if (i >= 0 && book[i].state !== 'sealed' && book[i].state !== 'failed') throw new Error('this march was already sent');
-  const out = i >= 0 ? book.map((e, j) => (j === i ? entry : e)) : [...book, entry];
+  if (book.some(e => same(e, entry) && e.state !== 'sealed' && e.state !== 'failed')) throw new Error('this march was already sent');
+  const out = i >= 0 ? book.map((e, j) => (j === i ? entry : e)).filter(e => e === entry || !same(e, entry)) : [...book, entry];
   return out.length > MAX_ENTRIES ? prune(out) : out;
 }
 
-const at = (book, m) => book.findIndex(e => same(e, m));
+const at = (book, m) => book.findIndex(e => sameEntry(e, m));
 /** A copy with the matching entry patched (unknown: unchanged). */
 export function mark(book, m, patch) {
   const i = at(book, m);

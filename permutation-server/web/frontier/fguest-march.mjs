@@ -21,7 +21,7 @@
 // Loaded by controller.mjs only for such a player in a world whose gateway pays marches: no other page asks for this file.
 // Below the sender: what the page SAYS about it (`guestMarchText`, `guestLookText`, `guestOrderCard`), in the words of a
 // player who has no wallet and was never told of one.
-import { loadBook, saveBook, mark } from './marchbook.mjs';
+import { loadBook, saveBook, mark, sameEntry } from './marchbook.mjs';
 import { failureText } from './fi18n.mjs';
 import { againPart } from './fagain.mjs';
 import { againText, marchShut } from './fagain-text.mjs';
@@ -75,6 +75,9 @@ function statusWord(v, signature) {
 const isHeld = e => e.state === 'sent';
 const ON_ITS_WAY = ['landed', 'revealing', 'revealed', 'settled'];
 const nameOf = e => (typeof e.signature === 'string' ? e.signature : e.posted?.by ?? '');
+/** What the book says of a march that was held here before (another tab of this browser has found it out): `look`'s word for it, or null for one that has no answer to tell. */
+const FOUND = { TransactionFailed: 'failed', SponsoredMarchNever: 'never', SponsoredMarchPast: 'past' };
+const answerIn = e => (ON_ITS_WAY.includes(e?.state) ? 'landed' : e?.state === 'failed' ? (e.mismatch ? 'other' : FOUND[e.failure] ?? null) : null);
 
 /**
  * The browser key's march sender, in the shape of flocalplay-march.mjs `createLocalMarchSender` as far as the march flow
@@ -103,6 +106,8 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
   for (const e of read()) if (e.state === 'sealed') patch(e, { state: 'failed', failure: 'NotSent' });
   /** Marches being sent or followed by `sendMarch` right now, by name: that flow tells the player how it went, a look only writes the book. */
   const inHand = new Set();
+  /** Marches this page has seen, or called, "not known yet", by their seal: each gets its answer here, also when another tab found it. */
+  const untold = new Map();
 
   const held = host => read().filter(e => isHeld(e) && (host === null || host === undefined || e.host === String(host))).map(nameOf);
   let looking = false, lookedAt = -Infinity;
@@ -123,8 +128,8 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
             check(!!w && w.destroyed === false && w.address === i.address, 'LocalMarchSigner');
             check(object(s) && address(s.address) && s.address !== i.address && typeof s.sign === 'function', 'SponsorActNotSession');
             const hash = rulesetHash(); check(typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash), 'LocalMarchIdentity');
-            const intent = parts.localMarchIntentOf(req.fields, holding, province), f = intent.fields;
-            at = { host: f.host_id, transitSlot: f.transit_slot, arriveBell: f.arrive_bell };
+            const intent = parts.localMarchIntentOf(req.fields, holding, province), f = intent.fields, binding = parts.localMarchBinding(intent);
+            at = { host: f.host_id, transitSlot: f.transit_slot, arriveBell: f.arrive_bell, sealRoot_hex: binding.seal_root };
             check(held(at.host).length === 0, 'LocalMarchHeld');
             const ctx = await contextOf(origin, i.address), payer = ctx.fee_payer;
             check(payer !== i.address && payer !== s.address, 'BadLocalMarchContext');
@@ -138,12 +143,13 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
             // the payer's slot (the first signer) stays empty: the relay fills it
             const wire = wireTransaction(message, { [s.address]: sig }), transaction_b64 = toBase64(wire);
             check(wire.length <= WIRE_MAX && transaction_b64.length <= B64_MAX, 'LocalMarchTooLarge');
-            check(patch(at, { state: 'sent', posted: { by: encode(sig), at: now(), height: ctx.blockhash.last_valid_block_height } }), 'NotSaved');
+            check(patch(at, { state: 'sent', failure: undefined, posted: { by: encode(sig), at: now(), height: ctx.blockhash.last_valid_block_height } }), 'NotSaved');
             posted = encode(sig); inHand.add(posted);
-            try { await flush(); still(); } catch (e) { patch(at, { state: 'sealed', posted: undefined }); inHand.delete(posted); posted = null; fail(codeOf(e, 'NoIndexedDB')); }
+            // (`flush` also takes in what another tab of this browser kept meanwhile: the same army sent from there is found
+            //  here, by whichever of the two wrote second — so two presses in two tabs never become two POSTs)
+            try { await flush(); still(); check(held(at.host).length === 1, 'LocalMarchHeld'); } catch (e) { patch(at, { state: 'sealed', posted: undefined }); inHand.delete(posted); posted = null; fail(codeOf(e, 'NoIndexedDB')); }
             // from here the transaction may reach the chain: ONE POST
             const answer = await postMarch(origin, { schema: parts.submitSchema, wallet: i.address, name: intent.name, subject: intent.subject, fields: f, transaction_b64 });
-            const binding = parts.localMarchBinding(intent);
             check(object(answer) && ['submitted', 'unknown'].includes(answer.status) && signatureText(answer.signature) && answer.name === 'Depart'
               && answer.ct_hash === binding.ct_hash && answer.seal_root === binding.seal_root, 'SponsoredMarchNoAnswer');
             inHand.add(answer.signature);   // (until `track` has its answer)
@@ -159,8 +165,10 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
             // sendMarch's own word for that: with any other code it would let the entry go)
             // (unless the herald showed the army on its way while this answer was awaited — `look` wrote it in the book and
             //  left the telling to this send —: `landed`)
-            const there = read().find(x => x.host === at.host && x.transitSlot === at.transitSlot && x.arriveBell === at.arriveBell);
-            return no('network', { sent: true, held: posted, relayCode: code, ...(there && !isHeld(there) ? { landed: ON_ITS_WAY.includes(there.state) ? 'landed' : 'other' } : {}) });
+            const there = read().find(x => sameEntry(x, at));
+            if (there && !isHeld(there)) return no('network', { sent: true, held: posted, relayCode: code, landed: ON_ITS_WAY.includes(there.state) ? 'landed' : 'other' });
+            untold.set(at.sealRoot_hex, at);
+            return no('network', { sent: true, held: posted, relayCode: code });
           } finally { inHand.delete(posted); }
         },
         /**
@@ -181,7 +189,9 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
               if (s === 'expired' && now() - (entry()?.posted?.at ?? 0) >= GUEST_OVER_FROM_MS) break;
               if (n + 1 < tries) await wait(every);
             }
-            return landed() ? { ok: true, slot: null } : { ok: false, state: 'unconfirmed', code: 'Unconfirmed' };
+            if (landed()) return { ok: true, slot: null };
+            if (entry()) untold.set(entry().sealRoot_hex, entry());
+            return { ok: false, state: 'unconfirmed', code: 'Unconfirmed' };
           } finally { inHand.delete(signature); }
         },
       };
@@ -190,7 +200,8 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
      * ONE look at every march held here, reads only. `record`: the herald's own answer for this player, just read
      * (`/h/me`: `transits`, each army on its way with its seal root; `latestSlot`, the last slot the herald holds);
      * `nowBell` the turn now; `behind`: this page knows the herald is behind the chain (then its silence proves nothing).
-     * → `[{name, host, state}]` of those that are answered now, each let go in the book:
+     * → `[{name, host, state}]` of those that are answered now, each let go in the book (and of those another tab of this
+     * browser has answered there since: this page called them "not known", so it says what became of them too):
      *   'landed'            the army is on its way
      *   'other'             the army is on its way under ANOTHER order's seal (another tab): this march never can be
      *   'failed'            the chain ran the march and refused it
@@ -203,9 +214,17 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
     async look(record, { nowBell = null, behind = false } = {}) {
       const out = [], transits = object(record) && Array.isArray(record.transits) ? record.transits : null;
       // (the entry as the book holds it now: another look, or the page's list, may have answered it while this one waited)
-      const still = e => read().some(x => x.host === e.host && x.transitSlot === e.transitSlot && x.arriveBell === e.arriveBell && x.sealRoot_hex === e.sealRoot_hex && isHeld(x));
-      const settle = (e, state, p) => { if (!still(e)) return; patch(e, p); if (!inHand.has(nameOf(e))) out.push({ name: nameOf(e), host: e.host, state }); };
+      const still = e => read().some(x => sameEntry(x, e) && isHeld(x));
+      const settle = (e, state, p) => { if (!still(e)) return; patch(e, p); if (!inHand.has(nameOf(e))) { untold.delete(e.sealRoot_hex); out.push({ name: nameOf(e), host: e.host, state }); } };
       const waiting = () => read().filter(e => isHeld(e) && !inHand.has(nameOf(e)));
+      // (answered in the book since this page last looked: another tab found it out, and this page still says "not known")
+      for (const [root, e] of [...untold]) {
+        const kept = read().find(x => sameEntry(x, e)), state = answerIn(kept);
+        if (kept && isHeld(kept)) continue;
+        untold.delete(root);
+        if (state) out.push({ name: nameOf(kept), host: e.host, state });
+      }
+      for (const e of waiting()) untold.set(e.sealRoot_hex, e);
       for (const e of transits ? read().filter(isHeld) : []) {
         const t = transits.find(x => String(x?.host) === e.host);
         const own = !!t && String(t.sealRoot).toLowerCase() === e.sealRoot_hex;
