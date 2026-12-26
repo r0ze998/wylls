@@ -106,7 +106,7 @@ export function createRemote({ url, token = null, fetch: f = (...a) => globalThi
       const no = o => ({ isError: true, content: [{ type: 'text', text: JSON.stringify(o) }], structuredContent: o });
       try { await open(stopped); } catch (e) { return no(noSession(e)); }
       const r = await rpc('tools/call', { name, arguments: args ?? {} }, stopped);
-      return r.status === 200 && r.body?.result ? r.body.result : no({ ok: false, error: refusal(r) ?? { code: 'ServerRefused', message: `HTTP ${r.status}`, sent: false } });
+      return r.status === 200 && r.body?.result ? r.body.result : no({ ok: false, error: refusal(r) ?? { code: 'ServerUnavailable', message: `the MCP server failed: ${String(r.body?.error?.message ?? `HTTP ${r.status}`).slice(0, 200)}`, sent: false } });
     },
     async call(name, args, { stopped = () => false, write = false } = {}) {
       try { await open(stopped); } catch (e) { return noSession(e); }

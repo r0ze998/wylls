@@ -131,6 +131,7 @@ test('P2c an order is told as "not sent" when it is known that the server never 
   // (a tool of the server's own that is passed on says the same)
   const shut = server(); shut.doors.push(full('quota', 40_000)); const read = await shut.remote.passthrough('get_world_status', {});
   assert.deepEqual([read.isError, read.structuredContent, JSON.parse(read.content[0].text)], [true, ...Array(2).fill({ ok: false, error: { code: 'QuotaExceeded', message: 'quota is used up', sent: false, retryAfterSecs: 40_000 } })]);
+  for (const [answer, message] of [[res(503, null), 'HTTP 503'], [res(200, { error: { code: -32603, message: 'internal error' } }), 'internal error']]) { shut.script.push(answer); assert.deepEqual((await shut.remote.passthrough('get_world_status', {})).structuredContent.error, { code: 'ServerUnavailable', message: `the MCP server failed: ${message}`, sent: false }); }
   // two calls wait for one connection, and the one that began it is given up
   let given = false; const two = server(async () => { given = true; }); two.doors.push(full('rate', 5)); two.script.push(res(200, { result: { isError: false, structuredContent: { is: 'info' } } }));
   const [first, second] = await Promise.all([two.remote.call('get_play_info', {}, { stopped: () => given }), two.remote.call('get_play_info', {})]);
