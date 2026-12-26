@@ -19,13 +19,14 @@
 // The boundary departure (ExpeditionDepart, from ring 128 outward) is not sent from here: it also costs a record's rent.
 //
 // Loaded by controller.mjs only for such a player in a world whose gateway pays marches: no other page asks for this file.
-// Below the sender: what the page SAYS about it (`guestMarchText`, `guestLookText`, `guestOrderCard`), in the words of a
+// Below the sender: what the page SAYS about it (`guestMarchText`, `guestLookNotice`, `guestOrderCard`), in the words of a
 // player who has no wallet and was never told of one.
 import { loadBook, saveBook, mark, sameEntry } from './marchbook.mjs';
-import { failureText } from './fi18n.mjs';
+import { failureText, TRANSIT_OUTCOME_TEXT } from './fi18n.mjs';
+import { TRANSIT_OUTCOMES } from './flog.mjs';
 import { againPart } from './fagain.mjs';
 import { againText, marchShut } from './fagain-text.mjs';
-import { L, addEnglish } from '../lang.mjs';
+import { L, addEnglish, lang } from '../lang.mjs';
 import marchEn from '../lang/en-frontier-march.mjs';
 import { esc } from '../util.mjs';
 import { wireTransaction } from '../sdk/solana-tx.mjs';
@@ -75,9 +76,22 @@ function statusWord(v, signature) {
 const isHeld = e => e.state === 'sent';
 const ON_ITS_WAY = ['landed', 'revealing', 'revealed', 'settled'];
 const nameOf = e => (typeof e.signature === 'string' ? e.signature : e.posted?.by ?? '');
+const rowsOf = v => (Array.isArray(v) ? v.filter(object) : []);
+/**
+ * How the army's march ended, by the player's record (`seals`: each army's last one, with the turn it was finished in): its
+ * outcome (flog.mjs TRANSIT_OUTCOMES, from 1), or null. An army leaves again only once its march before is over, so an end
+ * at or after this one's arrival turn is never an older march's.
+ */
+const endOf = (record, e) => rowsOf(record?.seals).find(s => String(s.host) === e.host && Number.isInteger(s.bell) && s.bell >= e.arriveBell && Number.isInteger(s.outcome))?.outcome ?? null;
+/** Where the army stands, by the same record: `{p, q, tile}`, null when it is in no list any more, undefined when the record lists no armies. */
+const standsOf = (record, e) => {
+  if (!Array.isArray(record?.hosts)) return undefined;
+  const h = rowsOf(record.hosts).find(x => String(x.id) === e.host);
+  return h && Array.isArray(h.province) ? { p: h.province[0], q: h.province[1], tile: h.tile } : null;
+};
 /** What the book says of a march that was held here before (another tab of this browser has found it out): `look`'s word for it, or null for one that has no answer to tell. */
 const FOUND = { TransactionFailed: 'failed', SponsoredMarchNever: 'never', SponsoredMarchPast: 'past' };
-const answerIn = e => (ON_ITS_WAY.includes(e?.state) ? 'landed' : e?.state === 'failed' ? (e.mismatch ? 'other' : FOUND[e.failure] ?? null) : null);
+const answerIn = (e, end) => (ON_ITS_WAY.includes(e?.state) ? (e.state === 'settled' || end !== null ? 'arrived' : 'landed') : e?.state === 'failed' ? (e.mismatch ? 'other' : FOUND[e.failure] ?? null) : null);
 
 /**
  * The browser key's march sender, in the shape of flocalplay-march.mjs `createLocalMarchSender` as far as the march flow
@@ -166,7 +180,7 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
             // (unless the herald showed the army on its way while this answer was awaited — `look` wrote it in the book and
             //  left the telling to this send —: `landed`)
             const there = read().find(x => sameEntry(x, at));
-            if (there && !isHeld(there)) return no('network', { sent: true, held: posted, relayCode: code, landed: ON_ITS_WAY.includes(there.state) ? 'landed' : 'other' });
+            if (there && !isHeld(there)) return no('network', { sent: true, held: posted, relayCode: code, landed: ON_ITS_WAY.includes(there.state) ? 'landed' : 'other', ...(Number.isInteger(there.outcome) ? { outcome: there.outcome } : {}) });
             untold.set(at.sealRoot_hex, at);
             return no('network', { sent: true, held: posted, relayCode: code });
           } finally { inHand.delete(posted); }
@@ -198,15 +212,18 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
     },
     /**
      * ONE look at every march held here, reads only. `record`: the herald's own answer for this player, just read
-     * (`/h/me`: `transits`, each army on its way with its seal root; `latestSlot`, the last slot the herald holds);
+     * (`/h/me`: `transits`, each army on its way with its seal root; `seals`, how each army's last march ended; `hosts`,
+     * where each army stands; `latestSlot`, the last slot the herald holds);
      * `nowBell` the turn now; `behind`: this page knows the herald is behind the chain (then its silence proves nothing).
      * → `[{name, host, state}]` of those that are answered now, each let go in the book (and of those another tab of this
      * browser has answered there since: this page called them "not known", so it says what became of them too):
-     *   'landed'            the army is on its way
+     *   'landed'            the army is on its way (`late`: its arrival turn is over, its result is not out yet)
+     *   'arrived'           the army's march is over (`outcome`, or null; `stands`: where the army is). Said of the army: the
+     *                       record of an end names no seal, so whose order it was — two tabs — is not in it
      *   'other'             the army is on its way under ANOTHER order's seal (another tab): this march never can be
      *   'failed'            the chain ran the march and refused it
      *   'never'             it was never recorded and never will be: the army is where it was
-     *   'past'              its arrival turn is over and nothing of it is left to see: not known, and nothing to wait for
+     *   'past'              its arrival turn is over and nothing of it is left to see: not known, and nothing to wait for (`stands`)
      * What the record itself shows is taken AT ONCE (before this returns its promise) and at every call: it costs no read,
      * and the caller's next step — the page's list of marches — takes the same answer without telling anybody. The relay is
      * asked at most every GUEST_LOOK_EVERY_MS, by one look at a time.
@@ -215,20 +232,26 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
       const out = [], transits = object(record) && Array.isArray(record.transits) ? record.transits : null;
       // (the entry as the book holds it now: another look, or the page's list, may have answered it while this one waited)
       const still = e => read().some(x => sameEntry(x, e) && isHeld(x));
-      const settle = (e, state, p) => { if (!still(e)) return; patch(e, p); if (!inHand.has(nameOf(e))) { untold.delete(e.sealRoot_hex); out.push({ name: nameOf(e), host: e.host, state }); } };
+      const isPast = e => Number.isInteger(nowBell) && nowBell > e.arriveBell;
+      const told = (e, state, outcome = null) => ({ name: nameOf(e), host: e.host, state, ...(state === 'arrived' ? { outcome } : {}),
+        ...(state === 'arrived' || state === 'past' ? { stands: standsOf(record, e) } : {}), ...(state === 'landed' && isPast(e) ? { late: true } : {}) });
+      const settle = (e, state, p) => { if (!still(e)) return; patch(e, p); if (!inHand.has(nameOf(e))) { untold.delete(e.sealRoot_hex); out.push(told(e, state, p.outcome)); } };
       const waiting = () => read().filter(e => isHeld(e) && !inHand.has(nameOf(e)));
       // (answered in the book since this page last looked: another tab found it out, and this page still says "not known")
       for (const [root, e] of [...untold]) {
-        const kept = read().find(x => sameEntry(x, e)), state = answerIn(kept);
+        const kept = read().find(x => sameEntry(x, e)), end = kept?.outcome ?? endOf(record, e), state = answerIn(kept, end);
         if (kept && isHeld(kept)) continue;
         untold.delete(root);
-        if (state) out.push({ name: nameOf(kept), host: e.host, state });
+        if (state) out.push(told(kept, state, end));
       }
       for (const e of waiting()) untold.set(e.sealRoot_hex, e);
       for (const e of transits ? read().filter(isHeld) : []) {
         const t = transits.find(x => String(x?.host) === e.host);
         const own = !!t && String(t.sealRoot).toLowerCase() === e.sealRoot_hex;
         if (t) settle(e, own ? 'landed' : 'other', own ? { state: 'landed' } : { state: 'failed', mismatch: true });
+        // (the page was away until after the arrival: the march is over, and its end is in the record for good — asked
+        //  first, for by then neither the relay nor the list of armies on their way knows anything of it)
+        else { const outcome = endOf(record, e); if (outcome !== null) settle(e, 'arrived', { state: 'settled', outcome }); }
       }
       if (looking || now() - lookedAt < GUEST_LOOK_EVERY_MS || !waiting().length) return out;
       looking = true; lookedAt = now();
@@ -255,7 +278,7 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
           }
           if (behind || !transits) continue;
           if (!((Number.isSafeInteger(p.over.slot) && record.latestSlot >= p.over.slot) || now() - p.over.at >= GUEST_UNSEEN_MS)) continue;
-          const past = Number.isInteger(nowBell) && nowBell > e.arriveBell;
+          const past = isPast(e);
           settle(e, past ? 'past' : 'never', { state: 'failed', failure: past ? 'SponsoredMarchPast' : 'SponsoredMarchNever' });
         }
       } catch { /* the gate closed meanwhile: nothing is known, the next look asks again */ } finally { looking = false; }
@@ -317,25 +340,45 @@ export function guestMarchText(r) {
 export const guestHeldText = () => L`進軍の命令が世界に届いたかどうかを、まだ確かめられていません。自動で確かめています。送り直す必要はありません。`;
 
 const LOOK_SAY = {
-  landed: () => L`送信済みだった進軍は記録されました。軍勢は進軍中です。`,
+  landed: x => (x?.late ? L`送信済みだった進軍は記録されました。着くターンは過ぎ、いまは決着を待っています。` : L`送信済みだった進軍は記録されました。軍勢は進軍中です。`),
+  arrived: x => { const end = TRANSIT_OUTCOME_TEXT[TRANSIT_OUTCOMES[x?.outcome - 1]]; return end ? L`この軍勢の進軍は終わりました。結果：${end}。` : L`この軍勢の進軍は終わりました。`; },
   other: () => L`この軍勢は、別の命令でもう進軍しています。`,
   failed: () => L`送った進軍の命令は、受け付けられませんでした。軍勢は動いていません。もう一度送れます。`,
   never: () => L`さきほどの進軍の命令は、世界に届いていませんでした。軍勢は動いていません。もう一度送れます。`,
-  past: () => L`さきほどの進軍は、着くターンを過ぎても記録が見つかりません。軍勢がいまいる場所を確かめてください。`,
+  past: () => L`さきほどの進軍がどうなったかは、もう確かめられません。`,
 };
 /** What a look found (`look`'s `state`), as a function of the language. */
 export const guestLookText = state => LOOK_SAY[state] ?? null;
+/** Where the army is now, when a look says so (`stands`): for a march that is over, and for one nobody can say anything of any more. */
+const standsText = ({ state, stands: s }, FS) => (s ? (FS?.holdings ?? []).some(h => h.p === s.p && h.q === s.q && h.tile === s.tile) ? L`軍勢はいま、村にいます。` : L`軍勢はいま、州 ${s.p},${s.q} にいます。`
+  : s === null && state === 'past' ? L`この軍勢は、いま見あたりません。` : '');
+/**
+ * The page's notice (hud/status.mjs) of what a look found, or null. The headline "that did not work" is for an order that
+ * did not go through; an army that came home beaten is told as what happened, and stays until it is put away.
+ */
+export function guestLookNotice(x, FS = null) {
+  const say = LOOK_SAY[x.state], text = () => [say(x), standsText(x, FS)].filter(Boolean).join(lang() === 'en' ? ' ' : '');
+  if (!say) return null;
+  if (x.state === 'landed' || (x.state === 'arrived' && [null, undefined, 1].includes(x.outcome))) return { ok: true, text };
+  if (x.state === 'arrived') return { ok: false, loss: true, retry: false, text };
+  return { ok: false, busy: false, text, unsent: 'march-held', retry: false, ...(x.state === 'past' ? { code: 'LocalActUnconfirmed' } : {}) };
+}
+/** The same for the order's own record (villageorders.mjs heldMarchAnswer): an order that was never recorded, or that another one overtook, is answered as an expired one — sent, and it never will be. */
+export const guestLookAnswer = state => (state === 'landed' || state === 'arrived' ? 'landed' : state === 'failed' ? 'failed' : 'expired');
+/** Whether the order card `c` of that army is out of date: it has left, or it is not where the card has it. */
+export const guestLookGone = ({ state, stands: s }, c) => ['landed', 'arrived', 'other'].includes(state) || (state === 'past' && !(s && c?.origin?.p === s.p && c.origin.q === s.q && c.host?.tile === s.tile));
 
 /**
  * `sendMarch`'s answer `r` as the page tells it, with what the submit `said` beside its code (sendMarch passes on the
  * code alone): `ok` also when the herald showed the army on its way while the answer was lost; a march that was sent, or
  * perhaps was, carries its name here as `signature` (the relay's, else this page's own); `text` for everything but a
- * success and the page's own checks.
+ * success and the page's own checks; `back`: a success told only when the march was over already, for guestLookNotice.
  */
 export function guestMarchAnswer(r, said = null) {
-  if (r.ok) return r;
+  const end = r.entry?.outcome ?? said?.outcome, back = Number.isInteger(end) ? { back: { state: 'arrived', outcome: end } } : {};
+  if (r.ok) return { ...r, ...back };
   if (r.step === 'sent' && r.code === 'network') {
-    if (said?.landed === 'landed') return { ...r, ok: true, step: 'onChain' };
+    if (said?.landed === 'landed') return { ...r, ok: true, step: 'onChain', ...back };
     if (said?.landed === 'other') return { ...r, code: 'LocalMarchHeld', text: LOOK_SAY.other };
     return { ...r, code: 'LocalActUnconfirmed', signature: said?.held, text: guestHeldText };
   }

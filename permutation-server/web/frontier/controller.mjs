@@ -718,16 +718,14 @@ function guestMarchStopped(dm, c, fxa) {
   if (dm) guestMarchHeld(); else failed({ ...guestMarch?.guestMarchAnswer({ ok: false, step: 'saved', code: 'NoIndexedDB' }) ?? { code: 'Unavailable' }, unsent: 'march-send' });
   return true;
 }
-/** What a look found of marches sent earlier (fguest-march.mjs `look`): each said once, its order record answered, the card of an army that has left put away. */
+/** What a look found of marches sent earlier (fguest-march.mjs `look`): each said once, its order record answered, the card of an army that is not where it was put away. */
 function guestLookTold(found) {
   for (const x of found) {
-    const gone = x.state === 'landed' || x.state === 'other';
-    // (an order that was never recorded, or that another one overtook, is answered as an expired one: sent, and it never will be)
-    const a = heldMarchAnswer(FS.orders, x.name, x.state === 'landed' || x.state === 'failed' ? x.state : 'expired');
-    if (a) orderAnswered(a.record, a.ok, a.extra);
-    if (gone && FS.compose && !FS.compose.sending && String(FS.compose.host?.id) === x.host) { pendingDriver.cancel('changed'); FS.compose = null; }
-    const text = guestMarch.guestLookText(x.state);
-    if (x.state === 'landed') done(text); else if (text) setNotice({ ok: false, busy: false, text, unsent: 'march-held', retry: false });
+    const a = heldMarchAnswer(FS.orders, x.name, guestMarch.guestLookAnswer(x.state)), c = FS.compose;
+    // (nobody can say any more: neither "went through" nor "did not")
+    if (a) orderAnswered(a.record, a.ok, x.state === 'past' ? { ...a.extra, code: 'Unconfirmed' } : a.extra);
+    if (c && !c.sending && String(c.host?.id) === x.host && guestMarch.guestLookGone(x, c)) { pendingDriver.cancel('changed'); FS.compose = null; }
+    setNotice(guestMarch.guestLookNotice(x, FS));
   }
 }
 /**
@@ -4018,6 +4016,10 @@ function armMusterPending(n, { refused = false } = {}) {
 /** (tests) The muster's waiting send: armed or not. */
 export const musterWaitArmed = () => !!musterDriver.armed;
 
+/** What is said of a march that has left: when it arrives — or, told only after that turn (the page slept meanwhile), that the turn is over. */
+const departedText = (arrive, moved, home) => (nowBell() > arrive ? L`軍勢は出発していました。着くターン ${fmtNum(arrive)} は、もう過ぎています`
+  : moved !== null ? L`出発しました。ターンが変わったため、到着は第${fmtNum(moved)}ターンから第${fmtNum(arrive)}ターンになりました。` : home ? L`封をして村へ向かいました。ターン ${fmtNum(arrive)} に着きます` : L`封をして出発しました。ターン ${fmtNum(arrive)} に着きます`);
+
 async function sendTheMarch() {
   const c = FS.compose;
   if (!c || c.sending || FS.inFlight > 0) return;
@@ -4100,7 +4102,7 @@ async function sendTheMarch() {
     // (the selection that was the order's destination goes with the card, in the same instant: the page cleared it a
     // moment later, once this function had returned, and for a quarter of a second the drawer showed that tile's own
     // card — 「地図 草原…」 flashed where the order card had been; the English recording of 2026-10-11)
-    if (r.ok) { FS.selected = null; FS.inspectOpen = false; done(() => (moved !== null ? L`出発しました。ターンが変わったため、到着は第${fmtNum(moved)}ターンから第${fmtNum(arrive)}ターンになりました。` : home ? L`封をして村へ向かいました。ターン ${fmtNum(arrive)} に着きます` : L`封をして出発しました。ターン ${fmtNum(arrive)} に着きます`)); FS.compose = null; FS.tab = 'map'; FS.departed = { host: String(c.host.id), at: now() }; } else {
+    if (r.ok) { FS.selected = null; FS.inspectOpen = false; r.back ? setNotice(guestMarch.guestLookNotice(r.back, FS)) : done(() => departedText(arrive, moved, home)); FS.compose = null; FS.tab = 'map'; FS.departed = { host: String(c.host.id), at: now() }; } else {
       // A stale earliest bell: show the new window (the player chooses again).
       if (r.code === 'ArrivalBell' && r.earliest !== null && r.earliest !== undefined) {
         const to = Math.max(c.arriveBell, arrivalWindow(FS.season, nowBell(), r.earliest).min);

@@ -14,6 +14,12 @@ export default {
   'この軍勢は、別の命令でもう進軍しています。': 'This host is already on the march, on another order.',
   '送った進軍の命令は、受け付けられませんでした。軍勢は動いていません。もう一度送れます。': 'The march order was not accepted. The host has not moved, and you can send it again.',
   'さきほどの進軍の命令は、世界に届いていませんでした。軍勢は動いていません。もう一度送れます。': 'The last march order did not reach the world. The host has not moved, and you can send it again.',
-  'さきほどの進軍は、着くターンを過ぎても記録が見つかりません。軍勢がいまいる場所を確かめてください。': "The last march's arrival turn has passed and no record of it was found. Check where the host is now.",
+  '送信済みだった進軍は記録されました。着くターンは過ぎ、いまは決着を待っています。': 'The march you sent was recorded. Its arrival turn has passed, and its result is still to come.',
+  'この軍勢の進軍は終わりました。結果：{0}。': "This host's march is over. Result: {0}.",
+  'この軍勢の進軍は終わりました。': "This host's march is over.",
+  'さきほどの進軍がどうなったかは、もう確かめられません。': 'What became of the last march can no longer be found out.',
+  '軍勢はいま、村にいます。': 'The host is now at your village.',
+  '軍勢はいま、州 {0},{1} にいます。': 'The host is now in Province {0},{1}.',
+  'この軍勢は、いま見あたりません。': 'The host is not to be found now.',
   '州のターンの決着が遅れていても、押せば待ちます。整いしだい、この命令を1回だけ送ります。待っているあいだは何も送りません。': "If the province's turn is not resolved yet, pressing waits for it. The order is sent once, as soon as it can be. Nothing is sent while it waits.",
 };

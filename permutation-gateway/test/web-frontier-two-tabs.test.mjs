@@ -262,6 +262,18 @@ test('what one tab finds out about a march, the other one, which had said "not k
   assert.deepEqual([await sa.look({ latestSlot: 6, transits: [] }), await sb.look({ latestSlot: 6, transits: [] })], [[], []]);
 });
 
+test('… also when it came back after the arrival: the end one tab has read is what the other one says, not "on its way"', async () => {
+  const b = world(), A = await tab(b), r = relay(lost), sa = senderOf(A, r), p = await press(A, sa), stands = { p: 3, q: 1, tile: 9 }, name = p.held, host = p.e.host;
+  const end = { latestSlot: 5, transits: [], seals: [{ host, outcome: 1, code: 0, bell: 35 }], hosts: [{ id: host, province: [3, 1], tile: 9 }] };
+  const B = await tab(b), sb = senderOf(B, r); assert.deepEqual((await sb.look(end, { nowBell: 36 })).map(x => [x.state, x.outcome]), [['arrived', 1]]);
+  await B.flush(); await A.flush();
+  assert.deepEqual(await sa.look({ latestSlot: 5, transits: [], hosts: end.hosts }, { nowBell: 36 }), [{ name, host, state: 'arrived', outcome: 1, stands }], 'from the book, though this tab\'s record is older');
+  // (the other tab's list of marches had it on its way and then over, with no word of its end: this tab reads that in its own record)
+  const c = world(), C = await tab(c), q = await press(C, senderOf(C, r)), D = await tab(c), sd = senderOf(D, r); assert.deepEqual(await sd.look({ latestSlot: 5, transits: [] }), []);
+  C.mark(q.e, { state: 'settled' }); await C.flush(); await D.flush();
+  assert.deepEqual((await sd.look({ ...end, seals: [{ ...end.seals[0], host: q.e.host, outcome: 7 }], hosts: [] }, { nowBell: 36 })).map(x => [x.state, x.outcome, x.stands]), [['arrived', 7, null]]);
+});
+
 test('a march refused before it left is not told in the other tab as if something had been out', async () => {
   let answer; const b = world(), A = await tab(b), B = await tab(b), r = relay(() => new Promise((_, no) => { answer = no; })), sa = senderOf(A, r), sb = senderOf(B, r), p = press(A, sa);
   await until(() => answer);

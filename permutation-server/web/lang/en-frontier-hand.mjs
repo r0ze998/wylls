@@ -246,6 +246,7 @@ export default {
   '解散を命じました。このターンの決着のあと、兵は控えに戻ります': 'Ordered to dissolve. After this turn is resolved the troops return to the reserve',
   '斥候を探索に出しました（{0} マス）。{1}': n => plural(n, 'Scouts sent to explore {0} tile. {1}', 'Scouts sent to explore {0} tiles. {1}'),
   '封をして出発しました。ターン {0} に着きます': 'Sealed and on its way. It arrives on turn {0}',
+  '軍勢は出発していました。着くターン {0} は、もう過ぎています': 'The host did set out. Its arrival turn, {0}, has already passed',
   '封をして村へ向かいました。ターン {0} に着きます': 'Sealed and heading home. It arrives on turn {0}',
   '国に加わりました': 'You have joined the nation',
   'あなたの村が決まりました': 'Your village is placed',

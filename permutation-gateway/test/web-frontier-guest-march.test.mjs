@@ -17,7 +17,9 @@ import { DEVNET_SPONSORED_MARCH_PATH, DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA } fro
 import { SPONSORED_MARCH_PARTS, guestMarchClosedText } from '../../permutation-server/web/frontier/fguest-act.mjs';
 import { devnetPlayOf } from '../../permutation-server/web/frontier/fdevnetplay.mjs';
 import { createSponsoredMarchSender, SPONSORED_MARCH_NOT_SENT, GUEST_LOOK_EVERY_MS, GUEST_OVER_FROM_MS, GUEST_UNSEEN_MS,
-  GUEST_MARCH_CLOSED, guestMarchAnswer, guestMarchText, guestHeldText, guestLookText, guestOrderCard } from '../../permutation-server/web/frontier/fguest-march.mjs';
+  GUEST_MARCH_CLOSED, guestMarchAnswer, guestMarchText, guestHeldText, guestLookText, guestLookNotice, guestLookAnswer, guestLookGone, guestOrderCard } from '../../permutation-server/web/frontier/fguest-march.mjs';
+import { TRANSIT_OUTCOMES } from '../../permutation-server/web/frontier/flog.mjs';
+import { statusOf, renderStatus } from '../../permutation-server/web/frontier/hud/status.mjs';
 import { createDevnetPlayAct, CITIZEN_SESSION, SEASON_MARCH, DEVNET_BLOCKHASH_SHARE_MS } from '../src/frontier/devnet-play-act.mjs';
 import { LOCAL_MARCH_PRESEND_REFUSALS } from '../src/frontier/local-play-march.mjs';
 import { JoinSponsorBook, sponsorJoinLimits } from '../src/frontier/join-sponsor.mjs';
@@ -358,9 +360,41 @@ test('look: a quiet world\'s record names no later slot — believed after GUEST
   { const w = await over(); w.clock.t += GUEST_UNSEEN_MS - 1; assert.deepEqual(await w.sender.look(ME(), { nowBell: 19 }), []);
     w.clock.t += GUEST_LOOK_EVERY_MS; assert.deepEqual(await w.sender.look(ME({ latestSlot: 1e9 }), { nowBell: 19, behind: true }), [], 'a herald that is behind proves nothing');
     w.clock.t += GUEST_LOOK_EVERY_MS; assert.equal((await w.sender.look(ME(), { nowBell: 19 }))[0].state, 'never'); }
-  { const w = await over(); w.clock.t += GUEST_UNSEEN_MS; assert.equal((await w.sender.look(ME(), { nowBell: 22 }))[0].state, 'past'); assert.deepEqual(w.sender.held(null), []); }
+  { const w = await over(); w.clock.t += GUEST_UNSEEN_MS; const [x] = await w.sender.look(ME({ hosts: STANDS }), { nowBell: 22 }); assert.deepEqual([x.state, x.stands], ['past', { p: 4, q: -1, tile: 60 }]); assert.deepEqual(w.sender.held(null), []); }
   // no record, or one that lists no marches: nothing is concluded
   { const w = await over(); w.clock.t += GUEST_UNSEEN_MS; assert.deepEqual(await w.sender.look(null, { nowBell: 19 }), []); w.clock.t += GUEST_LOOK_EVERY_MS; assert.deepEqual(await w.sender.look({ latestSlot: 1e9 }, { nowBell: 19 }), []); assert.equal(w.entry().state, 'sent'); }
+});
+
+/** How an army's march ended, as `/h/me` lists it (`seals`: the last one of each army, with the turn it was finished in), and where the army stands. */
+const ENDED = (over = {}) => [{ host: F.host_id, outcome: 1, code: 0, bell: 23, ...over }], STANDS = [{ id: '5', province: [0, 1], tile: 3 }, { id: F.host_id, province: [4, -1], tile: 60, troops: 488000 }];
+
+test('back after the arrival turn (the phone was away): the player\'s own record says how the march ended — told at once, with where the army stands, whatever the relay knows', async () => {
+  for (const [how, swap] of [['the answer was lost', async (path, run) => { if (path.endsWith('/march/sponsored')) { await run(); throw new Error('lost'); } return run(); }],
+    ['the relay forgot it', async (path, run) => (path.endsWith('/march/status') ? { ok: false, status: 404, text: async () => '{"code":"LocalMarchUnknownSignature"}' } : run())]]) {
+    const w = world(); w.http.swap = swap; await press(w); const sender = w.make(), [name] = sender.held(null); w.posts.length = 0;
+    // (an older end, another army's end and a record without a turn are not this march's)
+    for (const seals of [ENDED({ bell: 20 }), ENDED({ host: '5' }), ENDED({ bell: undefined }), 'x', undefined]) assert.deepEqual(await sender.look(ME({ seals, hosts: STANDS }), { nowBell: 30 }), [], how);
+    assert.equal(w.entry().state, 'sent'); w.posts.length = 0;
+    assert.deepEqual(await sender.look(ME({ seals: ENDED({ outcome: 5 }), hosts: STANDS }), { nowBell: 30 }), [{ name, host: F.host_id, state: 'arrived', outcome: 5, stands: { p: 4, q: -1, tile: 60 } }], how);
+    assert.deepEqual([w.entry().state, w.entry().outcome, w.entry().failure, sender.held(null), w.posts.length], ['settled', 5, undefined, [], 0], `${how}: the record was enough`);
+    assert.deepEqual(await sender.look(ME({ seals: ENDED(), hosts: STANDS }), { nowBell: 30 }), [], 'told once');
+  }
+});
+
+test('back after the arrival turn, the army still listed as on its way: recorded, but no longer "on the march"', async () => {
+  const w = world(); w.http.swap = async (path, run) => { if (path.endsWith('/march/sponsored')) { await run(); throw new Error('lost'); } return run(); }; await press(w); const [name] = w.sender.held(null);
+  assert.deepEqual(await w.sender.look(ME({ transits: [ON_ITS_WAY], seals: ENDED({ bell: 12 }) }), { nowBell: 22 }), [{ name, host: F.host_id, state: 'landed', late: true }]);
+});
+
+test('the send still follows its march when the page wakes up after the arrival: a success, with the end the record shows — with the answer in hand, and with the answer lost', async () => {
+  const back = ME({ seals: ENDED({ outcome: 3 }), hosts: STANDS });
+  { const w = world(); let polls = 0;
+    w.http.swap = async (path, run) => { if (!path.endsWith('/march/status')) return run(); if (++polls === 1) assert.deepEqual(await w.sender.look(back, { nowBell: 30 }), [], 'told by the send that is under way'); return { ok: false, status: 404, text: async () => '{"code":"LocalMarchUnknownSignature"}' }; };
+    const r = await press(w); assert.deepEqual(await r.track(), { ok: true, slot: null }); assert.equal(polls, 1); assert.deepEqual([w.entry().state, w.entry().outcome], ['settled', 3]);
+    assert.deepEqual(guestMarchAnswer({ ok: true, step: 'onChain', signature: r.signature, entry: { ...w.entry(), state: 'landed' } }).back, { state: 'arrived', outcome: 3 }); }
+  { const w = world(); w.http.swap = async (path, run) => { if (!path.endsWith('/march/sponsored')) return run(); await run(); await w.sender.look(back, { nowBell: 30 }); throw new Error('lost'); };
+    const r = await press(w); assert.deepEqual([r.ok, r.code, r.landed, r.outcome], [false, 'network', 'landed', 3]);
+    const told = guestMarchAnswer({ ok: false, step: 'sent', code: 'network', arriveBell: 21 }, r); assert.deepEqual([told.ok, told.back], [true, { state: 'arrived', outcome: 3 }]); }
 });
 
 test('look: a named march is asked by its name — landed, or refused on the chain; a relay that forgot it is no answer', async () => {
@@ -416,10 +450,58 @@ test('every reason a march was not sent has plain words in both languages, witho
     'NoIndexedDB', 'NotSaved', 'AlreadySent', 'NoWallet', 'DevnetPlayOff', 'DevnetPlayResident', 'LocalMarchGate'];
   for (const code of [...SPONSORED_MARCH_NOT_SENT, ...page]) { const f = guestMarchText({ code }); assert.equal(typeof f, 'function', code); plain(f, code); }
   for (const programCode of [26, 31]) plain(guestMarchText({ code: 'LocalActRejected', programCode }), `program ${programCode}`);
-  for (const [f, what] of [[guestMarchClosedText, 'closed'], [guestHeldText, 'held'], ...['landed', 'other', 'failed', 'never', 'past'].map(s => [guestLookText(s), s])]) plain(f, what);
+  for (const [f, what] of [[guestMarchClosedText, 'closed'], [guestHeldText, 'held'], ...['landed', 'arrived', 'other', 'failed', 'never', 'past'].map(s => [guestLookText(s), s])]) plain(f, what);
   assert.equal(guestLookText('pending'), null);
   // the page's own checks keep the words they have
   for (const code of ['ArrivalBell', 'NotResident', 'NoPath', 'HostBusy', 'Cooldown', 'SealFailed', null]) assert.equal(guestMarchText({ code }), null, String(code));
+});
+
+/** The notice as the map's first toast shows it (hud/status.mjs). */
+const toast = n => String(renderStatus(statusOf({ notice: n })));
+test('what a march came to, told late: its end in plain words and where the army is; the headline "that did not work" only for an order that did not go through', () => {
+  const FS = { holdings: [{ p: 2, q: 1, tile: 45 }] }, away = { p: 3, q: 1, tile: 9 }, home = { p: 2, q: 1, tile: 45 }, seen = new Set();
+  const of = x => { const n = guestLookNotice({ name: 'n', host: '1', ...x }, FS); return { n, ...plain(n.text, JSON.stringify(x)) }; };
+  const NO = /できませんでした|did not work/i;
+  assert.match(toast(guestLookNotice({ state: 'never' }, FS)), NO, 'the headline this test looks for');
+  for (const [i, name] of TRANSIT_OUTCOMES.entries()) for (const stands of [away, home, null]) {
+    const { n, ja, en } = of({ state: 'arrived', outcome: i + 1, stands });
+    assert.match(ja, /進軍は終わりました。結果：/, name); assert.doesNotMatch(ja, /記録が見つか|送れませ/); setLang('en'); assert.doesNotMatch(toast(n), NO); setLang('ja'); assert.doesNotMatch(toast(n), NO); assert.ok(toast(n).length > 20);
+    assert.equal(n.ok === true, name === 'Stays', 'an army that holds its place is a success; any other end is told as what happened, and stays until it is put away');
+    assert.equal(/いま、州 3,1 にいます/.test(ja), stands === away); assert.equal(/いま、村にいます/.test(ja), stands === home); assert.equal(/now in Province 3,1/.test(en), stands === away); assert.equal(/now at your village/.test(en), stands === home);
+    if (!stands) { assert.ok(!seen.has(ja)); seen.add(ja); }
+  }
+  assert.match(of({ state: 'arrived', outcome: null, stands: away }).ja, /^この軍勢の進軍は終わりました。軍勢はいま、州 3,1 にいます。$/);
+  // on its way, and at its arrival
+  assert.match(of({ state: 'landed' }).ja, /進軍中です/); assert.doesNotMatch(of({ state: 'landed', late: true }).ja, /進軍中/); assert.equal(of({ state: 'landed', late: true }).n.ok, true);
+  // nobody can say any more what became of it: not a refusal
+  for (const [stands, ja] of [[away, /もう確かめられません。軍勢はいま、州 3,1 にいます。$/], [home, /村にいます。$/], [null, /いま見あたりません。$/], [undefined, /もう確かめられません。$/]]) {
+    const x = of({ state: 'past', stands }); assert.match(x.ja, ja); assert.equal(statusOf({ notice: x.n }, { canRetry: true }).retry, false); assert.doesNotMatch(toast(x.n), NO); setLang('en'); assert.doesNotMatch(toast(x.n), NO); setLang('ja'); }
+  for (const state of ['never', 'failed', 'other']) assert.match(toast(of({ state }).n), NO, state);
+  assert.equal(guestLookNotice({ state: 'pending' }, FS), null);
+});
+
+test('the page takes what a look found: the order\'s own record is answered, the card of an army that is not where it was is put away, the notice is the one above', () => {
+  const from = CTL.indexOf('function guestLookTold('), src = CTL.slice(from, CTL.indexOf('\n}\n', from) + 3); assert.ok(from > 0);
+  const run = (x, compose = { host: { id: '7' }, sending: false }) => {
+    const FS = { compose, orders: 'orders', holdings: [] }, told = [], answered = [];
+    new Function('guestMarch', 'heldMarchAnswer', 'FS', 'orderAnswered', 'pendingDriver', 'setNotice', 'done', `${src}\nreturn guestLookTold;`)({ guestLookNotice, guestLookAnswer, guestLookGone }, (_o, name, a) => ({ record: name, ok: a === 'landed', extra: { code: a, sent: true } }), FS,
+      (...a) => answered.push(a), { cancel: () => {} }, n => told.push(n), text => told.push({ ok: true, text }))([{ name: 'n', host: '7', ...x }]);
+    assert.equal(told.length, 1); assert.equal(typeof told[0].text(), 'string'); return { FS, n: told[0], order: answered[0] };
+  };
+  for (const [x, ok, code, open] of [[{ state: 'landed' }, true, 'landed', false], [{ state: 'arrived', outcome: 1 }, true, 'landed', false], [{ state: 'arrived', outcome: 5, stands: null }, true, 'landed', false],
+    [{ state: 'other' }, false, 'expired', false], [{ state: 'never' }, false, 'expired', true], [{ state: 'failed' }, false, 'failed', true], [{ state: 'past', stands: null }, false, 'Unconfirmed', false]]) {
+    const r = run(x); assert.deepEqual([r.order[1], r.order[2].code, r.order[2].sent, r.FS.compose !== null], [ok, code, true, open], JSON.stringify(x));
+  }
+  assert.ok(run({ state: 'arrived', outcome: 1 }, { host: { id: '8' }, sending: false }).FS.compose, 'another army\'s card stays');
+  assert.ok(run({ state: 'arrived', outcome: 1 }, { host: { id: '7' }, sending: true }).FS.compose, 'a card that is sending belongs to its send');
+});
+
+test('a march told as sent after its arrival turn is not told as one that will arrive', () => {
+  const from = CTL.indexOf('const departedText = '), src = CTL.slice(from, CTL.indexOf(';\n', from) + 2); assert.ok(from > 0);
+  const of = turn => new Function('L', 'fmtNum', 'nowBell', `${src}\nreturn departedText;`)((s, ...v) => s.reduce((a, b, i) => a + v[i - 1] + b), String, () => turn);
+  assert.equal(of(20)(21, null, false), '封をして出発しました。ターン 21 に着きます'); assert.equal(of(21)(21, null, true), '封をして村へ向かいました。ターン 21 に着きます'); assert.match(of(20)(21, 20, false), /第20ターンから第21ターンになりました/);
+  for (const [moved, home] of [[null, false], [null, true], [20, false]]) { const t = of(22)(21, moved, home); assert.match(t, /21/); assert.doesNotMatch(t, /着きます|なりました/); }
+  assert.match(CTL, /r\.back \? setNotice\(guestMarch\.guestLookNotice\(r\.back, FS\)\) : done\(\(\) => departedText\(arrive, moved, home\)\)/);
 });
 
 test('the answer the page tells, from sendMarch\'s and the submit\'s own: every way a press can end', () => {
