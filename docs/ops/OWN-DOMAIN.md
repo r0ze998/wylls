@@ -2,8 +2,8 @@
 
 For the operator. Japanese: [OWN-DOMAIN.ja.md](OWN-DOMAIN.ja.md). Written on 2026-12-26 from the pages linked at the end.
 
-**Nothing here runs before the domain is bought and r0ze has said yes to that step.** `<DOMAIN>` stands for it. No guide on
-`main` names it until it is ours: a name nobody owns can be registered by anyone.
+**`<DOMAIN>` is `wylls.xyz`.** It is ours, and the demo is there: §3 is how it moved, and how to go back. Whatever changes
+something public needs r0ze's yes first.
 
 This guide holds the names and the demo's move. The shared world and the MCP server are reached through a tunnel and have a
 guide of their own: step 2 of `scripts/devnet/production/bootstrap/README.md` (it comes with the server work) and the template

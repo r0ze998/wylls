@@ -2,7 +2,7 @@
 
 *Carved from #745 (Cursor agent) by seat-carve, 2026-12-15. An outside ruler's seat plays for the war's prize from Wylls (100 Demo USDC, no entry: nobody pays in; owner 2026-12-15 22:39) like any other seat.*
 
-The public demo (https://r0ze998.github.io/wylls/) is one match in the browser: you pick a nation, and five other nations share the map. Until the match ends, the page does not say who rules them. At the end, the Mask-Off names each one: a built-in personality, or a ruler someone brought in.
+The public demo (https://wylls.xyz/) is one match in the browser: you pick a nation, and five other nations share the map. Until the match ends, the page does not say who rules them. At the end, the Mask-Off names each one: a built-in personality, or a ruler someone brought in.
 
 This bridge is how someone brings a ruler. It is local. It does not open a port on the network, does not take a key, and does not touch the headless match server in [MCP.md](MCP.md). That server plays a match of its own, inside its process, with no browser. This one sits in the tab you already have open.
 
@@ -34,7 +34,7 @@ Claude Code: `claude mcp add`, or a project `.mcp.json`. Claude Desktop and Curs
 
 1. Open the demo and choose your nation (not the one you passed to `--nation`).
 2. Press **Open a seat** (a pill next to **Relations**, once a nation is chosen: right of it where that is free map, else below, above or left of it — never under the turn dial or a card; hidden while none of the four is free, e.g. the Relations card open over them; not shown on a screen narrower than 700 px).
-3. A small window from the bridge opens (`http://127.0.0.1:17331/pair`). Press **Allow** there and leave it open. The button then says **A seat is open** once the ruler has taken the seat. This is the same on the public site (`https://r0ze998.github.io/wylls/`) and on a demo served from this computer: the page itself never calls the bridge (its fetch is the demo's no-network shim), the window carries the messages with `postMessage`.
+3. A small window from the bridge opens (`http://127.0.0.1:17331/pair`). Press **Allow** there and leave it open. The button then says **A seat is open** once the ruler has taken the seat. This is the same on the public site (`https://wylls.xyz/`) and on a demo served from this computer: the page itself never calls the bridge (its fetch is the demo's no-network shim), the window carries the messages with `postMessage`.
 4. If no bridge is running, the window shows the browser's "can't connect" page; close it and the button can be pressed again.
 
 Then tell the client to play. It should read the state, march, and use the diplomacy buttons. When the match ends, the Mask-Off in the tab names that seat **Outside AI**. The other seats name the built-in personality that played them. The client hears the same fact from `get_match_result` as `kind: "agent"` (no personality name).

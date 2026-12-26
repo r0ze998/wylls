@@ -1,13 +1,14 @@
 # How to play the demo
 
-The demo is one web page: **https://r0ze998.github.io/wylls/**. It is free and needs no sign-up and no install. Played
+The demo is one web page: **https://wylls.xyz/**. It is free and needs no sign-up and no install. Played
 alone, nothing you do is sent to a server. You play a small sample world that runs in your browser, on the real Wylls
-page. The one exception is **Play online** (below), and only after you press it.
+page. The one exception is **Play online** (below), and only after you press it. The demo's first address,
+https://r0ze998.github.io/wylls/, sends you here; a match saved there does not come along.
 
 **Which game the address opens** (solo MVP PR 6, #720; `permutation-gateway/demo/src/warmode.mjs`). The plain address
 now opens the **War**: a 75-turn match against five AI rulers, with the five win paths compressed and no bandit camps,
 no travelers and no castle waves (`permutation-gateway/screens/demowar.mjs`). **This guide describes the older demo,
-which is still there at `https://r0ze998.github.io/wylls/?classic=1`** — add `?classic=1` wherever this guide gives the
+which is still there at `https://wylls.xyz/?classic=1`** — add `?classic=1` wherever this guide gives the
 page's address or an address switch. The two games keep separate saves. `?seed=N` (the War's "play the same war" link)
 opens the War with that seed, unless the address also has `?classic=1`. The War has no guide of its own here yet.
 **The War says its numbers in turns** (live-playtest-1215, owner Q-LPT-7 (a) and Q-LPT-8 (a); `web/frontier/clock.mjs`
