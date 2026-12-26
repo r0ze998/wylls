@@ -119,6 +119,8 @@ export function turnsToWin(g, n, path) {
  * banner, the map's turns-left disc and the next-step button all read it, so they never disagree with the goal card.
  */
 export const lateToWin = (g, left) => pastWarTurns(left, worldLeft(g));   // (verify-pr796: the world's turn, demowar.mjs worldLeft)
+/** (lane6) The same for a level: one castle short of the need, the count to a win has not begun — a whole hold is still to come. */
+const lateAt = (g, path, level, left) => lateToWin(g, level === 'near' && path === 'territory' ? g?.rules?.holdBells ?? null : left);
 
 /**
  * (ai-stamp-words, owner r0ze 2026-12-16 22:00 Q-LCW-2 (a)) Whether an AI's "Stop the leader" stamp, said by nation
@@ -147,7 +149,8 @@ export function stopLate(g, speaker, threats = null) {
 /**
  * The war strip's level of each path (pure): the nation highest on it — the higher level, then the larger frac, then the
  * lower nation — with its level, its progress words' numbers and the turns left. → `[{path, nation, level, frac, left,
- * late, you}]` (nation null while nobody is rising; `late`: in check, but its turns left are longer than the war's — lateToWin).
+ * late, you}]` (nation null while nobody is rising; `late`: in check, but its turns left are longer than the war's — lateToWin —,
+ * or near a win by castles when no hold can end before the war does).
  */
 export function threatRows(g, threats = threatsNow(g)) {
   if (!g?.war) return [];
@@ -161,7 +164,7 @@ export function threatRows(g, threats = threatsNow(g)) {
     }
     if (!top) return { path, nation: null, level: null, frac: 0, left: null, late: false, you: false };
     const left = top.level === 'check' ? turnsToWin(g, top.nation, path) : null;
-    return { ...top, path, left, late: lateToWin(g, left), you: top.nation === g.player, prog: progressOf(g, top.nation, path) };
+    return { ...top, path, left, late: lateAt(g, path, top.level, left), you: top.nation === g.player, prog: progressOf(g, top.nation, path) };
   });
 }
 
@@ -221,7 +224,7 @@ export function livingStages(g, prev = null, threats = null) {
       out.level[axis].push(lv);
       const left = s === 'check' ? turnsToWin(g, n, axis) : null;
       out.left[axis].push(left);
-      out.late[axis].push(lateToWin(g, left));
+      out.late[axis].push(lateAt(g, axis, lv, left));
     }
   }
   return out;
@@ -439,7 +442,7 @@ export function warEvents(prev, g, prevStages = null, stages = null) {
   if (stages && prevStages && prevStages.posted === stages.posted) {
     for (const axis of stages.axes) for (let n = 0; n < NATIONS; n++) {
       const was = prevStages.level?.[axis]?.[n] ?? null, now = stages.level[axis][n];
-      if (g.result || rankOf(now) <= rankOf(was) || rankOf(now) < rankOf('near')) continue;
+      if (g.result || rankOf(now) <= rankOf(was) || rankOf(now) < rankOf('near') || (now === 'near' && stages.late?.[axis]?.[n])) continue;
       out.push({ key: `${now}:${axis}:${n}:${g.turn}`, tell: `${now}:${axis}:${n}`, kind: now, bell: g.turn, nation: n, path: axis, left: stages.left[axis][n], late: stages.late?.[axis]?.[n] === true, prog: progressOf(g, n, axis), own: n === me });
     }
   }

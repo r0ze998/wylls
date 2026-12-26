@@ -4,9 +4,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { outlook, unsentWords } from '../../permutation-server/web/frontier/hud/marchcard.mjs';
+import { CLIENT_CODES, failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
 import { setTurnTerms, setWarLeft } from '../../permutation-server/web/frontier/clock.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 
+/** Every answer of a send after which nobody knows whether the order arrived: found by its own words, so that a new one is met here too
+ *  (Wide…, Host…: another step of the host is still out, this one was not sent; Faucet…, Claim…: never a march's answer). */
+const OPEN_ANSWERS = (() => { setLang('ja'); const open = CLIENT_CODES.filter(code => /届くかも|届いたかどうか|送られた可能性|まだ確認できま|照会できま|記録されたかどうか|結果を待って|すでに送られて|^通信できませんでした$|^時間内に答えが/.test(failureText({ code })) && !/^(Wide|Host|Faucet|Claim)/.test(code)); assert.ok(open.length >= 16, open.join(' ')); return open; })();
 const text = h => String(h).replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ');
 
 test('the card: a conditional estimate with both turns, also where no defenders are recorded; English', () => {
@@ -59,6 +63,26 @@ test('a march that was refused: the card says why, and asks for a second press o
   const plain = 'まだ送られていません。もう一度、封をして出発してください。';
   assert.equal(unsentWords(no('ArrivalBell'), sent, true), plain);
   assert.equal(unsentWords(no('LocalMarchRejected', { text: () => '…' }), sent), plain);
+  // (the check of the branch, 2026-12-26: "Not sent yet" stood beside "it may have been sent". Where nobody knows whether the order arrived, the
+  //  card says only that, and asks for no second press: with its own reason, or in the notice's own words)
+  setLang('en');
+  assert.equal(unsentWords(no('NoReply'), sent), 'No answer from the match yet. The order may still arrive: Your orders will say when it does.');
+  // (the relay's own two: it sent the transaction, and the chain's node gave no answer, or another one)
+  for (const code of ['RelayOutcomeUnknown', 'SendOutcomeUnknown']) assert.ok(OPEN_ANSWERS.includes(code) && unsentWords(no(code), sent) === failureText({ code }), code);
+  for (const code of OPEN_ANSWERS) for (const lang of ['ja', 'en']) for (const x of [{}, { text: () => 'own words.' }]) {
+    setLang(lang);
+    const said = unsentWords(no(code, x), sent);
+    assert.ok(said.length > 5 && !/まだ送られていません|もう一度、封をして|Not sent yet|once more/.test(said), `${code} ${lang}: ${said}`);
+    if (x.text) assert.equal(said, 'own words.');
+  }
+  // … and a march the page itself holds as sent (its key's own answer): the same, whatever the code
+  for (const x of [{ unsent: 'march-held' }, { retry: false }]) assert.equal(unsentWords(no('Expired', { ...x, text: 'It was sent.' }), sent), 'It was sent.');
+  // … but one that failed before it was sent is not sent, whatever the reason
+  for (const step of ['check', 'sealing']) assert.match(unsentWords(no('network', { step }), sent), /^Not sent yet\. .+ Seal and depart once more\.$/);
+  // one that was sent and never will count (recorded too late, or as failed) can be pressed again; "not sent" it was not
+  assert.equal(unsentWords(no('Expired', { step: 'onChain' }), sent), 'The transaction was not recorded before it expired. Seal and depart once more.');
+  assert.equal(unsentWords(no('TransactionFailed', { step: 'onChain' }), sent), 'The transaction was recorded but failed. Seal and depart once more.');
+  setLang('ja');
   // nothing refused, on its way, or another order's refusal
   for (const [n, act] of [[null, sent], [{ ok: true, text: 'x' }, sent], [{ busy: true, text: 'x' }, sent], [no('HostBusy', { busy: true }), sent], [no('HostBusy'), 'train'], [no('HostBusy'), undefined]]) assert.equal(unsentWords(n, act), '');
 });

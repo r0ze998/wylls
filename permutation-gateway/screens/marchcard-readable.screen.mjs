@@ -53,6 +53,8 @@ async function put(state) {
     hold(c, 'forecast', { ok: true, runs: 12, troops, fates, certain: true, key: forecastKey(c), ...(estimate ? { estimate } : {}) });
     hold(c, 'compare', { key: compareKey(c), rows: ['Stays', 'Withdrew', 'Bounced', 'Destroyed'].map((k, stance) => ({ stance, ok: true, runs: 8, troops, fates: { [k]: 5, Retreated: 3 } })) });
   };
+  // (the army of the card stays in its province: the page closes the card of an army that is gone — screens/march.mjs draftHostNow)
+  const own = env.province.entries.filter(x => x && String(x.id) === String(c.host.id));
   const land = p => { const m = new Map(FS.provinces); m.set(at, { ...env, province: { ...env.province, ...p } }); m.set = () => m; hold(FS, 'provinces', m); };
   const sight = n => hold(FS, 'survey', Object.defineProperties(Object.create(FS.survey ?? {}), { showAll: { value: false }, levelOf: { value: () => n } }));
   const keep = holder => { hold(FS, 'sample', false); hold(FS, 'season', with_(FS.season, 'programVersion', 3)); hold(FS, 'conquest', { ...(FS.conquest ?? {}), keeps: new Map([[at, { p: c.dest.p, q: c.dest.q, tile: c.dest.tile, holder, troops: 12000, requiredBells: 72 }]]) }); };
@@ -71,10 +73,10 @@ async function put(state) {
     tired() { hold(c, 'host', { ...c.host, staminaValue: undefined, stamina: 75 }); hold(c, 'arriveBell', w.min); figures(); },
     cooldown() { hold(c, 'host', { ...c.host, readyBell: FS.nowBell + 9 }); },
     keep() { keep(3); figures(); }, ownkeep() { keep(FS.citizen.faction); },
-    estimate() { const e = [...FS.provinces.values()].flatMap(x => x.province.entries).find(x => x.state === 1 && troopsOf(x.troops) > 0); hold(FS, 'sample', { demo: true, goal: { kind: 'flag-castles', castles: [{ ...c.dest, nation: 3, holder: 3 }] } }); land({ entries: [{ ...e, tile: c.dest.tile, faction: 3 }] }); sight(1); figures(true); },
+    estimate() { const e = [...FS.provinces.values()].flatMap(x => x.province.entries).find(x => x.state === 1 && troopsOf(x.troops) > 0); hold(FS, 'sample', { demo: true, goal: { kind: 'flag-castles', castles: [{ ...c.dest, nation: 3, holder: 3 }] } }); land({ entries: [...own, { ...e, tile: c.dest.tile, faction: 3 }] }); sight(1); figures(true); },
     unseen() { sight(2); hold(c, 'forecast', { key: forecastKey(c), ok: false, why: 'OutOfSight' }); hold(c, 'compare', null); },
     unsurveyed() { sight(0); hold(c, 'forecast', { key: forecastKey(c), ok: false, why: 'OutOfSight' }); hold(c, 'compare', null); },
-    campout() { land({ entries: [], camp: { state: 1, tile: c.dest.tile, troops: 1200 }, siteMirror: Array.from({ length: 12 }, () => ({ state: 1, faction: 0, garrison: 100n })) }); },
+    campout() { land({ entries: own, camp: { state: 1, tile: c.dest.tile, troops: 1200 }, siteMirror: Array.from({ length: 12 }, () => ({ state: 1, faction: 0, garrison: 100n })) }); },
     sending() { hold(c, 'sendingArrival', w); hold(c, 'sending', true); hold(c, 'step', 'saved'); },
     unsent() { hold(FS, 'notice', { ok: false, text: '' }); hold(FS, 'lastAct', { name: 'march-send' }); },
     local() { waits(false); }, localwaits() { waits(false); hold(c, 'pending', { untilBell: bell - 1 }); },

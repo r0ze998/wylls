@@ -9,7 +9,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHeadlessMatch } from '../mcp/headless-match.mjs';
-import { FOG_RULES } from '../../permutation-server/web/frontier/map/fog.mjs';
+import * as W from '../screens/world.mjs';
+import { kernel } from '../screens/kernel.mjs';
+import { FOG_RULES, nationAnchors, nationSources } from '../../permutation-server/web/frontier/map/fog.mjs';
+import { anchorsOf } from '../../permutation-server/web/frontier/map/survey.mjs';
+import { smallSight, SMALL_START } from '../../permutation-server/web/frontier/smallstart.mjs';
+import { decodeOverview } from '../../permutation-server/web/frontier/herald.mjs';
+import { hexDistance, tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
+import { allyNations } from '../demo/src/warvisuals.mjs';
 import { inboundOf, stoodOf } from '../screens/demodefence.mjs';
 import { goalAlerts, alertNotice, alertsNotice, WARNING, toldRecord, restoredPrev, cardModel, castleRows, takeLateWords, TEXT } from '../demo/src/goalhud.mjs';
 import { lateWords, stoodGroups } from '../demo/src/goalwords-late.mjs';
@@ -30,6 +37,74 @@ test('who is on the way to a castle of mine is told by the village\'s own rule: 
   assert.equal(at(40, march(), p => p === FROM).length, 1, 'its village is in sight: told at once');
   // not a march to somewhere else, to a castle another nation holds, nor the nation's own
   assert.deepEqual([march({ dest: { p: 1, q: 0, tile: 31 } }), march({ dest: { p: 4, q: 0, tile: 30 } }), march({ nation: 0 }), march({ troops: 0 })].map(m => at(45, m).length), [0, 0, 0, 0]);
+});
+
+// (the check of the branch, 2026-12-26: a truce partner's villages looked for the player, whose map never shows what they see; and 7 of 925 warnings
+//  named an arrival on turn 76 to 79 of 75. Every rival is held by the test here, so the armies are the test's own)
+/** A War of `nation` in which no rival moves by itself: `{live, step(), T(), post(body)}`. */
+async function quiet({ seed = 1, nation = 0 } = {}) {
+  const { live, port } = await createHeadlessMatch({ seed, nation }), post = async body => { const r = (await live.relay('POST', '/gw/f/sample/pact', body)).body; assert.equal(r.ok, true, JSON.stringify(r)); return r; };
+  for (let n = 0; n < 6; n++) if (n !== nation) await post({ op: 'hold', nation: n, kind: 'agent' });
+  const T = () => live.goal().turn - live.goal().posted;
+  return { live, T, post, step: () => step(port), until: async t => { while (T() < t) await step(port); },
+    /** Nation `n` sets out for the player's own castle on the next turn; → where from, when it arrives and what was told that turn. */
+    async sends(n, troops = 100) {
+      const c = live.goal().castles[nation], had = live.records(-1).length;
+      await post({ op: 'seat', nation: n, do: 'march', p: c.p, q: c.q, tile: c.tile, troops });
+      await step(port);
+      const f = live.records(-1).slice(had).find(x => x.kind === 30)?.fields, g = live.goal();
+      assert.ok(f, `nation ${n} set out`);
+      return { from: { p: f.origin_p, q: f.origin_q, tile: f.origin_tile }, takes: f.arrive_bell - g.turn, arrive: f.arrive_bell, told: (g.inbound ?? []).some(x => x.host === String(f.host_id)) };
+    } };
+}
+/** Whether the page's own map shows that place now, by the page's own modules (app.mjs: the survey's input, and an ally's villages in allyAnchors). */
+function mapShows(live, at) {
+  const { me, land } = live.summary(), terrainOf = (p, q) => kernel().call('generate_province', { ring_seed: W.seasonRecord().rings.find(r => r.d === Math.max(Math.abs(p), Math.abs(q), Math.abs(p + q))).seed, p, q }).value.terrain;
+  const anchors = anchorsOf({ villages: [{ p: me.village[0], q: me.village[1], tile: me.tile, tier: me.tier, sight: smallSight(me.tier) }], hosts: me.hosts.filter(h => h.state === 1).map(h => ({ p: h.province[0], q: h.province[1], tile: h.tile, unit: h.unit })),
+    extraAnchors: [...land.tiles.map(x => ({ ...tileHex(x.p, x.q, x.tile), radius: SMALL_START.ownTileSight })), ...allyNations(live.goal()).flatMap(f => nationAnchors(nationSources({ overviews: new Map([0, 1, 2].map(d => [d, decodeOverview(W.overview(d))])), faction: f, terrainOf })))] });
+  const h = tileHex(at.p, at.q, at.tile);
+  return anchors.some(a => hexDistance(a.q, a.r, h.q, h.r) <= a.radius);
+}
+
+test('an army is told as it sets out only where the player\'s own map shows it: an ally\'s villages look for the player, a truce partner\'s never', async () => {
+  const got = [];
+  // (Fjordal's villages stand beside Dunmar's; two nations whose own neighbours stand beside the army; and one nobody sees)
+  for (const [nation, from, partner, pact] of [[0, 3, 5, 'ally'], [0, 3, 5, 'truce'], [0, 3, 5, null], [2, 1, 5, null], [2, 3, 5, 'ally'], [2, 3, 5, 'truce'], [4, 1, 2, 'ally'], [4, 1, 2, 'truce']]) {
+    const w = await quiet({ nation });
+    await w.until(10);
+    if (pact) {
+      const { offer } = await w.post({ op: 'offer', to: partner, kind: pact, ...(pact === 'ally' ? { share_pct: 20 } : {}) });
+      await w.post({ op: 'seat', nation: partner, do: 'accept', offer: offer.id });
+      await w.step();
+      assert.deepEqual(w.live.goal().pact.pacts.map(x => x.kind), [pact]);
+    }
+    const m = await w.sends(from), shows = mapShows(w.live, m.from);
+    assert.ok(m.takes > FOG_RULES.incomingTurns, `${m.takes} turns on the road`);
+    assert.equal(m.told, shows, `nation ${nation}, ${pact ?? 'no pact'} with ${partner}: ${m.told ? 'told' : 'not told'}, and the map ${shows ? 'shows' : 'does not show'} where it set out`);
+    got.push([pact, m.told]);
+    // … and every one three turns before it arrives, seen or not
+    while (w.live.goal().turn < m.arrive - FOG_RULES.incomingTurns) await w.step();
+    assert.equal(w.live.goal().inbound?.length, 1);
+  }
+  assert.deepEqual(got, [['ally', true], ['truce', false], [null, false], [null, false], ['ally', true], ['truce', false], ['ally', true], ['truce', false]]);
+});
+
+test('no army is told that arrives after the war\'s last turn; one that arrives on it is fought, and told', async () => {
+  const w = await quiet();
+  await w.until(71);
+  const last = await w.sends(2, 600), g = w.live.goal();
+  assert.deepEqual([last.arrive - g.posted, last.told], [75, true], 'on the last turn');
+  const late = await w.sends(4, 600);
+  assert.deepEqual([late.arrive - g.posted, late.told], [76, false], 'a turn after it');
+  while (!w.live.goal().result) {
+    assert.deepEqual((w.live.goal().inbound ?? []).map(x => x.arrive - g.posted), w.T() <= 75 ? [75] : [], `turn ${w.T()}`);   // (the last turn's battles are fought in the step after it)
+    await w.step();
+  }
+  assert.equal(w.live.goal().castles[0].holder, 2, 'the battle of the last turn counts');
+  // … nor one on its way to the untrodden marker (this match named two on turn 70, for turn 76)
+  const { live, port } = await createHeadlessMatch({ seed: 4, nation: 4 }), named = [];
+  while (!live.goal().result) { await step(port); const r = live.goal(); named.push(...r.exploration.inbound.filter(x => x.arrive !== null).map(x => x.arrive - r.posted)); }
+  assert.ok(named.length > 5 && Math.max(...named) <= 75, `named for the turns ${[...new Set(named)].join(', ')}`);
 });
 
 test('over whole matches: every castle the nation lost was announced first, two or three turns before, with the troops that came', async () => {

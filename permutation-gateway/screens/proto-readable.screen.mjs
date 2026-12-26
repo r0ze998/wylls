@@ -77,7 +77,8 @@ async function put(state) {
   const own = (more = {}, slot = 5) => { const b = banner(land, { slot, ...more }); me.banners.push({ p: h.p, q: h.q, slot, pole: b.pole, tiles: b.tiles.length, frayed: b.frayed }); return b; };
   const away = () => { banner(other, { slot: 6, pole: 47, tiles: [47, 46, 48] }); me.banners.push({ p: 1, q: 1, slot: 6, pole: 47, tiles: 3, frayed: false }); };
   const threat = { host: '1', nation: 5, sinceTurn: r - 2, canTakeAtTurn: r + 36, onlyPull: null };
-  let pop = null, hand = {}, place = null, selected = null, tile = is('tile', 'province') ? h.tile : at;
+  // (under a march order the army stays where the order found it: the page closes the card of an army that has moved — screens/march.mjs draftHostNow)
+  let pop = null, hand = {}, place = null, selected = null, tile = is('tile', 'province') ? h.tile : is('order') ? FS.compose.host.tile : at;
   const can = { ok: true, size: 10, tiles: [...patch, 32], trail: [32, 24], price: 24, waitTurns: 0 };
   if (is('plate-full', 'plate-count', 'strip-answer')) { me.tiles = 127; me.villageTiles = 19; me.perTurn = 127; me.shareOfNation = .124; own(); me.nextPrice = 24; me.cap = 9; }
   if (is('plate-full', 'plate-count')) while (me.banners.length < 9) me.banners.push({ p: me.banners.length < 2 ? h.p : 1, q: me.banners.length < 2 ? h.q : 1, slot: 7 + me.banners.length, pole: 0, tiles: 12, frayed: false });

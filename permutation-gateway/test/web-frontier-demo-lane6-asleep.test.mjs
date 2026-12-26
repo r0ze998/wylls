@@ -14,6 +14,7 @@ import { kernel } from '../screens/kernel.mjs';
 import { tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { pack, encodePath, commit, ctHash } from '../../permutation-server/web/frontier/seal.mjs';
 import { toBase64 } from '../../permutation-server/web/sdk/bytes.mjs';
+import * as book from '../../permutation-server/web/frontier/marchbook.mjs';
 
 const KEEP = '/gw/f/sample/keep', { wallet: WALLET } = await W.viewer({ keyless: true });
 let seq = 0;
@@ -96,6 +97,44 @@ test('the world keeps only what opens a march that is out, and tells nobody of i
   assert.equal((await w.live.relay('POST', KEEP, m.body)).body.ok, true, 'left twice is left once');
   assert.equal(w.live.orders.length, n, 'it is no order of the player\'s');
   assert.equal(JSON.stringify([w.live.goal(), w.live.summary()], (k, v) => (typeof v === 'bigint' ? String(v) : v)), before, 'nothing on the page changes');
+});
+
+/** The page's own way of an order (demo/src/boot.mjs `route`, with what it does right after a march), cut out and run in front of a world: `serve` is the world's answer. */
+function pageRoute({ live, storage, online = false, name = 'Depart' }) {
+  const src = readFileSync(new URL('../demo/src/boot.mjs', import.meta.url), 'utf8'), from = src.indexOf('const KEEP_PATH = '), to = src.indexOf('async function serve(');
+  assert.ok(from > 0 && to > from, 'the part is where it was');
+  const inputs = [], log = { errors: [] }, SAVER = { post: (method, path, body, run) => { inputs.push({ method, path, body }); return run(); } };
+  const route = new Function('ONLINE', 'LS', 'loadBook', 'revealMaterial', 'SAVER', 'ready', 'serve', 'log', `${src.slice(from, to)}; return route;`)(online, storage, book.loadBook, book.revealMaterial, SAVER, async () => ({ live }),
+    // (the world writes every order it took into its list: screens/liveworld.mjs relay)
+    async method => { if (method === 'POST') live.orders.push({ name, ok: true, turn: live.turn() }); return { status: 200, body: { ok: true } }; }, log);
+  return { inputs, log, order: () => route('POST', new URL('http://x/wylls/gw/f/relay'), '{}'), look: () => route('GET', new URL('http://x/wylls/h/season')) };
+}
+/** This browser's storage with one march in the page's own book, under the page's own key. */
+function browserWith(host, m, more = {}) {
+  const s = {}, B = x => Uint8Array.from(Buffer.from(x, 'base64')), storage = Object.create({ getItem: k => s[k] ?? null });
+  const entry = { ...book.entryOf({ host: host.id, transitSlot: m.body.transit_slot, departBell: 0, arriveBell: m.arrive, holding: m.body.holding, plain: B(m.body.plain_b64), salt: B(m.body.salt_b64), commit: new Uint8Array(32), sealRoot: new Uint8Array(32), ctHash: B(m.body.ct_hash_b64), round: 1, tip: '1' }), state: 'sent', ...more };
+  s[book.bookKey({ cluster: 'sample', programId: 'p', seasonId: 1 }, WALLET)] = JSON.stringify([entry]);
+  s['wylls-bgm:v1'] = '{}';
+  for (const k of Object.keys(s)) storage[k] = s[k];
+  return storage;
+}
+
+test('the page itself leaves a march with the world, from its own book: put to sleep right after, its army is let in', async () => {
+  const w = await ready(), m = depart(w), page = pageRoute({ live: w.live, storage: browserWith(w.host, m) });
+  assert.deepEqual(await page.look(), { status: 200, body: { ok: true } });
+  assert.deepEqual(page.inputs, [], 'a look leaves nothing');
+  assert.equal((await page.order()).body.ok, true);
+  assert.deepEqual(page.inputs.map(x => [x.method, x.path]), [['POST', KEEP]]);
+  await page.order();
+  assert.deepEqual([page.inputs.length, page.log.errors], [1, []], 'once, and nothing went wrong');
+  for (let k = 0; k < 14; k++) await w.step();   // the page asks for nothing more
+  assert.notEqual(outcome(w.live, w.host.id).outcome, ROUTED);
+  // a march that is over, one already opened, a room, or an order that was no march: nothing is left
+  for (const [more, ...how] of [[{ state: 'revealed' }], [{ arriveBell: 1 }], [{}, { online: true }], [{}, { name: 'Harvest' }]]) {
+    const x = await ready(), y = depart(x), p = pageRoute({ live: x.live, storage: browserWith(x.host, y, more), ...how[0] });
+    await p.order();
+    assert.deepEqual(p.inputs, [], JSON.stringify([more, how]));
+  }
 });
 
 test('the demo page leaves it right after a march is sent: solo only, through the save\'s own input list', () => {

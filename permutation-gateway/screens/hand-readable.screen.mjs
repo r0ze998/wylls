@@ -11,7 +11,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
-import { noLines } from './until.mjs';
+import { still } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null, ONLY = process.env.ONLY?.split(',') ?? null;
@@ -158,7 +158,7 @@ describe('the hand', { concurrency: 4 }, () => { for (const [name, width, height
       await page.goto(`${NK.pageBase(port)}/frontier/index.html`);
       await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
       await page.waitForTimeout(1500);
-      await noLines(page);
+      await still(page);   // (this world stands still: the page would read it every 2 s and draw it over the state put in)
       for (const [state, sign] of Object.entries(STATES)) {
         if (ONLY && !ONLY.includes(state)) continue;
         // (the page reads its records again on its own time and may draw them over the state: put again until it stands)
@@ -200,7 +200,7 @@ describe('the training card on a low phone, before the first troops', () => { fo
       const page = await ctx.newPage(), found = [];
       await page.goto(`${NK.pageBase(port)}/frontier/index.html`, { timeout: 60_000 });
       await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
-      await page.waitForTimeout(1500); await noLines(page);
+      await page.waitForTimeout(1500); await still(page);
       // (`formed`: every troop stands in a host on the tile, so the bar has a row of hosts too. Neither state is in the list above: "0 in reserve" on the pressed key is as pale there as "Up to 400" is, see LEFT)
       for (const [state, sign] of [['train-bare', '#hand:not(:has(.hand-chips .hand-chip)) .hand-muster .hand-why'], ['train-formed', '#hand:has(.hand-chips .hand-chip) .hand-muster .hand-why']]) for (const [width, height] of [[320, 568], [344, 560], [360, 560], [375, 553], [390, 664]]) {
         await page.setViewportSize({ width, height }); let m = null;
@@ -222,7 +222,7 @@ describe('a card with a place beside its title', () => { for (const lang of ['ja
       const page = await ctx.newPage(), found = [];
       await page.goto(`${NK.pageBase(port)}/frontier/index.html`, { timeout: 60_000 });
       await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
-      await page.waitForTimeout(1500); await noLines(page);
+      await page.waitForTimeout(1500); await still(page);
       for (const [width, height] of [[320, 568], [330, 620], [360, 640], [374, 667], [375, 667]]) {
         await page.setViewportSize({ width, height }); let m = null;
         for (let i = 0; i < 5 && !m; i++) { await page.evaluate(put, 'muster'); if (await page.locator('#hand-pop:not([hidden]) .step-btn').count() === 2) m = await page.evaluate(low); }

@@ -87,6 +87,27 @@ test('no part of the demo world settles one store alone, or a village without it
   for (const f of ['../screens/liveworld.mjs', '../screens/personaworld.mjs']) assert.deepEqual(src(f).match(/R\.(settleAccrual|settleHolding|accrualAt)\(/g), null, f);
 });
 
+// (the check of the branch, 2026-12-26: a gift that settled only the receiver's Food was noticed by nobody. Two people in one War, so that the
+//  receiver's stores can be read)
+test('a gift of food: the village that gets it is settled as a whole, with what its finished buildings made', async () => {
+  const run = async gift => {
+    const { live, port } = await createHeadlessMatch({ seed: 3, nation: 0 }), post = async body => { const r = (await live.relay('POST', '/gw/f/sample/pact', body)).body; assert.equal(r.ok, true, JSON.stringify(r)); };
+    let n = 0;
+    const step = () => port.submit({ requestId: `lane6-gift-${String(n).padStart(4, '0')}`, turn: port.state().match.turn, orders: [], commit: ++n > 0 });
+    const other = () => live.testPlay.seats().find(x => x.nation === 3).stores, seen = [];
+    assert.equal(live.testPlay.openMatch({ nations: [0, 3], view: 0 }).ok, true);
+    for (const item of [0, 1]) await post({ op: 'live', nation: 3, do: 'build', item });      // (a Farm and a Lumber camp, done some turns later)
+    for (let k = 0; k < 14; k++) await step();
+    if (gift) await post({ op: 'gift', to: 3, goods: 50 });
+    seen.push(other());
+    for (let k = 0; k < 6; k++) await step();
+    seen.push(other());
+    return seen;
+  };
+  const [given, plain] = [await run(true), await run(false)];
+  for (const k of [0, 1]) assert.deepEqual(given[k].map((v, r) => v - plain[k][r]), NAMES.map((_, r) => (r === RES.Food ? 50 : 0)), `${k ? 'six turns later' : 'at once'}: the food given, and nothing else won or lost`);
+});
+
 // ------------------------------------------------------------------ in the War the page plays
 /** A War with two buildings ordered at the start and nothing after: `{live, port, step(orders), truth()}`. */
 async function war({ seed = 3, nation = 0, first }) {

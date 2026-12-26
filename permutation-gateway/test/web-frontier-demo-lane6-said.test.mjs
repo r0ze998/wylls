@@ -148,6 +148,11 @@ test('from turn 52 on a castle taken cannot be held for 24 turns: said once, on 
   assert.match(took(51).en, /Hold it for 24 turns and it counts toward your win\.$/);
   assert.match(took(52).en, /The war ends before it can be held for 24 turns\. Held to the end, it counts half in the final ranking\.$/);
   assert.match(took(52).ja, /戦争が終わるまでに24ターンは守れません。終わりまで持っていれば、最後の順位で半分に数えます。$/);
+  // (the check of the branch, 2026-12-26: "holds 2 of the 3 flag castles … will soon race to win" was said after turn 51 too) a rival one
+  // castle short is told while it can still win; one that has them all is told to the end, with what is true of it
+  const rival = (T, k) => { const prev = structuredClone(at(war, T - 1)), g = structuredClone(at(war, T)), of = r => r.progress.find(x => x.nation === 4); of(prev).captured = k - 1; Object.assign(of(g), { captured: k, reachAt: k > 2 ? g.turn + 24 : null }); return told(prev, g).filter(x => x.kind === 'near' || x.kind === 'full'); };
+  assert.match(rival(51, 2)[0].en, /Ember/); assert.equal(rival(51, 2)[0].kind, 'near');
+  for (const T of [52, 60, 73]) { assert.deepEqual(rival(T, 2), [], `turn ${T}`); assert.deepEqual(rival(T, 3).map(x => x.kind), ['full'], `turn ${T}`); }
 });
 
 // ------------------------------------------------------------------ the page's own orders
