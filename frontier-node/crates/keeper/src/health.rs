@@ -15,7 +15,7 @@
 //! - [`Settling`]: the last settled turn, how many turns are over and not
 //!   settled, the worst Province, and the pace per hour;
 //! - why nothing goes out ([`Health::trouble`]), and the marches that were
-//!   not revealed in time ([`Lost`]);
+//!   not revealed in time or that the program refused ([`Lost`]);
 //!
 //! and says them where an operator looks: one log line per turn, a line at
 //! once when the level changes, a repeated line while it is critical
@@ -669,7 +669,8 @@ pub struct Reading<'a> {
     pub landed: Vec<(&'a str, u64)>,
 }
 
-/// Marches whose window closed before their Reveal had landed.
+/// Marches whose window closed before their Reveal had landed, and those that
+/// can have none.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Lost {
     /// (these lose half their troops)
@@ -679,6 +680,11 @@ pub struct Lost {
     pub wide: u64,
     /// When the last of these windows closed.
     pub last_at: Option<i64>,
+    /// The program refused their Reveal for good, or none can be made of what
+    /// the player sealed. They lose as much as the others. A few are marches
+    /// that break the rules. Every march of a turn: this keeper does not fit
+    /// the program, and nothing else would say it (it settles turns and pays).
+    pub refused: u64,
 }
 
 impl Lost {
@@ -687,7 +693,12 @@ impl Lost {
     }
 
     pub fn json(&self) -> Value {
-        json!({"ordinary": self.ordinary, "wide": self.wide, "last_at": self.last_at})
+        json!({
+            "ordinary": self.ordinary,
+            "wide": self.wide,
+            "last_at": self.last_at,
+            "refused": self.refused,
+        })
     }
 }
 
@@ -721,6 +732,9 @@ pub struct Health {
     said_trouble: Option<(&'static str, Instant)>,
     pub lost: Lost,
     said_lost: u64,
+    said_refused: u64,
+    /// Why the last one was refused.
+    refusal: String,
     /// Up to this chain time every closed window has been looked at: by the
     /// keeper before this one (its last lost marches are not said again), and
     /// by this one.
@@ -758,6 +772,8 @@ impl Health {
             said_trouble: None,
             lost: Lost::default(),
             said_lost: 0,
+            said_refused: 0,
+            refusal: String::new(),
             judged: None,
             judged_to: None,
             undecided: None,
@@ -848,6 +864,12 @@ impl Health {
         self.lost.last_at = self.lost.last_at.max(Some(at));
     }
 
+    /// The Reveal of a march is refused for good, or cannot be made.
+    pub fn march_refused(&mut self, why: String) {
+        self.lost.refused += 1;
+        self.refusal = why;
+    }
+
     /// What keeps the keeper from its work: a word, a sentence, and since
     /// when. A history it cannot follow counts at once (only another program
     /// can go on), and so do the journal's errors (nothing is ever sent that
@@ -917,6 +939,15 @@ impl Health {
                 self.lost.ordinary, self.lost.wide
             ));
             self.said_lost = self.lost.all();
+            self.filed = None;
+        }
+        let new = self.lost.refused - self.said_refused;
+        if new > 0 {
+            self.say(format!(
+                "WARNING: marches that cannot be revealed: {new}, the last one because of: {}. Since the keeper started: {}. A few break the rules; if it is every march, this keeper does not fit the program",
+                self.refusal, self.lost.refused
+            ));
+            self.said_refused = self.lost.refused;
             self.filed = None;
         }
     }
@@ -1903,8 +1934,21 @@ mod tests {
         }
         let line = h.lines.back().unwrap();
         assert!(line.contains("window closed: 3."), "{line}");
-        let v = json!({"ordinary": 1, "wide": 2, "last_at": 1_250});
+        let v = json!({"ordinary": 1, "wide": 2, "last_at": 1_250, "refused": 0});
         assert_eq!(h.json(1_300)["lost"], v);
+        // And two that can have no Reveal.
+        for why in ["Path", "error 6999"] {
+            h.march_refused(why.into());
+        }
+        for _ in 0..2 {
+            h.beat(facts(Money::default(), 1_310));
+        }
+        let lines = h.lines.iter().filter(|l| l.contains("cannot be revealed"));
+        let lines: Vec<&String> = lines.collect();
+        assert_eq!(lines.len(), 1);
+        let want = "revealed: 2, the last one because of: error 6999. Since the keeper started: 2.";
+        assert!(lines[0].contains(want), "{lines:?}");
+        assert_eq!(h.json(1_310)["lost"]["refused"], 2);
         // The next process knows up to when this one had looked.
         let mut next = health();
         next.judged = Some(1_150);

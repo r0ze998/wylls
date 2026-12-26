@@ -28,5 +28,5 @@
     "turns_per_hour": null
   },
   "stuck": null,
-  "lost": { "ordinary": 0, "wide": 0, "last_at": null }
+  "lost": { "ordinary": 0, "wide": 0, "last_at": null, "refused": 0 }
 }

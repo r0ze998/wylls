@@ -1064,6 +1064,13 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         for closed in std::mem::take(&mut self.expeditions.lost) {
             self.health.march_lost(closed, true);
         }
+        for why in std::mem::take(&mut self.play.refusals) {
+            self.health.march_refused(why);
+        }
+        #[cfg(feature = "playable-lane")]
+        for why in std::mem::take(&mut self.expeditions.refusals) {
+            self.health.march_refused(why);
+        }
         self.see_world();
         self.health
             .beat_from(fresh, &self.engine, &self.payers, self.journal.as_ref());
@@ -3511,7 +3518,11 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         let stuck = self.health.stuck_json()["secs"].as_u64().unwrap_or(0);
         line("frontier_keeper_stuck_seconds", stuck.to_string());
         let lost = self.health.lost;
-        for (kind, n) in [("ordinary", lost.ordinary), ("wide", lost.wide)] {
+        for (kind, n) in [
+            ("ordinary", lost.ordinary),
+            ("wide", lost.wide),
+            ("refused", lost.refused),
+        ] {
             let name = format!("frontier_keeper_marches_lost{{kind=\"{kind}\"}}");
             line(&name, n.to_string());
         }
