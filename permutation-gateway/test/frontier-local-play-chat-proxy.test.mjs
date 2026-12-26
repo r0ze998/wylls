@@ -1,22 +1,25 @@
 // The local-play world proxy and the herald's nation chat (frontier-node/crates/herald/src/chat.rs; owner Q-PT-11 (a)):
 // the page's three chat POSTs (each with its preflight), the chat's public info read and its live socket are passed on
 // to the HERALD (never the relay); the operator's `/h/chat/admin/*` paths, a GET of a chat write and any other chat path
-// are not. Ports 41530–41533 (the nation-chat run's range), never the launcher tests' 41920–41989.
+// are not. Loopback only, on ports the OS assigns (they were fixed, 41530–41533: on Linux any other program may hold one of those).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
 import { createWorldProxy, WORLD_CHAT_POST_ROUTES, WORLD_CHAT_WS_ROUTE, WORLD_CHAT_INFO_ROUTE, WORLD_POST_ROUTES } from '../src/frontier/local-play-launcher.mjs';
 
-const PROXY = 41530, HERALD = 41531, LAUNCHER = 41532, RELAY = 41533;
+const LAUNCHER = 41532;   // (the launcher's Origin only, never bound)
 const ORIGIN = `http://localhost:${LAUNCHER}`;
+// The proxy checks the Host header against the port it was made with: it is made with port 0, listens on port 0, and every request says localhost:0.
+const PROXY_HOST = 'localhost:0';
+let PROXY = 0;   // (the port it got, from setup)
 
-function listen(server, port) { return new Promise((res, rej) => { server.once('error', rej); server.listen(port, '127.0.0.1', res); }); }
+function listen(server) { return new Promise((res, rej) => { server.once('error', rej); server.listen(0, '127.0.0.1', () => res(server.address().port)); }); }
 function close(server) { return new Promise(r => { server.closeAllConnections?.(); server.close(() => r()); }); }
 
 function request(method, path, body = null, headers = {}) {
   return new Promise((resolve, reject) => {
-    const r = http.request({ host: '127.0.0.1', port: PROXY, method, path, headers: { host: `localhost:${PROXY}`, ...headers, ...(body !== null ? { 'content-length': Buffer.byteLength(body) } : {}) }, agent: false }, res => {
+    const r = http.request({ host: '127.0.0.1', port: PROXY, method, path, headers: { host: PROXY_HOST, ...headers, ...(body !== null ? { 'content-length': Buffer.byteLength(body) } : {}) }, agent: false }, res => {
       let b = ''; res.setEncoding('utf8'); res.on('data', d => { b += d; }); res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: b }));
     });
     r.on('error', reject); r.end(body ?? undefined);
@@ -30,16 +33,18 @@ async function setup(t) {
   });
   const herald = fake('herald'), relay = fake('relay');
   herald.on('upgrade', (req, socket) => { seen.upgrades.push(req.url); socket.end('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n'); });
-  await listen(herald, HERALD); await listen(relay, RELAY);
-  const proxy = createWorldProxy({ port: PROXY, targetPort: HERALD, launcherPort: LAUNCHER, relayPort: RELAY });
-  await listen(proxy, PROXY);
-  t.after(async () => { await proxy.closeNow(); await close(herald); await close(relay); });
+  let proxy = null;
+  // (registered before the first one opens: a server left open by a failure keeps this file, and every result behind it, waiting for ever)
+  t.after(async () => { await proxy?.closeNow(); await close(herald); await close(relay); });
+  const targetPort = await listen(herald), relayPort = await listen(relay);
+  proxy = createWorldProxy({ port: 0, targetPort, launcherPort: LAUNCHER, relayPort });
+  PROXY = await listen(proxy);
   return seen;
 }
 
 function upgrade(path, origin = ORIGIN) {
   return new Promise((resolve, reject) => {
-    const s = net.connect(PROXY, '127.0.0.1', () => s.write(`GET ${path} HTTP/1.1\r\nHost: localhost:${PROXY}\r\nOrigin: ${origin}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`));
+    const s = net.connect(PROXY, '127.0.0.1', () => s.write(`GET ${path} HTTP/1.1\r\nHost: ${PROXY_HOST}\r\nOrigin: ${origin}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`));
     let got = ''; s.setEncoding('utf8');
     s.on('data', d => { got += d; if (got.includes('\r\n\r\n')) { s.destroy(); resolve(got.split(' ')[1]); } });
     s.on('error', reject); s.on('close', () => resolve(got.split(' ')[1] ?? 'closed'));
