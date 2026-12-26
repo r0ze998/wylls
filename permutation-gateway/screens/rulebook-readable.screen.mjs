@@ -158,7 +158,7 @@ describe("the rulebook's numbers", { concurrency: 8 }, () => { for (const place 
   try {
     await NK.prepare(ctx, srv.viewer, { lang }); await ctx.addInitScript(quiet);
     const page = await ctx.newPage(), errors = [], found = [], under = [], log = {}; page.on('pageerror', e => errors.push(String(e)));
-    await page.goto(`${NK.pageBase(port)}/frontier/index.html`);
+    await page.goto(`${NK.pageBase(port)}/frontier/index.html`, { timeout: 60_000 });   // (eight pages at once: more than 30 s on a busy machine)
     await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
     await page.waitForTimeout(1500); await page.evaluate(dress, ''); await noLines(page);   // (a busy machine answers late: the page says that its records are old, over the build list)
     {
