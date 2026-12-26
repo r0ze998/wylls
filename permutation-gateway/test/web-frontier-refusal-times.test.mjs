@@ -61,8 +61,8 @@ test('before the sentences are here (their file comes after the first load, or f
   globalThis.__wyllsDemo = {}; assert.equal(loadAgainTexts(() => assert.fail('the demo asks for nothing')), null); delete globalThis.__wyllsDemo;
   let drawn = 0; const a = loadAgainTexts(() => { drawn++; }); assert.equal(loadAgainTexts(), a, 'one request at a time');
   await a; assert.equal(drawn, 1); assert.equal(typeof againTexts.refusedNow, 'function'); assert.equal(loadAgainTexts(), null, 'here: not asked again');
-  // the page asks for them as it starts, and again at a refusal and while nobody can start, should that have failed
-  assert.equal((CTL.match(/  loadAgainTexts\(\(\) => invalidate\('panel'\)\);/g) ?? []).length, 3);
+  // the page asks for them as it starts, and again at a refusal, while nobody can start and while an order waits for its key, should that have failed
+  assert.equal((CTL.match(/  loadAgainTexts\(\(\) => invalidate\('panel'\)\);/g) ?? []).length, 4);
 });
 
 test('a refused join says when the next one can be made, rounded up to the minute, in the player\'s own clock', async () => {

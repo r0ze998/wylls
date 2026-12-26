@@ -356,6 +356,8 @@ export function guestMarchText(r) {
   const g = GROUP_OF[code];
   return g ? () => SAY[g](r) : null;
 }
+/** The march was taken back before anything was sent (controller.mjs marchKeyEnded). */
+export const guestStoppedText = SAY.stopped;
 /** Sent, perhaps sent, or still in the relay's line — not known which —: it is looked for on its own; nothing to press. */
 export const guestHeldText = () => L`進軍の命令が世界に届いたかどうかを、まだ確かめられていません。自動で確かめています。送り直す必要はありません。`;
 

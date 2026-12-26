@@ -28,6 +28,7 @@ export default {
   'この村は、いまは別の鍵で動いています。このブラウザからは送れません。': 'This village is run with another key now, so this browser cannot send its orders.',
   'この村を動かす鍵の期限が切れています。': 'The key that runs this village has run out.',
   '少し待ってから、もう一度押してください。': 'Wait a little, then press again.',
+  '先に、この村を動かす鍵の期限を延ばしています…': 'First giving the key that runs this village more time…',
   '命令が世界に届いたかどうかは、まだわかりません。': 'Whether the order reached the world is not known yet.',
   '届いていれば、少したつと画面に出ます。出なければ、もう一度押してください。': 'If it did, it shows here in a moment; if it does not, press again.',
   'この命令は、世界に受け付けられませんでした。何も変わっていません。': 'The world did not accept this order, and nothing has changed.',

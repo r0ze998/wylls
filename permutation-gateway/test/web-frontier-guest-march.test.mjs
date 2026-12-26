@@ -15,9 +15,10 @@ import * as book from '../../permutation-server/web/frontier/marchbook.mjs';
 import { devnetMarchLane, memoryStorage, postLocalMarch } from '../../permutation-server/web/frontier/flocalplay-march.mjs';
 import { DEVNET_SPONSORED_MARCH_PATH, DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA } from '../../permutation-server/web/frontier/fsponsored-act.mjs';
 import { SPONSORED_MARCH_PARTS, guestMarchClosedText } from '../../permutation-server/web/frontier/fguest-act.mjs';
+import * as localAct from '../../permutation-server/web/frontier/flocalplay-act.mjs';
 import { devnetPlayOf } from '../../permutation-server/web/frontier/fdevnetplay.mjs';
 import { createSponsoredMarchSender, SPONSORED_MARCH_NOT_SENT, GUEST_LOOK_EVERY_MS, GUEST_OVER_FROM_MS, GUEST_UNSEEN_MS,
-  GUEST_MARCH_CLOSED, guestMarchAnswer, guestMarchText, guestHeldText, guestLookText, guestLookNotice, guestLookAnswer, guestLookGone, guestOrderCard, guestSend, use } from '../../permutation-server/web/frontier/fguest-march.mjs';
+  GUEST_MARCH_CLOSED, guestMarchAnswer, guestMarchText, guestHeldText, guestLookText, guestLookNotice, guestLookAnswer, guestLookGone, guestOrderCard, guestSend, guestStoppedText, use } from '../../permutation-server/web/frontier/fguest-march.mjs';
 import { TRANSIT_OUTCOMES } from '../../permutation-server/web/frontier/flog.mjs';
 import { failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
 import { statusOf, renderStatus } from '../../permutation-server/web/frontier/hud/status.mjs';
@@ -29,6 +30,7 @@ import { errorResponse } from '../src/routes/errors.mjs';
 import { addEnglish, setLang } from '../../permutation-server/web/lang.mjs';
 import MARCH_EN from '../../permutation-server/web/lang/en-frontier-march.mjs';
 import { loadAgainTexts } from '../../permutation-server/web/frontier/fagain-load.mjs';
+import { againTexts } from '../../permutation-server/web/frontier/fagain.mjs';
 import { hostId } from '../../permutation-server/web/frontier/faddr.mjs';
 import { baseProduction } from '../../permutation-server/web/frontier/fland.mjs';
 import { tipOptions } from '../../permutation-server/web/frontier/fmarch.mjs';
@@ -477,16 +479,17 @@ test('from the signature on "cancel" cannot take it back: the order goes out onc
   const said = [], other = guestSend(card, { compose: { sending: false } }, n => said.push(n)); other.putAway(); assert.deepEqual(said, []); assert.equal(other.leave(), true);
 });
 
-/** The page's own send and its card's "cancel", as controller.mjs has them, over the real march flow and the sender above. */
-function page(w) {
-  const cut = (a, b) => { const i = CTL.indexOf(a); assert.ok(i > 0, a); return CTL.slice(i, CTL.indexOf(b, i) + b.length); };
-  const body = cut('async function sendTheMarch() {', '\n}\n'), close = /\n  'compose-close': (\(\) => \{[^\n]+\}),\n/.exec(CTL)[1];
+/** A function of controller.mjs as it stands there, from its first words to its last line. */
+const cut = (a, b = '\n}\n') => { const i = CTL.indexOf(a); assert.ok(i > 0, a); return CTL.slice(i, CTL.indexOf(b, i) + b.length); };
+/** The page's own send and its card's "cancel", as controller.mjs has them, over the real march flow and the sender above. `key`: the renewal of the order key (fkeyrenew.mjs), a stand-in; without one the key runs. */
+function page(w, key = { over: () => false }) {
+  const body = ['async function sendTheMarch() {', 'async function keyWait() {', 'async function marchKeyEnded('].map(f => cut(f)).join(''), close = /\n  'compose-close': (\(\) => \{[^\n]+\}),\n/.exec(CTL)[1];
   const compose = { holding: { ...VILLAGE, gen: 0 }, host: { id: F.host_id, unit: 0, troops: 500, tile: 0 }, origin: { ...PROVINCE }, dest: { p: 1, q: 1, tile: 2 }, route: { secs: 1 }, arriveBell: 21 };
   const FS = { compose, inFlight: 0, holdings: [], provinces: new Map(), selected: 'here', tab: 'village', inspectOpen: true, notice: null }, notices = [], orders = [], fx = [];
   const names = { FS, localPlay: null, failed: r => { notices.push({ ok: false, ...r }); FS.notice = notices.at(-1); }, localPlayReadOnly: () => ({}), holdingByRef: () => ({ ...VILLAGE, gen: 0, tile: 9 }), activeHolding: () => null, guestMarchShut: () => false, io: { pinned: () => ({ addresses: A }) },
     composerArrival: () => ({}), composerMarch: () => ({ earliest: 20, arriveBell: 21 }), invalidate: () => {}, fxSeq: 0, fxEmit: (k) => fx.push(k), marchScope: () => null, devnetOwn: () => ({}), devnetMarchSenderNow: async () => ({ guest: true, book: { flush: async () => {} }, sender: w.sender }), browserKeyNow: () => ({}), guestMarchStopped: () => false,
-    guestMarch: { guestMarchAnswer, guestLookNotice, GUEST_MARCH_CLOSED, guestSend }, guestSending: null, setNotice: n => { FS.notice = n; if (n) notices.push(n); }, done: text => { FS.notice = { ok: true, text }; notices.push(FS.notice); }, sealMarch: null, seasonRulesetHex: null, earliestBell: null, minLeadOf: null, now: () => 0, margin: () => 0, sendMarchRetrying: null, localMarchSenderNow: null, book, bookKey: null, accountsFor: null, ctx: null,
-    submit: null, track: null, loadEnvelope: null, nowBell: () => 18, busy: null, L: (s, ...v) => s.reduce((a, b, i) => a + v[i - 1] + b), fmtNum: String, orderOf: (...a) => a, orderUnconfirmed: (...a) => orders.push(['unconfirmed', ...a]), orderAnswered: (...a) => orders.push(['answered', ...a]), LOCAL_MARCH_ANSWERED: ['TransactionFailed', 'LocalMarchExpired'], departedText: () => 'left',
+    guestMarch: { guestMarchAnswer, guestLookNotice, GUEST_MARCH_CLOSED, guestSend, guestStoppedText }, guestSending: null, keyRenewal: key, orderScope: () => FS.player ?? 'me', loadAgainTexts: () => {}, againTexts, setNotice: n => { FS.notice = n; if (n) notices.push(n); }, done: text => { FS.notice = { ok: true, text }; notices.push(FS.notice); }, sealMarch: null, seasonRulesetHex: null, earliestBell: null, minLeadOf: null, now: () => 0, margin: () => 0, sendMarchRetrying: null, localMarchSenderNow: null, book, bookKey: null, accountsFor: null, ctx: null,
+    submit: null, track: null, loadEnvelope: null, nowBell: () => 18, busy: text => { FS.notice = { busy: true, text }; notices.push(FS.notice); }, L: (s, ...v) => s.reduce((a, b, i) => a + v[i - 1] + b), fmtNum: String, orderOf: (...a) => a, orderUnconfirmed: (...a) => orders.push(['unconfirmed', ...a]), orderAnswered: (...a) => orders.push(['answered', ...a]), LOCAL_MARCH_ANSWERED: ['TransactionFailed', 'LocalMarchExpired'], departedText: () => 'left',
     arrivalWindow: () => ({ min: 0 }), askMarchPays: () => {}, localMarchUnconfirmedText: null, recheckHeldMarch: null, localMarchRejectedText: null, refreshSoon: () => {}, pendingDriver: { cancel: () => {} },
     // (the march flow's own steps, with the sealing already done: `press` seals, keeps and hands over as fmarch.mjs sendMarch does)
     sendMarch: async (_m, deps) => { const r = await press(w, { depsFor: () => deps }); if (!r.ok) return { ok: false, step: 'sent', code: r.code, entry: w.entry() }; const t = await r.track(); return t.ok ? { ok: true, step: 'onChain', signature: r.signature, entry: w.entry() } : { ok: false, step: 'onChain', code: t.code, signature: r.signature, entry: w.entry() }; } };
@@ -512,6 +515,46 @@ test('the page: the card put away while the relay is still asked — "stopped, n
   assert.match(CTL, /guestOrderCard\(card, \{ tip: tipOptions\(FS\.season\)\[0\]\.lamports, left: !!FS\.compose && guestSending\?\.left === FS\.compose \}\)/);
   // (the card still open, as ever: put away by the success, the page on its map)
   const y = page(world()); await y.send(); assert.deepEqual([y.FS.compose, y.FS.tab, y.FS.selected, y.notices.at(-1).ok], [null, 'map', null, true]);
+});
+
+test('the page: a march pressed after the key\'s end waits for its renewal, and says so; then it goes, once. Refused: with the time, and nothing sent. The card put away meanwhile: stopped, nothing sent', async () => {
+  const wait = () => { const k = { asked: 0, over: () => !k.runs, ready: () => { k.asked++; return new Promise(r => { k.answer = no => { k.runs = no === null; r(no); }; }); } }; return k; };
+  // renewed: the march leaves
+  const w = world(), k = wait(), p = page(w, k), run = p.send(); await soon();
+  assert.equal(marchPosts(w).length, 0); assert.equal(p.compose.sending, true, 'its card shows that it is being sent'); assert.equal(p.FS.notice.busy, true); assert.match(plain(p.FS.notice.text, 'waits').ja, /鍵の期限を延ばしています/);
+  assert.match(String(renderStatus(statusOf(p.FS))), /鍵の期限を延ばしています/, 'said at the map, not "sealing"'); assert.doesNotMatch(String(renderStatus(statusOf(p.FS))), /封をしています|1\/4/);
+  p.send(); await soon(); assert.equal(k.asked, 1, 'a second press adds nothing');
+  k.answer(null); await run; assert.equal(marchPosts(w).length, 1); assert.equal(p.notices.at(-1).ok, true); assert.deepEqual([p.compose.sending, p.FS.inFlight, p.FS.compose], [false, 0, null]);
+  // not now
+  const x = world(), j = wait(), q = page(x, j), no = q.send(); await soon(); j.answer({ ok: false, code: 'SponsorActSessionExpired', retryAt: 7 }); await no;
+  assert.equal(marchPosts(x).length, 0); assert.deepEqual(q.notices.at(-1), { ok: false, code: 'SponsorActSessionExpired', retryAt: 7, unsent: 'march-send' }); assert.deepEqual([q.compose.sending, q.FS.inFlight, q.FS.compose, q.orders, q.fx], [false, 0, q.compose, [], ['action:busy', 'action:refused']], 'the card stays, to press again');
+  // put away while it waited
+  const y = world(), i = wait(), z = page(y, i), gone = z.send(); await soon(); z.close(); assert.equal(z.FS.compose, null); i.answer(null); await gone;
+  assert.equal(marchPosts(y).length, 0); assert.equal(z.notices.at(-1).ok, true); assert.match(plain(z.notices.at(-1).text, 'stopped').ja, /やめました.*送っていません/); assert.deepEqual([z.compose.sending, z.FS.inFlight, z.orders], [false, 0, []]);
+  // another player's page by the time it is answered: nothing is sent or said there
+  const v = world(), h = wait(), u = page(v, h), moved = u.send(); await soon(); u.FS.player = 'somebody else'; h.answer(null); await moved;
+  assert.equal(marchPosts(v).length, 0); assert.equal(u.FS.notice, null); assert.equal(u.notices.filter(n => !n.busy).length, 0);
+});
+
+test('the page: an ordinary order pressed twice while its key is given more time goes once; refused, it is answered as refused, with the time; one the operator does not pay, or with a key that runs, waits for nothing', async () => {
+  const press2 = (key, pays = true) => {
+    const FS = { notice: null }, out = { FS, sent: [], refused: [], answered: [] }, ledger = localAct.createLocalActLedger();
+    const names = { FS, browserKeyPays: () => pays, browserKeyNow: () => ({}), keyRenewal: key, orderScope: () => FS.player ?? 'me', loadAgainTexts: () => {}, invalidate: () => {}, againTexts, setNotice: n => { FS.notice = n; }, busy: text => { FS.notice = { busy: true, text }; }, L: (s, ...v) => s.reduce((a, b, i) => a + v[i - 1] + b),
+      orderAnswered: (o, ok, x) => out.answered.push([ok, x]), failed: r => { FS.notice = { ok: false, ...r }; out.refused.push(r); return { ok: false, ...r }; }, playLane: () => ({ identity: {}, lane: { names: [] }, gate: () => ({ ok: true, relay: 'r' }), deps: {}, otherwise: 'general' }), localPlayReadOnly: () => ({}),
+      localAct: { ...localAct, localOrderRoute: () => 'local-act', localActScope: () => 'scope', localActKey: (n, v, f) => `${n}|${JSON.stringify(f)}` }, localActLedger: ledger, localActAsk: null, sending: new Set(), sendKey: null, actOnce: async (n, { fields }) => { out.sent.push([n, fields]); await new Promise(r => setImmediate(r)); return { ok: true }; } };
+    out.act = new Function(...Object.keys(names), `${cut('async function keyWait() {')}${cut('async function act(name, {')}\nreturn act;`)(...Object.values(names));
+    return out;
+  };
+  const wait = () => { const k = { asked: 0, runs: false, over: () => !k.runs, ready: () => { k.asked++; return (k.p ??= new Promise(r => { k.answer = no => { k.runs = no === null; r(no); }; })); } }; return k; };
+  const k = wait(), p = press2(k), a = p.act('Build', { fields: { slot: 1 } }), b = p.act('Build', { fields: { slot: 1 } }), c = p.act('Harvest', { fields: {} }); await soon();
+  assert.deepEqual(p.sent, []); assert.match(plain(p.FS.notice.text, 'waits').ja, /鍵の期限を延ばしています/);
+  k.answer(null); assert.deepEqual([(await a).ok, (await b).code, (await c).ok], [true, 'InFlight', true]); assert.deepEqual(p.sent, [['Build', { slot: 1 }], ['Harvest', {}]]);
+  await p.act('Build', { fields: { slot: 1 } }); assert.deepEqual([k.asked, p.sent.length], [3, 3], 'the key runs again: nothing is waited for');
+  const j = wait(), q = press2(j), no = q.act('Build', { fields: {} }); await soon(); j.answer({ ok: false, code: 'SponsorActSessionExpired', retryAt: 7 });
+  assert.deepEqual(await no, { ok: false, code: 'SponsorActSessionExpired', retryAt: 7 }); assert.deepEqual([q.sent, q.refused.length, q.answered], [[], 1, [[false, { code: 'SponsorActSessionExpired', sent: false }]]]);
+  const i = wait(), z = press2(i), moved = z.act('Build', { fields: {} }); await soon(); z.FS.player = 'somebody else'; i.answer(null);
+  assert.equal((await moved).code, 'ScopeChanged'); assert.deepEqual([z.sent, z.refused, z.answered, z.FS.notice], [[], [], [], null]);
+  const h = wait(), y = press2(h, false); await y.act('Sail', { fields: {} }); assert.deepEqual([h.asked, y.sent, y.refused.map(r => r.code)], [0, [], ['BrowserKeyNotPaid']]);
 });
 
 // ------------------------------------------------------------------ the words

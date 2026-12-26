@@ -78,8 +78,9 @@ import * as devnetPlayMod from './fdevnetplay.mjs';
 import { BROWSER_KEY_NAME, browserKeyScope, currentBrowserKey, openBrowserKey } from './fbrowserkey.mjs';
 import { askToKeep, loadKeepNotes } from './fkeepvillage.mjs';
 import { SPONSORED_MARCH_PARTS, guestMarchClosedText, submitSponsoredAct } from './fguest-act.mjs';
+import { createKeyRenewal } from './fkeyrenew.mjs';
 import { sponsorStatus, sponsorAgainMs, sponsorUnread } from './realworld.mjs';
-import { keptRefusal, waitNamed } from './fagain.mjs';
+import { againTexts, keptRefusal, waitNamed } from './fagain.mjs';
 import { loadAgainTexts } from './fagain-load.mjs';
 import { latePart } from './flate.mjs';
 import * as devnetResearch from './fdevnet-research.mjs';
@@ -434,6 +435,7 @@ async function act(name, { v = {}, fields = {}, signer, requester = null, label,
   // `signer: 'wallet'` = the wallet signs a shape the session key may not (a caravan to another player).
   // (a refusal before anything is sent is an answer to the order too)
   const early = r => { orderAnswered(order, false, { code: r.code, sent: false }); return failed(r); };
+  if (browserKeyPays(name) && keyRenewal.over()) { const no = await keyWait(); if (no) return no.scopeChanged ? no : early(no); }
   // local play is reads only — except the six economy and mustering commands, which go through their OWN page-signed
   // path (flocalplay-act.mjs: the memory-only wallet is fee payer and actor; the relay rebuilds and checks the stated
   // intent). Every other order, and any of the six asked in another form (a settle shape, a wallet-only shape, a
@@ -675,6 +677,38 @@ function browserKeyNow() {
 const browserKeyPays = name => !!browserKeyNow() && devnetPlay.sponsoredActs.includes(name);
 /** (launch-lane3) `FS.guest`: this page's player has no wallet, only the browser key — what a refusal may offer them (failed, noteVillageRefusal). */
 Object.defineProperty(FS, 'guest', { configurable: true, enumerable: false, get: () => browserKeyNow() !== null });
+/**
+ * (launch-lane3, 2026-12-26) THE 30 DAYS of the key such a player's orders are signed with: given a later end in time, by the
+ * page itself (fkeyrenew.mjs says when; the browser's other key signs it, and the operator pays it as it pays an order).
+ */
+const keyRenewal = createKeyRenewal({ now,
+  ends: () => { const k = browserKeyNow(), c = FS.citizen; return k && c && devnetPlay.sponsoredActs.length && registeredKey(c) === k.session.address ? { key: k.session.address, at: Number(c.sessionExpiry) } : null; },
+  renew: async () => {
+    const here = orderScope(), key = browserKeyNow().session.address, at = Math.floor(now()) + SESSION_DAYS - 600;
+    let r = await tx.submit({ name: 'SetSession', accounts: accountsFor('SetSession', ctx()), fields: { session: fromBase58(key), expiry: BigInt(at) }, signer: { wallet: wallet.connected() } });
+    if (r.ok) r = await tx.track(r.signature);
+    if (r.ok && FS.citizen && orderScope() === here) FS.citizen = { ...FS.citizen, sessionExpiry: BigInt(at) };
+    return { ...r, set: { key, at } };
+  },
+});
+/** An order pressed after the key's end waits here: null when it can go now, else its refusal (`scopeChanged`: the page is another player's or world's by now). */
+async function keyWait() {
+  const at = orderScope();
+  loadAgainTexts(() => invalidate('panel'));
+  busy(() => againTexts.renewing?.() ?? L`送信中…`);
+  const mine = FS.notice, no = await keyRenewal.ready();
+  if (orderScope() === at) return no;
+  if (FS.notice === mine) setNotice(null);
+  return { ok: false, code: 'ScopeChanged', scopeChanged: true, sent: false };
+}
+/** The same for a march; true when it does not go: refused, or its card was put away meanwhile. */
+async function marchKeyEnded(c, fxa) {
+  const no = await keyWait();
+  if (!no && FS.compose === c) return false;
+  fxEmit('action:refused', fxa);
+  if (!no) setNotice({ ok: true, text: guestMarch?.guestStoppedText ?? null }); else if (!no.scopeChanged) failed({ ...no, unsent: 'march-send' });
+  return true;
+}
 /**
  * (launch-lane3) THE MARCH of a player who started with the browser key (fguest-march.mjs): the operator pays it only
  * while the gateway's own info says so (fdevnetplay.mjs `sponsoredMarches`, off by default). `marchPays`: what that
@@ -2495,6 +2529,7 @@ export async function refresh() {
       applyExploreSeed(seedOf.ref, seedOf.bell, world, r, seedOf.ask);
     }
     if (me.ok) await guestMarchLook(me.record);
+    keyRenewal.look();
     await refreshMarches();
     if (!currentViewer()) return;
     if (FS.citizen && io.pinned()) {
@@ -4066,6 +4101,7 @@ async function sendTheMarch() {
     const sentScope = marchScope(h);
     // (devnet play: the devnet march sender, ONE attempt as local play's — no rollover resend, no nudge, no session;
     //  the book entry is kept encrypted BEFORE the wallet is asked to sign)
+    if (keyRenewal.over() && await marchKeyEnded(c, fxa)) return;
     const dm = !localPlay && devnetOwn() ? await devnetMarchSenderNow() : null;
     if (browserKeyNow() && guestMarchStopped(dm, c, fxa)) return;
     if (!localPlay && devnetOwn() && !dm) { failed({ code: 'NoIndexedDB' }); return; }

@@ -74,6 +74,9 @@ const GUEST = Object.fromEntries([
   ['RelayRejected BadSignature MessageRefused BuildFailed SignFailed TooLarge', () => L`このページが古くなっているようです。`, () => L`読み込み直してから、もう一度送ってください。`],
 ].flatMap(([codes, ...say]) => codes.split(' ').map(c => [c, say])));
 
+/** While an order waits for the renewal of the key it is signed with (controller.mjs keyWait). */
+export const renewing = () => L`先に、この村を動かす鍵の期限を延ばしています…`;
+
 /** What no press of a player without a wallet changes: who pays, whose key it is, one free village each. */
 const NO_PRESS = ['SponsorActNotAllowed', 'SponsorActPaysRent', 'BrowserKeyNotPaid', 'SponsorActNotSession', 'SponsorActOff', 'SponsorMarchOff', 'SponsorMarchOverCost', 'SponsorVillageUsed', 'SponsorVillageGuestUsed'];
 /**
