@@ -22,6 +22,7 @@ case $1 in
       echo "REPEAT $i: $(grep '^test result' "$RUNNER_TEMP/run.log") $(grep -E '^test .* FAILED' "$RUNNER_TEMP/run.log" | tr '\n' ' ')"
       grep -A1 'panicked at' "$RUNNER_TEMP/run.log" | cut -c1-400
     done ;;
+  faults-two) bash "$here/two.sh" ;;
   faults-*) bash "$here/faults.sh" "${1#faults-}" ;;
 esac
 echo "== $1: $r"

@@ -1176,3 +1176,40 @@ async fn own_again_and_again() {
         ));
     }
 }
+
+/// Lane 1's own test with late landings lost five marches once, by chance. The same again and again: were they lost while a keeper ran, or in the stop?
+#[tokio::test(start_paused = true)]
+async fn own_late_landings_again_and_again() {
+    for (slow, runs) in [(12, 100), (6, 50), (0, 50)] {
+        let (mut all, mut lost, mut bad, mut last) = (0, 0, 0, vec![]);
+        for i in 0..runs {
+            knob(|k| *k = Knobs::default());
+            let mut r = Run::start(67, 30).await;
+            r.node.chain().slow = SECOND * slow;
+            r.until(TURN * 6).await;
+            let from = r.node.now();
+            tokio::time::sleep(TURN * 10).await;
+            let mut seen = Seen::default();
+            seen.bad.push((from, r.node.now(), "no process"));
+            let behind = r.catches_up(2, 4).await;
+            r.until(r.node.now() + TURN * 3).await;
+            let (after, gone) = r.revealed_after();
+            all += after.len() + gone;
+            lost += gone;
+            last.push(after.last().map_or(0, |t| t.as_secs()));
+            if gone > 0 {
+                bad += 1;
+                let name = format!("late-{slow}-{i}");
+                judge(&name, &r, &mut seen);
+                say(&format!("OWN {name}:   the stop from {} s on; behind every 10 min: {behind:?}", from.as_secs()));
+                r.report(&format!("OWN {name}"));
+            }
+        }
+        last.sort_unstable();
+        let n = last.len();
+        say(&format!(
+            "OWN late-landings: {slow} s later: {lost} of {all} lost, in {bad} of {runs} runs; the last Reveal of a run came after p50 {} s, p90 {} s, most {} s",
+            last[n / 2], last[n * 9 / 10], last[n - 1]
+        ));
+    }
+}
