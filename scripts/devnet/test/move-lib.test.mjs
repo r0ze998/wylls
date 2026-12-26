@@ -48,9 +48,12 @@ test('the writers start from a fresh copy, from an old one only on purpose; and 
   assert.match(old, /7 hours ago/); assert.match(old, /back --go/); assert.match(old, /--put-aside/); assert.match(old, /--restore/);
   for (const [done, o] of [[{ state: at(120) }, { restore: true }], [{ state: { ...at(120), restored: true } }]]) { const r = from(done, o); assert.equal(r.problem, ''); assert.match(r.text, /120 hours ago/); }
   assert.deepEqual(from({ state: at(120), writers: '2026-12-20T13:00:00Z' }), { text: '', problem: '' });
-  assert.deepEqual(from({ state: at(120), began: '2026-12-20T13:00:00Z' }, { runs: true }), { text: '', problem: '' });
+  for (const began of ['2026-12-20T13:00:00Z', undefined]) assert.deepEqual(from({ state: at(120), began }, { runs: true }), { text: '', problem: '' });
   // (one that was started and ended at once: the old machine may have gone on for days since, and the copy here is what it was)
   const died = from({ state: at(120), began: '2026-12-20T13:00:00Z' }); assert.match(died.problem, /120 hours ago, the keeper was started here 2026-12-20T13:00:00Z, and does not run now/); assert.match(died.problem, /--restore/);
+  // … or it settled turns here, and then the copy on the old machine is the older one: that is said first. It is at work again in some minutes, perhaps
+  for (const [r, said] of [[died, 'began'], [from({ state: at(120) }, { waits: true }), 'waits']]) assert.ok(r.problem.indexOf('what lies here is the newer state') > 0 && r.problem.indexOf('what lies here is the newer state') < r.problem.indexOf('old machine'), said);
+  assert.match(from({ state: at(120), began: '2026-12-20T13:00:00Z' }, { waits: true }).problem, /was started here 2026-12-20T13:00:00Z, and has died: systemd starts it again within minutes\. /); assert.doesNotMatch(old, /newer state/);
   assert.equal(from({ state: at(120), began: '2026-12-20T13:00:00Z' }, { restore: true }).problem, ''); assert.equal(from({ state: at(1), began: '2026-12-25T11:30:00Z' }).problem, '');
   for (const none of [{}, { takenAt: 'soon' }]) assert.match(from({ state: none }).problem, /nobody knows/);
 });
@@ -61,7 +64,7 @@ test('the chain says when a turn was settled last: a copy that a keeper has gone
   for (const s of [at(-600), at(0), at(4.9), null, {}, { settling: null }, { settling: { lastSettledAt: null } }]) assert.equal(since(s), '', JSON.stringify(s));
   assert.match(since(at(5)), /, 5 minutes after/); assert.match(since(at(21)), /a turn was settled at 2026-12-26T09:21:00\.000Z, 21 minutes after the copy was taken that lies here: .*what that did would be lost: .*--put-aside.*--restore/);
   // a backup is old by nature; a person may know better; and once the keeper was started here, it may have been that one
-  for (const [done, o] of [[{}, { restore: true }], [{ state: { takenAt: taken, restored: true } }], [{ began: taken }], [{ writers: taken }], [{ state: undefined }]]) assert.equal(since(at(21), done, o), '');
+  for (const [done, o] of [[{}, { restore: true }], [{ state: { takenAt: taken, restored: true } }], [{ began: taken }], [{ writers: taken }], [{ state: undefined }], [{}, { here: true }]]) assert.equal(since(at(21), done, o), '');
 });
 
 /** A herald's store as frontier-node/crates/findex/src/archive.rs writes one: each record is its length, eight bytes of its sha256, its text. */

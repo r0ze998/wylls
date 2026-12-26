@@ -278,17 +278,19 @@ async function state(o) {
   return { ok: true };
 }
 
-/** Does the keeper run here at this moment? (It alone: the judges of a first try may go on without one, and then nothing here is newer than the copy. Asked also without --go: it changes nothing.) */
-const keeperRuns = (o) => context({ ...o, world: WORLD, dryRun: false, quiet: true }).sc('is-active', ORDER.writers[0]).status === 0;
+/** Does the keeper run here at this moment, or does it wait for its next start? (It alone: the judges of a first try may go on without one, and then nothing here is newer than the copy. Asked also without --go: it changes nothing.) */
+const keeperHere = (o) => { const a = context({ ...o, world: WORLD, dryRun: false, quiet: true }).sc('is-active', ORDER.writers[0]); return { runs: a.status === 0, waits: a.stdout === 'activating' }; };
 async function writers(o) {
   const t = tools(o), done = t.memory();
   if (!done.state && o.go) stop('first: cutover state');
   if (!o.oldMachineStopped) stop('is the old machine\'s keeper stopped, and its gateway, judges and AI residents, and will nothing there start them again (its loops, its login items)? Two of them would act for the same wallets. If so, say --old-machine-stopped');
-  const from = startsFrom(done, Date.now(), { restore: o.restore, runs: keeperRuns(o) }); if (from.problem) stop(from.problem); if (from.text) t.say('NOTE', 'state', from.text);
+  const keeper = keeperHere(o), from = startsFrom(done, Date.now(), { restore: o.restore, ...keeper }); if (from.problem) stop(from.problem); if (from.text) t.say('NOTE', 'state', from.text);
   if (o.go) {
     // (one that was started a moment ago does not know yet how much is left, and a new transaction or two may be on the way)
-    const why = await asked(Math.min(20, Number(o.waitS ?? 60)), () => heraldProof(t, true)); if (why) stop(`the herald is not ready: ${why}`);
-    const since = settledSince(done, (await t.ask(t.port('HERALD_PORT'), '/h/status')).body, { restore: o.restore }); if (since) stop(since);
+    let knows = null; // (its last word must be there: no answer is no "nothing was settled since")
+    const ready = async () => { const no = await heraldProof(t, true); if (no) return no; const s = await t.ask(t.port('HERALD_PORT'), '/h/status'); knows = s.status === 200 ? s.body : null; return knows ? '' : `/h/status answers ${s.status || 'nothing'}`; };
+    const why = await asked(Math.min(20, Number(o.waitS ?? 60)), ready); if (why) stop(`the herald is not ready: ${why}`);
+    const since = settledSince(done, knows, { restore: o.restore, here: keeper.runs || keeper.waits }); if (since) stop(since);
     const p = await preflight({ ...t.ctx, o: { ...t.ctx.o, anyArch: o.anyArch, rpcGenesis: t.real } }); if (!p.ok) stop('the preflight is not clean: nothing was started');
   }
   for (const u of ORDER.writers) {
@@ -358,7 +360,7 @@ async function back(o) {
 async function where(o) {
   const t = tools({ ...o, go: false }), m = t.memory();
   const sc = context({ ...o, dryRun: false, quiet: true }).sc;
-  for (const k of ['history', 'readers', 'state', 'writers', 'public']) t.say(m[k] ? 'OK' : 'NOTE', k, !m[k] ? 'not done' : `${typeof m[k] === 'string' ? m[k] : m[k].at}${k === 'state' ? ` (${startsFrom(m, Date.now(), { runs: keeperRuns(o) }).text || `from a copy taken ${m.state.takenAt}; the world has run here since`})` : ''}`);
+  for (const k of ['history', 'readers', 'state', 'writers', 'public']) t.say(m[k] ? 'OK' : 'NOTE', k, !m[k] ? 'not done' : `${typeof m[k] === 'string' ? m[k] : m[k].at}${k === 'state' ? ` (${startsFrom(m, Date.now(), keeperHere(o)).text || `from a copy taken ${m.state.takenAt}; the world has run here since`})` : ''}`);
   for (const u of [...ORDER.readers, ...ORDER.writers, ...ORDER.public]) { const a = sc('is-active', u), runs = a.status === 0; t.say(runs ? 'OK' : 'NOTE', 'unit', `${u} ${runs ? 'runs' : a.stdout === 'activating' ? 'does not run: it ended and waits for its next start' : 'does not run'}`); }
   if (sc('is-active', ORDER.readers[0]).status === 0) { const why = await heraldProof(t, true); t.say(why ? 'NOTE' : 'OK', 'herald', why || 'has caught up with the chain, and knows the world from its first transaction on'); }
   return { ok: true };

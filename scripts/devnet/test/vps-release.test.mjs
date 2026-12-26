@@ -794,6 +794,30 @@ test('world-move: the judges of a first try are no world that runs here. Only th
   sd.up.add('wylls-keeper.service'); await assert.rejects(go(), /world\.env has no HERALD_PORT/);
 });
 
+test('cutover writers: what the herald says last must be there, and this server\'s own keeper is no other\'s, also when the step that started it was cut off', async () => {
+  const root = mk('root'), K = 'wylls-keeper.service', sd = fakeSystemd(root, { active: [] }), etc = (f, t) => { const p = path.join(root, 'etc/wylls', f); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, t); };
+  const world = moveTools({ root, systemctl: 'x', spawn: sd.spawn, quiet: true }).world, hours = (n) => new Date(Date.now() - n * 3_600_000).toISOString();
+  let settled = null, silent = false, n = 0;
+  const s = http.createServer((q, a) => {
+    if (q.url === '/h/season') return a.end(JSON.stringify({ programId: world.program, season: world.world }));
+    if (silent && ++n % 2 === 0) return q.socket.destroy(); // (it answers the first question, and then no more)
+    a.end(JSON.stringify({ foldedThrough: 9, settling: { lastSettledAt: settled }, ingest: { state: 'ok', backlog: 0, coverage: { state: 'unverifiable', range: { firstSlot: world.origin.slot, lastSlot: world.origin.slot + 9 } } } }));
+  });
+  await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); }); const { port } = s.address();
+  etc('world.env', `HERALD_PORT=${port - 1}\nWYLLS_PROGRAM=${world.program}\nWYLLS_SEASON=${world.world}\n`);
+  const go = async (state, { keeper, at = null, mute = false } = {}) => {
+    etc('move.json', JSON.stringify(state)); settled = at && Math.floor(Date.parse(at) / 1000); silent = mute; n = 0; sd.up.clear(); sd.waits.clear(); if (keeper) sd[keeper].add(K);
+    try { await move(['cutover', 'writers', '--old-machine-stopped', '--go', '--root', root, '--systemctl', 'x', '--port-shift', '1', '--wait-s', '1'], { spawn: sd.spawn, quiet: true }); return ''; } catch (e) { return e.message; }
+  };
+  try {
+    const copy = { state: { at: hours(2), takenAt: hours(2) } }, old = { state: { at: hours(30), takenAt: hours(30) } }, on = /the preflight is not clean: nothing was started/; // (this server has nothing else: as far as the step can come)
+    assert.match(await go(copy), on); assert.match(await go(copy, { at: hours(1) }), /a turn was settled at \S+, (?:59|60) minutes after the copy was taken/);
+    assert.match(await go(copy, { at: hours(1), mute: true }), /the herald is not ready: \/h\/status answers nothing/);
+    for (const keeper of ['up', 'waits']) assert.match(await go(copy, { at: hours(1), keeper }), on, keeper);
+    assert.match(await go(old, { keeper: 'up' }), on); assert.match(await go({ ...old, began: hours(29) }, { keeper: 'waits' }), /has died: systemd starts it again within minutes\. Did it settle turns here[^]*newer state[^]*old machine/);
+  } finally { s.closeAllConnections(); await new Promise((ok) => { s.close(ok); }); }
+});
+
 test('world-move settings (install.sh ends with it): a world.env without the world\'s first transaction is not "all filled", and the line to write is named', () => {
   const { root, c3 } = readyHost(), file = path.join(root, 'etc/wylls/world.env'), whole = fs.readFileSync(file, 'utf8'), line = /^HERALD_ORIGIN_ARGS=--origin \w{80,}$/m.exec(whole)[0];
   const said = () => { const r = spawnSync(process.execPath, [path.join(PROD, 'bootstrap/world-move.mjs'), 'settings', '--commit', c3, '--go', '--root', root], { encoding: 'utf8' }); return [r.status, r.stdout.split('\n').filter((l) => l.startsWith('TODO') && l.includes('HERALD_ORIGIN_ARGS'))]; };

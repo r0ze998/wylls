@@ -50,7 +50,8 @@ ExecStartPre=-/bin/sh -c '/opt/wylls/current/node/bin/node --preserve-symlinks-m
 ExecStartPre=-/opt/wylls/current/node/bin/node --preserve-symlinks-main /opt/wylls/current/src/scripts/devnet/alert.mjs --from /run/wylls/status/health.json --state /var/lib/wylls/status/alert-state.json
 # the shell adds its line to the file, as this service's user. StandardOutput=append: would not do (lint rule S13): systemd opens such a file
 # itself, as root and before it has made StateDirectory=, so the very first start failed (209/STDOUT), and logrotate, which works as this user,
-# could not read what was then root's. All other words (the alert's, errors) go to the journal, and so none of them stands between the JSON lines
+# could not read what was then root's (a server where it did that gets its file back by the line below). All other words (the alert's, errors) go to the journal, and so none of them stands between the JSON lines
+ExecStartPre=-+/bin/chown -h wylls-status:wylls /var/lib/wylls/status/status.jsonl
 ExecStart=/bin/sh -c 'exec /opt/wylls/current/node/bin/node --preserve-symlinks-main /opt/wylls/current/src/scripts/devnet/production/status-view.mjs --units /run/wylls/status/units.txt --state /var/lib/wylls/status/last.json $$STATUS_EXTRA_ARGS >> /var/lib/wylls/status/status.jsonl'
 SuccessExitStatus=1
 # world-watch.mjs: ≈ 10 s of paced devnet RPC; when everything is down its timeouts add up to about 95 s, alert.mjs's to 25 s

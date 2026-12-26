@@ -330,7 +330,7 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     const taken = noting(() => new Date(Date.now() - 5 * 86_400_000).toISOString());
     // (and one that was started and does not run any more: it may have ended at once, and the old machine gone on)
     await step('… it ends', ...systemctl('stop', 'wylls-keeper.service')); const ended = starts();
-    await step('… and days later nothing starts from that copy', ...node('cutover', 'writers', '--old-machine-stopped', '--go'), { want: 1, says: /120 hours ago, .*the keeper was started here \S+, and does not run now\. If anything ran on the old machine since/ });
+    await step('… and days later nothing starts from that copy', ...node('cutover', 'writers', '--old-machine-stopped', '--go'), { want: 1, says: /120 hours ago, .*the keeper was started here \S+, and does not run now\. Did it settle turns here before it ended \(journalctl -u wylls-keeper\)\? Then what lies here is the newer state: .*If anything ran on the old machine since/ });
     check('… and nothing was started', starts() === ended); await step('… it runs again', ...systemctl('start', 'wylls-keeper.service')); const byMe = starts().trimEnd().split('\n').length - 1; // (that start is none of the move's)
     await step('cutover writers', ...node('cutover', 'writers', '--old-machine-stopped', '--go'), { says: /^(?![\s\S]*hours ago)[\s\S]*OK +funds\.pools +the keeper's own count: ok, 21\.4 days left[\s\S]*the world runs here/ }); noting(() => taken);
     const pids = () => fs.readdirSync(path.join(root, '.units')).sort().map((f) => fs.readFileSync(path.join(root, '.units', f), 'utf8')).join();

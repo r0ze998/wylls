@@ -182,25 +182,27 @@ export function triedBefore(before, about) {
 /**
  * From what would the writers start here, and may they? `done`: move.json → {text, problem}. A second try must not start from the copy of the
  * first: what the old machine did in between would be lost. Once the writers have run here, the state here is the living one and its copy's age says nothing.
- * `began` (the keeper was started here) alone does not say that they have: it may have ended at once. `runs`: it runs here at this moment.
+ * `began` (the keeper was started here) alone does not say that they have: it may have ended at once. `runs`: it runs here at this moment, on this
+ * state (`cutover state` lays none under a keeper that runs). `waits`: it died here, and systemd starts it again within minutes.
  */
-export function startsFrom({ state, began, writers }, nowMs, { restore = false, runs = false } = {}) {
-  if (!state || writers || (began && runs)) return { text: '', problem: '' };
-  const hours = Math.round((nowMs - Date.parse(state.takenAt ?? '')) / 360_000) / 10;
-  const text = Number.isFinite(hours) ? `the state that lies here is a copy taken ${state.takenAt}, ${hours < 1 ? 'less than an hour' : `${hours} hours`} ago${began ? `, the keeper was started here ${began}, and does not run now` : ''}` : 'nobody knows when the copy was taken whose state lies here';
+export function startsFrom({ state, began, writers }, nowMs, { restore = false, runs = false, waits = false } = {}) {
+  if (!state || writers || runs) return { text: '', problem: '' };
+  const hours = Math.round((nowMs - Date.parse(state.takenAt ?? '')) / 360_000) / 10, here = began || waits;
+  const text = Number.isFinite(hours) ? `the state that lies here is a copy taken ${state.takenAt}, ${hours < 1 ? 'less than an hour' : `${hours} hours`} ago${here ? `, the keeper was started here${began ? ` ${began}` : ''}, and ${waits ? 'has died: systemd starts it again within minutes' : 'does not run now'}` : ''}` : 'nobody knows when the copy was taken whose state lies here';
   if (restore || state.restored || hours <= COPY_HOURS) return { text, problem: '' };
-  return { text, problem: `${text}. If anything ran on the old machine since, that ${LOST}${began ? ': what was done here is kept' : ''}` };
+  return { text, problem: `${text}. ${here ? 'Did it settle turns here before it ended (journalctl -u wylls-keeper)? Then what lies here is the newer state: lay no other over it, and say --restore as well. ' : ''}If anything ran on the old machine since, that ${LOST}` };
 }
 /** What a keeper sent before it was stopped may land a minute or two later, and this machine's clock is not the chain's (minutes). */
 const LAST_WORDS = 5;
 /**
  * Has a keeper gone on since the copy was taken that lies here? The copy's own one was stopped before. The chain knows: `status` = the /h/status of a
  * herald that has caught up, and its `settling.lastSettledAt` (seconds) is when a turn was settled last. (null: this herald was started after that. Then
- * only the copy's age speaks.) → '' or why nothing may start from this copy, in words. Once the keeper was started here (`began`) it may have been that one.
+ * only the copy's age speaks.) → '' or why nothing may start from this copy, in words. Once the keeper was started here it may have been that one: `began`
+ * says so, or `here` (it runs, or waits for its next start), also when the step that started it was cut off before it could note that.
  */
-export function settledSince({ state, began, writers }, status, { restore = false } = {}) {
+export function settledSince({ state, began, writers }, status, { restore = false, here = false } = {}) {
   const at = status?.settling?.lastSettledAt, late = Math.floor((at * 1000 - Date.parse(state?.takenAt ?? '')) / 60_000);
-  if (!state || began || writers || restore || state.restored || !(late >= LAST_WORDS)) return '';
+  if (!state || began || writers || here || restore || state.restored || !(late >= LAST_WORDS)) return '';
   return `on the chain a turn was settled at ${new Date(at * 1000).toISOString()}, ${late} minutes after the copy was taken that lies here: a keeper has run since. If it was the old machine's, what that did ${LOST} (it was somebody else's keeper then)`;
 }
 /** Which backup files may go: all but the newest `keep`, the first of each of the last `days` days, and every last copy of a move. */

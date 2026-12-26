@@ -269,6 +269,8 @@ test('the status unit: pins first, then the watch, then the alert, and only then
   assert.ok(watch.includes(`--alert-state ${memory}`) && alert.endsWith(`--state ${memory}`));
   // … and what is kept: written by the service's own user, the one that logrotate becomes
   assert.match(svc.ExecStart[0], new RegExp(`^/bin/sh -c 'exec \\S+/node .*/status-view\\.mjs .* \\$\\$STATUS_EXTRA_ARGS >> ${file}'$`)); assert.match(fs.readFileSync(path.join(PROD, 'logrotate/wylls.example'), 'utf8'), new RegExp(`^${file} \\{[^}]*\\n +su ${svc.User[0]} ${svc.Group[0]}\\n`, 'm'));
+  // (an older unit let systemd make it, as root: then this user could not add to it, and every look would fail)
+  assert.ok(svc.ExecStartPre.includes(`-+/bin/chown -h ${svc.User[0]}:${svc.Group[0]} ${file}`));
   // every world's settings name their world, their unit files and nothing on a command line that is secret
   for (const [f, n, archive] of [['env/status.env.example', 3, 'archive.jsonl'], ['env/world4/status.env.example', 4, 'archive-w4.jsonl']]) {
     const args = /^WATCH_EXTRA_ARGS=(.*)$/m.exec(fs.readFileSync(path.join(PROD, f), 'utf8'))[1].split(' ');
