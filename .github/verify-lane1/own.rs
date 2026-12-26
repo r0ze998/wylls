@@ -474,6 +474,57 @@ struct Seen {
     said: BTreeMap<String, u64>,
     /// The most a turn or march wallet held, in parts of its ceiling.
     fullest: f64,
+    /// When the present process began.
+    born: Duration,
+    /// Marches a process took for lost although they stood in their place: revealed before it began (the model writes no
+    /// record of a Reveal, the program does, so only here a new process cannot know), and revealed while it ran.
+    taken_before: u64,
+    taken_own: u64,
+    /// Ends within a minute, one after the other, and how often they came to five: World 4's supervisor gives up then, and the
+    /// world stands still until a person starts it (here it always goes on).
+    quick: u32,
+    given_up: u64,
+    /// Why it could not start.
+    why: BTreeMap<String, u64>,
+}
+
+impl Seen {
+    fn ended(&mut self, lived: Duration) {
+        self.quick = if lived < SECOND * 60 {
+            self.quick + 1
+        } else {
+            0
+        };
+        self.given_up += u64::from(self.quick == 5);
+    }
+
+    fn no_start(&mut self, lived: Duration, why: &str) {
+        self.ended(lived);
+        self.no_start += 1;
+        assert!(self.no_start < 50_000, "it never starts");
+        let words: Vec<&str> = why.split_whitespace().take(9).collect();
+        *self.why.entry(words.join(" ")).or_default() += 1;
+    }
+}
+
+fn tally(r: &Run, seen: &mut Seen) {
+    let c = r.node.chain();
+    for (k, _) in r.k.play.transits.iter().filter(|(_, s)| s.missed) {
+        match c.marches[march_by(k.0)].revealed {
+            Some(at) if at >= seen.born => {
+                seen.taken_own += 1;
+                let m = &c.marches[march_by(k.0)];
+                say(&format!(
+                    "OWN   taken for lost, but revealed at {} s: turn {}, its tries {:?}",
+                    at.as_secs(),
+                    m.arrive,
+                    m.tries
+                ));
+            }
+            Some(_) => seen.taken_before += 1,
+            None => {}
+        }
+    }
 }
 
 /// [`Run::until`], but it ends when the keeper ends itself, as `main.rs` does.
@@ -550,13 +601,16 @@ fn build(
 async fn restart(r: &mut Run, gone: Duration, seen: &mut Seen) {
     let lost = &r.k.health.lost;
     seen.lost += lost.ordinary + lost.wide;
+    tally(r, seen);
     let began = r.node.now();
+    seen.ended(began - seen.born);
     let mut journal = r.k.journal.take();
     assert!(journal.is_some(), "a journal");
     r.k.port.feed = None; // (its files are closed)
     tokio::time::sleep(gone).await;
     loop {
-        match build(r, &mut journal) {
+        let t0 = r.node.now();
+        let why = match build(r, &mut journal) {
             Ok(k) => {
                 r.k = k;
                 let feed = r.k.port.feed.as_mut().expect("a polled feed");
@@ -564,22 +618,23 @@ async fn restart(r: &mut Run, gone: Duration, seen: &mut Seen) {
                 r.node.chain().forget(kept);
                 match r.k.start().await {
                     Ok(_) => break,
-                    Err(_) => {
+                    Err(e) => {
                         journal = r.k.journal.take();
                         r.k.port.feed = None;
+                        e.to_string()
                     }
                 }
             }
-            Err(_) => {}
-        }
-        seen.no_start += 1;
-        assert!(seen.no_start < 50_000, "it never starts");
+            Err(e) => e,
+        };
         let now = r.node.now();
+        seen.no_start(now - t0, &why);
         r.node.chain().advance();
         lift_what_is_over(r, journal.as_ref(), now);
         tokio::time::sleep(RESTART).await;
     }
     seen.bad.push((began, r.node.now(), "no process"));
+    seen.born = r.node.now();
 }
 
 thread_local! {
@@ -675,7 +730,8 @@ fn no_money(r: &Run) {
 }
 
 /// What was lost, and whether the keeper could have helped it.
-fn judge(name: &str, r: &Run, seen: &Seen) {
+fn judge(name: &str, r: &Run, seen: &mut Seen) {
+    tally(r, seen);
     let now = r.node.now();
     let c = r.node.chain();
     let opened: HashMap<(u32, u8), Duration> = c.opened.iter().copied().collect();
@@ -739,10 +795,10 @@ fn judge(name: &str, r: &Run, seen: &Seen) {
     }
     drop(c);
     say(&format!(
-        "OWN {name}: {all} marches had their window, {lost} lost, the keepers said {said}; {} behind at the end; {} troubles; it ended itself {} times and could not start {} times; the fullest wallet at {:.2} of its ceiling; {strangers} transfers to a stranger; errors {:?}",
-        r.lag(now), seen.bad.len(), seen.exits, seen.no_start, seen.fullest, r.errors
+        "OWN {name}: {all} marches had their window, {lost} lost, the keepers said {said} ({} of those they took for lost had been revealed before the process began, {} while it ran); {} behind at the end; {} troubles; it ended itself {} times and could not start {} times, and World 4's supervisor would have given up {} times; the fullest wallet at {:.2} of its ceiling; {strangers} transfers to a stranger; errors {:?}",
+        seen.taken_before, seen.taken_own, r.lag(now), seen.bad.len(), seen.exits, seen.no_start, seen.given_up, seen.fullest, r.errors
     ));
-    for (what, n) in &seen.said {
+    for (what, n) in seen.said.iter().chain(&seen.why) {
         say(&format!("OWN {name}:   {n} times: {what}"));
     }
 }
@@ -820,7 +876,7 @@ async fn storm(seed: u64, age: u32, turns: u32, players: (u32, u32)) {
     }
     let at = r.node.now() + TURN * 14;
     run_on(&mut r, at, &mut seen).await;
-    judge(&name, &r, &seen);
+    judge(&name, &r, &mut seen);
     r.errors.clear();
     r.report(&format!("OWN {name}"));
 }
@@ -862,7 +918,7 @@ async fn own_deaths_in_a_long_catch_up() {
     b.say(&r);
     let at = r.node.now() + TURN * 4;
     run_on(&mut r, at, &mut seen).await;
-    judge(name, &r, &seen);
+    judge(name, &r, &mut seen);
 }
 
 /// A week without a keeper while players go on: six marches in every turn.
@@ -873,7 +929,7 @@ async fn own_week_with_marches() {
     catches_up(&mut r, &b, 96).await;
     let at = r.node.now() + TURN * 6;
     r.until(at).await;
-    judge(name, &r, &Seen::default());
+    judge(name, &r, &mut Seen::default());
     r.report(&format!("OWN {name}"));
 }
 
