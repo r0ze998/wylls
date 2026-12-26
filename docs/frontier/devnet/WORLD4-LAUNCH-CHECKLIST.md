@@ -65,7 +65,8 @@ State on 2026-12-26 (`main` at `b964b02bc`). Re-read with `gh pr view <n>` befor
 | No prize line on the demo's start screen; buildings visibly at work; AI residents' diplomatic memory | #917, #918, #919 | merged |
 | Public MCP before strangers reach it: no address in the docs that nobody owns, limits that one caller cannot use up for the others, an audit log that one caller cannot flood, a guide for an AI that arrives cold, one smoke pass, one way to play | #985, #992, #993, #994, #1002, #1004, #1006 | merged |
 | Fixes for the launch itself: keeper and herald, gateway, the page, the edge, watching and moving the world, backups, the public texts | `gh pr list --repo r0ze998/wylls --state open --limit 200 --search "head:claude/ created:>=2026-12-25"` lists them | drafts on 2026-12-26, **not on `main`** |
-| A march without SOL of one's own: the gateway can pay it (`--sponsor-marches`, off in World 4), but the page on `main` cannot send one | #1025 | draft on 2026-12-26, **not on `main`** |
+| A march without SOL of one's own: the page sends it for a player who started without a wallet, while the gateway pays it (`--sponsor-marches`, off in World 4) | #1025, #1054 | merged together with this line |
+| A village started without a wallet: a recovery file that brings its player back, and a key that the page renews by itself | in the same pull request | merged together with this line |
 | A domain of our own: the names, the demo's move, a build for it | [OWN-DOMAIN.md](../../ops/OWN-DOMAIN.md) | the guide and the build are ready; **nothing is set or switched**. The named tunnel's steps come with the server work |
 
 - [ ] Each pull request the launch depends on is merged with CI green and an independent verification (a browser
@@ -192,11 +193,12 @@ Runbook: [SPONSORED-JOIN-RUNBOOK.md](SPONSORED-JOIN-RUNBOOK.md) (§2 limits, §2
 - [ ] The gateway's info shows what is paid: `POST <WORLD_URL>/gw/f/devnet-play/act/context` with
       `{"schema":"frontier-devnet-play-act-info-v1"}` → `join.sponsored`, `first_village.sponsored`,
       `actions.sponsored` (RESIDENT-DEVNET-RUNBOOK §2).
-- [ ] Marches stay off (`--sponsor-marches` is its own switch, off by default; the page does not call the route). **So a
-      player who started without a wallet can harvest, build, train and muster, but cannot march, claim a tile, found a
-      second village or pledge to research**: those need devnet SOL in the player's own wallet, and the page refuses them
-      in words. Flag keeps and the unexplored marker need a march and science needs a pledge, so **such a player can work
-      on none of World 4's three goals**. Decide whether that is enough for the opening **[r0ze]**.
+- [ ] **[r0ze] Are marches paid for?** `--sponsor-marches` is its own switch, off by default and off in `env/world4`, with
+      numbers of its own for each day (SPONSORED-JOIN-RUNBOOK §8). The page asks for it before a player who started without a
+      wallet chooses a place, and says so when it is off. **While it is off, such a player can harvest, build, train and
+      muster, but cannot march**, and can work on none of World 4's three goals. On or off, an expedition to the wide land,
+      a tile, a second village and a pledge to research need devnet SOL in the player's own wallet. Flag keeps lie in the
+      wide land and science needs a pledge, so **paid marches can bring only the unexplored marker within reach**.
 - [ ] The off switch is known: restart the gateway without the switches (on the VPS: empty `GATEWAY_SPONSOR_ARGS`
       in `/etc/wylls/gateway.env`, then `systemctl restart wylls-gateway`); the public listener then answers
       `POST /f/join` with 403 `SponsorJoinOff` (§3). The state file keeps the day's counts.
@@ -285,8 +287,8 @@ supervisor). Program: `scripts/devnet/ai-supervisor.mjs`; template: `scripts/dev
       The four archetypes (`expansionist`, `fortifier`, `scholar`, `raider`) and the chronicle voice came with #903
       (on `main`): give each nation its archetype in the config and keep `maxInferenceUsdDay` at 0 unless r0ze sets
       a budget.
-- **State on 2026-12-25**: the supervisor runs on the operator's Mac. A resident orders what the operator pays for, so it
-  sends no march either (§4).
+- **State on 2026-12-25**: the supervisor runs on the operator's Mac. A resident orders only what the operator pays for.
+  It marches only when it is started with `--marches` and the gateway with `--sponsor-marches` (§4); both are off unless set.
 - [ ] Its state directory (the residents' devnet keys, budgets) is in the encrypted daily backup (runbook §10).
 - [ ] The status view reads `supervisor-health.json` (`wylls-ai-supervisor-health-v1`): stale over 20 min or
       `haltedFatal` = FAIL.
@@ -297,9 +299,10 @@ supervisor). Program: `scripts/devnet/ai-supervisor.mjs`; template: `scripts/dev
 Runbook: [PRODUCTION-VPS-RUNBOOK.md §8](PRODUCTION-VPS-RUNBOOK.md#8-tls--tunnel-and-the-public-edge-item-4-rate-limiting),
 §9 (logs, health, alerts). Templates: `scripts/devnet/production/edge/`.
 
-- [ ] **[r0ze] World 4's own name is chosen, and it is final.** A village started without a wallet can be opened only at the
-      address where it was started: its key lies in that browser under that address, and today nothing carries it to another
-      one. So `<WORLD_URL>` keeps its name for as long as this world runs, and no other world ever gets it
+- [ ] **[r0ze] World 4's own name is chosen, and it is final.** A village started without a wallet is tied to the address
+      where it was started: its key lies in that browser under that address, and only the player's own recovery file, if one
+      was saved, opens it at another. So `<WORLD_URL>` keeps its name for as long as this world runs, and no other world ever
+      gets it
       ([OWN-DOMAIN.md §1](../../ops/OWN-DOMAIN.md#1-the-names)). Until then no stranger comes in, not even by a temporary address.
 - [ ] **Every forward leads to World 4**: its herald on `127.0.0.1:41240`, its public MCP on `127.0.0.1:41246`, the same two
       numbers in the edge files and in `/etc/wylls/*.env`. The edge templates from before #1003 lead to World 3's herald
