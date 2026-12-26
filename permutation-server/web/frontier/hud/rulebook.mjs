@@ -216,7 +216,8 @@ export function buildOffers(h, { now = 0, have = [], faction = 0, walls = null, 
     //  workshop (item 8) neither gets it nor uses it up. The page stamped the workshop row "1:00 First building" too:
     //  built first it took its full time, about 90 minutes of the chain's clock)
     const intro = b.item < ITEM_WALLS && !!(Number(h.flags ?? 0) & 2);
-    return offer({ item: b.item, kind: 'building', resource: b.resource, perHour: b.perHour, n, cost: b.cost.map(c => duplicateCost(c, n)), intro, secs: intro ? 60 : buildSecsWith(techs, buildSecs(n)) }, n > MAX_COPIES ? ['AboveCap'] : []);
+    const secs = buildSecsWith(techs, buildSecs(n));
+    return offer({ item: b.item, kind: 'building', resource: b.resource, perHour: b.perHour, n, cost: b.cost.map(c => duplicateCost(c, n)), intro, secs: intro ? 60 : secs, ...(intro ? { usual: secs } : {}) }, n > MAX_COPIES ? ['AboveCap'] : []);
   });
   const stone = [0, 0, wallStone(faction), 0, 0, 0, 0, 0];
   const wallsNow = Number(walls ?? h.walls ?? 0) + under.filter(q => q.kind === QUEUE_KIND.WALLS).reduce((n, q) => n + Number(q.delta ?? WALLS.step), 0);

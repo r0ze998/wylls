@@ -15,7 +15,7 @@ test('without a destination the nearby places stay, with their heading, in one r
   // the markup: the heading right before the list, both direct children of the body of the card without a destination
   const empty = /<section class="order order-empty [^"]*"[^>]*><div class="order-body" data-scroll="order">([\s\S]*?)<\/div>\n/.exec(card);
   assert.ok(empty && /\n\s*\$\{quickList\}\n/.test(empty[1]), 'the list is a direct part of the body');
-  assert.match(card, /const quickList = quick\.length \? html`\$\{label\(L`近くの行き先`\)\}<ul class="quick-dest">/);
+  assert.match(card, /const quickList = quick\.length \? html`\$\{label\(html`\$\{L`近くの行き先`\} \(\$\{fmtNum\(quick\.length\)\}\)`\)\}<ul class="quick-dest">/);
   // the rules, in the order that lets the second win over the first
   const folded = rule(`${PEEK} .order-body`), open = rule(`${PEEK} .order-empty .order-body`), others = rule(`${PEEK} .order-empty .order-body > :not(.quick-dest, :has(+ .quick-dest))`), row = rule(`${PEEK} .order-empty .quick-dest`);
   assert.match(folded.body, /display: none/);

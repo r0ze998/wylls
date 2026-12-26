@@ -53,12 +53,26 @@ test('in the demo world: the turns the card and the fan say are the turns the wo
   const page = () => pageOf(record(), live.now());
   const own = cardSays(page(), LIBRARY), first = fanSays(page(), LIBRARY);
   assert.deepEqual([own.line, first.line], [null, null], 'nothing under way: a building\'s own length, no word about a wait');
+  // every building says "1 turn" in a new village, and only the first one keeps it: both places say so, with the turns of the next
+  const once = h => /data-build-first>([^<]*)</.exec(h)?.[1] ?? null, both = FS => [once(flat(holdingScreen.render(FS))), once(popOf(FS))];
+  assert.match(own.time, /^1 ターン /);
+  const said = both(page()), later = Number(/^1 ターンで建つのは、初めての1つだけです。次からは(\d+) ターン以上かかります。$/.exec(said[0] ?? '')?.[1]);
+  assert.ok(later > 1, JSON.stringify(said));
+  assert.equal(said[1], said[0], 'the fan says the same');
+  setLang('en');
+  assert.deepEqual(both(page()), Array(2).fill(`Only your first building is done in 1 turn. After that, each takes ${later} turns or more.`));
+  setLang('ja');
   assert.match(own.time, /^\d+ ターン/);
   assert.doesNotMatch(own.time, /後/);
   // the first building of the village is done at once; the next ones fill the queue
+  const done = () => Math.max(0, ...live.testPlay.kernel().queue.filter(q => q && Number(q.doneAt) > 0).map(q => Number(q.doneAt))) - live.now(), t1 = live.now();
   await step([{ kind: 'build', item: 0 }]);
+  assert.ok(live.summary().me && done() + (live.now() - t1) <= 600, 'the first: within a turn');
   await step();
+  assert.deepEqual(both(page()), [null, null], 'the first one was ordered: the sentence is over');
+  const t2 = live.now();
   await step([{ kind: 'build', item: 1 }]);
+  assert.equal(Math.ceil((done() + live.now() - t2) / 600), later, 'the second takes the turns that were said');
   const FS = page(), card = cardSays(FS, LIBRARY), fan = fanSays(FS, LIBRARY), n = Number(/^(\d+) ターン後$/.exec(card.time)?.[1]);
   assert.ok(n > 0, `the card says when it is done: ${card.time}`);
   assert.equal(fan.time, card.time, 'the fan says the same');

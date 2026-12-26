@@ -587,6 +587,15 @@ export default {
   '土地の維持費が払えていないあいだは、となりの空きマスに建てて土地を増やせません': 'While your land\'s upkeep is unpaid, building cannot add a tile next to it',
   // (lane6, 2026-12-26: a build's time behind the queue — screens/holding.mjs, hud/hand.mjs)
   '時間は、先の建設が終わるのを待つ分も入れています。': 'Times include the wait for what is already being built.',
+  '{0}で建つのは、初めての1つだけです。次からは{1}以上かかります。': 'Only your first building is done in {0}. After that, each takes {1} or more.',
+  // (lane6, 2026-12-26: a march that was refused, with the reason; the last march of a host in this war — hud/marchcard.mjs)
+  'まだ送られていません。{0}。': 'Not sent yet. {0}.',
+  'まだ送られていません。{0}。もう一度、封をして出発してください。': 'Not sent yet. {0}. Seal and depart once more.',
+  'この軍勢の最後の進軍です。体力が戻る前に、戦争が終わります。': 'This is the host\'s last march: the war ends before its stamina is back.',
+  '到着で戦うと、この軍勢の最後の進軍になるかもしれません。': 'If it fights on arrival, this may be the host\'s last march.',
+  '到着で戦うと、この軍勢の最後の進軍になるかもしれません。体力が戻る前に、戦争が終わるからです。': 'If it fights on arrival, this may be the host\'s last march: the war may end before its stamina is back.',
+  '次は、この戦争のあとです': 'Ready again after this war',
+  '見込み（今出発し、軍勢が残り、ほかの戦いがない場合）：次はターン {0} から。到着で戦った場合は、この戦争のあとになることもあります': 'Estimate if it sets out now, survives and meets no other fight: ready again from turn {0}; after a fight on arrival, perhaps not before the war ends',
   // (lane6, 2026-12-26: what became of a march, where it is no battle — hud/feed.mjs)
   '{0}に入れませんでした。軍勢は村へ戻ります（ターン {1} の到着）': a => `Your host could not enter ${inText(a)} and is going home (arrivals of turn {1})`,
   '{0}へ向かった軍勢は、着く前に壊滅しました（ターン {1} に着く予定でした）': a => `The host you sent to ${inText(a)} was destroyed before it could arrive (it was due on turn {1})`,

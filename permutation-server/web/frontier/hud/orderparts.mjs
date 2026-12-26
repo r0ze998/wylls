@@ -17,6 +17,15 @@ import { UNIT_STATS, QUEUE_SLOTS, TRANSIT_SLOTS, WALLS } from './rulebook.mjs';
  * 「この戦争では終わりません」 when it is longer than the war has left (clock.mjs pastWar; turn terms only).
  */
 export const leftWords = secs => (pastWar(secs) ? L`この戦争では終わりません` : L`あと ${took(secs)}`);
+/**
+ * (lane6, 2026-12-26) A new village's list says "1 turn" beside every building, and only the first one built keeps it: the
+ * second took nine, and nothing had said so. While that first one is still to come (rulebook.mjs buildOffers `intro`; `usual`:
+ * the length without it) both lists say it in one sentence. '' else.
+ */
+export function firstBuildWords(offers) {
+  const xs = (offers ?? []).filter(o => o.intro && o.usual > o.secs);
+  return xs.length ? L`${took(xs[0].secs)}で建つのは、初めての1つだけです。次からは${took(Math.min(...xs.map(o => o.usual)))}以上かかります。` : '';
+}
 /** (Q-VLN-4 (a)) A build's or a promotion's length: took, or 「この戦争より長い」 when the war has fewer turns left. */
 export const tookWords = secs => (pastWar(secs) ? L`この戦争より長い` : took(secs));
 

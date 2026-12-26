@@ -23,7 +23,7 @@ import { STANCES as STANCE_TEXT, unitCount, clientText, failureText, factionName
 import { STANCES } from '../seal.mjs';
 import { RETREAT_CHOICES, arrivalWindow, checkMarch, troopsOf, SEND_STEPS, DEPART_STAMINA, staminaAt } from '../fmarch.mjs';
 import { UNIT_ORDER } from '../fland.mjs';
-import { bellStart, bellAt } from '../clock.mjs';
+import { bellStart, bellAt, pastWarTurns } from '../clock.mjs';
 import { composerMarch, composerArrival, composerChoices, routeLine, marchTiming, waitWords, NO_ROUTE, freeArrival } from '../screens/march.mjs';
 import { swatch } from '../screens/shell.mjs';
 import { keepFor, reachLink } from '../screens/conquest.mjs';
@@ -184,10 +184,40 @@ export function readyAgain(s, b, a) {
   return { calm: at(arrive, a + 1), fought: at(Math.max(0, arrive - ENGAGE_STAMINA), a + 2), arrive };
 }
 
+/**
+ * (lane6, 2026-12-26) A march that was refused, in the card's foot: not sent, and WHY. The reason stood in the notice only, and the
+ * demo's phone holds its notices back while this card is up (phonelayout.mjs, owner Q-LP37-5 (a)): "Not sent yet. Seal and depart
+ * once more." was all it said, press after press, with no order left to send. `n`: FS.notice; `act`: the last send's name; `moved`:
+ * the card names the later arrival turn it now offers, in a line of its own. A notice with its own sentence (`text`) keeps it.
+ */
+export function unsentWords(n, act, moved = false) {
+  if (!n || n.ok !== false || n.busy || act !== 'march-send') return '';
+  if (n.text || moved) return L`まだ送られていません。もう一度、封をして出発してください。`;
+  const why = failureText(n).replace(/[\u3002.]\s*$/, '');
+  return n.code === 'QuotaExceeded' ? L`まだ送られていません。${why}。` : L`まだ送られていません。${why}。もう一度、封をして出発してください。`;
+}
+
+/**
+ * (lane6, 2026-12-26) That this march is the host's last in this war. "Ready again from turn 91" stood in the cost cell of
+ * a 75-turn war, and all twelve AI players of the playtest wrote that a host that marched once hardly moves again. A turn
+ * past the war's end is said in words (the page's rule for every wait: clock.mjs pastWar, owner Q-VLN-4 (a)). `rt`:
+ * readyAgain's; `nowB`: the turn now. '' while the host can march again, outside the War and while its length is not known.
+ * `short`: the foot's words, two lines on a phone of 375 px (three took the map under half of it); the reason stands in the card.
+ */
+export function lastMarch(rt, nowB, short = false) {
+  if (!rt || !Number.isInteger(nowB)) return '';
+  if (pastWarTurns(rt.calm - nowB)) return L`この軍勢の最後の進軍です。体力が戻る前に、戦争が終わります。`;
+  if (!pastWarTurns(rt.fought - nowB)) return '';
+  return short ? L`到着で戦うと、この軍勢の最後の進軍になるかもしれません。` : L`到着で戦うと、この軍勢の最後の進軍になるかもしれません。体力が戻る前に、戦争が終わるからです。`;
+}
+
 export function outlook({ w, awayLine, stam, nowB, def, odds, fc, sight }) {
   const cell = (k, v, note, cls = '') => html`<div class="mo-cell ${cls}"><span class="mo-k">${k}</span><strong class="mo-v">${v}</strong>${note ? html`<span class="mo-n">${note}</span>` : ''}</div>`;
   const rt = w && stam !== null ? readyAgain(stam, nowB, w.value) : null;
-  const next = rt ? L`見込み（今出発し、軍勢が残り、ほかの戦いがない場合）：次はターン ${fmtNum(rt.calm)} から。到着で戦った場合は遅くともターン ${fmtNum(rt.fought)} から` : '';
+  const last = lastMarch(rt, nowB);
+  const next = !rt ? '' : last && pastWarTurns(rt.calm - nowB) ? L`次は、この戦争のあとです`
+    : last ? L`見込み（今出発し、軍勢が残り、ほかの戦いがない場合）：次はターン ${fmtNum(rt.calm)} から。到着で戦った場合は、この戦争のあとになることもあります`
+    : L`見込み（今出発し、軍勢が残り、ほかの戦いがない場合）：次はターン ${fmtNum(rt.calm)} から。到着で戦った場合は遅くともターン ${fmtNum(rt.fought)} から`;
   const foe = def ? (def.total ? L`守り ${fmtNum(def.total)}` : L`守り手なし`) : L`わからない`;
   // (fix-lp70, Q-LP70-2 (a): a flag castle out of sight — its garrison, an estimate — says so beside the word)
   const foeNote = def?.estimate ? [def.total ? odds?.text ?? '' : '', L`推定（城の守備兵）`].filter(Boolean).join(' · ')
@@ -207,7 +237,8 @@ export function outlook({ w, awayLine, stam, nowB, def, odds, fc, sight }) {
   // (fix-loop22, LP22-4: a host that arrives under ENGAGE_STAMINA strikes exhausted — clash.rs attacker_exhausted, its
   //  blows at 85 % (combat.rs ATTACKER_EXHAUSTED) —; the forecast counts it, and the card says why before the seal)
   const tired = rt && def?.total && rt.arrive < ENGAGE_STAMINA ? html`<p class="mc-tired" role="note">${icon('hourglass')}<span>${L`到着したときの体力は ${fmtNum(rt.arrive)} の見込みです。${fmtNum(ENGAGE_STAMINA)} 未満なので疲れた状態で攻め、与える打撃が下がります（予測はこれを含みます）。体力を回復してから出ると強く戦えます。`}</span></p>` : '';
-  return html`${tired}<div class="mc-outlook" role="group" aria-label="${L`この命令の見通し`}">
+  const lastLine = last ? html`<p class="mc-moved mc-last" role="note">${icon('hourglass')}<span>${last}</span></p>` : '';
+  return html`${tired}${lastLine}<div class="mc-outlook" role="group" aria-label="${L`この命令の見通し`}">
     ${w ? cell(L`到着`, L`ターン ${fmtNum(w.value)}`, awayLine) : ''}
     ${cell(L`費用`, L`体力 −${fmtNum(DEPART_STAMINA)}`, next)}
     ${cell(L`相手`, foe, foeNote)}
@@ -370,7 +401,8 @@ export function render(FS) {
   // a nearby destination by its name; only two of the same name are told apart by their provinces
   const quickNames = quick.map(q => tileName(FS, q.p, q.q, q.tile));
   const quickText = (q, i) => (quickNames.filter(n => n === quickNames[i]).length > 1 ? L`${quickNames[i]}（${provinceCoords(q.p, q.q)}）` : quickNames[i]);
-  const quickList = quick.length ? html`${label(L`近くの行き先`)}<ul class="quick-dest">${quick.map((q, i) => html`<li><button type="button" class="btn small" data-act="dest-quick" data-p="${q.p}" data-q="${q.q}" data-tile="${q.tile}">${icon(q.kind === 'camp' ? 'tent' : q.kind === 'castle' ? 'flag' : 'home')}${quickText(q, i)}${q.strong ? html` <span class="tag warn quick-strong">${L`強すぎる`}</span>` : ''}${q.reinforce ? html` <span class="tag quick-reinforce">${L`守りを増やす`}</span>` : ''}</button></li>`)}</ul>` : '';
+  // (lane6: with how many there are — most of them are below the card's short body, or to the right on a phone)
+  const quickList = quick.length ? html`${label(html`${L`近くの行き先`} (${fmtNum(quick.length)})`)}<ul class="quick-dest">${quick.map((q, i) => html`<li><button type="button" class="btn small" data-act="dest-quick" data-p="${q.p}" data-q="${q.q}" data-tile="${q.tile}">${icon(q.kind === 'camp' ? 'tent' : q.kind === 'castle' ? 'flag' : 'home')}${quickText(q, i)}${q.strong ? html` <span class="tag warn quick-strong">${L`強すぎる`}</span>` : ''}${q.reinforce ? html` <span class="tag quick-reinforce">${L`守りを増やす`}</span>` : ''}</button></li>`)}</ul>` : '';
   // the order's last lines stay in sight whatever the drawer's height (UX design 11.12): one line that sums the order
   // up — where to, the arrival turn, the stance — then the seal; a press on the line shows the whole order
   const foot = (sum, acts) => html`<footer class="order-foot">${sum}<div class="actions order-acts">${acts}</div></footer>`;
@@ -416,6 +448,10 @@ export function render(FS) {
   //  above keeps saying it to assistive technology; this copy is hidden from it, as the moved line's foot copy is)
   const blockedFoot = !busy && c.route && problems.length && !taken ? html`<p class="order-irrev order-blocked" aria-hidden="true">${icon('alert')}<span>${failureText({ code: problems[0] })}</span></p>` : '';
   const movedFoot = movedLine ? html`<p class="mc-moved mc-moved-foot" aria-hidden="true">${icon('hourglass')}<span>${movedText}</span></p>` : '';
+  const unsent = unsentWords(FS.notice, FS.lastAct?.name, !!c.moved);
+  // (lane6) …and that this is the host's last march in this war: the card at its lowest on a phone shows its foot only
+  const lastText = w && c.route && stam !== null && !busy && !c.step && !problems.length ? lastMarch(readyAgain(stam, nowB, w.value), nowB, true) : '';
+  const lastFoot = lastText ? html`<p class="mc-moved mc-moved-foot mc-last-foot" aria-hidden="true">${icon('hourglass')}<span>${lastText}</span></p>` : '';
   const fcNow = forecastNow(c);
   const sum = html`<button type="button" class="order-sum" data-act="order-open" aria-label="${w ? L`命令のまとめ：${destName}へ、ターン ${fmtNum(w.value)} に到着、構えは${stanceText}` : L`命令のまとめ：${destName}へ、構えは${stanceText}`}">
     <span class="os-main">${icon('pin', 'os-ic')}<strong class="os-dest">${destName}</strong></span>${w ? html`<span class="os-part">${icon('bell', 'os-ic')}${L`ターン ${fmtNum(w.value)}`}</span>` : ''}<span class="os-part">${icon('shield', 'os-ic')}${stanceText}</span>${icon('chevron', 'os-go')}</button>`;
@@ -466,7 +502,7 @@ export function render(FS) {
     ${problems.includes('NotResident') && !FS.localPlay ? html`<button type="button" class="btn small" data-act="nudge" data-p="${c.origin.p}" data-q="${c.origin.q}">${L`この州の処理を進める`}</button>` : ''}
     ${waitLine}
     ${busy || c.step ? html`<ol class="send-track" aria-label="${L`送信の段階`}">${SEND_STEPS.map(s => html`<li class="${c.step === s ? 'now' : SEND_STEPS.indexOf(s) < SEND_STEPS.indexOf(c.step) ? 'done' : ''}">${STEP_TEXT[s]()}</li>`)}</ol>` : ''}</div>
-    ${localWait ? foot(html`${takenFoot}${movedFoot}${protoLine}${sum}${localRule}`, localActs) : foot(html`${FS.notice && FS.notice.ok === false && !FS.notice.busy && FS.lastAct?.name === 'march-send' ? html`<p class="order-unsent" role="status">${icon('alert')}<span>${L`まだ送られていません。もう一度、封をして出発してください。`}</span></p>` : ''}${takenFoot}${blockedFoot}${movedFoot}${protoLine}${sum}${!busy && !c.step && !problems.length && c.route && w ? html`<p class="order-irrev">${icon('lock')}<span>${L`送ったら取り消せません。行き先と構えはターン ${fmtNum(w.value)} が終わるまで封印されます。`}</span></p>` : ''}`, html`<button type="button" class="btn primary seal-btn" data-act="march-send" ${raw(problems.length || busy || !c.route ? 'disabled' : '')} data-stable="march-seal">${icon('seal')}${L`封をして出発する`}</button>
+    ${localWait ? foot(html`${takenFoot}${movedFoot}${lastFoot}${protoLine}${sum}${localRule}`, localActs) : foot(html`${unsent ? html`<p class="order-unsent" role="status">${icon('alert')}<span>${unsent}</span></p>` : ''}${takenFoot}${blockedFoot}${movedFoot}${lastFoot}${protoLine}${sum}${!busy && !c.step && !problems.length && c.route && w ? html`<p class="order-irrev">${icon('lock')}<span>${L`送ったら取り消せません。行き先と構えはターン ${fmtNum(w.value)} が終わるまで封印されます。`}</span></p>` : ''}`, html`<button type="button" class="btn primary seal-btn" data-act="march-send" ${raw(problems.length || busy || !c.route ? 'disabled' : '')} data-stable="march-seal">${icon('seal')}${L`封をして出発する`}</button>
       <button type="button" class="btn quiet" data-act="compose-close">${L`やめる`}</button>`)}
   </section>`;
 }

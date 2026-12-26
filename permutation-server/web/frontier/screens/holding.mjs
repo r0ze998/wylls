@@ -21,7 +21,7 @@ import { L, Lh, fmtNum } from '../../lang.mjs';
 import { RESOURCES, RESOURCE_ORDER, UNITS, TIERS, BUILDINGS, HOLDING_STATES, errorText, factionName } from '../fi18n.mjs';
 import { storesAt, storeExactAt, holdingFacts, BUILD_ITEMS, buildItemOf, UNIT_ORDER, SETTLER, actionBlocks, ticketTimes, queueBuildingItem, trainingQuote, baseProduction, garrisonRoom } from '../fland.mjs';
 import { settled, buildOffers, promotionOffer, queueNow, queueSlots, trainCost, shortOf, ITEM_TIER_UP } from '../hud/rulebook.mjs';
-import { costChips, costWords, shortWords, took, tookWords, leftWords, unitGood, whyText } from '../hud/orderparts.mjs';
+import { costChips, costWords, shortWords, took, tookWords, leftWords, unitGood, whyText, firstBuildWords } from '../hud/orderparts.mjs';
 import { wholeSpans } from '../../lang/ja-lines.mjs';
 import { holdingName } from '../people/ui.mjs';
 import { miniCardUrl, MINI_KINDS } from '../people/minis.mjs';
@@ -748,10 +748,11 @@ ${full.length ? html`<span class="muted">${L`${full.map(s => RESOURCES[s.resourc
   // (fix-lp85-advice: the card of the guide's current step)
   const guideCard = guideStep === 'build' ? (building.length && !first ? 'troops' : 'build') : guideStep === 'train' || guideStep === 'muster' ? 'troops' : null;
   const now = k => raw(guideCard === k ? ' data-guide-now="1"' : '');
+  const firstSaid = firstBuildWords([...shown, ...rest]);
   const build = html`<section class="vcard${guideCard === 'build' ? ' guide-now' : ''}" id="hp-build" aria-labelledby="hp-build-h"${now('build')}>
     ${cardHead({ id: 'hp-build-h', ic: 'hammer', title: first ? L`最初の建設を選ぶ` : L`建設`, side: html`<span class="c-count${queueFull ? ' c-count-warn' : ''}">${L`建設中 ${fmtNum(building.length)}/${fmtNum(m.slots)}`}</span>` })}
     ${building.length ? html`<ul class="queue">${building.map(q => html`<li>${icon('hourglass')}<strong>${queueName(q)}</strong><span class="queue-t">${q.running ? (pastWar(q.doneIn) ? L`この戦争では終わりません` : L`あと ${span(q.doneIn)}`) : pastWar(q.doneIn) ? L`順番待ち（この戦争では終わりません）` : L`順番待ち（あと ${span(q.doneIn)}）`}</span></li>`)}</ul>` : html`<p class="muted">${L`建設の列は空です`}</p>`}
-    ${building.length && !queueFull ? html`<p class="muted" data-build-wait>${L`時間は、先の建設が終わるのを待つ分も入れています。`}</p>` : ''}
+    ${building.length && !queueFull ? html`<p class="muted" data-build-wait>${L`時間は、先の建設が終わるのを待つ分も入れています。`}</p>` : ''}${firstSaid ? html`<p class="muted" data-build-first>${firstSaid}</p>` : ''}
     <ul class="build-list">${shown.map(c => buildRow(c, whyOf(c), m.have, FS, queueFull ? { freeIn } : null))}</ul>
     ${rest.length ? fold('v-build', L`ほかの建物（${fmtNum(rest.length)}）`, html`<ul class="build-list">${rest.map(c => buildRow(c, whyOf(c), m.have, FS, queueFull ? { freeIn } : null))}${s1On() && !workshopOffered(FS) ? html`<li class="muted" data-workshop="lane">${L`工房はこの試験世界では建てられません（工房を貸す・権利を出す試験世界 --coexist でだけ建てられます）。`}</li>` : ''}</ul>`) : ''}
     ${m.promotion ? html`<ul class="build-list">${promotionRow(m.promotion, whyOf(m.promotion), m.have)}</ul>` : ''}
