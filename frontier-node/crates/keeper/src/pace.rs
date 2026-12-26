@@ -1036,7 +1036,7 @@ impl Chain {
         }
         let now = self.t0.elapsed().as_secs();
         let n = now / every;
-        let at = n * every + n * 397 % (every / 2);
+        let at = n * every + (n + 1) * 397 % (every / 2); // (never at the very start: the keeper would not start)
         (at..at + FOR[n as usize % 10]).contains(&now)
     }
 
