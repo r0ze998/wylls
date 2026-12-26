@@ -6,6 +6,7 @@
 // modules return; `failureText` prefers the program's number, then the
 // name, then the page's and the relay's codes, then the HTTP status.
 import { test, afterEach } from 'node:test';
+import { SAYS as RECOVERY_SAYS } from '../../permutation-server/web/frontier/frecovery-ui.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -149,7 +150,8 @@ test('every code the page\'s own modules return has a text', () => {
   setLang('ja');
   // A march of a player without a wallet that must not be sent twice: fguest-march.mjs says it itself, with its own words
   // (guestMarchText, guestMarchAnswer's `text`), so it never reaches the table (test/web-frontier-guest-march.test.mjs).
-  const own = new Set(['LocalMarchHeld']);
+  // … and what a recovery file is refused for, or a press about it: frecovery-ui.mjs says each itself (test/web-frontier-recovery-ui.test.mjs).
+  const own = new Set(['LocalMarchHeld', ...RECOVERY_SAYS]);
   const missing = [...codes].filter(c => !internal.has(c) && !proto.has(c) && !own.has(c) && !hasText(c).ok);
   assert.deepEqual(missing, [], 'page codes without a text');
 });

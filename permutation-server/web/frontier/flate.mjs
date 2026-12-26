@@ -14,7 +14,7 @@ export const LATE_AGAIN_MS = 5_000;
 
 /**
  * `arrive(module)`: what is done once, as soon as everything of the part is here (null: nothing). `tries`, in their order:
- * each an import of the part's module, or of `[the module, its English table]`. → `load(told)`: a promise of the module, or of
+ * each an import of the part's module, or of `[the module, its English table, …]`: any further module of the part is handed to `arrive` after the first. → `load(told)`: a promise of the module, or of
  * null while it is not here, or could not be put in its place — never a rejection. `told()`: draw again; called when it comes, also by a later try. No try is
  * spent while the browser knows that it has no connection.
  */
@@ -26,9 +26,9 @@ export function latePart(name, arrive, ...tries) {
     if (coming) return coming;
     if (!tries.length || globalThis.navigator?.onLine === false) { again(); return Promise.resolve(null); }
     return coming = tries.shift()().then(got => {
-      const [m, en] = Array.isArray(got) ? got : [got];
+      const [m, en, ...more] = Array.isArray(got) ? got : [got];
       if (en) addEnglish({ late: en.default });
-      arrive?.(m); told?.(); return m;
+      arrive?.(m, ...more); told?.(); return m;
     }).catch(e => { coming = null; console.error(`frontier, ${name}:`, e); again(); return null; });
   }
   return load;

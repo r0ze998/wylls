@@ -80,7 +80,7 @@ async function twice(subtle) {
   const made = await subtle.generateKey(ED25519, true, ['sign', 'verify']), once = await subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['wrapKey', 'unwrapKey']);
   const how = { name: 'AES-GCM', iv: globalThis.crypto.getRandomValues(new Uint8Array(12)) };
   const privateKey = await subtle.unwrapKey('pkcs8', await subtle.wrapKey('pkcs8', made.privateKey, once, how), once, how, ED25519, false, ['sign']);
-  if (!storedPrivateKeyOk(privateKey) || !await fits(subtle, privateKey, made.publicKey)) fail('NoCopy');
+  if (!storedPrivateKeyOk(privateKey) || !await fits(subtle, privateKey, made.publicKey)) throw new TypeError('no copy');
   return [{ privateKey, publicKey: made.publicKey }, made.privateKey];
 }
 /** A new key: `{pair: {privateKey, publicKey, address}, copy}`; `copy` null unless asked for (`copied`) and possible. */

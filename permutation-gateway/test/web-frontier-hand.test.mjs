@@ -31,6 +31,8 @@ import { RESOURCE_ORDER } from '../../permutation-server/web/frontier/fi18n.mjs'
 import { DEPART_STAMINA } from '../../permutation-server/web/frontier/fmarch.mjs';
 import { ORDER_KINDS, PROTO_ORDER_KINDS } from '../../permutation-server/web/frontier/controller.mjs';
 import { ICONS } from '../../permutation-server/web/frontier/hud/icons.mjs';
+import { panelMarkup } from '../../permutation-server/web/frontier/app.mjs';
+import { html } from '../../permutation-server/web/util.mjs';
 
 const RULES = new URL('../../permutation-rules/src/', import.meta.url);
 const rs = name => readFileSync(new URL(name, RULES), 'utf8');
@@ -492,4 +494,12 @@ test('㉔-1: only what can be done — no 村へ戻す at the village, no 次の
     assert.match(flat(hand.renderPop(top, hand.handModel(top)) ?? ''), lang === 'ja' ? /いちばん上の段階です/ : /This is the highest tier/);
   }
   setLang('ja');
+});
+
+// (launch-lane3, 2026-12-26: a player without a wallet; what these places say is frecovery-ui.mjs's own, tested in web-frontier-recovery-ui.test.mjs)
+test('another device moves the village: said above the orders and at the top of the village tab, whose last card is that of its key; without that part of the page nothing changes', () => {
+  const { FS } = world(), bar = fs => String(hand.renderHand(hand.handModel({ ...fs, selected: { kind: 'tile', p: 2, q: 0, idx: 30 } }))), tab = fs => flat(panelMarkup({ ...fs, tab: 'holding' })), part = { note: () => html`<i>NOTE</i>`, top: () => html`<i>TOP</i>`, card: () => html`<i>CARD</i>` };
+  assert.match(bar(FS), /data-hand="harvest"/); assert.doesNotMatch(bar(FS), /hand-note/); assert.equal(bar({ ...FS, recovery: {} }), bar(FS)); assert.equal(bar({ ...FS, recovery: { note: () => '' } }), bar(FS)); assert.equal(tab({ ...FS, recovery: {} }), tab(FS));
+  assert.match(bar({ ...FS, recovery: part }), /<p class="hand-note hand-note-agent"><i>NOTE<\/i><\/p>/);
+  const t = tab({ ...FS, recovery: part }); assert.equal(t.replace('<i>TOP</i>', '').replace('<i>CARD</i>', ''), tab(FS)); assert.ok(t.includes('<i>TOP</i>') && t.indexOf('<i>TOP</i>') < t.indexOf('class="vcard')); assert.ok(t.indexOf('<i>CARD</i>') > t.lastIndexOf('class="vcard')); assert.doesNotMatch(t, /NOTE/);
 });

@@ -679,7 +679,7 @@ export function panelMarkup(FS, d = drawerOf(FS)) {
   if (FS.selected) parts.push(inspect.renderBrief(FS, terrainRef));
   // (fix-lp85-advice, owner Q-LP85-2 ★a: while the guide runs the village drawer repeats its current step on top, and the
   //  card that does it stands first — screens/onboarding.mjs guideStepNow; after 6/6 or dismissed, as before)
-  if (d.kind === 'holding') { const g = onboardingCard.guideStepNow(FS); parts.push(onboardingCard.renderGuideRepeat(FS, g), holdingScreen.render(FS, { guideStep: g?.id ?? null })); }
+  if (d.kind === 'holding') { const g = onboardingCard.guideStepNow(FS); parts.push(FS.recovery?.top?.() ?? '', onboardingCard.renderGuideRepeat(FS, g), holdingScreen.render(FS, { guideStep: g?.id ?? null }), FS.recovery?.card?.() ?? ''); }   // (launch-lane3: … and last the key of a village without a wallet, frecovery-ui.mjs)
   // (fix-loop5, L5-10: the exploration card only where there is a scout or an exploration to speak of)
   else if (d.kind === 'hosts') parts.push(hostScreen.render(FS), exploreScreen.exploreRelevant(FS, hostScreen.hostRows(FS)) ? exploreScreen.render(FS) : '');
   else if (d.kind === 'marches') {

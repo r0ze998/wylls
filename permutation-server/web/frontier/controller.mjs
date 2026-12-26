@@ -75,7 +75,7 @@ import * as localConquest from './flocalplay-conquest.mjs';
 import * as localAct from './flocalplay-act.mjs';
 import * as devnetPlayMod from './fdevnetplay.mjs';
 // (p2-w4-guest-join-jp-audit: a devnet visitor with no key app — the browser key, and the fee-paid acts it sends)
-import { BROWSER_KEY_NAME, browserKeyScope, currentBrowserKey, openBrowserKey } from './fbrowserkey.mjs';
+import { BROWSER_KEY_NAME, RECOVERY_PARTS, browserKeyScope, currentBrowserKey, openBrowserKey } from './fbrowserkey.mjs';
 import { askToKeep, loadKeepNotes } from './fkeepvillage.mjs';
 import { SPONSORED_MARCH_PARTS, guestMarchClosedText, submitSponsoredAct } from './fguest-act.mjs';
 import { createKeyRenewal } from './fkeyrenew.mjs';
@@ -83,6 +83,7 @@ import { sponsorStatus, sponsorAgainMs, sponsorUnread } from './realworld.mjs';
 import { againTexts, keptRefusal, waitNamed } from './fagain.mjs';
 import { loadAgainTexts } from './fagain-load.mjs';
 import { latePart } from './flate.mjs';
+import { loadRecovery, recovery } from './frecovery-load.mjs';
 import * as devnetResearch from './fdevnet-research.mjs';
 import { waitForOwnRecord } from './fown-wait.mjs';
 import { outpostCost } from './fdevnet-outpost.mjs';
@@ -181,6 +182,7 @@ const failed = r => {
   loadAgainTexts(() => invalidate('panel'));   // (launch-lane3: here already, unless it failed at the start)
   if (FS.guest && r) r = { ...r, guest: true };   // (launch-lane3: told to a player without a wallet — fi18n.mjs failureText)
   if (r?.code === 'InviteRequired') FS.inviteRequired = true;
+  if (r?.code === 'SponsorActNotSession') r = { ...r, text: recovery.stale?.() ?? r.text };   // (launch-lane3: another device moves this village now: read again who, and where that is changed)
   // The village is handed to the owner's agent (its key is the session): say so, not only "a signature is missing".
   // (Q16-3: or to another key — ③'s courier, another app or device; no agent page to link then)
   const held = delegationOf(FS), note = refusalNote(held, r?.code);
@@ -466,7 +468,9 @@ async function act(name, { v = {}, fields = {}, signer, requester = null, label,
       sending.add(askKey);
       try { return await localActAsk(name, local, { order, say, after }); } finally { sending.delete(askKey); }
     }
-    // (launch-lane3: a player without a wallet whose order key has reached its end: it is given a later one first)
+    // (launch-lane3: a player without a wallet whose village another device moves now: said, and nothing is sent)
+    if (browserKeyPays(name) && recovery.elsewhere?.()) return early({ code: 'SponsorActNotSession' });
+    // (… and one whose order key has reached its end: it is given a later one first)
     if (browserKeyPays(name) && keyRenewal.over()) { const no = await keyWait(); if (no) return no.scopeChanged ? no : early(no); }
     // IN FLIGHT under this scope (being built, signed or posted: no signature yet): a second press starts nothing
     const out = await localAct.withLocalActSlot(localActLedger, local.scope, local.key, () => actOnce(name, { v, fields, signer, requester, label, after, onSent, onLost, order, say }, early, local));
@@ -684,14 +688,31 @@ Object.defineProperty(FS, 'guest', { configurable: true, enumerable: false, get:
  */
 const keyRenewal = createKeyRenewal({ now,
   ends: () => { const k = browserKeyNow(), c = FS.citizen; return k && c && devnetPlay.sponsoredActs.length && registeredKey(c) === k.session.address ? { key: k.session.address, at: Number(c.sessionExpiry) } : null; },
-  renew: async () => {
-    const here = orderScope(), key = browserKeyNow().session.address, at = Math.floor(now()) + SESSION_DAYS - 600;
-    let r = await tx.submit({ name: 'SetSession', accounts: accountsFor('SetSession', ctx()), fields: { session: fromBase58(key), expiry: BigInt(at) }, signer: { wallet: wallet.connected() } });
-    if (r.ok) r = await tx.track(r.signature);
-    if (r.ok && FS.citizen && orderScope() === here) FS.citizen = { ...FS.citizen, sessionExpiry: BigInt(at) };
-    return { ...r, set: { key, at } };
-  },
+  renew: () => nameOrderKey(browserKeyNow().session.address),
 });
+/**
+ * (launch-lane3) This browser's order key, named to the world for 30 days from now by its other key: the same one again (above), or in
+ * place of the one another device had named, once the player said so (frecovery-ui.mjs `take`). `from`: the key the world's record
+ * showed as that was decided. The record is read once more right before: when another key stands there by now, nothing is sent.
+ */
+async function nameOrderKey(from) {
+  const here = orderScope(), k = browserKeyNow(), key = k.session.address, me = await herald.me(k.address), at = Math.floor(now()) + SESSION_DAYS - 600;
+  if (orderScope() !== here) return { ok: false, code: 'ScopeChanged' };
+  if (!me.ok || registeredKey(me.citizen) !== from) return { ok: false, code: me.ok ? 'SponsorActNotSession' : 'Unavailable' };
+  let r = await tx.submit({ name: 'SetSession', accounts: accountsFor('SetSession', ctx()), fields: { session: fromBase58(key), expiry: BigInt(at) }, signer: { wallet: wallet.connected() } });
+  if (r.ok) r = await tx.track(r.signature);
+  if (r.ok && FS.citizen && orderScope() === here) FS.citizen = { ...FS.citizen, session: fromBase58(key), sessionExpiry: BigInt(at) };
+  return { ...r, set: { key, at } };
+}
+/** What the part about the recovery file, and about which device moves the village, may do with this page (frecovery-ui.mjs). It comes late, once, for whoever has no wallet here. */
+const recoveryPage = { FS, parts: RECOVERY_PARTS, key: browserKeyNow, kept: currentBrowserKey, scope: () => browserKeyScopeNow(), where: () => orderScope(), pin: () => io.pinned(), me: a => herald.me(a), name: nameOrderKey, noPrize: () => prizeFeedState() === 'off',
+  open: () => openBrowserKey({ cluster: 'devnet', scope: browserKeyScopeNow(), create: false }), draw: () => invalidate('panel'), soon: ms => refreshSoon(ms), busy, done, failed,
+  adopt: async k => {
+    k.announce(); askToKeep({ first: true }); connectingWallet = true;
+    try { await wallet.connect(k.wallet, { chain: wallet.chainOf('devnet') }); } finally { connectingWallet = false; }
+    await syncConnectedWallet({ refreshUnchanged: true });
+  } };
+function wantRecovery() { if (!devnetPlay || (FS.wallet && !browserKeyNow())) return; FS.recovery = recovery; loadRecovery(recoveryPage, () => invalidate('panel')); }
 /** An order pressed after the key's end waits here: null when it can go now, else its refusal (`scopeChanged`: the page is another player's or world's by now). */
 async function keyWait() {
   const at = orderScope();
@@ -746,6 +767,7 @@ const marchUnpaidNow = () => !localPlay && browserKeyNow() !== null && !marchPay
  * the switch is asked again. True when it is so.
  */
 function guestMarchShut() {
+  if (recovery.elsewhere?.()) { failed({ code: 'SponsorActNotSession' }); return true; }
   if (!marchUnpaidNow()) return false;
   askMarchPays();
   setNotice({ ok: false, loss: true, retry: false, text: () => guestMarchClosedText(!ordersPaid) });
@@ -2549,6 +2571,7 @@ export async function refresh() {
     }
   } else { FS.meStatus = 'ready'; FS.meError = null; }
   updateHomeGrant();
+  wantRecovery();
   await refreshConquest();
   await refreshChronicle();
   invalidate('panel', 'tabs', 'chips', 'map');
@@ -5394,6 +5417,8 @@ export const ACTIONS = {
       return await start();
     } finally { guestJoining = false; }
   },
+  // (launch-lane3: every button of the recovery file and of 「この村の鍵」, frecovery-ui.mjs `act`: `data-do`)
+  recovery: d => recovery.act?.(d),
   join: async () => {
     const still = homeJoinStill; homeJoinStill = null;   // (asked by confirmHome: is that confirm still its own?)
     // LOCAL PLAY: no in-game key is derived, remembered or registered. The page's memory-only wallet signs the Join

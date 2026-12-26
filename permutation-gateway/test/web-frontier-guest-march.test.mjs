@@ -546,7 +546,7 @@ test('the page: a march pressed after the key\'s end waits for its renewal, and 
 test('the page: an ordinary order pressed twice while its key is given more time goes once; refused, it is answered as refused, with the time; one the operator does not pay, or with a key that runs, waits for nothing', async () => {
   const press2 = (key, pays = true) => {
     const FS = { notice: null }, ledger = localAct.createLocalActLedger(), out = { FS, ledger, sent: [], refused: [], answered: [], asked: [] };
-    const names = { FS, browserKeyPays: () => pays, browserKeyNow: () => ({}), keyRenewal: key, orderScope: () => FS.player ?? 'me', loadAgainTexts: () => {}, invalidate: () => {}, againTexts, setNotice: n => { FS.notice = n; }, busy: text => { FS.notice = { busy: true, text }; }, L: (s, ...v) => s.reduce((a, b, i) => a + v[i - 1] + b),
+    const names = { FS, recovery: { elsewhere: () => FS.elsewhere ?? null }, browserKeyPays: () => pays, browserKeyNow: () => ({}), keyRenewal: key, orderScope: () => FS.player ?? 'me', loadAgainTexts: () => {}, invalidate: () => {}, againTexts, setNotice: n => { FS.notice = n; }, busy: text => { FS.notice = { busy: true, text }; }, L: (s, ...v) => s.reduce((a, b, i) => a + v[i - 1] + b),
       orderAnswered: (o, ok, x) => out.answered.push([ok, x]), failed: r => { FS.notice = { ok: false, ...r }; out.refused.push(r); return { ok: false, ...r }; }, playLane: () => ({ identity: {}, lane: { names: [] }, gate: () => ({ ok: true, relay: 'r' }), deps: {}, otherwise: 'general' }), localPlayReadOnly: () => ({}),
       localAct: { ...localAct, localOrderRoute: () => 'local-act', localActScope: () => 'scope', localActKey: (n, v, f) => `${n}|${JSON.stringify(f)}` }, localActLedger: ledger, localActAsk: async (n, lo) => { out.asked.push([n, lo.scope]); return { ok: true, reconciled: true }; }, sending: new Set(), sendKey: null, actOnce: async (n, { fields }) => { out.sent.push([n, fields]); await new Promise(r => setImmediate(r)); return { ok: true }; } };
     out.act = new Function(...Object.keys(names), `${cut('async function keyWait() {')}${cut('async function act(name, {')}\nreturn act;`)(...Object.values(names));
@@ -564,7 +564,46 @@ test('the page: an ordinary order pressed twice while its key is given more time
   // sent before and not confirmed yet: a press only asks what became of it, whatever the key's end
   const o = wait(), x = press2(o); x.ledger.hold('scope', 'Build|{"slot":1}', { name: 'Build', signature: 's' });
   assert.deepEqual(await Promise.race([x.act('Build', { fields: { slot: 1 } }), soon().then(() => 'waits for the key')]), { ok: true, reconciled: true }); assert.deepEqual([o.asked, x.asked, x.sent, x.refused], [0, [['Build', 'scope']], [], []]);
+  // (launch-lane3: another device moves this village now: refused at once, nothing is built or asked for; what was sent before is still asked about)
+  const e = wait(), v = press2(e); v.FS.elsewhere = 'another key'; assert.equal((await v.act('Build', { fields: {} })).code, 'SponsorActNotSession'); assert.deepEqual([e.asked, v.sent, v.answered], [0, [], [[false, { code: 'SponsorActNotSession', sent: false }]]]);
+  v.ledger.hold('scope', 'Build|{"slot":1}', { name: 'Build', signature: 's' }); assert.deepEqual(await v.act('Build', { fields: { slot: 1 } }), { ok: true, reconciled: true });
   const h = wait(), y = press2(h, false); await y.act('Sail', { fields: {} }); assert.deepEqual([h.asked, y.sent, y.refused.map(r => r.code)], [0, [], ['BrowserKeyNotPaid']]);
+});
+
+// ------------------------------------------------------------------ which device moves the village (launch-lane3, 2026-12-26: frecovery-ui.mjs)
+test('this browser\'s order key is named to the world only in place of the key that stood there as it was decided: the record is read right before, and with another key in it, none, or another player on the page nothing is sent', async () => {
+  const page = () => {
+    const p = { asked: [], sent: [], session: 'mine', me: null, answer: { ok: true, signature: 's' }, seen: { ok: true }, FS: { citizen: { faction: 4, session: 'mine', sessionExpiry: 5n }, who: 'me' } };
+    const names = { orderScope: () => p.FS.who, browserKeyNow: () => ({ address: 'village', session: { address: 'mine' } }), herald: { me: async a => { p.asked.push(a); await p.meanwhile?.(); return p.me ?? { ok: true, citizen: { session: p.session } }; } }, now: () => 1000.7, SESSION_DAYS: 30 * 86_400, registeredKey: c => c?.session ?? null, FS: p.FS,
+      tx: { submit: async x => { p.sent.push(x); return p.answer; }, track: async s => { assert.equal(s, 's'); return p.seen; } }, accountsFor: n => `accounts of ${n}`, ctx: () => null, fromBase58: s => s, wallet: { connected: () => 'the village\'s own key' } };
+    p.name = new Function(...Object.keys(names), `${cut('async function nameOrderKey(from) {')}\nreturn nameOrderKey;`)(...Object.values(names)); return p;
+  };
+  const END = 1000 + 30 * 86_400 - 600, SENT = { name: 'SetSession', accounts: 'accounts of SetSession', fields: { session: 'mine', expiry: BigInt(END) }, signer: { wallet: 'the village\'s own key' } };
+  // the same key again (the renewal), and in place of another device's
+  for (const from of ['mine', 'theirs']) { const p = page(); p.session = from; p.FS.citizen.session = from; assert.deepEqual(await p.name(from), { ok: true, set: { key: 'mine', at: END } }); assert.deepEqual([p.asked, p.sent], [['village'], [SENT]]); assert.deepEqual(p.FS.citizen, { faction: 4, session: 'mine', sessionExpiry: BigInt(END) }, 'the page knows it at once'); }
+  // another device was quicker, or this browser's key was replaced meanwhile
+  for (const [from, there] of [['theirs', 'a third one'], ['theirs', 'mine'], ['mine', 'theirs'], ['mine', null]]) { const p = page(); p.session = there; assert.deepEqual(await p.name(from), { ok: false, code: 'SponsorActNotSession' }, `${from} ${there}`); assert.deepEqual(p.sent, []); assert.equal(p.FS.citizen.sessionExpiry, 5n); }
+  const down = page(); down.me = { ok: false, code: 'HTTP503' }; assert.deepEqual(await down.name('mine'), { ok: false, code: 'Unavailable' }); assert.deepEqual(down.sent, []);
+  const other = page(); other.meanwhile = () => { other.FS.who = 'somebody else'; }; assert.deepEqual(await other.name('mine'), { ok: false, code: 'ScopeChanged' }); assert.deepEqual(other.sent, []);
+  // refused, or not confirmed: the page goes on with what it knew
+  for (const [answer, seen] of [[{ ok: false, code: 'SponsorActDailyCount' }, null], [{ ok: true, signature: 's' }, { ok: false, code: 'RelayOutcomeUnknown' }]]) { const p = page(); Object.assign(p, { session: 'theirs', answer, seen }); p.FS.citizen.session = 'theirs'; const r = await p.name('theirs'); assert.deepEqual([r.ok, r.code], [false, (seen ?? answer).code]); assert.equal(p.sent.length, 1); assert.equal(p.FS.citizen.session, 'theirs'); }
+});
+
+test('a refusal because another key moves the village: the part about the device is told, and says it in its own words; without that part, in the page\'s', () => {
+  const run = recovery => { const out = []; new Function('loadAgainTexts', 'FS', 'recovery', 'delegationOf', 'refusalNote', 'failureText', 'pm', 'setNotice', 'invalidate', `${cut('const failed = r => {', '\n};\n')}\nreturn failed;`)(() => {}, { guest: true }, recovery, () => null, () => null, null, null, n => { out.push(n); }, () => {})({ code: 'SponsorActNotSession' }); return out[0]; };
+  let told = 0; assert.equal(run({ stale: () => { told++; return 'its words'; } }).text, 'its words'); assert.equal(told, 1); assert.deepEqual(run({}), { ok: false, code: 'SponsorActNotSession', guest: true, text: null });
+});
+
+test('a march of a village that another device moves is stopped before its card and before its send, with that reason; the part comes for whoever has no wallet here, once a real world is open', () => {
+  const run = (code, names, back) => new Function(...Object.keys(names), `${code}\nreturn ${back};`)(...Object.values(names)), out = { refused: [], notices: [], asked: 0, brought: 0 }, w = { elsewhere: null, unpaid: false };
+  const shut = run(cut('function guestMarchShut() {'), { recovery: { elsewhere: () => w.elsewhere }, failed: r => out.refused.push(r), marchUnpaidNow: () => w.unpaid, askMarchPays: () => { out.asked++; }, setNotice: n => out.notices.push(n), guestMarchClosedText: () => 'closed', ordersPaid: true }, 'guestMarchShut');
+  assert.equal(shut(), false); w.elsewhere = 'another key'; assert.equal(shut(), true); assert.deepEqual([out.refused, out.notices, out.asked], [[{ code: 'SponsorActNotSession' }], [], 0]);
+  w.elsewhere = null; w.unpaid = true; assert.equal(shut(), true); assert.deepEqual([out.refused.length, out.notices.length, out.asked], [1, 1, 1]);
+  assert.equal(run(cut('function guestMarchShut() {'), { recovery: {}, failed: () => assert.fail('its part is not here'), marchUnpaidNow: () => false, askMarchPays: null, setNotice: null, guestMarchClosedText: null, ordersPaid: true }, 'guestMarchShut')(), false);
+  for (const [devnetPlay, wallet, key, comes] of [[null, null, null, 0], [{}, null, null, 1], [{}, { address: 'W' }, null, 0], [{}, { address: 'V' }, { address: 'V' }, 1]]) {
+    const FS = { wallet }, recovery = {}; let n = 0; run(cut('function wantRecovery() {', ' }\n'), { devnetPlay, FS, browserKeyNow: () => key, recovery, recoveryPage: 'page', loadRecovery: (p, draw) => { n++; assert.equal(p, 'page'); draw(); }, invalidate: x => assert.equal(x, 'panel') }, 'wantRecovery')(); assert.equal(n, comes); assert.equal(FS.recovery, comes ? recovery : undefined);
+  }
+  assert.match(CTL, /  updateHomeGrant\(\);\n  wantRecovery\(\);\n/, 'at every reading of the world');
 });
 
 // ------------------------------------------------------------------ the words

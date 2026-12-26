@@ -59,6 +59,11 @@ test('no more tries than are written out; and none is spent while the browser sa
   });
 });
 
+test('a part of several modules: the one that arrives is handed the others, in the order they are written in', async () => {
+  const seen = [], load = latePart('x', (...all) => seen.push(all.map(m => m.v)), async () => [{ v: 'ui' }, { default: {} }, { v: 'form' }, { v: 'keys' }]);
+  assert.deepEqual(await load(), { v: 'ui' }); assert.deepEqual(seen, [['ui', 'form', 'keys']]);
+});
+
 test('the last try waits longer: a tunnel is not over in ten seconds', async () => {
   await quiet(async () => {
     const t = held();
@@ -98,7 +103,8 @@ test('source: every such part names all its files and, for every further try, an
     parts[f] = files;
   }
   assert.deepEqual(parts, { 'controller.mjs': ['./fguest-march.mjs', '../lang/en-frontier-march.mjs'], 'fagain-load.mjs': ['./fagain-text.mjs', '../lang/en-frontier-again.mjs'],
-    'fkeepvillage.mjs': ['./fkeepvillage-text.mjs', '../lang/en-frontier-keep.mjs'], 'flocalplay-keystore.mjs': ['./fsealedbook.mjs'] });
+    'fkeepvillage.mjs': ['./fkeepvillage-text.mjs', '../lang/en-frontier-keep.mjs'], 'flocalplay-keystore.mjs': ['./fsealedbook.mjs'],
+    'frecovery-load.mjs': ['./frecovery-ui.mjs', '../lang/en-frontier-recovery.mjs', './frecovery.mjs', './frecovery-key.mjs'] });
   // (what it imports besides would be lost with it for good, or cut out of the page's one big file: flate.mjs). What a running page
   // has for sure: the files that its own module scripts import, one after the other
   const page = new Set(), todo = [...src('index.html').matchAll(/<script type="module" src="([^"]+)"/g)].map(m => at(m[1]));

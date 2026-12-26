@@ -156,7 +156,7 @@ export function renderNations(FS) {
       <span class="nc-pitch">${DOCTRINE_PITCH[c.faction]()}</span><span class="nc-pitch nc-bonus">${doctrineBonusLine(c.faction)}</span>${c.ai ? html`<span class="nc-pitch nc-ai">${L`この国にはAIの住民がいます。選ぶと、そのAIは同じ国の仲間になります。`}</span>` : ''}</div></div>`);
   const confirm = html`<div class="nation-confirm${pick ? '' : ' nc-empty'}">
     <div class="nc-what" data-stable="join-says">${says}${pick ? '' : html`<div class="nc-item nc-def"><span class="nc-hint">${icon('banner')}</span><div class="nc-text"><strong class="nc-name">${L`旗を一つ選んでください`}</strong></div></div>`}</div>
-    <div class="nc-go">
+    <div class="nc-go">${FS.recovery?.panel?.() ?? html`
       ${gated ? html`<label class="field nc-invite">${L`招待コード`}<input name="invite" autocomplete="off" data-bind="invite" value="${FS.joinDraft?.invite ?? ''}"></label>` : ''}
       ${demoCrypto ? demoCryptoNotice(demoCrypto) : FS.wallet ? html`<button type="button" class="btn primary nc-btn" data-stable="join-go" data-act="${instant ? 'home-confirm' : 'join'}" ${raw(pick && !busy && !early && !closed ? '' : 'disabled')}>${icon('banner')}${busy ? L`村を準備しています…` : early ? L`最初のターンの始まりを待っています` : pick ? L`${pick.name}で始める` : L`国を選んで始める`}</button>${early ? html`<p class="nc-early" role="status">${L`最初のターンが始まると参加できます（あと約 ${early} 分）。国はいま選んでおけます。`}</p>` : ''}${closed ? html`<p class="nc-early" role="status">${closed}</p>` : ''}`
         : guest.show ? guestJoin(FS, guest, pick, busy)
@@ -164,6 +164,7 @@ export function renderNations(FS) {
         //  this world starts a visitor without one is not known for a moment: a waiting line, not a prompt for a key)
         : FS.devnetPlayPending && keyAppCount(FS.walletList) === 0 ? html`<p class="nc-early" role="status" data-guest-entry="pending">${L`参加の準備をしています…`}</p>`
         : html`<div class="nc-wallet"><span class="nc-wallet-k">${L`始めるには、先に自分の鍵を選びます。`}</span>${walletButtons(FS)}</div>`}
+      ${FS.recovery?.way?.() ?? ''}`}
     </div>
     ${instant && FS.homeChoice?.error ? html`<p class="notice error" role="alert">${FS.homeChoice.error.text ?? failureText(FS.homeChoice.error)}</p>${homeErrorActions(FS, busy)}` : ''}
     ${instant ? ownWaitLine(FS, 'nc-early') : ''}
@@ -442,6 +443,7 @@ export function renderGrant(FS) {
     ${FS.prizePayment ? html`<p class="prize-receipt">${L`参加費 ${tokenUnits(FS.prizePayment.fee)} テストUSDC を支払いました（支払い前 ${tokenUnits(FS.prizePayment.before)} → 支払い後 ${tokenUnits(FS.prizePayment.after ?? 0)}）。`}</p>` : ''}
     ${starter > 0 ? html`<p class="muted home-starter" data-starter-host="${starter}">${L`この世界では、最初の村に槍兵 ${fmtNum(starter)} がはじめからついています。ふつうは次のターンから、軍勢として進軍できます。`}</p>` : ''}
     <div class="actions"><button type="button" class="btn primary" data-act="home-begin">${icon('hammer')}${L`最初の建設を選ぶ`}</button></div>
+    ${FS.recovery?.first?.() ?? ''}
   </section>`;
 }
 

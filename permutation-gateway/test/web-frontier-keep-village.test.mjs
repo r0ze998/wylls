@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { askToKeep, keepNotes, loadKeepNotes } from '../../permutation-server/web/frontier/fkeepvillage.mjs';
-import { guestJoin, renderNations } from '../../permutation-server/web/frontier/screens/join.mjs';
+import { guestJoin, renderGrant, renderNations } from '../../permutation-server/web/frontier/screens/join.mjs';
+import { html } from '../../permutation-server/web/util.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)';
@@ -150,6 +151,26 @@ test('the warning\'s own sheet: every text on it stands out from what is painted
   const of = (r, p) => hex(new RegExp(`(?:^|[;\\s])${p}:([^;]*)`).exec(r)[1]), lum = c => c.map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
   const least = r => Math.min(...of(r, 'background').map(g => { const [a, b] = [lum(of(r, 'color')[0]), lum(g)].sort((x, y) => y - x); return (a + 0.05) / (b + 0.05); }));
   for (const sel of ['.nations > .nc-app', '.nc-app .btn']) assert.ok(least(rule(sel)) >= 4.5, `${sel}: ${least(rule(sel))}`);
+});
+
+test('the recovery file on the start screen and on the first card (frecovery-ui.mjs): its quiet button below the start, a chosen file in place of it; until it is here, all is as it was', t => {
+  const own = Object.getOwnPropertyDescriptor(globalThis, 'navigator'), as = (ua, more = {}) => Object.defineProperty(globalThis, 'navigator', { value: { userAgent: ua, ...more }, configurable: true }), was = keepNotes.file;
+  t.after(() => { own ? Object.defineProperty(globalThis, 'navigator', own) : delete globalThis.navigator; keepNotes.file = was; setLang('ja'); });
+  const FS = { mode: 'play', season: { programVersion: 3, conquestParams: { heartlandMaxRing: 3 } }, wallet: null, walletList: [], joinDraft: { faction: 2 }, inFlight: 0, devnetPlay: { relay: 'x', sponsoredVillage: true }, sponsor: { open: true, left: 5, code: null } }, draw = recovery => String(renderNations({ ...FS, ...(recovery ? { recovery } : {}) }));
+  as(CHROME); const usual = draw(null), empty = s => s.replace(/\s+/g, ' ');
+  assert.equal(empty(draw({})), empty(usual), 'its part has not come yet'); assert.match(usual, /data-act="guest-join" ?>/);
+  const quiet = draw({ panel: () => null, way: () => html`<i>WAY</i>` }); assert.ok(quiet.indexOf('data-act="guest-join"') > 0 && quiet.indexOf('data-act="guest-join"') < quiet.indexOf('<i>WAY</i>')); assert.equal(empty(quiet.replace('<i>WAY</i>', '')), empty(usual));
+  const file = draw({ panel: () => html`<i>FILE</i>`, way: () => html`<i>WAY</i>` }); assert.match(file, /<div class="nc-go"><i>FILE<\/i>/); assert.doesNotMatch(file, /data-act="guest-join"|WAY/, 'one thing to decide at a time'); assert.match(file, /class="banners"/);
+  // what loses the village: with the file there is a way back, and it is said once it can be offered
+  for (const [offered, says, not] of [[true, /復元ファイルを保存できます。ファイルがないままデータを消すと、村には戻れません。/, /開けるのは、このブラウザだけです|長く開かないと/], [false, /この村を開けるのは、このブラウザだけです。閲覧データを消すと、村には戻れません。/, /復元ファイル/], [undefined, /この村を開けるのは、このブラウザだけです。/, /復元ファイル/]]) {
+    keepNotes.file = offered === undefined ? undefined : () => offered; assert.match(draw(null), says, String(offered)); assert.doesNotMatch(draw(null), not, String(offered));
+  }
+  keepNotes.file = () => true; as(SAFARI, { vendor: APPLE, standalone: false }); assert.match(draw(null), /村には戻れません。このブラウザは、しばらくさわらないページのデータを自動で消すことがあります。週に一度は開いて、/);
+  setLang('en'); assert.match(draw(null).replace(/<[^>]+>/g, ' '), /you cannot get back to the village\. This browser may clear the data/); assert.doesNotMatch(/<p class="nc-early nc-guest-keep"[^>]*>([\s\S]*?)<\/p>/.exec(draw(null))[1], /[\u3040-\u30ff\u4e00-\u9fff]/); setLang('ja');
+  assert.doesNotMatch(String(guestJoin({}, { show: true, nation: null, asking: false, open: false, why: 'SponsorClosed', walletShown: false, arrived: false, wallets: 0 }, { faction: 2, name: 'X' })), /nc-guest-keep/, 'no start is open: nothing to lose yet');
+  // the first card of the village
+  const grant = { season: { programVersion: 3 }, citizen: { faction: 5 }, homeGrant: { p: 2, q: -2, site: 0, state: 2, stores: [] } }, plain = String(renderGrant(grant)), more = String(renderGrant({ ...grant, recovery: { first: () => html`<i>FIRST</i>` } }));
+  assert.ok(more.indexOf('data-act="home-begin"') > 0 && more.indexOf('data-act="home-begin"') < more.indexOf('<i>FIRST</i>'), 'after the card\'s own button'); assert.equal(empty(more.replace('<i>FIRST</i>', '')), empty(plain)); assert.equal(empty(String(renderGrant({ ...grant, recovery: {} }))), empty(plain));
 });
 
 test('source: asked after the key is made, and at a return with a kept key; neither is waited for, and no key goes into it', () => {
