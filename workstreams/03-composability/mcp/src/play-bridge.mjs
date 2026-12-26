@@ -262,7 +262,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       try { go(); return r; } catch (e) { late = e; return { ...r, code: e.code, passing: true, holdNotSent: false }; }
     };
     const war = W.marches ? chosenWar({ port: { look: obs => warOf(W, obs) }, choice, shown, places: () => placesOf(W) }) : null;
-    let r; going = go;
+    let r; going = () => { go(); turn.hold(); };   // (nor does an order go whose client stood still while it waited: another one has the turn by now)
     try { r = await localStep({ store: W.store, observe: W.observe, send, war, follow: (sig, name) => W.transport.follow(sig, name), bellNow: W.bellNow, halted: () => { go(); return false; }, log: out, limits: lim, provider, nowMs: now }); }
     catch (e) {   // (it ended half-way: the next call opens the player's files again, as after a restart)
       up = null;

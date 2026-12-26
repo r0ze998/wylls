@@ -281,6 +281,13 @@ test('A11b what a client that stood still writes after all goes into the other o
   assert.equal(await order(json(429, { code: 'SponsorActDailyCount', error: 'used up', retryAt: Math.floor(g.clock.t) + 60 }), await act(g)), 'TurnLost'); assert.equal(read(day).sends, 6 + 5);
 }));
 
+test('A11c one that stood still while its signed order waited for room at the server: the order does not go any more', () => run({}, async g => {
+  const p = g.player('a', RICH), b = g.bridge(p), choice = await act(g), turn = path.join(p.dir, 'bridge.turn');
+  full(g); g.waited = async () => { g.waited = null; g.clock.t += 5; writeFileSync(turn, '1 another-client at-work 1'); };
+  const { error } = await tell(b, 'play_act', { choice }); rmSync(turn);
+  assert.deepEqual([error?.code, error?.sent, g.handed], ['TurnLost', null, []]);
+}));
+
 test('A12 the player\'s files cannot be written any more once an order has left (a full disk): it is told as not known, then followed, and never sent again', () => run({}, async g => {
   const p = g.player('a', RICH), b = g.bridge(p), choice = await act(g), state = path.join(p.dir, 'state.json'), kept = `${state}.kept`;
   g.says = async () => { renameSync(state, kept); mkdirSync(state); return null; };
