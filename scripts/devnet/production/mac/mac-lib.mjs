@@ -71,6 +71,8 @@ export function jobsOf(c, { home = os.homedir(), exists = fs.existsSync, read = 
   if (c.watch) {
     const src = at(c.watch.checkout), s = need(path.join(src, 'scripts/devnet/world-watch-loop.sh')), args = String(c.watch.args ?? '').split(/\s+/).filter(Boolean).map(at);
     for (const [flag, file, other] of asks) if (!args.includes(flag) && !args.includes(other)) args.push(flag, file);
+    // (what has no job here is not missed as a program, or no setting would end that alarm. A dead tunnel still shows: the page does not open)
+    for (const [part, name, asked] of [[c.residents, 'residents', '--supervisor'], [c.quickTunnel, 'tunnel']]) if (!part && !args.includes(asked) && profile.processes?.some((p) => p.key === name)) args.push('--without', name);
     const cut = args.find((a) => /\s/.test(a)); if (cut) stop(`the watch's options are split at spaces, so this path cannot be one of them: ${cut}`);
     job('watch', ['/bin/zsh', s], { cwd: src, keep: false, env: { WORLD: String(c.world), ONCE: '1', WATCH_ARGS: args.join(' ') }, more: { StartInterval: 300 } });
   }

@@ -62,7 +62,7 @@ To take all of them out: `bootout` each, then delete the files from `~/Library/L
 
 World 4 is repaired on this Mac, before it moves to a server. How: `docs/frontier/devnet/WORLD4-DEPLOY-RUNBOOK.md` §10. It takes hours, more with the public RPC than with one of your own, and it has never been done on the real chain.
 
-**Until the old keeper is stopped and the repaired one lies in its place, send no SOL to World 4's wallets**, whatever the watch says about them: the old keeper would spend it and still not catch up.
+**Until the old keeper is stopped and the repaired one lies in its place, send no SOL to the keeper's wallets**, whatever the watch says about them: the old keeper would spend it and still not catch up. (The wallet that pays the players' fees is another one, and no part of the repair: while the door is closed it can wait.)
 
 Before it starts, in this order:
 

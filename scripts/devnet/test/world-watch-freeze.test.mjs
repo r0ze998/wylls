@@ -11,19 +11,19 @@ import { GENESIS, STOP_MINUTE, TROUBLE_MINUTE, answer, chainFetch, freezeWorld, 
 
 const WORLD = loadWorld('4');
 const FUNDER = (c) => `FakeFunder${c}${'1'.repeat(32)}`;
-const WALLETS = JSON.stringify({ keeper: ['A', 'B', 'C', 'D'].map(FUNDER) });
+const WALLETS = JSON.stringify({ keeper: ['A', 'B', 'C', 'D'].map(FUNDER) }), FEES = FUNDER('E'); // FEES: the wallet that pays the players' fees, once a list names it
 const CHANNEL = { WYLLS_ALERT_FORMAT: 'slack', WYLLS_ALERT_URL: 'https://hooks.example.test/T000/SECRET' };
 
 /** Look every 5 minutes from `from` to `to`; → what a person was sent, the first minute of every not-OK check, and what the chain was asked. `/alert-state` is
- *  alert.mjs's memory, `/door-closed` the mark that a person made in minute `mark`. The public address leads nowhere. */
-async function replay(world, { from = 5, to, args = ['--no-rpc'], wallets = null, door = null, files = {}, env = CHANNEL, sol = purse, asleep = [0, 0], mark = Infinity } = {}) {
+ *  alert.mjs's memory, `/door-closed` the mark that a person made in minute `mark`. The public address leads nowhere. In FEES are `fees` SOL. */
+async function replay(world, { from = 5, to, args = ['--no-rpc'], wallets = null, door = null, files = {}, env = CHANNEL, sol = purse, asleep = [0, 0], mark = Infinity, fees = 0 } = {}) {
   const clock = { now: 0 };
   let memory = null;
   const calls = [], herald = heraldFetch(world, clock), chain = chainFetch(world, clock, { sol, calls });
   const o = parseArgs(['--world', '4', '--state', '/made-up/state.json', ...args]);
   const marked = (x) => { if (clock.now >= GENESIS + mark * 60) return x; throw Object.assign(new Error('x'), { code: 'ENOENT' }); };
   const io = { now: () => clock.now, free: () => 1e12, sleep: async () => {}, gapMs: 0, env: {}, mtime: (f) => { assert.equal(f, '/door-closed'); return marked(GENESIS + mark * 60); }, read: (f) => { if (f === '/door-closed') return marked('World 4 is repaired\n'); if (f === '/alert-state') { if (memory) return JSON.stringify(memory); throw Object.assign(new Error('x'), { code: 'ENOENT' }); } if (files[f]) return files[f](Math.round((clock.now - GENESIS) / 60)); assert.equal(f, '/made-up/wallets.json'); return wallets; },
-    fetch: async (url, init) => { const h = new URL(url).host; if (h === '127.0.0.1:41240') return door?.(clock.now, url) ?? herald(url); if (h === 'play.example.test') throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }); assert.equal(h, 'api.devnet.solana.com'); return chain(url, init); } };
+    fetch: async (url, init) => { const h = new URL(url).host; if (h === '127.0.0.1:41240') return door?.(clock.now, url) ?? herald(url); if (h === 'play.example.test') throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }); assert.equal(h, 'api.devnet.solana.com'); return JSON.parse(init.body).params?.[0] === FEES ? answer(200, { jsonrpc: '2.0', id: 1, result: { value: fees * 1e9 } }) : chain(url, init); } };
   const sent = [], first = {}, asked = [];
   let state = null, report = null;
   for (let m = from; m <= to; m += 5) if (m <= asleep[0] || m >= asleep[1]) {
@@ -154,6 +154,18 @@ test('while it is repaired AI villages stop for good, one after another: they ke
   const no = await before(await start({})); assert.equal(no.code, 2, no.out); assert.match(no.out, /× 入口を閉めた印がありません.*door-closed/); assert.match(no.out, /× .*\[residents\.act\]/); assert.match(no.out, /\n→ まだ始めないでください/); assert.doesNotMatch(no.out, /× .*\[turns\./, 'that it stands still is what is repaired');
   // the villages are not in the settings: the mark is enough
   const { '/villages.json': _v, ...files } = o.files, left = { args: MAC.args.filter((a) => !/supervisor|villages/.test(a)), files }; assert.equal((await before(await start({ ...left, mark: MENDED - 30 }))).code, 0); const only = await before(await start(left)); assert.equal(only.code, 2); assert.equal(only.out.match(/^× /gm).length, 1, only.out);
+});
+
+test('while it is repaired the wallet that pays the players\' fees is dry: behind the marked door it wakes nobody and does not keep "over" away; and the tool names it before the start', async () => {
+  const o = { from: MENDED - 60, to: MENDED + 1100, ...MAC, args: MAC.args.filter((a) => !/supervisor|villages/.test(a)), wallets: JSON.stringify({ ...JSON.parse(WALLETS), relay: [FEES] }), fees: 0.1, env: { ...CHANNEL, WYLLS_HEARTBEAT_URL: 'none' } };
+  const { sent } = await replay(mend(), { ...o, mark: MENDED - 30 }), all = news(sent, /./);
+  assert.deepEqual(all.filter(([m, kind]) => m >= 0 && (kind === 'fail' || kind === 'still')), [], 'nobody is woken'); assert.deepEqual(all.filter(([, , key]) => key === 'funds.relay').map(([m, kind]) => `${m < -30 ? 'before' : 'marked'} ${kind}`), ['before fail', 'marked warn']);
+  assert.match(sent.find((s) => s.text.includes('追いつきました。前は')).text, /■ 直りました\n/); assert.doesNotMatch(sent.map((s) => s.text).join(), /一部だけ/);
+  const start = (more) => replay(mend(), { ...o, to: MENDED - 5, ...more }); const yes = await before(await start({ mark: MENDED - 30 })); assert.equal(yes.code, 0, yes.out); assert.match(yes.out, /○ .*1日に1回.*入口を開ける前に.*\[funds\.relay\]/);
+  const no = await before(await start({})); assert.equal(no.code, 2); assert.deepEqual(no.out.match(/^× .*$/gm).map((l) => /入口を閉めた印がありません.*\[funds\.relay\]/.test(l)), [true], no.out);
+  // a herald without --keeper-health, one of whose alarm counters went up once: the tool says what is missing, at the first look and at every other
+  const deaf = (now, url) => (url.endsWith('/h/status') ? answer(200, { v: 1, alarms: { rewrites: 1 }, ingest: { state: 'ok', failures: 0 }, settling: { state: 'stopped', lagTurns: 600 } }) : null), mute = await before(await start({ mark: MENDED - 30, door: deaf })); assert.equal(mute.code, 2, mute.out); assert.match(mute.out, /^× .*--keeper-health/m);
+  const lost = await before(await start({ mark: MENDED - 30, door: (now, url) => (url.endsWith('/h/status') ? answer(503, 'x') : null) })); assert.equal(lost.code, 1, lost.out);
 });
 
 test('while it is repaired: the Mac sleeps for an hour and a half in the night, and nobody is woken when it looks again', async () => {

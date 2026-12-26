@@ -121,15 +121,17 @@ function table(x, label, now) {
   return { ja, en };
 }
 
-/** What the repair itself puts right: it may be broken before it begins. (That nobody can read the turns is no part of it.) */
-const PART_OF_IT = /^(turns\.(?!read$)|funds\.|keeper\.|(process|service)\.keeper$)/;
-/** What only players miss: with the door marked as closed the watch does not ask for it. */
-const FOR_PLAYERS = /^((public|gateway|mcp)\.|(process|service)\.(tunnel|gateway|residents|mcp)$)/;
-/** May it begin? `text` = the watch's last report, `mark` = when the door was marked as closed (null: it is not), `dir` = where both lie. → {code, lines: [[true | false | null: not known yet, ja, en]], ja, en} */
-function mayBegin({ text, mark, dir, label }, now) {
+/** What the repair itself puts right: it may be broken before it begins. (That nobody can read the turns is no part of it, and it fills the keeper's wallets only.) */
+const PART_OF_IT = /^(turns\.(?!read$)|funds\.(keeper|pools)$|keeper\.|(process|service)\.keeper$)/;
+/** What only players miss: with the door marked as closed the watch does not ask for it, or says that it can wait (the wallet that pays their fees). */
+const FOR_PLAYERS = /^((public|gateway|mcp)\.|funds\.relay$|(process|service)\.(tunnel|gateway|residents|mcp)$)/;
+/** May it begin? `text` = the watch's last report, `mark` = when the door was marked as closed (null: it is not), `dir` = where both lie; `label`, `world` = the world that is meant. → {code, lines: [[true | false | null: not known yet, ja, en]], ja, en} */
+function mayBegin({ text, mark, dir, label, world }, now) {
   const r = readReport(text, now), lines = [], say = (fine, ja, en) => lines.push([fine, ja, en]), at = (key) => r.checks.find((c) => c.key === key);
   const STEP = (n) => [`README.md の手順${n}`, `README.md, step ${n}`];
-  if (r.blind) say(false, `${r.checks[0].ja}。watch の仕事を動かしてください（${STEP(4)[0]}）`, `${r.checks[0].detail}. Start the job watch (${STEP(4)[1]})`);
+  // (WATCH_DIR may be the folder of another world's watch: what that one saw says nothing about this world. Nothing readable there: it says so itself)
+  if ((r.world ?? (r.blind ? world : null)) !== world) { const other = r.label && r.label !== label ? r.label : null; say(false, `見張りの結果（${dir}）は、${label} のものではありません${other ? `（${other} のものです）` : ''}。WATCH_DIR を確かめてください`, `the watch's report in ${dir} is not of ${label}${other ? `, but of ${other}` : ''}: look at WATCH_DIR`); }
+  else if (r.blind) say(false, `${r.checks[0].ja}。watch の仕事を動かしてください（${STEP(4)[0]}）`, `${r.checks[0].detail}. Start the job watch (${STEP(4)[1]})`);
   else {
     const min = Math.max(0, Math.round((now - r.at) / 60)), door = at('public.page'), told = r.checks.filter((c) => c.key.startsWith('alert.') && c.level !== 'OK');
     say(true, `見張りは動いています（最後に見たのは${min}分前）`, `the watch runs (it looked ${min} min ago)`);
@@ -145,8 +147,10 @@ function mayBegin({ text, mark, dir, label }, now) {
       const keys = missed.map((c) => `[${c.key}]`).join(' '), cmd = `echo "${label} is repaired" > ${path.join(dir, 'door-closed')}`;
       say(false, `${why[0]}。このままだと、順調でも「まだ直っていません」が6時間おきに届き、「直りました」は来ません ${keys}。閉めてあるなら、印を置いてください: ${cmd}`, `${why[1]}. As it is, a repair that goes well is told every six hours as not fixed, and never as over ${keys}. Is it closed? Then make the mark: ${cmd}`);
     }
+    // (its page was read, and has no word about the keeper: then it is known, whatever else that page complains of)
+    const page = at('herald.ingest');
     if (at('keeper.report')) say(true, '画面用サーバー（ヘラルド）は、キーパーの報告を読む設定です', "the herald is told where the keeper's report lies");
-    else if (hidden('keeper.report', r.checks)) say(null, '画面用サーバー（ヘラルド）がキーパーの報告を読む設定かどうかは、まだ分かりません', "whether the herald is told where the keeper's report lies is not known yet");
+    else if (page ? page.unread : hidden('keeper.report', r.checks)) say(null, '画面用サーバー（ヘラルド）の状態のページが、見張りに答えませんでした。キーパーの報告を読む設定かどうかは、まだ分かりません', "the herald's status page gave the watch no answer: whether the herald is told where the keeper's report lies is not known yet");
     else say(false, '画面用サーバー（ヘラルド）に、キーパーの報告を読む設定（--keeper-health）がありません。このままだと、お金が足りなくなっても分かりません', "the herald is not told where the keeper's report lies (--keeper-health): nobody would see that the money ends");
     for (const c of r.checks) if (c.level === 'FAIL' && !PART_OF_IT.test(c.key) && !c.key.startsWith('alert.') && !missed.includes(c)) say(false, `修理とは別の異常が残っています。6時間おきに鳴り、「直りました」も来なくなります: ${c.ja}${c.key === 'residents.act' ? '。まだ動かせないなら、設定から外してください（"residents": null）' : ''} [${c.key}]`,
       `something else is broken. It would ring every six hours, and "over" would not come: ${c.detail}${c.key === 'residents.act' ? '. Cannot they act yet? Leave them out of the settings ("residents": null)' : ''} [${c.key}]`);
@@ -174,7 +178,7 @@ export async function main(argv, { fetch = globalThis.fetch, read: readFile = (f
   const o = parseArgs(argv), world = loadWorld(o.world), at = now(), got = { status: null, asked: false, own: null, badFile: false };
   if (o.before) {
     const dir = env.WATCH_DIR || path.join(env.HOME || os.homedir(), '.wylls-watch', `world-${world.world}`), or = (f) => { try { return f(); } catch { return null; } }, t = jst(at);
-    const r = mayBegin({ text: or(() => readFile(path.join(dir, 'report.json'))), mark: or(() => mtime(path.join(dir, 'door-closed'))), dir, label: world.label }, at);
+    const r = mayBegin({ text: or(() => readFile(path.join(dir, 'report.json'))), mark: or(() => mtime(path.join(dir, 'door-closed'))), dir, label: world.label, world: world.world }, at);
     print(o.en ? `${world.label}, before its repair begins (${t.day} ${MONTHS[t.month]}, ${t.hour}:${t.min} in Japan)` : `${world.label} を直し始める前の確認（${t.month + 1}月${t.day}日 ${t.hour}:${t.min}）`);
     for (const [fine, ja, en] of r.lines) print(o.en ? `${fine === null ? '?' : fine ? 'ok' : 'NO'} ${en}` : `${fine === null ? '？' : fine ? '○' : '×'} ${ja}`);
     print(`→ ${o.en ? r.en : r.ja}`);

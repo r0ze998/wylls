@@ -209,14 +209,14 @@ export function identityCheck({ season, program, seasonAddress, label }) {
     : check('OK', 'world.identity', `${label}: program ${program.slice(0, 8)}…, ${season.statusName}`, `${label}を見ています`);
 }
 
-/** The herald's own reading of the chain. A pull that fails is a warning; one that has failed for 15 minutes, or stopped, is a failure. */
+/** The herald's own reading of the chain. A pull that fails is a warning; one that has failed for 15 minutes, or stopped, is a failure. `unread`: its page (/h/status) gave no answer. */
 export function ingestCheck(status, now) {
   const g = status?.ingest ?? {};
   const alarms = Object.entries(status?.alarms ?? {}).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`);
   const min = g.sinceMs ? (now * 1000 - g.sinceMs) / 60000 : 0;
   const lv = g.state === 'stopped' || (g.failures > 0 && min >= 15) ? 'FAIL' : g.state !== 'ok' || g.failures > 0 || alarms.length ? 'WARN' : 'OK';
-  return check(lv, 'herald.ingest', `ingest ${g.state ?? '?'}${g.failures ? `, ${g.failures} failures over ${round(min, 0)} min` : ''}; alarms ${alarms.join(' ') || 'none'}`,
-    lv === 'OK' ? 'サーバーはチェーンを読めています' : `サーバーがチェーンを読めていません（${g.state ?? '?'}${g.failures ? `、失敗${g.failures}回` : ''}${alarms.length ? `、警報 ${alarms.join(' ')}` : ''}）`);
+  return { ...(status?.ingest ? {} : { unread: true }), ...check(lv, 'herald.ingest', `ingest ${g.state ?? '?'}${g.failures ? `, ${g.failures} failures over ${round(min, 0)} min` : ''}; alarms ${alarms.join(' ') || 'none'}`,
+    lv === 'OK' ? 'サーバーはチェーンを読めています' : `サーバーがチェーンを読めていません（${g.state ?? '?'}${g.failures ? `、失敗${g.failures}回` : ''}${alarms.length ? `、警報 ${alarms.join(' ')}` : ''}）`) };
 }
 
 /**
@@ -375,14 +375,22 @@ export const forgottenMark = ({ at }) => (at === null ? check('WARN', 'public.do
   : check('WARN', 'public.door', 'the door is marked as closed on purpose, but the page opened after the mark was made: it no longer counts. Take it away; to close the door again, make it anew', '「入口はわざと閉めてある」という印が残っていますが、そのあとページが開いたので、もう効きません。印を消してください。また閉めるときは、作り直してください'));
 /** A line for what is not looked at, or not missed, because the door is closed on purpose. `meant`: whatever was told about it before is dropped without a word. */
 export const closedLine = (key, shut) => ({ ...check('OK', key, `the door is closed on purpose${shut.en}`, `入口はわざと閉めてあります（${shut.ja}）`), meant: true });
-/** What only players need: behind a closed door nobody misses it. (What runs is looked at as always.) */
-const FOR_PLAYERS = new Set(['tunnel', 'gateway', 'residents', 'mcp']);
+/** What only players need: behind a closed door nobody misses it. (What runs is looked at as always. `relay`: the wallet that pays the players' fees.) */
+const FOR_PLAYERS = new Set(['tunnel', 'gateway', 'residents', 'mcp', 'relay']);
+export const forPlayers = (key) => FOR_PLAYERS.has(key);
 export const offLine = (key, en, ja) => ({ ...check('OK', key, `${en} is off: the door is closed on purpose`, `${ja}は止まっています（入口はわざと閉めてあります）`), meant: true });
+/** A program that this machine runs without, by choice (--without). `meant`: taken out is not mended, so what was told of it before is dropped without a word. */
+export const leftOutLine = (key, en, ja) => ({ ...check('OK', key, `${en} is left out here, by choice (--without)`, `${ja}は、見張りから外してあります（--without）`), meant: true });
 /**
- * What is wrong with the residents while the door is closed: nobody meets them, so it can wait until it opens. It is a line of its own, said by day, that
- * wakes nobody; `meant` drops what was told of it as an alarm, or a repair in which one of them stops for good would never be called over.
+ * What is wrong with the residents, or with the wallet that pays the players' fees, while the door is closed: nobody meets them and nobody plays, so it can
+ * wait until it opens. It is a line of its own, said by day, that wakes nobody; `meant` drops what was told of it as an alarm, or a repair in which a resident
+ * stops for good would never be called over.
  */
-export const canWait = (c) => (c.level === 'OK' ? c : { ...c, level: 'WARN', meant: true, ...(c.level === 'FAIL' ? { detail: `${c.detail}. It can wait while the door is closed: put it right before the door opens`, ja: `${c.ja}。入口を閉めている間は急ぎません。入口を開ける前に直してください` } : {}) });
+export const canWait = (c) => {
+  if (c.level === 'OK') return c;
+  const en = (t) => `${t}. It can wait while the door is closed: put it right before the door opens`;
+  return { ...c, level: 'WARN', meant: true, ...(c.level === 'FAIL' ? { detail: en(c.detail), ja: `${c.ja}。入口を閉めている間は急ぎません。入口を開ける前に直してください`, ...(c.en === undefined ? {} : { en: en(c.en) }) } : {}) };
+};
 
 // ---------------------------------------------------------------------------------------------------- RPC refusals
 

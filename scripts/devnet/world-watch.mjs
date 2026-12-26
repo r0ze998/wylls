@@ -21,7 +21,10 @@
 //                            itself is asked on this machine, WYLLS_MCP_PUBLIC_ORIGIN= the public address; ….invalid = it has none)
 //   --door-closed FILE       while a person keeps this file, the door is closed on purpose (its first line may say why): that nobody can
 //                            open the game is no trouble then, what only players need may be off, and what is wrong with the AI
-//                            residents can wait. On a server switching the tunnel off says the same (`systemctl disable --now wylls-tunnel`)
+//                            residents or with the wallet that pays the players' fees can wait. On a server switching the tunnel off
+//                            says the same (`systemctl disable --now wylls-tunnel`)
+//   --without NAME           (repeat) a program of this world that this machine runs without, by choice (its key in the world file:
+//                            residents, tunnel …): it is not missed
 //   --ps -|FILE              `ps -axo pid=,etime=,command=` (- = stdin): the world's processes, on the Mac
 //   --units FILE             `systemctl show …` of the status unit: the world's services, on a server
 //   --jobs FILE              the same of what a timer starts there (the hourly backup): how did its last run end?
@@ -42,7 +45,7 @@ import tls from 'node:tls';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CLUSTER_GENESIS, retryAfterMs } from '../../permutation-gateway/src/frontier/rpc-fallback.mjs';
 import { parseSystemctlShow, switchedOff } from './production/status-view.mjs';
-import { DEFAULT_LIMITS, RANK, backupCheck, blameCheck, canWait, certCheck, channelCheck, clockCheck, closedDoor, closedLine, countRefusals, diskCheck, doorChainCheck, doorCheck, forgotten, forgottenMark, fundsCheck, heartbeatCheck, identityCheck, ingestCheck, jobCheck, jst, judgesCheck, keeperChecks, marchesCheck, mcpCheck, netError, noAnswer,
+import { DEFAULT_LIMITS, RANK, backupCheck, blameCheck, canWait, certCheck, channelCheck, clockCheck, closedDoor, closedLine, countRefusals, diskCheck, doorChainCheck, doorCheck, forPlayers, forgotten, forgottenMark, fundsCheck, heartbeatCheck, identityCheck, ingestCheck, jobCheck, jst, judgesCheck, keeperChecks, leftOutLine, marchesCheck, mcpCheck, netError, noAnswer,
   offLine, overallOf, parsePs, processCheck, reachCheck, refusalsCheck, residentsCheck, serviceCheck, settlingCheck, strayChecks, turnsCheck } from './world-watch-checks.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -80,7 +83,7 @@ export function loadWorld(which, read = (f) => fs.readFileSync(f, 'utf8')) {
 }
 
 export function parseArgs(argv) {
-  const o = { world: null, state: null, json: false, wallets: null, publicHost: null, publicHostFile: null, mcpHost: null, mcpEnv: null, doorClosed: null, ps: null, units: null, jobs: null, logs: {},
+  const o = { world: null, state: null, json: false, wallets: null, publicHost: null, publicHostFile: null, mcpHost: null, mcpEnv: null, doorClosed: null, without: [], ps: null, units: null, jobs: null, logs: {},
     refusals: null, supervisor: null, judges: null, disk: null, backups: null, alertState: null, rpcUrlEnv: null, rpcHeaderFile: null, rpcFallbackPublic: false, rpc: true };
   const named = { '--world': 'world', '--state': 'state', '--wallets': 'wallets', '--public-host': 'publicHost', '--public-host-file': 'publicHostFile', '--mcp-host': 'mcpHost', '--mcp-env': 'mcpEnv', '--door-closed': 'doorClosed',
     '--ps': 'ps', '--units': 'units', '--jobs': 'jobs', '--refusals': 'refusals', '--supervisor': 'supervisor', '--judges': 'judges', '--disk': 'disk', '--backups': 'backups', '--alert-state': 'alertState', '--rpc-url-env': 'rpcUrlEnv', '--rpc-header-file': 'rpcHeaderFile' };
@@ -89,6 +92,7 @@ export function parseArgs(argv) {
     const v = () => { const x = argv[++i]; return x === undefined || x.startsWith('--') ? refuse(`${a} needs a value`) : x; };
     if (a in named) o[named[a]] = v();
     else if (a === '--log') { const m = /^([a-z0-9-]+)=(.+)$/.exec(v()); if (!m) refuse('--log needs NAME=FILE'); o.logs[m[1]] = m[2]; }
+    else if (a === '--without') o.without.push(v());
     else if (a === '--json') o.json = true;
     else if (a === '--rpc-fallback-public') o.rpcFallbackPublic = true;
     else if (a === '--no-rpc') o.rpc = false;
@@ -239,8 +243,8 @@ const IO = {
 
 const line = (level, key, detail, ja) => ({ level, key, detail, ja });
 
-/** Money and "who is late": the only part that asks the chain. `w` = worldPart()'s answer; its `late`: does the herald look late? */
-async function chainPart(o, world, w, prev, now, x) {
+/** Money and "who is late": the only part that asks the chain. `w` = worldPart()'s answer; its `late`: does the herald look late? `shut` = the door is closed on purpose. */
+async function chainPart(o, world, w, prev, now, x, shut) {
   const checks = [], sols = {}, funds = { ...(prev?.funds ?? {}) }, { h, late } = w;
   let purses = {}, clock = null;
   // a mistake in this file must not blind the rest of the watch: it is a failure of its own
@@ -277,7 +281,7 @@ async function chainPart(o, world, w, prev, now, x) {
     const counted = f.key === 'keeper' && says;
     const r = fundsCheck({ spec: f, wallets: purses[f.key], sols: sols[f.key], seen: counted && w.catching ? null : funds[f.key] ?? null, counted, now, limits: world.limits.days });
     funds[f.key] = r.seen;
-    checks.push(r.check);
+    checks.push(shut && forPlayers(f.key) ? canWait(r.check) : r.check);
   }
   return { checks, funds, clock: clock && clockCheck({ ...clock, limits: world.limits.clockMin }) };
 }
@@ -360,12 +364,14 @@ function machinePart(o, world, prev, now, x) {
   const named = (file, key, ja, level = 'FAIL') => { try { return x.read(file); } catch (e) { checks.push(line(level, key, `cannot read ${file === '-' ? 'stdin' : path.basename(file)} (${e.code ?? 'error'})`, `${ja}が読めません`)); return null; } };
   /** A list of systemd's states, or null. */
   const states = (file, key, ja) => { const t = file && named(file, key, ja); return typeof t === 'string' ? parseSystemctlShow(t) : null; };
-  const units = states(o.units, 'service.list', 'サービスの一覧'), off = new Set();
+  const units = states(o.units, 'service.list', 'サービスの一覧'), off = new Set(), left = new Set(o.without);
   let mark = null;
   if (o.doorClosed) try { mark = { at: x.mtime(o.doorClosed), why: x.read(o.doorClosed).split('\n')[0].replace(/[\p{C}]/gu, ' ').trim().slice(0, 100) }; } catch (e) { if (e.code !== 'ENOENT') checks.push(line('WARN', 'public.door', `cannot read ${path.basename(o.doorClosed)} (${e.code ?? 'error'}): it is not known whether the door is closed on purpose`, '「入口はわざと閉めてある」という印が読めません')); }
   if (mark && mark.at === prev?.voided) { checks.push(forgottenMark(mark)); mark = null; }
   const shut = closedDoor({ mark, tunnel: units?.find((u) => switchedOff(u) && u.Id === world.units?.find((s) => s.key === 'tunnel')?.unit) });
   const seen = (spec, c) => { if (c.meant) off.add(spec.key); checks.push(c); };
+  /** Those of `specs` that are asked for. The others are left out by choice; their record goes too, or their return would look like a restart. */
+  const asked = (specs, kind, records) => (specs ?? []).filter((s) => { if (!left.has(s.key)) return true; records[s.key] = null; checks.push(leftOutLine(`${kind}.${s.key}`, s.label ?? s.unit, s.ja)); return false; });
   const counts = {};
   let span = prev?.logs && Object.keys(prev.logs).length ? now - prev.at : null;
   for (const [name, file] of Object.entries(o.logs)) try { const g = logGrowth(file, prev?.logs?.[name]); counts[name] = countRefusals(g.text); logs[name] = g.rec; } catch (e) { checks.push(line('WARN', `log.${name}`, `cannot read the ${name} log (${e.code ?? 'error'})`, `${name}の記録が読めません`)); }
@@ -376,13 +382,14 @@ function machinePart(o, world, prev, now, x) {
     if (t && !span) checks.push(line('WARN', 'rpc.refusals.read', 'the journal could not be read: refused RPC calls are not counted', 'サーバーの記録（journal）が読めず、RPCに断られた回数を数えられません'));
   }
   if (o.refusals || Object.keys(o.logs).length) checks.push(refusalsCheck({ counts, seconds: span, limits: L.refusalsPerHour }));
-  if (o.ps) { const t = named(o.ps, 'process.list', '動いているプログラムの一覧'); if (t !== null) for (const spec of world.processes ?? []) { const r = processCheck({ spec, procs: parsePs(t), prev: processes[spec.key] ?? null, now, shut: !!shut, restartMin: L.restartMin }); processes[spec.key] = r.rec; seen(spec, r.check); } }
+  if (o.ps) { const t = named(o.ps, 'process.list', '動いているプログラムの一覧'); if (t !== null) for (const spec of asked(world.processes, 'process', processes)) { const r = processCheck({ spec, procs: parsePs(t), prev: processes[spec.key] ?? null, now, shut: !!shut, restartMin: L.restartMin }); processes[spec.key] = r.rec; seen(spec, r.check); } }
   // each unit the world names, and any other that failed
-  if (units) { for (const spec of world.units ?? []) { const r = serviceCheck({ spec, units, prev: services[spec.key] ?? null, now, shut: !!shut, limits: L.diesADay }); services[spec.key] = r.rec; seen(spec, r.check); } checks.push(...strayChecks(units, world.units ?? [])); }
+  if (units) { for (const spec of asked(world.units, 'service', services)) { const r = serviceCheck({ spec, units, prev: services[spec.key] ?? null, now, shut: !!shut, limits: L.diesADay }); services[spec.key] = r.rec; seen(spec, r.check); } checks.push(...strayChecks(units, world.units ?? [])); }
   const ended = states(o.jobs, 'job.list', '決まった時刻に動く仕事の一覧');
   if (ended) { for (const spec of world.jobs ?? []) { const r = jobCheck({ spec, units: ended, prev: jobs[spec.key] ?? null }); jobs[spec.key] = r.rec; checks.push(r.check); } checks.push(...strayChecks(ended, world.jobs ?? [])); }
   if (!o.jobs && o.units && world.jobs?.length) checks.push(line('WARN', 'job.list', `nothing says how the last run of ${world.jobs.map((j) => j.unit).join(', ')} ended (--jobs): a failure there is told to nobody`, '決まった時刻に動く仕事（バックアップなど）が失敗しても、見張りには分かりません'));
-  if (o.supervisor && off.has('residents')) { residents = null; checks.push(offLine('residents.act', 'the AI residents\' supervisor', 'AI住民の見張り役')); }
+  if (left.has('residents')) { residents = null; checks.push(leftOutLine('residents.act', 'the AI residents\' supervisor', 'AI住民の見張り役')); }
+  else if (o.supervisor && off.has('residents')) { residents = null; checks.push(offLine('residents.act', 'the AI residents\' supervisor', 'AI住民の見張り役')); }
   else if (o.supervisor) { let s = null; try { s = JSON.parse(x.read(o.supervisor)); } catch { /* residentsCheck says so */ } const r = residentsCheck({ summary: s, prev: residents, now, limits: L.quietMin, staleMin: L.supervisorStaleMin }); residents = r.rec; checks.push(shut ? canWait(r.check) : r.check); }
   if (o.judges) { let m = null; try { m = x.mtime(o.judges); } catch { /* judgesCheck says so */ } checks.push(judgesCheck({ mtime: m, now, limits: L.judgeMin })); }
   const disk = o.disk ?? { path: path.dirname(path.resolve(o.state)) };
@@ -396,9 +403,12 @@ function machinePart(o, world, prev, now, x) {
 export async function watch(o, world, prev = null, io = {}) {
   const x = { ...IO, ...io };
   const now = x.now();
+  // (a wrong name would only seem to be left out)
+  const names = new Set([...(world.processes ?? []), ...(world.units ?? [])].map((s) => s.key)), odd = o.without.find((k) => !names.has(k));
+  if (odd !== undefined) refuse(`--without ${odd}: ${world.label} has no such program (it has: ${[...names].join(', ')})`);
   const m = machinePart(o, world, prev, now, x);
   const [[w, c], pub] = await Promise.all([
-    worldPart(world, prev, now, x, m.off).then(async (r) => [r, await chainPart(o, world, r, prev, now, x)]),
+    worldPart(world, prev, now, x, m.off).then(async (r) => [r, await chainPart(o, world, r, prev, now, x, m.shut)]),
     publicPart(o, world, now, x, m),
   ]);
   // (the clock first: when it is wrong, the lines below it may be)

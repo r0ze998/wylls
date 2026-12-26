@@ -71,6 +71,11 @@ test('the watch asks about everything that is started here: the MCP server and t
   const own = args(filled({ watch: { checkout: '~/x', args: '--mcp-host mcp.example.org --supervisor ~/mine.json' } })); assert.ok(!own.includes('--mcp-env')); assert.deepEqual(own.filter((x) => x === '--supervisor').length, 1); assert.equal(value(own, '--supervisor'), '/Users/p/mine.json');
   assert.equal(value(args(filled(), { residents: { stateRoot: '/r/state', healthSummaryPath: 'h.json' } }), '--supervisor'), '/r/state/h.json');
   const none = args(filled({ residents: null, mcp: null })); assert.ok(!none.includes('--mcp-env') && !none.includes('--supervisor'));
+  // what has no job here is not missed as a program either, or no setting would end that alarm; unless the person's own options ask about it
+  const without = (c) => parseArgs(['--world', '4', '--state', '/s', ...args(c)]).without; assert.deepEqual(without(filled()), []); assert.deepEqual(without(EXAMPLE), ['residents']); assert.deepEqual(without(filled({ residents: null, quickTunnel: false })), ['residents', 'tunnel']);
+  const mine = (a) => filled({ residents: null, watch: { checkout: '~/x', args: a } }); assert.deepEqual(without(mine('--supervisor ~/mine.json')), []); assert.deepEqual(without(mine('--without tunnel')), ['tunnel', 'residents']);
+  // (World 3 has no AI residents: a name that its world file does not know would stop the watch)
+  const w3 = jobs(filled({ world: 3, residents: null, quickTunnel: false })).list.find((j) => j.Label === 'local.wylls.w3.watch').EnvironmentVariables.WATCH_ARGS; assert.match(w3, /--without tunnel/); assert.doesNotMatch(w3, /residents/);
   assert.throws(() => jobs(filled({ mcp: { env: '~/my files/mcp.env', checkout: '~/x' } })), /split at spaces.*my files/);
 });
 

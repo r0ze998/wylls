@@ -58,8 +58,8 @@ export function readReport(text, now) {
   try { r = JSON.parse(String(text ?? '').trim().split('\n').pop()); } catch { /* below */ }
   if (!r || !Array.isArray(r.checks)) return dead('world-watch left no readable report: nobody is watching the world', '見張りの結果が読めません。今は誰も世界を見張っていません');
   const age = now - healthAtMs(r.at) / 1000;
-  if (!(age <= STALE_S)) return { ...dead(`the last world-watch run is ${Number.isFinite(age) ? `${Math.round(age / 60)} min old` : 'of an unreadable time'}: the watch has stopped`, `見張りが止まっています${Number.isFinite(age) ? `（最後の確認は${Math.round(age / 60)}分前）` : ''}`), label: r.label ?? null };
-  return { label: r.label ?? null, blind: false, at: now - age, checks: r.checks };
+  if (!(age <= STALE_S)) return { ...dead(`the last world-watch run is ${Number.isFinite(age) ? `${Math.round(age / 60)} min old` : 'of an unreadable time'}: the watch has stopped`, `見張りが止まっています${Number.isFinite(age) ? `（最後の確認は${Math.round(age / 60)}分前）` : ''}`), label: r.label ?? null, world: r.world };
+  return { label: r.label ?? null, world: r.world, blind: false, at: now - age, checks: r.checks };
 }
 
 /** A check, or what is remembered of one → the two texts a person may get. How much is in a wallet stays on this machine: a channel may be read
@@ -157,6 +157,8 @@ const FIRST = {
   turns: { ja: 'まず、ターンを進める係（キーパー）の財布の残りと、その記録を見てください', en: 'first the keeper\'s wallets, then its log' },
   // (nobody is told to send SOL without a look: the keeper's own count can be wrong, and the keeper from before a repair would spend what comes in)
   funds: { ja: 'SOL を足す前に、残高を確かめてください（frontier-keeper の --check-funding が、足りるかどうかと、いくら足すかを言います）。足りているのに鳴ったとき、または世界を直しているときは、足さずに、担当に聞いてください', en: 'before you send SOL, look at what is there (frontier-keeper --check-funding says whether it is enough, and how much to add). If it is enough, or the world is being repaired, send nothing and ask whoever looks after it' },
+  'funds.relay': { ja: 'この財布は、遊ぶ人の手数料を払います。キーパーの財布とは別で、frontier-keeper の計算には入りません。この財布の残りを見て、SOL を足してください', en: 'this wallet pays the players\' fees. It is not one of the keeper\'s, and frontier-keeper does not count it: look at what is in it, and add SOL' },
+  'funds.list': { ja: '財布の一覧のファイル（--wallets）を直してください。公開アドレスだけを書きます', en: 'mend the list of the wallets (--wallets): public addresses only' },
   keeper: { ja: 'ターンを進める係（キーパー）の記録を見て、止まっていれば起動し直してください', en: 'read the keeper\'s log, and start it again if it stopped' },
   public: { ja: 'トンネルとドメインを確かめてください', en: 'check the tunnel and the domain' },
   gateway: { ja: '受付（ゲートウェイ）の記録を見てください', en: 'look at the gateway\'s log' },

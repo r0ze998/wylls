@@ -244,6 +244,10 @@ test('a FAIL comes with what to look at first, once per thing to look at', () =>
   // money: the keeper's own count can be wrong, and before a repair the old keeper would spend what comes in. So nobody is told to send SOL without a look
   for (const [lang, re, never] of [['en', /^-> before you send SOL, look .*--check-funding.*send nothing and ask/, /^-> send/], ['ja', /^→ SOL を足す前に、残高を確かめてください.*--check-funding.*足さずに.*聞いてください/, /somebody|鍵を/]]) { const [l] = compose({ items: [{ kind: 'fail', key: 'funds.pools', detail: 'd', ja: 'j', since: NOON }], label: 'World 4', now: NOON, lang }).text.split('\n').filter((t) => /^(->|→) /.test(t)); assert.match(l, re); assert.doesNotMatch(l, never); }
   assert.deepEqual(hints('funds.keeper', 'keeper.report', 'something.new').length, 2);
+  // the wallet that pays the players' fees is none of the keeper's: its program does not count it, and "it is enough" would be the wrong answer. And a list that cannot be read is no matter of money
+  const advice = (key, lang) => compose({ items: [{ kind: 'fail', key, detail: 'd', ja: 'j', since: NOON }], label: 'World 4', now: NOON, lang }).text.split('\n').filter((t) => /^(->|→) /.test(t)).join();
+  for (const [lang, re] of [['en', /players' fees.*not one of the keeper's.*add SOL/], ['ja', /遊ぶ人の手数料.*キーパーの財布とは別.*SOL を足して/]]) { assert.match(advice('funds.relay', lang), re); assert.doesNotMatch(advice('funds.relay', lang), /--check-funding|send nothing|足さずに/); assert.match(advice('funds.list', lang), /--wallets/); assert.doesNotMatch(advice('funds.list', lang), /SOL/); }
+  assert.equal(hints('funds.pools', 'funds.relay').length, 2, 'both are dry: a word for each');
 });
 
 test('a check may have its own text for the person (`en`); an amount of SOL never leaves, whichever check forgets it', async () => {

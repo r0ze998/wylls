@@ -145,6 +145,8 @@ test('the herald\'s own words: another world is a FAIL, a failing chain read is 
   assert.equal(ingest({ state: 'stopped' }), 'FAIL');
   assert.equal(ingest({ state: 'ok', failures: 0 }, { rewrites: 1 }), 'WARN');
   assert.equal(ingestCheck(null, NOW).level, 'WARN', 'no status at all');
+  // was it read at all? (An alarm counter that went up once stays up for as long as that herald runs: the page answers all the same)
+  assert.deepEqual([null, {}, { ingest: { state: 'ok' }, alarms: { rewrites: 1 } }, { ingest: { state: 'stopped' } }].map((s) => ingestCheck(s, NOW).unread), [true, true, undefined, undefined]);
   // `/h/status` `settling` and `keeper` as frontier-node/crates/herald/src/settling.rs writes them
   const own = (state) => settlingCheck({ settling: { state, turn: 90, settledThrough: 80, lagTurns: 9, lateProvinces: 60 } });
   assert.deepEqual(['ok', 'behind', 'stopped', 'something new'].map((s) => own(s).level), ['OK', 'WARN', 'FAIL', 'WARN']);
@@ -591,6 +593,36 @@ test('AI residents that stopped for good: an alarm while players can come in, a 
   for (const [file, prev] of [['', null], [fleet(0, { running: 0 }), null], [fleet(0), { at: NOW - 300, residents: { day: 'd1', sends: 9, movedAt: NOW - 300 * 60 } }]]) assert.deepEqual([(await look(file, false, prev)).level, (await look(file, true, prev)).level], ['FAIL', 'WARN'], file);
   const halted = fleet(0, { running: 0, stopped: 6 }), rest = await look(halted, true); assert.deepEqual([rest.level, rest.meant, rest.ja], ['WARN', true, (await look(halted, false)).ja], 'halted on purpose: nothing to put right');
   const well = await look(fleet(0), true); assert.deepEqual([well.level, well.meant], ['OK', undefined]);
+});
+
+test('the wallet that pays the players\' fees is dry: an alarm while players can come in, a quiet line of its own while the door is closed; the keeper\'s own are missed as always', async () => {
+  const w = healthy(), clock = { now: NOW }, herald = heraldFetch(w, clock), [K, R] = ['A', 'B'].map(WALLET);
+  /** One look. `sol` = what is in the keeper's wallet and in this one. */
+  const look = async (shut, sol, file = { keeper: [K], relay: [R] }) => { const r = await watch(args('--wallets', '/w.json', '--door-closed', '/mark'), loadWorld('4'), null, quietIo({ mtime: () => { if (shut) return NOW - 7200; throw Object.assign(new Error('x'), { code: 'ENOENT' }); }, read: (f) => (f === '/mark' ? 'repaired' : JSON.stringify(file)),
+    fetch: async (u, i) => { if (u.startsWith('http://127.')) return herald(u); const q = JSON.parse(i.body); return q.method === 'getBalance' ? answer(200, { jsonrpc: '2.0', id: 1, result: { value: sol[[K, R].indexOf(q.params[0])] * 1e9 } }) : chainFetch(w, clock)(u, i); } })); return (k) => r.report.checks.find((c) => c.key === k); };
+  const open = (await look(false, [40, 0.1]))('funds.relay'), shut = (await look(true, [40, 0.1]))('funds.relay'); assert.deepEqual([open.level, open.meant, shut.level, shut.meant], ['FAIL', undefined, 'WARN', true]);
+  // the same words, and until when it can wait; also in the text that leaves this machine, which names no amount
+  for (const l of ['detail', 'ja', 'en']) assert.ok(shut[l].startsWith(open[l]) && shut[l].length > open[l].length, `${l}: ${shut[l]}`); assert.match(shut.en, /before the door opens/); assert.match(shut.ja, /入口を開ける前に/); assert.doesNotMatch(shut.en + shut.ja, /SOL/);
+  assert.equal((await look(true, [0.05, 9]))('funds.keeper').level, 'FAIL', 'the turns need that one'); const well = (await look(true, [40, 9]))('funds.relay'); assert.deepEqual([well.level, well.meant], ['OK', undefined]);
+  const none = await Promise.all([false, true].map(async (s) => (await look(s, [40], { keeper: [K] }))('funds.relay'))); assert.deepEqual(none.map((c) => [c.level, c.ja]), Array(2).fill(['WARN', none[0].ja]), 'not listed: a hole in the watch, said as always');
+});
+
+test('a program that is left out here by choice (--without) is not missed, and what was told of it before is dropped without a word', async () => {
+  const w4 = loadWorld('4'), herald = heraldFetch(healthy(), { now: NOW }), KEYS = ['process.residents', 'service.residents', 'residents.act'];
+  const unit = (Id) => Object.entries({ Id, LoadState: 'loaded', ActiveState: 'active', SubState: 'running', Result: 'success', NRestarts: '0' }).map(([k, v]) => `${k}=${v}`).join('\n');
+  /** One look: all runs, the residents' supervisor only when it has a number (`pid`). */
+  const look = async (more, { pid = null, prev = null } = {}) => { const files = { ps: w4.processes.map((p, i) => (p.key !== 'residents' ? ` ${100 + i} 01:00:00 /x/${p.all.join(' ')}\n` : pid ? ` ${pid} 01:00:00 /x/${p.all.join(' ')}\n` : '')).join(''), units: w4.units.filter((u) => u.key !== 'residents' || pid).map((u) => unit(u.unit)).join('\n\n'), fleet: '{}' };
+    const r = await watch(args('--no-rpc', '--ps', 'ps', '--units', 'units', ...more), w4, prev, quietIo({ fetch: herald, read: (f) => files[f] })), by = (k) => r.report.checks.find((c) => c.key === k);
+    return { state: JSON.parse(JSON.stringify(r.state)), checks: r.report.checks, by, levels: KEYS.map((k) => by(k)?.level), others: r.report.checks.filter((c) => /^(process|service|gateway|residents)\./.test(c.key) && !KEYS.includes(c.key) && c.level !== 'OK').map((c) => c.key) }; };
+  const FLEET = ['--supervisor', 'fleet'], LEFT = ['--without', 'residents'];
+  assert.deepEqual((await look(FLEET)).levels, ['FAIL', 'FAIL', 'FAIL'], 'nobody said so: it is missed');
+  // left out: whether or not its file is still named, and whether or not it runs all the same
+  for (const [more, o] of [[[...FLEET, ...LEFT], {}], [LEFT, {}], [[...FLEET, ...LEFT], { pid: 200 }]]) { const r = await look(more, o); assert.deepEqual([r.levels, r.others], [['OK', 'OK', 'OK'], []]); for (const k of KEYS) { assert.equal(r.by(k).meant, true, k); assert.match(r.by(k).detail, /by choice \(--without\)/); assert.match(r.by(k).ja, /見張りから外してあります/); }
+    const told = { open: Object.fromEntries(KEYS.map((k) => [k, { since: NOW - 7200, runs: 9, told: NOW - 7200, gone: 0, detail: 'd', ja: 'j' }])), warned: {} }, d = decide({ checks: r.checks }, told, NOW); assert.deepEqual([d.items.filter((i) => KEYS.includes(i.key)), KEYS.filter((k) => d.mem.open[k])], [[], []], 'taken out is not mended'); }
+  // it comes back, under another number: that is no "restart"
+  const ran = await look([], { pid: 200 }), out = await look(LEFT, { prev: ran.state }); assert.equal((await look([], { pid: 300, prev: ran.state })).by('process.residents').level, 'WARN'); assert.equal((await look([], { pid: 300, prev: out.state })).by('process.residents').level, 'OK');
+  // several of them; a name that this world does not have would only seem to be left out
+  assert.deepEqual(args(...LEFT, '--without', 'tunnel').without, ['residents', 'tunnel']); assert.throws(() => args('--without'), /needs a value/); await assert.rejects(look(['--without', 'resident']), /--without resident: World 4 has no such program \(it has: herald, .*residents/);
 });
 
 test('an AI resident that waits for its next start for two hours is told, although the others act', () => {

@@ -225,7 +225,7 @@ On a server `wylls-status.timer` runs the same two programs (`production/systemd
 | `turns.herald`, `keeper.report`, `funds.pools`: what the herald and the keeper say themselves, when they do | behind, low, gets nothing done | stopped, silent, critical, nothing done for 15 min, a full disk, a record in the history that it does not know |
 | `keeper.marches`: marches that the keeper did not reveal in time (their players lost troops), when the herald says it | one found in the last 24 h | |
 | `turns.cause` (only while turns are late): is the herald behind the chain, or do the turns not settle on the chain? | | |
-| `funds.*`: days the wallets of `--wallets` last at the rate they really shrink (a planning number for the first 6 hours). The keeper's own only warn when it says its days itself (`funds.pools`) | 7 | 2, or one funder dry |
+| `funds.*`: days the wallets of `--wallets` last at the rate they really shrink (a planning number for the first 6 hours). The keeper's own only warn when it says its days itself (`funds.pools`) | 7 | 2, or one funder dry. The players' fees (`relay`) while the door is closed (below): a WARN |
 | `public.*`: the page, the right world behind it, the public MCP, days left on the certificate | 14 days | 3 days, or not reachable |
 | `public.door`: marked as closed on purpose (below), but the page opened after the mark was made: it no longer counts | as long as it is there | |
 | `gateway.answer`: orders are taken; a newcomer can start for free | free starts off or used up | no answer, or one of a day that is over |
@@ -240,6 +240,7 @@ On a server `wylls-status.timer` runs the same two programs (`production/systemd
 
 The limits and where each comes from: `DEFAULT_LIMITS` in `world-watch-checks.mjs`; a world file can change them (`limits`).
 What is not configured is a WARN, never a silent OK: no wallet list, no public address, no channel, no outside heartbeat.
+A program of the world that this machine runs without is named: `--without residents`. Then nobody misses it.
 
 **Replay of that night.** `test/world-watch-freeze.test.mjs` plays a made-up world of the same shape minute by minute: the first
 message leaves 141 minutes *before* the last settled turn, a keeper that dies in a healthy world is told within 30 minutes, and
@@ -259,9 +260,9 @@ that you do without it.
 **The door is closed on purpose** (a repair, abuse)? Say so, or a person hears every 6 hours that nobody can open the game. On a Mac:
 `echo "why" > ~/.wylls-watch/world-4/door-closed`, and delete that file when it opens again. On a server closing it says so by itself:
 `systemctl disable --now wylls-tunnel`; `enable --now` opens it. Behind a closed door the tunnel, the gateway, the AI residents and the
-MCP server may be off; what runs is watched as always, and so are the turns, the money and the disk. Only what is wrong with the AI
-residents can wait until the door opens: it is a WARN of its own then, wakes nobody, and does not keep a repair from being called
-over. A mark that somebody forgot hides nothing: once the page has been open it no longer counts, and the watch says so (`public.door`).
+MCP server may be off; what runs is watched as always, and so are the turns, the keeper's money and the disk. Two things can wait
+until the door opens: what is wrong with the AI residents, and a wallet for the players' fees that runs dry. Each is a WARN of its own
+then, wakes nobody, and does not keep a repair from being called over. A mark that somebody forgot hides nothing: once the page has been open it no longer counts, and the watch says so (`public.door`).
 
 **What it needs from the operator** (none of it is in the repository): the public addresses of the wallets that pay
 (`production/env/watch-wallets.json.example`), the public host name, the channel.
