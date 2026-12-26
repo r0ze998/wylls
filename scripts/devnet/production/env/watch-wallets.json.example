@@ -1,0 +1,7 @@
+{
+  "_what": "/etc/wylls/watch-wallets.json — PRODUCTION TEMPLATE. PUBLIC addresses of the wallets that pay for the world; world-watch.mjs reads their balances and tells how many days are left. Never a key, never a file name. At most 12 in all: the wallets that FILL the pools, not the 150 pool wallets. An empty list is a WARN in every report (nobody is told when that purse runs dry).",
+  "_keeper": "the four lines with the role \"funder\" of: /opt/wylls/current/bin/frontier-keeper --config /etc/wylls/credentials/keeper.toml --print-addresses (as root; public keys only, no network)",
+  "keeper": [],
+  "_relay": "the wallet you fill the relay pool from (it pays the players' fees)",
+  "relay": []
+}

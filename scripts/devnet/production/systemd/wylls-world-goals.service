@@ -29,7 +29,7 @@ StateDirectoryMode=0750
 LogsDirectory=wylls/world-goals
 WorkingDirectory=/opt/wylls/current/src
 ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA256SUMS
-ExecStart=/opt/wylls/current/node/bin/node /opt/wylls/current/src/permutation-gateway/src/frontier/devnet-world-goals.mjs --herald http://127.0.0.1:${HERALD_PORT} --dir /var/lib/wylls/world-goals --every-ms ${GOALS_EVERY_MS}
+ExecStart=/opt/wylls/current/node/bin/node --preserve-symlinks-main /opt/wylls/current/src/permutation-gateway/src/frontier/devnet-world-goals.mjs --herald http://127.0.0.1:${HERALD_PORT} --dir /var/lib/wylls/world-goals --every-ms ${GOALS_EVERY_MS}
 # StateDirectoryMode 0750 + UMask 0027 let group wylls (the gateway) read answer.json; nothing in it is secret.
 Restart=always
 RestartSec=30
