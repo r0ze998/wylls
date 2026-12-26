@@ -107,7 +107,8 @@ export function turnsCheck({ season, nexts, posted, lookedBack = 0, prev = null,
   const catching = stall !== 'FAIL' && furthest >= limits.behind.warn && pace > asks && pace >= limits.catchUp * asks;
   const toGo = Math.round(late / (pace - asks)), lv = atLeast(furthest, limits.behind);
   // Somebody has started the keeper again: is it enough? `tooSoon` = nobody can say yet (alert.mjs then waits for the word). After that it is said.
-  const goesUp = lv === 'FAIL' && stall !== 'FAIL' && settled > samples[0][1], tooSoon = goesUp && over < 0.75;
+  // (`moved`: nobody looked for more than an hour, and there is no older look to compare with)
+  const goesUp = lv === 'FAIL' && stall !== 'FAIL' && (moved > 0 || settled > samples[0][1]), tooSoon = goesUp && over < 0.75;
   const [slowEn, slowJa] = !goesUp || tooSoon ? ['', ''] : pace > asks ? [`; turns go up, but the lag gets smaller only slowly (at this pace it takes about ${toGo < 48 ? `${toGo} h` : `${Math.round(toGo / 24)} days`})`, `。ターンは進んでいますが、遅れは少しずつしか縮んでいません（この速さでは、追いつくまで約${toGo < 48 ? `${toGo}時間` : `${Math.round(toGo / 24)}日`}）`]
     : ['; turns go up, but the lag does not get smaller', '。ターンは進んでいますが、遅れは縮んでいません'];
   const checks = [

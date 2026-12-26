@@ -70,6 +70,7 @@ test('a repair: one note while it catches up, again every six hours by day, and 
   const day = await runs([...x(3, STANDS), ...x(10, BEGINS), ...x(170, CATCHES), ...x(3, WELL)], { from: NOON - 7200 });
   assert.deepEqual(heard(day), ['0: 対応が必要です advance behind posted cause', `15: ${NOTE} catchup`, `87: ${NOTE} catchup`, '184: 直りました advance behind posted cause']);
   assert.deepEqual(day.sent.map((s) => JSON.parse(s.body).content.split('\n')[0]), ['**WYLLS World 4: FAIL**', '**WYLLS World 4: INFO**', '**WYLLS World 4: INFO**', '**WYLLS World 4: OK**']);
+  assert.match(day.sent.at(-1).body, /・解決: turns\.advance の説明 \[turns\.advance\]\\n・追いつきました。前は: turns\.behind の説明 \[turns\.behind\]/);
   // begun late in the evening: the first note takes the place of the alarm that a person has heard, so it comes at any hour; the next one in the morning
   const night = await runs([...x(3, STANDS), ...x(10, BEGINS), ...x(170, CATCHES), ...x(3, WELL)], { from: NIGHT - 5 * 3600 });
   assert.deepEqual(heard(night), ['0: 対応が必要です advance behind posted cause', `15: ${NOTE} catchup`, `120: ${NOTE} catchup`, '184: 直りました advance behind posted cause']);
@@ -109,6 +110,8 @@ test('a repair that fails is an alarm like a new one, at any hour: it stops, it 
   // the herald's own line counts a little longer (from four turns late on, mine from six): the end waits for it, or there would be two
   const H = (level) => c(level, 'turns.herald'), end = [...x(2, [...WELL.slice(0, 3), H('WARN')]), ...x(3, [...WELL.slice(0, 3), H('OK')])];
   assert.deepEqual(heard(await runs([...x(3, [...STANDS, H('FAIL')]), ...x(3, [...BEGINS, H('OK')]), ...end])).slice(1), ['9: 直りました advance behind posted cause herald']);
+  // the season is over: no turn is due any more, and nothing has caught up
+  const ended = await runs([...x(3, STANDS), ...x(3, [c('OK', T.advance)])]); assert.deepEqual(heard(ended).slice(1), ['4: 直りました advance behind posted cause']); assert.doesNotMatch(ended.sent[1].body, /追いつきました/);
   const MUTE = [...WELL.slice(0, 3), c('WARN', 'rpc.answer')]; assert.deepEqual(heard(await runs([...x(3, STANDS), ...x(5, MUTE)], { from: NIGHT })).slice(1), ['4: 直りました advance behind posted cause']);
 });
 

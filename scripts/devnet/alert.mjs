@@ -65,9 +65,10 @@ const said = (c) => { const dry = (t) => String(t).replace(/\d[\d.,]*(?=\s*SOL\b
 
 /**
  * What is new since the last message? `mem` = {open: {key: {since, runs, told, gone, end?, tried?, well?, due?, calmed?, detail, ja}}, warned:
- * {key: {at, runs}}}. → {items: [{kind: 'fail'|'still'|'over'|'warn'|'note', key, detail, ja, since, late?, more?}], mem}: the memory BEFORE
+ * {key: {at, runs}}}. → {items: [{kind: 'fail'|'still'|'over'|'warn'|'note', key, detail, ja, since, late?, more?, caught?}], mem}: the memory BEFORE
  * anything is told; settle() marks the items told once they were delivered, notTaken() the ones that a dead channel refused. `late` = an
- * "over" whose beginning was never told: how long it lasted (seconds). `more` = something else that was told is still open.
+ * "over" whose beginning was never told: how long it lasted (seconds). `more` = something else that was told is still open. `caught` = the
+ * world was late and no longer is.
  * `well` = looks in which it was all right although it is not over (another line says that the world is still late); `due` = looks since turns go up
  * again: a word on whether that is enough is owed; `calmed` = the last thing a person heard was the note.
  */
@@ -101,7 +102,7 @@ export function decide(report, mem, now) {
     e.gone = warns.has(key) || unknown || (late(key) && lateNow) ? 0 : e.gone + 1;
     if (e.gone === 1) e.end = now;
     if (e.gone < 2) continue;
-    if (e.told === null && !e.tried) delete open[key]; else items.push({ kind: 'over', key, ...said(e), since: e.since, ...(e.told === null ? { late: (e.end ?? now) - e.since } : {}) });
+    if (e.told === null && !e.tried) delete open[key]; else items.push({ kind: 'over', key, ...said(e), since: e.since, ...(key === 'turns.behind' && oks.has(key) ? { caught: true } : {}), ...(e.told === null ? { late: (e.end ?? now) - e.since } : {}) });
   }
   const hour = new Date((now + 9 * HOUR) * 1000).getUTCHours();
   for (const [key, c] of warns) {
@@ -168,7 +169,7 @@ export function compose({ items, label, now, lang = 'ja' }) {
     const list = items.filter((i) => i.kind === kind);
     if (!list.length) continue;
     out.push(`■ ${W[list.some((i) => i.more) ? `${kind}More` : kind]}`);
-    for (const i of list) out.push(`・${kind !== 'over' ? '' : i.key === 'turns.behind' ? W.caught : W.was}${lang === 'ja' ? i.ja : i.detail}${kind === 'still' ? W.since(W.time(now - i.since)) : i.late !== undefined ? W.late(W.time(i.late)) : ''} [${i.key}]`);
+    for (const i of list) out.push(`・${kind !== 'over' ? '' : i.caught ? W.caught : W.was}${lang === 'ja' ? i.ja : i.detail}${kind === 'still' ? W.since(W.time(now - i.since)) : i.late !== undefined ? W.late(W.time(i.late)) : ''} [${i.key}]`);
     if (kind === 'fail') for (const f of new Set(list.map((i) => FIRST[i.key] ?? FIRST[i.key.split('.')[0]]))) if (f) out.push(`${W.next}${f[lang]}`);
   }
   const kept = [];
