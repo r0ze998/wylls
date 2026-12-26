@@ -331,6 +331,9 @@ async function quotaFrame(ctx) {
   return { season, genesisTs: Number(season.GENESIS_TS), unixTimestamp: Number(clock.unixTimestamp), day: gameDay(clock.unixTimestamp, season.GENESIS_TS), lamportsCap: lamportsPerDay(season) };
 }
 
+/** What an order hears when its place in the sender's allowance cannot be written down: the page's texts for "nothing was sent, press again". */
+const unsavedCode = kind => ({ join: 'SponsorBookUnavailable', village: 'SponsorVillageBookUnavailable' })[kind] ?? 'SponsorActBookUnavailable';
+
 /**
  * The common sponsoring path of POST /f/relay and POST /f/join, from the
  * classified `shape` on: returns the answer body. `extraSigners`: relay
@@ -408,7 +411,11 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
   // Held while in flight (so concurrent requests cannot both pass the last
   // unit of a quota), given back in full when anything below refuses: a
   // refused transaction is never charged.
-  quota.charge(key, { day: frame.day, lamports: allowance });
+  try { quota.charge(key, { day: frame.day, lamports: allowance }); } catch (e) {
+    release();
+    ctx.log?.(`f/relay: the state file cannot be written: ${e.message}`);
+    throw new RouteError(503, 'relay refused: the relay cannot record this transaction; nothing was sent', unsavedCode(sponsored?.kind ?? limitKind));
+  }
   let moved;
   let post;
   let signed;

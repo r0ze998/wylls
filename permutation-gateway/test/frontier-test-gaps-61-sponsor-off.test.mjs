@@ -453,7 +453,7 @@ function freeStart(t, saved = OTHERS(), caps = {}) {
     const b = guest ? { guest: WALLET, guestSig: Buffer.from(signature).toString('base64') } : {};
     const shape = { name: village ? 'PlaceHome' : 'Join', kind: 'player', tag: village ? PLACE_HOME_TAG : JOIN_TAG, authority: WALLET, feePayer, signers: [feePayer, WALLET], accounts: { season: ADDRESSES.season, citizen: nft ?? ADDRESSES.citizen(wallet) },
       ...(nft ? { name: 'JoinResident', wrapper: 'JoinResident' } : {}) };
-    const send = hooks => sponsor(ctx, req, { tx, wire: null, shape, limitKind: village ? 'relay' : 'join', sign: x => wireTransaction(x.message, [new Uint8Array(64).fill(n + 1), signature]), ...hooks });
+    const send = hooks => sponsor(ctx, req, { tx, wire: null, shape, limitKind: kind === 'join' ? 'join' : 'relay', sign: x => wireTransaction(x.message, [new Uint8Array(64).fill(n + 1), signature]), ...hooks });
     if (act) return withActSponsor(ctx, req, { tx, shape: Object.assign(shape, { name: 'SetVigil', tag: 0 }) }, send);
     return village ? withVillageSponsor(ctx, req, { b, tx, shape, first: { wallet, citizen: { TICKET_ESCROW: 0n } } }, send) : withJoinSponsor(ctx, req, { b, tx, shape, season: WORLD_4 }, send);
   };
@@ -521,6 +521,42 @@ test('the count of a free Join, first village or act and the record of its send 
     apart.ctx.joinSponsor.store = { state: structuredClone(apart.store.state), save() {} };
     apart.world.onSend = () => { onOwnFile = records(apart.onFile()); };
     await apart.press(kind, 0); assert.equal(onOwnFile, 1, `${kind}: the book has another file`);
+  }
+});
+
+// The player's own allowance of the day is written before the operator's count. When one of THOSE writes failed, the answer was a
+// bare 500, the bytes counted as used for half an hour, and each press cost one more of the day's few. (Also found by that check.)
+test('a disk that is full at any write before the bytes leave: the player hears that nothing was sent, loses nothing of the day, and the same bytes go when there is room', async t => {
+  const PLAYER = `citizen:${ADDRESSES.citizen(WALLET)}`, USED = { day: 0, left: 7, lamports: 1_000 };   // (seven transactions left today)
+  const all = [['join', 'SponsorBookUnavailable'], ['village', 'SponsorVillageBookUnavailable'], ['act', 'SponsorActBookUnavailable'], ['settle', 'SponsorActBookUnavailable']];
+  // (the 1st write holds the allowance, the 2nd gives back what is not needed, the 3rd is the operator's count and the send's record)
+  for (const [kind, code] of all) for (const [first, last, goes] of [[1, 1], [1, 9], [2, 2, true], ...(kind === 'settle' ? [] : [[2, 9], [3, 3], [3, 9]])]) {
+    const { store, onFile, world, press, settle, counted } = freeStart(t, { ...OTHERS(), quota: { [PLAYER]: USED } }, { sponsorActs: true }), what = `${kind}, write ${first} to ${last}`;
+    const send = () => (kind === 'settle' ? settle(0) : press(kind, 0)), spent = () => Object.entries(store.state.quota).filter(([, q]) => q.left !== QUOTA.earlyPerDay || q.lamports !== 0);
+    const state = () => structuredClone({ spent: spent(), open: store.state.relayPending, book: counted() }), before = state(), save = store.save; let writes = 0;
+    store.save = () => { writes++; if (writes >= first && writes <= last) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC', syscall: 'write' }); save.call(store); };
+    if (!goes) {
+      await assert.rejects(send(), e => refused(code, 503)(e) && /nothing was sent/.test(e.message), what);
+      assert.equal(world.sent.length, 0, what); assert.deepEqual(state(), before, `${what}: nothing is counted`);
+      store.save = save;
+    }
+    await send();
+    assert.equal(world.sent.length, 1, what);
+    assert.deepEqual([Object.keys(onFile().relayPending).length, onFile().quota], [1, store.state.quota], `${what}: the file has it all in the end`);
+    assert.deepEqual(spent().map(([k, q]) => [k === PLAYER, q.left]), kind === 'settle' ? [[false, QUOTA.earlyPerDay - 1], [true, 7]] : [[true, 6]], `${what}: one transaction of the day`);
+  }
+});
+
+test('what refuses an order is what the player hears, also when giving its hold back cannot be written; and the same bytes may come again', async t => {
+  for (const late of [false, true]) {
+    const { store } = savedRelay(t), save = store.save; let wrong = true;
+    const { ctx, go } = relaySend(store, late ? { getSlot: async () => { if (wrong) store.save = full; return 4_242; } } : { simulateTransaction: async () => { if (wrong) store.save = full; return { value: { err: null, logs: [], accounts: [{ lamports: wrong ? 1 : 9_995_000 }] } }; } });
+    const full = () => { throw new Error('disk full'); };
+    if (late) ctx.pool.note = () => { store.state.relayPending.other = openSend({ status: 'submitted' }); };   // (another order of this payer left meanwhile)
+    await assert.rejects(go(), refused(...(late ? ['RelayPending', 503] : ['RelayRejected', 400])), `late: ${late}`);
+    assert.deepEqual(Object.values(store.state.quota).map(q => [q.left, q.lamports]), [[QUOTA.earlyPerDay, 0]], 'given back');
+    wrong = false; store.save = save; delete store.state.relayPending.other; ctx.pool.note = () => {};
+    assert.equal((await go()).ok, true, `late: ${late}`);
   }
 });
 
