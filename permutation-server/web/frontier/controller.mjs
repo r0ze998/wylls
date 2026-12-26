@@ -435,7 +435,6 @@ async function act(name, { v = {}, fields = {}, signer, requester = null, label,
   // `signer: 'wallet'` = the wallet signs a shape the session key may not (a caravan to another player).
   // (a refusal before anything is sent is an answer to the order too)
   const early = r => { orderAnswered(order, false, { code: r.code, sent: false }); return failed(r); };
-  if (browserKeyPays(name) && keyRenewal.over()) { const no = await keyWait(); if (no) return no.scopeChanged ? no : early(no); }
   // local play is reads only — except the six economy and mustering commands, which go through their OWN page-signed
   // path (flocalplay-act.mjs: the memory-only wallet is fee payer and actor; the relay rebuilds and checks the stated
   // intent). Every other order, and any of the six asked in another form (a settle shape, a wallet-only shape, a
@@ -467,6 +466,8 @@ async function act(name, { v = {}, fields = {}, signer, requester = null, label,
       sending.add(askKey);
       try { return await localActAsk(name, local, { order, say, after }); } finally { sending.delete(askKey); }
     }
+    // (launch-lane3: a player without a wallet whose order key has reached its end: it is given a later one first)
+    if (browserKeyPays(name) && keyRenewal.over()) { const no = await keyWait(); if (no) return no.scopeChanged ? no : early(no); }
     // IN FLIGHT under this scope (being built, signed or posted: no signature yet): a second press starts nothing
     const out = await localAct.withLocalActSlot(localActLedger, local.scope, local.key, () => actOnce(name, { v, fields, signer, requester, label, after, onSent, onLost, order, say }, early, local));
     if (out?.ok === false && out.code === 'InFlight' && out.sent === undefined) busy(() => L`同じ命令を送っています。結果を待ってください…`);
@@ -717,17 +718,17 @@ async function marchKeyEnded(c, fxa) {
  * that pays (or that holds a march sent before): `guestMarch` is it once it is there.
  */
 export const MARCH_PAYS_EVERY_MS = 60_000;
-let marchPays = [], marchPaysAt = -Infinity, marchPaysAsking = null, guestMarch = null;
+let marchPays = [], ordersPaid = true, marchPaysAt = -Infinity, marchPaysAsking = null, guestMarch = null;
 /** The press being sent now, for its card's 「やめる」 (fguest-march.mjs guestSend); null when none is. */
 let guestSending = null;
 const marchPaysNow = () => devnetPlay !== null && marchPays.includes('Depart');
 /** Ask the switch again: a read, one at a time; an answer that is not the pinned world's changes nothing. */
 function askMarchPays({ force = false, every = MARCH_PAYS_EVERY_MS } = {}) {
   if (!devnetPlay || marchPaysAsking || (!force && Date.now() - marchPaysAt < every)) return;
-  const was = marchPaysNow();
+  const was = marchPaysNow(), paid = ordersPaid;
   marchPaysAt = Date.now();
   marchPaysAsking = devnetPlayMod.readDevnetPlay({ origin: devnetPlay.relay, pin: io.pinned(), rulesetHash: FS.season?.rulesetHash })
-    .then(dp => { if (dp) marchPays = dp.sponsoredMarches; if (marchPaysNow() !== was) { guestMarchReady(); invalidate('panel', 'map'); } }, () => {}).finally(() => { marchPaysAsking = null; });
+    .then(dp => { if (dp) { marchPays = dp.sponsoredMarches; ordersPaid = dp.sponsoredActs.length > 0; } if (marchPaysNow() !== was || ordersPaid !== paid) { guestMarchReady(); invalidate('panel', 'map'); } }, () => {}).finally(() => { marchPaysAsking = null; });
 }
 const marchFile = latePart('the march', m => { m.use(SPONSORED_MARCH_PARTS); guestMarch = m; },
   () => Promise.all([import('./fguest-march.mjs'), import('../lang/en-frontier-march.mjs')]),
@@ -747,7 +748,7 @@ const marchUnpaidNow = () => !localPlay && browserKeyNow() !== null && !marchPay
 function guestMarchShut() {
   if (!marchUnpaidNow()) return false;
   askMarchPays();
-  setNotice({ ok: false, loss: true, retry: false, text: guestMarchClosedText });
+  setNotice({ ok: false, loss: true, retry: false, text: () => guestMarchClosedText(!ordersPaid) });
   return true;
 }
 /** An earlier march of this host is not answered yet: said; the refresh looks for it (guestMarchLook). Nothing is sealed or sent. */
@@ -6054,7 +6055,8 @@ export async function startPlay({ herald: h, cfg }) {
   //  order card in their words: a function of the card's markup, or null while the file is not there or not needed)
   Object.defineProperty(FS, 'marchShut', { configurable: true, enumerable: false, value: guestMarchShut });
   Object.defineProperty(FS, 'marchUnpaid', { configurable: true, enumerable: false, get: marchUnpaidNow });
-  Object.defineProperty(FS, 'guestCard', { configurable: true, enumerable: false, get: () => (guestMarch && browserKeyNow() ? card => guestMarch.guestOrderCard(card, { tip: tipOptions(FS.season)[0].lamports, left: !!FS.compose && guestSending?.left === FS.compose }) : null) });
+  Object.defineProperty(FS, 'ordersUnpaid', { configurable: true, enumerable: false, get: () => !ordersPaid });   // (… nor any other order: the gateway's last word)
+  Object.defineProperty(FS, 'guestCard', { configurable: true, enumerable: false, get: () => (guestMarch && browserKeyNow() ? card => guestMarch.guestOrderCard(card, { tip: tipOptions(FS.season)[0].lamports, left: !!FS.compose && guestSending?.left === FS.compose, busy: !!FS.compose?.sending }) : null) });
   // (… and whether this devnet page is still reading its gateway's info: until then the nation screen cannot know whether
   //  the world starts a visitor without a key app, and shows a waiting line instead of a prompt)
   Object.defineProperty(FS, 'devnetPlayPending', { configurable: true, enumerable: false, get: () => devnetFeedsPending && !localPlay && io.pinned()?.cluster === 'devnet' });
@@ -6131,7 +6133,7 @@ export async function startPlay({ herald: h, cfg }) {
     // world (fdevnetplay.mjs readDevnetPlay). Never in local play; elsewhere null and nothing changes.
     if (!localPlay && io.pinned()?.cluster === 'devnet') {
       try { devnetPlay = await devnetPlayMod.readDevnetPlay({ origin: cfg.herald, pin: io.pinned(), rulesetHash: FS.season?.rulesetHash }); } finally { devnetFeedsPending = false; }
-      marchPays = devnetPlay?.sponsoredMarches ?? []; marchPaysAt = Date.now();
+      marchPays = devnetPlay?.sponsoredMarches ?? []; ordersPaid = !devnetPlay || devnetPlay.sponsoredActs.length > 0; marchPaysAt = Date.now();
       FS.devnetPlay = devnetPlay;
       askSponsorOnce();
       // (a gateway that does not say "no prize pool" — an older one, or none read — is asked now, as it was at the start)

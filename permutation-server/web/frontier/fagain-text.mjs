@@ -58,7 +58,7 @@ const WHY_NOW = {
  */
 const GUEST = Object.fromEntries([
   ['SponsorActNotAllowed SponsorActPaysRent', own => own('BrowserKeyNotPaid')],
-  ['SponsorActOff', () => L`運営は、いま命令の手数料を払っていません。また払うようになるまで、この村への命令は送れません。`],
+  ['SponsorActOff', () => nothingPaid()],
   ['SponsorMarchOff', () => marchShut()],
   ['SponsorMarchOverCost', () => L`この進軍は、運営が払う費用の上限を超えるので、送れませんでした。`],
   ['SponsorActNotSession', () => L`この村は、いまは別の鍵で動いています。このブラウザからは送れません。`],
@@ -105,5 +105,7 @@ export const placesAgain = g => L`いまは、準備なしの参加の空きが�
 /** The start screen while the read failed: not known is not "closed". */
 export const notKnown = () => L`準備なしで参加できるか、確かめられませんでした。少したつと、自動でもう一度確かめます。`;
 
-/** The world does not pay the marches of a player without a wallet (yet): said before anything is written, and after a refusal that says so (fguest-act.mjs guestMarchClosedText). */
-export const marchShut = () => L`この世界の進軍は、まだ開放されていません。開放されたら、ここからそのまま出せます。収穫・建設・訓練・編成は、いまもできます。`;
+/** The operator pays no order of a player without a wallet now, so none can be sent. */
+const nothingPaid = () => L`運営は、いま命令の手数料を払っていません。また払うようになるまで、この村への命令は送れません。`;
+/** The world does not pay the marches of a player without a wallet (yet): said before anything is written, and after a refusal that says so (fguest-act.mjs guestMarchClosedText). `none`: it pays no other order either (FS.ordersUnpaid). */
+export const marchShut = (none = false) => none === true ? nothingPaid() : L`この世界の進軍は、まだ開放されていません。開放されたら、ここからそのまま出せます。収穫・建設・訓練・編成は、いまもできます。`;

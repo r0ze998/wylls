@@ -3568,7 +3568,7 @@ const S1_NEWS = new Set(['CARAVAN_RAIDED', 'RAID_OPENED', 'CARAVAN_SETTLED', 'VA
 /** The ends of caravans the away reader read: a caravan gone from the road's list is no longer "state unknown" once read. */
 const awayEnds = records => { for (const x of records ?? []) if (x.record?.name === 'CARAVAN_SETTLED' || x.record?.name === 'CARAVAN_RAIDED') { const k = returnSum.caravanKey(x.record); if (k) caravanWatchOf(FS).ended(k); } };
 /** The away head notice's words: what the summary covers and what "seen" will do (or why it is not offered). */
-const awayHeadText = (s, saved = undefined) => `${returnWords.headText(s)} ${saved === undefined ? returnWords.confirmText(s) : returnWords.confirmedText(saved)}`;
+const awayHeadText = (s, saved = undefined) => `${returnWords.headText(s, FS.guest)} ${saved === undefined ? returnWords.confirmText(s) : returnWords.confirmedText(saved, FS.guest)}`;
 /** The shortest time between two reads of the away pages after the last one read (awayPump). */
 const AWAY_MORE_MS = 2000;
 let awayMoreAt = 0;
@@ -4668,6 +4668,8 @@ function cycleHolding(dir) {
 
 /** Close the drawer ("Map", the drawer's ×, Escape): back to the world. */
 function shutDrawer({ focus = false } = {}) {
+  // (lane6, 2026-12-26) The order card goes as its own 「やめる」 puts it away. The order stood on, so the card was back at once: its × and Escape did nothing
+  if (FS.mode === 'play' && FS.compose && !FS.compose.sending && drawerOf(FS)?.kind === 'march') ACTIONS['compose-close']();
   clearInspection(FS); clearOutbound(FS);
   // the details of what the hand holds were open: they close, the hand keeps its thing
   if (FS.mode === 'play' && FS.inspectOpen && drawerOf(FS)?.kind === 'inspect' && hand.subjectOf(FS)) { FS.inspectOpen = false; invalidate('map', 'panel', 'tabs', 'rail'); if (focus) handEl?.querySelector('.hand-btn')?.focus?.({ preventScroll: true }); return; }
@@ -4888,6 +4890,8 @@ export const HUD_ACTIONS = {
     const open = drawerOf(FS)?.kind === d.tab;
     // on a phone a press on the open tab while the sheet rests at its peek lifts the sheet instead
     if (open && phone() && sheetRef?.state() === 'peek') { sheetRef.set('half'); return; }
+    // ("Map" pressed under the order card: the order stays, as before)
+    if (d.tab === 'map' && open === false && drawerOf(FS)?.kind === 'march') return;
     if (d.tab === 'map' || open) { shutDrawer(); return; }
     FS.report = null; FS.practice = null; FS.guideOpen = false;
     ackHomeGrant();

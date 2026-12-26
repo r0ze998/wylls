@@ -167,6 +167,8 @@ test('a world that does not pay this player\'s marches yet: the guide says so, a
   assert.deepEqual([c.id, c.go.act], ['camp', 'ob-skip']); assert.match(c.text, /^槍兵 100の軍勢が立ちました。この世界の進軍は、まだ開放されていません。/);
   const past = shut({ extra: { ui: { dismissed: ['ob:skip:camp'] }, holdings: [HOME({ queue: [{ kind: 1, item: 0, doneAt: 5_000_000_000n }] })] } }), o = conquestObjective(past);
   assert.equal(o.id, 'march'); assert.match(o.text, /この世界の進軍は、まだ開放されていません。/); assert.ok(o.go.data.pop === 'train' || o.go.data.pop === 'keeps' || o.go.act === 'tab');
+  // (… and nothing else either: not "the other orders work now")
+  for (const FS of [shut({ extra: { ordersUnpaid: true } }), shut({ extra: { ordersUnpaid: true, ui: past.ui, holdings: past.holdings } })]) { const t = conquestObjective(FS).text; assert.match(t, /運営は、いま命令の手数料を払っていません。/); assert.doesNotMatch(t, /いまもできます|まだ開放されていません/); }
   assert.equal(M.reachedMilestones(shut()).find(x => x.id === 'first-host').next, null, 'the first host\'s banner names no camp');
   // "While you wait": the host as one that can march now, the report of a march sealed now, and the march itself — only where they are true
   assert.deepEqual(said(shut()).map(l => l.filter(x => /march|report|ready/i.test(x))), [[], []]);

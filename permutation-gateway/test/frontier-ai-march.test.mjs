@@ -12,9 +12,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createW4, GENESIS_TS, FIRST_TURN, TURN_SECS, STARTER_HOST, KEEP_TURNS, TIP } from '../screens/w4/world.mjs';
 import { createResident } from '../screens/w4/resident.mjs';
-import { HOST, GATEWAY, address, standIn, operatorOf, actsOf, renewalOf } from '../screens/w4/operator.mjs';
+import { HOST, GATEWAY, address, standIn, noKey, operatorOf, actsOf, renewalOf } from '../screens/w4/operator.mjs';
 import { createObserver } from '../../workstreams/13-citizens/resident/local/observe.mjs';
-import { SESSION_SECONDS } from '../../workstreams/13-citizens/resident/local/brain.mjs';
+import { LOCAL_LIMITS, SESSION_SECONDS } from '../../workstreams/13-citizens/resident/local/brain.mjs';
+import { devnetLimits } from '../../workstreams/13-citizens/resident/devnet/limits.mjs';
 import { sha256 } from '../../permutation-server/web/sdk/sha256.mjs';
 import { TILE_OFFSETS, tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { sponsoredMarchWorst } from '../../permutation-server/web/frontier/fsponsored-act.mjs';
@@ -193,8 +194,10 @@ test('a march the program refuses for good is asked for less and less; one whose
   assert.ok(n >= 2 && n <= 6, `${n} asked in 26 turns`); assert.equal(r.parts.marches.view().sentToday, 0, 'nothing was sent, nothing is counted'); assert.equal(w.sent.filter(x => x.name === 'Depart').length, 0);
   op.over.refuse = refuse(26);   // (NotResident: the province had not finished the turn after all)
   assert.ok(await live(g, [r], { turn: w.turn() + 16, every: 120, until: () => r.posts().length > n }));
-  const at = w.turn(); op.over.refuse = null;
-  assert.ok(await live(g, [r], { turn: at + 2, every: 120, until: () => r.posts().length > n + 1 }), 'the next turn'); assert.equal(r.posts().at(-1).taken, true);
+  const at = w.turn(); op.over.refuse = () => ({ status: 422, code: 'LocalActRejected', detail: { err: 'BlockhashNotFound', logs: [] } });   // (it waited longer than its blockhash lives: no word on the march either)
+  assert.ok(await live(g, [r], { turn: at + 2, every: 120, until: () => r.posts().length > n + 1 }), 'the next turn'); assert.equal(r.posts().at(-1).taken, false);
+  const again = w.turn(); op.over.refuse = null;
+  assert.ok(await live(g, [r], { turn: again + 2, every: 120, until: () => r.posts().length > n + 2 }), 'the next turn again'); assert.equal(r.posts().at(-1).taken, true);
 });
 
 test('the gateway\'s own node is busy and it names the wait: nothing was sent, nothing is counted or held against the march, everything waits that long, and it is asked again in the next turn', async () => {
@@ -237,12 +240,12 @@ test('the 30 days of the key its orders are signed with: from a week before the 
   const given = await settle(g, { nation: 3, keyEnds: clock.t + DAY }); w.player(given.wallet).session = address('somebody else\'s key'); for (let i = 0; i < 3; i++) { await given.step(); clock.t += 60; } assert.deepEqual(given.asked, []);
   // the client puts it together as the look above does (it reads key files, so it is read here and not run)
   const client = readFileSync(new URL('../../workstreams/13-citizens/resident/devnet/client.mjs', import.meta.url), 'utf8');
-  for (const line of ['orderKey: true, deps: { getJson } });', 'renew: transport.renewKey, log: out, now: deps.now }), guarded = orderKey.guard(transport.send);', 'const r = await guarded(order, opts);', '\n    if (!await orderKey.keep()) { if (orderKey.over()) await delay(ENDED_LOOK_MS, stop.signal); continue; }\n    let r;\n    try { r = await localStep('])
+  for (const line of ['  const limits = devnetLimits(o.maxSendsDay);\n', ', limits, war: marches }); } catch (e) {', 'orderKey: true, deps: { getJson } });', 'renew: transport.renewKey, log: out, now: deps.now }), guarded = orderKey.guard(transport.send);', 'const r = await guarded(order, opts);', '\n    if (!await orderKey.keep()) { if (orderKey.over()) await delay(ENDED_LOOK_MS, stop.signal); continue; }\n    let r;\n    try { r = await localStep('])
     assert.equal(client.split(line).length, 2, line);
 });
 
 test('an order of the village: the gateway\'s wait is kept, the longest or the shortest; bytes that were posted before are followed by the name the gateway gives them, never called refused', async () => {
-  const g = await start(), { w, op, clock } = g, r = await settle(g), session = { address: r.parts.session, signMessage: bytes => standIn(r.name, bytes) }, wallet = { address: r.wallet, signMessage: () => { throw new Error('the wallet signs no act'); } };
+  const g = await start(), { w, op, clock } = g, r = await settle(g), session = noKey(r.parts.session, r.name), wallet = noKey(r.wallet);   // (the wallet signs no act)
   let answer = null, relayInfo = null, posted = null, n = 0; const asked = op.fetch, landed = [];
   globalThis.fetch = async (url, init) => {
     const p = new URL(String(url)).pathname;
@@ -256,7 +259,7 @@ test('an order of the village: the gateway\'s wait is kept, the longest or the s
   const send = async (a, order = HARVEST, o = {}) => {
     answer = a; relayInfo = o.relayInfo ?? null; const folder = join(dir, `act-${++n}`); mkdirSync(folder);
     const now = () => clock.t * 1000, budget = createBudget({ dir: folder, minGapMs: 0, now }), world = await discoverDevnet({ gateway: GATEWAY, wallet: r.wallet });
-    const t = createDevnetTransport({ gateway: GATEWAY, world, wallet: o.wallet ?? wallet, session, budget, sigs: createSigMap(folder), hasHolding: () => true, marches: o.marches ?? null, now, followTries: 1, followEveryMs: 0 });
+    const t = createDevnetTransport({ gateway: GATEWAY, world, wallet: o.wallet ?? wallet, session, budget, sigs: createSigMap(folder), hasHolding: () => order.name !== 'PlaceHome', marches: o.marches ?? null, now, followTries: 1, followEveryMs: 0 });
     const x = o.renew ? await t.renewKey(o.renew) : await t.send(order, { onSigned: async () => {} });
     return { x, wait: ((budget.check(10_000)?.untilMs ?? now()) - now()) / 1000, sends: budget.view().sends, lamports: budget.view().lamports, follow: () => t.follow(x.signature) };
   };
@@ -264,6 +267,13 @@ test('an order of the village: the gateway\'s wait is kept, the longest or the s
   for (const [a, wait] of [[{ ...busy, retryIn: 300 }, 300], [{ ...busy, headers: { 'Retry-After': '45' } }, 45], [busy, 10], [{ ...fast, headers: { 'Retry-After': '2' } }, 2], [fast, 1_800], [{ status: 429, code: 'SponsorActIpLimit', retryAt: clock.t + 700 }, 700]]) {
     const s = await send(a); assert.deepEqual([s.x.outcome, s.x.passing, s.x.holdNotSent ?? false, s.wait, s.sends], ['refused', true, false, wait, 0], JSON.stringify(a));
   }
+  // (what the gateway checks before its one send — whose village it is, whether the province is there —: nothing has left, and it is held as any refusal)
+  for (const code of ['LocalActCitizen', 'LocalActHolding', 'LocalActWideHolding', 'LocalActNotYourVillage', 'LocalActProvinceAbsent']) {
+    const s = await send({ status: 409, code }); assert.deepEqual([s.x.outcome, s.x.code, s.x.notSent, s.x.passing ?? false, s.sends], ['refused', code, true, false, 0]);
+  }
+  // (an order that waited longer than its blockhash lives is refused before the send too, and that is no word on the order: made anew in the same turn)
+  const late = await send({ status: 422, code: 'LocalActRejected', detail: { err: 'BlockhashNotFound', logs: [] } }), wrong = await send({ status: 422, code: 'LocalActRejected', detail: { err: { InstructionError: [2, { Custom: 22 }] }, logs: [] } });
+  assert.deepEqual([late, wrong].map(s => [s.x.outcome, s.x.notSent, s.x.passing ?? false, s.wait, s.sends]), [['refused', true, true, 0, 0], ['refused', true, false, 0, 0]]);
   // (refused before anything was signed — the read before a send, the relay's word before a Join —: no hold either)
   op.over.context = () => ({ ...busy, retryIn: 20 });
   const read = await send(null); assert.deepEqual([read.x.outcome, read.x.signature, read.x.passing, read.x.holdNotSent, read.wait, read.sends], ['refused', null, true, false, 20, 0]);
@@ -271,16 +281,23 @@ test('an order of the village: the gateway\'s wait is kept, the longest or the s
   // (the relay itself: signed, and then its own word that the outcome is not known, or a server in between that gave up —
   //  the bytes may be on the chain, so it is no refusal and is not asked again as a new order; a coded 503 of the relay came
   //  before its send)
-  const signing = { ...wallet, signMessage: bytes => standIn(r.name, bytes) }, info = { feePayer: address('the operator\'s pool payer'), blockhash: address('a blockhash'), lastValidBlockHeight: 100, program: w.program, programId: w.program };
+  const signing = noKey(r.wallet, r.name), info = { feePayer: address('the operator\'s pool payer'), blockhash: address('a blockhash'), lastValidBlockHeight: 100, program: w.program, programId: w.program };
   for (const [a, outcome, sends] of [[{ status: 500 }, 'unknown', 1], [{ status: 502, html: '<html>bad gateway</html>' }, 'unknown', 1], [{ status: 503, html: 'no backend' }, 'unknown', 1], [{ status: 504, code: 'RelayOutcomeUnknown', signature: encode(standIn('payer', new Uint8Array(4))) }, 'unknown', 1],
     [{ status: 503, code: 'OperatorLowFunds' }, 'refused', 0], [{ status: 503, code: 'GateUnavailable' }, 'refused', 0], [{ status: 422, code: 'SimulationFailed' }, 'refused', 0]]) {
     const s = await send(a, JOIN, { wallet: signing, relayInfo: info });
     assert.deepEqual([s.x.outcome, s.x.notSent ?? false, s.sends, typeof s.x.signature, s.x.code], [outcome, outcome === 'refused', sends, 'string', a.code ?? (a.status === 503 ? 'Unavailable' : `HTTP${a.status}`)], JSON.stringify(a));
     if (outcome === 'unknown') assert.deepEqual([s.x.txSignature, await s.follow()], [undefined, null], 'a name that is not the payer\'s signature of this very message is not followed');
   }
+  // (… an entry or a first village on an old blockhash; and the first village asked for before the gateway's node has seen the Join: it says when to come back)
+  const HOME = { name: 'PlaceHome', v: { holding: r.home, faction: 0 }, fields: {} }, own = { wallet: signing, relayInfo: info }, soon = { status: 503, code: 'Unavailable', error: 'the player\'s record is not there yet (a village comes after the Join); nothing was sent, try again shortly', retryIn: 5 };
+  for (const [a, order, wait] of [[{ status: 409, code: 'BlockhashExpired' }, JOIN, 0], [{ status: 409, code: 'BlockhashExpired' }, HOME, 0], [soon, HOME, 5]]) {
+    const s = await send(a, order, own); assert.deepEqual([s.x.outcome, s.x.code, s.x.notSent, s.x.passing ?? false, s.wait, s.sends], ['refused', a.code, true, true, wait, 0], order.name);
+  }
+  // (a server in between that names a wait of its own knows nothing of the order)
+  const between = await send({ status: 503, html: 'no backend', headers: { 'Retry-After': '5' } }, HOME, own); assert.deepEqual([between.x.outcome, between.sends], ['unknown', 1]);
   // (the later end of its key: the wallet's SetSession for the resident's own session key, its fee the pool payer's — the
   //  simulated world takes the posted bytes —, one send of the resident's day, refused and followed as the others; never as an order)
-  const end = clock.t + SESSION_SECONDS, own = { wallet: signing, relayInfo: info, renew: end };
+  const end = clock.t + SESSION_SECONDS; own.renew = end;
   const cap = await send({ status: 429, code: 'SponsorActDailyCount', retryAt: clock.t + 700 }, null, own); assert.deepEqual([cap.x.outcome, cap.x.passing, cap.wait, cap.sends], ['refused', true, 700, 0]);
   const went = w.submit(posted); assert.deepEqual([went.name, went.err, went.wallet, went.payer, went.signers], ['SetSession', null, r.wallet, info.feePayer, [info.feePayer, r.wallet]]);
   assert.deepEqual([w.player(r.wallet).session, w.player(r.wallet).sessionExpiry], [r.parts.session, end]);
@@ -387,6 +404,21 @@ test('a sleeping resident wakes for a march it can order', async () => {
   const at = w.turn(), until = last.until;
   w.stand({ wallet: r.wallet, p: home.p, q: home.q, tile: r.H.tile });
   assert.ok(await live(g, [r], { turn: until, until: () => r.posts().length > 0 }), `before turn ${until}`); assert.ok(r.posts()[0].turn <= at + 1);
+});
+
+// (World 4's six had stopped after some days: the local resident's allowance of 500 decisions was theirs too, and nobody can
+//  extend it there. The count is in the folder, so a new start ended at once. A local world's resident keeps it: local-resident.test.mjs LR14)
+test('no number of decisions ends a resident: past the 500th it lives and marches on, also when it is started again over its folder; what is counted by the day stays', async () => {
+  const g = await start(), { w } = g, r = await settle(g, { nation: 2, home: homeFor(w, 2, x => castles(w, x, 2).length > 0) }), decided = () => r.parts.store.state.decisions;
+  for (const before of [498, 60_000]) {
+    r.parts.store.state.decisions = before; r.parts.store.save(); await r.again(); assert.equal(decided(), before);
+    const orders = r.acts.length + r.posts().length;
+    assert.ok(await live(g, [r], { turn: w.turn() + 40, every: 120, until: () => decided() >= before + 8 }), `${before}: ${decided()} ${JSON.stringify(r.log.at(-1))}`);
+    assert.ok(r.acts.length + r.posts().length > orders, 'it gives orders');
+  }
+  assert.ok(r.posts().some(p => p.taken)); assert.ok(!r.log.some(l => l.step === 'stop'));
+  const { maxTurns, actionsPerDay, ...rest } = devnetLimits(1_000), { maxTurns: _, actionsPerDay: aDay, ...local } = LOCAL_LIMITS;
+  assert.deepEqual([rest, actionsPerDay, devnetLimits(3).actionsPerDay], [local, aDay, 3]);
 });
 
 test('it does not go where it is too weak: 1.5 times the guard, and an army of another nation on the castle counts beside it', async () => {

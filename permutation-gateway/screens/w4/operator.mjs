@@ -20,6 +20,8 @@ const text = s => new TextEncoder().encode(s);
 export const address = s => encode(sha256(text(s)));
 /** 64 bytes that name `who` and the message: no signature, and nothing takes it for one. */
 export const standIn = (who, bytes) => Uint8Array.from([...sha256(text(who), bytes), ...sha256(bytes, text(who))]);
+/** What the residents' transport.mjs takes for a wallet or a session key, and is none: `address`, and those 64 bytes for a message — without `who` nothing at all, it must not be asked. */
+export const noKey = (address, who = null) => ({ address, signMessage: bytes => (who === null ? assert.fail(`${address} is asked for a signature`) : standIn(who, bytes)) });
 
 /** `over` (changed by a test): `marches`, `perWallet`, `perDay`, `refuse(body)` and `context(body)` (the read before a send) → `{status, code, headers?, …}`, `lose`: 'after' | 'before' the send. */
 export function operatorOf(w, clock) {

@@ -41,8 +41,8 @@ const codeOf = (e, fallback) => (typeof e?.code === 'string' && /^[A-Za-z][A-Za-
 /** The acts of `listed` (the gateway's `actions.commands`) this page can send fee-paid: those the shared list names too. */
 export const sponsoredActNames = listed => Object.freeze((Array.isArray(listed) ? listed : []).filter(n => typeof n === 'string' && DEVNET_SPONSORED_ACT_COMMANDS.includes(n)));
 
-/** The world does not pay marches (yet), in fagain-text.mjs's words; without them only that it was not sent, which is as true. */
-export const guestMarchClosedText = () => againTexts.marchShut?.() ?? L`いまは送れませんでした。`;
+/** The world does not pay marches (yet) — or, `none`, no order at all —, in fagain-text.mjs's words; without them only that it was not sent, which is as true. */
+export const guestMarchClosedText = (none = false) => againTexts.marchShut?.(none) ?? L`いまは送れませんでした。`;
 
 /** One bounded POST of JSON to the fee-paid act route; never a retry, never credentials. A refusal throws its code with `refused: true` and, where the relay names one, when to ask again (fagain.mjs). */
 export const postSponsoredAct = (origin, body, opts = {}) => postSponsored(origin, DEVNET_SPONSORED_ACT_PATH, body, opts);

@@ -11,6 +11,7 @@
 ## 1. What it is
 - Program: `workstreams/13-citizens/resident/devnet/client.mjs`, with its write path in `transport.mjs`.
 - It uses the local resident's brain and runner: `resident/local/brain.mjs` and `runner.mjs` `localStep`. That means one decision a turn, a restart-safe journal, and no transaction ever sent twice.
+- It plays for as long as the world runs (`resident/devnet/limits.mjs`): what bounds it is counted by the day (section 5), and `HALT` stops it. Versions before 2026-12-26 stopped after 500 decisions, after some days, and again at every new start (`stop` with `max-turns` in the log). Start such a resident again with this version, over the same folder: it is the same resident with the same village.
 - It reads the public herald (`/h/season`, `/h/status`, `/h/me/<own>`, `/h/province/*`) and writes to the gateway (`/gw` behind the herald).
 - It uses no model, no paid API, and no MCP.
 

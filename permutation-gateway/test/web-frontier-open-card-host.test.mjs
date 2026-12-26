@@ -12,6 +12,7 @@ import { decode } from '../../permutation-server/web/frontier/fcodec.mjs';
 import { checkMarch, setDepartStamina, DEPART_STAMINA } from '../../permutation-server/web/frontier/fmarch.mjs';
 import { draftHostNow } from '../../permutation-server/web/frontier/screens/march.mjs';
 import { commit as sealCommit, ctHash as sealCtHash } from '../../permutation-server/web/frontier/seal.mjs';
+import { drawerOf, closeDrawer } from '../../permutation-server/web/frontier/hud/drawer.mjs';
 
 const SEASON = decode('Season', Buffer.from(JSON.parse(readFileSync(new URL('fixtures/frontier/season.json', import.meta.url), 'utf8')).bytes_b64, 'base64'));
 let seq = 0;
@@ -71,4 +72,54 @@ test('the page\'s tick: the card shows the host as it is now, is drawn again onl
   FS.compose.sending = true; e.tile = 4; tick(); assert.ok(FS.compose, 'a march being sent keeps its card'); FS.compose.sending = false;
   assert.equal(tick(), true); assert.deepEqual([FS.compose, drawn], [null, ['panel', 'panel map']]);
   assert.equal(tick(), false, 'no card: nothing to do');
+});
+
+// ------------------------------------------------------------------ its × and Escape (written by lane 6, 2026-12-26)
+// The card of a march being written is drawn for as long as the order stands (hud/drawer.mjs drawerOf), and closing the drawer left
+// the order: the card was back at once, and its × and Escape did nothing, on a phone and on a wide screen. They put the order away
+// now, as the card's own 「やめる」 does. app.mjs's OWN code, run from the file's text with the page's real drawerOf / closeDrawer.
+const app = readFileSync(new URL('../../permutation-server/web/frontier/app.mjs', import.meta.url), 'utf8');
+/** From `start` to the brace that closes the first one after `open`. */
+function block(start, open = ') {') {
+  const a = app.indexOf(start); assert.ok(a > 0, `app.mjs still has ${start}`);
+  let depth = 0;
+  for (let i = app.indexOf(open, a) + open.length - 1; i < app.length; i++) if (app[i] === '{') depth++; else if (app[i] === '}' && --depth === 0) return app.slice(a, i + 1);
+  throw new Error('unbalanced');
+}
+function page(FS) {
+  const log = [], ACTIONS = { tab: ({ tab }) => { FS.tab = tab; log.push(`tab ${tab}`); }, 'compose-close': () => { FS.compose = null; log.push('compose-close'); } };
+  const run = new Function('FS', 'drawerOf', 'closeDrawer', 'ACTIONS', `
+    const clearInspection = () => {}, clearOutbound = () => {}, endPick = () => {}, ackHomeGrant = () => {}, invalidate = () => {}, giveBackDrawerFocus = () => {}, hand = { subjectOf: () => null }, handEl = null, phone = () => false, sheetRef = null;
+    ${block('function shutDrawer({ focus = false } = {}) {', '} = {}) {')}
+    const HUD = { ${block("  tab: d => {\n    if (FS.mode !== 'play') return;", '=> {')} };
+    return { shut: shutDrawer, tab: HUD.tab };`)(FS, drawerOf, closeDrawer, ACTIONS);
+  return { ...run, log };
+}
+const world = o => ({ mode: 'play', tab: 'map', selected: null, compose: null, inspectOpen: false, guideOpen: false, holdings: [{ p: 0, q: 0, tile: 1 }], land: { stage: 'final' }, citizen: { faction: 1 }, ...o });
+const order = o => ({ host: { id: 'h1' }, origin: { p: 0, q: 0 }, dest: null, ...o });
+
+test('the order card goes with its × (and with Escape, which runs the same), as its own Cancel puts it away', () => {
+  for (const o of [order(), order({ dest: { p: 1, q: 0 }, route: [1, 2] })]) {
+    const FS = world({ compose: o, selected: { kind: 'tile', p: 0, q: 0, idx: 1 } }), p = page(FS);
+    assert.equal(drawerOf(FS).kind, 'march');
+    p.shut({ focus: true });
+    assert.deepEqual([FS.compose, drawerOf(FS), p.log.filter(x => x === 'compose-close').length], [null, null, 1]);
+  }
+});
+
+test('an order on its way is left alone, and so is an order under another drawer', () => {
+  const FS = world({ compose: order({ sending: true }) }); page(FS).shut();
+  assert.ok(FS.compose, 'on its way: the card stays until the answer is there');
+  const G = world({ tab: 'hosts', compose: order() }); page(G).shut();
+  assert.ok(G.compose, 'the list of hosts was closed, not the order');
+  assert.equal(drawerOf(G).kind, 'march', 'the order card stands again');
+});
+
+test('the dock\'s "Map" under the order card keeps the order, as before', () => {
+  const FS = world({ compose: order() }), p = page(FS);
+  p.tab({ tab: 'map' });
+  assert.ok(FS.compose); assert.equal(drawerOf(FS).kind, 'march');
+  // (under another drawer it closes that one, and the order card stands again)
+  const G = world({ tab: 'hosts', compose: order() }); page(G).tab({ tab: 'map' });
+  assert.ok(G.compose); assert.equal(drawerOf(G).kind, 'march');
 });
