@@ -52,6 +52,8 @@ use solana_address::Address;
 use fclient::ports::{ChainPort, Cursor, PortError, PortResult, Signature, TxRecord};
 use fclient::rpc::{RpcClient, SigInfo};
 
+use crate::archive::ObservedSource;
+
 /// A source of program transactions in feed order.
 pub trait Source: Send {
     /// Transactions after the cursor, oldest first; advances the cursor.
@@ -71,6 +73,12 @@ pub trait Source: Send {
     /// keep in the archive as `feed_seq` (an ordered feed: [`LocalnetFeed`]).
     fn ledger_seq(&self) -> bool {
         false
+    }
+    /// What the source says of itself, for the archive's `observed` epochs
+    /// (`archive`, observed sources): what its own code knows, never an
+    /// endpoint. `None`: it says nothing.
+    fn observed(&self) -> Option<ObservedSource> {
+        None
     }
     /// herald-pull-chunk: transactions the source has listed but not yet
     /// handed back (listed − archived) as of its last pull; `None` when it
@@ -517,6 +525,14 @@ impl<P: ChainPort> Source for LocalnetFeed<P> {
             Some(rpc) => snapshot_tables(rpc, wants).await,
             None => Ok(None),
         }
+    }
+    /// (a local node's feed is not asked for a commitment)
+    fn observed(&self) -> Option<ObservedSource> {
+        Some(ObservedSource {
+            source: "localnet_feed".into(),
+            program_configured: self.program.map(|p| p.to_string()),
+            commitment_requested: None,
+        })
     }
 }
 
@@ -1234,6 +1250,14 @@ impl Source for RpcPoll {
     fn backlog(&self) -> Option<u64> {
         self.backlog.map(|b| b as u64)
     }
+    /// (finalized: every signature list and transaction it archives)
+    fn observed(&self) -> Option<ObservedSource> {
+        Some(ObservedSource {
+            source: "rpc_poll".into(),
+            program_configured: Some(self.program.to_string()),
+            commitment_requested: Some("finalized".into()),
+        })
+    }
 }
 
 fn truncate(s: &str, n: usize) -> String {
@@ -1363,6 +1387,13 @@ impl<S: Source> Source for Enriched<S> {
         wants: Vec<(Address, Signature, u64)>,
     ) -> PortResult<Option<Vec<fclient::alt::Snapshot>>> {
         snapshot_tables(&self.rpc, wants).await
+    }
+    /// The inner source's, marked: the post-states are read separately.
+    fn observed(&self) -> Option<ObservedSource> {
+        self.inner.observed().map(|o| ObservedSource {
+            source: format!("{}+enriched", o.source),
+            ..o
+        })
     }
 }
 
