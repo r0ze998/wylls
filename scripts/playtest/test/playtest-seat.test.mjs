@@ -2,7 +2,9 @@
 // screen built from a stand-in world (lib/seatwords.mjs, lib/seatview.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { WAR_TEXT } from '../../../permutation-gateway/demo/src/warvisuals.mjs';
 import { createPageNews } from '../lib/pagenews.mjs';
+import { newsOf } from '../lib/seatevents.mjs';
 import { createView } from '../lib/seatview.mjs';
 import { BUILDING, buildingOf, HELP, nationOf, parse, refusedText, split, UNIT, unitOf, WHY } from '../lib/seatwords.mjs';
 
@@ -170,3 +172,14 @@ test('the castles\' card: who holds each, who stands there, how far it is', () =
   assert.match(t, /Aster castle: held by Aster; standing there: nobody; from your village 3 turns/); assert.match(t, /An army of Borealis has arrived at Ember castle \(turn 12\): the fight is decided two turns after the arrival/); assert.match(sit().look('dreams'), /no such card/);
 });
 test('every building and unit has a name', () => { assert.equal(BUILDING.length, 8); assert.equal(UNIT.length, 8); });
+
+test('what a banner of the page explains is told with the news', () => {
+  const M = { BANNER: WAR_TEXT.en }, say = (e, me = 3) => newsOf(e, me, M, new Map());
+  assert.equal(say({ kind: 'exiled', a: 3, until: 55 }), `Exile vote: you are exiled until turn 55. ${WAR_TEXT.en.exiledSub}`);
+  assert.equal(say({ kind: 'exiled', a: 1, until: 55 }), `Exile vote: Borealis is exiled until turn 55. ${WAR_TEXT.en.exiledSub}`);
+  assert.match(WAR_TEXT.en.exiledSub, /Defence ×0\.8/, 'and that is what exile does');
+  assert.equal(say({ kind: 'traitor-marked', a: 4, until: 55 }), 'Ember carries the traitor\'s mark until turn 55');
+  assert.equal(say({ kind: 'pact-formed', a: 3, b: 0, what: 'ally', sharePct: 50 }), `You and Aster are now allies (50% share). ${WAR_TEXT.en.pactSub}`);
+  assert.equal(say({ kind: 'pact-formed', a: 1, b: 0, what: 'ally', sharePct: 50 }), 'Borealis and Aster are now allies (50% share)', 'two others: the page has no banner for it');
+  assert.equal(say({ kind: 'pact-formed', a: 3, b: 0, what: 'truce' }), 'You and Aster are now at truce');
+});
