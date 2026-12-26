@@ -4,12 +4,14 @@
 // only the relay's real signature on it (play-bridge-e2e.test.mjs has that; it makes keys and is not in the ordinary run).
 //   A1 a dry run is a rehearsal that worked, nowhere told as a refusal, and it goes at once when the operator switches play on
 //   A2 the server's day is used up: its own word, nothing left, the player waits     A3 the operator's own cap keeps its own word
+//   A3b the operator's places for this network are used up: when there is room again, and half an hour's rest at most
 //   A4 an answer that does not say whether the order left: not known, and never sent twice
 //   A4b the world's gateway is away for a moment: nothing left, and half a minute later the order may be tried again
 //   A5 a HALT file is said before an order is tried, and stops it     A6 a client that starts again for every order keeps one place
 //   A7 two clients of one player on one computer (every window of an AI program starts a bridge of its own over the same folder): one player     A8 at the same moment too
 //   A9 to look costs the other client nothing     A10 a HALT file, and a client that gives the call up, stop an order until it is signed
 //   A11 a client that stood still until another one went on sends nothing more, or says that it does not know     A12 so does one that cannot write any more
+//   A13 a call that waited behind another one of its own client has waited: it does not begin its 30 seconds anew
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -89,6 +91,16 @@ for (const [what, begin, route, cap] of ORDERS) {
     const again = await g.ask('play_act', { choice });
     assert.deepEqual([again.did, again.sent, again.until, g.handed.length], ['wait', false, new Date(retryAt * 1000).toISOString(), 1], JSON.stringify(again));
     assert.equal((await g.ask('play_options')).myLimit?.why, `the operator's cap: ${cap}`);
+  }));
+
+  test(`A3b ${what} when the operator's places for this network are used up: the player hears when there is room, and half an hour later (on another network, perhaps) it may try again`, () => run({}, async g => {
+    const choice = await begin(g), code = cap.replace(/DailyCount$/, 'IpLimit'), at = Math.floor(g.clock.t), retryAt = at + 5 * 3600, room = `there is room again from ${new Date(retryAt * 1000).toISOString()}`;
+    g.says = () => json(429, { code, error: 'refused: as many as may came from this network today', retryAt });
+    const r = await g.ask('play_act', { choice });
+    assert.deepEqual([said(r), g.handed], [['act', 'not-sent', false, code], [route]], JSON.stringify(r)); assert.ok(r.detail.endsWith(`today; ${room}`), r.detail);
+    const { myLimit } = await g.ask('play_options');
+    assert.deepEqual([myLimit.until, myLimit.why], [new Date((at + 1800) * 1000).toISOString(), `the last order was refused: ${code}: ${r.detail}`]);
+    g.says = null; g.clock.t += 1801; await g.ask('play_act', { choice }); assert.deepEqual(g.handed, [route, route]);
   }));
 
   test(`A4b ${what} while the world's gateway starts again (a proxy's 502 page): nothing left, and half a minute later it goes`, () => run({}, async g => {
@@ -237,4 +249,11 @@ test('A12 the player\'s files cannot be written any more once an order has left 
   const { error } = await tell(b, 'play_act', { choice }); g.says = null; rmdirSync(state); renameSync(kept, state);
   assert.deepEqual([error.code, error.sent, g.handed.length], ['EISDIR', null, 1], JSON.stringify(error)); assert.match(error.message, /may have left: play_status shows what was sent/);
   assert.match((await tell(b, 'play_act', { choice })).why, /one action per turn/); assert.equal((await tell(b, 'play_status')).lastOrders[0].state, 'landed'); assert.equal(g.handed.length, 1);
+}));
+
+test('A13 a call that waited behind another one of its own client, and then finds another client at work: its 30 seconds count from when it came', () => run({}, async g => {
+  const p = g.player('a', RICH), b = g.bridge(p), turn = path.join(p.dir, 'bridge.turn'), now = Date.now; let later = 0, second; await tell(b, 'play_status');
+  when(g, /^\/h\//, async () => { second = tell(b, 'play_status'); await new Promise(r => setTimeout(r, 5)); later = 31_000; writeFileSync(turn, '1 another-client at-work 1'); });
+  Date.now = () => now() + later;
+  try { await tell(b, 'play_status'); assert.equal((await second).error?.code, 'PlayerBusy'); } finally { Date.now = now; rmSync(turn, { force: true }); }
 }));

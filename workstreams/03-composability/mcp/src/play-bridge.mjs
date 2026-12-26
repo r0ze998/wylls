@@ -128,7 +128,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       if (settleIntendedOnOpen(store.state).length) store.save();   // (a mere look leaves the files as they are: other clients of this player would read them again)
       const mine = createBudget({ dir, maxSends: limits.maxSendsDay ?? 48, maxLamports: limits.maxLamportsDay ?? 20_000_000, minGapMs: limits.minGapMs ?? 20_000, now });
       // (why this bridge rests: in the words of the refusal, which say when there is room; the transport knows its code only)
-      const budget = { ...mine, pause: (untilMs, why) => mine.pause(untilMs, refusal?.message && why.endsWith(': RateLimited') ? `the last order was refused: ${refusal.code}: ${refusal.message}`.slice(0, 300) : why) };
+      const budget = { ...mine, pause: (untilMs, why) => mine.pause(untilMs, refusal?.message && [': RateLimited', `: ${refusal.code}`].some(x => why.endsWith(x)) ? `the last order was refused: ${refusal.code}: ${refusal.message}`.slice(0, 300) : why) };
       const getJson = deps.getJson ?? heraldGetJson(base);
       const perDay = limits.maxMarchesDay ?? MARCH_LIMITS.perDay;
       const marches = perDay > 0 ? createDevnetMarches({ herald: base, gateway: SHIM_BASE, world: w, wallet: keys.wallet, session: keys.session, dir, perDay, log: (step, l) => out(step, { ...l, season: w.identity.seasonAddress }), now, ...(deps.marches ? { deps: deps.marches } : {}) }) : null;

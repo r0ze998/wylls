@@ -126,6 +126,8 @@ const AWAY_SECS = 30;
  * limits go by the network, and by then its player may be on another one. (When there is room again stands in the refusal.)
  */
 const REST_SECS = 30 * 60;
+/** The limits of the operator's own gateway that go by the network, too (join-sponsor.mjs): it names their end in a field, so the bridge puts it into words. */
+const OF_THE_NETWORK = ['SponsorIpLimit', 'SponsorVillageIpLimit', 'SponsorActIpLimit'];
 /** How long the bridge rests after such a refusal, in the gateway's own words: `retryIn`, seconds. */
 function restOf(e, nowMs) {
   const named = e.retryAfterSecs > 0 ? Math.ceil(e.retryAfterSecs) : Number.isSafeInteger(e.retryAt) ? e.retryAt - Math.floor(nowMs / 1000)
@@ -155,8 +157,8 @@ export function marchRefusal({ code, message = '' }) {
  * failure (the transport: unknown, never sent again); so is a gateway answer to an entry or a village that does not say
  * whether it was sent (an uncoded 500, a 504: the transport would call every answer with a status "not sent"). A march has
  * its own words (marchRefusal). Any other URL: refused (the bridge sends nothing anywhere else here).
- * `onRefused(name, {code, message})`: what the server refused, and a march that the world's gateway refused, in their own
- * words (the transport and the march flow pass on a code alone).
+ * `onRefused(name, {code, message})`: what the server refused, and what the world's gateway refused of a march or for this
+ * network, in their own words (the transport and the march flow pass on a code alone).
  */
 export function gatewayShim(remote, { onDryRun = () => {}, onRefused = () => {}, wait = sleep, maxWaitSecs = 30, now = () => Date.now() } = {}) {
   const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -188,7 +190,14 @@ export function gatewayShim(remote, { onDryRun = () => {}, onRefused = () => {},
     return json(e.code === 'PlayOff' || e.code === 'KeyRequired' || e.code === 'NotAllowed' || wrong ? 403 : 429,
       { code, error: `${e.code}: ${String(e.message ?? '').slice(0, 240)}`, ...(code === 'RateLimited' ? restOf(e, now()) : {}) });
   }
-  const out = x => (x instanceof Response ? x : json(x.tool.status, x.tool.body));
+  const out = x => {
+    if (x instanceof Response) return x;
+    const { status, body } = x.tool, rested = Math.floor(now() / 1000) + REST_SECS;
+    if (!OF_THE_NETWORK.includes(body?.code) || !Number.isSafeInteger(body.retryAt)) return json(status, body);
+    const error = `${body.error ?? 'refused'}; there is room again from ${new Date(body.retryAt * 1000).toISOString()}`;
+    onRefused(null, { code: body.code, message: error });
+    return json(status, { ...body, error, retryAt: Math.min(body.retryAt, rested) });
+  };
   const sent = x => { if (!(x instanceof Response) && writeEnd(x.tool) === 'unknown') throw new TypeError(`the gateway answered HTTP ${x.tool.status}: it is not known whether the transaction left`); return out(x); };
   return async function shimFetch(url, init = {}) {
     const u = String(url);
