@@ -38,6 +38,13 @@ export function wantsOf(p) {
   return { acts: ['muster', 'train', 'plot-here', 'build', ...MARCH], focus, once: true };
 }
 
+/**
+ * Of the other nations' castles (`[{far, on}]`, nearest to the player's armies first; `on`: it can be pressed where it stands
+ * on the screen) the one a person marches to. Never one where an army of their own stands already (`far` 0): a press there
+ * opens that army's card, and the order that was begun is gone.
+ */
+export const castleOf = list => list.find(c => c.on && c.far > 0) ?? null;
+
 /** Of the choices that stand open for one step, the one a person takes: the standard share of an alliance, else the first. */
 export const pickOf = list => list.find(c => /35/.test(c.text ?? '')) ?? list[0] ?? null;
 

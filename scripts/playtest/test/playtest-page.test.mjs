@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { playerEyes } from '../../../permutation-gateway/demo/whole-match-eyes.mjs';
-import { fits, pageNotes, pickOf, promptName, REPEAT_FROM, samePrompt, stuckWhy, wantsOf } from '../lib/pagenotes.mjs';
+import { castleOf, fits, pageNotes, pickOf, promptName, REPEAT_FROM, samePrompt, stuckWhy, wantsOf } from '../lib/pagenotes.mjs';
 import { onThePage } from '../lib/report.mjs';
 
 const first = (label, x = {}) => wantsOf({ kind: 'guide', label, ...x }).acts[0];
@@ -36,6 +36,12 @@ test('a guess at a ruler is pressed as the page lists it, never "no guess", and 
   globalThis.getComputedStyle = () => ({ display: 'none' });
   const option = { dataset: { gpPick: 'oathkeeper', gpNation: '0' }, id: '', className: '', tagName: 'BUTTON', isConnected: false, textContent: 'The Oathkeeper', parentElement: null, getAttribute: () => null };
   assert.deepEqual(eyes(t, { toasts: [option] }).controls(['gp-pick']).map(c => [c.act, c.text]), [['gp-pick', 'The Oathkeeper']]);
+});
+test('an army is sent to the nearest castle on the screen where none of the player\'s own stands already', () => {
+  const held = { nation: 0, far: 0, on: true }, away = { nation: 3, far: 4, on: false }, near = { nation: 5, far: 9, on: true }, next = { nation: 1, far: 12, on: true };
+  assert.equal(castleOf([held, away, near, next]), near, 'the castle the army stands on is no place to march to, and one outside the picture cannot be pressed');
+  assert.equal(castleOf([held, away]), null, 'with no other castle in the picture the card\'s own way to a far place is next');
+  assert.equal(castleOf([]), null);
 });
 test('an order the game refused is written down with what the page said, and is no followed suggestion', () => {
   const lib = [{ id: 'path:science', kind: 'path', label: 'Science: Build a Library (best tile)' }], no = { prompt: 'Science: Build a Library (best tile)', orders: ['Build:Insufficient'], said: ['Not enough wood'] };

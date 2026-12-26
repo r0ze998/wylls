@@ -37,7 +37,7 @@ import { base, pairKey, sha256 } from '../../scripts/playtest/lib/record.mjs';
 import { summarize } from '../../scripts/playtest/lib/report.mjs';
 import { appendPartial, MATCHES, pageDigest, readPartial, writeSet, writeSums } from '../../scripts/playtest/lib/store.mjs';
 import { describeTree, REPO } from '../../scripts/playtest/lib/tree.mjs';
-import { fits, pageNotes, pickOf, samePrompt, stuckWhy, wantsOf } from '../../scripts/playtest/lib/pagenotes.mjs';
+import { castleOf, fits, pageNotes, pickOf, samePrompt, stuckWhy, wantsOf } from '../../scripts/playtest/lib/pagenotes.mjs';
 import { pageJobs, withBeat } from '../../scripts/playtest/lib/jobs.mjs';
 import { serveStatic } from './serve.mjs';
 import { playerEyes } from './whole-match-eyes.mjs';
@@ -281,13 +281,13 @@ async function playMatch(srv, browser, watch, { device, seat, seed }, log, beat)
   }
 
   /**
-   * The order card asks for a place on the map: press the nearest castle of another nation where it stands on the screen;
+   * The order card asks for a place on the map: press the nearest castle of another nation where it stands on the screen (castleOf);
    * none in the picture: the card's own way to a far place first (it zooms out; a press there brings the place nearer, the
    * next one chooses it). → whether the card has a destination now.
    */
   async function pressMap(row) {
     for (let n = 0; n < 4; n++) {
-      const c = (await page.evaluate(() => globalThis.__wmCastles())).find(x => x.on);
+      const c = castleOf(await page.evaluate(() => globalThis.__wmCastles()));
       if (c) row.presses.push({ on: 'map', text: `the castle of nation ${c.nation}`, gave: await pressAt(c) });
       else {
         const far = (await wm('controls')).find(x => x.act === 'hand-far' && x.how === 'seen' && !x.off), at = far && n === 0 ? await wm('spot', far.i) : null;
