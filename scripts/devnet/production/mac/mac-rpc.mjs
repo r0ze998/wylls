@@ -91,8 +91,11 @@ async function main(argv) {
 
   /** Ends what runs of `n`: each is told once, the loops first. → is nothing left? */
   const end = (n) => { const told = new Set(); return until(() => { const left = all(n); for (const pid of left) if (!told.has(pid)) { told.add(pid); try { process.kill(pid, 'SIGTERM'); } catch (e) { if (e.code !== 'ESRCH') throw e; } } return !left.length && !loaded(n); }, 30); };
-  /** The mark that stop has ended the keeper. It holds until a keeper writes into its journal again: then it has run since, and whoever ended that one had a reason. */
-  const mark = () => write(F.stopped, '', 0o600), time = (f) => fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs ?? 0, dir = path.dirname(F.keeper);
+  /**
+   * The mark that stop has ended the keeper. It holds until a keeper writes into its journal again: then it has run since, and whoever ended that
+   * one had a reason. `s`: this one has not ended yet, and what it writes in the next so many seconds are its last words.
+   */
+  const mark = (s = 0) => { write(F.stopped, '', 0o600); if (s) { const at = Date.now() / 1000 + s; fs.utimesSync(F.stopped, at, at); } }, time = (f) => fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs ?? 0, dir = path.dirname(F.keeper);
   const marked = () => fs.existsSync(F.stopped) && fs.readdirSync(dir).every((f) => !f.startsWith('keeper.journal.sqlite') || time(path.join(dir, f)) <= time(F.stopped));
 
   const verbs = {
@@ -103,9 +106,9 @@ async function main(argv) {
         const job = loaded(n);
         if (!job && !all(n).length) { say(W.off(W[n])); continue; }
         if (!ended.length) say(W.patience);
-        if (n === 'keeper') mark(); // (now too: this may be cut off while it waits)
+        if (n === 'keeper') mark(120); // (now too: this may be cut off while it waits)
         if (job) launchctl('bootout', `${domain}/${label(n)}`);
-        const gone = await end(n); if (n === 'keeper') mark();
+        const gone = await end(n); if (n === 'keeper') mark(gone ? 0 : 120);
         if (!gone) { say(W.still(W[n], all(n).join(W.and))); return 1; }
         ended.push(n);
       }

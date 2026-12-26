@@ -88,12 +88,12 @@ function macWorld({ keeper = REPAIRED } = {}) {
   const home = mk('mac'), dir = path.join(home, 'run/world4'), at = (...p) => path.join(dir, ...p), jobs = path.join(home, 'jobs'), plists = path.join(home, 'Library/LaunchAgents');
   for (const d of [at('bin'), at('keeper-a'), jobs, plists, path.join(home, 'run/bin')]) fs.mkdirSync(d, { recursive: true });
   // (the keeper opens its journal before it looks at the rest of its settings, as the real one does)
-  const program = (f, word) => put(f, `#!${ZSH}\n# ${word}\n[[ $0 != *keeper ]] || print x >> ${at('keeper-a/keeper.journal.sqlite')}\n[[ -e ${home}/refuses || -e ${home}/refuses-\${0:t} ]] && exit 2\nexec -a "$0 $*" /bin/sleep 170\n`);
+  const program = (f, word) => put(f, `#!${ZSH}\n# ${word}\n[[ $0 != *keeper ]] || print x >> ${at('keeper-a/keeper.journal.sqlite')}\n[[ -e ${home}/refuses || -e ${home}/refuses-\${0:t} ]] && exit 2\n[[ -e ${home}/deaf-\${0:t} ]] && trap '' TERM\nexec -a "$0 $*" /bin/sleep 170\n`);
   program(at('bin/frontier-herald'), 'herald'); program(at('bin/frontier-keeper'), keeper); program(path.join(home, 'run/bin/frontier-herald'), 'the herald of another world');
   const loop = (n, args) => put(at(`run-${n}-w4.sh`), `#!/bin/zsh\n# --rpc https://old.example\nset -u\nR=${dir}\nLOG=/dev/null\ncd $R\nwhile true; do\n  $R/bin/frontier-${n} ${args} >> $LOG 2>&1\n  sleep 5\ndone\n`, 0o700);
   loop('herald', `--data $R/herald-4     --rpc ${PUB} --source rpc --cluster devnet --rpc-min-gap-ms 250     --relay 127.0.0.1:41233`); loop('keeper', '--config keeper-a/keeper.toml'); put(at('keeper-a/keeper.toml'), `season = 4\nrpc = ["${PUB}"]\nrpc_min_gap_ms = 400\nreveal_floor = 7\n`, 0o600);
   put(path.join(home, 'ps'), `#!/bin/sh\n/bin/ps "$@" | awk 'BEGIN { while ((getline p < "${home}/pids") > 0) mine[p] = 1 } index($0, "${home}/") || ($1 in mine)'\n`); put(path.join(home, 'pids'), '');
-  put(path.join(home, 'launchctl'), `#!/bin/sh\ncd '${jobs}' && echo "$1 $2" >> calls\ncase $1 in\n  print) [ -e "$(basename "$2")" ] ;;\n  bootout) if [ -e slow ]; then (sleep 1.5; rm "$(basename "$2")") > /dev/null 2>&1 & else rm "$(basename "$2")"; fi ;;\n  bootstrap) [ ! -e no ] || { echo 'Bootstrap failed: 5: Input/output error' >&2; exit 5; }; touch "$(basename "$3" .plist)"; case $3 in *herald*) /bin/zsh '${at('run-herald-w4.sh')}' > /dev/null 2>&1 & ;; esac ;;\nesac\n`);
+  put(path.join(home, 'launchctl'), `#!/bin/sh\ncd '${jobs}' && echo "$1 $2" >> calls\ncase $1 in\n  print) [ -e "$(basename "$2")" ] ;;\n  bootout) if [ -e slow ]; then case $2 in *keeper) sleep 0.1; echo x >> '${at('keeper-a/keeper.journal.sqlite')}' ;; esac; (sleep 1.5; rm "$(basename "$2")") > /dev/null 2>&1 & else rm "$(basename "$2")"; fi ;;\n  bootstrap) [ ! -e no ] || { echo 'Bootstrap failed: 5: Input/output error' >&2; exit 5; }; touch "$(basename "$3" .plist)"; case $3 in *herald*) /bin/zsh '${at('run-herald-w4.sh')}' > /dev/null 2>&1 & ;; esac ;;\nesac\n`);
   const env = { HOME: home, PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`, WYLLS_PS: path.join(home, 'ps'), WYLLS_LAUNCHCTL: path.join(home, 'launchctl'), MAC_RPC_SECOND: '100' };
   /** Types one line, at the top of this repository → {code, out}. */
   const type = (line) => { const r = spawnSync('/bin/sh', ['-c', line], { cwd: path.resolve(DEVNET, '../..'), env, encoding: 'utf8', timeout: 50_000 }), out = r.stdout + r.stderr; assert.doesNotMatch(out, /SECRET/); return { code: r.status, out }; };
@@ -165,14 +165,22 @@ test('mac-rpc.mjs: the keeper that stop ended is started again also after a fail
   // the keeper refuses its settings: its loop is not left to try on, and once that is put right it is started
   const no = path.join(w.home, 'refuses-frontier-keeper'); fs.writeFileSync(no, ''); const dies = w.rpc('start'); assert.equal(dies.code, 1); assert.match(dies.out, /ヘラルド）を始めました[^]*キーパー）が、始めてすぐに止まりました/); assert.deepEqual(w.runs('keeper'), [[], []]);
   fs.rmSync(no); for (const v of ['stop', 'start']) assert.equal(w.rpc(v).code, 0, v); assert.equal(w.runs('keeper')[1].length, 1); assert.ok(!fs.existsSync(mark));
-  // stop is cut off while launchd still takes the job out: the keeper has ended by then, and a second stop finds nothing that runs
-  const job = path.join(w.jobs, 'local.wylls.w4.keeper'), slow = path.join(w.jobs, 'slow'); put(job, ''); put(slow, '');
-  const cut = w.type(`node scripts/devnet/production/mac/mac-rpc.mjs stop --world 4 --run ${w.dir} > /dev/null & p=$!; while "$WYLLS_PS" -axwwo command= | grep -q 'bin/[f]rontier-keeper '; do sleep 0.1; done; kill $p && while [ -e '${job}' ]; do sleep 0.1; done`); assert.equal(cut.code, 0, cut.out);
-  fs.rmSync(slow); for (const v of ['stop', 'start']) assert.equal(w.rpc(v).code, 0, v); assert.equal(w.runs('keeper')[1].length, 1); assert.ok(!fs.existsSync(mark));
   // the herald fails, so the mark stays; a person starts both by hand, and days later ends the keeper: it is spending what it must not
   assert.equal(w.rpc('stop').code, 0); const herald = path.join(w.home, 'refuses-frontier-herald'); fs.writeFileSync(herald, ''); assert.equal(w.rpc('start').code, 1); assert.ok(fs.existsSync(mark)); fs.rmSync(herald); await kill('herald');
   await w.byHand('herald'); await w.byHand('keeper'); await kill('keeper'); w.next(); for (const v of ['stop', 'switch']) assert.equal(w.rpc(v).code, 0, v);
   const r = w.rpc('start'); assert.equal(r.code, 0, r.out); assert.match(r.out, /ヘラルド）を始めました[^]*止めた物ではないので、ここでは始めません/); assert.deepEqual(w.runs('keeper'), [[], []]);
+});
+
+test('mac-rpc.mjs: a stop that is cut off, and one that the keeper outlives for a while, have ended it all the same: start brings it back', slower, async () => {
+  const w = macWorld(), job = path.join(w.jobs, 'local.wylls.w4.keeper'), slow = path.join(w.jobs, 'slow'), deaf = path.join(w.home, 'deaf-frontier-keeper');
+  const again = (why) => { for (const v of ['stop', 'start']) { const r = w.rpc(v); assert.equal(r.code, 0, `${why}: ${v}: ${r.out}`); } assert.equal(w.runs('keeper')[1].length, 1, why); assert.ok(!fs.existsSync(w.at('rpc/keeper-was-stopped')), why); };
+  // cut off while launchd still takes the job out. The keeper wrote into its journal until it ended, and a second stop finds nothing that runs
+  await w.byHand('herald'); await w.byHand('keeper'); put(job, ''); put(slow, '');
+  const cut = w.type(`node scripts/devnet/production/mac/mac-rpc.mjs stop --world 4 --run ${w.dir} > /dev/null & p=$!; while "$WYLLS_PS" -axwwo command= | grep -q 'bin/[f]rontier-keeper '; do sleep 0.1; done; kill $p && while [ -e '${job}' ]; do sleep 0.1; done`); assert.equal(cut.code, 0, cut.out);
+  fs.rmSync(slow); put(deaf, ''); again('cut off');
+  // this one does not hear SIGTERM: stop says so, and asks for another one. By then it has ended, and has written until then
+  const still = w.rpc('stop'); assert.equal(still.code, 1); assert.match(still.out, /キーパー）が、まだ動いています（番号 \d+）。1分待って/);
+  fs.appendFileSync(w.at('keeper-a/keeper.journal.sqlite'), 'x'); for (const l of w.runs('keeper').flat()) process.kill(Number(l.split(' ')[0]), 'SIGKILL'); await until('it has ended', () => !w.runs('keeper').flat().length); fs.rmSync(deaf); again('outlived');
 });
 
 test('mac-rpc.mjs with the jobs of launchd: they are taken out before anything is ended, and put in again; one that launchd does not take is started as by hand', slower, async () => {
