@@ -141,7 +141,8 @@ export async function createW4({ program = b58(sha256(new TextEncoder().encode('
   const no = code => { throw Object.assign(new Error(code), { refusal: code }); };
   function prologue(name, wallet, session, t) {
     const c = players.get(wallet) ?? no('BadAccount');
-    if (session !== c.session || t >= c.sessionExpiry) no('Auth');
+    // (a player's orders are signed by the session key; only the wallet itself names that key and its end, also after the end)
+    if (name === 'SetSession' ? session !== wallet : session !== c.session || t >= c.sessionExpiry) no('Auth');
     const k = { ...c };
     if (!R.debitBucket(k, t - GENESIS_TS, W4.base.bucket_rate_per_h, W4.base.bucket_burst)) no('Bucket');
     return { c, keep: () => Object.assign(c, { bucketMilli: k.bucketMilli, bucketT: k.bucketT, lastActionTs: t }) };
@@ -219,6 +220,11 @@ export async function createW4({ program = b58(sha256(new TextEncoder().encode('
     const x = readTx(wire), t = Math.floor(at), said = log.length;
     try {
       const { c, keep } = prologue(x.name, x.wallet, x.actor, t);
+      if (x.name === 'SetSession') {   // (prog/citizen.rs `set_session_as`)
+        if (BigInt(x.d.expiry) > BigInt(t + 30 * R.DAY)) no('BadData');
+        if (!dry) { keep(); Object.assign(c, { session: b58(x.d.session), sessionExpiry: Number(x.d.expiry) }); }
+        return { x, err: null, code: null };
+      }
       if (!x.H || x.H.citizen !== c || !x.pv || !ORDERS[x.name]) no('BadAccount');
       if (dry) ORDERS[x.name]({ ...structuredClone({ ...x.H, citizen: null }), citizen: { ...c } }, x.d, structuredClone(x.pv), t);
       else { ORDERS[x.name](x.H, x.d, x.pv, t); keep(); }
