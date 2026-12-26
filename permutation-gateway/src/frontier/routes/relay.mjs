@@ -331,7 +331,7 @@ async function quotaFrame(ctx) {
   return { season, genesisTs: Number(season.GENESIS_TS), unixTimestamp: Number(clock.unixTimestamp), day: gameDay(clock.unixTimestamp, season.GENESIS_TS), lamportsCap: lamportsPerDay(season) };
 }
 
-/** What an order hears when its place in the sender's allowance cannot be written down: the page's texts for "nothing was sent, press again". */
+/** What an order hears when it cannot be written down: the page's texts for "nothing was sent, press again". */
 const unsavedCode = kind => ({ join: 'SponsorBookUnavailable', village: 'SponsorVillageBookUnavailable' })[kind] ?? 'SponsorActBookUnavailable';
 
 /**
@@ -347,8 +347,10 @@ const unsavedCode = kind => ({ join: 'SponsorBookUnavailable', village: 'Sponsor
  * such a permission remains used if the RPC outcome is ambiguous. The send's
  * record stands in the state by then: a callback that saves the state file
  * (the operator's book, with its count) returns it as `saved`, and both are
- * on file in one write. `sponsored`: the receipt of a free Join or first
- * village (join-sponsor.mjs); it stays in the record until that is closed.
+ * on file in one write. Without a callback the record is written alone; when
+ * that fails, nothing leaves and nothing stays held or used.
+ * `sponsored`: the receipt of a free Join or first village
+ * (join-sponsor.mjs); it stays in the record until that is closed.
  * `viaAgent`: the agent gateway's own path (see AgentKeyDirect).
  * `feeOnly` (item25-actions): the fee payer may lose the fee and nothing more (the drain guard's allowance is 0).
  * `sign`: puts the relay keys' signatures on the message (a test that may use no key passes its own; no route does).
@@ -376,6 +378,10 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
   // refusal before the bytes leave; kept once they may have left.
   let turn = null;
   const release = () => { relayed.seen.delete(replayKey); turn?.release(); }; // guards.mjs ReplayCache keeps its keys in `seen`
+  const unsaved = e => {
+    ctx.log?.(`f/relay: the state file cannot be written: ${e.message}`);
+    return new RouteError(503, 'relay refused: the relay cannot record this transaction; nothing was sent', unsavedCode(sponsored?.kind ?? limitKind));
+  };
   const turnCitizen = residentTurnOf(ctx, shape, { viaAgent, limitKind });
   let frame;
   let key;
@@ -413,8 +419,7 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
   // refused transaction is never charged.
   try { quota.charge(key, { day: frame.day, lamports: allowance }); } catch (e) {
     release();
-    ctx.log?.(`f/relay: the state file cannot be written: ${e.message}`);
-    throw new RouteError(503, 'relay refused: the relay cannot record this transaction; nothing was sent', unsavedCode(sponsored?.kind ?? limitKind));
+    throw unsaved(e);
   }
   let moved;
   let post;
@@ -463,7 +468,11 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
     mine = attempts[replayKey] = { status: 'unknown', signature: signedSignature, lastValidBlockHeight: expiry,
       feePayer: shape.feePayer, slotFloor, kind: shape.name, quotaKey: chargedTo(key), day: frame.day, moved: String(moved), ...(sponsored ? { sponsored } : {}) };
     if (isOldVillage(mine)) mine.gaveBack = false;   // (a village that is not counted as anybody's first has nothing to give back)
-    onFile = beforeSend?.({ signature: signedSignature, lastValidBlockHeight: expiry })?.saved === ctx.store;
+    if (beforeSend) onFile = beforeSend({ signature: signedSignature, lastValidBlockHeight: expiry })?.saved === ctx.store;
+    else {
+      // (no signature in the answer to this one: with the payer's, its sender could land these bytes without the relay)
+      try { ctx.store.save(); onFile = true; } catch (e) { throw unsaved(e); }
+    }
   } catch (e) {
     // Every failure above is before the RPC call; these bytes were not sent.
     if (mine) delete attempts[replayKey];
@@ -473,6 +482,9 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
   }
   // Store the signed signature before RPC. A timeout cannot establish that
   // the transaction was not sent; the quota and replay lock remain held.
+  // They do so when this write fails, too: the callback has the signature in
+  // a book of its own by now, as the agent wallet has, and follows it until
+  // the chain's proof; the same bytes must not leave for a second entry there.
   if (!onFile) {
     try { ctx.store.save(); } catch {
       throw new RouteError(503, 'cannot durably record a signed relay attempt', 'RelayPending', { signature: signedSignature });
