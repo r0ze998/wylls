@@ -4,6 +4,7 @@
 // fits" means that it is the pattern of that village. The real store: web-frontier-recovery-key.test.mjs.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { addEnglish, setLang } from '../../permutation-server/web/lang.mjs';
 import { html } from '../../permutation-server/web/util.mjs';
 import { factionName, failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
@@ -18,23 +19,23 @@ const keyOf = a => Uint8Array.from({ length: 32 }, (_, i) => a.charCodeAt(i % a.
 const until = async (what, f) => { for (let i = 0; i < 1500; i++) { if (f()) return; await new Promise(r => setTimeout(r, 2)); } assert.fail(`not so: ${what}`); };
 
 // ---- what a browser does with files, and what it logs
-const dom = { saved: [], shared: [], picker: null, share: null, coarse: false, log: [] }, had = {};
+const dom = { saved: [], shared: [], picker: null, share: null, coarse: false, vendor: 'Apple Computer, Inc.', log: [], later: [], revoked: [] }, had = {};
 let waits = 0;   // how often the page waited three seconds for the world's record
 before(() => {
   addEnglish({ late: EN });
   for (const k of ['document', 'location', 'navigator', 'matchMedia']) had[k] = Object.getOwnPropertyDescriptor(globalThis, k);
   const put = (k, value) => Object.defineProperty(globalThis, k, { configurable: true, writable: true, value });
   put('location', { origin: HERE }); put('matchMedia', () => ({ matches: dom.coarse }));
-  put('navigator', { canShare: x => dom.share !== null && x.files.length === 1, share: async x => { if (dom.share instanceof Error) throw dom.share; dom.shared.push(x.files[0]); } });
+  put('navigator', { get vendor() { return dom.vendor; }, canShare: x => dom.share !== null && x.files.length === 1, share: async x => { if (dom.share instanceof Error) throw dom.share; dom.shared.push(x.files[0]); } });
   put('document', { querySelector: () => null, body: { append: el => { el.here = true; } }, createElement: tag => {
-    const el = { tag, on: {}, addEventListener: (k, f) => { el.on[k] = f; }, remove: () => { el.here = false; }, click: () => { assert.equal(el.here, true, 'it is on the page as it is pressed'); if (tag === 'input') dom.picker = el; else dom.saved.push({ name: el.download, file: had.files.get(el.href) }); } };
+    const el = { tag, on: {}, addEventListener: (k, f) => { el.on[k] = f; }, remove: () => { el.here = false; }, click: () => { assert.equal(el.here, true, 'it is on the page as it is pressed'); if (tag === 'input') dom.picker = el; else dom.saved.push({ name: el.download, url: el.href, file: had.files.get(el.href) }); } };
     return el;
   } });
-  had.files = new Map(); had.create = URL.createObjectURL; URL.createObjectURL = f => { const u = `blob:${had.files.size}`; had.files.set(u, f); return u; };
-  had.timer = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...more) => { if (ms === 3_000) waits++; const t = had.timer(f, ms === 3_000 ? 5 : ms, ...more); if (ms > 60_000) t.unref(); return t; };   // (the address of a saved file is given up two minutes later: this file does not wait for that; nor the three seconds until the world is looked at again)
+  had.files = new Map(); had.create = URL.createObjectURL; URL.createObjectURL = f => { const u = `blob:${had.files.size}`; had.files.set(u, f); return u; }; had.revoke = URL.revokeObjectURL; URL.revokeObjectURL = u => { dom.revoked.push(u); };
+  had.timer = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...more) => { if (ms === 3_000) waits++; const t = had.timer(f, ms === 3_000 ? 5 : ms, ...more); if (ms > 60_000) { t.unref(); dom.later.push([ms, f]); } return t; };   // (the address of a saved file is given up two minutes later: this file does not wait for that; nor the three seconds until the world is looked at again)
   had.error = console.error; console.error = (...x) => dom.log.push(x.map(String).join(' '));
 });
-after(() => { console.error = had.error; globalThis.setTimeout = had.timer; URL.createObjectURL = had.create; for (const k of ['document', 'location', 'navigator', 'matchMedia']) if (had[k]) Object.defineProperty(globalThis, k, had[k]); else delete globalThis[k]; });
+after(() => { console.error = had.error; globalThis.setTimeout = had.timer; URL.createObjectURL = had.create; URL.revokeObjectURL = had.revoke; for (const k of ['document', 'location', 'navigator', 'matchMedia']) if (had[k]) Object.defineProperty(globalThis, k, had[k]); else delete globalThis[k]; });
 /** The player chooses a file in the window the last press opened. */
 const choose = file => { const p = dom.picker; assert.ok(p, 'the press opened the browser\'s window for files'); dom.picker = null; p.files = file ? [file] : []; p.on.change(); };
 
@@ -76,7 +77,7 @@ function page(b, w, { known = true, prize = 'off', notes = {} } = {}) {
     FS, parts: 'the store\'s own parts', key, kept: () => p.live, scope: () => 'scope', where: () => FS.wallet?.address ?? 'nobody', pin: () => ({ cluster: 'devnet', programId: PROGRAM, seasonId: 4, addresses: { season: SEASON } }), me: a => w.me(a), noPrize: () => prize === 'off',
     open: async () => keyHere(), adopt: k => p.adopt(k), draw: () => { p.draws++; }, soon: ms => p.soon.push(ms), busy: text => p.told.push({ busy: true, text }), done: text => p.told.push({ ok: true, text }), failed: r => p.told.push({ ok: false, ...r, text: r.text ?? (() => failureText({ ...r, guest: true })) }),
     // (controller.mjs nameOrderKey: the world's record is read right before, and the key goes in only in place of `from`)
-    name: async from => { const k = key(); p.sent.push([from, k.session.address]); if (p.answer) return p.answer(from, k); const c = w.players.get(k.address); if (c.session !== from) return { ok: false, code: 'SponsorActNotSession' }; c.session = k.session.address; FS.citizen = { ...FS.citizen, session: c.session }; return { ok: true }; } }, form, b.keys);
+    name: async from => { const k = key(); p.sent.push([from, k.session.address]); if (p.answer) return p.answer(from, k); const c = w.players.get(k.address); if (c.session !== from) return { ok: false, code: 'SponsorActNotSession' }; c.session = k.session.address; FS.citizen = { ...FS.citizen, session: c.session }; return { ok: true }; } }, { ...form, writeRecovery: async (f, k) => (b.written = await form.writeRecovery(f, k)) }, b.keys);
   p.do = (what, more = {}) => p.at.act({ do: what, ...more });
   // (a page begins with nothing of the one before; here they share one module, which forgets when another player is there)
   Object.assign(p, { live: { address: 'x', session: { address: 'x' } } }); Object.assign(FS, { wallet: { address: 'x' }, citizen: { session: 'x' } }); p.at.card(); p.do('stop'); p.do('leave'); p.live = FS.wallet = FS.citizen = null;
@@ -99,11 +100,14 @@ test('saving: the file is handed over under its name and can be read back; nothi
   const w = world(), b = browser(), v = b.begin(w), p = page(b, w), first = await card(p);
   assert.match(first, /この村の鍵/); assert.match(first, /この村を開けるのは、いまはこのブラウザだけです。/); assert.match(first, /村の様子は巻き戻りません。/); assert.match(first, /だれにも送らないでください。あとから止めることはできません。/); assert.match(first, /このブラウザを使う人なら、だれでもこのファイルを作れます。/);
   assert.equal(b.parts, 'the store\'s own parts', 'the store was handed what it works with');
-  await p.do('save'); const s = dom.saved.at(-1);
+  const was = String(p.at.card()); await p.do('save'); const s = dom.saved.at(-1);
   assert.equal(s.name, `wylls-world4-recovery-${v.slice(0, 6)}.txt`);
   assert.deepEqual(await form.readRecovery(await bytesOf(s.file)), { ok: true, cluster: 'devnet', program: PROGRAM, season: SEASON, number: '4', village: v, page: HERE, key: keyOf(v) });
-  assert.ok(b.handed.every(x => x === 0), 'the key this page held is overwritten');
+  assert.ok(b.handed.every(x => x === 0), 'the key this page held is overwritten'); assert.ok(b.written.length > 600 && b.written.every(x => x === 0), 'and the bytes of the file with it');
+  const [ms, giveUp] = dom.later.at(-1); assert.deepEqual([ms, dom.revoked], [120_000, []], 'the browser has two minutes to take it'); giveUp(); assert.deepEqual(dom.revoked, [s.url], 'then its address is given up');
   const now = see(p.at.card); assert.match(now, /確かめるまで、保存できたかは分かりません。/); assert.doesNotMatch(now, /保存しました|確かめました/); assert.match(String(p.at.card()), /data-do="check"/); assert.match(now, /もう一度保存/);
+  assert.match(now, /持っている人は、だれでもこの村を動かせます。だれにも送らないでください。/, 'the warning stays as long as it can be saved');
+  for (const m of [was, String(p.at.card())]) assert.ok(m.indexOf('だれにも送らないでください') > 0 && m.indexOf('だれにも送らないでください') < m.indexOf('data-do="save"'), 'and stands before every save');
   assert.equal(b.files.get(v).state, 'copy'); assert.deepEqual(b.did, []);
   await p.choose('check', s.file);
   const done = see(p.at.card); assert.match(done, /確かめました。このファイルで、この村に戻れます。/); assert.match(done, /自分の別の場所にも置いてください。/); assert.doesNotMatch(String(p.at.card()), /data-do="(save|share|check)"/);
@@ -136,7 +140,7 @@ test('it is offered only where there is something to save and the world says tha
     const b = browser(); b.begin(w, state, Date.now() - 3 * DAY); const p = page(b, w); assert.match(await card(p), says, state); assert.doesNotMatch(String(p.at.card()), none, state); assert.equal(see(p.at.first), '', state); assert.equal(see(p.at.top), '', state);
   }
   // the store cannot be read: nothing is said of a file; the way in stays
-  const b = browser(); b.begin(w); b.broken = new Error('InvalidStateError'); const p = page(b, w), c = await card(p); assert.doesNotMatch(c, /ファイルを保存|作れません/); assert.match(c, /別の村を復元ファイルで開く/);
+  const b = browser(); b.begin(w); b.broken = new DOMException('of the browser\'s own', 'InvalidStateError'); const p = page(b, w), c = await card(p); assert.equal(dom.log.at(-1), 'frontier recovery file: InvalidStateError', 'the browser\'s own errors have a number for a code: their name is logged'); assert.doesNotMatch(c, /ファイルを保存|作れません/); assert.match(c, /別の村を復元ファイルで開く/);
   // another tab had it checked while this one stood open
   const d = browser(), v = d.begin(w), q = page(d, w); await card(q); d.files.set(v, { state: 'checked', at: 1 }); await q.do('save'); await until('the card knows', () => /保存して確かめてあります/.test(plain(q.at.card()))); assert.doesNotMatch(plain(q.at.card()), /保存できませんでした/);
 });
@@ -145,8 +149,12 @@ test('under the first card of a village, and from its second day on at the top o
   const w = world(), b = browser(), v = b.begin(w), p = page(b, w); await p.ready; await until('it is there', () => String(p.at.first()) !== '');
   assert.match(see(p.at.first), /復元ファイルを保存/); assert.match(see(p.at.first), /村のタブの最後にある「この村の鍵」/); assert.doesNotMatch(String(p.at.first()), /btn primary/, 'the card\'s own button stays the first one'); assert.equal(see(p.at.top), '', 'no reminder on the first day');
   await p.do('save'); await p.choose('check', dom.saved.at(-1).file); assert.match(see(p.at.first), /確かめました。/);
+  // saved, and the page closed before it was read back: opened anew it does not know of it, says nothing untrue, and the file can still be checked
+  const e = browser(), x = e.begin(w, 'copy', Date.now() - DAY - 60_000), r = page(e, w); await card(r); await r.do('save'); const kept = dom.saved.at(-1).file;
+  const s = page(e, w); assert.match(await card(s), /保存してあるファイルを確かめる/); assert.match(see(s.at.top), /この村の復元ファイルは、保存して確かめるところまで、まだ終わっていません。/); assert.doesNotMatch(String(s.at.first()), /data-do="check"/, 'under the first card there is nothing to check yet');
+  await s.choose('check', kept); assert.match(see(s.at.card), /確かめました。このファイルで、この村に戻れます。/); assert.equal(e.files.get(x).state, 'checked'); assert.equal(see(s.at.top), '');
   const c = browser(); c.begin(w, 'copy', Date.now() - DAY - 60_000); const q = page(c, w); await card(q);
-  assert.match(see(q.at.top), /この村の復元ファイルを、まだ保存していません。/); await q.do('save'); assert.equal(see(q.at.top), '', 'being saved right now'); assert.ok(v);
+  assert.match(see(q.at.top), /この村の復元ファイルは、保存して確かめるところまで、まだ終わっていません。/, 'true for both: the page cannot know whether the browser kept a file'); await q.do('save'); assert.equal(see(q.at.top), '', 'being saved right now'); assert.ok(v);
 });
 
 test('where a download may do nothing the share sheet stands first, and what it is for is said; a sheet that was closed is no failure', async () => {
@@ -154,11 +162,13 @@ test('where a download may do nothing the share sheet stands first, and what it 
   assert.deepEqual(order(await open({})), ['save'], 'a browser that shares no files');
   dom.share = true; assert.deepEqual(order(await open({})), ['save'], 'a desktop');
   dom.coarse = true; const phone = await open({}); assert.deepEqual(order(phone), ['save', 'share']); assert.match(see(phone.at.card), /「ファイルに保存」を選んでください。チャットやメールでほかの人に送らないでください。/);
+  // (Android's sheet names no place for a file; there the download is enough)
+  for (const vendor of ['Google Inc.', '', undefined]) { dom.vendor = vendor; assert.deepEqual(order(await open({})), ['save'], String(vendor)); } dom.vendor = 'Apple Computer, Inc.';
   assert.deepEqual(order(await open({ fromAnIcon: () => true })), ['share', 'save']);
   const app = await open({ insideAnApp: () => true }); assert.deepEqual(order(app), ['share', 'save']); assert.match(see(app.at.card), /このアプリの中では、ファイルを保存できないことがあります。/);
   dom.share = null; const old = await open({ insideAnApp: () => true }); assert.deepEqual(order(old), ['save']); assert.match(see(old.at.card), /このアプリの中では、ファイルを保存できないことがあります。/); assert.doesNotMatch(see(old.at.card), /しばらく開かない/);
   const safari = await open({ forgetsUnused: () => true }); assert.match(see(safari.at.card), /しばらく開かないと、鍵を自動で消すことがあります。/);
-  dom.share = Object.assign(new Error('closed'), { name: 'AbortError' }); const p = await open({}); await p.do('share'); assert.doesNotMatch(see(p.at.card), /保存できませんでした|開いて確かめてください/); assert.doesNotMatch(String(p.at.card()), /data-do="check"/);
+  dom.share = Object.assign(new Error('closed'), { name: 'AbortError' }); const p = await open({}); await p.do('share'); assert.doesNotMatch(see(p.at.card), /保存できませんでした|開いて確かめてください/); assert.doesNotMatch(String(p.at.card()), /data-recovery-step="saved"/);
   dom.share = Object.assign(new Error('no'), { name: 'NotAllowedError' }); await p.do('share'); assert.match(see(p.at.card), /ファイルを保存できませんでした。もう一度押してください。/);
   dom.share = true; await p.do('share'); assert.equal(dom.shared.length, 1); assert.equal((await form.readRecovery(await bytesOf(dom.shared[0]))).ok, true); assert.match(see(p.at.card), /確かめるまで、保存できたかは分かりません。/);
   dom.share = null; dom.coarse = false;
@@ -247,6 +257,8 @@ test('a file from somewhere else: the address is shown as text, with what it can
   const w = world(), v = address('V'); w.join(v, address('P')); const b = browser(), p = page(b, w); await p.ready;
   await p.choose('open', await fileOf(v, { page: 'https://wor1d.example:8443' })); const s = see(p.at.panel); assert.match(s, /別のアドレス（https:\/\/wor1d\.example:8443）で保存されました。覚えのないアドレスなら、この村は、ほかの人にも動かせるかもしれません。/);
   assert.doesNotMatch(String(p.at.panel()), /<a\b|href=/); assert.match(String(p.at.panel()), /data-do="back"/);
+  // … and wraps anywhere: 92 letters without a break pushed the warnings and 「やめる」 off a phone's screen
+  assert.match(String(p.at.panel()), /<p class="callout addr" data-recovery-page="other">/); assert.match(readFileSync(new URL('../../permutation-server/web/frontier/frontier.css', import.meta.url), 'utf8'), /^code, \.addr \{ overflow-wrap: anywhere; /m);
   for (const at of ['http://wor1d.example', 'https://a.example/<b>x']) { const text = (await (await fileOf(v)).text()).replace(/page \S+/, `page ${at}`); await p.choose('open', new File([text], 'x')); assert.match(see(p.at.panel), /保存したアドレスは、読めませんでした。自分で保存した覚えのないファイルなら、/, at); assert.doesNotMatch(String(p.at.panel()), /<b>|a\.example|wor1d/, at); }
   await p.do('back'); assert.equal(w.players.get(v).session, b.plays.get(v)); assert.ok(dom.log.every(x => !/example/.test(x)));
 });
@@ -280,6 +292,12 @@ test('the page forgot which key it used, or its record is damaged: the file open
 test('whoever plays with a wallet sees nothing of it', async () => {
   const w = world(), b = browser(), p = page(b, w); p.FS.wallet = { address: address('W') }; p.FS.citizen = { faction: 1, session: address('P') };
   for (const f of ['way', 'first', 'top', 'card', 'note']) assert.equal(String(p.at[f]()), '', f); assert.equal(p.at.panel(), null); assert.equal(p.at.elsewhere(), null);
+});
+
+const source = f => readFileSync(new URL(`../../permutation-server/web/frontier/${f}`, import.meta.url), 'utf8');
+test('who gets it: the page of a real world, once, and never the public demo; and a file is offered only where the gateway says clearly that there is no prize', () => {
+  assert.match(source('frecovery-load.mjs'), /^export function loadRecovery\(use, then\) \{ if \(globalThis\.__wyllsDemo \|\| page\) return; page = use; part\(then\); \}$/m);
+  assert.match(source('controller.mjs'), /^const recoveryPage = \{ [^\n]* noPrize: \(\) => prizeFeedState\(\) === 'off',$/m);
 });
 
 // ---- the words

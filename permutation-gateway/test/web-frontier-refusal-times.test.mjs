@@ -22,6 +22,8 @@ import { renderNameForm } from '../../permutation-server/web/frontier/people/ui.
 import { guestJoin } from '../../permutation-server/web/frontier/screens/join.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 import { scanForbidden } from '../../scripts/ci/first5-audit-lib.mjs';
+import { renderVillageOrders } from '../../permutation-server/web/frontier/screens/villageorders.mjs';
+import { turnModel } from '../../permutation-server/web/frontier/hud/turnlist.mjs';
 
 const { headText, confirmedText } = returnWords;
 const NOW = Date.UTC(2026, 11, 26, 8, 0, 0);   // 17:00 in Japan, 03:00 in New York
@@ -232,6 +234,20 @@ test('a refused order of a player without a wallet carries the time: refused at 
   // an order that was perhaps sent is no refusal: it names no time to press again
   const lost = await ja(() => submitSponsoredAct(HARVEST, order({ send: async () => { throw new Error('gone'); } })));
   assert.deepEqual([lost.code, lost.sent, 'retryAt' in lost, 'retryIn' in lost], ['SponsoredActNoAnswer', true, false, false]);
+});
+
+test('where a refused order is listed — in the village and in the turn\'s list — a player without a wallet reads its reason in their own words, in the language of the moment', () => {
+  const at = CTL.indexOf('function orderAnswered('), src = CTL.slice(at, CTL.indexOf('\n}\n', at) + 3), HOME = { p: 2, q: 1, tile: 5, tier: 0 };
+  const listed = (code, guest, extra = {}) => {
+    const FS = { guest, nowBell: 7, orders: [] }, order = { id: 'o1', kind: 'harvest', name: 'Harvest', turn: 7, tile: { p: 2, q: 1, tile: 5 } };
+    new Function('FS', 'orderHere', 'ORDERS_MAX', 'fxEmit', 'failureText', `${src}\nreturn orderAnswered;`)(FS, () => true, 20, () => {}, failureText)(order, false, { code, sent: false, ...extra });
+    return () => [String(renderVillageOrders(FS, HOME, 1_000)).replace(/<[^>]+>/g, ' '), turnModel(FS, { now: 1_000 }).orders[0].why];
+  };
+  for (const code of TO_A_GUEST) { const read = listed(code, true); for (const say of [ja, en]) for (const text of say(read)) assert.doesNotMatch(text, /ウォレット|自分で払|wallet|yourself|undefined|不明なエラー|Unknown error/i, `${code}: ${text}`); }
+  const moved = listed('SponsorActNotSession', true); for (const text of ja(moved)) assert.match(text, /この村は、いまは別の鍵で動いています。このブラウザからは送れません。/); for (const text of en(moved)) assert.match(text, /This village/, 'the other language, at once');
+  for (const none of [null, undefined]) assert.equal(ja(listed(none, true))[1], '', 'no reason is known: none is made up');
+  // a player with a wallet, and a reason that was given with the order: as before
+  assert.match(ja(listed('SponsorActNotSession', false))[1], /ウォレットで鍵を設定し直してください/); assert.equal(ja(listed('Off', true, { why: 'its own words' }))[1], 'its own words');
 });
 
 test('the same for an order a player\'s own wallet pays', async () => {

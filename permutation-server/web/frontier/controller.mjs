@@ -418,6 +418,9 @@ const orderHere = o => o.scope === undefined || o.scope === orderScope();
 function orderAnswered(o, ok, extra = {}) {
   if (!o || !orderHere(o)) return;
   const rec = { ...o, ...extra, state: ok ? 'accepted' : 'refused' };
+  // (launch-lane3, 2026-12-27; found by the recovery file's checker: where a refused order is listed — screens/villageorders.mjs,
+  //  hud/turnlist.mjs — a bare code is worded for a player with a wallet. One without has the reason with the order, in the language of the moment)
+  if (!ok && rec.code && rec.why === undefined && FS.guest) Object.defineProperty(rec, 'why', { enumerable: true, get: () => failureText({ code: rec.code, guest: true }) });
   FS.orders = [rec, ...(FS.orders ?? []).filter(x => x.id !== o.id)].slice(0, ORDERS_MAX);
   const { say: _say, ...payload } = rec;
   fxEmit(ok ? 'order:accepted' : 'order:refused', payload);

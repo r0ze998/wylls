@@ -42,7 +42,7 @@ export const sentence = code => (SAY[code] ? SAY[code]() : P.words(code));
 const button = (what, label, { cls = 'btn', ic = null, at = null, off = false } = {}) => html`<button type="button" class="${cls}" data-act="recovery" data-do="${what}"${at === null ? '' : html` data-at="${at}"`}${off ? html` disabled` : ''}>${ic ? icon(ic) : ''}${label}</button>`;
 const refused = code => (code ? html`<p class="notice error" role="alert" data-recovery-code="${code}">${sentence(code)}</p>` : '');
 /** An error by its name alone: its text could quote what it failed on. */
-const log = e => console.error('frontier recovery file:', e?.code ?? e?.name ?? 'Error');
+const log = e => console.error('frontier recovery file:', typeof e?.code === 'string' ? e.code : e?.name ?? 'Error');
 
 /** This world as a file names it. */
 const world = () => { const p = P.pin(); return { cluster: p.cluster, program: p.programId, season: p.addresses.season, number: String(p.seasonId) }; };
@@ -84,7 +84,7 @@ function choose(then) {
 const read = async file => (file.size > F.RECOVERY_MAX ? { ok: false, code: 'RecoveryNotFile' } : F.readRecovery(new Uint8Array(await file.arrayBuffer())));
 
 const canShare = () => { try { return navigator.canShare?.({ files: [new File(['x'], 'x.txt', { type: 'text/plain' })] }) === true; } catch { return false; } };
-const byHand = () => globalThis.matchMedia?.('(pointer: coarse)')?.matches === true;
+const byHand = () => globalThis.matchMedia?.('(pointer: coarse)')?.matches === true && /^Apple\b/.test(navigator.vendor ?? '');   // (an iPhone or iPad: its sheet has 「ファイルに保存」. Elsewhere the download is enough, and Android's sheet names no such place)
 /** The file is made at the press and handed to the browser; nothing of it stays here but what the browser itself still needs for the download. */
 async function save(share) {
   const village = own(); if (!village || working) return;
@@ -123,13 +123,14 @@ function saving(first) {
     return sheet ? html`${b}${a}` : html`${a}${b}`;
   };
   const besides = html`${share ? html`<p class="muted">${L`共有の画面では「ファイルに保存」を選んでください。チャットやメールでほかの人に送らないでください。`}</p>` : ''}${inApp ? html`<p class="muted">${L`このアプリの中では、ファイルを保存できないことがあります。保存できないときは、この村はこのアプリの中でだけ続けられます。`}</p>` : ''}`;
+  const whoever = html`<p class="callout">${L`持っている人は、だれでもこの村を動かせます。だれにも送らないでください。あとから止めることはできません。`}</p>`;
   if (step === 'saved') return html`<p role="status" data-recovery-step="saved">${L`保存したファイルを、ここで一度開いて確かめてください。確かめるまで、保存できたかは分かりません。`}</p>
-    ${refused(said)}<div class="actions">${button('check', L`ファイルを選んで確かめる`, { cls: main, off: working })}${ways(true)}</div>${besides}`;
+    ${whoever}${refused(said)}<div class="actions">${button('check', L`ファイルを選んで確かめる`, { cls: main, off: working })}${ways(true)}</div>${besides}`;
   return html`<p>${L`この村を開けるのは、いまはこのブラウザだけです。復元ファイルを保存すると、別のブラウザや端末からも、この村に戻れます。村の様子は巻き戻りません。いまの村を、また動かせるようになるだけです。`}</p>
-    <p class="callout">${L`持っている人は、だれでもこの村を動かせます。だれにも送らないでください。あとから止めることはできません。`}</p>
+    ${whoever}
     ${here.forgetsUnused?.() === true ? html`<p>${L`このブラウザは、しばらく開かないと、鍵を自動で消すことがあります。`}</p>` : ''}
     ${refused(said)}<div class="actions">${ways(false)}</div>${besides}
-    <p class="muted">${first ? L`あとからでも、村のタブの最後にある「この村の鍵」で保存できます。` : L`保存して確かめるまでは、このブラウザを使う人なら、だれでもこのファイルを作れます。`}</p>`;
+    <p class="muted">${first ? L`あとからでも、村のタブの最後にある「この村の鍵」で保存できます。` : L`保存して確かめるまでは、このブラウザを使う人なら、だれでもこのファイルを作れます。`}</p>${first ? '' : html`<div class="actions">${button('check', L`保存してあるファイルを確かめる`, { cls: 'btn small', off: working })}</div>`}`;   // (saved earlier, and the page closed before it was checked)
 }
 const another = () => html`<p>${L`同じ端末の中だけに置くと、端末をなくしたとき一緒になくなります。自分の別の場所にも置いてください。`}</p>`;
 
@@ -229,7 +230,7 @@ function answer(plate = false) {
   return html`<p class="${cls}" role="status" data-recovery-file="${back.home ? 'village' : 'nobody-home'}"><strong>${back.home ? L`${nameOf(back.home)}（${nation}）に戻りますか？` : L`${nation}の住民に戻りますか？いまは村がありません。`}</strong></p>
     ${line(anew ? L`開いたあと、「この端末で動かす」を押すと、この端末から動かせます。そのとき前の端末（またはブラウザ）は、見るだけになります。` : L`戻ると、この端末から動かせます。前の端末（またはブラウザ）は、見るだけになります。`)}
     ${line(back.home ? L`このファイルを作った人や、前の端末を持っている人も、この村を動かせます。端末を手放すときは、そのブラウザの WYLLS のデータを消してください。` : L`このファイルを作った人や、前の端末を持っている人も、この住民を動かせます。端末を手放すときは、そのブラウザの WYLLS のデータを消してください。`)}
-    ${back.page === null ? '' : html`<p class="callout" data-recovery-page="other">${back.page ? L`このファイルは、別のアドレス（${back.page}）で保存されました。覚えのないアドレスなら、この村は、ほかの人にも動かせるかもしれません。` : L`このファイルを保存したアドレスは、読めませんでした。自分で保存した覚えのないファイルなら、この村は、ほかの人にも動かせるかもしれません。`}</p>`}
+    ${back.page === null ? '' : html`<p class="callout addr" data-recovery-page="other">${back.page ? L`このファイルは、別のアドレス（${back.page}）で保存されました。覚えのないアドレスなら、この村は、ほかの人にも動かせるかもしれません。` : L`このファイルを保存したアドレスは、読めませんでした。自分で保存した覚えのないファイルなら、この村は、ほかの人にも動かせるかもしれません。`}</p>`}
     ${line(L`名前や地図の印、メモは、前のブラウザに残ります。`)}
     ${own() ? line(L`いま開いている村も、このブラウザに残ります。村のタブの「この村の鍵」から開けます。`) : ''}
     ${back.wait ? refused('RecoveryWait') : ''}
@@ -249,11 +250,11 @@ export function first() {
   const m = own() && look();
   return m && (m.state === 'copy' ? P.noPrize() : m.state === 'checked' && step === 'checked') ? html`<div data-recovery="first">${m.state === 'copy' ? saving(true) : fileText(m)}</div>` : '';
 }
-/** At the top of the village tab: another device moves this village; or, from the second day on, its file was never saved. */
+/** At the top of the village tab: another device moves this village; or, from the second day on, its file was never saved and checked (whether the browser kept a file that was saved, the page cannot know). */
 export function top() {
   const n = note(); if (n) return html`<p class="callout">${n}</p>`;
   const m = own() && look();
-  return m?.state === 'copy' && step === null && P.noPrize() && Date.now() - m.at > DAY_MS ? html`<p class="callout" data-recovery-remind="1">${L`この村の復元ファイルを、まだ保存していません。`} ${button('show', L`保存する`, { cls: 'btn small' })}</p>` : '';
+  return m?.state === 'copy' && step === null && P.noPrize() && Date.now() - m.at > DAY_MS ? html`<p class="callout" data-recovery-remind="1">${L`この村の復元ファイルは、保存して確かめるところまで、まだ終わっていません。`} ${button('show', L`続ける`, { cls: 'btn small' })}</p>` : '';
 }
 /** At the end of the village tab: 「この村の鍵」. */
 export function card() {

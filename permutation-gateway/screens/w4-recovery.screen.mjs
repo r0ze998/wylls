@@ -145,6 +145,15 @@ const there = ([from, one_], [to, two_]) => async ({ s, w, device, remember }) =
   assert.deepEqual(sent(s, key.own), [], 'none of it is an order');
   // ---- a browser that knows nothing
   const two = await device(to, two_()); await two.open(); await two.at(WAY, 'open').waitFor(); await two.show(WAY); await two.shot('start'); assert.match(await two.text(), /復元ファイルを保存できます。/);
+  // (an address as long as one may be, without a break: it stays inside the screen, and the question with it)
+  { const g = await readRecovery(new Uint8Array(readFileSync(file))), long = join(dir, `long-${to}.txt`); writeFileSync(long, await writeRecovery({ ...g, page: `https://${'a'.repeat(60)}.${'b'.repeat(23)}.example` }, g.key)); g.key.fill(0);
+    await two.choose(WAY, 'open', long); await two.says('it is asked about', /別のアドレス（https:\/\/a{60}\.b{23}\.example）/); await two.show('[data-recovery-page]'); await two.shot('long-address');
+    // every line of it ends on the plate and in the window; and this looks where it has to: without its one line of style it does not
+    assert.deepEqual(await two.page.evaluate(at => {
+      const plate = document.querySelector(at), edge = Math.min(innerWidth, plate.getBoundingClientRect().right) + 1, said = plate.querySelector('[data-recovery-page]');
+      const over = () => { const r = document.createRange(); r.selectNodeContents(plate); return [...r.getClientRects()].filter(x => x.width > 0 && x.right > edge).length; };
+      const now = over(); said.classList.remove('addr'); const without = over(); said.classList.add('addr'); return [now, without > 0];
+    }, PANEL), [0, true]); await two.at(PANEL, 'stop').click(); }
   await two.choose(WAY, 'open', file); await two.says('whose village it is', /に戻りますか？/); await two.show(PANEL); await two.shot('asks'); await two.say('asks');
   assert.deepEqual([sent(s, key.own), await two.keeps()], [[], []], 'nothing is changed or kept before the press'); assert.equal(await two.page.locator('[data-recovery-page]').count(), 0, 'saved at this address');
   await two.at(PANEL, 'back').click(); await two.moves(key.own); await until('the world has the new order key', async () => sent(s, key.own).length === 1); await two.ready(); await two.shot('back'); await two.say('back');
@@ -157,6 +166,7 @@ const there = ([from, one_], [to, two_]) => async ({ s, w, device, remember }) =
   // ---- the first device
   await one.says('it says who moves the village', OTHER_DEVICE); await one.show('[data-recovery-mover]'); await one.shot('other-device');
   const posts = one.sent.filter(r => /^POST .*\/(act|relay|march)/.test(r)).length; await one.build(); await one.says('an order is refused in words, with the way out', /この命令は送れません。動かす端末は、村のタブのいちばん上で替えられます。/); await one.shot('refused');
+  { const red = one.page.locator('[data-order="notSent"]').first(); await red.waitFor({ state: 'attached' }); const text = await red.innerText(); assert.match(text, /この村は、いまは別の鍵で動いています。このブラウザからは送れません。/); assert.doesNotMatch(text, /ウォレット/); await one.show('[data-order="notSent"]'); await one.shot('red-card'); }
   assert.deepEqual([sent(s, key.own).length, one.sent.filter(r => /^POST .*\/(act|relay|march)/.test(r)).length], [2, posts], 'nothing was sent');
   await one.at('#panel', 'take').click(); await one.says('asked once more', /そちらからは動かせなくなります/); await one.shot('sure'); await one.at('#panel', 'yes').click();
   await until('it is this device\'s again', async () => w.player(key.own).session === key.play); await until('and nothing is said of another', async () => !await one.told()); await one.shot('taken-back');
@@ -178,7 +188,10 @@ for (const prize of [false, true]) test(`Start is pressed ${prize ? 'where the g
 }, { prize }));
 
 test('two villages in one browser: a file opens the second, the first is put aside and opens again, and each has its own file; a strange address is asked about; what is no file, or not whole, is said to be so', { timeout: 280_000 }, () => story('two-villages', async ({ s, w, device, remember }) => {
-  const one = await device('phone'), a = await one.begin(HOME); s.to(32, 400); await one.open('holding'); const file = await one.keep(a.own);
+  const one = await device('phone'), a = await one.begin(HOME); s.to(32, 400); await one.open('holding');
+  // (saved, and the page is opened anew before the file was read back: it can be checked then too)
+  const file = await one.save(CARD); await remember(file, a.own); await one.open('holding'); await one.show(CARD); await one.shot('opened-anew'); assert.deepEqual(await one.keeps(), ['copy']);
+  await one.choose(CARD, 'check', file); await one.says('the file is checked', /確かめました。このファイルで、この村に戻れます。/); assert.deepEqual(await one.keeps(), ['file']);
   const two = await device('desktop'), b = await two.begin(OTHER); await two.open('holding'); await two.show(CARD); await two.shot('card');
   // ---- files that open nothing
   const text = readFileSync(file, 'utf8'), put = (what, x) => { const to = join(dir, what); writeFileSync(to, x); return to; }, end = text.lastIndexOf('village-key');
