@@ -1079,7 +1079,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         let wide = std::iter::empty();
         let provinces = rings.chain(wide).collect();
         let regions = self.cfg.regions.len().max(1);
-        self.health.world = health::World {
+        let mut world = health::World {
             genesis: self.season.as_ref().map(|s| s.genesis_ts),
             end: self
                 .season
@@ -1087,7 +1087,8 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 .map(|s| s.end_bell)
                 .filter(|b| *b != u32::MAX),
             archive_turns,
-            locked: self.beacon.bells_held(turn, archive_turns),
+            back: BTreeMap::new(),
+            unread: self.beacon.unread(turn, archive_turns),
             archived: self.archive.archived_bells * 1_000 / regions as u64,
             regions: if self.cfg.has_role("beacon") {
                 self.cfg.regions.len() as u64
@@ -1100,6 +1101,10 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 .map_or(frontier_abi::layout::RENT_PER_BYTE, |r| r.per_byte()),
             provinces,
         };
+        for a in self.beacon.anchors.values().filter(|a| !a.archived) {
+            world.holds(a.a, 1);
+        }
+        self.health.world = world;
     }
 
     /// The Season as far as the money needs it. (A pass reads it itself, with
@@ -1118,10 +1123,11 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
     }
 
     /// What `--check-funding` has to know of the world besides its money,
-    /// in four reads: how far the first six rings are settled (at most 91
-    /// Provinces; the turns behind cost money too), and how many of the last
-    /// two days' turns are on chain, by the anchors of one region (what they
-    /// hold comes back, what is not there yet is still to be locked).
+    /// in seven reads: how far the first six rings are settled (at most 91
+    /// Provinces; the turns behind cost money too), and by the anchors of one
+    /// region what the turns hold and when that comes back. (Turns that were
+    /// settled after a stop hold it for longer: the four days before the first
+    /// unsettled turn are looked at.)
     async fn look_at_world(&mut self, now: i64) -> fclient::ports::PortResult<()> {
         use permutation_rules::frontier::geometry::{ring_provinces, ProvinceCoord};
         let w = &mut self.health.world;
@@ -1143,12 +1149,19 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 w.provinces.push((at, p.resolved_next));
             }
         }
-        let last = turn.saturating_sub(w.archive_turns)..turn;
+        let settled = w.provinces.iter().map(|p| p.1).min().unwrap_or(turn);
+        let last = settled.min(turn).saturating_sub(2 * w.archive_turns)..turn;
         let keys: Vec<_> = last.map(|b| self.addrs.anchor(b, region)).collect();
         if !keys.is_empty() {
+            let regions = self.cfg.regions.len() as u64;
             let got = self.port.accounts(&keys, 0).await?;
-            w.locked = got.into_iter().filter_map(ours).count() as u32;
+            for a in got.into_iter().filter_map(ours) {
+                if let Ok(anchor) = fclient::decode::BellAnchor::decode(&a.data) {
+                    w.holds(anchor.a, regions);
+                }
+            }
         }
+        w.unread = 0..0; // (these are looked at now)
         Ok(())
     }
 
@@ -5777,15 +5790,16 @@ mod tests {
                 k.port.inner.put(at, ours(data));
             }
             for b in 762 - anchors..762 {
-                k.port.inner.put(k.addrs.anchor(b, 0), ours(vec![0; 144]));
+                let posted = i64::from(b + 1) * 600 + 40;
+                let data = crate::testkit::bell_anchor(7, b, 0, posted, 1);
+                k.port.inner.put(k.addrs.anchor(b, 0), ours(data));
             }
             let (_, lines) = k.check_funding().await.unwrap();
             let f = k.health.funding.clone().unwrap();
-            assert_eq!(
-                (f.behind, k.health.world.locked),
-                (761 - next, anchors),
-                "{lines:?}"
-            );
+            // (each turn's 16 anchors come back 288 turns after the next one)
+            let back: Vec<_> = (762 - anchors..762).map(|b| (b + 289, 16)).collect();
+            assert_eq!(k.health.world.back, back.into_iter().collect());
+            assert_eq!(f.behind, Some(761 - next), "{lines:?}");
             let behind = lines.iter().filter(|l| l.contains("760 turns behind"));
             assert_eq!(behind.count(), usize::from(next == 1), "{lines:?}");
             asked.push(f.to_add(60));
@@ -5802,7 +5816,10 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn fkc_loud_a_restart_is_no_reason_for_a_warning() {
         use fclient::abi::layout::season as ls;
-        for (turn, locked, want) in [(762, 288, health::Level::Ok), (1, 1, health::Level::Low)] {
+        for (turn, unread, want) in [
+            (762, 474..762, health::Level::Ok),
+            (1, 0..1, health::Level::Low),
+        ] {
             let mut k = reserve_keeper(2_500_000_000);
             k.cfg.feed = FeedSource::Rpc;
             k.port.inner.set_clock(fkc::SLOT, turn * 600);
@@ -5811,7 +5828,8 @@ mod tests {
             k.port.inner.put(k.addrs.season, s);
             k.start().await.unwrap();
             let f = k.health.funding.as_ref().unwrap();
-            assert_eq!((k.health.world.locked, f.level), (locked, want), "{f:?}");
+            let known = k.health.world.unread.clone();
+            assert_eq!((known, f.level), (unread, want), "{f:?}");
         }
     }
 
@@ -5835,7 +5853,7 @@ mod tests {
         k.archive.archived_bells = 40;
         k.see_world();
         let w = &k.health.world;
-        assert_eq!((w.locked, w.archived), (2, 2_500));
+        assert_eq!((w.back.values().sum(), w.archived), (32, 2_500));
         assert_eq!(w.archive_turns, health::ARCHIVE_TURNS, "no season read");
     }
 

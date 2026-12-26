@@ -11,6 +11,7 @@ import { RENT_CONTEXT_SCHEMA, RENT_HOLDING_BYTES, RENT_FRESH_MS, RENT_RETRY_MS, 
 import { landState, escrowNeededAt } from '../../permutation-server/web/frontier/fland.mjs';
 import { OUTPOST_HOLDING_BYTES, outpostCost } from '../../permutation-server/web/frontier/fdevnet-outpost.mjs';
 import { createDevnetPlayAct } from '../src/frontier/devnet-play-act.mjs';
+import { RouteError } from '../src/routes/errors.mjs';
 import { createLocalPlayAct, LocalActError } from '../src/frontier/local-play-act.mjs';
 import { LOCAL_PLAY_PROGRAM, LOCAL_PLAY_RULESET_HASH } from '../src/frontier/local-play-relay.mjs';
 import { seasonPda } from '../../permutation-server/web/frontier/faddr.mjs';
@@ -104,7 +105,8 @@ test('devnet play gateway: the rent context is ONE getMinimumBalanceForRentExemp
 test('devnet play gateway: an RPC error or a bad answer is unavailable, never a constant; extra keys are refused', async () => {
   const refuses = async (rpc, body, code) => {
     const flow = createDevnetPlayAct({ cfg: devnetCfg, rpc });
-    await assert.rejects(flow.context(body), e => e instanceof LocalActError && e.code === code, code);
+    // (launch lane 2: "unavailable" is a RouteError, so that it can say when to try again)
+    await assert.rejects(flow.context(body), e => (code === 'LocalActRpcUnavailable' ? e instanceof RouteError && e.status === 503 && e.headers['Retry-After'] === '5' : e instanceof LocalActError) && e.code === code, code);
   };
   const body = { schema: RENT_CONTEXT_SCHEMA };
   await refuses(async () => { throw new Error('down'); }, body, 'LocalActRpcUnavailable');
