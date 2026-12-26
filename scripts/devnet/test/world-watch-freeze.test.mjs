@@ -124,6 +124,9 @@ test('while it is repaired: one region that stands still is not hidden by the ot
   const { sent } = await replay(mend({ stuck: { region: 3, from: MENDED + 480 } }), { from: MENDED - 60, to: MENDED + 600, ...RPC });
   const late = news(sent).filter(([m]) => m >= 480);
   assert.ok(late.length && late[0][0] <= 480 + 75 && late[0][2] === 'turns.behind', JSON.stringify(late));
+  // the same soon after the first message: what a note stood for does not wait for its six hours
+  const soon = news((await replay(mend({ stuck: { region: 3, from: MENDED + 120 } }), { from: MENDED - 60, to: MENDED + 240, ...RPC })).sent).filter(([m]) => m >= 120);
+  assert.ok(soon.length && soon[0][0] <= 120 + 75 && soon[0][1] === 'still' && soon[0][2] === 'turns.behind', JSON.stringify(soon));
   const slow = news((await replay(mend({ repair: 9 }), { from: MENDED - 60, to: MENDED + 800, ...RPC })).sent).filter(([m]) => m >= 0);
   assert.equal(slow.filter(([, kind, key]) => kind === 'still' && key === 'turns.behind').length, 2, JSON.stringify(slow)); assert.ok(!slow.some((x) => x[2] === 'turns.catchup'));
 });

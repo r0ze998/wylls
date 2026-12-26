@@ -268,7 +268,7 @@ Turns still missing, turns settled in the last hour, SOL left against SOL needed
 is too slow, or the money ends before the turns do (exit 0, or 2 when somebody must act; 1 when it cannot be said yet). One GET
 on this machine, nothing else. Japanese; `--en` for English. It needs the herald and the keeper of the repair
 (`docs/frontier/devnet/WORLD4-DEPLOY-RUNBOOK.md` §10.1). Who is told meanwhile: that turns go up again; one note a day with the hours
-to go; that it is over. At once, also at night, when no turn is settled for 25 minutes, when one region hangs, when it is hardly
+to go; that it is over. At once (at the latest an hour after the last message about it), also at night, when no turn is settled for 25 minutes, when one region hangs, when it is hardly
 faster than the clock, when the keeper is silent or its money ends (`test/world-watch-freeze.test.mjs` plays all of it).
 
 ## Live-stack health check (`health.mjs`, `health-loop.sh`)

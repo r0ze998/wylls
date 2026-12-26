@@ -57,7 +57,7 @@ export function readReport(text, now) {
 const said = (c) => { const dry = (t) => String(t).replace(/\d[\d.,]*(?=\s*SOL\b)/g, '…'); return { detail: dry(c.en ?? c.detail), ja: dry(c.ja ?? c.en ?? c.detail) }; };
 
 /**
- * What is new since the last message? `mem` = {open: {key: {since, runs, told, gone, end?, tried?, detail, ja}}, warned: {key: {at, runs}}}.
+ * What is new since the last message? `mem` = {open: {key: {since, runs, told, gone, end?, tried?, noted?, detail, ja}}, warned: {key: {at, runs}}}.
  * → {items: [{kind: 'fail'|'still'|'over'|'warn'|'note', key, detail, ja, since, late?}], mem}: the memory BEFORE anything is told; settle()
  * marks the items told once they were delivered, notTaken() the ones that a dead channel refused. `late` = an "over" whose beginning was
  * never told: how long it lasted (seconds).
@@ -71,13 +71,16 @@ export function decide(report, mem, now) {
   for (const [key, c] of fails) {
     const e = open[key] = { since: now, runs: 0, told: null, ...open[key], gone: 0, ...said(c) };
     e.runs += 1;
-    if (e.told === null ? e.runs >= (NEEDS_TWO.test(key) ? 2 : 1) : now - e.told >= REMIND_S) items.push({ kind: e.told === null ? 'fail' : 'still', key, detail: e.detail, ja: e.ja, since: e.since });
+    // (a note stood in its place, "it gets better", and now it is back: that is news, and does not wait for the next reminder)
+    const back = (e.noted ?? 0) >= 3; if (!back) delete e.noted;
+    if (e.told === null ? e.runs >= (NEEDS_TWO.test(key) ? 2 : 1) : now - e.told >= (back ? HOUR : REMIND_S)) items.push({ kind: e.told === null ? 'fail' : 'still', key, detail: e.detail, ja: e.ja, since: e.since });
   }
   // A blind report (the watch itself is dead) says nothing about the others: they stay open. So does one that a second failure
   // hides (turns are unknown while the herald is down): only a look that could see it can call it over. One may be luck: two.
   for (const [key, e] of Object.entries(open)) if (!fails.has(key) && (!report.blind || key === 'watch.run')) {
     // (closed on purpose: whoever did it needs no word. What is still broken when the door opens again is told anew)
     if (meant(key, report.checks)) { delete open[key]; continue; }
+    if (hidden(key, report.checks.filter((c) => NOTES.has(c.key)))) e.noted = (e.noted ?? 0) + 1;
     e.gone = warns.has(key) || (!oks.has(key) && hidden(key, report.checks)) ? 0 : e.gone + 1;
     if (e.gone === 1) e.end = now;
     if (e.gone < 2) continue;
@@ -97,7 +100,7 @@ export function decide(report, mem, now) {
 /** The items were delivered at `now`: remember it. */
 export function settle(mem, items, now) {
   const m = structuredClone(mem);
-  for (const it of items) if (it.kind === 'over') delete m.open[it.key]; else if (it.kind === 'warn' || it.kind === 'note') m.warned[it.key].at = now; else m.open[it.key].told = now;
+  for (const it of items) if (it.kind === 'over') delete m.open[it.key]; else if (it.kind === 'warn' || it.kind === 'note') m.warned[it.key].at = now; else { m.open[it.key].told = now; delete m.open[it.key].noted; }
   return m;
 }
 

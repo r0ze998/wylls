@@ -64,7 +64,7 @@ What the watch tells you meanwhile:
 - A few minutes after it began to: "over" for whatever said that nothing moves.
 - Then nothing at night, and once a day, by day, a note: how many turns are left and about how many hours that takes. It is no alarm.
 - "Over" for the turns that were late: the world keeps up.
-- At once, at night too, what is no part of a repair: no turn is settled for 25 minutes, one region hangs, it is hardly faster than the clock, the keeper is silent, its money ends.
+- At once (at the latest an hour after the last message about it), at night too, what is no part of a repair: no turn is settled for 25 minutes, one region hangs, it is hardly faster than the clock, the keeper is silent, its money ends.
 
 How it goes, at any time (this only reads and starts nothing):
 

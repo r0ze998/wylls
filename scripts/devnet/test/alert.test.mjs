@@ -62,6 +62,12 @@ test('a world that is catching up is no alarm and no warning: a note, once a day
   assert.deepEqual((await runs(Array(60).fill(N), { from: NIGHT })).sent.map((s) => s.i), [], 'not at night');
   // it stops catching up: the reminder that was due comes at once
   assert.deepEqual(kinds(await runs([F, ...Array(100).fill(N), F])).slice(2), ['101: ■ まだ直っていません']);
+  // … and it does not wait for the six hours when a note had stood in its place; not after one single look, and never more often than once an hour
+  assert.deepEqual(kinds(await runs([F, ...Array(20).fill(N), F, F])).slice(2), ['21: ■ まだ直っていません']);
+  assert.deepEqual(kinds(await runs([F, ...Array(4).fill(N), ...Array(20).fill(F)])).slice(1), ['3: ■ お知らせ（何もしなくてかまいません）', '12: ■ まだ直っていません']);
+  assert.deepEqual(kinds(await runs([F, ...Array(20).fill(F).with(5, N)])), ['0: ■ 対応が必要です']);
+  assert.deepEqual(kinds(await runs([F, ...Array(20).fill([N, F]).flat()])), ['0: ■ 対応が必要です'], 'single looks do not add up');
+  assert.ok((await runs([F, ...Array(20).fill([N, N, N, F]).flat()])).sent.length <= 9, 'it wavers: hourly, not at every look');
   const m = compose({ items: [{ kind: 'note', key: 'turns.catchup', detail: 'd', ja: 'j', since: NOON }], label: 'World 4', now: NOON, lang: 'en' }); assert.deepEqual([m.title, m.urgent, m.text], ['WYLLS World 4: OK', false, '■ for your information (nothing to do)\n・d [turns.catchup]']);
 });
 
