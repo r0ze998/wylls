@@ -268,7 +268,7 @@ minute before the start); the gateway at most 1 getMultipleAccounts per 15 s whi
 >
 > - **直し方**：直した keeper に入れかえて動かします。止まったターンを 1 つも飛ばさず、古い順に全部決着させます。特別な動かし方はありません。
 > - **時間**：試験用の模型では、1,049 ターン（12 月 28 日の朝に始める場合）を 8 時間で取り戻しました。自分の RPC を使うと 2 時間です。
->   World 4 の記録の写しでの練習も、同じくらいの速さでした。本物の RPC は、もっと気まぐれかもしれないので、公開の RPC では 10 時間を見こみます。
+>   World 4 の記録の写しでの練習も、同じくらいの速さでした。公開の RPC では、11 時間ほど（早ければ 8 時間）を見こみます。
 > - **SOL**：12 月 28 日の朝に始めるなら、少なくとも 28 を用意します。多めの見積もりで、1 日待つごとに約 1.8 増えます。余った分は、そのあとの運転に回ります。
 >   **移すのは、古い keeper を止めて、新しい物に入れかえたあとです。** 古い keeper は動いたまま、お金を待っています。先に移すと、古いプログラムのまま使い始めます。
 > - **先にそろえる物**は §10.1 です。keeper の修正は、PR #1055 の 1 つにまとめてあります。入れずに SOL だけ足すと、また止まります。
@@ -438,7 +438,7 @@ it starts again after a `kill`.
    nohup /bin/zsh ~/wylls-devnet-run/world4/run-keeper-w4.sh >/dev/null 2>&1 &
    ```
    It needs no special mode: it posts the anchors of the newest turns as they come and fills the gap from the oldest turn on.
-   If the RPC or drand does not answer, it waits and asks again every ten seconds, also at the start.
+   If the RPC or drand does not answer, it waits and asks again every ten seconds.
 8. The launchd job `keeper` comes last, once the new keeper settles turns: loaded while none runs, it starts whatever lies in
    the run directory. Beside a keeper that was started by hand it waits, and takes over when that one ends.
 
@@ -462,10 +462,18 @@ copy of World 4 (735 turns behind):
 | 7 | 83 | 12.2 |  |  |
 | 8 | 1 | 12.8 |  |  |
 
-The rehearsal was as fast as the test, about 130 turns an hour: by that, 1,049 turns take eight to nine hours. A real node may
-be moodier than both: count on ten. The first hour looks slow in both.
+The rehearsal was as fast as the test, about 130 turns an hour: by that, 1,049 turns take eight to nine hours. Without
+the shared archive the test took eleven, and a second session measured 10.6 to 10.8: count on about eleven, at best eight. The
+first hour looks slow in both. `SETTLING HAS STOPPED`, once, about half an hour after the start is normal: the first turn is
+settled a few minutes later.
 
-**Stop and look** when one of these is true: after two hours the gap has not become smaller; `turns_per_hour` stays below 12
+**If the gap has not become smaller after two hours, change to an RPC of its own and do not wait** (§10.1 step 2; on a very crowded
+chain the public one never caught up in the test, one of its own did in 4.2 hours).
+
+**Stop and look** when one of these is true: the three sums of the `money` line (`funders`, `turn wallets`, `march wallets`)
+together have fallen by more than 25 SOL since the start, whatever the line itself says (in healthy runs at most 23.5 were out;
+`money ok` counts rent that is long overdue as coming back, so it would go on saying so if the program refused every archive; for
+each day the start is later than 28 December 1.1 more may be out); `turns_per_hour` stays below 12
 for two hours (the clock makes 6 an hour); from the second hour on a settled turn costs more than 0.03 SOL (0.006 to 0.014 is
 normal; the first hour always looks dearer); `stuck` in the keeper's file has said the same for 15 minutes. (Not when `by` is
 `node` or `pass` and the herald's `unreadSecs` grows, too: then the RPC does not answer, and no SOL is spent.) What is settled
@@ -486,20 +494,27 @@ turns are missing every hour.
   the keeper and start it again as in step 7. It repeats a refused write after pauses that double each time and can reach
   hours, and it knows them only in memory.
 - **It has caught up** when `settling.state` has been `ok` for 12 turns and every province is settled through the turn before the
-  last. The keeper stays on. For two days more the sum of its wallets goes down, until the first rent comes back.
+  last. The keeper stays on. For two days more the sum of its wallets goes down, until the first rent comes back. All of
+  the gap's rent is back about 90 hours after the start on the public RPC, 57 on one of its own, and after about five days if
+  people play. Compare the sum once a day with what is expected: at 1,049 turns about 13 SOL are out when it has caught up, 22
+  after two days, 14 after four.
 - **Then the world grows on.** World 4's `keeper.toml` tells the keeper to open rings and provinces (`extend`, `wide_rings`),
   and it goes on where it stopped: in the rehearsal there were 129 rings, 115 ordinary provinces instead of 73, and 108 wide
   ones 31 hours after the start, and every turn was still settled in time, then and in the 36 hours after it. Leave it so, or
   set `extend = false` and take `wide_rings` out before the start.
-- **It was stopped on the way** (the machine, a fault): start it again with the same journal. It goes on where it was. Its
-  supervisor gives up after five ends within 60 seconds each: then read the log first.
+- **It was stopped on the way** (the machine, a fault): start it again with the same journal. It goes on where it was (tried in the
+  test in the middle of 1,049 turns, 9 to 200 times in a run: no turn left out, nothing paid twice). At a start it waits for its
+  first read only; after that an error of the RPC ends it, and the supervisor starts it again. It gives up after five ends
+  within 60 seconds each: then read the log first.
 - **If it goes wrong:** stop the new keeper (the supervisor first) and leave it so. After step 8 begin with
   `launchctl bootout gui/$UID/local.wylls.w4.keeper`: after a `kill` alone it is back in about two minutes. The world is as stuck
   as before, and no SOL is spent. What was moved stays in the four funders; what is held comes back once a repaired keeper runs
   again. **Do not start the old keeper:** it spends what it finds and
   settles four turns an hour, fewer than the clock makes. The old herald may come back
   (`put bin/frontier-herald.before-repair bin/frontier-herald`, then stop and start as in step 4; it ignores `--keeper-health`).
-  The saved journal is for a journal that cannot be opened any more, and for nothing else. With no keeper running:
+- **It keeps its wallets for good,** also on another machine: with new ones it would take the rent that still goes back to the
+  old ones for spent, and might say `critical` wrongly.
+- **The saved journal** is for a journal that cannot be opened any more, and for nothing else. With no keeper running:
   ```sh
   mkdir -m 700 keeper-a.broken && mv keeper-a/keeper.journal.sqlite* keeper-a.broken/ && cp -Rp keeper-a.before-repair/keeper.journal.sqlite* keeper-a/ && sqlite3 keeper-a/keeper.journal.sqlite 'pragma quick_check;'
   ```
