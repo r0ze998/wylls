@@ -2,7 +2,8 @@
 // there are — the nearby places — and nothing said so: "Choose land to march to" opened a card with a Cancel button (lane 6,
 // playtest problem 2 of 2026-12-26). They stand in one row above the foot now: this check opens the card as a player does,
 // on the real game page over the fixture server (a FIXTURE herald, no chain, no key), at 390 x 844 and 375 x 667 in both
-// languages, and presses one. Muted; nothing is sent. Not run in CI.
+// languages, and presses one. Then the War's own words: a host whose stamina is back only after the war says so in the foot, which
+// is all the card shows at its lowest, and the button that sends stays in reach. Muted; nothing is sent. Not run in CI.
 //   PORT=<port> (default: any free one)   SHOTS=<directory for pictures>
 //   CSS_FILE=<another frontier.css to try instead: the one before this change shows the fault>
 import { describe, test, before, after } from 'node:test';
@@ -34,6 +35,24 @@ function measure() {
   const row = [...sheet.querySelectorAll('.quick-dest button')], tabs = document.querySelector('.tabs').getBoundingClientRect(), f = foot.getBoundingClientRect();
   return { sheet: sheet.dataset.sheet, all: row.length, reach: row.filter(reach).length, tall: Math.min(...row.map(b => b.getBoundingClientRect().height)), lines: new Set(row.filter(b => b.checkVisibility()).map(b => Math.round(b.getBoundingClientRect().top))).size,
     shown: [...body.children].filter(e => e.checkVisibility()).map(e => e.className), foot: [...foot.querySelectorAll('button')].every(reach), clear: f.bottom <= tabs.top + 1, map: Math.round(sheet.getBoundingClientRect().top), wide: document.documentElement.scrollWidth <= innerWidth };
+}
+
+/** A line of the foot — the host's last march, for `left` turns of the war still to come; or, `refused`, why the order was not sent: its words, whole and in sight, with the button that sends. */
+async function lastFoot({ left, refused = null, none = false }) {
+  const [{ setTurnTerms, setWarLeft }, { FS, invalidate }] = await Promise.all([import('/frontier/clock.mjs'), import('/frontier/fstate.mjs')]);
+  setTurnTerms(true); setWarLeft(() => left);
+  if (refused) { FS.lastAct = { kind: 'act', name: 'march-send', data: {} }; FS.notice = { ok: false, code: refused, text: null }; }
+  // (the card is drawn anew while the page reads the host's record again: on a busy machine a look fell into that moment. `none`: no line may come at all)
+  const line = () => document.querySelector(`#panel .order-foot ${refused ? '.order-unsent' : '.mc-last-foot'}`);
+  let p = null;
+  for (let i = 0; i < 10 && !p; i++) { invalidate('panel'); await new Promise(r => setTimeout(r, 120)); p = line(); }
+  if (!p) return null;
+  if (none) return { text: p.textContent };
+  const sheet = document.getElementById('panel'), foot = sheet.querySelector('.order-foot'), send = foot.querySelector('.btn.primary') ?? foot.querySelector('button.btn');
+  const reach = b => { const r = b.getBoundingClientRect(), x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2; return r.height > 0 && b.contains(document.elementFromPoint(x, y)); };
+  const r = p.getBoundingClientRect(), t = p.querySelector('span'), f = foot.getBoundingClientRect();
+  return { sheet: sheet.dataset.sheet, text: t.textContent, shown: p.checkVisibility() && reach(t), whole: t.scrollWidth <= t.clientWidth + 1 && r.right <= innerWidth && r.bottom <= f.bottom + 1, lines: Math.round(t.getBoundingClientRect().height / parseFloat(getComputedStyle(t).lineHeight)) || null,
+    send: send?.textContent.trim() ?? null, reach: !!send && reach(send), clear: f.bottom <= document.querySelector('.tabs').getBoundingClientRect().top + 1, map: Math.round(sheet.getBoundingClientRect().top) };
 }
 
 describe('the order card at its lowest on a phone', { concurrency: 1 }, () => { for (const [width, height] of [[390, 844], [375, 667]]) for (const lang of ['ja', 'en']) test(`${width} x ${height}, ${lang}: the nearby places are in sight and one press chooses`, { timeout: 120_000 }, async () => {
@@ -72,6 +91,24 @@ describe('the order card at its lowest on a phone', { concurrency: 1 }, () => { 
     await page.locator('.quick-dest button').first().tap();
     await page.locator('#panel-body > .order:not(.order-empty)').waitFor();
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/march-peek-${width}-${lang}-chosen.png` });
+    for (let i = 0; i < 4 && (await page.locator('#panel').getAttribute('data-sheet')) !== 'peek'; i++) { await page.locator('[data-sheet-handle]').click(); await page.waitForTimeout(350); }
+    // (the last march for certain, then the first length of war at which only a fight on arrival makes it the last, then neither)
+    const sure = await page.evaluate(lastFoot, { left: 1 });
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/march-peek-${width}-${lang}-last.png` });
+    let maybe = sure, left = 1;
+    while (maybe && maybe.text === sure.text && left < 120) maybe = await page.evaluate(lastFoot, { left: ++left });
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/march-peek-${width}-${lang}-maybe.png` });
+    for (const [m2, words] of [[sure, lang === 'ja' ? /^この軍勢の最後の進軍です。体力が/ : /^This is the host's last march: /], [maybe, lang === 'ja' ? /^到着で戦うと、[^。]+。$/ : /^If it fights on arrival, [^.]+\.$/]]) {
+      assert.match(m2?.text ?? '', words, JSON.stringify([sure, maybe, left]));
+      assert.deepEqual([m2.sheet, m2.shown, m2.whole, m2.reach, m2.clear], ['peek', true, true, true, true], JSON.stringify(m2));
+      assert.ok(m2.lines <= 2 && m2.map > height * .5, `two lines, and the map keeps half of the screen: ${JSON.stringify(m2)}`);
+    }
+    assert.equal(await page.evaluate(lastFoot, { left: 200, none: true }), null, 'a host that can march again: nothing is said');
+    // (refused: the foot says why — on the demo's phone the notice that says it waits until this card is put away)
+    const no = await page.evaluate(lastFoot, { left: 200, refused: 'QuotaExceeded' });
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/march-peek-${width}-${lang}-refused.png` });
+    assert.match(no?.text ?? '', lang === 'ja' ? /^まだ送られていません。.*使い切りました。/ : /^Not sent yet\. You have used up /, JSON.stringify(no));
+    assert.deepEqual([no.sheet, no.shown, no.whole, no.reach, no.clear], ['peek', true, true, true, true], JSON.stringify(no));
     assert.deepEqual([errors, posts], [[], []]);
     await NK.assertKeyless(ctx, assert);
   } finally { await ctx.close(); }

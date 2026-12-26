@@ -44,7 +44,7 @@ import { regionalCamera } from '../map/camera.mjs';
 import { plotsOn, plotPickCard, plotBestShort, plotBestLine, plotNoTile } from './plots.mjs';
 import { grownSince, trainCost, maxTrain, shortOf, HOST_TROOPS, WORKED_RADIUS, UNIT_STATS } from './rulebook.mjs';
 import { smallStartOf } from '../smallstart.mjs';
-import { costChips, costWords, shortWords, took, tookWords as tookSaid, leftWords, unitGood as goodSaid, unitStrength, whyText, exploreResultTurn, exploreResultLine } from './orderparts.mjs';
+import { costChips, costWords, shortWords, took, tookWords as tookSaid, leftWords, unitGood as goodSaid, unitStrength, whyText, firstBuildWords, exploreResultTurn, exploreResultLine } from './orderparts.mjs';
 import { pastWar, turnTermsOn, rateShown } from '../clock.mjs';
 import * as proto from './proto.mjs';
 import { delegationOf, handNote } from '../fdelegation.mjs';
@@ -395,8 +395,9 @@ function buildFan(model, FS = null) {
   };
   const full = (blockedAll ?? (m.queue.length >= m.slots ? 'QueueFull' : null)) === 'QueueFull' ? whyText('QueueFull', { tier, freeIn }) : null;
   const queue = m.queue.length ? html`<ol class="pop-queue" aria-label="${L`建設中`}">${m.queue.map(q => html`<li>${ring(q.share ?? 0)}<span>${q.item === 7 ? L`昇格` : BUILDINGS[buildItemOf(q.item)?.resource] ?? ''}</span><span class="num">${whole(q.running ? leftWords(q.doneIn) : pastWar(q.doneIn) ? L`待ち（この戦争では終わりません）` : L`待ち（あと ${took(q.doneIn)}）`)}</span></li>`)}</ol>` : '';
+  const first = firstBuildWords(m.offers);
   return html`${popHead(L`建てる`, L`建設中 ${fmtNum(m.queue.length)}/${fmtNum(m.slots)}`)}
-    ${queue}${full ? html`<p class="pop-line pop-why fan-full">${full}</p>` : m.queue.length ? html`<p class="pop-line pop-rule fan-full" data-build-wait>${L`時間は、先の建設が終わるのを待つ分も入れています。`}</p>` : ''}
+    ${queue}${full ? html`<p class="pop-line pop-why fan-full">${full}</p>` : m.queue.length ? html`<p class="pop-line pop-rule fan-full" data-build-wait>${L`時間は、先の建設が終わるのを待つ分も入れています。`}</p>` : ''}${first ? html`<p class="pop-line pop-rule fan-full" data-build-first>${first}</p>` : ''}
     <div class="fan" role="group" aria-label="${L`建てるもの`}">${m.offers.map(tok)}</div>`;
 }
 
