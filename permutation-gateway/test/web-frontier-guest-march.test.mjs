@@ -17,7 +17,7 @@ import { DEVNET_SPONSORED_MARCH_PATH, DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA } fro
 import { SPONSORED_MARCH_PARTS, guestMarchClosedText } from '../../permutation-server/web/frontier/fguest-act.mjs';
 import { devnetPlayOf } from '../../permutation-server/web/frontier/fdevnetplay.mjs';
 import { createSponsoredMarchSender, SPONSORED_MARCH_NOT_SENT, GUEST_LOOK_EVERY_MS, GUEST_OVER_FROM_MS, GUEST_UNSEEN_MS,
-  GUEST_MARCH_CLOSED, guestMarchAnswer, guestMarchText, guestHeldText, guestLookText, guestLookNotice, guestLookAnswer, guestLookGone, guestOrderCard, guestSend } from '../../permutation-server/web/frontier/fguest-march.mjs';
+  GUEST_MARCH_CLOSED, guestMarchAnswer, guestMarchText, guestHeldText, guestLookText, guestLookNotice, guestLookAnswer, guestLookGone, guestOrderCard, guestSend, use } from '../../permutation-server/web/frontier/fguest-march.mjs';
 import { TRANSIT_OUTCOMES } from '../../permutation-server/web/frontier/flog.mjs';
 import { statusOf, renderStatus } from '../../permutation-server/web/frontier/hud/status.mjs';
 import { createDevnetPlayAct, CITIZEN_SESSION, SEASON_MARCH, DEVNET_BLOCKHASH_SHARE_MS } from '../src/frontier/devnet-play-act.mjs';
@@ -34,7 +34,7 @@ import { tipOptions } from '../../permutation-server/web/frontier/fmarch.mjs';
 import { render as marchCard } from '../../permutation-server/web/frontier/hud/marchcard.mjs';
 
 // (what comes after the page's first load, as a running page has it: controller.mjs startPlay and marchFile)
-await loadAgainTexts(); addEnglish({ late: MARCH_EN });
+await loadAgainTexts(); addEnglish({ late: MARCH_EN }); use(SPONSORED_MARCH_PARTS);
 const V = JSON.parse(readFileSync(new URL('./fixtures/march-sponsor-vectors.json', import.meta.url), 'utf8'));
 const CTL = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8');
 const PROGRAM = encode(new Uint8Array(32).fill(0x61)), SEASON_ID = '1', HASH = 'c3'.repeat(32);
@@ -100,7 +100,7 @@ function world({ marches = true, limits = {}, session = SESSION, expiry = BigInt
     session: { address: SESSION, sign: async m => { const c = Object.values(V.cases).find(x => Buffer.from(x.message_b64, 'base64').equals(Buffer.from(m))); assert.ok(c, 'the message is, byte for byte, the one the vector was signed for'); return new Uint8Array(Buffer.from(c.session_sig_b64, 'base64')); } } };
   const on = { value: marches }, flushed = { n: 0, fail: false };
   const lane = devnetMarchLane(SEASON_ID);
-  const make = (over = {}) => createSponsoredMarchSender({ parts: SPONSORED_MARCH_PARTS, allowed: () => ({ ok: true, relay: ORIGIN }), on: () => on.value, identity: () => own.identity, rulesetHash: () => HASH, signer: () => own.signer, session: () => own.session,
+  const make = (over = {}) => createSponsoredMarchSender({ allowed: () => ({ ok: true, relay: ORIGIN }), on: () => on.value, identity: () => own.identity, rulesetHash: () => HASH, signer: () => own.signer, session: () => own.session,
     lane, storage, bookKey: 'guest', flush: async () => { flushed.n++; if (flushed.fail) throw Object.assign(new Error('x'), { code: 'NoIndexedDB' }); },
     post: (o, p, b) => postLocalMarch(o, p, b, { fetch: fetcher }), postMarch: (o, b) => SPONSORED_MARCH_PARTS.postSponsoredMarch(o, b, { fetch: fetcher }), wait: async () => {}, tries: 3, now: () => clock.t, ...over });
   return { clock, chain, posts, sent, http, on, own, flushed, storage, flow, bk, sender: make(), make, entry: () => book.loadBook(storage, 'guest')[0] ?? null };

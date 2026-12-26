@@ -159,5 +159,5 @@ test('source: asked after the key is made, and at a return with a kept key; neit
   assert.match(ctl, /create: false \}\)\)\?\.announce\(\); \} catch [^\n]+\n\s+if \(currentBrowserKey\(\)\) askToKeep\(\);\n/);
   assert.doesNotMatch(ctl, /await askToKeep/);
   assert.equal((ctl.match(/  loadKeepNotes\(\(\) => invalidate\('panel'\)\);/g) ?? []).length, 2, 'as the page starts, and at the start screen\'s question');
-  assert.deepEqual([...readFileSync(new URL('../../permutation-server/web/frontier/fkeepvillage.mjs', import.meta.url), 'utf8').matchAll(/^import .*from '([^']+)';$/gm)].map(m => m[1]), ['./flate.mjs']);
+  assert.deepEqual([...readFileSync(new URL('../../permutation-server/web/frontier/fkeepvillage.mjs', import.meta.url), 'utf8').matchAll(/^import .*from '([^']+)';$/gm)].map(m => m[1]), ['./flate.mjs', '../util.mjs', './hud/icons.mjs']);
 });

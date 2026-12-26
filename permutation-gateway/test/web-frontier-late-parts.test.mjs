@@ -79,7 +79,7 @@ const imports = f => [...src(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)
 /** Every `latePart(…)` call of a file, whole. */
 const calls = s => { const out = []; for (let i = s.indexOf("latePart('"); i >= 0; i = s.indexOf("latePart('", i + 1)) { let j = i + 8, n = 0; do { n += s[j] === '(' ? 1 : s[j] === ')' ? -1 : 0; j++; } while (n); out.push(s.slice(i, j)); } return out; };
 
-test('source: every such part names all its files and, for every further try, an address of its own for each; no file of it imports what the page may not have', () => {
+test('source: every such part names all its files and, for every further try, an address of its own for each; of the page such a file imports lang.mjs alone', () => {
   const parts = {};
   for (const f of readdirSync(WEB).filter(x => x.endsWith('.mjs'))) for (const c of calls(src(f))) {
     const tries = c.split(/\(\) => (?=Promise\.all\(\[|import\()/).slice(1).map(t => [...t.matchAll(/import\('([^'?]+)(\?[^']*)?'\)/g)].map(m => [m[1], m[2] ?? '']));
@@ -89,11 +89,12 @@ test('source: every such part names all its files and, for every further try, an
   }
   assert.deepEqual(parts, { 'controller.mjs': ['./fguest-march.mjs', '../lang/en-frontier-march.mjs'], 'fagain-load.mjs': ['./fagain-text.mjs', '../lang/en-frontier-again.mjs'],
     'fkeepvillage.mjs': ['./fkeepvillage-text.mjs', '../lang/en-frontier-keep.mjs'], 'flocalplay-keystore.mjs': ['./fsealedbook.mjs'] });
-  // what a running page has for sure: the files that its own module scripts import, one after the other
+  // (what it imports besides would be lost with it for good, or cut out of the page's one big file: flate.mjs). What a running page
+  // has for sure: the files that its own module scripts import, one after the other
   const page = new Set(), todo = [...src('index.html').matchAll(/<script type="module" src="([^"]+)"/g)].map(m => at(m[1]));
   while (todo.length) { const f = todo.pop(); if (!page.has(f)) { page.add(f); todo.push(...imports(f)); } }
   assert.ok(page.size > 300 && page.has(at('controller.mjs')) && page.has(at('../lang.mjs')), String(page.size));
-  for (const f of Object.values(parts).flat()) { assert.ok(!page.has(at(f)), `${f} is in the first load`); for (const x of imports(f)) assert.ok(page.has(x), `${f} imports ${x}: lost once, it stays lost`); }
+  for (const f of Object.values(parts).flat()) { assert.ok(!page.has(at(f)), `${f} is in the first load`); assert.deepEqual(imports(f).filter(x => x !== at('../lang.mjs')), [], f); }
 });
 
 test('a march whose file did not come: said as that, with the one thing that always helps', () => {

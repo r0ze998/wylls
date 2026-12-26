@@ -18,20 +18,18 @@
 // The program lets an army leave once (host.rs `depart_as`), so even a wrong guess here could not send two.
 // The boundary departure (ExpeditionDepart, from ring 128 outward) is not sent from here: it also costs a record's rent.
 //
-// Loaded by controller.mjs only for such a player in a world whose gateway pays marches: no other page asks for this file. It
-// imports only what the page has already (flate.mjs says why); its English (lang/en-frontier-march.mjs) comes beside it.
+// Loaded by controller.mjs only for such a player in a world whose gateway pays marches: no other page asks for this file. What
+// it uses of the page is handed to it (`use`; flate.mjs says why); its English (lang/en-frontier-march.mjs) comes beside it.
 // Below the sender: what the page SAYS about it (`guestMarchText`, `guestLookNotice`, `guestOrderCard`), in the words of a
 // player who has no wallet and was never told of one.
-import { loadBook, saveBook, mark, sameEntry } from './marchbook.mjs';
-import { failureText, TRANSIT_OUTCOME_TEXT } from './fi18n.mjs';
-import { TRANSIT_OUTCOMES } from './flog.mjs';
-import { againPart, againTexts } from './fagain.mjs';
-import { guestMarchClosedText } from './fguest-act.mjs';
 import { L, lang } from '../lang.mjs';
-import { esc } from '../util.mjs';
-import { wireTransaction } from '../sdk/solana-tx.mjs';
-import { decode, encode } from '../sdk/base58.mjs';
-import { toBase64 } from '../sdk/bytes.mjs';
+
+/** What this file uses of the first load: fguest-act.mjs `SPONSORED_MARCH_PARTS`, handed over once, before anything else here is called. */
+let loadBook, saveBook, mark, sameEntry, failureText, TRANSIT_OUTCOME_TEXT, TRANSIT_OUTCOMES, againPart, againTexts, esc, wireTransaction, decode, encode, toBase64, parts;
+export function use(kit) {
+  parts = kit;
+  ({ loadBook, saveBook, mark, sameEntry, failureText, TRANSIT_OUTCOME_TEXT, TRANSIT_OUTCOMES, againPart, againTexts, esc, wireTransaction, decode, encode, toBase64 } = kit);
+}
 
 const refusal = code => Object.assign(new Error(code), { code });
 const fail = code => { throw refusal(code); };
@@ -121,13 +119,12 @@ const NO_WAY_BACK = Object.freeze({ leave: () => true, until: ask => ask() });
  *   allowed()      the devnet gate `{ok, relay}`;  on() whether the gateway pays marches now
  *   identity(), rulesetHash(), signer(), session(), lane (devnetMarchLane)   as the fee-paid act's
  *   storage, bookKey, flush()   the encrypted march book; `flush` resolves once every write so far is kept
- *   parts          what this file uses of the first load (fguest-act.mjs SPONSORED_MARCH_PARTS, and why)
  *   post, postMarch, wait, tries, every, now   (tests) the reads, the one POST, the clock
  * Constructing it sends nothing. A march sealed here and not marked `sent` (the tab closed in between) never left: it is
  * let go now, so it does not stand among the marches for good.
  */
 export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash, signer, session, lane, storage, bookKey, flush = async () => {},
-  parts, post = parts.postLocalMarch, postMarch = parts.postSponsoredMarch, wait = ms => new Promise(r => setTimeout(r, ms)), tries = 60, every = 1500, now = () => Date.now() } = {}) {
+  post = parts.postLocalMarch, postMarch = parts.postSponsoredMarch, wait = ms => new Promise(r => setTimeout(r, ms)), tries = 60, every = 1500, now = () => Date.now() } = {}) {
   const read = () => loadBook(storage, bookKey);
   const patch = (e, p) => saveBook(storage, bookKey, mark(read(), e, p));
   const relayNow = () => { const a = allowed(); if (!a?.ok) fail(a?.code ?? 'LocalMarchGate'); return a.relay; };
@@ -314,7 +311,8 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
 // a refusal's own line is only why, and what to do. No word of a wallet, a signature or a chain: this player has none.
 
 const SAY = {
-  closed: guestMarchClosedText,
+  // (the words of fguest-act.mjs guestMarchClosedText; that file is not imported here: see SPONSORED_MARCH_PARTS there)
+  closed: () => againTexts.marchShut?.() ?? L`いまは送れませんでした。`,
   // (the operator's limits: whose it is, and from when marches can be sent again — fagain-text.mjs WHY_NOW)
   limit: r => failureText({ ...r, guest: true }),
   later: r => { const again = againTexts.againText?.(r); return again ? L`いまは送れませんでした。${again}` : L`いまは送れませんでした。少し待ってから、もう一度押してください。`; },

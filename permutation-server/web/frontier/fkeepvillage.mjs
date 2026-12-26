@@ -4,6 +4,8 @@
 // data an ordinary browser never sees.
 // This is the part of the first load; what the start screen says of it is fkeepvillage-text.mjs. No key, no chain.
 import { latePart } from './flate.mjs';
+import { html } from '../util.mjs';
+import { icon } from './hud/icons.mjs';
 
 /**
  * Ask the browser to keep this page's data (StorageManager.persist). → 'kept' | 'not-kept' | 'unknown' (no such request here,
@@ -21,7 +23,7 @@ export async function askToKeep({ storage = globalThis.navigator?.storage, ua = 
 
 /** What the start screen says of it: `html(g)` under the start button, `above(g)` over the nations (fkeepvillage-text.mjs `arrive`); until then the one old line stands (screens/join.mjs guestJoin). `draw`: draw again. */
 export const keepNotes = {};
-const words = latePart('what the start screen says of keeping a village', m => m.arrive(),
+const words = latePart('what the start screen says of keeping a village', m => m.arrive(keepNotes, html, icon),
   () => Promise.all([import('./fkeepvillage-text.mjs'), import('../lang/en-frontier-keep.mjs')]),
   () => Promise.all([import('./fkeepvillage-text.mjs?retry=1'), import('../lang/en-frontier-keep.mjs?retry=1')]),
   () => Promise.all([import('./fkeepvillage-text.mjs?retry=2'), import('../lang/en-frontier-keep.mjs?retry=2')]));

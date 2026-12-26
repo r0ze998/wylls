@@ -20,14 +20,16 @@ import { BROWSER_KEY_NAME, BROWSER_KEY_DB, BROWSER_KEY_SCHEMA, browserKeyScope }
 import { DEVNET_ACT_CONTEXT_PATH, DEVNET_ACT_INFO_SCHEMA, DEVNET_ACT_NAMES } from '../../permutation-server/web/frontier/flocalplay-act.mjs';
 import { devnetMarchLane } from '../../permutation-server/web/frontier/flocalplay-march.mjs';
 import { DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_MARCH_PATH } from '../../permutation-server/web/frontier/fsponsored-act.mjs';
-import { guestMarchClosedText } from '../../permutation-server/web/frontier/fguest-act.mjs';
+import { SPONSORED_MARCH_PARTS, guestMarchClosedText } from '../../permutation-server/web/frontier/fguest-act.mjs';
 import { loadAgainTexts } from '../../permutation-server/web/frontier/fagain-load.mjs';
-import { guestHeldText, guestLookText, guestMarchText } from '../../permutation-server/web/frontier/fguest-march.mjs';
+import { guestHeldText, guestLookText, guestMarchText, use } from '../../permutation-server/web/frontier/fguest-march.mjs';
 import { render as marchCard } from '../../permutation-server/web/frontier/hud/marchcard.mjs';
 import * as status from '../../permutation-server/web/frontier/hud/status.mjs';
 import { hostId } from '../../permutation-server/web/frontier/faddr.mjs';
 import { baseProduction } from '../../permutation-server/web/frontier/fland.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
+
+use(SPONSORED_MARCH_PARTS);   // (for this file's own calls; the page hands them over itself)
 
 const ORIGIN = 'https://world.example', PROGRAM = encode(new Uint8Array(32).fill(0x61)), HASH = 'c3'.repeat(32), SEASON_ID = '4';
 const PAYER = encode(new Uint8Array(32).fill(0x55)), BLOCKHASH = encode(new Uint8Array(32).fill(0x66));

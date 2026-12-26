@@ -1,9 +1,11 @@
 // WHAT IS SAID OF A REFUSAL THAT NAMES WHEN TO ASK AGAIN (launch-lane3, 2026-12-26): what this file exports stands in fagain.mjs
 // `againTexts` once it is here, which is after a real world's page has started (fagain-load.mjs, with its own English,
 // lang/en-frontier-again.mjs). The walletless demo meets no operator and never fetches it. Text only: nothing is asked, kept
-// or sent. It imports only what the page has already (flate.mjs says why).
+// or sent. What it uses of fagain.mjs is handed to it (`use`; flate.mjs says why).
 import { L, fmtDateTime, fmtNum, lang } from '../lang.mjs';
-import { FAR_S, againAt } from './fagain.mjs';
+
+let FAR_S, againAt;
+export const use = (...page) => { [FAR_S, againAt] = page; };
 
 /** `at` (unix seconds) on the player's clock, with the day when it is not today; the next full minute, never one too early. */
 export function clockText(at, now = Date.now()) {

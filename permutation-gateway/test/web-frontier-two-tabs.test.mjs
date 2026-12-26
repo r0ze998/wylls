@@ -10,11 +10,13 @@ import { readFileSync } from 'node:fs';
 import * as KS from '../../permutation-server/web/frontier/flocalplay-keystore.mjs';
 import * as book from '../../permutation-server/web/frontier/marchbook.mjs';
 import { mergeLists } from '../../permutation-server/web/frontier/fsealedbook.mjs';
-import { createSponsoredMarchSender } from '../../permutation-server/web/frontier/fguest-march.mjs';
+import { createSponsoredMarchSender, use } from '../../permutation-server/web/frontier/fguest-march.mjs';
 import { SPONSORED_MARCH_PARTS } from '../../permutation-server/web/frontier/fguest-act.mjs';
 import { devnetMarchLane } from '../../permutation-server/web/frontier/flocalplay-march.mjs';
 import { hostId, seasonAddresses } from '../../permutation-server/web/frontier/faddr.mjs';
 import { encode } from '../../permutation-server/web/sdk/base58.mjs';
+
+use(SPONSORED_MARCH_PARTS);   // (as the page does once that file is here)
 
 /** IndexedDB as far as openKeyStore uses it, over Maps that outlive a "tab". A transaction's requests run in order, and no other transaction's come between them. */
 function browser() {
@@ -216,7 +218,7 @@ function relay(march) {
 }
 let session = 0;
 const senderOf = (t, r) => { const signer = { address: OWNER, destroyed: false }, key = { address: encode(new Uint8Array(32).fill(0x20 + ++session)), sign: async () => new Uint8Array(64).fill(session) };
-  return createSponsoredMarchSender({ parts: SPONSORED_MARCH_PARTS, allowed: () => ({ ok: true, relay: 'https://world.example' }), on: () => true, identity: () => ME, rulesetHash: () => HASH, signer: () => signer, session: () => key,
+  return createSponsoredMarchSender({ allowed: () => ({ ok: true, relay: 'https://world.example' }), on: () => true, identity: () => ME, rulesetHash: () => HASH, signer: () => signer, session: () => key,
     lane: devnetMarchLane('4'), storage: t.storage, bookKey: KEY, flush: t.flush, post: r.post, postMarch: r.march, wait: async () => {}, tries: 2, now: () => r.t }); };
 /** What fmarch.mjs sendMarch does with a sealed march: kept first, then submitted, then its answer written. */
 async function press(t, s, { slot = 0 } = {}) {

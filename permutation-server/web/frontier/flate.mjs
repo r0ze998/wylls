@@ -3,8 +3,10 @@
 // memory for as long as the page stays open, without asking anybody (Chromium and WebKit: fx/aftermath-load.mjs met the
 // same). So every further try has an address of its own (`?retry=1`), written out where the part is named: the build and the
 // key scanner still see which file it is. The same holds for what a file imports itself: a part of two files names both, in
-// every try, and neither imports the other (held by the test: such a file may import only what the page has already). Once
-// the tries are used up only reading the page again helps, and whoever needs the part says that (fi18n.mjs `PagePart`).
+// every try, and neither imports the other. Of the page it imports lang.mjs alone and is handed the rest (`arrive`; both held
+// by the test): the build cuts a file of the first load that a later one imports as well out of the page's one big file, a
+// piece of its own for every visitor to fetch — nine of them, 5 KiB, before these were handed over. Once the tries are used
+// up only reading the page again helps, and whoever needs the part says that (fi18n.mjs `PagePart`).
 import { addEnglish } from '../lang.mjs';
 
 /** After a failure the page makes the next try by itself this much later, the last one after six times as long; whoever needs the part sooner makes it at once. */

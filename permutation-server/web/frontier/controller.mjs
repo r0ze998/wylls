@@ -695,7 +695,7 @@ function askMarchPays({ force = false, every = MARCH_PAYS_EVERY_MS } = {}) {
   marchPaysAsking = devnetPlayMod.readDevnetPlay({ origin: devnetPlay.relay, pin: io.pinned(), rulesetHash: FS.season?.rulesetHash })
     .then(dp => { if (dp) marchPays = dp.sponsoredMarches; if (marchPaysNow() !== was) { guestMarchReady(); invalidate('panel', 'map'); } }, () => {}).finally(() => { marchPaysAsking = null; });
 }
-const marchFile = latePart('the march', m => { guestMarch = m; },
+const marchFile = latePart('the march', m => { m.use(SPONSORED_MARCH_PARTS); guestMarch = m; },
   () => Promise.all([import('./fguest-march.mjs'), import('../lang/en-frontier-march.mjs')]),
   () => Promise.all([import('./fguest-march.mjs?retry=1'), import('../lang/en-frontier-march.mjs?retry=1')]),
   () => Promise.all([import('./fguest-march.mjs?retry=2'), import('../lang/en-frontier-march.mjs?retry=2')]));
@@ -835,7 +835,7 @@ async function devnetMarchSenderNow() {
   if (guest && (!kit || !browserKeyNow() || bk.wallet !== FS.wallet?.address)) return null;
   if (!devnetMarchSender || devnetMarchKey !== `${bk.wallet}|${key}|${guest}`) {
     devnetMarchKey = `${bk.wallet}|${key}|${guest}`;
-    devnetMarchSender = guest ? Object.freeze({ book: bk, guest: true, sender: kit.createSponsoredMarchSender({ parts: SPONSORED_MARCH_PARTS, allowed: devnetGate, on: marchPaysNow,
+    devnetMarchSender = guest ? Object.freeze({ book: bk, guest: true, sender: kit.createSponsoredMarchSender({ allowed: devnetGate, on: marchPaysNow,
       identity: () => devnetOwn()?.identity ?? null, rulesetHash: seasonRulesetHex, signer: () => devnetOwn()?.signer ?? null, session: () => browserKeyNow()?.session ?? null,
       lane: localMarch.devnetMarchLane(devnetPlay.seasonId), storage: bk.storage, bookKey: key, flush: () => bk.flush() }) }) : Object.freeze({ book: bk, sender: localMarch.createLocalMarchSender({ allowed: devnetGate, open: () => devnetGate().ok === true,
       identity: () => devnetOwn()?.identity ?? null, rulesetHash: seasonRulesetHex, signer: () => devnetOwn()?.signer ?? null,
