@@ -7,10 +7,6 @@
 //!   *behind* and *stopped* are `fclient::settling`'s, the keeper's own. It
 //!   is judged at the time up to which the fold has everything (`asOf`): a
 //!   herald that is itself behind must not call a healthy world stopped.
-//! - [`unread_secs`]: how long that time has stood still, by the herald's own
-//!   clock (`/h/season` and `/h/status` `unreadSecs`). When the node behind it
-//!   is dead the chain's clock stands still, too, and all else looks as it did
-//!   then.
 //! - [`keeper_json`]: what the keeper says about its money, from the small
 //!   file it writes (`--keeper-health PATH`, the keeper's `health_file`),
 //!   `/h/status` `keeper`. The file is read on request and copied field by
@@ -89,12 +85,6 @@ pub fn settling(f: &Fold) -> Option<Settling> {
     f.settle.settling(now, turn, end, &provinces)
 }
 
-/// Seconds since the fold last had everything its source knows, or since the
-/// herald began to read; `None` for one that reads no node.
-pub fn unread_secs(f: &Fold) -> Option<u64> {
-    Some(f.heard?.elapsed().as_secs())
-}
-
 /// `settling` of `/h/season` and `/h/status` (`null`: see [`settling`]).
 pub fn settling_json(f: &Fold) -> Value {
     settling(f).map_or(Value::Null, |s| {
@@ -144,7 +134,6 @@ pub fn keeper_json(file: Option<&[u8]>, now: i64) -> Value {
     };
     let (f, s) = (&v["funding"], &v["settling"]);
     let (sol, wallets) = (&f["sol"], &f["wallets"]);
-    let (stuck, lost) = (&v["stuck"], &v["lost"]);
     let age = (now - at).max(0);
     json!({
         "report": if age > SILENT_AFTER { "silent" } else { "fresh" },
@@ -180,15 +169,6 @@ pub fn keeper_json(file: Option<&[u8]>, now: i64) -> Value {
             "lagTurns": num(s, "lag_turns"),
             "lateProvinces": num(s, "late_provinces"),
             "turnsPerHour": num(s, "turns_per_hour"),
-        },
-        "stuck": {
-            "by": word(stuck, "by", &["feed", "journal", "node", "write", "pass"]),
-            "secs": num(stuck, "secs"),
-        },
-        "lost": {
-            "ordinary": num(lost, "ordinary"),
-            "wide": num(lost, "wide"),
-            "lastAt": num(lost, "last_at"),
         },
     })
 }
@@ -288,59 +268,6 @@ mod tests {
         assert_eq!(settling_json(&f)["state"], "stopped");
     }
 
-    /// The node is dead: no pull works and the Clock stands still. Asked twice
-    /// through the router, which keeps an answer while nothing new comes.
-    #[tokio::test]
-    async fn a_herald_whose_node_is_dead_says_for_how_long() {
-        use hyper::service::Service as _;
-        let f = folded(4);
-        assert_eq!(unread_secs(&f), None, "a recorded world: no node");
-        let st = crate::views::SeasonStatic {
-            cluster: "localnet".into(),
-            drand: fclient::beacon::quicknet_info(),
-            quotas: json!({}),
-        };
-        let fold = std::sync::Arc::new(std::sync::RwLock::new(f));
-        let (diffs, _) = tokio::sync::broadcast::channel(1);
-        let out = crate::files::Out::new("/dev/null/herald-unread");
-        let app = std::sync::Arc::new(crate::server::App::new(fold.clone(), out, st, diffs));
-        let ask = async |target: &str| -> Value {
-            let req = axum::http::Request::builder()
-                .uri(target)
-                .header("host", "127.0.0.1:41500")
-                .body(axum::body::Body::empty())
-                .unwrap();
-            let routes = crate::server::router(app.clone());
-            let routes = hyper_util::service::TowerToHyperService::new(routes);
-            let res = routes.call(req).await.unwrap();
-            let body = axum::body::to_bytes(res.into_body(), 1 << 20);
-            serde_json::from_slice(&body.await.unwrap()).unwrap()
-        };
-        assert_eq!(ask("/h/season").await["unreadSecs"], Value::Null);
-        // The node answers, and its chain stands still: that is no news.
-        let long_ago = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(90));
-        for (at, news) in [
-            (Some(7), true),
-            (Some(7), false),
-            (Some(8), true),
-            (None, true),
-        ] {
-            let mut f = fold.write().unwrap();
-            f.heard = long_ago;
-            f.whole(at);
-            assert_eq!(unread_secs(&f).unwrap() < 60, news, "{at:?}");
-            assert_eq!(f.whole_at, at.or(Some(8)));
-        }
-        for secs in [0, 2, 4] {
-            let ago = std::time::Duration::from_secs(secs);
-            fold.write().unwrap().heard = std::time::Instant::now().checked_sub(ago);
-            for target in ["/h/season", "/h/status"] {
-                let said = ask(target).await["unreadSecs"].as_u64();
-                assert!(said >= Some(secs) && said < Some(secs + 60), "{said:?}");
-            }
-        }
-    }
-
     #[test]
     fn the_keepers_file_is_served_field_by_field() {
         let v = keeper_json(Some(FILE), 6_004);
@@ -365,21 +292,7 @@ mod tests {
             }
         }
         walk(String::new(), &v, &mut nulls);
-        nulls.sort();
-        let empty = [
-            ".funding.unpaidSince",
-            ".lost.lastAt",
-            ".settling.turnsPerHour",
-            ".stuck.by",
-            ".stuck.secs",
-        ];
-        assert_eq!(nulls, empty);
-        // A keeper that cannot send, and one whose word is not known here.
-        for (by, want) in [("feed", json!("feed")), ("T0P", Value::Null)] {
-            let file = json!({"v": 1, "at": 5, "stuck": {"by": by, "secs": 90}});
-            let v = keeper_json(Some(file.to_string().as_bytes()), 5);
-            assert_eq!(v["stuck"], json!({"by": want, "secs": 90}));
-        }
+        assert_eq!(nulls, [".funding.unpaidSince", ".settling.turnsPerHour"]);
         // A keeper that stopped writing is silent.
         let v = keeper_json(Some(FILE), 6_000 + SILENT_AFTER + 1);
         assert_eq!(v["report"], "silent");

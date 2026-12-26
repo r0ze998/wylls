@@ -301,9 +301,6 @@ pub struct Polled {
     progress_at: Option<Instant>,
 }
 
-/// In the error of a poll that has read only a part of a long history: the
-/// next one goes on, nothing is wrong.
-pub const IN_CHUNKS: &str = "reading the history in chunks";
 /// At most one chunk progress line per this long.
 pub const PROGRESS_LOG_EVERY: Duration = Duration::from_secs(60);
 
@@ -403,7 +400,7 @@ impl Polled {
         }
         if self.held_back > 0 && self.chunked {
             return Err(PortError::Unavailable(format!(
-                "cluster feed: {IN_CHUNKS} of {}: {} records read, {} listed still to fetch",
+                "cluster feed: reading the history in chunks of {}: {} records read, {} listed still to fetch",
                 self.poll.max_batch,
                 self.log.len(),
                 self.held_back

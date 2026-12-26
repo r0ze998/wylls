@@ -33,7 +33,6 @@ use fclient::beacon::HttpDrand;
 use keeper_core::clusterfeed::{self, ClusterPort};
 use keeper_core::config::KeeperConfig;
 use keeper_core::journal::{self, Journal};
-use keeper_core::start::{self, NotYet};
 use keeper_core::{api, Keeper};
 
 fn usage() -> ! {
@@ -312,22 +311,23 @@ async fn main() {
     // when every URL is loopback (drand-replay --test-key). Served info that
     // differs from the pin in any field is refused (live drand over https
     // goes through fclient's verified curl GET).
-    // keeper-silent: endpoints that do not answer are waited for.
     let pins = fclient::beacon::pins_for(&cfg.drand);
-    let ask = || async {
-        let found = fclient::beacon::find_pinned(&cfg.drand, &pins).await;
-        found.map_err(|e| match e.later {
-            true => NotYet::Later(e.why),
-            false => NotYet::Refused(e.why),
-        })
+    let mut info = None;
+    let mut why = String::new();
+    for _attempt in 0..40 {
+        match fclient::beacon::discover_pinned(&cfg.drand, &pins).await {
+            Ok(i) => {
+                info = Some(i);
+                break;
+            }
+            Err(e) => why = e,
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    let Some(info) = info else {
+        eprintln!("no drand URL served a pinned chain: {why}");
+        std::process::exit(1)
     };
-    let say = |line| eprintln!("frontier-keeper: {line}");
-    let info = start::answer_of("drand", 40, say, ask)
-        .await
-        .unwrap_or_else(|why| {
-            eprintln!("no drand URL served a pinned chain: {why}");
-            std::process::exit(1)
-        });
     eprintln!(
         "frontier-keeper: drand chain {} ({})",
         hex::encode(info.chain_hash),

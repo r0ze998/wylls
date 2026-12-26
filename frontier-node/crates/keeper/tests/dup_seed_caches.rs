@@ -23,7 +23,7 @@ use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use fclient::abi::{err::ALREADY_DONE, size, BELL_SECS};
+use fclient::abi::{size, BELL_SECS};
 use fclient::ports::*;
 use fclient::{tx, Address};
 use frontier_abi::ix::PostSeed;
@@ -108,12 +108,9 @@ type K = Keeper<Count, Gated>;
 const MASTER: [u8; 32] = [0x47u8; 32];
 /// The burst's bells: down for `DOWN.0..DOWN.1`, all posted at `DOWN.1`.
 const DOWN: (u32, u32) = (2, 150);
-/// Every anchor of bells `< DOWN.1` may be archived by then (`A + 288`, `A` ≈
+/// Every anchor of bells `< DOWN.1` is archived by then (`A + 288`, `A` ≈
 /// bell 150 for the burst).
 const END: u32 = 450;
-/// And closed by then, with its caches: a tick sends 48 of these transactions
-/// at the most (keeper-skip-fix) and plans eight (keeper-pace).
-const LAST: u32 = 540;
 
 fn keeper(w: &World, port: &Count, j: Option<&std::path::Path>, switch: u64) -> K {
     let mut cfg = keeper_config(w);
@@ -181,8 +178,6 @@ fn doubled(c: &BTreeSet<(u32, u8, u8)>) -> usize {
     two.len()
 }
 
-/// The refusals. (Not `AlreadyDone`: a second version of a beacon log finds the
-/// first one's round.)
 async fn failed(w: &World) -> Vec<String> {
     let all = InProcess::from_chain(w.ip.chain.clone(), None);
     let (mut at, mut errs) = (0, vec![]);
@@ -190,8 +185,7 @@ async fn failed(w: &World) -> Vec<String> {
         let got = all.feed(Cursor(at)).await.unwrap();
         let Some(l) = got.last() else { break };
         at = l.seq;
-        let refused = got.iter().filter(|r| r.code != Some(ALREADY_DONE));
-        errs.extend(refused.filter_map(|r| r.err.clone()));
+        errs.extend(got.iter().filter_map(|r| r.err.clone()));
     }
     errs
 }
@@ -245,12 +239,7 @@ async fn scenario(name: &str, switch: u64, journal: bool, restart: Option<u32>) 
         k = keeper(&w, &port, jp, switch);
         k.start().await.unwrap();
     }
-    let mut end = END;
-    run(&w, &port, &mut k, genesis, end).await;
-    while end < LAST && anchors(&w, DOWN.1) + caches(&w, DOWN.1).len() > 0 {
-        end += 10;
-        run(&w, &port, &mut k, genesis, end).await;
-    }
+    run(&w, &port, &mut k, genesis, END).await;
     dup_closed += k.archive.dup_caches;
     dup_requests += k.archive.dup_requests;
     let left = caches(&w, DOWN.1);
@@ -266,7 +255,7 @@ async fn scenario(name: &str, switch: u64, journal: bool, restart: Option<u32>) 
     };
     println!(
         "{name}: switch {switch} journal {journal} restart {restart:?}: at bell {at} {} caches, \
-         {} (bell, region) with two or more; at bell {end} {} anchors + {} caches left = {} lamports; \
+         {} (bell, region) with two or more; at bell {END} {} anchors + {} caches left = {} lamports; \
          second caches closed {}; failed txs {}; getMultipleAccounts requests {} ({} keys), of them the lookup {}",
         r.caches_before,
         r.doubled_before,

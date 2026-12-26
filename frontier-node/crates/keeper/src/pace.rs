@@ -351,6 +351,10 @@ struct Chain {
     reads: u64,
     /// How much later than usual every transaction lands.
     slow: Duration,
+    /// How much later still the anchors of one turn do.
+    late: (u32, Duration),
+    /// Until then the Reveals of one turn's marches get lost.
+    lost: (u32, Duration),
     /// When each anchor landed, by turn and region.
     opened: Vec<((u32, u8), Duration)>,
 }
@@ -1171,10 +1175,14 @@ impl Chain {
                         "an anchor sent before the keeper knew the marches of its turn"
                     );
                 }
-                let arrives = self.rng.gen_range(0..LOST) > 0;
+                let mut arrives = self.rng.gen_range(0..LOST) > 0;
+                let late = anchored(&t, &self.program).any(|turn| turn == self.late.0);
+                let late = if late { self.late.1 } else { Duration::ZERO };
                 for ix in t.message.instructions.iter() {
                     if body::tag_of(&ix.data).ok() == Some(Ix::Reveal) {
                         let d = body::Reveal::decode(&ix.data).expect("Reveal");
+                        let turn = self.marches[march_of(&d)].arrive;
+                        arrives &= turn != self.lost.0 || now >= self.lost.1;
                         let what = ["lost on its way", "sent"][usize::from(arrives)];
                         self.marches[march_of(&d)].tries.push((now, what.into()));
                     }
@@ -1182,7 +1190,7 @@ impl Chain {
                 if arrives && !self.landed.contains_key(&sig) {
                     self.sent += 1;
                     let takes = Duration::from_millis(self.rng.gen_range(600..2_600));
-                    let at = now + self.slow + takes;
+                    let at = now + self.slow + late + takes;
                     self.flying.insert((at, self.sent), (t, wire));
                 }
                 json!(sig.to_string())
@@ -1491,6 +1499,8 @@ fn chain(n: usize, orders: u32, marching: u32, age: u32, archive_after: i64) -> 
         flaky: HashSet::new(),
         reads: 0,
         slow: Duration::ZERO,
+        late: (0, Duration::ZERO),
+        lost: (0, Duration::ZERO),
         opened: vec![],
     }
 }
@@ -1642,7 +1652,6 @@ impl Run {
         tokio::time::sleep(TURN * age).await;
         let mut k = keeper(&node, journal, store.as_deref());
         fill(&node, &k);
-        let _ = crate::clock::T0.set(node.chain().t0);
         k.start().await.unwrap();
         Run {
             node,
@@ -1690,7 +1699,6 @@ impl Run {
                 }
             }
             let took = self.node.now() - began;
-            self.trace();
             for (name, ms, _) in &phases {
                 *self.parts.entry(*name).or_default() += *ms;
             }
@@ -1728,8 +1736,6 @@ impl Run {
         let left = at.saturating_sub(self.node.now());
         let over = tokio::time::timeout(left, self.until(at + TURN)).await;
         assert!(over.is_err(), "it was to die at {at:?}");
-        self.trace();
-        crate::clock::trace(format!("DIES, held {:?}", self.k.engine.held_keys()));
         self.starts_again(gone).await;
     }
 
@@ -1743,19 +1749,7 @@ impl Run {
         let feed = self.k.port.feed.as_mut().expect("a polled feed");
         let kept = feed.get_mut().len();
         self.node.chain().forget(kept);
-        let adopted = self.k.start().await.unwrap();
-        crate::clock::trace(format!("STARTED, on their way {adopted}, held {:?}", self.k.engine.held_keys()));
-    }
-
-    fn trace(&self) {
-        let mut c = self.node.chain();
-        c.advance();
-        let n = |k: &Address| u32_at(&c.accounts[k].data, l::province::RESOLVED_NEXT);
-        let mut by: BTreeMap<(bool, u32), usize> = BTreeMap::new();
-        for (i, k) in c.provinces.iter().enumerate() {
-            *by.entry((i >= 37, n(k))).or_default() += 1;
-        }
-        crate::clock::trace(format!("  = settled up to (outer, next turn): {by:?}"));
+        self.k.start().await.unwrap();
     }
 
     /// Gives every funder `each`; 0 takes the turn wallets' money, too.
@@ -2229,6 +2223,39 @@ async fn fkc_pace_late_landings_lose_no_march() {
     r.check();
 }
 
+/// The keeper stays with the marches of one turn, whose Reveals get lost. The
+/// anchor of the next turn was sent with the first one's and lands meanwhile:
+/// its marches are revealed then, and do not wait for the others.
+#[tokio::test(start_paused = true)]
+async fn fkc_pace_a_late_anchor_is_seen_while_others_are_revealed() {
+    let mut r = Run::start(67, ORDERS).await;
+    r.until(TURN * 5).await;
+    tokio::time::sleep(TURN * 3).await;
+    let back = r.node.now();
+    {
+        let mut c = r.node.chain();
+        c.late = (6, Duration::from_secs(45));
+        c.lost = (5, back + Duration::from_secs(200));
+    }
+    r.until(back + TURN).await;
+    let of = |turn: u32| {
+        let c = r.node.chain();
+        let opened: HashMap<(u32, u8), Duration> = c.opened.iter().copied().collect();
+        let marches = c.marches.iter().filter(|m| m.left && m.arrive == turn);
+        let after = marches.map(|m| {
+            let opened = opened[&(turn, m.region())];
+            (opened - back, m.revealed.expect("revealed") - opened)
+        });
+        after.collect::<Vec<_>>()
+    };
+    say(&format!("  turn 5: {:?}\n  turn 6: {:?}", of(5), of(6)));
+    let first = of(5).iter().map(|m| m.1).min().expect("marches");
+    assert!(first > Duration::from_secs(120), "the others keep it busy");
+    let last = of(6).iter().map(|m| m.1).max().expect("marches");
+    assert!(last < Duration::from_secs(60), "{last:?}");
+    r.check();
+}
+
 /// Windows are open when a part of a pass ends: their anchors landed after the
 /// keeper had looked for them, or they are another keeper's; its process died
 /// and another one, which has read nothing yet, has just begun; or the node
@@ -2293,40 +2320,6 @@ async fn fkc_pace_a_keeper_of_anchors_alone_goes_on_after_a_restart() {
         let posted = c.opened.iter().filter(|o| o.0 .0 == turn).count();
         assert_eq!(posted, usize::from(abi::REGIONS), "turn {turn}");
     }
-}
-
-/// keeper-rent: what a long catch-up locks comes back. The keeper is away for
-/// 300 turns, 44 more than its window; it posts their anchors, dies among them,
-/// and another process archives those it has not posted itself, and the ones
-/// from before the stop.
-#[tokio::test(start_paused = true)]
-async fn fkc_pace_the_rent_of_a_long_stop_comes_back() {
-    let mut r = Run::with(67, 0, 0).await;
-    r.until(TURN * 3).await;
-    tokio::time::sleep(TURN * 300).await;
-    let back = r.node.now();
-    r.dies(back + TURN * 3, RESTART).await;
-    let old = |r: &Run| {
-        let c = r.node.chain();
-        let of = |m: &[u8; 8], bell: usize| {
-            let all = c.accounts.values().filter(|a| a.data.starts_with(m));
-            all.filter(|a| u32_at(&a.data, bell) < 47).count()
-        };
-        let anchors = of(magic::BELL_ANCHOR, l::bell_anchor::BELL);
-        (anchors, of(magic::SEED_CACHE, l::seed_cache::BELL))
-    };
-    let mut held = vec![old(&r)];
-    for hour in 1..=8 {
-        r.until(back + TURN * 6 * hour).await;
-        held.push(old(&r));
-    }
-    r.report("67 provinces without players, a stop of 300 turns");
-    say(&format!(
-        "  anchors and caches of turns 0 to 46, every hour: {held:?}"
-    ));
-    assert!(held[0].0 > 100, "{held:?}");
-    assert_eq!(held[8], (0, 0), "{held:?}");
-    assert!(r.lag(r.node.now()) <= 2 && r.errors.is_empty());
 }
 
 /// systemd starts a keeper that has died again after five seconds.
