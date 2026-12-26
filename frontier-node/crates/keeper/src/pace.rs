@@ -2306,6 +2306,26 @@ async fn fkc_pace_the_rent_of_a_long_stop_comes_back() {
             r.until(back + TURN * (6 * (hour - 1) + turn)).await;
             let took: Vec<String> = r.parts.iter().map(|(k, v)| (k, v - was.get(k).unwrap_or(&0))).filter(|x| x.1 >= 5_000).map(|(k, v)| format!("{k} {}", v / 1_000)).collect();
             say(&format!("TURN +{}: {} passes {:?}; {}; held {:?}", 6 * (hour - 1) + turn, r.passes.len() - n, took, r.k.beacon.rent_state(), old(&r)));
+            if 6 * (hour - 1) + turn >= 34 {
+                let c = r.node.chain();
+                let mut on: Vec<String> = vec![];
+                for a in c.accounts.values() {
+                    if a.data.starts_with(magic::BELL_ANCHOR) && u32_at(&a.data, l::bell_anchor::BELL) < 47 {
+                        on.push(format!("A{}:{}", u32_at(&a.data, l::bell_anchor::BELL), a.data[l::bell_anchor::REGION]));
+                    }
+                    if a.data.starts_with(magic::SEED_CACHE) && u32_at(&a.data, l::seed_cache::BELL) < 47 {
+                        on.push(format!("C{}:{}:{}", u32_at(&a.data, l::seed_cache::BELL), a.data[l::seed_cache::REGION], a.data[l::seed_cache::NONCE]));
+                    }
+                }
+                on.sort();
+                let close: Vec<String> = r.k.archive.to_close.iter().filter(|x| x.0 < 47).map(|x| format!("{}:{}:{}", x.0, x.1, x.2)).collect();
+                let keys: Vec<String> = r.k.engine.pending_keys().into_iter().filter(|k| k.starts_with("archive:") || k.starts_with("close-seed:")).collect();
+                let dup: Vec<_> = r.k.archive.dup_check.iter().filter(|x| x.0 < 47).collect();
+                let known: Vec<String> = r.k.beacon.anchors.iter().filter(|(k, a)| k.0 < 47 && (!a.archived || a.cache.is_none())).map(|(k, a)| format!("{}:{} {} {:?}", k.0, k.1, a.archived, a.cache.map(|c| c.nonce))).collect();
+                say(&format!("LEFT on chain {on:?}
+  LEFT to close {close:?} of {}; look {dup:?}; pending {keys:?}
+  LEFT known {known:?}", r.k.archive.to_close.len()));
+            }
         }
         held.push(old(&r));
     }
