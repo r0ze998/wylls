@@ -76,8 +76,10 @@ test('without the late words the card is whole and says nothing false, and no no
     assert.doesNotMatch(x.card, broken);
     if (x.card.length > b.card.length) more++;
     if (/No council meets again|会議はもう開かれません/.test(x.card)) { closed++; assert.doesNotMatch(b.card, /Next council|次の会議/, 'without the words: no council that never comes'); }
-    assert.equal(x.alerts.length, b.alerts.length, 'what is new is found either way');
-    for (const [k, a] of x.alerts.entries()) { assert.ok(a.told); assert.doesNotMatch(a.words, broken, a.a.kind); if (b.alerts[k].told) assert.ok(a.words.startsWith(b.alerts[k].words), a.words); else kinds.add(a.a.kind); }
+    // (what is found without them is found with them too, and begins with the same words; the rest is found and told by the late part)
+    const before = new Map(b.alerts.map(a => [a.a.key, a]));
+    for (const a of x.alerts) { assert.ok(a.told); assert.doesNotMatch(a.words, broken, a.a.kind); const was = before.get(a.a.key); if (was?.told) assert.ok(a.words.startsWith(was.words), a.words); else kinds.add(a.a.kind); }
+    for (const key of before.keys()) assert.ok(x.alerts.some(a => a.a.key === key), `${key} is still there`);
   }
   assert.ok(more > 10 && closed > 0, `${more} cards say more, ${closed} of them that no council comes`);
   assert.deepEqual(['captured', 'castleIn', 'decides', 'held', 'routed', 'stoodLost'].filter(k => k !== 'decides' && !kinds.has(k)), [], [...kinds].join(' '));
