@@ -384,16 +384,26 @@ pub fn turn_cost(regions: u64, provinces: u64, per_byte: u64) -> TurnCost {
     }
 }
 
-/// Days `usable` lasts at `per_day`, with `float` more going out evenly
-/// over the first `over` days.
-fn days(usable: u64, per_day: u64, float: u64, over: f64) -> f64 {
-    let (u, p, f) = (usable as f64, per_day.max(1) as f64, float as f64);
-    let first = over * p + f;
-    if u < first {
-        over * u / first
-    } else {
-        over + (u - first) / p
+/// How many turns `money` lasts, and the most that is locked on the way on
+/// top of what has come back. A turn costs `cost.good` for good and locks
+/// `cost.held`. `back` is what comes back, turn by turn, of the rent that is
+/// out now; after the last of these turns each one gives back what it locks,
+/// and `later` comes back, too.
+fn lasts(money: u64, cost: TurnCost, back: &[u64], later: u64) -> (f64, u64) {
+    let (mut left, mut locked, mut most) = (i128::from(money), 0, 0);
+    let mut ends = None;
+    for (k, &b) in back.iter().enumerate() {
+        let locks = i128::from(cost.held) - i128::from(b);
+        let takes = i128::from(cost.good) + locks;
+        if ends.is_none() && left < takes {
+            ends = Some(k as f64 + left as f64 / takes as f64);
+        }
+        left -= takes;
+        locked += locks;
+        most = most.max(locked);
     }
+    let rest = (left + i128::from(later)) as f64 / cost.good.max(1) as f64;
+    (ends.unwrap_or(back.len() as f64 + rest), most as u64)
 }
 
 /// The money as last computed.
@@ -410,13 +420,16 @@ pub struct Funding {
     pub per_day: u64,
     /// `per_day` was measured.
     pub measured: bool,
-    /// Rent the next two days lock on top of what they give back: none in a
-    /// world whose last two days are all on chain.
+    /// The most the next two days lock on top of what they have given back by
+    /// then: nothing in a world that settled each turn of the last two in its
+    /// time, as much as in a new one after a catch-up (what that took comes
+    /// back two days later, all at once).
     pub float: u64,
     /// Turns that are over and not settled (the last one apart, which is
-    /// being settled), what they cost before the days below begin, and how
-    /// much of that comes back once they are archived.
-    pub behind: u32,
+    /// being settled; `None`: no Province is known yet), what they cost
+    /// before the days below begin, and how much of that comes back once
+    /// they are archived.
+    pub behind: Option<u32>,
     pub gap: u64,
     pub gap_back: u64,
     /// 0 when the money ends before those turns are settled.
@@ -522,7 +535,7 @@ impl Funding {
     fn gap_words(&self) -> String {
         format!(
             "the {} turns behind cost about {} SOL first ({} of it comes back once they are archived)",
-            self.behind,
+            self.behind.unwrap_or(0),
             sol(self.gap),
             sol(self.gap_back),
         )
@@ -554,8 +567,12 @@ impl Funding {
                 (now - self.unpaid_since.unwrap_or(now)).max(0) / 60,
             ));
         }
-        if self.behind > fclient::settling::LATE_TURNS {
-            s.push_str(&format!("; {}", self.gap_words()));
+        match self.behind {
+            Some(b) if b > fclient::settling::LATE_TURNS => {
+                s.push_str(&format!("; {}", self.gap_words()));
+            }
+            None => s.push_str("; no Province is known yet: turns behind are not in this"),
+            _ => {}
         }
         if m.short_by() > 0 {
             s.push_str(&format!(
@@ -588,10 +605,13 @@ pub struct World {
     pub end: Option<u32>,
     /// Turns until an anchor can be archived.
     pub archive_turns: u32,
-    /// Turns whose anchors are on chain and not archived (or not looked at
-    /// yet, [`crate::beacon::BeaconDuty::bells_held`]): their rent is out and
-    /// comes back.
-    pub locked: u32,
+    /// The anchors that are on chain and not archived, by the turn from which
+    /// on they can be: their rent is out until then ([`Self::holds`]).
+    pub back: BTreeMap<u32, u64>,
+    /// Ended turns of the last two days that nobody has looked at yet
+    /// ([`crate::beacon::BeaconDuty::unread`]): a keeper posts the anchors of
+    /// every turn as it ends, so those that are settled hold their rent, too.
+    pub unread: std::ops::Range<u32>,
     /// Turns this process has archived, in thousandths.
     pub archived: u64,
     /// Regions this keeper posts beacons for.
@@ -605,6 +625,12 @@ pub struct World {
 impl World {
     pub fn turn(&self, now: i64) -> Option<u32> {
         self.genesis.and_then(|g| fclient::clock::bell_at(g, now))
+    }
+
+    /// `anchors` were posted at chain time `at` and are not archived yet.
+    pub fn holds(&mut self, at: i64, anchors: u64) {
+        let from = self.turn(at).unwrap_or(0) + self.archive_turns;
+        *self.back.entry(from).or_default() += anchors;
     }
 
     /// Days until the season ends (`None`: it has no end).
@@ -925,17 +951,32 @@ impl Health {
         // or rent it cannot place, must not make the money look good)
         let good = seen.map_or(cost.good, |m| m.max(cost.good));
         let per_day = TURNS_PER_DAY.saturating_mul(good);
-        let locks = w.archive_turns.saturating_sub(w.locked);
-        let float = cost.held * u64::from(locks);
-        let over = f64::from(locks) / TURNS_PER_DAY as f64;
-        let behind = self
+        let turn = w.turn(r.now).unwrap_or(0);
+        let mut back = vec![0; w.archive_turns as usize];
+        // (a turn that is not settled has no anchor, as a rule)
+        let settled = self
             .settling
             .as_ref()
-            .map_or(0, |s| s.lag().saturating_sub(1));
-        let gap_back = u64::from(behind) * cost.held;
-        let gap = (u64::from(behind).saturating_mul(good)).saturating_add(gap_back);
+            .map_or(u32::MAX, |s| s.turn - s.lag());
+        let unread = w.unread.start..w.unread.end.min(settled);
+        let unread = unread.map(|b| (b + 1 + w.archive_turns, w.regions));
+        for (from, anchors) in w.back.iter().map(|(b, n)| (*b, *n)).chain(unread) {
+            if let Some(b) = back.get_mut(from.saturating_sub(turn + 1) as usize) {
+                *b += cost.held / w.regions.max(1) * anchors;
+            }
+        }
+        let behind = match &self.settling {
+            Some(s) => Some(s.lag().saturating_sub(1)),
+            // (a season that has not begun has none)
+            None => w.genesis.is_some_and(|g| r.now < g).then_some(0),
+        };
+        let turns = u64::from(behind.unwrap_or(0));
+        let gap_back = turns * cost.held;
+        let gap = turns.saturating_mul(good).saturating_add(gap_back);
         let rest = r.money.usable().checked_sub(gap);
-        let days_left = rest.map_or(0.0, |rest| days(rest, per_day, float, over));
+        let cost = TurnCost { good, ..cost };
+        let (turns, float) = lasts(rest.unwrap_or(0), cost, &back, gap_back);
+        let days_left = rest.map_or(0.0, |_| turns / TURNS_PER_DAY as f64);
         let short = r.money.short_by() > 0;
         let stuck = unpaid_since.is_some_and(|s| r.now - s >= UNPAID_GRACE_SECS);
         // Money that lasts to the season's end is enough.
@@ -1248,14 +1289,30 @@ mod tests {
 
     #[test]
     fn fkc_health_days_left_count_the_rent_a_young_world_still_locks() {
-        // 2 SOL a day for good and 6 more over the first two days.
-        assert_eq!(days(5 * S, 2 * S, 6 * S, 2.0), 1.0);
-        assert_eq!(days(10 * S, 2 * S, 6 * S, 2.0), 2.0);
-        assert_eq!(days(14 * S, 2 * S, 6 * S, 2.0), 4.0);
-        // Half of it is locked already: a day to go.
-        assert_eq!(days(10 * S, 2 * S, 3 * S, 1.0), 3.5);
-        assert_eq!(days(10 * S, 2 * S, 0, 0.0), 5.0);
-        assert_eq!(days(0, 0, 0, 0.0), 0.0);
+        // 2 a turn for good, and 6 that come back four turns later.
+        let cost = TurnCost { good: 2, held: 6 };
+        let of = |money, back: [u64; 4], later| lasts(money, cost, &back, later);
+        // Nothing is out: the first four turns lock 6 each.
+        assert_eq!(of(4, [0; 4], 0), (0.5, 24));
+        assert_eq!(of(28, [0; 4], 0), (3.5, 24));
+        assert_eq!(of(40, [0; 4], 0), (8.0, 24));
+        // As much is out as four turns lock: each gives one back.
+        assert_eq!(of(4, [6; 4], 0), (2.0, 0));
+        // It went out in one turn, after a stop: it comes back in one, and the
+        // turns until then have to be paid without it.
+        assert_eq!(of(4, [0, 0, 0, 24], 0), (0.5, 18));
+        assert_eq!(of(24, [0, 0, 0, 24], 0), (12.0, 18));
+        // What is overdue comes back first.
+        assert_eq!(of(4, [12, 6, 0, 0], 0), (2.75, 6));
+        // What the turns behind take comes back after that.
+        assert_eq!(of(28, [0; 4], 6), (3.5, 24));
+        assert_eq!(of(32, [0; 4], 6), (7.0, 24));
+        // (a season without a delay, and a keeper that posts nothing)
+        assert_eq!(lasts(10, cost, &[], 0), (5.0, 0));
+        assert_eq!(
+            lasts(0, TurnCost { good: 0, held: 0 }, &[0; 4], 0),
+            (4.0, 0)
+        );
     }
 
     /// `floor` 0: the funders.
@@ -1471,7 +1528,7 @@ mod tests {
             f.money.funders = pool(4, each, 0, reserve);
             h.beat(f);
             let f = h.funding.as_ref().unwrap();
-            assert_eq!((f.behind, f.level), (299, want), "{f:?}");
+            assert_eq!((f.behind, f.level), (Some(299), want), "{f:?}");
         }
     }
 
@@ -1536,7 +1593,10 @@ mod tests {
             };
             let w = &mut self.h.world;
             w.provinces = provinces(&[self.next; 67]);
-            w.locked = self.out.len() as u32;
+            w.back.clear();
+            for &t in &self.out {
+                w.holds(i64::from(t) * 600 + 40, 16);
+            }
             w.archived = self.did.1 * 1_000;
             let mut r = facts(money, i64::from(turn) * 600 + 300);
             r.fresh = self.reads;
@@ -1584,12 +1644,63 @@ mod tests {
             for (turn, f) in said.into_iter().filter(|s| s.0 >= from) {
                 let left = f64::from(end - turn) / 144.0;
                 assert!(
-                    (f.days_left - left).abs() <= 0.05 * left + 0.1,
+                    (f.days_left - left).abs() <= 0.02 * left + 0.01,
                     "in turn {turn} of {end}: {} days, really {left}",
                     f.days_left
                 );
                 assert_eq!(f.measured, good > est);
             }
+        }
+    }
+
+    /// After a stop a keeper has caught up, and all the rent that took comes
+    /// back at about one time, two days later. Until then the turns need
+    /// money of their own; counted as if some of it came back every turn, it
+    /// said four days and stood still after one and a half.
+    #[test]
+    fn fkc_health_after_a_catch_up_the_days_count_until_the_rent_is_back() {
+        let TurnCost { good, held } = cost();
+        let mut short = 0;
+        for stop in [20, 100, 200, 288, 760] {
+            for left in [3, 4, 5, 6, 8] {
+                let lost = u64::from(stop.min(ARCHIVE_TURNS)) * held;
+                let sol = left * S + u64::from(stop) * (good + held) - lost;
+                let mut p = Purse::new(sol, good, 1_000);
+                let (end, said) = p.until_empty(1_000 + stop, 12);
+                for (turn, f) in &said {
+                    let left = f64::from(end - turn) / 144.0;
+                    assert!(
+                        (f.days_left - left).abs() < 0.01,
+                        "after {stop} turns, in {turn} of {end}: {} days, really {left}",
+                        f.days_left
+                    );
+                }
+                let caught_up = said.iter().find(|s| s.1.behind == Some(0)).unwrap();
+                short += u32::from(caught_up.1.days_left < 2.0);
+            }
+        }
+        assert!(short >= 5, "{short}");
+    }
+
+    /// A new process has not looked at the anchors of the last two days yet.
+    /// Those of settled turns hold their rent, and it knows when that comes
+    /// back; the turns the world is behind never had any.
+    #[test]
+    fn fkc_health_turns_nobody_has_looked_at_hold_their_rent_if_settled() {
+        let mut p = Purse::new(30 * S, cost().good, 1_000);
+        for turn in 1_001..=1_300 {
+            assert!(p.turn(turn, 1));
+        }
+        for turn in [1_300, 1_500] {
+            assert!(p.turn(turn, 0));
+            let known = p.h.funding.clone().unwrap();
+            p.h.world.back.clear();
+            p.h.world.unread = turn - ARCHIVE_TURNS..turn;
+            let mut r = facts(known.money, i64::from(turn) * 600 + 300);
+            r.fresh = false;
+            p.h.beat(r);
+            p.h.world.unread = 0..0;
+            assert_eq!(p.h.funding.as_ref(), Some(&known), "in turn {turn}");
         }
     }
 
@@ -1612,18 +1723,18 @@ mod tests {
                     p.start_again();
                 }
                 assert!(p.turn(t, 12));
-                assert!(p.h.funding.as_ref().unwrap().behind > 300);
+                assert!(p.h.funding.as_ref().unwrap().behind > Some(300));
                 // (the last 64 lines are kept)
                 let left = |l: &&String| l.contains("left the keeper's wallets");
                 assert_eq!(p.h.lines.iter().find(left), None, "in turn {t}");
             }
             let (end, said) = p.until_empty(1_840, 12);
-            assert_eq!(said.last().unwrap().1.behind, 0);
+            assert_eq!(said.last().unwrap().1.behind, Some(0));
             for (turn, f) in said {
                 let left = f64::from(end - turn) / 144.0;
                 assert!(
-                    f.days_left <= left + 0.1 && f.days_left >= 0.6 * left - 0.1,
-                    "in turn {turn} of {end}, {} behind: {} days, really {left}",
+                    (f.days_left - left).abs() <= 0.05 * left + 0.1,
+                    "in turn {turn} of {end}, {:?} behind: {} days, really {left}",
                     f.behind,
                     f.days_left
                 );
@@ -1639,7 +1750,7 @@ mod tests {
         let mut p = Purse::new(15 * S, cost().good, 1_000);
         assert!(p.turn(1_761, 0));
         let f = p.h.funding.clone().unwrap();
-        assert_eq!((f.level, f.behind), (Level::Critical, 760));
+        assert_eq!((f.level, f.behind), (Level::Critical, Some(760)));
         assert_eq!(f.days_left, 0.0);
         let line = p.h.lines.back().unwrap();
         let gap = "the 760 turns behind cost about 23.557 SOL first (17.034 of it comes back once they are archived)";
@@ -1657,6 +1768,17 @@ mod tests {
         // Without it the turns stop before they have caught up.
         let (end, _) = p.until_empty(1_762, 12);
         assert!(end - p.next > 100, "{} behind at the end", end - p.next);
+        // A keeper that knows no Province yet does not say "0 behind", ...
+        let mut h = health();
+        h.beat(facts(Money::default(), 5));
+        let v = h.funding.as_ref().unwrap().json();
+        assert!(v["turns_behind"].is_null(), "{v}");
+        let line = h.lines.back().unwrap();
+        assert!(line.contains("no Province is known yet"), "{line}");
+        // ... but a season that has not begun has none.
+        h.world.genesis = Some(600);
+        h.beat(facts(Money::default(), 10));
+        assert_eq!(h.funding.as_ref().unwrap().behind, Some(0));
     }
 
     /// The herald reads it as another user, whatever the keeper's umask is.

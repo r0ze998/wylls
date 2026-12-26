@@ -230,7 +230,10 @@ fn merge_step(into: &mut crate::engine::StepReport, from: crate::engine::StepRep
     into.send_errors.extend(from.send_errors);
 }
 
-/// The role a land write key belongs to (for "the program lacks it").
+/// The role a land write key belongs to (for "the program lacks it"). None
+/// for the steps of an expedition: the program answers that for a single
+/// march, too, and its duty stops that one. With the role off, no march of
+/// anybody was revealed any more until the keeper was started again.
 fn role_of_key(key: &str) -> Option<&'static str> {
     match key.split(':').next()? {
         "fold" => Some("fold"),
@@ -250,9 +253,6 @@ fn role_of_key(key: &str) -> Option<&'static str> {
         "wres" => Some("wide-resolve"),
         "terr-settle" | "terr-decay" | "terr-conquer" => Some("territory"),
         "res-settle" | "res-apply" => Some("research"),
-        "exp-origin" | "exp-reveal" | "exp-gather" | "exp-resolve" | "exp-settle" => {
-            Some("expeditions")
-        }
         _ => None,
     }
 }
@@ -303,7 +303,9 @@ const REVEAL_KINDS: [&str; 2] = ["reveal", "exp-reveal"];
 
 /// keeper-pace: after this long a pass sends nothing more but reveals; what
 /// is left waits for the next one. So a march whose anchor landed late is
-/// looked at again in time.
+/// looked at again in time. (Tried: to go on sending for five or fifteen
+/// minutes. Every catch-up with orders took longer: what went out in that time
+/// could wait, and the provinces came to their next step later.)
 const SEND_FOR: std::time::Duration = std::time::Duration::from_secs(90);
 
 /// keeper-marches: so long a part of [`Keeper::look_behind`] may take: up to
@@ -1086,7 +1088,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         let wide = std::iter::empty();
         let provinces = rings.chain(wide).collect();
         let regions = self.cfg.regions.len().max(1);
-        self.health.world = health::World {
+        let mut world = health::World {
             genesis: self.season.as_ref().map(|s| s.genesis_ts),
             end: self
                 .season
@@ -1094,7 +1096,8 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 .map(|s| s.end_bell)
                 .filter(|b| *b != u32::MAX),
             archive_turns,
-            locked: self.beacon.bells_held(turn, archive_turns),
+            back: BTreeMap::new(),
+            unread: self.beacon.unread(turn, archive_turns),
             archived: self.archive.archived_bells * 1_000 / regions as u64,
             regions: if self.cfg.has_role("beacon") {
                 self.cfg.regions.len() as u64
@@ -1107,6 +1110,10 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 .map_or(frontier_abi::layout::RENT_PER_BYTE, |r| r.per_byte()),
             provinces,
         };
+        for a in self.beacon.anchors.values().filter(|a| !a.archived) {
+            world.holds(a.a, 1);
+        }
+        self.health.world = world;
     }
 
     /// The Season as far as the money needs it. (A pass reads it itself, with
@@ -1125,10 +1132,11 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
     }
 
     /// What `--check-funding` has to know of the world besides its money,
-    /// in four reads: how far the first six rings are settled (at most 91
-    /// Provinces; the turns behind cost money too), and how many of the last
-    /// two days' turns are on chain, by the anchors of one region (what they
-    /// hold comes back, what is not there yet is still to be locked).
+    /// in seven reads: how far the first six rings are settled (at most 91
+    /// Provinces; the turns behind cost money too), and by the anchors of one
+    /// region what the turns hold and when that comes back. (Turns that were
+    /// settled after a stop hold it for longer: the four days before the first
+    /// unsettled turn are looked at.)
     async fn look_at_world(&mut self, now: i64) -> fclient::ports::PortResult<()> {
         use permutation_rules::frontier::geometry::{ring_provinces, ProvinceCoord};
         let w = &mut self.health.world;
@@ -1150,12 +1158,19 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 w.provinces.push((at, p.resolved_next));
             }
         }
-        let last = turn.saturating_sub(w.archive_turns)..turn;
+        let settled = w.provinces.iter().map(|p| p.1).min().unwrap_or(turn);
+        let last = settled.min(turn).saturating_sub(2 * w.archive_turns)..turn;
         let keys: Vec<_> = last.map(|b| self.addrs.anchor(b, region)).collect();
         if !keys.is_empty() {
+            let regions = self.cfg.regions.len() as u64;
             let got = self.port.accounts(&keys, 0).await?;
-            w.locked = got.into_iter().filter_map(ours).count() as u32;
+            for a in got.into_iter().filter_map(ours) {
+                if let Ok(anchor) = fclient::decode::BellAnchor::decode(&a.data) {
+                    w.holds(anchor.a, regions);
+                }
+            }
         }
+        w.unread = 0..0; // (these are looked at now)
         Ok(())
     }
 
@@ -2116,6 +2131,8 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                     .await
                     .map_err(|e| e.to_string())?;
             }
+            // (a keeper without a play role has no other place for it)
+            self.pass_on_wanted();
             phase(&mut rep, "land", 0);
         }
         // Play (W4-C).
@@ -2209,11 +2226,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 for (sig, units, meter) in self.play.index.failed_meta.drain(..) {
                     self.engine.note_tx_meta(sig, units, meter);
                 }
-                // keeper-skip-fix: anchors provinces wait for that no one
-                // posted go to the beacon duty's backfill (next tick).
-                for (b, r) in std::mem::take(&mut self.play.anchor_wanted) {
-                    self.beacon.want(b, r);
-                }
+                self.pass_on_wanted();
                 // keeper-pace: the seeds this pass's duties waited for are
                 // posted first.
                 self.beacon.seeds_waited = self.seeds.still_waited(&self.beacon.anchors);
@@ -2359,6 +2372,24 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         }
     }
 
+    /// keeper-skip-fix: anchors provinces wait for that no one posted go to
+    /// the beacon duty's backfill (next tick). keeper-marches: those of the
+    /// wide land, too: where no other province of the region lagged as far
+    /// behind, nobody asked for them, and the scan of a new process does not
+    /// look so far back ([`beacon::BeaconDuty::plan_ended`]).
+    fn pass_on_wanted(&mut self) {
+        #[allow(unused_mut)]
+        let mut wanted = std::mem::take(&mut self.play.anchor_wanted);
+        #[cfg(feature = "playable-lane")]
+        {
+            wanted.append(&mut self.wide_resolve.anchor_wanted);
+            wanted.append(&mut self.expeditions.anchor_wanted);
+        }
+        for (b, r) in wanted {
+            self.beacon.want(b, r);
+        }
+    }
+
     /// Whether the play duties work in this pass.
     fn play_on(&self) -> bool {
         self.engine.feed_writes_allowed()
@@ -2416,7 +2447,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             self.play.new_anchors();
         }
         if planned.is_ok() && !running {
-            self.post_anchors(t, r, 0).await;
+            self.post_anchors(t, r, ..).await;
         }
         // (none landed: the node takes nothing now)
         let landed = std::mem::take(&mut self.beacon.found) > 0;
@@ -2424,8 +2455,8 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         planned.is_ok() && ((running || landed) && left() || (landed && self.beacon.more))
     }
 
-    /// Sends the anchors that wait, from turn `from` on, and looks until they
-    /// have landed. keeper-marches: on a public node one that got lost on its
+    /// Sends the anchors of `turns` that wait, and looks until they have
+    /// landed. keeper-marches: on a public node one that got lost on its
     /// way goes out once more. Everything of its turn waits for it, and the
     /// next pass came to it three to four minutes later. Marches whose windows
     /// these have opened do not wait until all are sent ([`OPENS_FOR`]).
@@ -2433,7 +2464,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         &mut self,
         t: &mut Tick<'_>,
         r: &mut crate::engine::StepReport,
-        from: u32,
+        turns: impl std::ops::RangeBounds<u32>,
     ) {
         let marches = self.waiting();
         let opened: std::sync::OnceLock<crate::clock::Instant> = Default::default();
@@ -2442,7 +2473,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             let (sent, began) = (r.sent, crate::clock::now());
             let polled = t.polled();
             let goes = |w: &engine::WriteSpec| {
-                let Some(bell) = w.bell.filter(|b| *b >= from) else {
+                let Some(bell) = w.bell.filter(|b| turns.contains(b)) else {
                     return false;
                 };
                 let waits = opened.get().is_some_and(|at| at.elapsed() >= OPENS_FOR);
@@ -2517,17 +2548,20 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
     }
 
     /// keeper-marches: posts the anchors of `bell`, which has just ended, and
-    /// reveals its marches. Everything of a turn waits for its anchors, and
-    /// the program takes no order to a host whose province is not settled ten
-    /// minutes after a turn. Behind the payers' care and the feed the anchors
-    /// went out two or three minutes after its end, and every other turn was
-    /// settled too late for that.
+    /// reveals its marches. Returns whether none of them is left. (If another
+    /// turn ends meanwhile, its anchors wait: its marches may not be known.)
+    ///
+    /// Everything of a turn waits for its anchors, and the program takes no
+    /// order to a host whose province is not settled ten minutes after a turn.
+    /// Behind the payers' care and the feed the anchors went out two or three
+    /// minutes after its end, and every other turn was settled too late for
+    /// that.
     async fn open_turn(
         &mut self,
         t: &mut Tick<'_>,
         r: &mut crate::engine::StepReport,
         bell: u32,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         // (its round is out up to three seconds after its end, and drand
         // gives it out a moment later)
         let out = t.clock.drand.round_time(t.clock.tlock_round(bell)) + 1;
@@ -2550,7 +2584,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             if let Err(e) = planned {
                 let why = format!("read failed, retried: {e}");
                 self.alert(t.slot, "anchors", why);
-                return Ok(());
+                return Ok(false);
             }
             let waits = self.engine.send_candidates(Some(&ANCHOR_KINDS));
             if !waits.is_empty() || self.beacon.next_bell > Some(bell) {
@@ -2558,13 +2592,14 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             }
             tokio::time::sleep(LOOK_AFTER).await;
         }
+        let mut served = true;
         for _ in 0..LOOKS {
             let sent = r.sent;
-            self.post_anchors(t, r, bell).await;
+            self.post_anchors(t, r, bell..=bell).await;
             let posted = r.sent > sent;
             if self.waiting().contains_key(&bell) {
                 self.play.feed_read = true; // (they are known)
-                self.marches(t, r).await?;
+                served = self.marches(t, r).await?;
             }
             // (one may have had to wait until these were revealed)
             let left = self.engine.send_candidates(Some(&ANCHOR_KINDS));
@@ -2572,7 +2607,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 break;
             }
         }
-        Ok(())
+        Ok(served)
     }
 
     /// keeper-marches: plans the Reveals that are due and sends them, before
@@ -2597,6 +2632,9 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         let mut failed = vec![];
         let mut idle = 0;
         let mut served = true;
+        if t.polled() && !t.cfg.has_role("beacon") {
+            self.play.new_anchors(); // (another keeper posts them, at any time)
+        }
         loop {
             if t.polled() {
                 self.follow_reveals(t, r).await;
@@ -2633,7 +2671,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
     /// [`Self::marches`] for those known already whose turn has ended, between
     /// the parts of a pass that take minutes on a public node: one whose
     /// anchor landed after the pass had looked, one that was refused. Then the
-    /// turn that has just ended ([`Self::open_turn`]).
+    /// turn that has just ended ([`Self::open_turn`]), once the feed is read.
     async fn marches_between(
         &mut self,
         slot: u64,
@@ -2671,17 +2709,56 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         let ended = bell.checked_sub(1);
         let opens = ended.filter(|&b| self.opens_at_its_end(&season, b));
         let mut served = true;
-        if self.waiting().keys().any(|&b| b < opens.unwrap_or(bell)) {
-            self.play.feed_read = true; // (what is known must do)
-            served = self.marches(&mut t, r).await?;
+        // (no turn from the season's end on has an anchor)
+        let over = opens.unwrap_or(bell).min(season.end_bell);
+        if self.waiting().keys().any(|&b| b < over) {
+            served = self.known_marches(&mut t, r).await?;
         }
         if let Some(b) = opens.filter(|_| served) {
-            self.open_turn(&mut t, r, b).await?;
+            served = self.open_turn(&mut t, r, b).await?;
         }
-        if self.to_reveal() == 0 {
+        if served {
             self.beacon.found = 0; // the open windows are served
         }
         Ok(())
+    }
+
+    /// [`Self::marches`] with what this process knows: the feed may not be read
+    /// to its end now, or cannot be. Only Reveals go out, so the gate opens for
+    /// these: whether a march is still on its way, whether its anchor is posted
+    /// and what stands in its place is read from the chain. (A running keeper
+    /// whose reads of the feed failed for minutes left the windows alone that
+    /// it had opened itself.) A gate that was open stays open: nothing would
+    /// open it again for a keeper whose roles need no feed.
+    async fn known_marches(
+        &mut self,
+        t: &mut Tick<'_>,
+        r: &mut crate::engine::StepReport,
+    ) -> Result<bool, String> {
+        let shut = !self.engine.feed_writes_allowed() && self.engine.feed_block().is_none();
+        if shut {
+            self.index.feed.caught_up();
+            self.play.index.feed.caught_up();
+            self.engine.set_feed_ready(true);
+        }
+        self.play.feed_read = true;
+        self.known_only(shut);
+        let served = self.marches(t, r).await;
+        self.known_only(false);
+        if shut {
+            self.index.feed.begin_pull();
+            self.play.index.feed.begin_pull();
+            self.engine.set_feed_ready(false);
+        }
+        served
+    }
+
+    fn known_only(&mut self, stale: bool) {
+        self.play.stale = stale;
+        #[cfg(feature = "playable-lane")]
+        {
+            self.expeditions.stale = stale;
+        }
     }
 
     /// keeper-marches: until this process has read the feed, the marches the
@@ -2689,11 +2766,8 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
     /// open. It had opened them when it knew which marches wait for them, and
     /// what it knew is on this disk. So these come first, before the payers'
     /// care, the beacon's reads and what has happened since: on a public node
-    /// minutes, and the marches lost half their troops.
-    ///
-    /// What is known is as old as between two reads of a running keeper, and
-    /// only Reveals go out: whether a march is still on its way, whether its
-    /// anchor is posted and what stands in its place is read from the chain.
+    /// minutes, and the marches lost half their troops. What is known is as old
+    /// as between two reads of a running keeper ([`Self::known_marches`]).
     async fn left_open(
         &mut self,
         t: &mut Tick<'_>,
@@ -2704,14 +2778,9 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         if kept == Cursor(0) || self.refresh_discovery(Some(kept)).await.is_err() {
             return Ok(());
         }
-        self.index.feed.caught_up();
-        self.play.index.feed.caught_up();
-        self.engine.set_feed_ready(true);
-        let served = self.marches(t, r).await;
-        self.index.feed.begin_pull();
-        self.play.index.feed.begin_pull();
-        self.engine.set_feed_ready(false);
-        served.map(|_| ())
+        // (one that the last process sent may have landed since the last look)
+        self.play.new_anchors();
+        self.known_marches(t, r).await.map(|_| ())
     }
 
     /// The marches whose window is open and that did not stand in their place
@@ -5266,13 +5335,17 @@ mod tests {
     /// keeper-marches: an anchor that got lost on its way goes out once more
     /// before the pass goes on. Everything of its turn waits for it, and on a
     /// public node the next pass is minutes away; on a chain of its own it
-    /// comes with the next slot.
+    /// comes with the next slot. One that the look has seen on chain does not.
     #[tokio::test(start_paused = true)]
     async fn fkc_marches_a_lost_anchor_goes_out_again_in_the_same_pass() {
         use std::sync::atomic::Ordering::SeqCst;
         let info = fclient::beacon::quicknet_info();
         let season = crate::testkit::season(1_000_000, 100, &info);
-        for (feed, times) in [(FeedSource::Rpc, 2), (FeedSource::Localnet, 1)] {
+        for (feed, landed, times) in [
+            (FeedSource::Rpc, false, 2),
+            (FeedSource::Rpc, true, 1),
+            (FeedSource::Localnet, false, 1),
+        ] {
             let mut k = ksp_keeper(0, 750_000_000);
             k.start().await.unwrap();
             k.port.moving.store(true, SeqCst);
@@ -5281,8 +5354,14 @@ mod tests {
             k.engine.set_feed_ready(true);
             let read = k.payers.refresh_at_least(&k.port, fkc::SLOT, 0);
             read.await.unwrap();
-            ksp_write(&mut k, beacon::backfill_key(5, 0, 1), "anchor-multi", 5);
+            let key = beacon::backfill_key(5, 0, 1);
+            ksp_write(&mut k, key.clone(), "anchor-multi", 5);
             let (cfg, addrs) = (k.cfg.clone(), k.addrs.clone());
+            if landed {
+                let d = crate::testkit::bell_anchor(addrs.season_id, 5, 0, 0, 1);
+                let there = crate::testkit::acct(addrs.program, d);
+                k.port.inner.put(addrs.anchor(5, 0), there);
+            }
             let mut t = Tick {
                 slot: fkc::SLOT,
                 now: bell_end(season.genesis_ts, 5),
@@ -5291,13 +5370,36 @@ mod tests {
                 addrs: &addrs,
                 cfg: &cfg,
             };
-            // (from turn 6 on: not this one)
             let mut r = crate::engine::StepReport::default();
-            k.post_anchors(&mut t, &mut r, 6).await;
-            assert_eq!(r.sent, 0, "{feed:?}");
-            k.post_anchors(&mut t, &mut r, 5).await;
-            assert_eq!(r.sent, times, "{feed:?}");
+            for other in [4, 6] {
+                k.post_anchors(&mut t, &mut r, other..=other).await;
+                assert_eq!(r.sent, 0, "{feed:?}");
+            }
+            k.post_anchors(&mut t, &mut r, 5..=5).await;
+            assert_eq!(r.sent, times, "{feed:?} {landed}");
+            assert_eq!(k.engine.is_pending(&key), !landed, "{feed:?}");
         }
+    }
+
+    /// keeper-marches: the same for a province of the wide land in which no
+    /// march arrives ([`wideresolve`]): it asks for the turn it waits for.
+    #[cfg(feature = "playable-lane")]
+    #[tokio::test(start_paused = true)]
+    async fn fkc_marches_the_wide_land_asks_for_the_turn_it_waits_for() {
+        use frontier_abi::world_index::{land::province_address, ProvinceKey, WideCoord, WorldId};
+        let mut k = devnet_keeper(10_000_000_000);
+        k.cfg.roles.push("wide-resolve".into());
+        k.port.inner.set_clock(fkc::SLOT, 60_000); // (turn 100)
+        let at = WideCoord::checked(129, 0).unwrap();
+        let here = ProvinceKey::new(WorldId::new([7; 32]).unwrap(), at);
+        let d = crate::testkit::wide_province(k.addrs.season_id, here, 3, 97);
+        let key = province_address(&widelane::ctx(&k.addrs), at);
+        let province = crate::testkit::acct(k.addrs.program, d);
+        k.port.inner.put(Address::new_from_array(key), province);
+        k.wide_resolve.claimed.insert((129, 0));
+        k.start().await.unwrap();
+        k.tick().await.unwrap();
+        assert_eq!(k.beacon.wanted, [(3, 97)].into());
     }
 
     /// keeper-marches: once a pass has opened windows that marches wait for, it
@@ -5350,8 +5452,50 @@ mod tests {
                 cfg: &cfg,
             };
             let mut r = crate::engine::StepReport::default();
-            k.post_anchors(&mut t, &mut r, 0).await;
+            k.post_anchors(&mut t, &mut r, ..).await;
             assert_eq!(r.sent, sent, "{feed:?} {marches}");
+        }
+    }
+
+    /// keeper-marches: windows are open and what the keeper looks at does not
+    /// come. New anchors wait until their marches are served: a failed look
+    /// was taken for "nothing left", and twelve more windows opened.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_marches_a_failed_look_does_not_count_as_served() {
+        let info = fclient::beacon::quicknet_info();
+        for (fails, found) in [(false, 0), (true, 2)] {
+            let mut k = ksp_keeper(0, 750_000_000);
+            k.cfg.feed = FeedSource::Rpc;
+            k.cfg.roles = vec!["beacon".into(), "reveal".into()];
+            let mut season = crate::testkit::season(info.genesis_time + 6_000, 100, &info);
+            season.quicknet_pk_hash = k.rounds.pk_hash();
+            let now = bell_end(season.genesis_ts, 9);
+            k.port.inner.set_clock(fkc::SLOT, now);
+            k.start().await.unwrap();
+            k.season = Some(season);
+            k.feed_from = Some(now);
+            k.engine.set_feed_ready(true);
+            k.beacon.found = 2;
+            // (a march whose turn is over, and drand does not give its round)
+            let march = playindex::DepartRec {
+                host: fclient::addr::host_id(2, 0, 1, 1, 5).unwrap(),
+                origin: (2, 0),
+                origin_tile: 0,
+                depart_bell: 1,
+                arrive: 3,
+                dep_mass: 1,
+                tip: 0,
+                seal_root: [0; 32],
+                commit: [0; 32],
+                seal: [0; 165],
+                slot: 1,
+            };
+            if fails {
+                k.play.index.departs.insert((march.host, 1), march);
+            }
+            let mut r = crate::engine::StepReport::default();
+            k.marches_between(fkc::SLOT, now, &mut r).await.unwrap();
+            assert_eq!(k.beacon.found, found);
         }
     }
 
@@ -5403,6 +5547,8 @@ mod tests {
             };
             let why = format!("{feed:?} {kind} {failed_before}");
             k.engine.set_feed_ready(true);
+            // (the others of its nation do not wait for one that waits)
+            assert_eq!(k.engine.holds_back("r:7:2", fkc::SLOT), !goes_on, "{why}");
             assert_eq!(k.engine.ensure(of(0), fkc::SLOT), goes_on, "{why}");
             // (its first version is the one on its way)
             let first = goes_on.then_some(fkc::SLOT - 4);
@@ -5716,15 +5862,16 @@ mod tests {
                 k.port.inner.put(at, ours(data));
             }
             for b in 762 - anchors..762 {
-                k.port.inner.put(k.addrs.anchor(b, 0), ours(vec![0; 144]));
+                let posted = i64::from(b + 1) * 600 + 40;
+                let data = crate::testkit::bell_anchor(7, b, 0, posted, 1);
+                k.port.inner.put(k.addrs.anchor(b, 0), ours(data));
             }
             let (_, lines) = k.check_funding().await.unwrap();
             let f = k.health.funding.clone().unwrap();
-            assert_eq!(
-                (f.behind, k.health.world.locked),
-                (761 - next, anchors),
-                "{lines:?}"
-            );
+            // (each turn's 16 anchors come back 288 turns after the next one)
+            let back: Vec<_> = (762 - anchors..762).map(|b| (b + 289, 16)).collect();
+            assert_eq!(k.health.world.back, back.into_iter().collect());
+            assert_eq!(f.behind, Some(761 - next), "{lines:?}");
             let behind = lines.iter().filter(|l| l.contains("760 turns behind"));
             assert_eq!(behind.count(), usize::from(next == 1), "{lines:?}");
             asked.push(f.to_add(60));
@@ -5741,7 +5888,10 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn fkc_loud_a_restart_is_no_reason_for_a_warning() {
         use fclient::abi::layout::season as ls;
-        for (turn, locked, want) in [(762, 288, health::Level::Ok), (1, 1, health::Level::Low)] {
+        for (turn, unread, want) in [
+            (762, 474..762, health::Level::Ok),
+            (1, 0..1, health::Level::Low),
+        ] {
             let mut k = reserve_keeper(2_500_000_000);
             k.cfg.feed = FeedSource::Rpc;
             k.port.inner.set_clock(fkc::SLOT, turn * 600);
@@ -5750,7 +5900,8 @@ mod tests {
             k.port.inner.put(k.addrs.season, s);
             k.start().await.unwrap();
             let f = k.health.funding.as_ref().unwrap();
-            assert_eq!((k.health.world.locked, f.level), (locked, want), "{f:?}");
+            let known = k.health.world.unread.clone();
+            assert_eq!((known, f.level), (unread, want), "{f:?}");
         }
     }
 
@@ -5774,7 +5925,7 @@ mod tests {
         k.archive.archived_bells = 40;
         k.see_world();
         let w = &k.health.world;
-        assert_eq!((w.locked, w.archived), (2, 2_500));
+        assert_eq!((w.back.values().sum(), w.archived), (32, 2_500));
         assert_eq!(w.archive_turns, health::ARCHIVE_TURNS, "no season read");
     }
 

@@ -21,7 +21,7 @@ use std::path::Path;
 const PREFIXES: [&str; 4] = ["tg6_", "fkc_", "v290_", "test_gaps_6_"];
 
 /// Every lib test the filter selects (module path as `cargo test` prints it).
-const SELECTED: [&str; 111] = [
+const SELECTED: [&str; 127] = [
     "engine::tests::tg6_hundred_send_pass_refreshes_every_16_sends",
     "engine::tests::tg6_send_pass_refreshes_after_15_seconds",
     "engine::tests::tg6_sent_reveal_requests_32000_cu_per_lane",
@@ -71,6 +71,8 @@ const SELECTED: [&str; 111] = [
     "health::tests::fkc_reserve_money_taken_out_is_not_money_spent",
     "health::tests::fkc_health_a_keeper_that_gets_nothing_done_says_why",
     "health::tests::fkc_health_a_lost_march_is_said_once",
+    "health::tests::fkc_health_after_a_catch_up_the_days_count_until_the_rent_is_back",
+    "health::tests::fkc_health_turns_nobody_has_looked_at_hold_their_rent_if_settled",
     "front::tests::fkc_reserve_the_old_spare_was_the_archives_rent",
     "front::tests::fkc_reserve_every_write_kind_is_listed",
     "tests::fkc_reserve_money_sent_later_is_seen_without_a_restart",
@@ -90,6 +92,8 @@ const SELECTED: [&str; 111] = [
     "tests::fkc_loud_a_restart_is_no_reason_for_a_warning",
     "tests::fkc_marches_a_reveal_goes_on_after_a_restart",
     "tests::fkc_marches_open_windows_do_not_wait_for_other_anchors",
+    "tests::fkc_marches_the_wide_land_asks_for_the_turn_it_waits_for",
+    "tests::fkc_marches_a_failed_look_does_not_count_as_served",
     // keeper-pace: the whole keeper against a model of the public node
     "pace::fkc_pace_67_provinces_are_settled_every_turn",
     "pace::fkc_pace_a_stop_of_100_turns_is_caught_up",
@@ -115,7 +119,10 @@ const SELECTED: [&str; 111] = [
     "play::reveal_secrecy_keyfree_tests::fkc_marches_of_one_nation_go_one_by_one_on_a_public_node",
     "play::reveal_secrecy_keyfree_tests::fkc_marches_only_what_was_not_sent_is_missed_at_once",
     "play::reveal_secrecy_keyfree_tests::fkc_marches_a_missing_anchor_is_asked_for_once_a_pass",
-    "play::reveal_secrecy_keyfree_tests::fkc_marches_a_landing_the_village_shows_is_not_sent_again",
+    "play::reveal_secrecy_keyfree_tests::fkc_marches_a_wallet_that_is_short_costs_no_march",
+    "play::reveal_secrecy_keyfree_tests::fkc_marches_a_round_not_served_yet_is_waited_for",
+    "play::reveal_secrecy_keyfree_tests::fkc_marches_what_is_known_from_before_misses_no_march",
+    "play::reveal_secrecy_keyfree_tests::fkc_marches_the_marches_of_a_turn_are_settled_together",
     "pace::fkc_pace_60_marches_a_turn_are_revealed_in_time",
     "pace::fkc_pace_a_stop_with_600_marches_in_the_air_loses_none",
     "pace::fkc_pace_a_keeper_that_dies_in_a_window_reveals_its_marches",
@@ -123,6 +130,7 @@ const SELECTED: [&str; 111] = [
     "pace::fkc_pace_the_stored_history_comes_before_the_rest",
     "pace::fkc_pace_late_landings_lose_no_march",
     "pace::fkc_pace_open_windows_are_served_between_the_parts_of_a_pass",
+    "pace::fkc_pace_a_keeper_of_anchors_alone_goes_on_after_a_restart",
     "expeditions::tests::fkc_exp_a_march_is_revealed_while_its_home_is_behind",
     "expeditions::tests::fkc_exp_marches_of_one_nation_take_their_places_in_order",
     "expeditions::tests::fkc_exp_the_four_places_go_to_the_four_largest",
@@ -137,6 +145,14 @@ const SELECTED: [&str; 111] = [
     "expeditions::tests::fkc_exp_the_next_march_from_a_village_starts_afresh",
     "expeditions::tests::fkc_exp_marches_of_one_nation_go_one_by_one_on_a_public_node",
     "expeditions::tests::fkc_exp_marches_are_counted_before_their_windows_open",
+    "expeditions::tests::fkc_exp_a_step_not_supported_for_one_march_stops_that_march_only",
+    "expeditions::tests::fkc_exp_a_destination_asks_for_the_turn_it_waits_for",
+    "expeditions::tests::fkc_exp_a_wallet_that_is_short_costs_no_march",
+    "expeditions::tests::fkc_exp_the_last_marches_of_a_season_are_revealed_after_its_end",
+    "expeditions::tests::fkc_exp_a_place_opened_too_late_takes_no_march",
+    "expeditions::tests::fkc_exp_a_round_not_served_yet_is_waited_for",
+    "expeditions::tests::fkc_exp_the_record_of_the_last_march_is_not_kept",
+    "expeditions::tests::fkc_exp_what_is_known_from_before_loses_no_march",
 ];
 
 /// The files the selected tests live in and their module paths.

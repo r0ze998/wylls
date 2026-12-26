@@ -386,6 +386,34 @@ pub fn province_v2(p: i16, q: i16, resolved_next: u32) -> Vec<u8> {
     d
 }
 
+/// keeper-marches: a province of the wide land, open and resolved to `next`.
+#[cfg(feature = "playable-lane")]
+pub fn wide_province(
+    season_id: u64,
+    at: frontier_abi::world_index::ProvinceKey,
+    region: u8,
+    next: u32,
+) -> Vec<u8> {
+    use frontier_abi::world_index::land::{province, readiness, WideProvince};
+    let mut d = vec![0; province::SIZE];
+    WideProvince {
+        season_id,
+        world: at.world(),
+        coord: at.coord(),
+        wedge: at.coord().wedge().unwrap(),
+        region,
+        opened_bell: 1,
+        readiness: readiness::REQUIRED,
+        seed_round: 1,
+        ring_seed: [7; 32],
+        funded_lamports: 0,
+    }
+    .write_identity(&mut d)
+    .unwrap();
+    set_resolved_next(&mut d, next);
+    d
+}
+
 /// Sets `resolved_next` of a v2 (or v1) Province.
 pub fn set_resolved_next(d: &mut [u8], rn: u32) {
     put(d, l::province::RESOLVED_NEXT, &rn.to_le_bytes());
