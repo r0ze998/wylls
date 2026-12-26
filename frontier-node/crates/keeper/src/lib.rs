@@ -84,6 +84,8 @@ pub mod holdings;
 pub mod journal;
 pub mod landindex;
 pub mod nations;
+#[cfg(test)]
+mod pace;
 pub mod payerlist;
 pub mod play;
 pub mod playindex;
@@ -158,7 +160,7 @@ use fclient::ports::{ChainPort, DrandPort, Signature, Status};
 
 use crate::archive::ArchiveDuty;
 use crate::beacon::BeaconDuty;
-use crate::config::KeeperConfig;
+use crate::config::{FeedSource, KeeperConfig};
 use crate::engine::{Engine, EngineParams, Outcome, PAYER_CARE_KIND};
 use crate::explore::ExploreDuty;
 use crate::fold::FoldDuty;
@@ -257,6 +259,30 @@ fn role_of_key(key: &str) -> Option<&'static str> {
 /// The beacon duty's latency-critical write kinds: sent as soon as they
 /// are planned, and on the idle ticks of a slot (W6T-2).
 const BEACON_KINDS: [&str; 3] = ["anchor", "anchor-multi", "seed"];
+
+/// keeper-pace: sent again once a pass has read the feed: the anchors that
+/// waited for it ([`BeaconDuty::plan_late`]).
+const ANCHOR_KINDS: [&str; 2] = ["anchor", "anchor-multi"];
+
+/// keeper-pace: a pass sends its anchors for this long, the rest in the next
+/// ones. The first of them has opened its window by then, and the reveals
+/// come after the last: without a limit a keeper whose wallets were filled
+/// after 14 empty turns, or that got through again after a pass of failed
+/// sends, sent 228 of them, four minutes' worth.
+const ANCHORS_FOR: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// keeper-pace: a pass looks this often, this long apart, whether the anchors
+/// it has just sent have landed, before it goes on to the reveals. A march is
+/// revealed only once its anchor was seen; the last anchors of a catch-up's
+/// pass were still on their way when the pass looked, and the next look came
+/// up to eight minutes later, after their window of five.
+const ANCHOR_LOOKS: u32 = 3;
+const ANCHOR_LOOK_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// keeper-pace: after this long a pass sends nothing more but reveals; what
+/// is left waits for the next one. So a march whose anchor landed late is
+/// looked at again in time.
+const SEND_FOR: std::time::Duration = std::time::Duration::from_secs(90);
 
 /// Sent before a tick ends on a feed that is not caught up (a chunked
 /// first read: keeper-firstread-chunk); otherwise with the general send.
@@ -441,6 +467,8 @@ pub struct Keeper<P: ChainPort, D: DrandPort, K: PayerKey = fclient::Keypair> {
     pub unsupported_roles: BTreeSet<&'static str>,
     pub shared: Arc<Mutex<Shared>>,
     pub last_slot: Option<u64>,
+    /// keeper-pace: whether the last pass read the feed.
+    feed_read: bool,
     /// `(slot, kind, detail)`.
     pub alerts: Vec<(u64, String, String)>,
     /// Per bell: `(bell, effective N reveal, effective N delay)` (E5 criterion 4).
@@ -681,6 +709,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 ..Shared::default()
             })),
             last_slot: None,
+            feed_read: false,
             alerts: vec![],
             effective_n: vec![],
             spend_by_day: BTreeMap::new(),
@@ -1419,7 +1448,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                         cfg: &self.cfg,
                     };
                     self.beacon
-                        .plan(
+                        .plan_now(
                             &t,
                             &self.port,
                             &self.drand,
@@ -1430,14 +1459,17 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                         .await
                         .map_err(|e| e.to_string())?;
                     let mut r = crate::engine::StepReport::default();
+                    let beacon = &self.beacon;
                     self.engine
-                        .send_kinds(
+                        .send_some(
                             &self.port,
                             &mut self.payers,
                             self.journal.as_ref(),
                             slot,
                             &mut r,
                             Some(&BEACON_KINDS),
+                            |w| beacon.goes_first(w),
+                            None,
                         )
                         .await;
                     rep.sent = r.sent;
@@ -1453,11 +1485,11 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         self.last_slot = Some(slot);
         // fix-keeper-backoff: refusal holds count passes too.
         self.engine.begin_pass(slot);
-        let mut t_phase = std::time::Instant::now();
+        let mut t_phase = crate::clock::now();
         let mut phase = |rep: &mut TickReport, name: &'static str, reads: u64| {
             rep.phases
                 .push((name, t_phase.elapsed().as_millis() as u64, reads));
-            t_phase = std::time::Instant::now();
+            t_phase = crate::clock::now();
         };
         // The season: every slot until it runs, then every 16 slots.
         let stale = !self.season_closed
@@ -1629,6 +1661,12 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 addrs: &addrs,
                 cfg: &cfg,
             };
+            // keeper-pace: an anchor opens the reveal window of its bell.
+            // How long the read of a public node's feed takes is known only
+            // when it is over, so there even the newest anchors wait for
+            // it; elsewhere in the first pass and after one without it.
+            let polled = cfg.feed == FeedSource::Rpc;
+            self.beacon.hold = polled || !std::mem::take(&mut self.feed_read);
             if key_ok {
                 self.genesis
                     .plan(
@@ -1652,7 +1690,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                     .map_err(|e| e.to_string())?;
                 if self.cfg.has_role("beacon") && season.status >= status::SEEDED {
                     self.beacon
-                        .plan(
+                        .plan_now(
                             &t,
                             &self.port,
                             &self.drand,
@@ -1707,17 +1745,19 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             // land and play duties first pull the feed (≈ 0.4 s a tick while
             // a restarted keeper re-reads it), and an anchor planned in its
             // publication slot but sent after them landed a slot late.
+            let beacon = &self.beacon;
             let mut watch = |e: &Engine, p: &crate::pools::Payers<K>| {
                 self.health.beat_from(false, e, p, None);
             };
             self.engine
-                .send_watched(
+                .send_some(
                     &self.port,
                     &mut self.payers,
                     self.journal.as_ref(),
                     slot,
                     &mut r,
                     Some(&BEACON_KINDS),
+                    |w| beacon.goes_first(w),
                     Some(&mut watch),
                 )
                 .await;
@@ -1845,6 +1885,70 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 }
             }
             result?;
+            // keeper-pace: the feed is read, so the marches in the air are
+            // known and this pass reveals them: now the anchors that waited
+            // for it. (While the feed cannot be trusted they stay unposted:
+            // their marches wait instead of missing the window.)
+            if self.engine.feed_writes_allowed() {
+                self.feed_read = true;
+                if key_ok && self.cfg.has_role("beacon") && season.status >= status::SEEDED {
+                    let planned = self
+                        .beacon
+                        .plan_late(
+                            &t,
+                            &self.port,
+                            &self.drand,
+                            &mut self.rounds,
+                            &mut self.engine,
+                        )
+                        .await;
+                    // (a failed read ends this pass's anchors, not its reveals)
+                    if let Err(e) = &planned {
+                        let why = format!("read failed, retried: {e}");
+                        self.alert(slot, "anchors-late", why);
+                    }
+                    // One that landed after the last pass had looked: its
+                    // window is running. Its marches first, new anchors in
+                    // the next pass.
+                    let running = std::mem::take(&mut self.beacon.found) > 0;
+                    let sent = r.sent;
+                    if planned.is_ok() && !running {
+                        let began = crate::clock::now();
+                        self.engine
+                            .send_some(
+                                &self.port,
+                                &mut self.payers,
+                                self.journal.as_ref(),
+                                slot,
+                                &mut r,
+                                Some(&ANCHOR_KINDS),
+                                |_| began.elapsed() < ANCHORS_FOR,
+                                None,
+                            )
+                            .await;
+                    }
+                    let looks = if r.sent > sent { ANCHOR_LOOKS } else { 0 };
+                    for _ in 0..looks {
+                        tokio::time::sleep(ANCHOR_LOOK_AFTER).await;
+                        // (a look that fails ends the looking, not the pass:
+                        // the reveals read for themselves)
+                        let waits = self
+                            .beacon
+                            .see_landed(&t, &self.port, &mut self.engine)
+                            .await
+                            .unwrap_or(false);
+                        if !waits {
+                            break;
+                        }
+                    }
+                    self.beacon.found = 0; // this pass reveals for these
+                    if rep.chain_at_send.is_none() && r.sent > 0 {
+                        rep.chain_at_send = self.engine.last_send_chain_slot;
+                    }
+                }
+                // (a round served later in this slot: the idle ticks post)
+                self.beacon.hold = polled;
+            }
             // Both indexes are gated before the land and play duties.
             if self.engine.feed_writes_allowed() && LAND_ROLES.iter().any(|r| t.cfg.has_role(r)) {
                 self.fold
@@ -2061,6 +2165,9 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 for (b, r) in std::mem::take(&mut self.play.anchor_wanted) {
                     self.beacon.want(b, r);
                 }
+                // keeper-pace: the seeds this pass's duties waited for are
+                // posted first.
+                self.beacon.seeds_waited = self.seeds.still_waited(&self.beacon.anchors);
                 r2.map_err(|e| e.to_string())?;
                 r3.map_err(|e| e.to_string())?;
                 r4.map_err(|e| e.to_string())?;
@@ -2077,14 +2184,21 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         let mut watch = |e: &Engine, p: &crate::pools::Payers<K>| {
             self.health.beat_from(false, e, p, None);
         };
+        let began = crate::clock::now();
+        // (no anchors: this pass has planned its reveals, and the next one
+        // may come to its own only after their window)
+        let goes = |w: &engine::WriteSpec| {
+            !ANCHOR_KINDS.contains(&w.kind) && (w.class == Class::W || began.elapsed() < SEND_FOR)
+        };
         self.engine
-            .send_watched(
+            .send_some(
                 &self.port,
                 &mut self.payers,
                 self.journal.as_ref(),
                 slot,
                 &mut r,
                 None,
+                goes,
                 Some(&mut watch),
             )
             .await;
@@ -2132,12 +2246,15 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 phase(&mut rep, "closes", reads);
                 let sent = r.sent;
                 self.engine
-                    .send(
+                    .send_some(
                         &self.port,
                         &mut self.payers,
                         self.journal.as_ref(),
                         slot,
                         &mut r,
+                        None,
+                        goes,
+                        None,
                     )
                     .await;
                 if rep.chain_at_send.is_none() && r.sent > sent {
@@ -4191,8 +4308,9 @@ mod tests {
         for i in 0..10u8 {
             k.engine.ensure(
                 WriteSpec {
-                    key: format!("anchor:{i}:0"),
-                    kind: "anchor",
+                    key: format!("beacon:{i}:0"),
+                    // (tried by every send pass; an anchor has its own time)
+                    kind: "beacon-log",
                     tag: tag::POST_BEACON,
                     class: Class::D,
                     bell: Some(i as u32),
@@ -4657,7 +4775,8 @@ mod tests {
         k.play.provinces.insert((0, 0), a_province(99));
         k.health.file = Some(file.clone());
         k.start().await.unwrap();
-        ksp_writes(&mut k, 0, 180);
+        // (keeper-pace: a turn's writes end after SEND_FOR, reveals do not)
+        put_writes(&mut k, "reveal", Class::W, 180);
         *k.port.send_for.lock().unwrap() = Duration::from_secs(20);
         let t0 = tokio::time::Instant::now();
         let hour = Duration::from_secs(3_600);

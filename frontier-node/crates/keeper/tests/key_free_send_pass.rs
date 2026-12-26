@@ -21,7 +21,7 @@ use std::path::Path;
 const PREFIXES: [&str; 4] = ["tg6_", "fkc_", "v290_", "test_gaps_6_"];
 
 /// Every lib test the filter selects (module path as `cargo test` prints it).
-const SELECTED: [&str; 58] = [
+const SELECTED: [&str; 65] = [
     "engine::tests::tg6_hundred_send_pass_refreshes_every_16_sends",
     "engine::tests::tg6_send_pass_refreshes_after_15_seconds",
     "engine::tests::tg6_sent_reveal_requests_32000_cu_per_lane",
@@ -82,14 +82,23 @@ const SELECTED: [&str; 58] = [
     "tests::fkc_reserve_the_sweeps_of_a_restart_do_not_wait_for_the_feed",
     "tests::fkc_reserve_a_wallet_at_its_floor_can_pay",
     "tests::fkc_reserve_the_same_money_lasts_days_without_the_old_lines",
+    // keeper-pace: the whole keeper against a model of the public node
+    "pace::fkc_pace_67_provinces_are_settled_every_turn",
+    "pace::fkc_pace_a_stop_of_100_turns_is_caught_up",
+    "pace::fkc_pace_wallets_filled_after_hours_open_no_window_in_vain",
+    "pace::fkc_pace_a_catch_up_on_a_failing_node_loses_no_march",
+    "pace::fkc_pace_the_keeper_finds_its_share_of_the_node",
+    "engine::tests::fkc_pace_the_oldest_turn_of_each_duty_goes_first",
+    "engine::tests::fkc_pace_a_dear_write_that_never_lands_is_planned_again",
 ];
 
 /// The files the selected tests live in and their module paths.
-const FILES: [(&str, &str); 4] = [
+const FILES: [(&str, &str); 5] = [
     ("engine.rs", "engine::tests::"),
     ("lib.rs", "tests::"),
     ("health.rs", "health::tests::"),
     ("front.rs", "front::tests::"),
+    ("pace.rs", "pace::"),
 ];
 
 /// The file and the name of a test path (`health::tests::x` → `health.rs`,
@@ -106,10 +115,11 @@ fn place(test: &str) -> (&'static str, &str) {
 }
 
 /// Helpers the selected tests build their keeper or payers with.
-const HELPERS: [(&str, &str); 3] = [
+const HELPERS: [(&str, &str); 4] = [
     ("engine.rs", "fn key_free_payers"),
     ("lib.rs", "pub fn keeper(port: CarePort"),
     ("lib.rs", "fn tg6_keeper(journal"),
+    ("pace.rs", "fn keeper(node"),
 ];
 
 const KEY_PATHS: [&str; 10] = [
