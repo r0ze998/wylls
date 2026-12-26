@@ -35,7 +35,7 @@ pub use fclient::settling::{Pace, Place, SettleLog, Settling};
 
 use crate::beacon::SCAN_BELLS;
 use crate::clock::{now as mono, Instant};
-use crate::engine::Stuck;
+use crate::engine::{Stuck, PAYER_CARE_KIND};
 
 const SOL: f64 = 1e9;
 /// Seconds of the chain's clock in a day.
@@ -51,6 +51,14 @@ pub const WARN_DAYS_DEFAULT: u64 = 3;
 /// Unpaid writes older than this (chain seconds) mean the money is not
 /// coming by itself, whatever the funders hold: top-ups are stuck.
 pub const UNPAID_GRACE_SECS: i64 = 300;
+/// Unless transfers between the keeper's own wallets land: then these are being
+/// filled. Which of them can pay again is known when their balances are read,
+/// after the last of the transfers and up to a pass later (seven minutes in a
+/// catch-up on a public node).
+const FILLED_FOR: i64 = 600;
+/// All that takes minutes. A write that waits for longer is stuck, whatever
+/// lands.
+const FILLING_AT_MOST: i64 = 1_800;
 /// A critical keeper repeats its warning after this long.
 pub const WARN_EVERY: Duration = Duration::from_secs(300);
 /// Nothing was sent, or no pass ended well, in so many tries over this long:
@@ -630,6 +638,10 @@ impl Funding {
                 kinds.join(", "),
                 (now - self.unpaid_since.unwrap_or(now)).max(0) / 60,
             ));
+            // (else no top-up can come, or none does)
+            if self.level != Level::Empty {
+                s.push_str(": the funders are filling the wallets");
+            }
         }
         match self.behind {
             Some(b) if b > fclient::settling::LATE_TURNS => {
@@ -823,6 +835,8 @@ pub struct Health {
     refusal: String,
     /// The Reveals that have landed, and when the last of them was counted.
     revealed: (u64, i64),
+    /// The same of the transfers between the keeper's wallets.
+    filled: (u64, i64),
     /// Up to this chain time every closed window has been looked at: by the
     /// keeper before this one (its last lost marches are not said again), and
     /// by this one.
@@ -863,6 +877,7 @@ impl Health {
             refusals: vec![],
             refusal: String::new(),
             revealed: (0, i64::MIN),
+            filled: (0, i64::MIN),
             judged: None,
             judged_to: None,
             undecided: None,
@@ -1082,6 +1097,11 @@ impl Health {
                 sol(out)
             ));
         }
+        let fills = r.landed.iter().filter(|x| x.0 == PAYER_CARE_KIND);
+        let fills: u64 = fills.map(|x| x.1).sum();
+        if fills > self.filled.0 {
+            self.filled = (fills, r.now);
+        }
         let funding = self.funding_of(&r);
         self.say_what_is_new(r.now, &funding);
         self.say_trouble();
@@ -1145,7 +1165,9 @@ impl Health {
         let (turns, float) = lasts(rest.unwrap_or(0), cost, &back, gap_back);
         let days_left = rest.map_or(0.0, |_| turns / TURNS_PER_DAY as f64);
         let short = r.money.short_by() > 0;
-        let stuck = unpaid_since.is_some_and(|s| r.now - s >= UNPAID_GRACE_SECS);
+        let waited = unpaid_since.map_or(0, |s| r.now - s);
+        let filling = r.now < self.filled.1.saturating_add(FILLED_FOR);
+        let stuck = waited >= UNPAID_GRACE_SECS && (!filling || waited >= FILLING_AT_MOST);
         // Money that lasts to the season's end is enough.
         let to_end = w.days_to_end(r.now).unwrap_or(f64::INFINITY);
         let level = if unpaid_total > 0 && (short || stuck) {
@@ -1615,6 +1637,25 @@ mod tests {
         h.beat(facts(drained(100 * S), 301));
         assert_eq!(h.funding.as_ref().unwrap().level, Level::Ok);
         assert_eq!(h.funding.as_ref().unwrap().unpaid_since, None);
+        // Transfers between its wallets land: these are being filled. Not
+        // when none has landed for ten minutes, nor for longer than half an
+        // hour.
+        let empty_after = |lands: fn(i64) -> bool| {
+            let (mut h, mut landed) = (health(), 0);
+            let empty = (0..3_600).step_by(50).find(|&at| {
+                landed += u64::from(lands(at));
+                let mut f = facts(drained(100 * S), at);
+                f.unpaid = unpaid.clone();
+                f.landed = vec![(PAYER_CARE_KIND, landed)];
+                h.beat(f);
+                h.funding.as_ref().unwrap().level == Level::Empty
+            });
+            let filling = |l: &String| l.contains("the funders are filling the wallets");
+            (empty, h.lines.iter().map(filling).collect::<Vec<_>>())
+        };
+        assert_eq!(empty_after(|_| false), (Some(300), vec![true, false]));
+        assert_eq!(empty_after(|at| at == 250), (Some(850), vec![true, false]));
+        assert_eq!(empty_after(|at| at % 250 == 0).0, Some(1_800));
         // The money comes a moment before the writes go out: the log's last
         // word is not UNPAID.
         let mut h = health();

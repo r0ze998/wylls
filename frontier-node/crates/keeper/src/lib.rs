@@ -4126,6 +4126,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn fkc_probe_reads_of_a_restart() {
+        use std::sync::atomic::Ordering;
+        for rpc in [false, true] {
+            let program = Address::new_from_array([0x5f; 32]);
+            let mut cfg = KeeperConfig::new(program, 7, Address::new_from_array([0xbe; 32]));
+            if rpc {
+                cfg.feed = crate::config::FeedSource::Rpc;
+            }
+            let journal = Journal::open(std::path::Path::new(":memory:")).unwrap();
+            let sig = Signature::default();
+            let mut attempt = recovery_attempt(sig.to_string());
+            attempt.kind = PAYER_CARE_KIND.into();
+            attempt.object_key = "care:old:transfer:1".into();
+            journal.record_attempt(&attempt).unwrap();
+            let port = crate::testkit::FakePort::default();
+            port.set_clock(101, 1_000);
+            port.statuses.lock().unwrap().insert(
+                sig,
+                Status {
+                    slot: 95,
+                    err: Some("insufficient funds".into()),
+                    code: None,
+                },
+            );
+            let mut k = Keeper::with_payer_keys(
+                cfg,
+                port,
+                crate::testkit::PublicDrand,
+                Some(journal),
+                crate::testkit::FakeSigner::payer,
+            )
+            .unwrap();
+            let rent = "SysvarRent111111111111111111111111111111111";
+            for (n, newest) in [(1, 94), (2, 101)] {
+                k.port.max_context_slot.store(newest, Ordering::SeqCst);
+                let from = k.port.min_context_slots.lock().unwrap().len();
+                let r = k.start().await;
+                println!("PROBE rpc feed {rpc}, start {n} (the node knows slot {newest}): {r:?}");
+                let calls = k.port.calls.lock().unwrap();
+                let slots = k.port.min_context_slots.lock().unwrap();
+                assert_eq!(calls.len(), slots.len());
+                for (keys, slot) in calls.iter().zip(slots.iter()).skip(from) {
+                    let what = match keys.len() {
+                        1 if keys[0].to_string() == rent => "the rent".to_string(),
+                        1 if keys[0] == k.addrs.season => "the season".to_string(),
+                        1 => format!("{}", keys[0]),
+                        n if n > 100 => format!("the balances of {n} wallets"),
+                        n => format!("{n} accounts"),
+                    };
+                    println!("PROBE   from slot {slot}: {what}");
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn finalized_failed_care_requires_fresh_fee_balance_at_restart() {
         use std::sync::atomic::Ordering;
 

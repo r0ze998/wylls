@@ -19,7 +19,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        what: [plain, playable, only-rent_turn+one_round+homecoming+late_dear+wide_end+late_unasked+multi_rent_old+rent_lost+start_later+minute+refused_unsaid+refused_first+refused_days+refused_quiet+refused_wide+refused_again]
+        what: [say-fkc_probe_reads]
     steps:
       - uses: actions/checkout@v7
       - name: Rust toolchain

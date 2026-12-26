@@ -131,6 +131,10 @@ case $1 in
       STOP=${x#*:} cargo test --locked -p keeper --lib -- --exact "pace::${x%:*}" --include-ignored --nocapture > "$out/${x/:/.}" 2>&1 &
     done; wait
     for f in "$out"/*; do echo "##### $f"; grep -vE '^frontier-keeper|^fclient' "$f" | grep -E "REPAIR|passes, p50|the longest pass|seconds a turn|calls a turn|transactions a turn|marches: |turns behind|turns settled|caught up|taken from|^test |panicked" | cut -c1-900; done ;;
+  compile) # every test target of the keeper, with and without World 4's feature
+    cargo test --locked -p keeper --no-run; a=$?; cargo test --locked -p keeper --features playable-lane --no-run; b=$?; c=0 ;;
+  say-*) # <name>: the key-free lib tests with this in their name, and all they print
+    cargo test --locked -p keeper --lib -- "${1#say-}" --nocapture; a=$?; b=0; c=0 ;;
   rehearsecompile) cargo test --locked -p keeper --features playable-lane --lib --no-run; a=$?; b=0; c=0 ;;
   stoptrace) # a quiet world that stood still for 761 turns, step by step
     a=0; b=0; c=0; sed -i 's/for (turns, orders) in \[(300, 0), (761, 0), (300, ORDERS)\]/for (turns, orders) in [(761, 0)]/' crates/keeper/src/pace.rs
