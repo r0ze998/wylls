@@ -10,6 +10,7 @@
 //     never move — the choice is the player's own second press (the check makes some of them itself, to move the match on);
 //   - from T46 on, with the page's orders of the day used up (the check sends them itself): nothing that needs one is asked for,
 //     the button says that none are left, and a refused order says so too;
+//   - on a wide screen, a step that leads to a button in the goal card shows it also where the village's card leaves that card no room;
 //   - the button never covers the war strip, the village sheet or the result dialog (it waits behind the result screen),
 //     it has a name (aria-label), it is reachable with Tab, and its long press lists everything waiting.
 // Every part: no console/page error, no request off the static host.
@@ -75,6 +76,10 @@ async function tidy() {
   await sleep(250);
 }
 const focused = sel => page.evaluate(s => { const a = document.activeElement; return !!a && a.matches(s); }, sel);
+/** (lane6) The control is in sight: whole inside the window, and nothing lies over its middle. */
+const inSight = sel => page.evaluate(s => { const e = [...document.querySelectorAll(s)].find(x => x.getClientRects().length); if (!e) return false; const r = e.getBoundingClientRect(), on = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); return r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth && !!on && e.contains(on); }, sel);
+/** One of the page's own openers, pressed as a control carrying it would be. */
+const own = act => page.evaluate(a => { const b = document.createElement('button'); b.type = 'button'; b.hidden = true; b.dataset.act = a; document.body.appendChild(b); try { b.click(); } finally { b.remove(); } }, act);
 
 // ------------------------------------------------------------------ the button pressed, checked: nothing sent, the right thing open
 const covered = new Map();
@@ -122,7 +127,7 @@ async function pressOne(s, how) {
       if (!ok) say(`note focus: ${await page.evaluate(sel => { const all = [...document.querySelectorAll(sel)]; const a = document.activeElement; return `${all.length} match(es), ${all.filter(e => e.getClientRects().length).length} on screen; focus on ${a?.tagName}.${a?.className} ${a?.textContent?.slice(0, 30)}`; }, o.sel)}`); if (s.sub === 'vote') ok = ok && await page.locator('#demo-goal .wp-vote-pick').isVisible(); what = `${o.sel} focused`; break;
     case 'pact': ok = await page.locator('#war-pact-card').isVisible() && Number(await page.locator('#war-pact-card [data-wp-nation]').first().getAttribute('data-wp-nation')) === o.nation; what = `the pact card of nation ${o.nation}`; break;
     case 'pin': ok = await page.locator('#gp-menu').isVisible().catch(() => false); what = `the guess list of nation ${o.nation}`; break;
-    case 'path': for (let i = 0; i < 12 && !(await focused(o.sel)); i++) await sleep(200); ok = await focused(o.sel) && await page.locator(o.sel).first().isVisible(); what = `${o.sel} focused in the card`; break;
+    case 'path': for (let i = 0; i < 12 && !(await focused(o.sel) && await inSight(o.sel)); i++) await sleep(200); ok = await focused(o.sel) && await inSight(o.sel); what = `${o.sel} focused in the card, in sight`; break;
     case 'result': ok = await page.locator('#demo-result').isVisible(); what = 'the result screen'; break;
     case 'home': ok = true; what = 'the camera only'; break;
   }
@@ -227,14 +232,13 @@ check(host?.ok, `a host of the player's stands at home (${JSON.stringify(host)})
 
 // ------------------------------------------------------------------ the match: press what is first, and each new case from the list
 const order = ['pick', 'urgent', 'guide', 'village', 'march', 'todo', 'path', 'pact', 'pin', 'watch', 'result'];
-let lastT = -1, g = await goal(), spent = false;
+let lastT = -1, g = await goal(), spent = false, low = opt.phone;
 /** What a step asks the player to ORDER (nextbtn.mjs ITEM_ASKS and the guide): none of these with no order left. */
 const asks = x => x.kind === 'guide' || ['build', 'muster', 'idle', 'draft', 'slot', 'train'].includes(x.sub) || x.id.endsWith(':start');
 for (let k = 0; k < 110 && !g.result; k++) {
   // (lane6: the page may send so many orders a game day, and no day turns within a match: every one of them sent, by the page's own
   //  "harvest", which costs nothing)
   if (!spent && g.war.T >= 46) {
-    const own = act => page.evaluate(a => { const b = document.createElement('button'); b.type = 'button'; b.hidden = true; b.dataset.act = a; document.body.appendChild(b); try { b.click(); } finally { b.remove(); } }, act);
     const count = () => live(w => ({ n: w.orders.length, last: w.orders.at(-1) ?? null }));
     // (an unsent march is put away first: a phone holds its notices back while the order card is up — phonelayout.mjs, owner Q-LP37-5 (a))
     if (await FS('compose')) { await own('compose-close'); await sleep(400); }
@@ -249,6 +253,16 @@ for (let k = 0; k < 110 && !g.result; k++) {
     if (g.result) break;
   }
   s = await steps();
+  // (lane6: a low window with the village's card up leaves no room above it for the goal card: a step that leads to a button in that card
+  //  shows the button all the same. The card grew past the screen's upper edge instead, and the button with it)
+  const inCard = low ? null : s.find(x => x.open?.do === 'path');
+  if (inCard) {
+    low = true;
+    await page.setViewportSize({ width: W, height: 640 }); await own('village-build'); await sleep(700); await page.keyboard.press('Escape'); await sleep(900);
+    check(!!(await rect('#hand')) && await page.evaluate(() => document.getElementById('demo-goal').classList.contains('dg-short')), `${W}x640, the village's card up: no room above it for the goal card`);
+    await shot('low-0'); await pressStep(inCard, 'row'); await shot('low-1'); await tidy();
+    await page.setViewportSize({ width: W, height: H }); await sleep(700); s = await steps();
+  }
   if (spent) { const x = s.filter(asks), w = s.find(y => y.id === 'wait:orders'); if (x.length || !w) check(false, `T${g.war.T}: no order is left, and ${x.length ? `the button asks for ${x.map(y => y.label[opt.lang]).join(', ')}` : 'nothing says so'}`); }
   // (lane6: a suggestion that stood first for four turns and was not followed stands behind the others for three — nextbtn.mjs
   //  standDown — so the list is at most TWO runs, each of them in r0ze's order; a march being written that can be sent stands before both)
