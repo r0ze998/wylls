@@ -35,6 +35,16 @@ test('a part that is lost: null and never an error; the next caller makes the ne
   });
 });
 
+test('a part that came and could not be put in its place counts as lost: null and never an error, and the next try has the next address', async () => {
+  await quiet(async said => {
+    const t = held();
+    try {
+      const seen = [], load = latePart('x', m => { if (m.v === 1) throw new TypeError('m.use is not a function'); seen.push(m.v); }, async () => ({ v: 1 }), async () => ({ v: 2 }));
+      assert.equal(await load(), null); assert.match(said[0], /m\.use is not a function/); assert.deepEqual(await load(), { v: 2 }); assert.deepEqual(seen, [2]);
+    } finally { t.off(); }
+  });
+});
+
 test('no more tries than are written out; and none is spent while the browser says that it has no connection', async () => {
   await quiet(async () => {
     const t = held(), was = Object.getOwnPropertyDescriptor(globalThis, 'navigator'), line = { onLine: false };

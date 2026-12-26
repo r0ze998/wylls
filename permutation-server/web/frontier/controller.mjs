@@ -706,7 +706,7 @@ async function marchKeyEnded(c, fxa) {
   const no = await keyWait();
   if (!no && FS.compose === c) return false;
   fxEmit('action:refused', fxa);
-  if (!no) setNotice({ ok: true, text: guestMarch?.guestStoppedText ?? null }); else if (!no.scopeChanged) failed({ ...no, unsent: 'march-send' });
+  if (!no) setNotice(guestMarch && { ok: true, text: guestMarch.guestStoppedText }); else if (!no.scopeChanged) failed({ ...no, unsent: 'march-send' });
   return true;
 }
 /**
