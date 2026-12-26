@@ -65,6 +65,19 @@ for (const [name, kind, from] of [['a truce', 'truce', 10], ['an alliance nobody
   });
 }
 
+test('a third nation on the same tile that turn: the notice of the battle names it alone, not the partner whose pact held', async () => {
+  const w = await world(), p = await pactFrom(w, 'truce', 10), partner = p.a === ME ? p.b : p.a;
+  const troops = sideBySide(w, partner), at = w.live.province(-2, 2).entries.find(e => e.state === 1 && e.faction === partner && e.troops === 300_000);
+  while (left(w, p.id) > 1) w.turns(1);
+  const paired = w.live.goal().pact.pacts.filter(x => [x.a, x.b].some(n => n === ME || n === partner)).flatMap(x => [x.a, x.b]), foe = [0, 1, 3, 4, 5].find(n => n !== partner && !paired.includes(n));
+  assert.notEqual(foe, undefined, 'the premise: a third nation without a pact with either');
+  assert.deepEqual(troops(), [300_000, 300_000], 'the premise: nothing was fought until then');
+  assert.ok(w.live.testPlay.standHost({ faction: foe, unit: 0, troops: 300, p: -2, q: 2, tile: at.tile }).ok);
+  resolved(w, p.end - 1);
+  const said = w.live.goal().stood.filter(x => x.bell === p.end - 1 && x.at.tile === at.tile);
+  assert.deepEqual(said.map(x => x.by), [[foe]], JSON.stringify(said));
+});
+
 test('a betrayal on the last turn still counts for that turn', async () => {
   const w = await world(), p = await pactFrom(w, 'truce', 10), troops = sideBySide(w, p.a === ME ? p.b : p.a);
   while (left(w, p.id) > 1) w.turns(1);
