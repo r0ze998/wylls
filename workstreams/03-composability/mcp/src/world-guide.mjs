@@ -88,7 +88,7 @@ const RULES = {
   },
   troops: {
     train: 'Per 100 troops: 60 Food, plus Ore and Gold by unit: Spearman 20 and 10, Archer 23 and 11, Pikeman 40 and 20, Crossbowman 46 and 23, Knight 53 and 26, Horseman 20 and 10. Pikeman, Crossbowman and Knight also cost Arms: 50, 70, 40.',
-    host: 'A host is one army of one unit type on one tile, 100 to 30,000 troops. A village can have 4 marches out at once.',
+    host: 'A host is one army of one unit type on one tile, 100 to 30,000 troops; two on the same tile stay two. A village can have 4 marches out at once.',
     beats: 'Melee beats Mounted, Ranged beats Melee, Mounted beats Ranged (damage x1.5). Forest and hills help the defender.',
     stances: 'Assault beats Flank, Flank beats Brace, Brace beats Assault (+20 % damage). Hold neither wins nor loses. A march\'s stance is sealed until it arrives.',
   },

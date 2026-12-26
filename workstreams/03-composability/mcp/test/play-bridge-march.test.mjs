@@ -325,7 +325,7 @@ test('M12 an order that the relay took is told as sent, though its landing is no
   const o = await g.until(r => r.canActNow && other(r));
   g.quiet = true;
   const r = await g.ask('play_act', { choice: other(o).id });
-  assert.deepEqual([r.did, r.outcome, r.sent], ['act', 'unknown', true], JSON.stringify(r)); assert.match(r.detail, /^transaction /);
+  assert.deepEqual([r.did, r.outcome, r.sent, typeof r.transaction], ['act', 'unknown', true, 'string'], JSON.stringify(r));
   const march = { arriveTurn: 9 };
   assert.match(marchNext('unknown', march, true).next, /relay took it/); assert.match(marchNext('unknown', march).next, /not known yet/);
 }));

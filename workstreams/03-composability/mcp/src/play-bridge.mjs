@@ -56,6 +56,8 @@ const plain = v => JSON.parse(JSON.stringify(v ?? null, (_, x) => (typeof x === 
 let liveBridge = false;
 /** A turn kept for an army that a late province still holds up: when to look again (the wait is never longer than some minutes, 13-citizens war.mjs SETTLE_WAIT_SECS). */
 const ASK_AGAIN_SECS = 120;
+/** Whose limits `myLimits` are, and whose money they count. */
+const LIMITS_ARE = 'this bridge\'s own limits for one day of yours, so that nothing runs away; the lamports are the most that your orders can cost the operator, who pays them: nothing of yours';
 /** An order goes by what the server said of itself so long ago at most; a look asks anew. */
 const HEARD_MS = 120_000;
 /** How long a suggestion that was told still counts once its turn is over (somebody may think across a turn's end). */
@@ -69,8 +71,8 @@ export const otherThanTold = (told, now) => told !== null && (told.turn === now.
   && (told.choice !== now.choice || (isMarch(now.choice) && !sameAim(told.aim, now.aim)));
 /** The code under which an order that was only rehearsed is kept. The transport takes a dry run for a refusal (nothing left); the player is not told one. */
 const REHEARSED = 'McpDryRun';
-/** ⑬'s texts in the words of this player: a castle is a keep, and a rehearsal was no refusal. */
-const inWords = text => (typeof text === 'string' ? keepWords(text).replace(/held after \d+ refusal\(s\) until turn (\d+) \(McpDryRun\)/g, 'an order like this was rehearsed in this dry run and was in order: offered again in turn $1') : text);
+/** ⑬'s texts in the words of this player: a castle is a keep, the plan is the built-in rule's and not the player's, and a rehearsal was no refusal. */
+const inWords = text => (typeof text === 'string' ? keepWords(text).replace(/\bmy plan\b/g, 'the built-in plan').replace(/held after \d+ refusal\(s\) until turn (\d+) \(McpDryRun\)/g, 'an order like this was rehearsed in this dry run and was in order: offered again in turn $1') : text);
 /** `detail` of an order that the relay took: its transaction has a name, only its landing is not confirmed. */
 const TAKEN = /^transaction [1-9A-HJ-NP-Za-km-z]{64,90}$/;
 /** The `march` lines at the end of this player's decision log (the last half megabyte: some hundred calls of play_act); [] when it cannot be read. */
@@ -85,10 +87,11 @@ function marchLines(file, most = 512 * 1024) {
   } catch { return []; } finally { if (fd !== null) closeSync(fd); }
 }
 
+/** The name of what a village builds, by the id in the order. */
+const buildingName = item => (item === 7 ? 'the next village tier' : BUILDINGS.find(b => b.item === item)?.name ?? null);
 /** What the village has under way, and its troops that are in no army (`obs`: the observation, with its village worked out). */
 function villageNow(obs) {
-  const name = item => (item === 7 ? 'the next village tier' : BUILDINGS.find(b => b.item === item)?.name ?? null);
-  return { building: queueNow(obs.settled, obs.nowSecs).map(w => ({ what: name(w.item), doneInTurn: bellOf(obs.genesisTs, w.doneAt) })),
+  return { building: queueNow(obs.settled, obs.nowSecs).map(w => ({ what: buildingName(w.item), doneInTurn: bellOf(obs.genesisTs, w.doneAt) })),
     reserve: Object.fromEntries(UNITS.map(u => [u.name, Number(obs.settled.reserve?.[u.id] ?? 0)]).filter(([, n]) => n > 0)) };
 }
 
@@ -188,7 +191,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     : `not sent: what is suggested has changed: you were told ${was === rule.choice ? 'of another march (to another keep, or another nation held it)' : was === 'wait' ? 'to wait' : `"${was}"`}, now it is "${rule.choice}" (${line?.why ?? rule.why}). Ask for "${rule.choice}" to send it`);
   /** Where the player's own armies go, and the march on offer: the port's word (null for a bridge started without marches). */
   const placesOf = W => W.marches?.places() ?? null;
-  const offer = (c, W, war) => ({ id: c.id, kind: c.kind, order: c.order.name, fields: plain(c.order.fields), why: keepWords(c.why ?? null), ...(c.order.name === MARCH_ORDER ? tellMarch(war, placesOf(W)) : {}), ...(c.held ? { held: c.held.map(inWords) } : {}) });
+  const offer = (c, W, war) => ({ id: c.id, kind: c.kind, order: c.order.name, ...(c.kind === 'build' ? { what: buildingName(c.order.fields.item) } : {}), fields: plain(c.order.fields), why: inWords(c.why ?? null), ...(c.order.name === MARCH_ORDER ? tellMarch(war, placesOf(W)) : {}), ...(c.held ? { held: c.held.map(inWords) } : {}) });
   const journalTail = (W, st) => Object.values(st.journal).sort((a, b) => b.bell - a.bell || b.at - a.at).slice(0, 8).map(l => ({ turn: l.bell, order: l.order,
     ...(l.code === REHEARSED ? { state: DRY_RUN_OUTCOME, code: null } : { state: l.state, code: l.state === 'landed' ? null : l.code ?? null, ...lostSays(l, !!W.sigs.get(l.signature)) }) }));
   /** What became of a signed order that no answer has settled: the world shows it, or the chain says it; null as long as neither does. */
@@ -274,7 +277,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     world: { program: W.w.identity.programId, cluster: 'devnet', turn: obs.bell, turnSecs: 600, address: W.base },
     operatorPays: W.server?.operatorPays ?? null, server: sv ? { mode: sv.mode, paused: sv.paused, today: sv.today, todayIsFor: 'all players of this server together', ...(typeof sv.note === 'string' ? { note: sv.note.slice(0, 300) } : {}) } : null,
     ...(W.marches ? { marches: marchesView({ ...mv, paidNow: mv.paidNow && paysMarches(W) }, placesOf(W), newsOf([...before, ...lines], W.w.identity.seasonAddress)) } : {}),
-    mySendsToday: W.budget.view(), myLimits: W.budget.limits, lastOrders: journalTail(W, st), dryRunsSeen: dryRuns,
+    mySendsToday: W.budget.view(), myLimits: { ...W.budget.limits, note: LIMITS_ARE }, lastOrders: journalTail(W, st), dryRunsSeen: dryRuns,
     notice: 'Test network (devnet): no money value, no prizes; the world may stop or start over.' };
   };
   const options = async () => {
@@ -381,7 +384,9 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     const changed = war?.changed() ?? null, line = r.order === MARCH_ORDER ? offered?.find(x => x.id === picked)?.march ?? null : null;
     // (an army that left just now, or may have, is in the port's memory with the place it goes to; one that did not is not)
     const gone = line && placesOf(W)?.marches?.findLast(m => !m.end && m.turn >= r.bell && String(m.host) === picked.split(':')[1]), march = line && gone ? { ...line, to: { ...gone.to } } : line;
-    if (r.did === 'act') Object.assign(res, { order: r.order, outcome: r.outcome, sent: r.outcome === 'unknown' ? (TAKEN.test(acted?.detail ?? '') ? true : null) : !['refused', 'not-sent'].includes(r.outcome), code: saidCode(acted?.code, acted?.detail), detail: acted?.detail ?? null });
+    // (its name on the chain, as soon as an answer gave one. What this bridge calls it in its own files is told to nobody: it looks like another one)
+    const tx = r.did === 'act' ? W.sigs.get(acted?.signature) ?? null : null;
+    if (r.did === 'act') Object.assign(res, { order: r.order, outcome: r.outcome, sent: r.outcome === 'unknown' ? (TAKEN.test(acted?.detail ?? '') ? true : null) : !['refused', 'not-sent'].includes(r.outcome), code: saidCode(acted?.code, acted?.detail), detail: TAKEN.test(acted?.detail ?? '') ? null : acted?.detail ?? null, ...(tx ? { transaction: tx } : {}) });
     else if (changed && r.did === 'wait') {
       Object.assign(res, { sent: false, why: `not sent: ${changed.why}. Ask for "${changed.aim.id}" to send it`, nowOnOffer: { id: changed.aim.id, ...changed.march } });
       shown.set(changed.aim.id, changed.aim);   // (told now, and only now)
@@ -407,7 +412,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     if (dry) { Object.assign(res, { dryRun: true, outcome: DRY_RUN_OUTCOME, code: null, why: DRY_RUN_SAYS }); rehearsed(W, acted?.signature); }
     else if (r.order === 'Join') Object.assign(res, entryNext(res.outcome, res.sent === true));
     // (what the built-in rule saw, weighed and decided is in decisions.jsonl: the answer has only the lines of what was done)
-    return { ...res, log: said.filter(l => l.step !== 'decide').map(({ seen, ...l }) => (dry && l.step === 'act' ? { ...l, outcome: DRY_RUN_OUTCOME, code: null } : l)) };
+    return { ...res, log: said.filter(l => l.step !== 'decide').map(({ seen, signature, ...l }) => (dry && l.step === 'act' ? { ...l, outcome: DRY_RUN_OUTCOME, code: null } : l)) };
   };
 
   const isHalted = () => existsSync(path.join(dir, 'HALT'));

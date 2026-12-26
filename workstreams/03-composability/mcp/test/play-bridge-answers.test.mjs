@@ -21,6 +21,7 @@
 //   A28 tries that never left use up nothing     A29 what nobody could look for is told as that     A30 an entry and a first village whose answers were lost: the world shows them, and the turn is used well
 //   A31 a new world: what the player's files hold of the old one counts no more     A32 the world moves, or is another one, while a client is open
 //   A33 the 30 days of the key that signs a player's orders: it gets a later end by itself     A34 or it does not     A35 not in a dry run     A36 nor for a call that was given up
+//   A37 the words of the answers: an order by its transaction's name and no other, a building by its name, whose plan it is, whose money the limits count
 //   A38 the bridge's own limit of the day counts what the next order costs     A39 an entry and a first village need no session key
 //   A40 what did not leave for a reason that passes: when it may be asked for again
 import test from 'node:test';
@@ -617,7 +618,7 @@ test('A29 an order that nobody saw land, once it cannot land any more: whether a
 }));
 
 /** The relay's word on an order that it sent, and that it cannot name an end of. */
-const sentSomewhere = () => json(504, { code: 'RelayOutcomeUnknown', error: 'the transaction was sent; its outcome is not known yet', signature: 'S'.repeat(88) });
+const sentSomewhere = () => json(504, { code: 'RelayOutcomeUnknown', error: 'relay send outcome is unknown; inspect the signed signature before another write', signature: 'S'.repeat(88) });
 test('A30 an entry and a first village whose answers were lost, and which the world shows a moment later: told as landed; the village goes in the turn of the entry, and nothing more in that turn', () => run({}, async g => {
   const p = g.newcomer('a'), b = g.bridge(p), turn = g.w.turn();
   g.says = at => { if (at === '/f/join') g.enter(p); return sentSomewhere(); };
@@ -786,6 +787,20 @@ for (const [how, stop] of [['a HALT file', (p, _c) => writeFileSync(path.join(p.
     rmSync(path.join(p.dir, 'HALT'), { force: true }); g.says = null; g.clock.t += 30; assert.equal((await tell(b, 'play_act', { choice })).outcome, 'landed'); assert.equal(g.handed.length, 2);
   }));
 }
+
+test('A37 what an answer calls things: an order by its transaction\'s name on the chain and by no other; a building by its name; the plan as the built-in rule\'s; and the limits as the bridge\'s own, over the operator\'s money', () => run({}, async g => {
+  const b = g.bridge(g.player('a', RICH)), o = await tell(b, 'play_options'), builds = o.options.filter(x => x.kind === 'build'), { myLimits } = await tell(b, 'play_status');
+  assert.deepEqual(builds.map(x => [x.fields.item, x.what]), [[0, 'Farm'], [1, 'Lumber camp'], [2, 'Quarry'], [3, 'Mine'], [4, 'Mint']]);
+  assert.ok(builds.some(x => /the next of the built-in plan/.test(x.why)) && !/\bmy plan\b/.test(JSON.stringify(o)), JSON.stringify(builds)); assert.equal(o.suggestedWhy, o.options.find(x => x.id === o.suggested)?.why);
+  assert.match(myLimits.note, /this bridge's own limits.*the operator, who pays them/);
+  // (landed; then taken by the relay and not seen yet; then sent before the gateway failed, which names it; then never answered: no name)
+  let name = null; const named = then => nextCall('submit_signed_act', async (go, id) => { name = (await (await go()).json()).result.structuredContent.body.signature; return then(id); });
+  const ids = r => JSON.stringify(r).match(/[1-9A-HJ-NP-Za-km-z]{64,90}/g) ?? [], order = async () => { const r = await tell(b, 'play_act', { choice: await act(g) }); g.pass(); return r; };
+  const seen = signedBytes(); let r = await order(); assert.deepEqual([r.outcome, r.sent, r.detail, new Set(ids(r)).size, ids(r)[0]], ['landed', true, null, 1, r.transaction], JSON.stringify(r)); assert.equal(seen.length, 1);
+  named(id => json(200, { jsonrpc: '2.0', id, result: { isError: false, structuredContent: { status: 500, body: { error: 'x', code: 'LocalActFailed', detail: { signature: name } } } } })); g.quiet = true;
+  r = await order(); assert.deepEqual([r.outcome, r.sent, r.transaction, r.detail], ['unknown', null, name, 'x'], JSON.stringify(r)); g.quiet = false;
+  g.says = () => new Response('<html>error</html>', { status: 500, headers: { 'content-type': 'text/html' } }); r = await order(); assert.deepEqual([r.outcome, r.sent, r.transaction, ids({ ...r, log: r.log.filter(l => l.step === 'act') })], ['unknown', null, undefined, []], JSON.stringify(r));
+}));
 
 test('A38 an entry and a first village cost the operator more than an act: where the next one does not fit into the bridge\'s own limit of the day, that is told with its end before it is tried, and none is held back as refused', () => run({ into: 5 }, async g => {
   g.bridge(g.newcomer('b'), { limits: { maxLamportsDay: 3_000_000 } }); assert.equal((await g.ask('play_options')).canActNow, true); g.bridge(g.newcomer('b'), { limits: { maxLamportsDay: 2_000_000 } });
