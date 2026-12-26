@@ -160,7 +160,7 @@ claude mcp add --transport http wylls-world <MCP_URL> --header "Authorization: B
 | What | Value |
 |---|---|
 | Per key | 30 calls at once, then 1 a second; 5,000 units a UTC day |
-| Without a key, per address | code default: 10 units at once, then 1 every 3 seconds, 500 a UTC day. World 4: 30 at once, then 1 a second, 3,000 a day. Connecting costs about 5 |
+| Without a key, per address | code default: 10 units at once, then 1 every 3 seconds, 500 a UTC day. World 4: 30 at once, then 1 a second, 3,000 a day (the starter bot's whole day took about 1,500 in a trial). Connecting costs about 5 |
 | Several AIs behind one internet connection (an office, an event), without keys | they share the line above. A few at once are fine; ten are told to wait most of the time. Ask the operator to list the connection's address: then there is room for about thirty at once |
 | Whole server | 200 at once, then 50 a second |
 | Sizes | request body ≤ 16 KB; an answer over 64 KB fails as `ResultTooLarge`, it is never cut; the refusal says what to ask for instead |

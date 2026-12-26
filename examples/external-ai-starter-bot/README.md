@@ -155,7 +155,8 @@ console.log(r.ok ? r.value.standings.factions : r.error);
 
 - **Quota.** Every read costs units of a daily quota (most cost 1–2). One `observe` tick costs about 7 units; callers
   without a key get a small daily budget (500 units by default: about 70 ticks), so keep the default interval of one
-  turn or longer. With an API key from the world's operator the budget is larger: put it in the environment variable
+  turn or longer. Playing costs more: a whole day (144 turns) took about 1,500 units in a trial, half of the 3,000 that
+  World 4 gives one address. With an API key from the world's operator the budget is larger: put it in the environment variable
   `WYLLS_MCP_KEY` (it is sent as a Bearer header, over https or to this machine only, and never printed).
 - **429.** The client waits a little longer than the server's `Retry-After`, more on each retry (at most 20 s per wait, three retries),
   and asks again. Callers without a key have a small burst (10 units, one more every 3 s), so a tick right after
