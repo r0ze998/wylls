@@ -105,9 +105,14 @@ async function pressOne(s, how) {
   switch (o.do) {
     case 'join': ok = o.ready ? await focused('[data-stable="join-go"]') : await focused('[data-act="pick-faction"]'); what = o.ready ? '"found here" focused' : 'a nation button focused'; break;
     case 'act': { const pop = await FS('hand.pop'), gopen = await FS('guideOpen'), sel = await FS('selected'); ok = !!pop || !!gopen || !!sel || !!(await FS('compose')); what = `pop ${pop ?? '-'} guide ${!!gopen} selected ${sel?.kind ?? '-'}`;
-      // (lane6: "hosts ready" opens the order card of the host it names, with the places near it by name — on a phone the sheet at its
-      //  lowest shows the card's foot; the list is one swipe up)
-      if (s.sub === 'idle') { const near = await page.locator(`[data-act="dest-quick"]${opt.phone ? '' : ':visible'}`).count(); ok = String((await FS('compose.host.id')) ?? '') === o.data.host && near > 0; what = `the order card of host ${o.data.host}, ${near} places near it by name`; }
+      // (lane6: "hosts ready" and "order not sent" open the order card of their host, and with no destination chosen yet the places near
+      //  it stand there by name, in sight — on a phone the sheet at its lowest shows the card's foot; the list is one swipe up)
+      if (['idle', 'draft'].includes(s.sub)) {
+        const c = await page.evaluate(() => { const F = globalThis.__wyllsDemo.modules['fstate.mjs']?.FS, p = document.getElementById('panel'), xs = [...p.querySelectorAll('.quick-dest button')], seen = b => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)); };
+          return { host: F?.compose ? String(F.compose.host.id) : null, dest: !!F?.compose?.dest, card: !!p.querySelector('.order')?.checkVisibility(), places: xs.length, seen: xs.filter(seen).length, focused: xs.includes(document.activeElement) }; });
+        ok = c.card && (s.sub === 'draft' || c.host === o.data.host) && (c.dest || (c.places > 1 && (opt.phone || (c.seen > 1 && c.focused))));
+        what = `the order card of host ${c.host}${c.dest ? ', its destination chosen' : `: ${c.places} places near it by name, ${c.seen} in sight`}`;
+      }
       break; }
     case 'attn': { const hand = await FS('hand'), sel = await FS('selected'); ok = !!sel && (s.sub !== 'idle' || !!hand?.host) && (!['build', 'muster'].includes(s.sub) || !!hand?.pop || !!sel); what = `selected ${sel?.kind ?? '-'} hand ${JSON.stringify(hand)}`; break; }
     case 'focus': for (let i = 0; i < 12 && !(await focused(o.sel)); i++) await sleep(200); ok = await focused(o.sel);
@@ -231,6 +236,8 @@ for (let k = 0; k < 110 && !g.result; k++) {
   if (!spent && g.war.T >= 46) {
     const own = act => page.evaluate(a => { const b = document.createElement('button'); b.type = 'button'; b.hidden = true; b.dataset.act = a; document.body.appendChild(b); try { b.click(); } finally { b.remove(); } }, act);
     const count = () => live(w => ({ n: w.orders.length, last: w.orders.at(-1) ?? null }));
+    // (an unsent march is put away first: a phone holds its notices back while the order card is up — phonelayout.mjs, owner Q-LP37-5 (a))
+    if (await FS('compose')) { await own('compose-close'); await sleep(400); }
     // (a press while an order is on its way does nothing)
     let c = await count();
     for (let i = 0; i < 600 && c.last?.code !== 'QuotaExceeded' && !(await goal()).result; i++) { await own('harvest'); await sleep(200); c = await count(); }

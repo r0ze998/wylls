@@ -71,9 +71,9 @@ export const LONG_PRESS_MS = 500;
  * as the guide's steps card instead ('guide-open').
  */
 export const OPENERS = Object.freeze(['attn-go', 'join-open', 'guide-open', 'ob-go', 'tab', 'practice-open', 'report-open', 'explore-open', 'compose',
-  // (lane6: the village with its building cards — never with an `item`, which would build — and with its troops' card; and the
-  //  unsent march put away, as its own Cancel does: all three send nothing)
-  'village-build', 'next-army', 'compose-close']);
+  // (lane6: the village with its building cards — never with an `item`, which would build — and with its troops' card; the
+  //  unsent march put away, as its own Cancel does, and its card opened again: all four send nothing)
+  'village-build', 'next-army', 'compose-close', 'sel-open']);
 /** What a step's `open.do` may be: every one opens or focuses; none presses a control that sends. */
 export const OPEN_DO = Object.freeze(['join', 'act', 'attn', 'focus', 'pact', 'pin', 'path', 'home', 'result']);
 /** The only controls a step may PRESS on the page (besides OPENERS): toggles that show a choice. */
@@ -219,6 +219,9 @@ export function nextSteps(g, page = {}) {
   //  itself, as the guide's "Choose land to march to" does: the strongest host that can leave in hand, the castles and camps near
   //  it by name. The card brings the host's land into view, so no camera is asked for)
   const ready = x => (a?.march.ok && a.march.host !== null ? { ...item(x), target: { card: 'march' }, open: { do: 'act', act: 'compose', data: { host: String(a.march.host), stay: 'map' } } } : item(x));
+  // (… and the march being written opens at its card: the to-do item's own press went to the Marches tab, where "Continue the
+  //  order" had to be pressed too — 14 times in that match)
+  const unsent = x => ({ ...item(x), open: { do: 'act', act: 'sel-open', data: {} } });
 
   // ---- urgent: a pact offer (and an alliance asking to be extended) / the exile vote / a betrayal or a threat
   if (rec && int(me)) {
@@ -260,7 +263,7 @@ export function nextSteps(g, page = {}) {
 
   // (lane6: a march being written that can be sent comes first: its card stands open, and any other step would put it away)
   const written = items.find(x => x.kind === 'draft' && a && draft !== null);
-  if (written) add('march', item(written));
+  if (written) add('march', unsent(written));
 
   // ---- the guide's step (build / train / muster …: the app's own one prompt), then the to-do items by group
   const asks = guideAsks(page.guide, page.guideKind ?? null), passed = passedGuide(page);
@@ -273,7 +276,7 @@ export function nextSteps(g, page = {}) {
     const xs = items.filter(y => ITEM_GROUP[y.kind] === grp);
     // (the march group: a march being written first, then the hosts ready to march)
     if (grp === 'march') xs.sort((x, y) => (x.kind === 'draft' ? 0 : 1) - (y.kind === 'draft' ? 0 : 1));
-    for (const x of xs) if (x !== written) add(grp, x.kind === 'idle' ? ready(x) : item(x));
+    for (const x of xs) if (x !== written) add(grp, x.kind === 'idle' ? ready(x) : x.kind === 'draft' && draft !== null ? unsent(x) : item(x));
     // (lane6: the page's to-do items speak of an EMPTY building queue and of trained men only. A slot free beside a building
     //  under way, and stores that pay for a host, are an idle village too: they stood unused while the button led nowhere)
     if (grp === 'village' && a) {
@@ -588,6 +591,10 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   function focus(el) {
     if (!el) return false;
     try {
+      // (lane6: the order card's named places lay just under the fold of its short body — 13 of them, none in sight, above an empty
+      //  stretch of paper: their heading goes to the top of the part that scrolls)
+      const list = el.closest?.('.quick-dest'), box = list?.closest('[data-scroll]');
+      if (box) box.scrollTop += (list.previousElementSibling ?? list).getBoundingClientRect().top - box.getBoundingClientRect().top;
       el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
       // (lane6: at the edge of a tall goal card the control stood under the top strip, seen by nobody: it goes to the middle)
       const b = el.getBoundingClientRect?.(), on = b ? doc.elementFromPoint?.((b.left + b.right) / 2, (b.top + b.bottom) / 2) : null;
@@ -600,10 +607,10 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   }
   /**
    * Focus `sel` once it stands — again if the card it is in is drawn anew (the strip and the goal card redraw on their own
-   * poll: a node focused before the redraw is gone after it). Up to 2 s; never a press.
+   * poll: a node focused before the redraw is gone after it). Up to 2 s; never a press. `goal` false: it is not in the goal card.
    */
-  function focusSoon(sel) {
-    let tries = 0, done = null, opened = false;
+  function focusSoon(sel, goal = true) {
+    let tries = 0, done = null, opened = !goal;
     const tick = () => {
       // (the first match that is on screen: a line may stand twice — a copy kept hidden by a layout)
       let el = null; try { el = [...doc.querySelectorAll(sel)].find(shown) ?? doc.querySelector(sel); } catch { el = null; }
@@ -629,7 +636,7 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   function putAway(s) {
     const o = s.open ?? {}, fs = FS();
     if (o.do !== 'pact') q('#war-pact-card [data-wp="close"]')?.click();
-    if (!fs?.compose || fs.compose.sending || (o.do === 'attn' && o.kind === 'draft')) return;
+    if (!fs?.compose || fs.compose.sending || s.sub === 'draft') return;
     const village = (o.do === 'attn' && ['build', 'muster', 'full'].includes(o.kind)) || (o.do === 'act' && ['ob-go', 'tab', 'village-build', 'next-army'].includes(o.act));
     const cannot = ['act', 'attn'].includes(o.do) && !canAsk(adviceNow, 'march', String(fs.compose.host?.id ?? ''));
     if (village || cannot) act('compose-close');
@@ -650,7 +657,11 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
         later(() => focus(q('[data-act="pick-faction"][aria-pressed="true"]') ?? q('[data-act="pick-faction"]:not([disabled])')));
         return;
       }
-      case 'act': act(o.act, o.data); return;
+      case 'act':
+        act(o.act, o.data);
+        // (the order card without a destination: the places near the host by name are what there is to choose)
+        if (o.act === 'compose' || o.act === 'sel-open') focusSoon('#panel .quick-dest button', false);
+        return;
       case 'attn': {
         // (the item as it is NOW: the to-do list may have moved since the last poll)
         let xs = [];
