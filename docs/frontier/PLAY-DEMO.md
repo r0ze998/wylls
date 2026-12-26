@@ -168,9 +168,17 @@ You win when your nation reaches **any one** of five goals before any rival nati
 item ㉑; `screens/demowin.mjs`). All five are on in the demo:
 
 The numbers in this table are the older demo's (`?classic=1`; `screens/demogoal.mjs`, `demoscience.mjs`, `demoeconomy.mjs`,
-`demoexplore.mjs`, `demodiplo.mjs`). The War (the plain address) uses its own (`screens/demowar.mjs` `DEMO_WAR`, readme-refresh-1217):
-each flag castle held **24 turns**, a tech costs **54** science, the great work **600 wood, 450 stone, 150 gold**, the marker held
-**40 turns**, and the world council meets at turns **25, 45 and 65** (the first 25 turns after the start, then one every 20).
+`demoexplore.mjs`, `demodiplo.mjs`). The War (the plain address) uses its own (`screens/demowar.mjs` `DEMO_WAR`, readme-refresh-1217;
+owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 on**, a tech costs **54** science, the great work
+**640 wood, 480 stone, 160 gold**, the marker held **40 turns, counted from turn 20 on**, and the world council meets at turns
+**25, 45 and 65** (the first 25 turns after the start, then one every 20). Only in the War, too (the goal card says each of the first four in one sentence):
+
+- A nation that lost its own flag castle comes back for it with a large army until turn 45: up to **400** troops for one
+  loss, up to **600** against a nation that took 3 castles.
+- Against a nation with pikemen, crossbowmen or knights the rival nations come with pikemen.
+- A ruin near the marker gives **20 wood, 20 stone and 40 gold** (the older demo's are in §2f).
+- What your host takes from a rival caravan reaches your village as **food**.
+- A pact holds through the battle of its last turn: while the page says "1 turn left", the two nations' hosts still do not fight.
 
 | path | the goal (the first nation to …) | section |
 |---|---|---|
@@ -460,21 +468,29 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     the result comes in 2 turns" ("next turn", "this turn") until the result screen, about 3 turns later (the old "in a
     few turns" only when the world does not say its judgement's turn);
   - **In the War, a count longer than the war says words** (#773 vln-followups, #775 goal-countdown-words,
-    leader-countdown-words; owner Q-VLN-4 (a), Q-V773-1 (a), Q-V775-1 (a)): when a rival's turns to a win are more than the
-    turns the war has left (read from the same goal record, not the page's turn chip, which can run a few turns behind),
-    the card says "Rival Dunmar: 3/3 — cannot win this way before the war ends" and its warnings drop "take one back".
-    The same rule holds on the rest of the War screen: the card's "Who is close to a win" strip says "‼ Dunmar 3/3 · cannot
-    win this war" (a dimmed badge) instead of "about to win · 21 turns left"; the top banner says "Dunmar cannot win by the
-    flag castles before the war ends" with its progress ("3/3") instead of "wins by the flag castles in 21 turns / Stop the
-    leader", in the amber "near" dress, and a betrayal's banner comes before it; the next-step button does not raise
-    "Dunmar is close to winning"; the map's toothed ring over the rival's castles stays but its turns-left disc is not
-    drawn (no number, no "!"). A count equal to the turns left stays a number and keeps its push ("Stop the leader",
+    leader-countdown-words; owner Q-VLN-4 (a), Q-V773-1 (a), Q-V775-1 (a); the words changed by r0ze 2026-12-27): when a
+    rival's turns to a win are more than the turns the war has left (read from the same goal record, not the page's turn
+    chip, which can run a few turns behind), it can no longer finish that way — but the ranking at turn 75 may still make
+    it the winner by the same way. So the page says one of two things, on the card, its "Who is close to a win" strip, the
+    top banner and the chronicle alike:
+    - **"cannot win this way"**, only when it cannot come first by that way in the ranking either (`screens/demowar.mjs`
+      `outOfReach`: the most it can still have there is less than what some nation has for certain). The card: "Rival
+      Dunmar: 3/3 — cannot win this way", and its warnings drop "take one back"; the strip: "‼ Dunmar 3/3 · cannot win this
+      way" (a dimmed badge); the banner: "Dunmar cannot win by the flag castles" with its progress ("3/3"); the
+      chronicle: "Dunmar cannot win by the flag castles (3/3)".
+    - **"the final ranking decides"** otherwise. The card: "Rival Dunmar: 3/3 — the final ranking decides", and its warning
+      says why ("… The war ends before 20 turns are up, but the nation furthest along then wins. Take a castle back."); the
+      strip: "‼ Dunmar 3/3 · the final ranking decides" (not dimmed); the banner: "Dunmar is closing in on a win by the flag
+      castles (3/3)" / "the final ranking decides"; the chronicle: "Dunmar came near to a win by the flag castles".
+
+    In both cases the banner wears the amber "near" dress and a betrayal's banner comes before it; the next-step button does
+    not raise "Dunmar is close to winning"; the map's toothed ring over the rival's castles stays but its turns-left disc is
+    not drawn (no number, no "!"). A count equal to the turns left stays a number and keeps its push ("Stop the leader",
     the urgent next step). Your own "You win by … in N turns" follows the same rule. An AI's chat stamp "Stop the leader"
     over its flag (and in its Diplomacy card) reads "The leader is out of time" while every other nation about to win
-    (in check) cannot win before the war ends; one that still can keeps "Stop the leader" (ai-stamp-words, owner
-    Q-LCW-2 (a): only the words — what the AI says and does is unchanged). The chronicle's "Dunmar is one step from a win
-    by the flag castles" becomes "Dunmar cannot win by the flag castles before the war ends (3/3)". Outside the War
-    nothing changes. One castle short of the need, from turn 52 on (lane6): no hold that begins then ends before the war does, so the strip says "◆ Dunmar 2/3" (dimmed), not "near a win", and neither a notice nor the banner tells it;
+    (in check) cannot win this way; one that still can keeps "Stop the leader" (ai-stamp-words, owner
+    Q-LCW-2 (a): only the words — what the AI says and does is unchanged). Outside the War
+    nothing changes. One castle short of the need, from turn 56 on (lane6): no hold that begins then ends before the war does, so the strip says "◆ Dunmar 2/3" (dimmed), not "near a win", and neither a notice nor the banner tells it;
   - "Next rival attack wave in N turns (rival hosts about 100; their leader about 120)" ("in 1 turn"; "this turn" when the
     wave is due now): the other nations' hosts of that wave and your rival leader's, which marches 20 % more (owner
     Q-BH7-2 (b), fix-bh7). Once both are at the 30,000 cap it reads "(about 30,000 troops a host)".
