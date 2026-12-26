@@ -116,6 +116,26 @@ test('the top banner: = left → "wins … in N turns / Stop the leader"; +1 →
   assert.equal(WV.pickBanner([lateE]).kind, 'check', 'alone it is still told');
 });
 
+// (lane6, the check of the branch, 2026-12-26) One castle short of the need no count has begun: a whole hold is still to come
+test('a nation one castle short: "near a win" while a hold can still end before the war does; then the badge says the progress alone, and no banner is shown', async () => {
+  const { g, r } = await checkRec(), hold = g.rules.holdBells, who = name(r.nation);
+  warOn();
+  const short = structuredClone(g);
+  Object.assign(short.progress.find(x => x.nation === r.nation), { captured: 2, capturedLong: 2, reachAt: null });
+  const row = left => WV.threatRows(atLeft(short, left)).find(x => x.path === 'territory'), txt = h => h.replace(/<[^>]+>/g, '');
+  const banner = left => { const a = { ...atLeft(short, left), pact: { log: [] } }, s1 = WV.livingStages(a), s0 = { ...s1, level: { ...s1.level, territory: s1.level.territory.map((x, n) => (n === r.nation ? 'rising' : x)) } }; return WV.warEvents(a, a, s0, s1).filter(e => e.nation === r.nation && e.path === 'territory'); };
+  assert.deepEqual([row(hold).level, row(hold).nation, row(hold).late, row(hold).left], ['near', r.nation, false, null]);
+  assert.equal(txt(stripBadge(row(hold), { name, l: 'en' })), `◆${who} near a win`);
+  assert.equal(WV.bannerWords(banner(hold)[0], { name, l: 'en' }).title, `${who} is closing in on a win by the flag castles (2/3)`);
+  assert.equal(row(hold - 1).late, true);
+  assert.equal(txt(stripBadge(row(hold - 1), { name, l: 'en' })), `◆${who} 2/3`, 'no "near a win"; and no "cannot win": the last ranking may still name it');
+  assert.equal(txt(stripBadge(row(hold - 1), { name: n => JA[n], l: 'ja' })), `◆${JA[r.nation]} 2/3`);
+  assert.match(stripBadge(row(hold - 1), { name, l: 'en' }), /data-wf="near" data-wf-late="1"/);
+  assert.deepEqual(banner(hold - 1), []);
+  C.setTurnTerms(false);
+  assert.equal(row(0).late, false, 'outside the War: as it was');
+});
+
 test('the map disc: = left → the number over the castle; +1 → no disc (the toothed ring stays, no "!" either)', async () => {
   const { g, r } = await checkRec();
   const L = r.left;

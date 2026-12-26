@@ -80,6 +80,7 @@ test('a host: forming, on the road, resting and short of stamina are told apart,
   assert.deepEqual(of([h({ forming: true, fromBell: 11 })]).march, { ok: false, host: '1', turns: 1, why: 'forming', hosts: 1 });
   assert.deepEqual(of([h({ stamina: 50 })]).march, { ok: false, host: '1', turns: 4, why: 'stamina', hosts: 1 });
   assert.deepEqual(of([h({ readyBell: 13, stamina: 53 })]).march, { ok: false, host: '1', turns: 3, why: 'resting', hosts: 1 });
+  assert.deepEqual(of([h({ readyBell: 13, stamina: 48 })]).march, { ok: false, host: '1', turns: 6, why: 'stamina', hosts: 1 }, 'resting and short of stamina: the later of the two');
   assert.deepEqual(of([h({})], [{ host: '1', arriveBell: 15 }]).march, { ok: false, host: '1', turns: 5, why: 'road', hosts: 1 });
   assert.deepEqual(of([], [{ host: '9', arriveBell: 12 }]).march, { ok: false, host: '9', turns: 2, why: 'road', hosts: 0 }, 'a host that left with all its troops is on the road');
   // the strongest of two that can go; the soonest of two that cannot; nothing is promised past the end; scouts do not count

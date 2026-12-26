@@ -90,7 +90,7 @@ import * as E from './demoeconomy.mjs';
 import * as X from './demoexplore.mjs';
 import * as D from './demodiplo.mjs';
 import { SIGHT } from '../../permutation-server/web/frontier/map/survey.mjs';
-import { FOG_RULES } from '../../permutation-server/web/frontier/map/fog.mjs';
+import { FOG_RULES, nationAnchors } from '../../permutation-server/web/frontier/map/fog.mjs';
 import { inboundOf, stoodOf } from './demodefence.mjs';
 import * as WP from './demowin.mjs';
 import * as DW from './demowar.mjs';
@@ -1128,6 +1128,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       const here = tileHex(at.p, at.q, e.tile), moving = inTransit(x.H, e.id);
       if (!moving && here.q === m.q && here.r === m.r) continue;
       const plan = moving ? [...x.H.plans].reverse().find(p => String(p.host) === String(id) && p.arrive >= b) : null;
+      if (plan?.arrive > lastArrival()) continue;   // (lane6: it is never there in this war)
       inbound.push({ nation: x.H.faction, troops: Math.floor(e.troops / MILLI), kind: x.kind, moving, arrive: plan && (d => d.destP === EXP.marker.p && d.destQ === EXP.marker.q && d.destTile === EXP.marker.tile)(unpack(plan.plain)) ? plan.arrive : null, host: id });
     }
     return { inbound, guard };
@@ -2198,29 +2199,34 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       readyBell: Math.max(tr.departBell + tr.readyBellOff, nowBell + 1), fromBell: nowBell + 1 });
     pv.rosterEpoch++;
   }
+  /** (lane6-castle) The last turn whose arrivals are still fought: the war is judged after that turn's battles (goalJudge). */
+  function lastArrival() { return WAR ? GOAL.posted + WAR.matchBells : Infinity; }
   /** (lane6-castle) Two nations with a pact that stands: their hosts do not fight. */
   const atPeace = (m, n, b) => !!PACT?.record(b).pacts.some(x => (x.a === m && x.b === n) || (x.a === n && x.b === m));
   /**
    * (lane6-castle) The AI nations' hosts on their way to a castle the player's nation holds, as far as it may see them
-   * (demodefence.mjs inboundOf: the rule of a village's incoming columns). In sight: what the nation's villages and hosts, and
-   * an ally's villages, see (map/viewer.mjs, map/fog.mjs nationAnchors). A person's march (a room) is not listed: sealed.
+   * (demodefence.mjs inboundOf: the rule of a village's incoming columns). In sight is what the player's map shows, no more: its
+   * village, land and standing hosts (map/viewer.mjs surveyInput) and an ALLY's villages as the map draws them (app.mjs allyAnchors:
+   * the overviews' sites, at tier 0) — never a truce's, nor a nation-mate's. A person's march (a room) is not listed: sealed.
    */
   function castleInbound(b) {
     // (a host that comes under a pact — a joint attack's, on a castle the player took first — is no enemy; `end`: at its arrival)
     const n = GOAL.player, pacts = PACT?.record(b).pacts ?? [], friend = (m, at) => pacts.some(x => ((x.a === m && x.b === n) || (x.a === n && x.b === m)) && at < x.end);
-    const castles = castlesNow().filter(c => c.holder === n), allied = m => m === n || atPeace(m, n, b), hex = x => tileHex(x.p, x.q, x.tile);
+    const castles = castlesNow().filter(c => c.holder === n), hex = x => tileHex(x.p, x.q, x.tile), last = lastArrival();
+    const allies = pacts.filter(x => x.kind === 'ally' && (x.a === n || x.b === n)).map(x => (x.a === n ? x.b : x.a));
     if (n === null || !castles.length) return [];
     const marches = [];
     for (const H of all()) if (H.faction !== n && aiNation(H.faction)) for (const x of H.plans) {
       const tr = H.transit[x.slot];
-      if (!tr || !same(tr.hostId, x.host) || x.arrive < b || friend(H.faction, x.arrive)) continue;
+      if (!tr || !same(tr.hostId, x.host) || x.arrive < b || x.arrive > last || friend(H.faction, x.arrive)) continue;
       const d = unpack(x.plain), m = tr.state === TS.DEPARTED ? tr.depMass : tr.troopsAfter;
       marches.push({ nation: H.faction, host: String(x.host), troops: Math.floor(m / MILLI), arrive: x.arrive, from: { p: tr.originP, q: tr.originQ, tile: tr.originTile }, dest: { p: d.destP, q: d.destQ, tile: d.destTile } });
     }
     if (!marches.length) return [];
     let eyes = null;
     const sees = at => {
-      eyes ??= [...all().filter(H => allied(H.faction)).map(H => [hex(H), SMALL && H === ME ? SS.smallSight(H.tier ?? 0, SMALL) : FOG_RULES.nationVillage(H.tier ?? 0)]),
+      eyes ??= [...(ME ? [[hex(ME), SMALL ? SS.smallSight(ME.tier ?? 0, SMALL) : SIGHT.village(ME.tier ?? 0)]] : []),
+        ...nationAnchors({ villages: [...held].flatMap(([k, own]) => own.flatMap((f, s) => (allies.includes(f) ? [{ p: provinces.get(k).p, q: provinces.get(k).q, tile: provinces.get(k).sites[s], tier: 0 }] : []))) }).map(a => [a, a.radius]),
         ...(SMALL && ME ? [...LAND.tiles.values()].map(x => [hex(x), SMALL.ownTileSight]) : []),
         ...[...provinces.values()].flatMap(pv => pv.entries.filter(e => e.state === ES.ROSTER && e.troops > 0 && holdingOfHost(e.id) === ME).map(e => [tileHex(pv.p, pv.q, e.tile), e.unit === R.SCOUT ? SIGHT.scout : SIGHT.host]))];
       const h = hex(at);

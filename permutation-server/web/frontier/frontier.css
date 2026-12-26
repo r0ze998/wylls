@@ -2663,6 +2663,9 @@ body[data-kind="wait"] .plate .plate-go[data-act="join-open"] { display: none; }
      1280 / 1366 px. The rule further down that hides the column under a card was undone for this panel by the "stays"
      rule above; while a card is open it is hidden with the rest of the column, and back when the card closes */
   body[data-hand="village"]:has(#hand-pop[data-mode="card"]:not([hidden])) .rail .waitp { visibility: hidden; }
+  /* (lane6) …and with the bar up the rest of the column, hidden, takes no room: it kept its 113 px, so a short window (1366 × 650,
+     1280 × 640) had "While you wait" pushed up over "Search the map" and "Start over", with those 113 px empty under it */
+  body:not(.dpl-sideways-ok):not([data-live-wait])[data-hand="village"] .rail > :not(.waitp) { display: none; }
   /* the corners stand above the bar's rows (it is taller than the dock) */
   body[data-hand="village"] :is(.rail, .minimap, .map-tools), body[data-hand="host"] :is(.rail, .minimap, .map-tools) { bottom: calc(var(--hand-h, 118px) + 2 * var(--edge)); }
   .hand { max-width: calc(100vw - 2 * var(--edge)); }

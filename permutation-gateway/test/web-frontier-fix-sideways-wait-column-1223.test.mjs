@@ -117,7 +117,8 @@ test('the stylesheet: on the marked page the column cannot stand above the searc
   assert.ok(show > 0 && fix > show);
   assert.equal(css.slice(show, fix).includes('@media'), false, 'the same media block');
   // every rule of the fix needs the mark: a page without livehud.mjs (the demo) is not touched
-  for (const line of css.split('\n').filter(l => l.includes('data-live-wait') || l.includes('--live-under'))) assert.match(line, /^\s*body\[data-live-wait\]/, line.trim().slice(0, 80));
+  // (lane6, 2026-12-26: a rule that leaves the marked page out, `:not([data-live-wait])`, is not of the fix)
+  for (const line of css.split('\n').filter(l => l.replaceAll(':not([data-live-wait])', '').includes('data-live-wait') || l.includes('--live-under'))) assert.match(line, /^\s*body\[data-live-wait\]/, line.trim().slice(0, 80));
 });
 
 test('livehud.mjs: the mark and the length are set each pass; the bar, a card and the test world\'s note are answered before the frame is painted', () => {
