@@ -202,7 +202,7 @@ function world() {
     // (solo-war-p2: the war's pacts — screens/pactworld.mjs, built as frontier/demo-pacts.js — fetched only in the war)
     if (WAR) WAR_OPT.pacts = (await import('./demo-pacts.js')).attachPacts;
     W.setLiveStorage(true);
-    const live = createLive({ viewer: v, stage: 'none', opening: true, water: WATER_ON, territory: true, nations: true, landUpkeep: true, landClaim: true, travelers: true, camps: true, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, turn: DEMO.turnSecs, delay: DEMO.delaySecs, smallStart: true, mapChanges, ...WAR_OPT, landMs: DEMO.landMs, ...ECON_OPT, quota: false });
+    const live = createLive({ viewer: v, stage: 'none', opening: true, water: WATER_ON, territory: true, nations: true, landUpkeep: true, landClaim: true, travelers: true, camps: true, quota: false, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, turn: DEMO.turnSecs, delay: DEMO.delaySecs, smallStart: true, mapChanges, ...WAR_OPT, landMs: DEMO.landMs, ...ECON_OPT });
     return { v, live };
   })();
   return made;

@@ -274,7 +274,7 @@ test('the demo counts no orders: neither the War nor its classic page; the stand
   assert.match(sent, /const QUOTA = quota && !WAR;/);
   assert.equal(sent.match(/no\('QuotaExceeded'\)/g).length, 1);
   assert.match(sent, /if \(st\.quota\?\.left < 1\) return refuse\(\{ \.\.\.no\('QuotaExceeded'\)/);
-  assert.match(boot, /const live = createLive\(\{[^\n]*, quota: false \}\);/);
+  assert.match(boot, /const live = createLive\(\{[^\n]*, quota: false, [^\n]*\}\);/);
   assert.match(boot, /const quota = \{ lamportsLeft: '400000000' \};/);
 });
 

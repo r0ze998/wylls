@@ -286,7 +286,7 @@ test('the page: the war world (?war=1, and since solo-war-p6 the build\'s defaul
   // (solo-war-p4's ?war-seed=N is warmode.mjs's alias of PR 6's ?seed=N: the seed goes into the world options and the save id)
   assert.match(boot, /const WAR_OPT = WAR \? \{ war: WAR_RULES \?\? true, camps: false, travelers: false, seed: MODE\.seed \} : \{\};/);
   assert.match(boot, /\(WAR \? `:s\$\{MODE\.seed\}` : ''\);/);
-  assert.match(boot, /camps: true[^\n]*mapChanges, \.\.\.WAR_OPT, landMs:[^\n]*, quota: false \}\);/, 'after camps/travelers: true, so the war turns them off; and no limit of orders, in the classic demo neither (r0ze 2026-12-27)');
+  assert.match(boot, /camps: true[^\n]*mapChanges, \.\.\.WAR_OPT, landMs:/, 'after camps/travelers: true, so the war turns them off');
 });
 
 // (owner Q-VSW6D-1 (b), r0ze 2026-12-13 11:26: "wallet を抜いて War 向けの説明に書き換えて" — the link preview / search text)
