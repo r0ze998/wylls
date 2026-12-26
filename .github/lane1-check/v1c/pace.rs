@@ -331,6 +331,7 @@ struct Chain {
     herald: (usize, bool, Duration),
     /// `(calls, 429s)` per method.
     calls: BTreeMap<String, (u64, u64)>,
+    asked: Vec<(Duration, String, bool)>,
     /// `(landed, failed, transactions with one)` per instruction.
     writes: BTreeMap<Ix, (u64, u64, u64)>,
     /// How often the program answered with this code.
@@ -353,7 +354,8 @@ struct Chain {
     slow: Duration,
     /// How much later still the anchors of one turn do.
     late: (u32, Duration),
-    /// Until then the Reveals of one turn's marches get lost.
+    /// For how long after its anchor the Reveals of one turn's marches get
+    /// lost.
     lost: (u32, Duration),
     /// When each anchor landed, by turn and region.
     opened: Vec<((u32, u8), Duration)>,
@@ -1068,6 +1070,7 @@ impl Chain {
         let (takes, trip) = self.takes(method, now);
         let n = self.calls.entry(method.into()).or_default();
         n.0 += 1;
+        self.asked.push((now, method.to_string(), takes));
         if !takes {
             n.1 += 1;
             let wait = ("retry-after".to_string(), LIMIT_FOR.as_secs().to_string());
@@ -1181,8 +1184,11 @@ impl Chain {
                 for ix in t.message.instructions.iter() {
                     if body::tag_of(&ix.data).ok() == Some(Ix::Reveal) {
                         let d = body::Reveal::decode(&ix.data).expect("Reveal");
-                        let turn = self.marches[march_of(&d)].arrive;
-                        arrives &= turn != self.lost.0 || now >= self.lost.1;
+                        if self.marches[march_of(&d)].arrive == self.lost.0 {
+                            let of = |o: &&((u32, u8), Duration)| o.0 .0 == self.lost.0;
+                            let opened = self.opened.iter().find(of).expect("an anchor").1;
+                            arrives &= now >= opened + self.lost.1;
+                        }
                         let what = ["lost on its way", "sent"][usize::from(arrives)];
                         self.marches[march_of(&d)].tries.push((now, what.into()));
                     }
@@ -1489,6 +1495,7 @@ fn chain(n: usize, orders: u32, marching: u32, age: u32, archive_after: i64) -> 
         bursts: HashMap::new(),
         herald: (0, false, Duration::ZERO),
         calls: BTreeMap::new(),
+        asked: vec![],
         writes: BTreeMap::new(),
         codes: BTreeMap::new(),
         through: vec![Duration::ZERO; settled_to as usize],
@@ -1652,7 +1659,6 @@ impl Run {
         tokio::time::sleep(TURN * age).await;
         let mut k = keeper(&node, journal, store.as_deref());
         fill(&node, &k);
-        let _ = crate::clock::T0.set(node.chain().t0);
         k.start().await.unwrap();
         Run {
             node,
@@ -1700,7 +1706,6 @@ impl Run {
                 }
             }
             let took = self.node.now() - began;
-            self.trace();
             for (name, ms, _) in &phases {
                 *self.parts.entry(*name).or_default() += *ms;
             }
@@ -1738,8 +1743,6 @@ impl Run {
         let left = at.saturating_sub(self.node.now());
         let over = tokio::time::timeout(left, self.until(at + TURN)).await;
         assert!(over.is_err(), "it was to die at {at:?}");
-        self.trace();
-        crate::clock::trace(format!("DIES, held {:?}", self.k.engine.held_keys()));
         self.starts_again(gone).await;
     }
 
@@ -1753,19 +1756,7 @@ impl Run {
         let feed = self.k.port.feed.as_mut().expect("a polled feed");
         let kept = feed.get_mut().len();
         self.node.chain().forget(kept);
-        let adopted = self.k.start().await.unwrap();
-        crate::clock::trace(format!("STARTED, on their way {adopted}, held {:?}", self.k.engine.held_keys()));
-    }
-
-    fn trace(&self) {
-        let mut c = self.node.chain();
-        c.advance();
-        let n = |k: &Address| u32_at(&c.accounts[k].data, l::province::RESOLVED_NEXT);
-        let mut by: BTreeMap<(bool, u32), usize> = BTreeMap::new();
-        for (i, k) in c.provinces.iter().enumerate() {
-            *by.entry((i >= 37, n(k))).or_default() += 1;
-        }
-        crate::clock::trace(format!("  = settled up to (outer, next turn): {by:?}"));
+        self.k.start().await.unwrap();
     }
 
     /// Gives every funder `each`; 0 takes the turn wallets' money, too.
@@ -1900,6 +1891,11 @@ impl Run {
             .map(|(name, ms, _)| format!("{name} {} s", ms / 1000))
             .collect();
         say(&format!("  the longest pass: {}", longest.join(", ")));
+        drop(c);
+        for l in self.columns() {
+            say(&l);
+        }
+        let c = self.node.chain();
         let parts = self.parts.iter().filter(|p| *p.1 >= 1000);
         let parts: Vec<String> = parts
             .map(|(name, ms)| format!("{name} {}", a_turn(ms / 1000)))
@@ -2001,6 +1997,67 @@ impl Run {
             since(done(b)),
             passes.join(", ")
         )
+    }
+
+    /// (throwaway) the calls around the slowest march
+    fn columns(&self) -> Vec<String> {
+        let now = self.node.now();
+        let c = self.node.chain();
+        let opened: HashMap<(u32, u8), Duration> = c.opened.iter().copied().collect();
+        let of = |m: &March| {
+            let at = *opened.get(&(m.arrive, m.region()))?;
+            let landed = m.revealed.or((now >= at + WINDOW).then_some(at + WINDOW))?;
+            Some((landed - at, at, m.arrive))
+        };
+        let Some((most, at, turn)) = c.marches.iter().filter(|m| m.left).filter_map(of).max()
+        else {
+            return vec![];
+        };
+        let mut lines = vec![format!(
+            "CALLS around turn {turn}, slowest {} s",
+            most.as_secs()
+        )];
+        for method in METHODS.map(|m| m.0) {
+            let mut cells = vec![];
+            for n in 0..33u32 {
+                let from =
+                    (at + Duration::from_secs(10) * n).saturating_sub(Duration::from_secs(30));
+                let within = c.asked.iter().filter(|a| {
+                    a.1 == method && a.0 >= from && a.0 < from + Duration::from_secs(10)
+                });
+                let (mut ok, mut busy) = (0, 0);
+                for a in within {
+                    if a.2 {
+                        ok += 1
+                    } else {
+                        busy += 1
+                    }
+                }
+                cells.push(match (ok, busy) {
+                    (0, 0) => ".".into(),
+                    (ok, 0) => format!("{ok}"),
+                    (ok, busy) => format!("{ok}!{busy}"),
+                });
+            }
+            lines.push(format!("CALLS {method:>23} {}", cells.join(" ")));
+        }
+        let mut revealed = [0u32; 33];
+        for m in c.marches.iter().filter(|m| m.left && m.arrive == turn) {
+            if let Some(r) = m.revealed {
+                let n = (r + Duration::from_secs(30)).saturating_sub(at).as_secs() / 10;
+                if n < 33 {
+                    revealed[n as usize] += 1
+                }
+            }
+        }
+        lines.push(format!(
+            "CALLS {:>23} {}",
+            "revealed",
+            revealed
+                .map(|n| if n == 0 { ".".into() } else { n.to_string() })
+                .join(" ")
+        ));
+        lines
     }
 
     /// What was tried for the march that was revealed last in its window, and
@@ -2241,35 +2298,43 @@ async fn fkc_pace_late_landings_lose_no_march() {
 
 /// The keeper stays with the marches of one turn, whose Reveals get lost. The
 /// anchor of the next turn was sent with the first one's and lands meanwhile:
-/// its marches are revealed then, and do not wait for the others.
+/// its marches are revealed then, and do not wait for the others. So it is for
+/// turns that lie behind the keeper's window, too: it does not keep their
+/// anchors, and has to ask for this one again.
 #[tokio::test(start_paused = true)]
 async fn fkc_pace_a_late_anchor_is_seen_while_others_are_revealed() {
-    let mut r = Run::start(67, ORDERS).await;
-    r.until(TURN * 5).await;
-    tokio::time::sleep(TURN * 3).await;
-    let back = r.node.now();
-    {
-        let mut c = r.node.chain();
-        c.late = (6, Duration::from_secs(45));
-        c.lost = (5, back + Duration::from_secs(200));
+    for away in [3, 262] {
+        // (three marches a turn, to one place, and no other order)
+        let mut r = Run::with(67, 3, 3).await;
+        r.until(TURN * 5).await;
+        tokio::time::sleep(TURN * away).await;
+        {
+            let mut c = r.node.chain();
+            c.late = (6, Duration::from_secs(45));
+            c.lost = (5, Duration::from_secs(150));
+        }
+        // When each march of `turn` was revealed, counted from its anchor.
+        let of = |r: &Run, turn: u32| -> Vec<Duration> {
+            let c = r.node.chain();
+            let opened: HashMap<(u32, u8), Duration> = c.opened.iter().copied().collect();
+            let marches = c.marches.iter().filter(|m| m.left && m.arrive == turn);
+            let after = marches.filter_map(|m| Some(m.revealed? - opened[&(turn, m.region())]));
+            after.collect()
+        };
+        let last = r.node.now() + TURN * 12;
+        while of(&r, 5).len() + of(&r, 6).len() < 6 && r.node.now() < last {
+            r.until(r.node.now() + TURN).await;
+        }
+        let (busy, late) = (of(&r, 5), of(&r, 6));
+        say(&format!("  away for {away} turns: {busy:?}, then {late:?}"));
+        assert_eq!((busy.len(), late.len()), (3, 3), "{away}");
+        assert!(
+            busy.iter().all(|a| *a >= Duration::from_secs(150)),
+            "{away}"
+        );
+        assert!(late.iter().all(|a| *a < Duration::from_secs(60)), "{away}");
+        r.check();
     }
-    r.until(back + TURN).await;
-    let of = |turn: u32| {
-        let c = r.node.chain();
-        let opened: HashMap<(u32, u8), Duration> = c.opened.iter().copied().collect();
-        let marches = c.marches.iter().filter(|m| m.left && m.arrive == turn);
-        let after = marches.map(|m| {
-            let opened = opened[&(turn, m.region())];
-            (opened - back, m.revealed.expect("revealed") - opened)
-        });
-        after.collect::<Vec<_>>()
-    };
-    say(&format!("  turn 5: {:?}\n  turn 6: {:?}", of(5), of(6)));
-    let first = of(5).iter().map(|m| m.1).min().expect("marches");
-    assert!(first > Duration::from_secs(120), "the others keep it busy");
-    let last = of(6).iter().map(|m| m.1).max().expect("marches");
-    assert!(last < Duration::from_secs(60), "{last:?}");
-    r.check();
 }
 
 /// Windows are open when a part of a pass ends: their anchors landed after the

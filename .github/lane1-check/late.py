@@ -23,6 +23,10 @@ for d in sorted(p for p in base.iterdir() if p.is_dir()):
             if re.match(r'  turn [56]: |thread .*panicked', line) and (len(runs) <= 8 or 'panicked' in line): print('   ', f.name, line[:300])
         if 'test result: ok' not in r:
             i = r.find('panicked'); print('   NOT OK', f.name, r[i:i + 260].replace('\n', ' '))
+    said = [r for r in runs if '\nCALLS around' in r]
+    slow = lambda r: (int((re.findall(r'and (\d+) lost', r) or ['0'])[-1]), int((re.findall(r'most (\d+) s after their', r) or ['0'])[-1]))
+    for r in sorted(said, key=slow, reverse=True)[:4]:
+        print('\n'.join('   ' + l[:330] for l in r.splitlines() if l.startswith('CALLS') or 'the slowest: march' in l))
     if sys.argv[2] == 't':
         worst = max(runs, key=lambda r: (int((re.findall(r'and (\d+) lost', r) or ['0'])[-1]), int((re.findall(r'most (\d+) s after their', r) or ['0'])[-1])))
         said = [l for l in worst.splitlines() if 'marches:' in l or 'the slowest:' in l or 'longest pass' in l]

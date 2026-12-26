@@ -353,7 +353,8 @@ struct Chain {
     slow: Duration,
     /// How much later still the anchors of one turn do.
     late: (u32, Duration),
-    /// Until then the Reveals of one turn's marches get lost.
+    /// For how long after its anchor the Reveals of one turn's marches get
+    /// lost.
     lost: (u32, Duration),
     /// When each anchor landed, by turn and region.
     opened: Vec<((u32, u8), Duration)>,
@@ -1181,8 +1182,11 @@ impl Chain {
                 for ix in t.message.instructions.iter() {
                     if body::tag_of(&ix.data).ok() == Some(Ix::Reveal) {
                         let d = body::Reveal::decode(&ix.data).expect("Reveal");
-                        let turn = self.marches[march_of(&d)].arrive;
-                        arrives &= turn != self.lost.0 || now >= self.lost.1;
+                        if self.marches[march_of(&d)].arrive == self.lost.0 {
+                            let of = |o: &&((u32, u8), Duration)| o.0 .0 == self.lost.0;
+                            let opened = self.opened.iter().find(of).expect("an anchor").1;
+                            arrives &= now >= opened + self.lost.1;
+                        }
                         let what = ["lost on its way", "sent"][usize::from(arrives)];
                         self.marches[march_of(&d)].tries.push((now, what.into()));
                     }
@@ -2225,35 +2229,43 @@ async fn fkc_pace_late_landings_lose_no_march() {
 
 /// The keeper stays with the marches of one turn, whose Reveals get lost. The
 /// anchor of the next turn was sent with the first one's and lands meanwhile:
-/// its marches are revealed then, and do not wait for the others.
+/// its marches are revealed then, and do not wait for the others. So it is for
+/// turns that lie behind the keeper's window, too: it does not keep their
+/// anchors, and has to ask for this one again.
 #[tokio::test(start_paused = true)]
 async fn fkc_pace_a_late_anchor_is_seen_while_others_are_revealed() {
-    let mut r = Run::start(67, ORDERS).await;
-    r.until(TURN * 5).await;
-    tokio::time::sleep(TURN * 3).await;
-    let back = r.node.now();
-    {
-        let mut c = r.node.chain();
-        c.late = (6, Duration::from_secs(45));
-        c.lost = (5, back + Duration::from_secs(200));
+    for away in [3, 262] {
+        // (three marches a turn, to one place, and no other order)
+        let mut r = Run::with(67, 3, 3).await;
+        r.until(TURN * 5).await;
+        tokio::time::sleep(TURN * away).await;
+        {
+            let mut c = r.node.chain();
+            c.late = (6, Duration::from_secs(45));
+            c.lost = (5, Duration::from_secs(150));
+        }
+        // When each march of `turn` was revealed, counted from its anchor.
+        let of = |r: &Run, turn: u32| -> Vec<Duration> {
+            let c = r.node.chain();
+            let opened: HashMap<(u32, u8), Duration> = c.opened.iter().copied().collect();
+            let marches = c.marches.iter().filter(|m| m.left && m.arrive == turn);
+            let after = marches.filter_map(|m| Some(m.revealed? - opened[&(turn, m.region())]));
+            after.collect()
+        };
+        let last = r.node.now() + TURN * 12;
+        while of(&r, 5).len() + of(&r, 6).len() < 6 && r.node.now() < last {
+            r.until(r.node.now() + TURN).await;
+        }
+        let (busy, late) = (of(&r, 5), of(&r, 6));
+        say(&format!("  away for {away} turns: {busy:?}, then {late:?}"));
+        assert_eq!((busy.len(), late.len()), (3, 3), "{away}");
+        assert!(
+            busy.iter().all(|a| *a >= Duration::from_secs(150)),
+            "{away}"
+        );
+        assert!(late.iter().all(|a| *a < Duration::from_secs(60)), "{away}");
+        r.check();
     }
-    r.until(back + TURN).await;
-    let of = |turn: u32| {
-        let c = r.node.chain();
-        let opened: HashMap<(u32, u8), Duration> = c.opened.iter().copied().collect();
-        let marches = c.marches.iter().filter(|m| m.left && m.arrive == turn);
-        let after = marches.map(|m| {
-            let opened = opened[&(turn, m.region())];
-            (opened - back, m.revealed.expect("revealed") - opened)
-        });
-        after.collect::<Vec<_>>()
-    };
-    say(&format!("  turn 5: {:?}\n  turn 6: {:?}", of(5), of(6)));
-    let first = of(5).iter().map(|m| m.1).min().expect("marches");
-    assert!(first > Duration::from_secs(120), "the others keep it busy");
-    let last = of(6).iter().map(|m| m.1).max().expect("marches");
-    assert!(last < Duration::from_secs(60), "{last:?}");
-    r.check();
 }
 
 /// Windows are open when a part of a pass ends: their anchors landed after the
