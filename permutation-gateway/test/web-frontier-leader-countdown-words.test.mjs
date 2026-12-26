@@ -6,6 +6,9 @@
 // over the rival's castle. They now read one flag, warvisuals.mjs lateToWin = #773's rule (clock.mjs pastWarTurns: = turns
 // left → number, +1 → words) against #775's source (the goal record's own war.left). Counts that fit stay numbers and keep
 // the push; outside the War (no turn terms) nothing changes.
+// (r0ze 2026-12-27: "cannot win this way" / 「この道では勝てません」, and only when it is true. A count longer than the war says
+// that the way cannot be completed; the ranking at the war's end may still make the same nation the winner by the same way — two
+// of 36 matches did after "cannot win". Then the page says "the final ranking decides" / 「最後の順位で決まります」.)
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../screens/world.mjs';
@@ -48,8 +51,11 @@ async function checkRec() {
   }
   assert.fail('a rival came into check on the flag castles in this match');
 }
-/** Record `g` with the war's left (the goal record's war.left, #775's source) set to `left`. */
-const atLeft = (g, left) => ({ ...g, war: { ...g.war, left } });
+/** Record `g` with `left` turns still to play: the war's own count (the goal record's war.left, #775's source), and the match's length with it. */
+const atLeft = (g, left) => ({ ...g, war: { ...g.war, left, rules: { ...g.war.rules, matchBells: g.turn - g.posted + left } } });
+/** … in which the only thing nobody can lose any more is `share` of nation `by`'s great work: a way that gives less at the war's end cannot win on time either (demowar.mjs outOfReach). */
+const withWork = (g, share, by) => ({ ...g, science: { ...g.science, known: g.science.known.map(() => 0) }, economy: { ...g.economy, sites: g.economy.sites.map(s => ({ ...s, share: s.nation === by ? share : 0 })) } });
+const other = r => (r.nation === 0 ? 1 : 0);
 
 test('lateToWin / threatRows: = the war\'s left → a number (late false), +1 → late; the record\'s war.left, not the page clock; off outside the War', async () => {
   const { g, r } = await checkRec();
@@ -70,20 +76,26 @@ test('lateToWin / threatRows: = the war\'s left → a number (late false), +1 �
   assert.equal(WV.livingStages(atLeft(g, L)).late.territory[r.nation], false);
 });
 
-test('the strip badge: = left → "about to win · N turns left"; +1 → "‼ Dunmar 3/3 · cannot win this war" (EN + JA), no count', async () => {
+test('the strip badge: = left → "about to win · N turns left"; +1 → "‼ Dunmar 3/3 · cannot win this way", or "the final ranking decides" while that can still make it win (EN + JA), no count', async () => {
   const { g, r } = await checkRec();
   const L = r.left, who = name(r.nation);
   warOn();
-  const fit = WV.threatRows(atLeft(g, L)).find(x => x.path === 'territory'), late = WV.threatRows(atLeft(g, L - 1)).find(x => x.path === 'territory');
+  const row = a => WV.threatRows(a).find(x => x.path === 'territory');
+  const fit = row(atLeft(g, L)), late = row(withWork(atLeft(g, L - 1), 0.95, other(r))), open = row(withWork(atLeft(g, L - 1), 0, other(r)));
+  assert.deepEqual([fit.late, fit.out, late.late, late.out, open.late, open.out], [false, false, true, true, true, false]);
   const txt = h => h.replace(/<[^>]+>/g, '');
   assert.equal(txt(stripBadge(fit, { name, l: 'en' })), `‼${who} about to win · ${L} turn${L === 1 ? '' : 's'} left`);
   assert.equal(txt(stripBadge(fit, { name: n => JA[n], l: 'ja' })), `‼${JA[r.nation]} 勝利目前 · あと${L}ターン`);
   assert.doesNotMatch(stripBadge(fit, { name, l: 'en' }), /data-wf-late/);
   const en = stripBadge(late, { name, l: 'en' }), ja = stripBadge(late, { name: n => JA[n], l: 'ja' });
-  assert.equal(txt(en), `‼${who} 3/3 · cannot win this war`);
-  assert.equal(txt(ja), `‼${JA[r.nation]} 3/3 · この戦争のあいだには勝てません`);
+  assert.equal(txt(en), `‼${who} 3/3 · cannot win this way`);
+  assert.equal(txt(ja), `‼${JA[r.nation]} 3/3 · この道では勝てません`);
   assert.match(en, /data-wf="check" data-wf-late="1"/);
-  for (const h of [en, ja]) { assert.doesNotMatch(h, new RegExp(`\\b${L}\\b`)); assert.doesNotMatch(h, /about to win|勝利目前|turns? left|あと/); }
+  const en2 = stripBadge(open, { name, l: 'en' }), ja2 = stripBadge(open, { name: n => JA[n], l: 'ja' });
+  assert.equal(txt(en2), `‼${who} 3/3 · the final ranking decides`);
+  assert.equal(txt(ja2), `‼${JA[r.nation]} 3/3 · 最後の順位で決まります`);
+  assert.doesNotMatch(en2, /data-wf-late/, 'a nation that may still win is not dimmed');
+  for (const h of [en, ja, en2, ja2]) { assert.doesNotMatch(h, new RegExp(`\\b${L}\\b`)); assert.doesNotMatch(h, /about to win|勝利目前|turns? left|あと/); }
 });
 
 test('the top banner: = left → "wins … in N turns / Stop the leader"; +1 → words, the progress, no "Stop the leader", ranked as near (EN + JA)', async () => {
@@ -91,24 +103,30 @@ test('the top banner: = left → "wins … in N turns / Stop the leader"; +1 →
   const L = r.left, who = name(r.nation);
   warOn();
   // the moment of crossing into check, as warEvents tells it from two looks' stages
-  const before = { ...g, war: { ...g.war } }, ev = left => {
-    const a = atLeft(before, left), s1 = WV.livingStages(a);
+  const before = { ...g, war: { ...g.war } }, ev = (left, share = null) => {
+    const a = share === null ? atLeft(before, left) : withWork(atLeft(before, left), share, other(r)), s1 = WV.livingStages(a);
     const s0 = { ...s1, level: { ...s1.level, territory: s1.level.territory.map((x, n) => (n === r.nation ? 'near' : x)) } };
     return WV.warEvents({ ...a, pact: a.pact ?? { log: [] } }, { ...a, pact: a.pact ?? { log: [] } }, s0, s1).find(e => e.kind === 'check' && e.nation === r.nation);
   };
-  const fitE = ev(L), lateE = ev(L - 1);
-  assert.equal(fitE.late, false); assert.equal(lateE.late, true);
+  const fitE = ev(L), lateE = ev(L - 1, 0.95), openE = ev(L - 1, 0);
+  assert.deepEqual([fitE.late, fitE.out, lateE.late, lateE.out, openE.late, openE.out], [false, false, true, true, true, false]);
   const fit = WV.bannerWords(fitE, { name, l: 'en' }), late = WV.bannerWords(lateE, { name, l: 'en' }), lateJa = WV.bannerWords(lateE, { name: n => JA[n], l: 'ja' });
   assert.equal(fit.title, `${who} wins by the flag castles in ${L} turn${L === 1 ? '' : 's'}`);
   assert.equal(fit.sub, WV.WAR_TEXT.en.stop); assert.equal(fit.tone, 'check');
   assert.match(WV.bannerWords(fitE, { name: n => JA[n], l: 'ja' }).title, new RegExp(`${JA[r.nation]}が旗城で勝利まであと${L}ターン`));
-  assert.equal(late.title, `${who} cannot win by the flag castles before the war ends`);
-  assert.equal(lateJa.title, `${JA[r.nation]}は旗城では、この戦争のあいだには勝てません`);
+  assert.equal(late.title, `${who} cannot win by the flag castles`);
+  assert.equal(lateJa.title, `${JA[r.nation]}は、旗城の道では勝てません`);
   assert.equal(late.sub, '3/3'); assert.equal(lateJa.sub, '3/3');
   assert.equal(late.tone, 'near'); assert.equal(lateJa.tone, 'near');
-  for (const w of [late, lateJa]) assert.doesNotMatch(`${w.title} ${w.sub}`, /Stop the leader|首位を止めよう|\d+ turns?|あと\d/);
+  // … and while the final ranking can still make it the winner: what it is, and what decides — no "cannot win"
+  const open = WV.bannerWords(openE, { name, l: 'en' }), openJa = WV.bannerWords(openE, { name: n => JA[n], l: 'ja' });
+  assert.deepEqual([open.title, open.sub, open.tone], [`${who} is closing in on a win by the flag castles (3/3)`, 'the final ranking decides', 'near']);
+  assert.deepEqual([openJa.title, openJa.sub, openJa.tone], [`${JA[r.nation]}が旗城で勝利に近づいている（3/3）`, '最後の順位で決まります', 'near']);
+  assert.equal(WV.bannerWords({ ...openE, own: true }, { name, l: 'en' }).title, 'You are closing in on a win by the flag castles (3/3)');
+  for (const w of [late, lateJa, open, openJa]) assert.doesNotMatch(`${w.title} ${w.sub}`, /Stop the leader|首位を止めよう|\d+ turns?|あと\d/);
   // the player's own countdown past the war says words too
-  assert.equal(WV.bannerWords({ ...lateE, own: true }, { name, l: 'en' }).title, 'You cannot win by the flag castles before the war ends');
+  assert.equal(WV.bannerWords({ ...lateE, own: true }, { name, l: 'en' }).title, 'You cannot win by the flag castles');
+  assert.equal(WV.bannerWords({ ...lateE, own: true }, { name: n => JA[n], l: 'ja' }).title, 'あなたは、旗城の道では勝てません');
   // order: a check that fits outranks a betrayal; a late one does not (it is news, not the alarm)
   const betray = { kind: 'betray', bell: 1, a: 1, b: 4, own: false };
   assert.equal(WV.pickBanner([betray, fitE]).kind, 'check');

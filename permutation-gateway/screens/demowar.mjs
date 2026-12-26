@@ -11,6 +11,7 @@
 // then by its territory tiles, then the same rank (1, 1, 3 …).
 
 import { PATH_KEYS } from './demowin.mjs';
+import { countStart } from './demoexplore.mjs';
 
 /**
  * The war's numbers. The five path objects are OVERRIDES passed into each path's own rules (DEMO_GOAL, DEMO_SCIENCE,
@@ -154,6 +155,44 @@ export function timeoutRanks(g, tiles = [], nations = 6) {
   rows.sort((a, b) => b.frac - a.frac || b.tiles - a.tiles || a.nation - b.nation);
   rows.forEach((r, i) => { const p = rows[i - 1]; r.rank = p && p.frac === r.frac && p.tiles === r.tiles ? p.rank : i + 1; });
   return rows;
+}
+
+/**
+ * (r0ze 2026-12-27: "cannot win this way" is said only when it is true) The most `path` can still give nation `n` when the match
+ * is over on time (pathFracs' own measure), whatever happens until then: a castle held long by the last turn 1, every other one of
+ * the need a half — one taken to the end counts half; the marker from the turn it counts from (demoexplore.mjs countStart) to the
+ * last; a council streak as it stands once no council meets again. 1 where nothing bounds it. A place taken but not judged yet is
+ * the nation's from the turn of its arrival on: the first turn the world has still to judge (`judgeNext`), up to two before the dial's. Pure.
+ */
+export function mostAtEnd(g, n, path) {
+  const end = g.posted + g.war.rules.matchBells, first = Number.isInteger(g.judgeNext) ? Math.min(g.turn, g.judgeNext) : g.turn;
+  if (path === 'territory') {
+    const need = Number(g.need) || 0, hold = Number(g.rules?.holdBells) || 0;
+    if (!need || Math.max(first, g.posted + (Number(g.rules?.countFrom) || 0)) + hold <= end) return 1;   // (a castle taken now can still be held long)
+    const long = Math.min(need, ((g.progress ?? []).find(x => x.nation === n)?.castles ?? []).filter(c => c.longAt <= end).length);
+    return (long + 0.5 * (need - long)) / need;
+  }
+  if (path === 'exploration') {
+    const x = g.exploration, hold = Number(x?.rules?.holdBells) || 0;
+    return hold > 0 ? Math.max(0, Math.min(1, (end - countStart(x, x.holder === n && Number.isInteger(x.since) ? x.since : first)) / hold)) : 1;
+  }
+  if (path === 'diplomacy') {
+    const d = g.diplomacy, last = d?.nextSession - d?.rules?.sessionEvery;
+    if (!(d?.nextSession > end) || !((d.sessions ?? []).some(s => s.bell === last) || last < d.start + d.rules.firstSession)) return 1;
+    return d.streak?.nation === n ? Math.min(1, d.streak.count / d.rules.needStreak) : 0;
+  }
+  return 1;
+}
+/**
+ * (r0ze 2026-12-27) Whether nation `n`, which can no longer complete `path` before the match is over, cannot win by it on time either
+ * (timeoutRanks): the most it can still have there is less than what some nation has for certain — a tech known and a great
+ * work's share are never lost again. (Less, not equal: a tie is broken by land.) Pure.
+ */
+export function outOfReach(g, n, path) {
+  if (!g?.war || g.result || ![g.posted, g.turn, g.war.rules?.matchBells].every(Number.isInteger)) return false;
+  let sure = 0;
+  for (let m = 0; m < 6; m++) for (const x of pathFracs(g, m)) if (x.path === 'science' || x.path === 'economy') sure = Math.max(sure, x.frac);
+  return mostAtEnd(g, n, path) < sure;
 }
 
 /**

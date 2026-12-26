@@ -616,7 +616,9 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
     /** The record's part (the goal record's `pact`): the exile vote; the personas only once the match is over. */
     record(b) {
       const at = GOAL.posted === null ? null : GOAL.posted + (WAR.exileAt ?? 45);
-      return { exileVote: { at, mine: S.exile.player, result: S.exile.result ? { ...S.exile.result, votes: { ...S.exile.result.votes }, counts: [...S.exile.result.counts] } : null },
+      return { // (r0ze 2026-12-27, F2) the army a nation may send for its own castle, for the page's sentence about it (goalwords-late.mjs)
+        home: { troops: PW.homeTroops, leader: PW.homeTroopsLeader, castles: PW.homeLeader, until: PW.homeUntil },
+        exileVote: { at, mine: S.exile.player, result: S.exile.result ? { ...S.exile.result, votes: { ...S.exile.result.votes }, counts: [...S.exile.result.counts] } : null },
         // (Pot PR 2: every seat's simulated past — `{rate, matches}`; the player's {null, 0} — the offer line's and PR 5's mask)
         ...(S.rep ? { rep: S.rep.map(x => ({ ...x })) } : {}),
         ...(GOAL.result && S.personas ? { personas: [...S.personas] } : {}),

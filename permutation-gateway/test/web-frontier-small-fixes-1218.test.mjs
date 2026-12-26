@@ -21,7 +21,8 @@ import * as turnlist from '../../permutation-server/web/frontier/hud/turnlist.mj
 import { demoEnded } from '../../permutation-server/web/frontier/onboarding.mjs';
 import { warRecord, endBell, DEMO_WAR, worldLeft } from '../screens/demowar.mjs';
 import { lateToWin } from '../demo/src/warvisuals.mjs';
-import { cardModel, cardHtml, cardPastWar, warMatch, warStripModel, warStripHtml, TEXT, warLeftOf } from '../demo/src/goalhud.mjs';
+import { cardModel, cardHtml, cardPastWar, warMatch, warStripModel, warStripHtml, TEXT, warLeftOf, takeLateWords } from '../demo/src/goalhud.mjs';
+import { lateWords } from '../demo/src/goalwords-late.mjs';
 
 afterEach(() => { C.setTurnTerms(false); C.setWarLeft(null); setMatch(null); setLang('ja'); });
 const read = rel => readFileSync(new URL(rel, import.meta.url), 'utf8');
@@ -45,7 +46,11 @@ const rec = war => ({
   ],
   leader: 3, nextWave: 125, waveTroops: 400, late: false, result: null, ...(war ? { war } : {}),
 });
-const RIVAL_LATE = { en: 'Rival Dunmar: 3/3 — cannot win this way before the war ends', ja: 'この戦争のあいだには、これでは勝てません' };
+// (r0ze 2026-12-27: what stands there when the count is longer than the war — "cannot win this way" only when it is true, else that
+//  the final ranking decides; this record has no nation that is surely further along, and before the page's late words are here
+//  the line says the castles alone)
+const RIVAL_LATE = { en: 'Rival Dunmar: 3/3 — the final ranking decides', ja: 'ライバル ダンマール：3/3（最後の順位で決まります）' };
+const RIVAL_BARE = { en: '>Rival Dunmar: 3/3<', ja: '>ライバル ダンマール：3/3<' };
 const RIVAL_NUM = { en: 'Rival Dunmar: 3/3 — wins in 10 turns if nothing changes', ja: '10' };
 
 test('D-verify-pr794-2: the War card\'s first paint (turn terms not on yet) says the rival line as it will once they are on', () => {
@@ -53,6 +58,7 @@ test('D-verify-pr794-2: the War card\'s first paint (turn terms not on yet) says
     setLang(l);
     const g = rec({ left: 9, T: 66, rules: { matchBells: 75 } });
     C.setTurnTerms(false);
+    if (l === 'en') { for (const k of ['en', 'ja']) { setLang(k); assert.ok(cardHtml(cardModel(g), TEXT[k]).includes(RIVAL_BARE[k]), `${k}: without the late words`); } takeLateWords(lateWords); setLang(l); }
     const first = cardHtml(cardModel(g), TEXT[l]);
     assert.ok(first.includes(RIVAL_LATE[l]), `${l}: first paint: the late form (record: 9 left, the rival 10)`);
     C.setTurnTerms(true);
@@ -78,7 +84,7 @@ test('D-verify-pr794-2: the classic card (no war record, turn terms off) keeps t
   C.setTurnTerms(true); C.setWarLeft(() => 20);
   for (const [m, n] of [[{ war: { left: 9 } }, 10], [{ war: { left: 9 } }, 9], [{}, 21], [{}, 20], [{ war: { left: null } }, 21]]) assert.equal(cardPastWar(m, n), C.pastWarTurns(n, m.war?.left));
   const src = read('../demo/src/goalhud.mjs');
-  assert.match(src, /cardPastWar\(m, r\.left\) \? t\.rivalLate/);
+  assert.match(src, /cardPastWar\(m, r\.left\) \? \(r\.out \? t\.rivalLate : t\.rivalRank \?\? t\.rival\)/);
   assert.doesNotMatch(src, /pastWarTurns\(r\.left/, 'the card line no longer reads the page\'s turn terms alone');
 });
 

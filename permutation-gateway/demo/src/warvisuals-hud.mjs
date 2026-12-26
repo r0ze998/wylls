@@ -183,7 +183,7 @@ function leftDisc(ctx, x, y, left, px, rim) {
  * The threat marks at the path objects: `objs` = [{x, y, level, left, late, prog, path, nation, stage}] (warvisuals threat ×
  * anchors). rising: one thin amber ring; near: a double ring with four ticks + the progress words; check: a toothed thick
  * ring + the turns left (or "!") big, a light column for science / the marker; victory: a ring of twelve rays.
- * (leader-countdown-words, Q-V775-1 (a)) A check that cannot win this war (`late`): the toothed ring stays (the strip still
+ * (leader-countdown-words, Q-V775-1 (a)) A check that cannot be finished in this war (`late`): the toothed ring stays (the strip still
  * says ‼), the turns-left disc is not drawn — a number longer than the war would contradict the card, and "!" means "one
  * step from a win".
  */
@@ -313,10 +313,10 @@ export function toneMark(tone, statusSvg) {
 /**
  * The strip's badge (pure): a shape for the level (▲ rising, ◆ near, ‼ check), the nation, the turns left.
  * (leader-countdown-words, owner r0ze 2026-12-16 18:31 Q-V775-1 (a)) A check whose turns left are longer than the war's
- * (`r.late`, warvisuals.mjs lateToWin) says its progress and words, not "about to win · N turns left": "‼ Dunmar 3/3 ·
- * cannot win this war" / 「‼ ダンマール 3/3 · この戦争のあいだには勝てません」 (a dimmed badge). (lane6) One castle short, when no
- * hold can end before the war any more, it says the progress alone, dimmed too: not "near a win", and no more than that — the
- * war's last ranking may still name that nation.
+ * (`r.late`, warvisuals.mjs lateToWin) says its progress and words, not "about to win · N turns left". (r0ze 2026-12-27) When it
+ * cannot be first on time by it either (`r.out`): "‼ Dunmar 3/3 · cannot win this way" / 「‼ ダンマール 3/3 · この道では勝てません」
+ * (a dimmed badge); else "‼ Dunmar 3/3 · the final ranking decides" / 「… · 最後の順位で決まります」, not dimmed. (lane6) One castle
+ * short, when no hold can end before the war any more, it says the progress alone, dimmed: not "near a win", and no more than that.
  */
 export function stripBadge(r, { name = n => String(n), l = 'en' } = {}) {
   const t = WAR_TEXT[l] ?? WAR_TEXT.en;
@@ -325,9 +325,9 @@ export function stripBadge(r, { name = n => String(n), l = 'en' } = {}) {
   const late = r.late === true;
   const what = late ? t.prog(r.prog) : t.level[r.level];
   // (lane6: a hold that is complete, or a council that meets this turn, awaits its result — "0 turns left" read as won)
-  const tail = r.level !== 'check' ? '' : late ? ` · ${t.late}` : Number.isInteger(r.left) ? ` · ${r.left === 0 ? t.pending : t.left(r.left)}` : '';
+  const tail = r.level !== 'check' ? '' : late ? ` · ${r.out ? t.late : t.rank}` : Number.isInteger(r.left) ? ` · ${r.left === 0 ? t.pending : t.left(r.left)}` : '';
   const words = `${who}${what ? ` ${what}` : ''}${tail}`;
-  return `<span class="wf-lv" data-wf="${r.level}"${late ? ' data-wf-late="1"' : ''} title="${esc(late ? words : `${who}: ${t.level[r.level]}${tail}`)}"><b aria-hidden="true">${shape}</b>${esc(words)}</span>`;
+  return `<span class="wf-lv" data-wf="${r.level}"${late && (r.out || r.level !== 'check') ? ' data-wf-late="1"' : ''} title="${esc(late ? words : `${who}: ${t.level[r.level]}${tail}`)}"><b aria-hidden="true">${shape}</b>${esc(words)}</span>`;
 }
 
 // ------------------------------------------------------------------ the start

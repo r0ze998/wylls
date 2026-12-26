@@ -251,8 +251,8 @@ export function nextSteps(g, page = {}) {
   for (const r of threats) {
     if (r.nation === null || r.nation === me) continue;
     if (r.level === 'near' || r.level === 'check') near.add(r.nation);
-    // (leader-countdown-words, Q-V775-1 (a): a nation in check that cannot win before the war ends — warvisuals.mjs lateToWin,
-    //  the strip's "cannot win this war" — is not raised as "close to winning")
+    // (leader-countdown-words, Q-V775-1 (a): a nation in check that comes too late for this war — warvisuals.mjs lateToWin, the
+    //  strip's "cannot win this way" or "the final ranking decides" — is not raised as "close to winning")
     if (r.level !== 'check' || r.late || out.some(s => s.sub === 'threat' && s.nation === r.nation)) continue;
     // (lane6: raised only with something to do about it — a council vote bought against it (the goal card's own button), or its
     //  pact card while an alliance (its win is shared) or a joint attack can be offered. From T60 on every button of that card
