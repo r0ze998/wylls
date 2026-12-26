@@ -386,6 +386,7 @@ export const TEXT = {
     canNoHost: 'You have no host now.',
     canReserve: n => `You have ${num(n)} troops in reserve: form a host to answer.`,
     canRest: turn => `Your hosts can march again from turn ${turnNo(turn)}.`,
+    canRestLate: 'Your resting hosts cannot march again in this war.',
     ownRace: parts => `Your own race goes on: ${[].concat(parts).join(', ')}.`,
     ownSci: (k, need) => `science ${k}/${need} techs`,
     ownEco: pct => `great work ${pct}%`,
@@ -710,6 +711,7 @@ export const TEXT = {
     canNoHost: 'いまあなたの軍勢はありません。',
     canReserve: n => `控えに兵${num(n)}がいます。軍勢にすれば応えられます。`,
     canRest: turn => `あなたの軍勢はターン ${turnNo(turn)} からまた進軍できます。`,
+    canRestLate: '休んでいる軍勢は、この戦争ではもう進軍できません。',
     ownRace: parts => `あなたの道は続いています：${[].concat(parts).join('、')}。`,
     ownSci: (k, need) => `科学 技術${k}/${need}`,
     ownEco: pct => `大建造物 ${pct}%`,
@@ -772,7 +774,7 @@ export function takeLateWords(make) {
   late = x;
 }
 /** Whether alert `a` is said with the late words only. */
-const needsLate = a => ['held', 'decides', 'endgame', 'ruin', 'castleIn', 'stoodLost', 'stoodHeld', 'routed'].includes(a.kind) || (a.kind === 'captured' && !!a.late) || ((a.kind === 'dipRival' || a.kind === 'dipChosen') && !!a.last);
+const needsLate = a => ['held', 'decides', 'endgame', 'ruin', 'castleIn', 'stoodLost', 'stoodHeld', 'routed', 'sends'].includes(a.kind) || (a.kind === 'captured' && !!a.late) || ((a.kind === 'dipRival' || a.kind === 'dipChosen') && !!a.last);
 /** Whether alert `a` can be told now: it needs none of the late words, or they are here. */
 export const tellable = a => !!late || !needsLate(a);
 /**
@@ -1802,7 +1804,9 @@ export function stoodGroups(list) {
   }
   return [...out.values()];
 }
-export function goalAlerts(prev, g, attacked = [], { canMarch = false } = {}) {
+/** The orders left at which the page says how many there are (the strip's own number: app.mjs QUOTA_LOW). */
+export const SENDS_LOW = 5;
+export function goalAlerts(prev, g, attacked = [], { canMarch = false, sends = null } = {}) {
   const out = [];
   if (!g || g.posted === null || g.posted === undefined || g.result) return out;
   if (!prev || prev.posted === null || prev.posted === undefined || prev.player !== g.player || prev.posted !== g.posted) return out;
@@ -1854,6 +1858,9 @@ export function goalAlerts(prev, g, attacked = [], { canMarch = false } = {}) {
   //  without a winner ends
   const warLeft = tooLateToHold(g);
   if (warLeft !== null && Number.isInteger(prev.turn) && tooLateToHold(g, prev.turn) === null) out.push({ key: `endgame:${g.posted}`, kind: 'endgame', bell: g.turn, castle: null, left: warLeft, hold: g.rules.holdBells, of: g.war.rules.matchBells });
+  // (lane6) the page's orders of the game day are nearly used up and no day turns before the match is over: once, while there
+  //  are some left to choose for. A phone has no counter of them at all (frontier.css #quota-chip)
+  if (sends && sends.turns === null && sends.left > 0 && sends.left <= SENDS_LOW) out.push({ key: `sends:${g.posted}`, kind: 'sends', bell: g.turn, castle: null, left: sends.left });
   // (lane6, playtest problem 7) the ruins the player's nation dug up: what its village really received, those of one turn
   //  in one notice (the marker's holder reaches every ruin near it at once)
   const dug = new Set(prev.dug ?? dugBy(prev).map(f => f.id)), cache = g.mapChanges?.rules?.ruinCache ?? {};
@@ -2215,18 +2222,20 @@ export const unanswerable = can => !!can && can.hosts === 0 && !(can.reserve >= 
  * (lp44-display, owner Q-LP44-3 (a)) What this player can do now, as the tail of a race warning: no host — the reserve to
  * form, or when 200 troops are paid for, and its own race on another path; hosts all resting — when they march again;
  * a ready host — nothing (the warning's own ask stands). '' without `can`. Pure; the current language.
+ * (lane6: a turn after the war's last one, `can.last`, is said in words, as every wait longer than the war — owner Q-VLN-4 (a),
+ * clock.mjs pastWar —: "from turn 89" stood in a war of 75 turns)
  */
 export function canWords(can, t = T()) {
   if (!can) return '';
-  const out = [];
+  const out = [], late = turn => Number.isInteger(can.last) && turn > can.last;
   if (can.hosts === 0) {
     if (can.reserve >= 100) out.push(t.canReserve(Math.floor(can.reserve / 100) * 100));
     else if (can.troops?.now) out.push(t.canTrainNow(can.troops.n));
-    else if (Number.isInteger(can.troops?.turn)) out.push(t.canTrain(can.troops.n, can.troops.turn));
+    else if (Number.isInteger(can.troops?.turn) && !late(can.troops.turn)) out.push(t.canTrain(can.troops.n, can.troops.turn));
     else out.push(t.canNoHost);
     const own = [can.own?.sci ? t.ownSci(can.own.sci.k, can.own.sci.need) : null, can.own?.eco ? t.ownEco(can.own.eco) : null, can.own?.dip ? t.ownDip(can.own.dip.k, can.own.dip.need) : null].filter(Boolean);
     if (own.length) out.push(t.ownRace(own));
-  } else if (!can.ready && !can.settling && Number.isInteger(can.restTurn)) out.push(t.canRest(can.restTurn));
+  } else if (!can.ready && !can.settling && Number.isInteger(can.restTurn)) out.push(late(can.restTurn) ? t.canRestLate : t.canRest(can.restTurn));
   return out.join(lang() === 'ja' ? '' : ' ');
 }
 
@@ -2322,7 +2331,7 @@ export function endWarnings(feed, end) {
 }
 /** Whether an alert is a warning (a notice that leads and flashes the card), not a success notice (a capture). */
 export const WARNING = a => a.kind !== 'captured' && a.kind !== 'retaken' && a.kind !== 'dropped' && a.kind !== 'ecoRaid' && a.kind !== 'expPlanted' && a.kind !== 'dipChosen' && a.kind !== 'dipNobody' && a.kind !== 'stoodHeld'
-  && a.kind !== 'held' && a.kind !== 'endgame' && a.kind !== 'ruin' && !(a.kind === 'dipRival' && a.last);
+  && a.kind !== 'held' && a.kind !== 'endgame' && a.kind !== 'sends' && a.kind !== 'ruin' && !(a.kind === 'dipRival' && a.last);
 /** (lane6) A notice that is no warning but may not wait behind one: on a phone, which shows one, "not won yet" goes first. */
 const LEADS = a => WARNING(a) || a.kind === 'held';
 
@@ -2827,7 +2836,7 @@ export function playerCan(FS, g) {
   const sci = sm?.started && (sm.known > 0 || sm.techs.some(x => !x.known && x.pledged > 0)) ? { k: sm.known, need: sm.need } : null;
   // (finish-392: the player's own council streak is a race too — "Your own race goes on: council 1/2.")
   const dip = dm?.streak && dm.streak.nation === m.player ? { k: dm.streak.count, need: dm.streakNeed } : null;
-  return { ...a, own: { sci, eco: em?.started && em.pct > 0 ? em.pct : null, ...(dip ? { dip } : {}) } };
+  return { ...a, last: warLeftOf(g) === null ? null : g.turn + warLeftOf(g), own: { sci, eco: em?.started && em.pct > 0 ? em.pct : null, ...(dip ? { dip } : {}) } };
 }
 /**
  * (lp44-display, Q-LP44-1 (a) / Q-LP44-2 (c)) The goal record's part the page's "While you wait" outlook reads
@@ -3997,7 +4006,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     // (fix-0730-ui: a phone waits for the turn banner — not when the result came with it: no turn banner is written then)
     const cbOnPhone = cbs.length && cbPhone() ? cbs.at(-1) : null;
     if (cbs.length) showCouncil(cbs.at(-1), cbOnPhone && !g.result ? COUNCIL_PHONE_WAIT_MS : 0);
-    const news = newsOf(base, g, attacked, { canMarch: !!advice?.march?.ok }, told, owed), { fresh } = news;
+    const news = newsOf(base, g, attacked, { canMarch: !!advice?.march?.ok, sends: advice?.sends ?? null }, told, owed), { fresh } = news;
     owed = news.owed;
     prevRec = g;
     // (what was compared — and so told — is kept for the next load; written only when it changed: the save is written whole)

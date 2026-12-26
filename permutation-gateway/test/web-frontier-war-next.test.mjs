@@ -233,7 +233,9 @@ test('never posts: a whole match — every step\'s press is an opener or a focus
   } finally { globalThis.fetch = realFetch; }
   const code = src('../demo/src/nextbtn.mjs');
   // (demo-polish, final-live-pass I-3) a phone: the label wraps to two lines in a narrower button — never cut (ui-trim-1217, owner r0ze 2026-12-17: no "+N")
-  assert.match(code, /@media \(max-width:700px\)\{#war-next:not\(\.nb-compact\)\{max-width:min\(184px,calc\(100vw - 16px\)\)\}\n#war-next:not\(\.nb-compact\) \.nb-t\{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere\}\}/);
+  assert.match(code, /@media \(max-width:700px\)\{#war-next:not\(\.nb-compact\)\{max-width:min\(184px,calc\(100vw - 16px\)\)\}\}/);
+  // (lane6: two lines at every width; a wide screen's one line of 300 px cut the longest labels)
+  assert.match(code, /\n#war-next:not\(\.nb-compact\) \.nb-t\{white-space:normal;text-wrap:balance;word-break:auto-phrase;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere\}\n/);
   assert.doesNotMatch(code, /nb-more/);
   // (ui-trim-1217, owner r0ze 2026-12-17: the top strip's guide chip stands down while this button shows the same guide step with its words)
   assert.ok(code.includes('body:has(#war-next[data-nb-kind="guide"]:not([hidden]):not(.nb-compact)) #attn-pill[data-next="guide"]{display:none}'));

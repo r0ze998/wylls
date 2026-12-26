@@ -320,8 +320,10 @@ export function stripRowHtml(g, { name = n => String(n), l = 'en', fill = [], si
       lines.push(`<p class="wp-line wp-news wp-vote-result" data-wp-news="exile-vote">${esc(t.vote.result(x === null ? '' : name(x), x === null ? 0 : ev.result.counts[x]))}</p>`);
     }
   }
-  // (lane6: one side's yes is no extension — `done` is)
-  const recent = (rec.log ?? []).filter(x => bell - x.bell <= 2 && (x.a === me || x.b === me || x.kind === 'last-bell') && t.log[x.kind] && !(x.kind === 'decline' && x.a === me) && !(x.kind === 'extend' && !x.done));
+  // (lane6: one side's yes is no extension — `done` is; and a nation that asks again while the end of its older offer is still news:
+  //  "has run out" under its Accept and Decline read as the end of the offer that stands)
+  const asksNow = n => rec.offers.some(o => o.from === n && o.to === me);
+  const recent = (rec.log ?? []).filter(x => bell - x.bell <= 2 && (x.a === me || x.b === me || x.kind === 'last-bell') && t.log[x.kind] && !(x.kind === 'decline' && x.a === me) && !(x.kind === 'extend' && !x.done) && !(x.kind === 'expire' && asksNow(x.a) && endWord(rec.log, x, me) === 'lapseTheirs'));
   for (const x of recent.slice(-2)) { const other = x.a === me ? x.b : x.a, mine = x.kind === 'betray' && x.a === me, k = mine ? 'betrayMine' : x.kind === 'expire' ? endWord(rec.log, x, me) : x.kind, share = x.share ?? rec.pacts.find(p => p.id === x.pact)?.share ?? null; lines.push(`<p class="wp-line wp-news" data-wp-news="${esc(k)}"${share ? ` data-wp-share="${share}"` : ''}>${esc(t.log[k](other === null || other === undefined ? '' : name(other), { share }))}</p>`); }   // (Q-VSW4-1: the player's own betrayal stays in the strip once the card is put away)
   // (war-seat-row, owner Q-VPOTS-1 (a) 12-13: the five masked seats on ONE row — a 5-column grid, no "Nations" word in
   //  sight (it is the row's name for a screen reader); two rows of seats pushed the offers and the vote under the card's edge)

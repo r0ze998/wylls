@@ -5,10 +5,13 @@
 //   - no council is announced that would meet after the war's end;
 //   - an alliance goes on only with both yeses (one side's was told as "extended"), what exile does stands with the vote,
 //     and the turn on which every pact ends is on the pact card;
-//   - the goods an excavated ruin gives are told, as the village really received them.
+//   - the goods an excavated ruin gives are told, as the village really received them;
+//   - the last five orders the page can send in a war are told while there are some left (38 were gone at T58 of a whole match on
+//     the built page; a wide screen counts the last five, a phone none).
 // Words only: the same world with and without (the ruin's `got` is a note beside the find). Keyless: no server, no browser.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as W from '../screens/world.mjs';
 import { createLive } from '../screens/liveworld.mjs';
 import { createHeadlessMatch } from '../mcp/headless-match.mjs';
@@ -65,8 +68,8 @@ test('three castles held long: the card and one notice say it is not won yet, an
   assert.match(card(g50, JA), /まだ勝ちは決まっていません。このターンに着く敵に、城を奪い返されることがあります。/);
   const held = told(g49, g50).filter(x => x.kind === 'held');
   assert.equal(held.length, 1);
-  assert.equal(held[0].en, 'All 3 flag castles held long ✓ Not won yet: an army that arrives this turn can still take a castle back. The result comes in 2 turns.');
-  assert.equal(held[0].ja, '旗の城を3つとも守り切りました ✓ まだ勝ちは決まっていません。このターンに着く敵に、城を奪い返されることがあります。2ターン後に結果が出ます。');
+  assert.equal(held[0].en, 'Keep guarding: the result comes in 2 turns. All 3 flag castles held long ✓ Not won yet: an army that arrives this turn can still take a castle back.');
+  assert.equal(held[0].ja, 'まだ守り続けてください：2ターン後に結果が出ます。旗の城を3つとも守り切りました ✓ まだ勝ちは決まっていません。このターンに着く敵に、城を奪い返されることがあります。');
   assert.equal(held[0].warns, false, 'it does not flash as an attack does');
   assert.equal(held[0].lead, true, 'but on a phone, which shows one notice, it is the one shown');
   assert.deepEqual(told(g50, g51).filter(x => x.kind === 'held' || x.kind === 'decides'), [], 'once');
@@ -104,7 +107,7 @@ test('a rival at 100 %: only an army already on its way can stop it; the marker\
   assert.match(card(b), new RegExp(`Marker held for ${hold} turns ✓ Victory is being confirmed: the result comes in 2 turns\\. ?Not won yet: an army that arrives this turn can still take it\\.`));
   assert.match(card(b, JA), new RegExp(`印を${hold}ターン守り切りました ✓ 勝利を確かめています。2ターン後に結果が出ます。 ?まだ勝ちは決まっていません。このターンに着く敵に、印を奪われることがあります。`));
   const [h] = told(a, b).filter(x => x.kind === 'held');
-  assert.equal(h.en, `Marker held for ${hold} turns ✓ Not won yet: an army that arrives this turn can still take it. The result comes in 2 turns.`);
+  assert.equal(h.en, `Keep guarding: the result comes in 2 turns. Marker held for ${hold} turns ✓ Not won yet: an army that arrives this turn can still take it.`);
 });
 
 test('a countdown at zero says that the result is awaited, not "0 turns left"', () => {
@@ -145,6 +148,26 @@ test('from turn 52 on a castle taken cannot be held for 24 turns: said once, on 
   assert.match(took(51).en, /Hold it for 24 turns and it counts toward your win\.$/);
   assert.match(took(52).en, /The war ends before it can be held for 24 turns\. Held to the end, it counts half in the final ranking\.$/);
   assert.match(took(52).ja, /戦争が終わるまでに24ターンは守れません。終わりまで持っていれば、最後の順位で半分に数えます。$/);
+});
+
+// ------------------------------------------------------------------ the page's own orders
+
+test('the last five orders the page can send are told once, with what needs none — never where more come before the end, or where there is no limit', async () => {
+  const war = await idleWar(), prev = at(war, 40), g = at(war, 41), sends = (left, turns = null) => ({ left, turns });
+  const news = (s, said = new Set()) => GOAL.newsOf(prev, g, [], { sends: s }, said).fresh.filter(a => a.kind === 'sends');
+  for (const s of [undefined, null, sends(38), sends(6), sends(5, 9), sends(0)]) assert.deepEqual(news(s), [], JSON.stringify(s));
+  const [a, ...more] = news(sends(5)), n = GOAL.alertNotice(a);
+  assert.deepEqual(more, []);
+  assert.equal(n.words.en, '5 actions left to send: no more come in this war. Science, caravans, pacts and votes need none.');
+  assert.equal(n.words.ja, '送れる操作は、あと5回です。この戦争のあいだは増えません。科学・隊商・協定・投票は、数に入りません。');
+  assert.match(GOAL.alertNotice(news(sends(1))[0]).words.en, /^1 action left to send: /);
+  assert.deepEqual([GOAL.WARNING(a), !!n.lead], [false, false], 'a word beside the others, no warning before them');
+  // once a match: the next look, with fewer left, says nothing more
+  assert.deepEqual(news(sends(4), new Set([a.key])), []);
+  // the page asks its own world, and the number is the one the strip of a wide screen begins to count at
+  const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
+  assert.match(src('../demo/src/goalhud.mjs'), /newsOf\(base, g, attacked, \{ canMarch: !!advice\?\.march\?\.ok, sends: advice\?\.sends \?\? null \}, told, owed\)/);
+  assert.equal(Number(/export const QUOTA_LOW = (\d+);/.exec(src('../../permutation-server/web/frontier/app.mjs'))[1]), GOAL.SENDS_LOW);
 });
 
 // ------------------------------------------------------------------ the world council
@@ -207,6 +230,13 @@ test('an offer nobody answered is not a pact that ran out', () => {
   assert.match(run(2, 0)[0], /The offer from Cinder has run out/);
   assert.match(run(0, 2)[1], /Cinderは申し込みに答えませんでした/);
   for (const [a, b] of [[0, 2], [2, 0]]) assert.doesNotMatch(run(a, b)[0], /pact with/);
+  // a nation that asks again at once: its Accept and Decline stand alone, "has run out" is not said under them
+  const st = pacts(), ask = bell => assert.equal(PA.offer(st, { from: 2, to: 0, kind: 'ally', bell, share: 35 }).ok, true);
+  ask(115); for (let b = 116; b <= 118; b++) PA.step(st, b);
+  assert.match(strip(st, 18), /The offer from Cinder has run out/);
+  ask(118);
+  assert.match(strip(st, 18), /Cinder offers an alliance — share 35% Accept Decline$/);
+  assert.match(strip(st, 18, 'ja'), /Cinderが同盟を申し込んでいます — 取り分35% 受ける 断る$/);
 });
 
 test('what exile does stands with the vote, by the rules\' own numbers', () => {
@@ -263,8 +293,8 @@ test('a ruin dug up is told with what the village really received, those of one 
   const [x] = said, cache = x.g.mapChanges.rules.ruinCache, k = x.a.k;
   assert.equal(k, 2, 'the marker\'s holder reaches both ruins at once');
   assert.deepEqual(x.a.got, Object.fromEntries(Object.entries(cache).map(([r, n]) => [r, n * k])));
-  assert.equal(x.en, `Your host dug up 2 ruins near the marker (turn ${x.a.bell}): your village received ${cache.wood * k} wood, ${cache.stone * k} stone, ${cache.gold * k} gold, ${cache.science * k} science.`);
-  assert.match(x.ja, new RegExp(`遺跡を2つ掘り当てました（ターン ${x.a.bell}）。村に木材${cache.wood * k}・石材${cache.stone * k}・金${cache.gold * k}・科学${cache.science * k}が入りました。$`));
+  assert.equal(x.en, `2 ruins gave your village ${cache.wood * k} wood, ${cache.stone * k} stone, ${cache.gold * k} gold, ${cache.science * k} science (turn ${x.a.bell}): your host dug them up near the marker.`);
+  assert.match(x.ja, new RegExp(`^遺跡2つから木材${cache.wood * k}・石材${cache.stone * k}・金${cache.gold * k}・科学${cache.science * k}が村に入りました（ターン ${x.a.bell}）。軍勢が未踏の印の近くで掘り当てました。$`));
   const grown = Math.max(...x.after.map((n, i) => n - x.before[i]));
   assert.ok(grown >= cache.wood * k, `the stores grew by ${grown} on the turn it is told`);
   assert.equal(x.warns, false);
@@ -292,8 +322,8 @@ test('a full store takes only its room, and the notice says so; what another nat
   assert.ok(x.a.full && x.a.got.wood > 0 && x.a.got.wood < 10_000_000, JSON.stringify(x.a.got));
   assert.ok(x.a.got.wood <= wood, `${x.a.got.wood} wood told, ${wood} in store`);
   assert.equal(x.a.got.stone, 5 * x.a.k);
-  assert.match(x.en, /your village received [\d,]+ wood, 10 stone\. Its stores are full: the rest was lost\.$/);
-  assert.match(x.ja, /村に木材[\d,]+・石材10が入りました。蔵がいっぱいで、残りは失われました。$/);
+  assert.match(x.en, /^2 ruins gave your village [\d,]+ wood, 10 stone \(turn \d+\): .* The stores are full: the rest was lost\.$/);
+  assert.match(x.ja, /^遺跡2つから木材[\d,]+・石材10が村に入りました（ターン \d+）。.*蔵がいっぱいで、残りは失われました。$/);
   // a ruin another nation dug up: told to nobody here, and how full its stores are is not in the record
   const st = structuredClone(live.goal()), f = st.mapChanges.finds.find(y => y.kind === 'ruin');
   Object.assign(f, { by: 3 });

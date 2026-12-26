@@ -591,4 +591,6 @@ export default {
   '{0}に入れませんでした。軍勢は村へ戻ります（ターン {1} の到着）': a => `Your host could not enter ${inText(a)} and is going home (arrivals of turn {1})`,
   '{0}へ向かった軍勢は、着く前に壊滅しました（ターン {1} に着く予定でした）': a => `The host you sent to ${inText(a)} was destroyed before it could arrive (it was due on turn {1})`,
   '{0}への進軍が着きました。どうなったかは報告で見られます（ターン {1} の到着）': a => `Your march to ${inText(a)} has arrived. Its report says what happened (arrivals of turn {1})`,
+  // (lane 6, 2026-12-26: the walletless War's own limit of orders, fi18n.mjs QuotaExceeded)
+  'この戦争で送れる操作の回数を使い切りました。科学・隊商・協定・投票は、まだできます。': 'You have used up the actions you can send in this war. Science, caravans, pacts and votes still work.',
 };

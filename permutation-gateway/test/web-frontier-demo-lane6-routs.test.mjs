@@ -70,9 +70,9 @@ test('the notices say each routed march once, with its losses and the reason, in
     assert.deepEqual([n.p, n.q, n.tile], [a.rout.at.p, a.rout.at.q, a.rout.at.tile], 'it opens the place on the map');
     const en = n.words.en, ja = n.words.ja;
     assert.ok(en.includes(v ? `${NAMES.en[a.rout.nation]}'s village` : `${NAMES.en[a.rout.nation]}'s castle`), en);
-    assert.ok(en.includes(v ? '50 of its 100 troops' : '100 of its 200 troops'), en);
+    assert.ok(en.startsWith(v ? 'Your host lost 50 of its 100 troops: ' : 'Your host lost 100 of its 200 troops: '), en);
     assert.ok(en.includes(v ? 'Villages of other nations are shielded until the war ends.' : 'send the next one a turn later'), en);
-    assert.ok(ja.includes(v ? '100兵のうち残ったのは 50兵' : '200兵のうち残ったのは 100兵'), ja);
+    assert.ok(ja.startsWith(v ? '軍勢が50兵を失い、村へ戻りました：' : '軍勢が100兵を失い、村へ戻りました：') && ja.includes(v ? '100兵のうち残ったのは 50兵' : '200兵のうち残ったのは 100兵'), ja);
     assert.ok(ja.includes(v ? 'ほかの国の村は、戦争の終わりまで守られています。' : '1ターンずらして'), ja);
     assert.doesNotMatch(ja, /[a-z]{3,}/i, 'no English in the Japanese words');
     assert.ok(T > 0);
@@ -89,8 +89,8 @@ test('a village\'s shield that ends inside the match is said with its turn, and 
   const g = (routs, turn = 42) => ({ posted: 30, player: 0, turn, need: 0, castles: [], progress: [], war: { left: 63, rules: { matchBells: 75 } }, ...(routs ? { routs } : {}) });
   const [a] = goalAlerts(g(null, 41), g([rout]));
   const { words } = alertNotice(a);
-  assert.match(words.en, /all its 100 troops are gone\. That village is shielded until turn \d+\.$/);
-  assert.match(words.ja, /100兵すべてを失いました（ターン \d+）。その村は、ターン \d+ まで守られています。$/);
+  assert.match(words.en, /^Your host of 100 troops is gone: it was not let in at \w+'s village \(turn \d+\)\. That village is shielded until turn \d+\.$/);
+  assert.match(words.ja, /^軍勢の100兵すべてを失いました：.+の村に入れませんでした（ターン \d+）。その村は、ターン \d+ まで守られています。$/);
   // every reason the world can give has words of its own
   for (const why of ['Shielded', 'OwnShield', 'SameTurn', 'NationFull', 'WindowClosed', 'LatchClosed', 'BadAccount', 'Path', 'ArrivalBell', 'Unopened']) {
     const n = alertNotice(goalAlerts(g(null, 41), g([{ ...rout, why, left: 50, what: 'land', nation: undefined }]))[0]);
