@@ -46,11 +46,11 @@ function withStandIn(source, payer) {
 }
 
 /** → `{url, world, clock, forward(secs), to(turn, into), marches, requests, close()}`; `marches: false`: the operator pays no march; `ordersADay`: how many orders of everybody it pays; `behind`: for so many ms after the chain took an order, the herald's record of a player and of a province is still the one from before it. */
-export async function startW4({ turn, into = 400, seed = 'w4', marches = true, ordersADay = null, behind = 0, sinceStart = () => Date.now() / 1000 } = {}) {
+export async function startW4({ turn, into = 400, seed = 'w4', marches = true, ordersADay = null, behind = 0, prize = false, sinceStart = () => Date.now() / 1000 } = {}) {
   const began = sinceStart(), clock = { base: GENESIS_TS + TURN_SECS * turn + into, get t() { return this.base + sinceStart() - began; } };
   const world = await createW4({ seed, now: () => clock.t });
   world.settle();
-  const payer = address('the operator\'s pool payer'), requests = [], landed = new Map(), flags = { cluster: 'devnet', sponsorJoin: true, sponsorFirstVillage: true, sponsorActs: true, sponsorMarches: marches };
+  const payer = address('the operator\'s pool payer'), requests = [], landed = new Map(), flags = { cluster: 'devnet', sponsorJoin: true, sponsorFirstVillage: true, sponsorActs: true, sponsorMarches: marches, ...(prize ? { prizeProgram: address('a program with a prize') } : {}) };
   let hashes = 0;
   const slot = () => world.herald('/h/status').json.live[0], height = () => 1_000_000 + Math.floor((clock.t - GENESIS_TS) * 2.5);
   // (the real herald reads the chain a moment after the relay has its answer: `behind`)

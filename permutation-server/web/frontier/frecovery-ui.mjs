@@ -137,7 +137,8 @@ const another = () => html`<p>${L`同じ端末の中だけに置くと、端末�
 function fileText(m) {
   if (m.state === 'checked') return html`<p role="status" data-recovery-step="${step === 'checked' ? 'checked' : 'kept'}">${step === 'checked' ? L`確かめました。このファイルで、この村に戻れます。ブラウザの中の控えは消したので、同じファイルはもう作れません。` : L`この村の復元ファイルは、保存して確かめてあります。同じファイルは、もう作れません。`}</p>${another()}`;
   if (m.state === 'came') return html`<p>${L`この村には、復元ファイルで戻りました。そのファイルは、これからも使えます。なくさないでください。`}</p>${another()}`;
-  if (m.state === 'copy') return P.noPrize() ? saving(false) : html`<p>${L`この村を開けるのは、このブラウザだけです。`}</p>`;
+  if (['copy', 'none'].includes(m.state) && !P.noPrize()) return html`<p>${L`この村を開けるのは、このブラウザだけです。`}</p>`;   // (a world with a prize, or one that says nothing of it: no word of a file)
+  if (m.state === 'copy') return saving(false);
   if (m.state === 'none') return html`<p>${L`このブラウザでは、復元ファイルを作れません。この村を開けるのは、このブラウザだけです。`}</p>`;
   return m.state === 'before' ? html`<p>${L`この村は、復元ファイルができる前に始めたので、ファイルを作れません。この村を開けるのは、このブラウザだけです。`}</p>` : '';
 }

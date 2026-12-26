@@ -177,6 +177,8 @@ test('source: asked after the key is made, and at a return with a kept key; neit
   const ctl = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8');
   const i = ctl.indexOf("'guest-join': async () => {"), body = ctl.slice(i, ctl.indexOf('\n  },\n', i));
   assert.ok(body.indexOf('askToKeep({ first: true });') > body.indexOf("openBrowserKey({ cluster: 'devnet', scope: scopeNow })"));
+  // whether the copy for the recovery file is made is said right before, by the gateway's own word: only a clear "there is a prize" makes none
+  assert.match(body, /\n      keepCopies\(devnetPlay\.feeds\?\.prize !== true\);[^\n]*\n      try \{ key = await openBrowserKey\(/); assert.equal(ctl.split('keepCopies(').length, 2);
   assert.match(ctl, /create: false \}\)\)\?\.announce\(\); \} catch [^\n]+\n\s+if \(currentBrowserKey\(\)\) askToKeep\(\);\n/);
   assert.doesNotMatch(ctl, /await askToKeep/);
   assert.equal((ctl.match(/  loadKeepNotes\(\(\) => invalidate\('panel'\)\);/g) ?? []).length, 2, 'as the page starts, and at the start screen\'s question');

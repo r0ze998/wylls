@@ -75,7 +75,7 @@ import * as localConquest from './flocalplay-conquest.mjs';
 import * as localAct from './flocalplay-act.mjs';
 import * as devnetPlayMod from './fdevnetplay.mjs';
 // (p2-w4-guest-join-jp-audit: a devnet visitor with no key app — the browser key, and the fee-paid acts it sends)
-import { BROWSER_KEY_NAME, RECOVERY_PARTS, browserKeyScope, currentBrowserKey, openBrowserKey } from './fbrowserkey.mjs';
+import { BROWSER_KEY_NAME, RECOVERY_PARTS, browserKeyScope, currentBrowserKey, keepCopies, openBrowserKey } from './fbrowserkey.mjs';
 import { askToKeep, loadKeepNotes } from './fkeepvillage.mjs';
 import { SPONSORED_MARCH_PARTS, guestMarchClosedText, submitSponsoredAct } from './fguest-act.mjs';
 import { createKeyRenewal } from './fkeyrenew.mjs';
@@ -5401,6 +5401,7 @@ export const ACTIONS = {
     busy(() => L`参加の準備をしています…`);
     try {
       let key;
+      keepCopies(devnetPlay.feeds?.prize !== true);   // (launch-lane3: where the gateway says that there is a prize, no key is made that could leave this browser)
       try { key = await openBrowserKey({ cluster: 'devnet', scope: scopeNow }); key.announce(); }
       catch (e) { return failed({ code: ['NoIndexedDB', 'NoEd25519', 'StoredKeyInvalid'].includes(e?.code) ? `BrowserKey${e.code}` : 'BrowserKeyFailed' }); }
       askToKeep({ first: true });   // (launch-lane3: the key is in this browser only — it is asked not to throw it away; not waited for)

@@ -21,7 +21,8 @@
 // backup by design", 2026-12-24). At the start `own` is made as two objects of one key: the locked one above, which signs, and a copy that CAN be
 // exported. It lies beside the record until a file saved from it was read back (frecovery-key.mjs), then it goes. `play` never has one. As
 // long as it is there, a script of this page's origin could carry the key away and not only use it, and whoever sits at this browser
-// could save the file: the page's origin must hold nothing but the game. A browser that cannot make or keep the copy starts as before, without a file.
+// could save the file: the page's origin must hold nothing but the game. A browser that cannot make or keep the copy starts as before, without a file;
+// and so does every browser in a world whose gateway says that it has a prize (`keepCopies`): r0ze's yes was given for a village on which no money hangs.
 //
 // What non-extractable does not do: a script of the same origin may USE the keys while the page runs. That is the
 // same trust as the page itself, and why this is for a devnet test world only.
@@ -101,8 +102,8 @@ const recordOf = (own, play) => ({ schema: BROWSER_KEY_SCHEMA, cluster: 'devnet'
  * meanwhile), with the copy in the same transaction, then read again: what is there is what the page goes on with. A copy
  * that cannot be kept, or does not come back as this key, costs the file and not the start.
  */
-async function begin(store, scope, subtle) {
-  const { pair: own, copy } = await generate(subtle, true), { pair: play } = await generate(subtle), at = w => besideKey(scope, w, own.address);
+async function begin(store, scope, subtle, copied) {
+  const { pair: own, copy } = await generate(subtle, copied), { pair: play } = await generate(subtle), at = w => besideKey(scope, w, own.address);
   const none = { [at('file')]: { schema: FILE_SCHEMA, state: 'none', at: Date.now() } }, first = more => store.change(STORE, [scope], ([v]) => (v === null ? { [scope]: recordOf(own, play), ...more } : null));
   try {
     const kept = !!copy && await first({ [at('copy')]: { schema: COPY_SCHEMA, address: own.address, key: copy, savedAt: Date.now() } }).then(() => true, () => false);
@@ -116,6 +117,10 @@ async function begin(store, scope, subtle) {
 /** What the part of the page that comes with a recovery file is handed (frecovery-key.mjs `use`). `open`: the store all of it lies in. */
 export const RECOVERY_PARTS = Object.freeze({ open: (idb = globalThis.indexedDB) => openKeyStore({ idb, db: BROWSER_KEY_DB }), load, generate, fits, recordOf, besideKey, fromBase58, STORE, COPY_SCHEMA, FILE_SCHEMA });
 
+let copies = true;
+/** Whether a village that starts in this page gets the copy for its recovery file. controller.mjs says it at the press, by what the world's gateway says of a prize. */
+export const keepCopies = on => { copies = on; };
+
 let live = null;      // the page's one browser key (a handle), or null
 let opening = null;   // {scope, create, p}: the open under way, shared by callers that ask for the same meanwhile
 
@@ -128,18 +133,18 @@ export const currentBrowserKey = () => live;
  * until the visitor presses Start). Throws a coded error: `BrowserKeyCluster` (not devnet), `NoEd25519`, `NoIndexedDB`
  * (this browser keeps nothing here — a private window), `StoredKeyInvalid`.
  */
-export function openBrowserKey({ cluster, scope, create = true, idb = globalThis.indexedDB, subtle = globalThis.crypto?.subtle } = {}) {
+export function openBrowserKey({ cluster, scope, create = true, copied = copies, idb = globalThis.indexedDB, subtle = globalThis.crypto?.subtle } = {}) {
   const allowed = browserKeyAllowed({ cluster });
   if (!allowed.ok) return Promise.reject(Object.assign(new Error('a browser key is for a devnet world only'), { code: allowed.code }));
   if (typeof scope !== 'string' || !scope.startsWith('browser-key:')) return Promise.reject(Object.assign(new Error('BrowserKeyScope'), { code: 'BrowserKeyScope' }));
   if (live) return live.scope === scope ? Promise.resolve(live) : Promise.reject(Object.assign(new Error('this page already holds another world\'s browser key'), { code: 'BrowserKeyScope' }));
   if (opening && opening.scope === scope && (opening.create || !create)) return opening.p;
-  const p = make({ scope, create, idb, subtle }).then(h => { if (h && !live) live = h; return h ? live : null; }).finally(() => { if (opening?.p === p) opening = null; });
+  const p = make({ scope, create, copied, idb, subtle }).then(h => { if (h && !live) live = h; return h ? live : null; }).finally(() => { if (opening?.p === p) opening = null; });
   opening = { scope, create, p };
   return p;
 }
 
-async function make({ scope, create, idb, subtle }) {
+async function make({ scope, create, copied, idb, subtle }) {
   if (!subtle?.generateKey || !subtle.sign) fail('NoEd25519', 'this browser cannot make an Ed25519 key');
   const store = await openKeyStore({ idb, db: BROWSER_KEY_DB });
   let kept, reused = true;
@@ -148,7 +153,7 @@ async function make({ scope, create, idb, subtle }) {
     if (!kept) {
       if (!create) return null;
       reused = false;
-      kept = await begin(store, scope, subtle);
+      kept = await begin(store, scope, subtle, copied);
     }
   } finally { try { store.close(); } catch { /* closed */ } }
   const address = kept.own.address, publicKey = new Uint8Array(await subtle.exportKey('raw', kept.own.publicKey));

@@ -93,6 +93,15 @@ test('a browser that cannot make the copy, or not of the same key, starts all th
   BK.forgetBrowserKeyHandle(); await assert.rejects(start(browser(), cryptography({ off: ['generateKey'] })), e => e.code === 'NoEd25519');
 });
 
+test('where the gateway says that the world has a prize the page asks for no copy: the key is locked from its first moment, and there is a word that there is no file', async () => {
+  for (const [ask, over] of [[() => BK.keepCopies(false), {}], [() => {}, { copied: false }]]) try {
+    ask(); BK.forgetBrowserKeyHandle(); const b = browser(), c = cryptography(), { address: A } = await start(b, c, BK, over), R = recovery(b, c);
+    assert.deepEqual([b.keys(), b.count.writes], [['', `#file|${A}`], 1]); assert.equal(older(b), A); assert.deepEqual([c.once.length, c.seen.length, c.made()], [0, 0, 2], 'two keys made, neither wrapped nor written out');
+    assert.equal((await R.fileState(SCOPE, A)).state, 'none'); assert.equal(await R.copyBytes(SCOPE, A), null); assert.equal((await load(b, c)).address, A);
+  } finally { BK.keepCopies(true); }
+  assert.deepEqual((await begun()).b.keys().map(k => k.replace(/\|.*/, '')), ['', '#copy'], 'and with the next word it is made again');
+});
+
 test('a browser that cannot keep the copy, or gives something else back, keeps the keys alone; one that keeps nothing starts nothing', async () => {
   const open = v => v?.key?.extractable === true;
   { const { b, A, R } = await begun({ refuse: open }); assert.deepEqual(b.keys(), ['', `#file|${A}`]); assert.equal((await R.fileState(SCOPE, A)).state, 'none'); assert.equal(older(b), A); }

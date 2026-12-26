@@ -131,7 +131,7 @@ test('a file that is not the saved one is said to be so, and changes nothing: th
 
 test('it is offered only where there is something to save and the world says that no prize hangs on the village', async () => {
   const w = world(), none = /data-do="(save|share|check)"/;
-  for (const prize of ['on', 'unknown']) { const b = browser(); b.begin(w, 'copy', Date.now() - 3 * DAY); const p = page(b, w, { prize }), c = await card(p); assert.doesNotMatch(String(p.at.card()), none, prize); assert.match(c, /この村を開けるのは、このブラウザだけです。/); assert.doesNotMatch(c, /ファイルを保存/); assert.equal(see(p.at.first), ''); assert.equal(see(p.at.top), ''); assert.equal(p.at.offered(), false); assert.equal(b.files.size, 1, 'the copy stays'); }
+  for (const prize of ['on', 'unknown']) for (const state of ['copy', 'none']) { const b = browser(); b.begin(w, state, Date.now() - 3 * DAY); const p = page(b, w, { prize }), c = await card(p); assert.doesNotMatch(String(p.at.card()), none, prize); assert.match(c, /この村を開けるのは、このブラウザだけです。/); assert.doesNotMatch(c, /ファイルを(保存|作れません)/); assert.equal(see(p.at.first), ''); assert.equal(see(p.at.top), ''); assert.equal(p.at.offered(), false); assert.equal(b.files.size, 1, 'the copy stays'); }
   for (const [state, says] of [['none', /このブラウザでは、復元ファイルを作れません。/], ['before', /復元ファイルができる前に始めたので、ファイルを作れません。/], ['came', /復元ファイルで戻りました。そのファイルは、これからも使えます。/], ['checked', /保存して確かめてあります。/]]) {
     const b = browser(); b.begin(w, state, Date.now() - 3 * DAY); const p = page(b, w); assert.match(await card(p), says, state); assert.doesNotMatch(String(p.at.card()), none, state); assert.equal(see(p.at.first), '', state); assert.equal(see(p.at.top), '', state);
   }

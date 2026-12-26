@@ -46,8 +46,8 @@ function writings(key, own) {
 const STORE = f => `(async () => { const out = []; for (const { name } of await indexedDB.databases()) { const db = await new Promise((r, no) => { const o = indexedDB.open(name); o.onsuccess = () => r(o.result); o.onerror = () => no(o.error); }); for (const st of db.objectStoreNames) out.push(...await new Promise((r, no) => { const q = db.transaction(st).objectStore(st).${f}(); q.onsuccess = () => r(q.result); q.onerror = () => no(q.error); })); db.close(); } return out; })()`;
 
 /** One world and what happens in it: `act({s, w, device, remember, on})`. */
-async function story(name, act, { ordersADay = null } = {}) {
-  const s = await startW4({ turn: 31, ordersADay }), w = s.world, devices = [], keys = []; let shots = 0;
+async function story(name, act, { ordersADay = null, prize = false } = {}) {
+  const s = await startW4({ turn: 31, ordersADay, prize }), w = s.world, devices = [], keys = []; let shots = 0;
   const ahead = () => Math.round(s.clock.t * 1000 - Date.now());
   /** The world's clock goes on by `secs`, and with it the clock of every device. */
   const on = async secs => { s.forward(secs); for (const d of devices) { await d.ctx.addInitScript(ms => { globalThis.__ahead = ms; }, ahead()); if (!d.page.isClosed()) await d.page.evaluate(ms => { globalThis.__ahead = ms; }, ahead()).catch(() => {}); } };
@@ -122,7 +122,7 @@ async function story(name, act, { ordersADay = null } = {}) {
   try {
     await act({ s, w, device, remember, on });
     for (const d of devices) { assert.deepEqual(d.errors, [], `device ${d.n}`); const all = await d.everything(), low = all.toLowerCase(); assert.ok(all.length > 5_000); for (const [key, own] of keys) for (const [what, x] of Object.entries(writings(key, decode(own)))) assert.ok(!all.includes(x) && (/base/.test(what) || !low.includes(x.toLowerCase())), `device ${d.n}: the key stands somewhere, written as ${what}`); }
-    assert.ok(keys.length > 0);
+    assert.ok(prize || keys.length > 0);
   } finally {
     for (const [key] of keys) key.fill(0);
     for (const d of devices) { if (SHOTS && !d.page.isClosed()) await d.shot('end').catch(() => {}); await d.ctx.close(); }
@@ -165,6 +165,17 @@ const there = ([from, one_], [to, two_]) => async ({ s, w, device, remember }) =
 const here = () => browser, apple = () => safari;
 for (const [from, to] of [['desktop', 'phone'], ['phone', 'desktop']]) test(`${from} to ${to}: the file is saved under the first card and checked; on the other device it opens the village, which moves there from then on; the first one says so, and takes it back`, { timeout: 280_000 }, () => story(`${from}-to-${to}`, there([from, here], [to, here])));
 for (const [what, a, b] of [['Safari to Chrome', apple, here], ['Chrome to Safari', here, apple]]) test(`${what}: a file that one engine wrote opens the village in the other`, { timeout: 280_000, skip: SAFARI ? false : 'W4_SAFARI=1: needs WebKit' }, () => story(what.toLowerCase().replaceAll(' ', '-'), there(['phone', a], ['desktop', b])));
+
+// (everywhere else the test calls what makes the key; here a player presses, so what the page says to it at that moment is played too)
+for (const prize of [false, true]) test(`Start is pressed ${prize ? 'where the gateway says that the world has a prize: the locked key alone is made, and no file is offered' : 'in a world without a prize: the copy lies beside the key, and the file made of it is the village\'s'}`, { timeout: 280_000 }, () => story(`start-pressed${prize ? '-prize' : ''}`, async ({ s, w, device, remember }) => {
+  const d = await device('phone'); await d.open(); await d.at(WAY, 'open').waitFor(); assert.equal(/復元ファイルを保存できます。/.test(await d.text()), !prize); assert.deepEqual(await d.keeps(), [], 'looking makes no key');
+  await d.page.locator(`[data-act="pick-faction"][data-f="${HOME.nation}"]`).first().click(); await d.page.locator('[data-act="guest-join"]:not([disabled])').first().click();
+  await until('the page goes on with its key', async () => !!(await d.state()).play); assert.deepEqual(await d.keeps(), [prize ? 'file' : 'copy']); await d.shot('pressed');
+  const { address: own, play } = await d.state(); w.join({ wallet: own, session: play, nation: HOME.nation, granted: true }); w.found({ wallet: own, ...HOME }); s.to(32, 400); await d.open(); await d.moves(own); await d.ready(); await d.page.locator('[data-act="home-begin"]').first().waitFor();
+  if (!prize) { await d.page.locator(FIRST).waitFor(); await remember(await d.save(FIRST), own); return; }
+  await d.page.waitForTimeout(3_000); assert.equal(await d.page.locator(FIRST).count(), 0); await d.shot('first-card'); await d.page.locator('[data-act="home-begin"]').first().click(); await d.go('holding'); await d.show(CARD); await d.shot('card');
+  const card = await d.page.locator(CARD).innerText(); assert.match(card, /この村を開けるのは、このブラウザだけです。/); assert.doesNotMatch(card, /ファイルを(保存|作れません)/); for (const what of ['save', 'share', 'check', 'show']) assert.equal(await d.page.locator(`#panel [data-do="${what}"]`).count(), 0, what);
+}, { prize }));
 
 test('two villages in one browser: a file opens the second, the first is put aside and opens again, and each has its own file; a strange address is asked about; what is no file, or not whole, is said to be so', { timeout: 280_000 }, () => story('two-villages', async ({ s, w, device, remember }) => {
   const one = await device('phone'), a = await one.begin(HOME); s.to(32, 400); await one.open('holding'); const file = await one.keep(a.own);

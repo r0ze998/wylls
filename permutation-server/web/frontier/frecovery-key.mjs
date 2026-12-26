@@ -4,7 +4,7 @@
 //
 // Beside the record of a world's open village (`<scope>`, its form unchanged, so an older page opens the same village) lie, in the same store,
 //   <scope>#copy|<address>   the copy of that village's key that can be exported: from its start until a saved file was read back;
-//   <scope>#file|<address>   what became of its file: 'checked', 'came' (this browser got the village from one), 'none' (it cannot make one).
+//   <scope>#file|<address>   what became of its file: 'checked', 'came' (this browser got the village from one), 'none' (none could be made; or the world has a prize).
 //                            Neither of the two: the village is older than this feature;
 //   <scope>#also             the other villages of this browser in this world, both keys locked, with where each was last seen;
 //   <scope>#bad|<time>       a record of the open village that is none this page wrote, put aside as it was.
