@@ -235,7 +235,9 @@ test('item 16 a phone\'s council banner: after the turn banner, in the band unde
   assert.deepEqual(councilBand({ vw: 844, dial: { l: 374, b: 99 }, cardTop: null, barBottom: 52, heightAt: () => 42, keep: 48 }), { left: 142, top: 103, width: 560 }, 'wide enough: in the middle, as before');
   assert.match(GH, /const keep = Math\.max\(\.\.\.\['\.lens-toggle', '#search-btn'\]\.map\(s => box\(doc\.querySelector\(s\)\)\?\.right \?\? 0\)\) \|\| null;/, 'both buttons, where they are shown');
   assert.match(GH, /#demo-council\.dcb-phone:not\(\[hidden\]\)\{display:block;/, 'put away, it stays away');
-  assert.match(src('../demo/src/warvisuals-hud.mjs'), /@media \(max-width:700px\)\{#war-news\{top:58px;left:58px;right:8px;/, 'the war\'s news too');
+  // the war's news beside them too, and under this notice when both are up (seen in the browser: two lines high there, it lay on the notice's words and took its tap)
+  const news = /@media \(max-width:700px\)\{#war-news\{top:58px;left:58px;right:8px;z-index:(\d+);/.exec(src('../demo/src/warvisuals-hud.mjs')), own = /#demo-council\{[^}]*z-index:(\d+)/.exec(GH);
+  assert.ok(news && own && Number(news[1]) < Number(own[1]), JSON.stringify([news?.[1], own?.[1]]));
   // what is not said twice: the notice of the council choice the banner shows — and nothing else
   const b = { key: 'cb:123', nation: 3, k: 1, need: 2, bell: 123, mine: false };
   assert.equal(bannerSays({ kind: 'dipRival', nation: 3, bell: 123 }, b), true);

@@ -1722,9 +1722,9 @@ export function councilNobody(prev, g) {
 }
 /** The council banner's markup (`b`: one of councilBanners, or of councilNobody). Pure. */
 export function councilBannerHtml(b, t = T()) {
-  if (b.nobody) return `<span class="dcb-turn">${esc(t.cbTurn(b.bell))}</span><strong class="dcb-title">${esc(t.cbNobodyTitle)}</strong><span class="dcb-sub">${esc(t.cbNobodySub(b.needVotes, b.why))}</span>`;
+  if (b.nobody) return `<span class="dcb-turn">${esc(t.cbTurn(b.bell))}</span> <strong class="dcb-title">${esc(t.cbNobodyTitle)}</strong><span class="dcb-sub">${esc(t.cbNobodySub(b.needVotes, b.why))}</span>`;
   const who = nationName(b.nation);
-  return `<span class="dcb-turn">${esc(t.cbTurn(b.bell))}</span><span class="dcb-flag" style="background:${NATION_FILL[b.nation]}"></span><strong class="dcb-title">${esc(t.cbTitle(who, b.k, b.need, b.mine))}</strong><span class="dcb-sub">${esc(b.last ? t.dipNoMore ?? '' : t.cbSub(who, b.k, b.need, b.mine))}</span>`;
+  return `<span class="dcb-turn">${esc(t.cbTurn(b.bell))}</span> <span class="dcb-flag" style="background:${NATION_FILL[b.nation]}"></span><strong class="dcb-title">${esc(t.cbTitle(who, b.k, b.need, b.mine))}</strong><span class="dcb-sub">${esc(b.last ? t.dipNoMore ?? '' : t.cbSub(who, b.k, b.need, b.mine))}</span>`;
 }
 /** How long the council banner stands (wall ms; a click closes it sooner). */
 export const COUNCIL_BANNER_MS = 6_000;
@@ -2468,7 +2468,7 @@ const CSS = `
 #demo-council.dcb-phone:not([hidden]){display:block;padding:3px 8px 4px;font-size:13px;line-height:1.3;border-radius:10px}
 #demo-council.dcb-phone:not(.dcb-over){left:var(--dcb-l,8px);top:var(--dcb-t,82px);width:var(--dcb-w,auto);max-width:none;transform:none;animation-name:dcb-in-phone}
 #demo-council.dcb-phone::before,#demo-council.dcb-phone::after{display:none}
-#demo-council.dcb-phone .dcb-turn{margin-right:5px;font-size:11.5px}
+#demo-council.dcb-phone .dcb-turn{margin-right:2px;font-size:11.5px}
 #demo-council.dcb-phone .dcb-flag{display:inline-block;width:11px;height:11px;margin-right:4px;vertical-align:-1px}
 #demo-council.dcb-phone .dcb-title{font-size:13.5px}
 #demo-council.dcb-phone .dcb-sub{display:block;font-size:12px}

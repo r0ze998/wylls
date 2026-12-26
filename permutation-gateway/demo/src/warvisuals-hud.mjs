@@ -265,6 +265,8 @@ const progressWords = (g, n, axis) => {
 };
 
 // ------------------------------------------------------------------ the banner (#war-news, the council banner's dress)
+// (lane6: on a phone it stands beside the map's two buttons, search and layers, and under the world council's own notice (goalhud.mjs, 190): that one
+//  comes with it, says the same council in full and stays twice as long)
 export const CSS = `
 #war-news{position:fixed;left:50%;top:74px;transform:translateX(-50%);z-index:195;display:flex;flex-direction:column;align-items:center;gap:2px;max-width:min(600px,92vw);padding:9px 22px 11px;background:#f6efdc;color:#1d2a26;border:2px solid #c9a24a;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.45);font:15px/1.35 system-ui,sans-serif;text-align:center;cursor:pointer;animation:wn-in .3s ease-out;pointer-events:auto}
 #war-news[hidden]{display:none}
@@ -280,8 +282,7 @@ export const CSS = `
 #war-news[data-tone="near"]{border-color:#c07a12}
 @keyframes wn-in{from{opacity:0;transform:translate(-50%,-10px)}to{opacity:1;transform:translate(-50%,0)}}
 @media (prefers-reduced-motion:reduce){#war-news{animation:none}}
-/* (lane6: a phone's two map buttons, search and layers, stay free at its left) */
-@media (max-width:700px){#war-news{top:58px;left:58px;right:8px;transform:none;max-width:none;padding:5px 12px 6px;animation-name:wn-in-phone}#war-news .wn-title{font-size:14.5px}#war-news .wn-sub{font-size:12px}}
+@media (max-width:700px){#war-news{top:58px;left:58px;right:8px;z-index:189;transform:none;max-width:none;padding:5px 12px 6px;animation-name:wn-in-phone}#war-news .wn-title{font-size:14.5px}#war-news .wn-sub{font-size:12px}}
 @keyframes wn-in-phone{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:none}}
 #demo-goal ol.dg-war li[data-wf-level]{position:relative;flex-wrap:wrap;row-gap:1px}
 #demo-goal ol.dg-war li[data-wf-level] .dg-war-v{white-space:nowrap}
