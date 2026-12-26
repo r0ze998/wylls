@@ -207,6 +207,13 @@ test('an offer nobody answered is not a pact that ran out', () => {
   assert.match(run(2, 0)[0], /The offer from Cinder has run out/);
   assert.match(run(0, 2)[1], /Cinderは申し込みに答えませんでした/);
   for (const [a, b] of [[0, 2], [2, 0]]) assert.doesNotMatch(run(a, b)[0], /pact with/);
+  // a nation that asks again at once: its Accept and Decline stand alone, "has run out" is not said under them
+  const st = pacts(), ask = bell => assert.equal(PA.offer(st, { from: 2, to: 0, kind: 'ally', bell, share: 35 }).ok, true);
+  ask(115); for (let b = 116; b <= 118; b++) PA.step(st, b);
+  assert.match(strip(st, 18), /The offer from Cinder has run out/);
+  ask(118);
+  assert.match(strip(st, 18), /Cinder offers an alliance — share 35% Accept Decline$/);
+  assert.match(strip(st, 18, 'ja'), /Cinderが同盟を申し込んでいます — 取り分35% 受ける 断る$/);
 });
 
 test('what exile does stands with the vote, by the rules\' own numbers', () => {
