@@ -15,6 +15,7 @@ patch(K / "pace.rs", [
  ("    fn takes(&mut self, method: &str, at: Duration) -> (bool, Duration) {\n", "    fn takes(&mut self, method: &str, at: Duration) -> (bool, Duration) {\n        if let Some(x) = own::takes(method, at) {\n            return x;\n        }\n"),
  ("recent.len() + others < LIMIT", "recent.len() + others + own::more_others() < LIMIT"),
  ("            let (takes, trip) = self.takes(method, at);\n            if !takes {", "            let (takes, trip) = own::herald(method).unwrap_or_else(|| self.takes(method, at));\n            if !takes {"),
+ ("            self.herald = (self.herald.0 + usize::from(!more), more, at + trip);\n        }\n", "            self.herald = (self.herald.0 + usize::from(!more), more, at + trip);\n        }\n        let next = self.history.get(self.herald.0);\n        own::herald_at(now, next.is_none_or(|s| self.landed[s].at + FINAL > now));\n"),
  ("        let (takes, trip) = self.takes(method, now);\n", "        let (takes, trip) =\n            own::shared(self, method, &req[\"params\"]).unwrap_or_else(|| self.takes(method, now));\n"),
  ("                headers: vec![wait],", "                headers: own::headers(wait),"),
  ("    fn fault(&mut self, method: &str, p: &Value, now: Duration) -> Option<&'static str> {\n", "    fn fault(&mut self, method: &str, p: &Value, now: Duration) -> Option<&'static str> {\n        if own::blind(now) {\n            return Some(\"Internal error\");\n        }\n"),

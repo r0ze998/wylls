@@ -32,6 +32,12 @@ pub(super) struct Knobs {
     calls: VecDeque<Duration>,
     sends: VecDeque<Duration>,
     asked: u64,
+    /// The herald: when it last had everything that is final, when it was last looked at; the longest it had not (`unreadSecs` of
+    /// `/h/status`), and how long it was more than five minutes (the page's own line for it).
+    whole_at: Duration,
+    seen_at: Duration,
+    unread: Duration,
+    unread_long: Duration,
 }
 
 thread_local! {
@@ -115,6 +121,20 @@ pub(super) fn headers(wait: (String, String)) -> Vec<(String, String)> {
     })
 }
 
+pub(super) fn herald_at(now: Duration, whole: bool) {
+    knob(|k| {
+        let since = now.saturating_sub(k.whole_at);
+        k.unread = k.unread.max(since);
+        if since >= SECOND * 300 {
+            k.unread_long += now.saturating_sub(k.seen_at);
+        }
+        k.seen_at = now;
+        if whole {
+            k.whole_at = now;
+        }
+    });
+}
+
 pub(super) fn blind(now: Duration) -> bool {
     knob(|k| k.blind.contains(&now))
 }
@@ -174,6 +194,22 @@ impl Books {
             (c.sent, c.calls.values().map(|n| n.1).sum::<u64>())
         };
         let lost = r.revealed_after().1;
+        let left = {
+            let c = r.node.chain();
+            c.history.len() - c.herald.0
+        };
+        let (since, most, long) = knob(|k| {
+            let of = (now.saturating_sub(k.whole_at), k.unread, k.unread_long);
+            (k.unread, k.unread_long) = (Duration::ZERO, Duration::ZERO);
+            of
+        });
+        say(&format!(
+            "OWN {}:   the herald: {left} transactions behind, unread {} s; since the last line at most {} s, {} min of it over 5 min",
+            self.name,
+            since.as_secs(),
+            most.as_secs(),
+            long.as_secs() / 60
+        ));
         say(&format!(
             "OWN {}: {:.1} h: {} behind, {anchors} anchors ({a:.2} SOL), {caches} caches ({s:.2}), {archives} archives ({v:.2}), out of the wallets {out:.2} SOL, {sent} sent, {busy} times 429, {lost} marches lost",
             self.name,
@@ -201,7 +237,10 @@ async fn stopped(name: &str, k: Knobs, turns: u32, each: u64, players: (u32, u32
         had: purse(&r),
         back: r.node.now(),
     };
-    knob(|x| *x = k);
+    knob(|x| {
+        *x = k;
+        (x.whole_at, x.seen_at) = (b.back, b.back);
+    });
     r.starts_again(RESTART).await;
     (r, b)
 }
@@ -430,10 +469,15 @@ async fn says(name: &str, k: Knobs, each: u64) {
     let mut left = 0;
     // (the first is true: the test took the funders' money down to `each`)
     let mut alarms = 0;
+    let mut hour = b.back + HOUR;
     while left < 60 && r.node.now() < b.back + HOUR * 40 {
         let at = r.node.now() + SECOND * 60;
         r.until(at).await;
         left = if r.lag(r.node.now()) > 2 { 0 } else { left + 1 };
+        if r.node.now() >= hour {
+            b.say(&r);
+            hour += HOUR;
+        }
         let gone = |l: &&String| l.contains("left the keeper's wallets");
         for l in r.k.health.lines.iter().filter(gone).skip(alarms) {
             let l: String = l.chars().take(64).collect();
