@@ -9,7 +9,7 @@
 //   A4b the world's gateway is away for a moment: nothing left, and half a minute later the order may be tried again
 //   A5 a HALT file is said before an order is tried, and stops it     A6 a client that starts again for every order keeps one place
 //   A7 two clients of one player on one computer (every window of an AI program starts a bridge of its own over the same folder): one player     A8 at the same moment too
-//   A9 to look costs the other client nothing     A10 a HALT file, and a client that gives the call up, stop an order until it is signed
+//   A9 to look costs the other client nothing     A10 a HALT file, and a client that gives the call up, stop an order until it leaves
 //   A11 a client that stood still until another one went on sends nothing more, or says that it does not know     A12 so does one that cannot write any more
 //   A13 a call that waited behind another one of its own client has waited: it does not begin its 30 seconds anew     A14 the world does not answer: every play tool says so
 import test from 'node:test';
@@ -199,22 +199,27 @@ test('A9 two clients of one player that only look: neither has to read the playe
 
 /** `then` is run once, when the world is asked for something whose path is `at` (the answer comes after it). */
 const when = (g, at, then) => { const was = g.op.fetch; g.op.fetch = async (url, init) => { if (at.test(new URL(String(url)).pathname)) { g.op.fetch = was; await then(); } return was(url, init); }; };
+/** The server has no room for a write until a second has passed. */
+const full = g => g.server.gate.globalBucket.drain('all', 1_000);
+/** [when it is stopped, how many of the player's sends of the day it counts as, how long its own gap to the next one is, the order with a stop then]. */
 const MOMENTS = [
-  ['while it waits for its turn', 0, async (g, p, stop, ask) => { let end; const other = playerTurn(p.dir).alone(() => new Promise(r => { end = r; })), r = ask(); await new Promise(r => setTimeout(r, 50)); await stop(); const said = await r; end(); await other; return said; }],
-  ['while the world is looked at', 0, (g, _p, stop, ask) => { when(g, /^\/h\//, stop); return ask(); }],
+  ['while it waits for its turn', 0, 0, async (g, p, stop, ask) => { let end; const other = playerTurn(p.dir).alone(() => new Promise(r => { end = r; })), r = ask(); await new Promise(r => setTimeout(r, 50)); await stop(); const said = await r; end(); await other; return said; }],
+  ['while the world is looked at', 0, 0, (g, _p, stop, ask) => { when(g, /^\/h\//, stop); return ask(); }],
   // (stopped that late, it counts as a try: one of the player's own sends of the day, and the gap between two of them)
-  ['while the operator is asked for what is to be signed', 1, (g, _p, stop, ask) => { when(g, /\/context$/, stop); return ask(); }],
+  ['while the operator is asked for what is to be signed', 1, 30, (g, _p, stop, ask) => { when(g, /\/context$/, stop); return ask(); }],
+  // (it is signed by then; the server's own refusal says that it did not leave)
+  ['while it waits for room at the server', 0, 30, (g, _p, stop, ask) => { full(g); g.waited = async () => { g.waited = null; await stop(); g.clock.t += 1; }; return ask(); }],
 ];
-for (const [moment, tries, begin] of MOMENTS) {
+for (const [moment, sends, gap, begin] of MOMENTS) {
   test(`A10 an order stops, ${moment}: by a HALT file, or when the client gives the call up; the same turn can still be used`, () => run({}, async g => {
     const p = g.player('a', RICH), b = g.bridge(p), say = createStdioHandler(b), choice = await act(g), halt = path.join(p.dir, 'HALT');
     const order = id => say(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'play_act', arguments: { choice } } }));
     const halted = JSON.parse(await begin(g, p, async () => writeFileSync(halt, ''), () => order(1))).result;
     assert.equal(halted.isError, true); const { error } = JSON.parse(halted.content[0].text);
     assert.deepEqual([error.code, error.sent, g.handed], ['Halted', false, []]); assert.match(error.message, /until it is removed$/);
-    rmSync(halt); assert.equal((await tell(b, 'play_status')).mySendsToday.sends, tries); g.clock.t += 30 * tries;
+    rmSync(halt); assert.equal((await tell(b, 'play_status')).mySendsToday.sends, sends); g.clock.t += gap;
     const given = await begin(g, p, () => say('{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":2,"reason":"stopped"}}'), () => order(2));
-    assert.deepEqual([given, g.handed], [null, []], 'no answer, and nothing left'); g.clock.t += 30 * tries;
+    assert.deepEqual([given, g.handed], [null, []], 'no answer, and nothing left'); g.clock.t += gap;
     const { lastOrders } = await tell(b, 'play_status'); assert.ok(lastOrders.every(o => o.state === 'not-sent'), JSON.stringify(lastOrders));   // (where the tool's text sends a client that got no answer)
     const r = await tell(b, 'play_act', { choice }); assert.deepEqual([r.outcome, g.handed.length], ['landed', 1], JSON.stringify(r));
   }));
@@ -228,6 +233,10 @@ for (const [what, begin, route] of ORDERS) {
     const { error } = await g.ask('play_act', { choice }); assert.deepEqual([error.code, error.sent, g.handed], ['Halted', false, []]);
     g.op.fetch = ask; g.op.nextHash = next; rmSync(halt); g.clock.t += 30;
     const o = await g.ask('play_options'); assert.deepEqual([o.canActNow, o.options.find(x => x.id === choice).held], [true, undefined]);
+    // (nor one that is signed already, and waits for room at the server)
+    full(g); g.waited = async () => { g.waited = null; put(); g.clock.t += 1; };
+    const late = (await g.ask('play_act', { choice })).error; assert.deepEqual([late?.code, late?.sent, g.handed], ['Halted', false, []]);
+    rmSync(halt); g.clock.t += 30; const again = await g.ask('play_options'); assert.deepEqual([again.canActNow, again.options.find(x => x.id === choice).held], [true, undefined]);
     await g.ask('play_act', { choice }); assert.deepEqual(g.handed, [route]);
   }));
 }
@@ -242,6 +251,18 @@ test('A11 a client that stood still until another one went on: it sends nothing 
   assert.deepEqual([(await lost()).code, g.handed.length], ['TurnLost', 1]); g.says = null;
   assert.deepEqual((await tell(b, 'play_status')).lastOrders.map(o => o.state), ['signed']);
   assert.match((await tell(b, 'play_act', { choice })).why, /one action per turn/); assert.equal((await tell(b, 'play_status')).lastOrders[0].state, 'landed'); assert.equal(g.handed.length, 1);
+}));
+
+test('A11b what a client that stood still writes after all goes into the other one\'s files, not over them: the day\'s sends, and which transaction an order became', () => run({}, async g => {
+  const p = g.player('a', RICH), b = g.bridge(p), files = ['devnet-budget.json', 'devnet-sigs.json'].map(f => path.join(p.dir, f)), [day, sigs] = files, read = f => JSON.parse(readFileSync(f, 'utf8')), turn = path.join(p.dir, 'bridge.turn');
+  /** Another client at work since the order left: five sends more, and an order of its own. */
+  const others = () => { writeFileSync(turn, '1 another-client at-work 1'); const d = read(day); writeFileSync(day, JSON.stringify({ ...d, sends: d.sends + 5 })); writeFileSync(sigs, JSON.stringify({ schema: 'ws13-devnet-sigs-v1', map: { ours: 'theirs' } })); };
+  const order = async (g_says, choice) => { g.says = async () => { others(); return g_says; }; const { error } = await tell(b, 'play_act', { choice }); g.says = null; rmSync(turn); return error?.code; };
+  assert.equal(await order(null, await act(g)), 'TurnLost'); assert.equal(read(day).sends, 1 + 5);
+  assert.deepEqual([Object.keys(read(sigs).map).length, read(sigs).map.ours], [2, 'theirs'], 'its own transaction beside the other one\'s');
+  // (a send that the operator refused is given back: one less than there are by now)
+  g.pass(); g.clock.t += 120;
+  assert.equal(await order(json(429, { code: 'SponsorActDailyCount', error: 'used up', retryAt: Math.floor(g.clock.t) + 60 }), await act(g)), 'TurnLost'); assert.equal(read(day).sends, 6 + 5);
 }));
 
 test('A12 the player\'s files cannot be written any more once an order has left (a full disk): it is told as not known, then followed, and never sent again', () => run({}, async g => {

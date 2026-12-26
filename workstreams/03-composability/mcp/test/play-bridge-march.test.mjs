@@ -9,7 +9,7 @@
 //   M8 only while it is the march it was shown   M9 the words     M10 an army of 100 can still be formed
 //   M11 how a march ended is told after a restart too     M12 taken by the relay is sent     M13 a turn that can only be waited out
 //   M14 "suggested" goes only while it is what the player was last told     M15 what the player has: works, reserve, armies
-//   M16 an army that another client of the same player sent on this computer     M17 a march stopped right before it is signed
+//   M16 an army that another client of the same player sent on this computer     M17 a march stopped right before it is signed, or while it waits for room at the server
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, appendFileSync, writeFileSync, readdirSync, rmSync } from 'node:fs';
@@ -450,4 +450,15 @@ test('M17 a HALT file stops a march right before it is signed: no army leaves, a
   assert.deepEqual([o.canActNow, armyOf(o).held.length, s.marches.sentToday, s.marches.onTheWay, s.lastOrders.map(x => x.state)], [true, 1, 0, [], ['not-sent']], JSON.stringify(o.options));
   assert.match(armyOf(o).held[0], /^my last march was ordered a moment ago: the next from turn \d+$/);   // (the bridge's own gap between two marches)
   const again = await g.until(mayMarch); assert.equal((await g.ask('play_act', { choice: armyOf(again).id })).outcome, 'landed'); assert.equal(departs(g).length, 1);
+}));
+
+test('M17b a HALT file stops a march that is signed and waits for room at the server: nothing leaves, and the army is not held as perhaps on its way', () => run({ limits: MARCHES }, async g => {
+  const p = g.player('m17b'), halt = path.join(p.dir, 'HALT'); g.bridge(p);
+  const m = armyOf(await g.until(mayMarch));
+  g.server.gate.globalBucket.drain('all', 1_000); g.waited = async () => { g.waited = null; writeFileSync(halt, ''); g.clock.t += 1; };
+  const { error } = await g.ask('play_act', { choice: m.id });
+  assert.deepEqual([error?.code, error?.sent, g.handed, g.op.seen.marches, departs(g)], ['Halted', false, [], [], []]);
+  rmSync(halt); g.clock.t += 2; const o = await afterGap(g), s = await g.ask('play_status');
+  assert.deepEqual([o.canActNow, s.marches.sentToday, s.marches.onTheWay, s.lastOrders.map(x => x.state)], [true, 0, [], ['not-sent']], JSON.stringify(o.options));
+  const again = await g.until(mayMarch, { turns: 3 }); assert.ok(again, JSON.stringify(armyOf(o))); assert.equal((await g.ask('play_act', { choice: armyOf(again).id })).outcome, 'landed'); assert.equal(departs(g).length, 1);
 }));

@@ -84,19 +84,27 @@ test('P2b the remote client against scripted answers: 429 waited out, quota and 
     fetch: async (url, init) => { const m = JSON.parse(init.body); seen.push({ m, headers: init.headers }); if (m.method === 'initialize') return res(200, { jsonrpc: '2.0', id: m.id, result: { protocolVersion: '2025-06-18', serverInfo: { name: 'x' } } }, { 'mcp-session-id': 'a'.repeat(32) }); if (m.method === 'notifications/initialized') return res(202, null); const next = script.shift(); if (next instanceof Error) throw next; return next; } });
   script.push(res(429, { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'rate limited', data: { reason: 'rate' } } }, { 'retry-after': '3' }), res(200, { jsonrpc: '2.0', id: 9, result: { isError: false, structuredContent: { status: 200, body: {} } } }));
   assert.equal((await remote.call('get_play_relay', {})).ok, true);
-  assert.deepEqual(waits, [3000], 'the 429 was waited out once');
+  assert.deepEqual(waits, [1000, 1000, 1000], 'the 429 was waited out once');
   assert.equal(seen[0].m.method, 'initialize');
   assert.equal(seen.at(-1).headers['mcp-session-id'], 'a'.repeat(32));
   assert.equal(seen.at(-1).headers.authorization, 'Bearer wylls_pk_test_token');
   script.push(res(429, { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'daily quota used up', data: { reason: 'quota' } } }, { 'retry-after': '40000' }));
   const q = await remote.call('get_play_relay', {});
-  assert.deepEqual([q.ok, q.error.code, q.error.sent, waits.length], [false, 'QuotaExceeded', false, 1], 'a long wait is not slept through');
+  assert.deepEqual([q.ok, q.error.code, q.error.sent, waits.length], [false, 'QuotaExceeded', false, 3], 'a long wait is not slept through');
   script.push(res(401, { jsonrpc: '2.0', id: null, error: { code: -32001, message: 'a Wylls public key is required' } }));
   assert.equal((await remote.call('get_play_relay', {})).error.code, 'NotAllowed');
   script.push(new TypeError('fetch failed'));
   await assert.rejects(remote.call('submit_signed_act', {}), /fetch failed/);
   script.push(res(502, null));
   await assert.rejects(remote.call('submit_signed_act', {}), /HTTP 502/);
+  // somebody stops it while it waits: it is not asked again, though there may be room by then; nor in a session that had to be opened anew
+  let asked = seen.length; waits.length = 0;
+  script.push(res(429, { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'rate limited', data: { reason: 'rate' } } }, { 'retry-after': '9' }));
+  const late = await remote.call('submit_signed_act', {}, { stopped: () => waits.length === 2 });
+  assert.deepEqual([late.ok, late.error.code, late.error.sent, waits.length, seen.length - asked], [false, 'RateLimited', false, 2, 1]);
+  asked = seen.length; script.push(res(200, { jsonrpc: '2.0', id: 9, result: { isError: true, structuredContent: { ok: false, error: { code: 'SessionUnknown', message: 'open a new one' } } } }));
+  const ended = await remote.call('submit_signed_act', {}, { stopped: () => true });
+  assert.deepEqual([ended.ok, ended.error, seen.slice(asked).map(x => x.m.method)], [false, { code: 'SessionUnknown', message: 'open a new one', retryAfterSecs: 1, sent: false }, ['tools/call', 'initialize', 'notifications/initialized']]);
 });
 
 test('P3 the gateway shim: one route, one tool; refusals keep their meaning; nothing else is fetched', async () => {
@@ -150,14 +158,18 @@ test('P3 the gateway shim: one route, one tool; refusals keep their meaning; not
   let n429 = 0;
   answer = () => (n429++ < 2 ? { ok: false, error: { code: 'PlayRateLimited', message: 'this session writes too fast', sent: false, retryAfterSecs: 7 } } : { ok: true, value: { status: 200, body: { ok: true } } });
   assert.equal((await patient(`${SHIM_BASE}/f/join`, { method: 'POST', body: JSON.stringify({ tx: 'AAAA' }) })).status, 200);
-  assert.deepEqual(waits, [7000, 7000]);
+  assert.deepEqual(waits, Array(14).fill(1000));
   answer = () => ({ ok: false, error: { code: 'PlayRateLimited', message: 'busy', sent: false, retryAfterSecs: 7 } });
   assert.equal((await patient(`${SHIM_BASE}/f/join`, { method: 'POST', body: JSON.stringify({ tx: 'AAAA' }) })).status, 429, 'after two waits it is a refusal');
-  assert.equal(waits.length, 4);
+  assert.equal(waits.length, 28);
+  // (an order that is stopped meanwhile is not asked again: the refusal is its end)
+  let asks = 0, stop = false; answer = () => { asks++; return { ok: false, error: { code: 'PlayRateLimited', message: 'busy', sent: false, retryAfterSecs: 7 } }; };
+  const halting = gatewayShim(remote, { wait: async () => { stop = true; }, stopped: () => stop });
+  assert.deepEqual([(await halting(`${SHIM_BASE}/f/join`, { method: 'POST', body: JSON.stringify({ tx: 'AAAA' }) })).status, asks], [429, 1]);
   answer = () => ({ ok: false, error: { code: 'RateLimited', message: 'rate limited', sent: false, retryAfterSecs: 900 } });
   const long = await patient(`${SHIM_BASE}/f/join`, { method: 'POST', body: JSON.stringify({ tx: 'AAAA' }) });
   assert.deepEqual([long.status, await long.json()], [429, { code: 'RateLimited', error: 'RateLimited: rate limited', retryIn: 900 }], 'the sender waits as long as the server says');
-  assert.equal(waits.length, 4, 'a long wait is not slept through');
+  assert.equal(waits.length, 28, 'a long wait is not slept through');
   // dry-run: refused, counted
   answer = () => ({ ok: true, value: { dryRun: true, sent: false } });
   const d = await post('/f/relay', { tx: 'AAAA' });

@@ -7,17 +7,18 @@
 //   T5 two clients find the same turn left behind: the slower one does not take away what the quicker one has now
 //   T6 a call that takes long keeps its turn; one that hangs does not keep it for ever
 //   T7 a client that stood still finds its turn gone, and writes nothing more     T8 the turn is taken in one step
+//   T9 a store that writes in its own turn only, and asks once more when the write is done
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import path from 'node:path';
-import { playerTurn, TURN_BEAT_MS, TURN_LOOK_MS, TURN_LOOKS, TURN_WAIT_MS } from '../src/player-turn.mjs';
+import { placeOf, playerTurn, TURN_BEAT_MS, TURN_LOOK_MS, TURN_LOOKS, TURN_WAIT_MS } from '../src/player-turn.mjs';
 
 const folder = async fn => { const dir = mkdtempSync(path.join(tmpdir(), 'mcp-turn-')); try { await fn(dir, path.join(dir, 'bridge.turn')); } finally { rmSync(dir, { recursive: true, force: true }); } };
 const nap = ms => new Promise(r => setTimeout(r, ms));
 /** No program has this process id. */
-const NOBODY = 2 ** 30, HERE = encodeURIComponent(hostname());
+const NOBODY = 2 ** 30, HERE = placeOf();
 
 test('T1 one at a time, whoever asks; a call that failed gives the turn back; the folder is made when it is not there', () => folder(async (root, _) => {
   const dir = path.join(root, 'new', 'player'), clients = [1, 2, 3].map(() => playerTurn(dir, { everyMs: 1 })), seen = [];
@@ -47,6 +48,9 @@ test('T3 a turn that was left behind is free: at once when its program has ended
   // (its process id is another program's by now; it was written on another computer, or in a container; it holds nothing that can be read)
   for (const had of [`${process.pid} ${HERE} stands-still 7`, `${NOBODY} another-computer at-work 7`, '', 'not a turn']) assert.equal(await looks(had), 22, had);
   assert.deepEqual(readdirSync(dir), []);
+  // (on Linux a sandbox counts process ids of its own, and may have the computer's name all the same)
+  const [none, one, two] = [() => { throw new Error('no such file'); }, () => 'pid:[4026531836]', () => 'pid:[4026532211]'].map(placeOf);
+  assert.deepEqual([none, new Set([none, one, two]).size, [one, two].some(x => /\s/.test(x))], [encodeURIComponent(hostname()), 3, false]);
   assert.ok(TURN_LOOKS * TURN_LOOK_MS >= 5 * TURN_BEAT_MS && TURN_LOOKS * TURN_LOOK_MS < TURN_WAIT_MS, 'one at work is heard several times before it counts as gone; one that is gone keeps no call out');
 }));
 
@@ -108,4 +112,12 @@ test('T8 the turn is taken in one step: made, or not; no client looks first and 
   symlinkSync(path.join(dir, 'nowhere'), file);
   await assert.rejects(playerTurn(dir, { waitMs: 10, everyMs: 2 }).alone(async () => { throw new Error('taken'); }), { code: 'PlayerBusy' });
   assert.deepEqual(readdirSync(dir), ['bridge.turn']);
+}));
+
+test('T9 a store that writes in its own turn only: not once the turn is gone, and a write for which the disk took longer than the others wait is not taken as done', () => folder(async (dir, file) => {
+  const others = '1 another-client at-work 1', wrote = [], a = playerTurn(dir);
+  const store = a.guarded({ state: 'its state', save(x) { wrote.push(x); if (x === 'slow') writeFileSync(file, others); return this.state; } }), lost = e => e.code === 'TurnLost' && e.sent === null;
+  assert.throws(() => store.save('no call'), lost);
+  await a.alone(async () => { assert.equal(store.save('quick'), 'its state'); assert.throws(() => store.save('slow'), lost); assert.throws(() => store.save('late'), lost); });
+  assert.deepEqual([wrote, readFileSync(file, 'utf8')], [['quick', 'slow'], others]);
 }));

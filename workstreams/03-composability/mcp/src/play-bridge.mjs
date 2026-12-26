@@ -96,7 +96,10 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
   // (the page's own modules keep one relay and one world per process — fchainio.mjs setRelay / setPin — so one bridge too)
   if (liveBridge) throw new Error('one play bridge per process: close the other one first');
   liveBridge = true;
-  const shim = deps.shim ?? gatewayShim(remote, { onDryRun: () => { dryRuns++; }, onRefused: (_name, e) => { refusal = e; }, now });
+  /** Asked while an order is under way (`act`): throws when it shall not go any more. */
+  let going = null;
+  const stopped = () => { try { going?.(); return false; } catch { return true; } };
+  const shim = deps.shim ?? gatewayShim(remote, { onDryRun: () => { dryRuns++; }, onRefused: (_name, e) => { refusal = e; }, stopped, now, ...(deps.wait ? { wait: deps.wait } : {}) });
   let dryRuns = 0, refusal = null, up = null, busy = Promise.resolve();
   /** The marches this player was shown: `march:<army>` → where it would go (play-march.mjs aimOf). */
   const shown = new Map();
@@ -118,24 +121,27 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       const base = herald ?? (info.ok && info.value?.worldUrl ? heraldUrl(info.value.worldUrl, 'the server\'s world address') : null);
       if (!base) throw Object.assign(new Error('the world\'s public address is not known: pass --herald https://<the world\'s host>'), { code: 'NoHerald' });
       const own = Number(BigInt(`0x${Buffer.from(keys.wallet.address).toString('hex').slice(0, 12)}`) % 6n);
-      const file = createStateStore(path.join(dir, 'state.json')), write = file.save, kept = file.load();
-      // (a call whose turn went to another client writes nothing more: what that one wrote stays, and every order is written down before it is sent)
-      file.save = function save(...a) { turn.hold(); return write.apply(this, a); };
+      // (a call whose turn went to another client writes nothing into the journal any more; and every order is written down before it is sent)
+      const file = turn.guarded(createStateStore(path.join(dir, 'state.json'))), kept = file.load();
       const n = nationOf({ state: kept, asked: Number.isInteger(nation) ? nation : null, own });
       // (a player that has not entered yet may still choose: the first start keeps a nation before anyone could say one)
       if (kept && kept.nation !== n && kept.wallet === keys.wallet.address) { kept.nation = n; file.save(); }
       const store = openState({ dir, wallet: keys.wallet.address, goal: 'village-first', nation: n, store: file });
       if (settleIntendedOnOpen(store.state).length) store.save();   // (a mere look leaves the files as they are: other clients of this player would read them again)
-      const mine = createBudget({ dir, maxSends: limits.maxSendsDay ?? 48, maxLamports: limits.maxLamportsDay ?? 20_000_000, minGapMs: limits.minGapMs ?? 20_000, now });
-      // (why this bridge rests: in the words of the refusal, which say when there is room; the transport knows its code only)
-      const budget = { ...mine, pause: (untilMs, why) => mine.pause(untilMs, refusal?.message && [': RateLimited', `: ${refusal.code}`].some(x => why.endsWith(x)) ? `the last order was refused: ${refusal.code}: ${refusal.message}`.slice(0, 300) : why) };
+      // (the day's count, and which transaction an order became: read from their files at each use. A client whose turn went to another one while it stood still
+      //  gives a send back, or notes a transaction, all the same: into what that one wrote, not over it)
+      const day = () => createBudget({ dir, maxSends: limits.maxSendsDay ?? 48, maxLamports: limits.maxLamportsDay ?? 20_000_000, minGapMs: limits.minGapMs ?? 20_000, now });
+      const budget = { limits: day().limits, check: w => day().check(w), spend: w => day().spend(w), refund: w => day().refund(w), view: () => day().view(),
+        // (why this bridge rests: in the words of the refusal, which say when there is room; the transport knows its code only)
+        pause: (untilMs, why) => day().pause(untilMs, refusal?.message && [': RateLimited', `: ${refusal.code}`].some(x => why.endsWith(x)) ? `the last order was refused: ${refusal.code}: ${refusal.message}`.slice(0, 300) : why) };
+      const sigs = { get: k => createSigMap(dir).get(k), set: (k, v) => createSigMap(dir).set(k, v) };
       const getJson = deps.getJson ?? heraldGetJson(base);
       const perDay = limits.maxMarchesDay ?? MARCH_LIMITS.perDay;
       const marches = perDay > 0 ? createDevnetMarches({ herald: base, gateway: SHIM_BASE, world: w, wallet: keys.wallet, session: keys.session, dir, perDay, log: (step, l) => out(step, { ...l, season: w.identity.seasonAddress }), now, ...(deps.marches ? { deps: deps.marches } : {}) }) : null;
       let lastObs = null;
       const observeRaw = (deps.createObserver ?? createObserver)({ base, wallet: keys.wallet.address, wide: false, identity: w.identity, war: true, deps: { getJson } });   // (`war`: with the player's own record, its armies are in it)
       const observe = async () => { const x = await observeRaw(); if (x && !x.unreadable) lastObs = x; return x; };
-      const transport = createDevnetTransport({ gateway: SHIM_BASE, world: w, wallet: keys.wallet, session: keys.session, budget, sigs: createSigMap(dir), hasHolding: () => !!lastObs?.holding, marches, log: out, now, fetch: shim,
+      const transport = createDevnetTransport({ gateway: SHIM_BASE, world: w, wallet: keys.wallet, session: keys.session, budget, sigs, hasHolding: () => !!lastObs?.holding, marches, log: out, now, fetch: shim,
         ...(deps.followTries !== undefined ? { followTries: deps.followTries, followEveryMs: 0 } : {}), ...(deps.relayPendingWaitMs !== undefined ? { relayPendingWaitMs: deps.relayPendingWaitMs } : {}) });
       const bellNow = async () => bellOf(lastObs?.genesisTs, chainSecondsOf(await getJson(`${base}/h/status`)));
       return { w, base, store, budget, observe, transport, marches, bellNow, nation: n, server: info.ok ? info.value : null };
@@ -244,21 +250,25 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       picked = was !== null ? 'wait' : rule?.choice ?? choice;
       return { choice: picked, why: 'chosen by the MCP client' };
     } };
-    // (a stop counts until the order is signed: a throw there, and nothing is submitted. It is told as a stop, and holds nothing back as a refusal does)
+    // (a stop counts until the order leaves: a throw when it is signed, and nothing is submitted; a signed one that waits for
+    //  room at the server is not asked again. It is told as a stop, and holds nothing back as a refusal does)
     let left = false;   // (signed and written down: from here on it may be on its way)
+    let late = null;
     const send = async (order, o) => {
-      let stopped = null;
-      const r = await W.transport.send(order, { ...o, onSigned: async sig => { try { go(); } catch (e) { stopped = e; throw e; } await o.onSigned(sig); left = true; } });
-      if (stopped) throw stopped;
-      return r;
+      let stop = null;
+      const r = await W.transport.send(order, { ...o, onSigned: async sig => { try { go(); } catch (e) { stop = e; throw e; } await o.onSigned(sig); left = true; } });
+      if (stop) throw stop;
+      if (r.outcome !== 'refused') return r;
+      try { go(); return r; } catch (e) { late = e; return { ...r, passing: true, holdNotSent: false }; }
     };
     const war = W.marches ? chosenWar({ port: { look: obs => warOf(W, obs) }, choice, shown, places: () => placesOf(W) }) : null;
-    let r;
+    let r; going = go;
     try { r = await localStep({ store: W.store, observe: W.observe, send, war, follow: (sig, name) => W.transport.follow(sig, name), bellNow: W.bellNow, halted: () => { go(); return false; }, log: out, limits: lim, provider, nowMs: now }); }
     catch (e) {   // (it ended half-way: the next call opens the player's files again, as after a restart)
       up = null;
       throw left && e?.sent !== null ? Object.assign(new Error(`${e?.message ?? e}. The order was signed by then and may have left: play_status shows what was sent, look there before you order again`), { code: e?.code, sent: null }) : e;
-    }
+    } finally { going = null; }
+    if (late) throw late;
     if (r.did === 'unreadable') throw unread(lines.slice(from).findLast(l => l.step === 'observe')?.why);
     const said = lines.slice(from).filter(l => ['decide', 'act', 'send', 'budget', 'reconcile', 'stop'].includes(l.step)).slice(-6);
     const decide = said.find(l => l.step === 'decide'), acted = said.find(l => l.step === 'act');
@@ -313,7 +323,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       if (Object.hasOwn(own, name)) {
         if (name === 'play_act' && (typeof args?.choice !== 'string' || !/^[A-Za-z0-9:._,-]{1,64}$/.test(args.choice))) return failed(Object.assign(new Error('choice: an id from play_options, "suggested" or "wait"'), { code: 'BadRequest' }));
         if (name !== 'play_act' && args && Object.keys(args).length) return failed(Object.assign(new Error('this tool takes no arguments'), { code: 'BadRequest' }));
-        // (asked while the call waits for its turn, and for an order once more after the look at the world and once more when it is signed)
+        // (asked while the call waits for its turn, and for an order again after the look at the world, when it is signed, and while it waits for room at the server)
         const go = () => {
           if (signal?.aborted) throw Object.assign(new Error('the client gave this call up: nothing was sent'), { code: 'Cancelled' });
           if (name === 'play_act' && isHalted()) throw Object.assign(new Error(HALTED), { code: 'Halted' });

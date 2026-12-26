@@ -65,6 +65,8 @@ export async function marchWorld({ seed = 'w4', turn = FIRST_TURN + 1, into = 40
     quiet: false,
     /** The writes that reached the gateway (their paths), and what it says to one instead of its own word (`path => Response | null`, or a promise of it: a slow gateway). */
     handed: [], says: null,
+    /** Run at each second (or less, `ms`) that the bridge waits for room at the server; the wait itself takes no time here. */
+    waited: null,
     /** Somebody who has not entered. */
     newcomer: (name, nation = 2) => ({ name, nation, dir: path.join(root, name), keys: keysOf(name) }),
     /** Somebody who has entered and has no village yet. */
@@ -82,8 +84,9 @@ export async function marchWorld({ seed = 'w4', turn = FIRST_TURN + 1, into = 40
     bridge(p = who, { limits: own = {}, deps = {} } = {}) {
       live?.close(); who = p;
       mkdirSync(p.dir, { recursive: true });
-      live = createBridge({ remote: createRemote({ url: server.url, wait: async () => {} }), keys: p.keys, dir: p.dir, nation: p.nation, now: () => clock.t * 1000, limits: own,
-        deps: { followTries: 2, relayPendingWaitMs: 0, marches: { tries: 2, every: 0 }, ...deps } });
+      const wait = async ms => { await me.waited?.(ms); };
+      live = createBridge({ remote: createRemote({ url: server.url, wait }), keys: p.keys, dir: p.dir, nation: p.nation, now: () => clock.t * 1000, limits: own,
+        deps: { followTries: 2, relayPendingWaitMs: 0, marches: { tries: 2, every: 0 }, wait, ...deps } });
       return live;
     },
     ask,

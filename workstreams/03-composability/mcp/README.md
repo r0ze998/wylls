@@ -225,11 +225,13 @@ How it works, and what it cannot do:
 - **One bridge per process; several clients may share one player.** Every window of an AI program starts a bridge of its own,
   and without `--dir` all of them use the same folder: the same player. They take turns in it, one call at a time
   (`<dir>/bridge.turn`), and each reads what the others did, so one order a turn and one set of daily limits count for all of
-  them. A call waits for another client's at most 30 seconds from its own arrival on; then the answer is `PlayerBusy` and
+  them. (An AI in one window finds the other windows' orders in `lastOrders`.) A call waits for another client's at most 30 seconds from its own arrival on; then the answer is `PlayerBusy` and
   nothing was done. A client that was ended in the middle of a call, or stands still, keeps the others out for about 20
-  seconds at most. If it goes on after that, it answers `TurnLost` and sends nothing more.
-- **An order can be stopped until it is signed**: by the HALT file, or when the client gives the call up
-  (`notifications/cancelled`: somebody stopped it, or it took the client too long). What has left is never called back.
+  seconds at most; if it had signed an order by then, nobody knows whether that left, and no new order goes for two minutes.
+  If it goes on after that, it answers `TurnLost` and sends no order any more.
+- **An order can be stopped until it leaves**: by the HALT file, or when the client gives the call up
+  (`notifications/cancelled`: somebody stopped it, or it took the client too long), also while it waits for its turn or for
+  room at the server. What has left is never called back.
 - The bridge reads its own records from the world's public herald, as a page does.
 - `src/play-remote.mjs` is the bridge's plumbing (arguments, the server client, the route ↔ tool shim, stdio);
   `src/play-bridge.mjs` is the playing half (the world, the journal, the orders: the game's own modules of this repository);

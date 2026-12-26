@@ -20,6 +20,11 @@ const INFO_SCHEMA = 'frontier-devnet-play-act-info-v1';
 const CONTEXT_SCHEMA = 'frontier-devnet-play-act-sponsored-context-v1';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+/** Waits `secs` for room at the server, and looks every second whether that is still wanted. → false when it is not (`stopped()`). */
+async function room(secs, wait, stopped) {
+  for (let left = secs; left > 0 && !stopped(); left -= 1) await wait(Math.min(left, 1) * 1000);
+  return !stopped();
+}
 const plain = v => JSON.parse(JSON.stringify(v ?? null, (_, x) => (typeof x === 'bigint' ? x.toString() : x)));
 
 /** `https://<host>/public/mcp`, or loopback http. Throws with a one-line reason. */
@@ -43,6 +48,8 @@ export function heraldUrl(text, name = '--herald') {
  * `call(name, args)` → `{ok: true, value}` (the tool's structured answer) | `{ok: false, error: {code, message, sent, …}}`
  * (`sent`: false — nothing reached the gateway; null — not known). Throws only when no answer came at all.
  * A 429 is waited out (`retry-after`, at most `maxWaitSecs`, four times); an ended session is opened again once.
+ * `call`'s `stopped()`: true when nobody wants this call any more; then it is not asked again, and the refusal in hand is the
+ * answer (one that ends in a moment).
  */
 export function createRemote({ url, token = null, fetch: f = (...a) => globalThis.fetch(...a), wait = sleep, maxWaitSecs = 20, timeoutMs = 45_000 }) {
   let session = null, version = PROTOCOL_VERSIONS[0], id = 0, opening = null, serverInfo = null, instructions = null;
@@ -54,11 +61,10 @@ export function createRemote({ url, token = null, fetch: f = (...a) => globalThi
     let body = null; try { body = text ? JSON.parse(text) : null; } catch { body = null; }
     return { status: res.status, body, retryAfter: Number(res.headers.get('retry-after')) || null, sessionId: res.headers.get('mcp-session-id') };
   }
-  async function rpc(method, params) {
+  async function rpc(method, params, stopped = () => false) {
     for (let i = 0; ; i++) {
       const r = await post({ jsonrpc: '2.0', id: ++id, method, ...(params !== undefined ? { params } : {}) });
-      if (r.status === 429 && i < 4 && r.retryAfter && r.retryAfter <= maxWaitSecs) { await wait(r.retryAfter * 1000); continue; }
-      return r;
+      if (r.status !== 429 || i >= 4 || !r.retryAfter || r.retryAfter > maxWaitSecs || !(await room(r.retryAfter, wait, stopped))) return r;
     }
   }
   function open() {
@@ -96,16 +102,16 @@ export function createRemote({ url, token = null, fetch: f = (...a) => globalThi
       const e = refusal(r) ?? { code: 'ServerRefused', message: `HTTP ${r.status}`, sent: false };
       return { isError: true, content: [{ type: 'text', text: JSON.stringify({ ok: false, error: e }) }], structuredContent: { ok: false, error: e } };
     },
-    async call(name, args) {
+    async call(name, args, { stopped = () => false } = {}) {
       await open();
       for (let again = 0; ; again++) {
-        const r = await rpc('tools/call', { name, arguments: args ?? {} });
+        const r = await rpc('tools/call', { name, arguments: args ?? {} }, stopped);
         if (r.status === 200 && r.body?.result) {
           const res = r.body.result, v = res.structuredContent;
           if (!res.isError) return { ok: true, value: v };
-          const e = v?.error ?? { code: 'ServerRefused', message: 'refused' };
+          const e = { ...(v?.error ?? { code: 'ServerRefused', message: 'refused' }) };
           // (the session ended or the server restarted: nothing was sent — open a new one and ask once more)
-          if (['SessionUnknown', 'SessionRequired'].includes(e.code) && again === 0) { opening = null; session = null; await open(); continue; }
+          if (['SessionUnknown', 'SessionRequired'].includes(e.code) && again === 0) { opening = null; session = null; await open(); if (!stopped()) continue; e.retryAfterSecs = 1; }
           return { ok: false, error: { ...e, sent: e.sent === undefined ? false : e.sent } };
         }
         const e = refusal(r);
@@ -159,18 +165,19 @@ export function marchRefusal({ code, message = '' }) {
  * its own words (marchRefusal). Any other URL: refused (the bridge sends nothing anywhere else here).
  * `onRefused(name, {code, message})`: what the server refused, and what the world's gateway refused of a march or for this
  * network, in their own words (the transport and the march flow pass on a code alone).
+ * `stopped()`: the order under way shall not go any more; while it waits for room at the server it is not asked again then.
  */
-export function gatewayShim(remote, { onDryRun = () => {}, onRefused = () => {}, wait = sleep, maxWaitSecs = 30, now = () => Date.now() } = {}) {
+export function gatewayShim(remote, { onDryRun = () => {}, onRefused = () => {}, stopped = () => false, wait = sleep, maxWaitSecs = 30, now = () => Date.now() } = {}) {
   const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   let infoCache = null;
   async function via(name, args, { write = false, march = false } = {}) {
     let r;
     for (let i = 0; ; i++) {
-      try { r = await remote.call(name, args); } catch (e) { if (write) throw new TypeError('no answer from the MCP server'); return json(503, { code: 'Unavailable', error: `the MCP server did not answer: ${String(e?.message ?? e).slice(0, 120)}` }); }
+      try { r = await remote.call(name, args, { stopped }); } catch (e) { if (write) throw new TypeError('no answer from the MCP server'); return json(503, { code: 'Unavailable', error: `the MCP server did not answer: ${String(e?.message ?? e).slice(0, 120)}` }); }
       // (a SHORT rate limit of the server — its buckets refill in seconds — is waited out here, twice at most: nothing was
       //  sent, and answering it as the gateway's RateLimited would leave the order to another call of the player)
       const e = r.ok ? null : r.error;
-      if (e && e.sent === false && ['RateLimited', 'PlayRateLimited'].includes(e.code) && Number.isFinite(e.retryAfterSecs) && e.retryAfterSecs <= maxWaitSecs && i < 2) { await wait(e.retryAfterSecs * 1000); continue; }
+      if (e && e.sent === false && ['RateLimited', 'PlayRateLimited'].includes(e.code) && Number.isFinite(e.retryAfterSecs) && e.retryAfterSecs <= maxWaitSecs && i < 2 && await room(e.retryAfterSecs, wait, stopped)) continue;
       break;
     }
     if (r.ok) {
@@ -237,7 +244,7 @@ const noArgs = { type: 'object', properties: {}, additionalProperties: false };
 /** The bridge's own tools (the server's read tools are listed after them, unchanged). */
 export const BRIDGE_TOOLS = Object.freeze([
   { name: 'play_status', title: 'Play: me in this world',
-    description: 'Who you are in this world (your public address, nation), whether you have entered and have a village, your village\'s stores, works under way and reserve (troops at home that are in no army), your armies (where each stands, or when it arrives), the turn now, what the operator pays, your own sends today, your last orders (`lastOrders`: what became of each), and how your last marches ended. Reads only. Test network (devnet): no money value.',
+    description: 'Who you are in this world (your public address, nation), whether you have entered and have a village, your village\'s stores, works under way and reserve (troops at home that are in no army), your armies (where each stands, or when it arrives), the turn now, what the operator pays, your own sends today, your last orders (`lastOrders`: what became of each; one that you did not give came from another window of your player\'s AI program, which plays the same resident), and how your last marches ended. Reads only. Test network (devnet): no money value.',
     inputSchema: noArgs, annotations: { title: 'Play: me in this world', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true } },
   { name: 'play_options', title: 'Play: what I may do this turn',
     description: 'Every order you may ask for this turn (enter the world, place your first village, harvest, build, train, muster, claim a tile…), each with an id, why, and what holds it back if anything; plus the built-in rule\'s suggestion ("wait" when nothing is worth an order now). Where marches are open: at most one march (or one defence) for an army of yours, to the keep that the war rule picks. One order per turn (a turn is 10 minutes). Reads only.',

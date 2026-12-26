@@ -9,10 +9,10 @@
 //
 // The client at work writes a count into the turn's file every other second. A turn that is still the same after a hundred
 // looks of another client was left behind: its program was ended, or stands still. Looks are counted, not seconds: when a
-// computer wakes from sleep, the client at work writes again before the other one has looked twice. Should one that stood
-// still go on after all, its turn is another's by then: it writes nothing more, and so sends nothing more (`hold`).
-// KEY-FREE, node built-ins only: the turn's file holds a process id, the computer's name and that count.
-import { closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
+// computer wakes from sleep, the client at work writes again before the other one has looked a dozen times. Should one that
+// stood still go on after all, its turn is another's by then: it writes no order down any more, and so sends none (`hold`).
+// KEY-FREE, node built-ins only: the turn's file holds a process id, where that is one (`placeOf`), and that count.
+import { closeSync, mkdirSync, openSync, readFileSync, readlinkSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { hostname } from 'node:os';
 import path from 'node:path';
@@ -25,14 +25,17 @@ export const TURN_BEAT_MS = 2_000, TURN_LOOK_MS = 200, TURN_LOOKS = 100;
 export const TURN_LONGEST_MS = 600_000;
 /** What a bridge keeps of its player (state-store.mjs; ⑬ devnet/transport.mjs and march.mjs). */
 const FILES = ['state.json', 'devnet-budget.json', 'devnet-sigs.json', 'devnet-marches.json'];
-const HERE = encodeURIComponent(hostname());
+/** Where a process id says something: on this computer, and on Linux among the programs that see each other (a container or a sandboxed editor counts its own, often under the computer's name). */
+export const placeOf = (ids = () => readlinkSync('/proc/self/ns/pid')) => { let own = ''; try { own = ` ${ids()}`; } catch { /* not Linux */ } return encodeURIComponent(`${hostname()}${own}`); };
+const HERE = placeOf();
 const running = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e?.code !== 'ESRCH'; } };
 
 /**
  * → `{alone(fn, {since, go}), hold()}`. `alone` runs `fn({changed})` while no other client of the player in `dir` is at work;
  * `changed`: the files are not as this client left them (another one was at work since), or this is its first call. `since`:
  * when the call arrived. `go()` is asked before every look at the turn: it throws when the call shall not begin any more.
- * `hold()` throws when the turn of the call at work here has gone to another client.
+ * `hold()` throws when the turn of the call at work here has gone to another client. `guarded(store)`: a store
+ * (state-store.mjs) that writes in its own turn only.
  */
 export function playerTurn(dir, { waitMs = TURN_WAIT_MS, beatMs = TURN_BEAT_MS, everyMs = TURN_LOOK_MS, looks = TURN_LOOKS, longestMs = TURN_LONGEST_MS, alive = running } = {}) {
   const file = path.join(dir, 'bridge.turn');
@@ -60,7 +63,7 @@ export function playerTurn(dir, { waitMs = TURN_WAIT_MS, beatMs = TURN_BEAT_MS, 
     const had = read(file);
     same = had !== null && had === last ? same + 1 : 0; last = had;
     if (had === null) return null;   // (given back in this moment)
-    // (a process id says something on its own computer only: a folder may be shared with another one, or with a container)
+    // (a folder may be shared with another computer, or with a container: a process id of theirs says nothing here)
     const [pid, where] = had.split(' ');
     if (!(where === HERE && !alive(Number(pid))) && same < looks) return null;
     // left behind. Of two clients that find it so, the slower one moves the turn that the quicker one has taken by now: it
@@ -70,7 +73,13 @@ export function playerTurn(dir, { waitMs = TURN_WAIT_MS, beatMs = TURN_BEAT_MS, 
     return null;
   }
 
+  const hold = () => {
+    if (!holds()) throw Object.assign(new Error('this program stood still in the middle of a call, and another client of this player went on meanwhile. play_status shows what was sent: look there before you order again'), { code: 'TurnLost', retryable: true, sent: null });
+  };
   return {
+    hold,
+    // (asked after a write once more: a disk can take longer for one than the others wait, and they did not find in the file what was being written)
+    guarded(store) { const { save } = store; store.save = function guardedSave(...a) { hold(); const r = save.apply(this, a); hold(); return r; }; return store; },
     async alone(fn, { since = Date.now(), go = () => {} } = {}) {
       mkdirSync(dir, { recursive: true, mode: 0o700 });
       let back = null;
@@ -82,9 +91,6 @@ export function playerTurn(dir, { waitMs = TURN_WAIT_MS, beatMs = TURN_BEAT_MS, 
         await new Promise(r => setTimeout(r, everyMs));
       }
       try { return await fn({ changed: written() !== seen }); } finally { back(); }
-    },
-    hold() {
-      if (!holds()) throw Object.assign(new Error('this program stood still in the middle of a call, and another client of this player went on meanwhile. play_status shows what was sent: look there before you order again'), { code: 'TurnLost', retryable: true, sent: null });
     },
   };
 }
