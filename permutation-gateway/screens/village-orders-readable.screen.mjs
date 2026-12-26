@@ -77,7 +77,7 @@ for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1
       await NK.prepare(ctx, srv.viewer, { lang }); await ctx.addInitScript(quiet);
       const page = await ctx.newPage(), errors = []; page.on('pageerror', e => errors.push(String(e)));
       if (process.env.CSS_FILE) await page.route('**/frontier/frontier.css*', async r => r.fulfill({ contentType: 'text/css', body: await readFile(process.env.CSS_FILE) }));
-      await page.goto(`${NK.pageBase(port)}/frontier/index.html`);
+      await page.goto(`${NK.pageBase(port)}/frontier/index.html`, { timeout: 60_000 });
       await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
       await page.waitForTimeout(1500);
       await page.locator('[data-tab="holding"]:visible').first().click();

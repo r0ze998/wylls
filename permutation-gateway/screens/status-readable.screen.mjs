@@ -169,11 +169,15 @@ describe("the order's own status card", { concurrency: 6 }, () => { for (const l
     const { kinds, codes } = await page.evaluate(make);
     /** The card stands still. (The column finds its place a pass after its card came: hud/livehud.mjs; until then the sheet's handle may lie on it.) */
     const rest = async () => { for (let i = 0, was = null; i < 20; i++) { const at = JSON.stringify(await page.locator(CARD).boundingBox()); if (at === was) break; was = at; await page.waitForTimeout(100); } };
-    /** Draw `state` and measure its card; false when it is not on the screen. */
+    /** Draw `state` and measure its card; null when it is not on the screen. (Three tries: on a busy machine one card in two hundred came
+     *  later than five seconds, or the page drew it anew just as it was read. A card that never comes is missing three times.) */
     const draw = async state => {
-      await page.evaluate(put, state); const ok = await page.locator(CARD).waitFor({ timeout: 5000 }).then(() => true, () => false);
-      if (ok && place !== 'reasons') await rest();
-      const m = ok ? await page.evaluate(measure, [CARD, min, false]) : null;
+      let m = null;
+      for (let i = 0; i < 3 && !m; i++) {
+        await page.evaluate(put, state); if (!await page.locator(CARD).waitFor({ timeout: 5000 }).then(() => true, () => false)) continue;
+        if (place !== 'reasons') await rest();
+        m = await page.evaluate(measure, [CARD, min, false]);
+      }
       if (!m) { faults.push(`${state}: not on the screen`); return null; }
       // (a phone's half-open sheet covers the last lines of a tall card: hud/livehud.mjs places the card, the sheet closes. Its
       //  keys and what was not done must stand clear of it, so only the reason's lines may be there)

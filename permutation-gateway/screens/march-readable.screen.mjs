@@ -85,7 +85,7 @@ describe('the march screen', { concurrency: 4 }, () => { for (const [name, width
       page.on('request', r => { if (r.method() !== 'GET' && r.method() !== 'HEAD') posts.push(`${r.method()} ${new URL(r.url()).pathname}`); });
       if (process.env.CSS_ADD) await page.route('**/frontier/frontier.css*', async r => r.fulfill({ contentType: 'text/css', body: await readFile(new URL('../../permutation-server/web/frontier/frontier.css', import.meta.url), 'utf8') + await readFile(process.env.CSS_ADD, 'utf8') }));
       await page.clock.setFixedTime(new Date(LATEST_UNIX * 1000 + 500));
-      await page.goto(`${NK.pageBase(port)}/frontier/index.html?at=${HOME.p},${HOME.q},${HOME.tile},1.0`);
+      await page.goto(`${NK.pageBase(port)}/frontier/index.html?at=${HOME.p},${HOME.q},${HOME.tile},1.0`, { timeout: 60_000 });
       await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
       await page.waitForTimeout(1500);
       const press = async s => { const k = page.locator(s).first(); await (phone ? k.tap() : k.click()); };

@@ -132,7 +132,7 @@ describe('the research pledge\'s confirm', { concurrency: 4 }, () => { for (cons
     const page = await ctx.newPage(), errors = [], posts = [], log = {}; page.on('pageerror', e => errors.push(String(e)));
     page.on('request', r => { if (r.method() !== 'GET' && r.method() !== 'HEAD') posts.push(`${r.method()} ${new URL(r.url()).pathname}`); });
     if (process.env.TRY) for (const f of (await readdir(process.env.TRY, { recursive: true })).filter(f => /\.(css|mjs)$/.test(f))) await page.route(u => u.pathname === `/frontier/${f}`, async r => r.fulfill({ contentType: f.endsWith('.css') ? 'text/css' : 'text/javascript', body: await readFile(`${process.env.TRY}/${f}`) }));
-    await page.goto(`${NK.pageBase(port)}/frontier/index.html`);
+    await page.goto(`${NK.pageBase(port)}/frontier/index.html`, { timeout: 60_000 });
     await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
     await page.waitForTimeout(1500);
     await page.locator('[data-tab="holding"]:visible').first().click();

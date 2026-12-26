@@ -37,9 +37,9 @@ test('a reason read back from its button is the text as written: app.mjs refuseI
 
 test('in a button the Japanese words that broke are kept whole; its title says the text as it is', () => {
   const fig = f => /<span class="num">(.*?)<\/span>/.exec(bar([button({ figure: f })]))[1], why = w => /<span class="hand-why">(.*?)<\/span>(?=\s*<\/button>)/s.exec(bar([button({ why: w })]))[1], held = w => `<span class="nowrap">${w}</span>`;
-  assert.equal(fig('72 ターンで奪取'), `${joined('72 ターン')}で${joined('奪取')}`);
+  assert.equal(fig('72 ターンで奪取'), `${joined('72 ターン')}で${joined('奪取')}`); assert.equal(fig('あと 1時間59分'), `あと ${joined('1時間')}${joined('59分')}`, 'a time may turn between its hours and its minutes only');
   // (the words of the bar, #965, and of the shared order pieces, #984, are one list: 「いません」 stands in both)
-  assert.equal(why('控えの兵がいません：先に訓練しましょう'), `${held('控え')}の兵が${held('いません')}：先に${held('訓練')}${held('しましょう')}`);
+  assert.equal(why('控えの兵がいません：先に訓練しましょう'), `${held('控え')}の兵が${held('いません')}：${held('先に')}${held('訓練')}${held('しましょう')}`);
   assert.equal(why('体力 3/74 — ターン 113 から'), `${held('体力')} 3/74 — ${held('ターン')} 113 ${held('から')}`);
   assert.equal(why('Not enough stamina'), 'Not enough stamina');
   assert.match(bar([button({ why: '先に訓練しましょう' })]), / title="先に訓練しましょう"/, 'a title is not a narrow column');
