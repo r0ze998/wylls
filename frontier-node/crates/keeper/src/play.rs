@@ -1903,6 +1903,11 @@ impl PlayDuty {
             self.stats.opened += 1;
             if !o.valid() {
                 self.stats.bad_seals += 1;
+                // keeper-silent: it cannot be revealed, unless its owner still
+                // sends the orders.
+                if t.cfg.has_role("reveal") && self.material(&d).is_none() {
+                    self.refusals.push("its orders cannot be opened".into());
+                }
             }
             self.stats
                 .reveal_latency
@@ -2192,7 +2197,7 @@ impl PlayDuty {
                     }
                     self.findings
                         .push((t.slot, format!("path not revealable host {}", d.host)));
-                    self.refusals.push("its way is none".into());
+                    self.refusals.push("no way leads to its target".into());
                     continue;
                 };
                 let (hp, hq, hs, _, _) = match fclient::addr::host_parts(d.host) {
@@ -6975,6 +6980,35 @@ mod reveal_secrecy_keyfree_tests {
             }
             assert_eq!(d.refusals, said);
             assert!(d.lost.is_empty(), "{code}");
+        }
+    }
+
+    /// keeper-silent: drand has published the round and a march's sealed orders
+    /// do not open with it: no Reveal can be made. That is said, once. With the
+    /// orders from the village itself there is nothing to say.
+    #[tokio::test]
+    async fn fkc_marches_orders_nobody_can_open_are_said() {
+        for from_the_village in [false, true] {
+            let mut e = KEnv::public();
+            let mut d = e.duty();
+            let j = Journal::open(std::path::Path::new(":memory:")).unwrap();
+            e.chain_anchor(SEASON, ARRIVE, program());
+            if from_the_village {
+                e.owner_callback("t1");
+                let now = bell_end() - 60;
+                e.try_plan(&mut d, 40, now, Some(&j)).await.unwrap();
+                assert!(d.refusals.is_empty(), "drand's round is not out");
+            }
+            for slot in [50, 60] {
+                let now = bell_end() + slot as i64 / 4;
+                e.try_marches(&mut d, slot, now, &j).await.unwrap();
+            }
+            let said: &[&str] = match from_the_village {
+                false => &["its orders cannot be opened"],
+                true => &[],
+            };
+            assert_eq!(d.refusals, said);
+            assert_eq!(d.stats.bad_seals, 1);
         }
     }
 
