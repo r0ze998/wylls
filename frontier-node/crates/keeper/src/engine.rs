@@ -440,6 +440,13 @@ pub struct KindStats {
     pub writes: u64,
     pub versions: u64,
     pub landed: u64,
+    /// keeper-silent: writes that were sent and that their duty stopped
+    /// watching because what they do was on chain already
+    /// ([`CancelReason::ChainStateObserved`]). `landed` does not count them.
+    pub seen: u64,
+    /// The rent its landed and its seen writes took from their payers, at the
+    /// most ([`crate::front`]).
+    pub rent: u64,
     pub failed: u64,
     pub dead: u64,
     /// Slots from the first version to landing, one entry per landed write.
@@ -1370,6 +1377,34 @@ impl Engine {
         }
     }
 
+    /// keeper-silent: of the accounts its kind can create a pending write
+    /// creates `n` at the most ([`crate::front::creates`]).
+    pub fn set_creates(&mut self, key: &str, n: usize) {
+        let Some(rent) = self.rent else {
+            return; // (nobody knows yet what they take)
+        };
+        if let Some(p) = self.pending.get_mut(key) {
+            let sizes = crate::front::creates(p.spec.kind).unwrap_or(&[]);
+            let of = |size: &usize| rent.minimum_balance(*size).unwrap_or(0);
+            p.front = Some(sizes.iter().take(n).map(of).sum());
+        }
+    }
+
+    /// What a pending write takes from its payer besides the fee.
+    #[cfg(test)]
+    pub fn front_of(&self, key: &str) -> u64 {
+        self.front_and_reserve(&self.pending[key]).0
+    }
+
+    /// The rent a write takes from its payer. (A transfer takes none: what it
+    /// moves stays with the keeper.)
+    fn rent_of(&self, p: &Pending) -> u64 {
+        if p.to.is_some() {
+            return 0;
+        }
+        self.front_and_reserve(p).0
+    }
+
     /// keeper-reserve: a pending transfer takes `lamports` from its payer
     /// and brings them `to` another wallet of the keeper.
     pub fn set_transfer(&mut self, key: &str, to: Address, lamports: u64) {
@@ -1434,6 +1469,11 @@ impl Engine {
                 for v in p.versions.iter().filter(|v| !p.settled.contains(&v.sig)) {
                     self.cancelled_orphans.insert(v.sig, (key.into(), reason));
                 }
+            } else if !p.versions.is_empty() {
+                let rent = self.rent_of(&p);
+                let s = self.stats.entry(p.spec.kind.into()).or_default();
+                s.seen += 1;
+                s.rent += rent;
             }
             self.hold_unsettled(key, &p);
         }
@@ -2066,6 +2106,7 @@ impl Engine {
         for (k, o) in finished {
             if let Some(p) = self.pending.remove(&k) {
                 let refusal = refusal_of(&o).filter(|c| !payer_short(p.spec.kind, *c));
+                let rent = self.rent_of(&p);
                 let s = self.stats.entry(p.spec.kind.into()).or_default();
                 match &o {
                     Outcome::Landed {
@@ -2076,6 +2117,7 @@ impl Engine {
                         self.failures.remove(&k);
                         self.stuck = None; // (its send seemed to fail)
                         s.landed += 1;
+                        s.rent += rent;
                         s.latency_slots.push(ls.saturating_sub(*first_slot));
                     }
                     Outcome::Failed { .. } => {
@@ -5332,6 +5374,85 @@ mod tests {
             }
             assert_eq!(sent, want);
         }
+    }
+
+    /// keeper-silent: a duty sees on chain what its write does, and stops
+    /// watching it before its status is known. The write went out and its payer
+    /// paid the rent, so it counts, and once. (Not counted, the anchors of a
+    /// catch-up looked as if somebody else had taken the money.)
+    #[tokio::test]
+    async fn fkc_silent_a_write_seen_on_chain_before_its_status_counts() {
+        let port = Script::default();
+        let mut payers = key_free_payers();
+        payers.refresh(&port, 0).await.unwrap();
+        let mut e = Engine::new(Budgets::placeholder(), EngineParams::default());
+        let rent = fclient::rent::RentSysvar {
+            lamports_per_byte_year: 2_575,
+            exemption_threshold: 1.0,
+            burn_percent: 0,
+        };
+        e.rent = Some(rent);
+        let one = rent.minimum_balance(abi::size::BELL_ANCHOR).unwrap();
+        let plan = |e: &mut Engine, key: &str, creates: usize| {
+            let mut w = spec(key, Class::D, abi::tag::POST_ANCHOR_MULTI);
+            w.kind = "anchor-multi";
+            assert!(e.ensure(w, 0));
+            e.set_creates(key, creates);
+        };
+        plan(&mut e, "seen", 5);
+        plan(&mut e, "landed", 2);
+        let mut r = StepReport::default();
+        e.send(&port, &mut payers, None, 0, &mut r).await;
+        assert_eq!(r.sent, 2);
+        plan(&mut e, "not sent", 7);
+        e.cancel("seen", CancelReason::ChainStateObserved);
+        e.cancel("not sent", CancelReason::ChainStateObserved);
+        let counts = |e: &Engine| {
+            let s = &e.stats["anchor-multi"];
+            (s.landed, s.seen, s.rent)
+        };
+        assert_eq!(counts(&e), (0, 1, 5 * one));
+        // Both have landed, and the chain says so now.
+        for t in port.sent.lock().unwrap().iter() {
+            let (slot, err, code) = (1, None, None);
+            let landed = Status { slot, err, code };
+            let mut all = port.statuses.lock().unwrap();
+            all.insert(fclient::tx::signature(t), landed);
+        }
+        for slot in 2..5 {
+            e.poll(&port, None, slot).await;
+        }
+        assert_eq!(counts(&e), (1, 1, 7 * one));
+    }
+
+    /// keeper-silent: a top-up has no address of its own on chain, so a second
+    /// one signed while the fate of the first is unknown could land as well.
+    /// Any other write goes out again until one of its versions has landed.
+    #[tokio::test]
+    async fn fkc_silent_a_top_up_goes_out_once_while_its_fate_is_unknown() {
+        let port = Script::default();
+        let mut payers = key_free_payers();
+        payers.refresh(&port, 0).await.unwrap();
+        let mut e = Engine::new(Budgets::placeholder(), EngineParams::default());
+        let mut top_up = spec("care:from:to:1", Class::N, 1);
+        top_up.kind = PAYER_CARE_KIND;
+        top_up.fixed_payer = Some(payers.delay.addresses()[0]);
+        assert!(e.ensure(top_up, 1));
+        assert!(e.ensure(spec("a close", Class::N, 1), 1));
+        for slot in 1..190 {
+            e.step(&port, &mut payers, None, slot).await;
+        }
+        let sent = |key: &str| {
+            let all = port.sent.lock().unwrap();
+            let of = |t: &&fclient::Transaction| {
+                let mut ixs = t.message.instructions.iter();
+                ixs.any(|i| i.data.windows(key.len()).any(|d| d == key.as_bytes()))
+            };
+            all.iter().filter(of).count()
+        };
+        assert_eq!(sent("care:from:to:1"), 1);
+        assert!(sent("a close") > 5, "{}", sent("a close"));
+        assert!(e.care_unresolved());
     }
 
     /// keeper-pace: a write of much compute that is lost again and again

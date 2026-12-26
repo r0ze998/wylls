@@ -43,13 +43,13 @@
 //!   completeness: a witness backed by the same storage misses the same
 //!   range, and nothing here checks what a signature's transaction says.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 
 use serde_json::{json, Value};
 use solana_address::Address;
 
-use fclient::ports::{ChainPort, Cursor, PortError, PortResult, Signature, TxRecord};
+use fclient::ports::{Account, ChainPort, Cursor, PortError, PortResult, Signature, TxRecord};
 use fclient::rpc::{RpcClient, SigInfo};
 
 use crate::archive::ObservedSource;
@@ -1267,15 +1267,60 @@ fn truncate(s: &str, n: usize) -> String {
     }
 }
 
+/// The most accounts one `getMultipleAccounts` can name.
+const ACCOUNTS_A_CALL: usize = 100;
+
+/// Fills the post-states of `got` (oldest first; `wrote`: the accounts of
+/// each). They have all landed when a pull hands them over, so read one after
+/// the other they showed the same state, with a call for each: after a turn
+/// with many marches the herald took all of a public node's
+/// `getMultipleAccounts` for up to two minutes (the limit is the address's, and
+/// the keeper has the same one), and the keeper could not look where the next
+/// marches stand. What one transaction wrote is never split over two calls: it
+/// is of one slot.
+async fn read_written(
+    rpc: &RpcClient,
+    got: &mut [TxRecord],
+    wrote: &[Vec<Address>],
+) -> PortResult<()> {
+    let mut from = 0;
+    while from < got.len() {
+        let (mut keys, mut slot, mut to) = (vec![], 0, from);
+        while let Some(w) = wrote.get(to) {
+            let new: Vec<Address> = w.iter().filter(|k| !keys.contains(*k)).copied().collect();
+            if !keys.is_empty() && keys.len() + new.len() > ACCOUNTS_A_CALL {
+                break;
+            }
+            if !w.is_empty() {
+                slot = slot.max(got[to].slot);
+            }
+            keys.extend(new);
+            to += 1;
+        }
+        if !keys.is_empty() {
+            let read = rpc.get_finalized_multiple_accounts(&keys, slot).await?;
+            let read: HashMap<Address, Option<Account>> = keys.into_iter().zip(read).collect();
+            for (r, w) in got[from..to].iter_mut().zip(&wrote[from..to]) {
+                r.post.extend(w.iter().map(|k| (*k, read[k].clone())));
+            }
+        }
+        from = to;
+    }
+    Ok(())
+}
+
 /// A source whose transactions lack post-state (a public RPC) with the
 /// written accounts fetched **before archiving** (offchain design §8.2
 /// step 2, W3-D): for each landed transaction without post-state, the
 /// message's writable accounts are read with finalized `getMultipleAccounts
-/// (minContextSlot = the transaction's slot)`. The bytes are "state at a
-/// slot ≥ s" (a later write can show through); each chained account's
-/// `(event seq, head)` says which version it is. Because the fetched
+/// (minContextSlot = the transaction's slot, or a later one's)`. The bytes are
+/// "state at a slot ≥ s" (a later write can show through); each chained
+/// account's `(event seq, head)` says which version it is. Because the fetched
 /// post-state is archived with the transaction, every later fold of the
 /// archive sees the same bytes (the herald's determinism).
+///
+/// keeper-marches: one call reads for as many transactions of a pull as it
+/// can name accounts ([`read_written`]).
 pub struct Enriched<S: Source> {
     pub inner: S,
     pub rpc: RpcClient,
@@ -1337,31 +1382,19 @@ impl<S: Source> Source for Enriched<S> {
             }
         };
         self.backlog = self.inner.backlog();
-        for r in got.iter_mut() {
-            if r.err.is_some() || !r.post.is_empty() {
-                continue;
-            }
-            let keys = self.writable_keys(&r.tx, &r.loaded);
-            if keys.is_empty() {
-                continue;
-            }
-            let accts = match self
-                .rpc
-                .get_finalized_multiple_accounts(&keys, r.slot)
-                .await
-            {
-                Ok(accts) => accts,
-                Err(e) => {
-                    // `inner.pull` may already have moved past the entire
-                    // batch, but none of it has reached the archive yet
-                    // (with `RpcPoll::max_batch`, at most one chunk).
-                    let b = self.inner.backlog().map(|b| b + got.len() as u64);
-                    self.inner.restore(&before);
-                    self.backlog = b;
-                    return Err(e);
-                }
-            };
-            r.post = keys.into_iter().zip(accts).collect();
+        let wrote = |r: &TxRecord| match r.err.is_none() && r.post.is_empty() {
+            true => self.writable_keys(&r.tx, &r.loaded),
+            false => vec![],
+        };
+        let wrote: Vec<Vec<Address>> = got.iter().map(wrote).collect();
+        if let Err(e) = read_written(&self.rpc, &mut got, &wrote).await {
+            // `inner.pull` may already have moved past the entire
+            // batch, but none of it has reached the archive yet
+            // (with `RpcPoll::max_batch`, at most one chunk).
+            let b = self.inner.backlog().map(|b| b + got.len() as u64);
+            self.inner.restore(&before);
+            self.backlog = b;
+            return Err(e);
         }
         Ok(got)
     }

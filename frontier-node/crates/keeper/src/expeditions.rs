@@ -128,6 +128,8 @@ pub struct ExpeditionDuty {
     /// keeper-silent: the marches lost since the keeper last took these: when
     /// the window of each closed (`None`: just now).
     pub lost: Vec<Option<i64>>,
+    /// As [`PlayDuty::refusals`].
+    pub refusals: Vec<String>,
     /// As [`PlayDuty::undecided`].
     pub undecided: Option<i64>,
     /// Verified public signatures by round (T(arrive)).
@@ -384,7 +386,7 @@ impl ExpeditionDuty {
                     return;
                 }
                 if let Some(id) = march {
-                    self.give_up(id, format!("refused: {why}"), None);
+                    self.turn_down(id, format!("refused: {why}"));
                 } else if let Some(x) = transit {
                     let records = self.marches.get(&x).map_or(0, |m| m.records);
                     let why = format!("{key} refused: {why}");
@@ -400,6 +402,12 @@ impl ExpeditionDuty {
         self.marches
             .get_mut(&id.0)
             .filter(|m| m.opened.as_ref().is_some_and(|o| o.arrive == id.1))
+    }
+
+    /// Gives the Reveal of a march up that can have none.
+    fn turn_down(&mut self, id: MarchId, why: String) -> String {
+        self.refusals.push(why.clone());
+        self.give_up(id, why, None)
     }
 
     /// Gives the Reveal of a march up (its other steps go on). Returns the
@@ -638,7 +646,7 @@ impl ExpeditionDuty {
                     .ok_or("no landed Depart of this transit in the feed")?;
                 match steps::open_departed(&tr, &d, e.slot, &sig48) {
                     Ok(o) => m.opened.insert(o).clone(),
-                    Err(er) => return Err(self.give_up(id, format!("not revealable: {er}"), None)),
+                    Err(er) => return Err(self.turn_down(id, format!("not revealable: {er}"))),
                 }
             }
         };
@@ -686,7 +694,7 @@ impl ExpeditionDuty {
             for m in group {
                 let mut words = "its destination province is not open".to_string();
                 if late {
-                    words = self.give_up(m.id, words, None);
+                    words = self.turn_down(m.id, words);
                 }
                 note(&mut self.reveals, m.id.0, words);
             }
@@ -768,7 +776,7 @@ impl ExpeditionDuty {
         if steps::resolved_next_at(&read, a, to).is_ok_and(|next| next > arrive) {
             for (m, _) in ranked {
                 let why = format!("its destination is resolved past bell {arrive}");
-                let words = self.give_up(m.id, why, None);
+                let words = self.turn_down(m.id, why);
                 note(&mut self.reveals, m.id.0, words);
             }
             return;
@@ -819,7 +827,7 @@ impl ExpeditionDuty {
                         }
                         Err(why) => {
                             wait = true;
-                            self.give_up(id, why, None)
+                            self.turn_down(id, why)
                         }
                     }
                 }
@@ -1535,6 +1543,7 @@ mod tests {
             d.on_outcome(&key, &Outcome::Dead { reason, code });
             assert_eq!(d.unrevealed.contains_key(&(transit, 200)), given_up);
             assert_eq!(d.refused.len(), usize::from(given_up));
+            assert_eq!(d.refusals.len(), usize::from(given_up));
             assert!(d.stopped.is_empty(), "its other steps go on");
         }
     }
@@ -2269,6 +2278,7 @@ mod tests {
             let m = w.depart(0, 1, 50);
             w.open(m.dest, ARRIVE);
             w.at(5);
+            w.season.status = fclient::abi::status::ENDED;
             w.anchor(2);
             let want = if sent { vec![(m.x, 0, Ok(()))] } else { vec![] };
             assert_eq!(w.round().await, want);

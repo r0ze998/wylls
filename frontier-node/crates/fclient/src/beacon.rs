@@ -453,13 +453,26 @@ pub fn pins_for(urls: &[String]) -> Vec<ChainInfo> {
     v
 }
 
+/// Why no endpoint serves a pinned chain ([`find_pinned`]).
+#[derive(Debug)]
+pub struct NotServed {
+    /// Every endpoint's answer.
+    pub why: String,
+    /// One gave none, or asked for patience: the next try may find it.
+    pub later: bool,
+}
+
+/// [`find_pinned`], and only what the endpoints answered if none does.
+pub async fn discover_pinned(urls: &[String], pins: &[ChainInfo]) -> Result<ChainInfo, String> {
+    find_pinned(urls, pins).await.map_err(|e| e.why)
+}
+
 /// Finds the pinned chain the endpoints serve: asks `{url}/{chain}/info`
 /// for each pin (the chain-addressed route both api.drand.sh and
 /// drand-replay serve; the bare `/info` of api.drand.sh is another network)
 /// and returns the first pin whose served info equals it ([`pin_info`]).
-/// The error lists every endpoint's answer.
-pub async fn discover_pinned(urls: &[String], pins: &[ChainInfo]) -> Result<ChainInfo, String> {
-    let mut why = vec![];
+pub async fn find_pinned(urls: &[String], pins: &[ChainInfo]) -> Result<ChainInfo, NotServed> {
+    let (mut why, mut later) = (vec![], false);
     for u in urls {
         for pin in pins {
             let url = format!(
@@ -480,12 +493,19 @@ pub async fn discover_pinned(urls: &[String], pins: &[ChainInfo]) -> Result<Chai
                         None => why.push(format!("{url}: not a drand info")),
                     }
                 }
-                Ok(r) => why.push(format!("{url}: HTTP {}", r.status)),
-                Err(e) => why.push(format!("{url}: {e}")),
+                Ok(r) => {
+                    later |= matches!(r.status, 408 | 429 | 500..);
+                    why.push(format!("{url}: HTTP {}", r.status));
+                }
+                Err(e) => {
+                    later |= !matches!(e, PortError::Unsupported(_));
+                    why.push(format!("{url}: {e}"));
+                }
             }
         }
     }
-    Err(why.join("; "))
+    let why = why.join("; ");
+    Err(NotServed { why, later })
 }
 
 /// `info` as drand serves it.
@@ -621,6 +641,37 @@ mod tests {
             assert_eq!(hash_be(*r), hash_blstrs_be(*r), "hinted map = RFC 9380");
             assert_eq!(hints_bytes(*r).len(), crate::ix::HINTS_LEN);
         }
+    }
+
+    /// Another try can find the chain after "later" and after no answer. "Not
+    /// here" stays, and so does another network's info.
+    #[tokio::test]
+    async fn an_endpoint_that_may_answer_later_is_worth_another_try() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move {
+            for status in [404, 503, 429, 200, 404] {
+                let (mut c, _) = l.accept().await.unwrap();
+                let mut asked = vec![];
+                while !asked.ends_with(b"\r\n\r\n") {
+                    assert!(c.read_buf(&mut asked).await.unwrap() > 0);
+                }
+                let head = format!("HTTP/1.1 {status} x\r\nContent-Length: 2");
+                let answer = format!("{head}\r\nConnection: close\r\n\r\n{{}}");
+                c.write_all(answer.as_bytes()).await.unwrap();
+            }
+        });
+        let (pins, dead) = ([quicknet_info()], "http://127.0.0.1:1".to_string());
+        for later in [false, true, true, false] {
+            let e = find_pinned(std::slice::from_ref(&url), &pins).await;
+            let e = e.unwrap_err();
+            assert_eq!(e.later, later, "{}", e.why);
+        }
+        let e = find_pinned(&[url, dead], &pins).await.unwrap_err();
+        assert!(e.later && e.why.contains("404"), "{}", e.why);
     }
 
     #[test]

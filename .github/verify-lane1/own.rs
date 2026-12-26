@@ -27,8 +27,12 @@ pub(super) struct Knobs {
     blind: Range<Duration>,
     /// Meanwhile no relay of drand answers.
     no_rounds: Range<Duration>,
-    /// The program refuses these.
+    /// The program refuses these, and the Reveal of this one march.
     refuse: Vec<Ix>,
+    refuse_march: Option<usize>,
+    /// Meanwhile every second answer is an error.
+    shaky: Range<Duration>,
+    shaken: u64,
     calls: VecDeque<Duration>,
     sends: VecDeque<Duration>,
     asked: u64,
@@ -103,7 +107,7 @@ pub(super) fn shared(c: &Chain, method: &str, p: &Value) -> Option<(bool, Durati
         return None;
     }
     let sig: Signature = p[0].as_str()?.parse().ok()?;
-    if *c.place.get(&sig)? >= c.herald.0 {
+    if *c.place.get(&sig)? >= c.herald.read {
         return None;
     }
     let asked = knob(|k| {
@@ -136,7 +140,10 @@ pub(super) fn herald_at(now: Duration, whole: bool) {
 }
 
 pub(super) fn blind(now: Duration) -> bool {
-    knob(|k| k.blind.contains(&now))
+    knob(|k| {
+        k.shaken += u64::from(k.shaky.contains(&now));
+        k.blind.contains(&now) || k.shaky.contains(&now) && k.shaken % 2 == 1
+    })
 }
 
 pub(super) fn no_rounds(now: Duration) -> bool {
@@ -145,6 +152,10 @@ pub(super) fn no_rounds(now: Duration) -> bool {
 
 pub(super) fn refuses(kind: Ix) -> bool {
     knob(|k| k.refuse.contains(&kind))
+}
+
+pub(super) fn refuses_march(i: usize) -> bool {
+    knob(|k| k.refuse_march == Some(i))
 }
 
 // ------------------------------------------------------------ what is looked at
@@ -196,7 +207,7 @@ impl Books {
         let lost = r.revealed_after().1;
         let left = {
             let c = r.node.chain();
-            c.history.len() - c.herald.0
+            c.history.len() - c.herald.read
         };
         let (since, most, long) = knob(|k| {
             let of = (now.saturating_sub(k.whole_at), k.unread, k.unread_long);
@@ -232,6 +243,11 @@ async fn stopped(name: &str, k: Knobs, turns: u32, each: u64, players: (u32, u32
     r.until(TURN * 87).await;
     tokio::time::sleep(TURN * turns).await;
     r.pay(each);
+    let journal = r.k.journal.as_ref().expect("a journal");
+    let empty = journal.set_cursor(crate::health::SAMPLES_CURSOR, "");
+    empty.expect("a cursor");
+    r.said.clear();
+    r.k.health.lines.clear();
     let b = Books {
         name: name.into(),
         had: purse(&r),
@@ -272,23 +288,6 @@ fn players(r: &Run, orders: u32, marching: u32) {
     (c.orders, c.marching, c.ordered) = (orders, marching, (turn + 3) * orders);
 }
 
-/// `hours` more, with a line every six; the most turns behind in each six.
-async fn watched(r: &mut Run, b: &Books, hours: u32) {
-    for _ in 0..hours / 6 {
-        let mut most = 0;
-        for _ in 0..36 {
-            let at = r.node.now() + TURN;
-            r.until(at).await;
-            most = most.max(r.lag(at));
-        }
-        b.say(r);
-        say(&format!(
-            "OWN {}:   at most {most} turns behind in these 6 h",
-            b.name
-        ));
-    }
-}
-
 const PLENTY: u64 = 100_000_000_000;
 
 fn paid(sends: usize, retry: Option<u64>) -> Knobs {
@@ -302,61 +301,426 @@ fn paid(sends: usize, retry: Option<u64>) -> Knobs {
     }
 }
 
-// ------------------------------------------------------------ the rent, and the way back
+// ------------------------------------------------------------ the rent of the gap
 
-/// (name, the node, `rescan_bells` for the keeper that starts after the catch-up, players from then on, hours)
-async fn way_back(name: &str, k: Knobs, rescan: Option<u32>, orders: (u32, u32), hours: u32) {
-    let (mut r, b) = stopped(name, k, 1_049, PLENTY, (1, 0)).await;
-    assert!(catches_up(&mut r, &b, 40).await);
-    if orders.0 > 0 {
-        players(&r, orders.0, orders.1);
+/// So much in each of the four funders.
+const FIFTEEN: u64 = 15_000_000_000;
+
+/// The rent that is out, and what of it should be at home again.
+struct Rent {
+    anchors: usize,
+    caches: usize,
+    /// Anchors that could have gone into an archive three hours ago or more.
+    overdue: usize,
+    /// Caches whose anchor is in its archive.
+    open: usize,
+    /// Second caches of one anchor (rent paid twice).
+    twice: usize,
+    /// Anchors and caches of turns before the one asked for.
+    gap: (usize, usize),
+    /// SOL in all accounts that the keeper pays for in this model.
+    sol: f64,
+}
+
+impl Rent {
+    fn words(&self) -> String {
+        format!(
+            "rent out {:.2} SOL: {} anchors ({} overdue), {} caches ({} of them with their anchor archived, {} second ones); of the turns before the start {} anchors and {} caches",
+            self.sol, self.anchors, self.overdue, self.caches, self.open, self.twice, self.gap.0, self.gap.1
+        )
     }
-    knob(|x| x.rescan = rescan);
-    r.starts_again(RESTART).await;
+}
+
+fn rent(r: &Run, before: u32) -> Rent {
+    let c = r.node.chain();
+    let now = unix_at(c.t0.elapsed());
+    let mut anchors: HashSet<(u32, u8)> = HashSet::new();
+    let mut caches: HashMap<(u32, u8), usize> = HashMap::new();
+    let (mut overdue, mut sol) = (0, 0);
+    let paid = [
+        magic::BELL_ANCHOR,
+        magic::SEED_CACHE,
+        magic::ANCHOR_ARCHIVE,
+        magic::ARRIVAL_SLOT,
+    ];
+    for a in c.accounts.values() {
+        if paid.iter().any(|m| a.data.starts_with(&m[..])) {
+            sol += a.lamports;
+        }
+        if a.data.starts_with(magic::BELL_ANCHOR) {
+            use l::bell_anchor as an;
+            anchors.insert((u32_at(&a.data, an::BELL), a.data[an::REGION]));
+            let posted = u64_at(&a.data, an::A) as i64;
+            overdue += usize::from(now >= posted + c.archive_after + 3 * 3_600);
+        } else if a.data.starts_with(magic::SEED_CACHE) {
+            use l::seed_cache as sc;
+            let of = (u32_at(&a.data, sc::BELL), a.data[sc::REGION]);
+            *caches.entry(of).or_default() += 1;
+        }
+    }
+    let old = |k: &&(u32, u8)| k.0 < before;
+    Rent {
+        anchors: anchors.len(),
+        caches: caches.values().sum(),
+        overdue,
+        open: caches.keys().filter(|k| !anchors.contains(k)).count(),
+        twice: caches.values().map(|n| n - 1).sum(),
+        gap: (
+            anchors.iter().filter(old).count(),
+            caches.keys().filter(old).count(),
+        ),
+        sol: sol as f64 / 1e9,
+    }
+}
+
+/// How many anchors each archive that landed took, and how many caches each transaction that closes some closed.
+fn batches(r: &Run, since: Duration) -> (BTreeMap<u8, usize>, BTreeMap<usize, usize>) {
+    let c = r.node.chain();
+    let (mut archives, mut closes) = (BTreeMap::new(), BTreeMap::new());
+    for x in c
+        .landed
+        .values()
+        .filter(|x| x.at >= since && x.err.is_none())
+    {
+        let m = tx::from_wire(&x.wire).expect("a transaction").message;
+        let mut n = 0;
+        for ix in &m.instructions {
+            if m.account_keys[ix.program_id_index as usize] != c.program {
+                continue;
+            }
+            match body::tag_of(&ix.data).ok() {
+                Some(Ix::ArchiveAnchors) => {
+                    let d = body::ArchiveAnchors::decode(&ix.data).expect("ArchiveAnchors");
+                    *archives.entry(d.n).or_default() += 1;
+                }
+                Some(Ix::CloseSeedCache) => n += 1,
+                _ => {}
+            }
+        }
+        if n > 0 {
+            *closes.entry(n).or_default() += 1;
+        }
+    }
+    (archives, closes)
+}
+
+/// A stop of 1,049 turns; another keeper starts and is watched until `hours` after that. The process dies at
+/// the minutes named in `deaths`, in the middle of what it does then, and another one starts so many seconds later. Players come once
+/// it has caught up. `way`: the emergency way, `rescan_bells = 5000` and one restart then.
+async fn cure(
+    name: &str,
+    k: Knobs,
+    then: (u32, u32),
+    deaths: &[(u32, u64)],
+    way: bool,
+    hours: u32,
+) {
+    FULL.with(|f| *f.borrow_mut() = None);
+    let (mut r, b) = stopped(name, k, 1_049, FIFTEEN, (1, 0)).await;
+    let first = (b.back.as_secs() / TURN.as_secs()) as u32;
+    let was = rent(&r, first);
+    say(&format!("OWN {name}: at the start: {}", was.words()));
+    let mut seen = Seen {
+        born: r.node.now(),
+        ..Seen::default()
+    };
+    let mut deaths: VecDeque<(Duration, Duration)> = deaths
+        .iter()
+        .map(|&(m, s)| (b.back + SECOND * 60 * m, Duration::from_secs(s)))
+        .collect();
+    let (mut caught, mut home, mut most, mut twice) = (None, None, (0.0, 0.0), 0);
+    let (mut lag, mut steps) = (0, 0);
+    while b.hours(&r) < f64::from(hours) {
+        let at = r.node.now() + TURN;
+        if let Some((when, gone)) = deaths.front().copied().filter(|d| d.0 < at) {
+            deaths.pop_front();
+            let left = when.saturating_sub(r.node.now());
+            dies(&mut r, left, gone, &mut seen).await;
+            say(&format!(
+                "OWN {name}: {:.2} h: the process died {} s ago, another one runs, {} behind",
+                b.hours(&r),
+                gone.as_secs(),
+                r.lag(r.node.now())
+            ));
+        } else {
+            run_on(&mut r, at, &mut seen).await;
+        }
+        steps += 1;
+        let now = rent(&r, first);
+        twice = twice.max(now.twice);
+        let out = (b.had as f64 - purse(&r) as f64) / 1e9;
+        if out > most.0 {
+            most = (out, b.hours(&r));
+        }
+        let behind = r.lag(r.node.now());
+        if caught.is_some() {
+            lag = lag.max(behind);
+        } else if behind <= 2 {
+            caught = Some(b.hours(&r));
+            b.say(&r);
+            say(&format!("OWN {name}: caught up: {}", now.words()));
+            if then.0 > 0 {
+                players(&r, then.0, then.1);
+            }
+            if way {
+                knob(|x| x.rescan = Some(5_000));
+                restart(&mut r, RESTART, &mut seen).await;
+                say(&format!(
+                    "OWN {name}: another keeper starts, rescan_bells {:?}",
+                    r.k.cfg.rescan_bells
+                ));
+            }
+        }
+        if caught.is_some() && home.is_none() && now.gap == (0, 0) {
+            home = Some(b.hours(&r));
+            b.say(&r);
+        }
+        if steps % 36 == 0 || (b.hours(&r) > 47.0 && b.hours(&r) < 60.0 && steps % 6 == 0) {
+            b.say(&r);
+            say(&format!(
+                "OWN {name}: {:.1} h: {}",
+                b.hours(&r),
+                now.words()
+            ));
+        }
+    }
+    let end = rent(&r, first);
+    let out = (b.had as f64 - purse(&r) as f64) / 1e9;
+    let (archives, closes) = batches(&r, b.back);
+    say(&format!("OWN {name}: END: {}", end.words()));
     say(&format!(
-        "OWN {name}: another keeper starts, rescan_bells {:?}",
-        r.k.cfg.rescan_bells
+        "OWN {name}: END: caught up after {caught:?} h; the last rent of the gap at home after {home:?} h; most SOL out {:.2} at {:.1} h; at {:.1} h {out:.2} out, of it {:.2} gone (fees); afterwards at most {lag} turns behind; at most {twice} second caches at a time",
+        most.0, most.1, b.hours(&r), out + was.sol - end.sol
     ));
-    watched(&mut r, &b, hours).await;
+    let codes: Vec<String> = {
+        let c = r.node.chain();
+        let all = c.codes.iter();
+        all.map(|((ix, code), n)| format!("{ix:?} {code}: {n}"))
+            .collect()
+    };
+    say(&format!(
+        "OWN {name}: END: archives by the anchors in them {archives:?}, closes by the caches in them {closes:?}; refused by the program, by code: {codes:?}"
+    ));
+    let warned: Vec<String> = said(&r)
+        .into_iter()
+        .filter(|l| l.contains("money critical") || l.contains("money empty"))
+        .collect();
+    say(&format!(
+        "OWN {name}: END: FALSE ALARMS about the keys: {}; lines with \"money critical\" or \"money empty\": {} {:?}",
+        thief(&r).len(),
+        warned.len(),
+        warned.first()
+    ));
+    for l in thief(&r) {
+        say(&format!("OWN {name}:   {l}"));
+    }
+    judge(name, &r, &mut seen);
     r.report(&format!("OWN {name}"));
 }
 
+/// In the catch-up of about ten hours, for once three hours long; in the first night, for eight hours; when the archives of the gap go.
+const DEATHS: [(u32, u64); 11] = [
+    (47, 5),
+    (95, 5),
+    (211, 10_800),
+    (463, 5),
+    (601, 5),
+    (1_500, 28_800),
+    (2_893, 5),
+    (2_951, 5),
+    (3_066, 600),
+    (3_127, 5),
+    (3_300, 5),
+];
+/// The same in a catch-up of three hours.
+const QUICK_DEATHS: [(u32, u64); 9] = [
+    (13, 5),
+    (34, 5),
+    (58, 3_600),
+    (131, 5),
+    (1_500, 28_800),
+    (2_887, 5),
+    (2_899, 5),
+    (2_914, 600),
+    (2_941, 5),
+];
+
 #[tokio::test(start_paused = true)]
-async fn own_rent_plain_restart() {
-    way_back("rent-plain-restart", Knobs::default(), None, (0, 0), 78).await;
+async fn own_cure_public() {
+    cure("cure-public", Knobs::default(), (0, 0), &[], false, 100).await;
 }
 #[tokio::test(start_paused = true)]
-async fn own_rent_way_back_public() {
-    way_back(
-        "rent-way-back-public",
-        Knobs::default(),
-        Some(1_500),
-        (0, 0),
-        168,
-    )
-    .await;
+async fn own_cure_public_with_players() {
+    let name = "cure-public-with-players";
+    cure(name, Knobs::default(), (30, 6), &[], false, 100).await;
 }
 #[tokio::test(start_paused = true)]
-async fn own_rent_way_back_public_with_players() {
-    way_back(
-        "rent-way-back-public-with-players",
-        Knobs::default(),
-        Some(1_500),
-        (30, 6),
-        168,
-    )
-    .await;
+async fn own_cure_paid() {
+    cure("cure-paid", paid(5, Some(1)), (0, 0), &[], false, 100).await;
 }
 #[tokio::test(start_paused = true)]
-async fn own_rent_way_back_paid() {
-    way_back(
-        "rent-way-back-paid",
-        paid(5, Some(1)),
-        Some(1_500),
-        (0, 0),
-        120,
-    )
-    .await;
+async fn own_cure_public_with_deaths() {
+    let name = "cure-public-with-deaths";
+    cure(name, Knobs::default(), (30, 6), &DEATHS, false, 100).await;
+}
+#[tokio::test(start_paused = true)]
+async fn own_cure_paid_with_deaths() {
+    let name = "cure-paid-with-deaths";
+    cure(name, paid(5, Some(1)), (30, 6), &QUICK_DEATHS, false, 100).await;
+}
+/// The emergency way once more.
+#[tokio::test(start_paused = true)]
+async fn own_way_public() {
+    cure("way-public", Knobs::default(), (0, 0), &[], true, 100).await;
+}
+#[tokio::test(start_paused = true)]
+async fn own_way_paid() {
+    cure("way-paid", paid(5, Some(1)), (0, 0), &[], true, 100).await;
+}
+
+// ------------------------------------------------------------ somebody else has the keys
+
+/// Somebody takes `sol` from the first funder `at` after the start, and again every ten minutes if `slow`: when does the keeper say so?
+async fn theft(name: &str, k: Knobs, turns: u32, at: Duration, sol: f64, slow: bool, lands: bool) {
+    let (mut r, b) = stopped(name, k, turns, FIFTEEN, (1, 0)).await;
+    r.until(b.back + at).await;
+    let before = thief(&r).len();
+    let behind = r.lag(r.node.now());
+    if !lands {
+        // (longer than a blockhash lives: everything is sent, nothing lands, no error is said)
+        r.node.chain().slow = SECOND * 120;
+        let more = r.node.now() + SECOND * 300;
+        r.until(more).await;
+    }
+    let t0 = r.node.now();
+    let funder = r.k.payers.funders.keys[0].pubkey();
+    let (mut taken, mut was) = (0.0, String::new());
+    let hours = if slow { 30 } else { 2 };
+    let mut minute = 0;
+    while thief(&r).len() == before && r.node.now() < t0 + HOUR * hours {
+        if minute == 0 || slow && minute % 10 == 0 {
+            let mut c = r.node.chain();
+            let a = c.accounts.get_mut(&funder).expect("a funder");
+            let some = ((sol * 1e9) as u64).min(a.lamports);
+            a.lamports -= some;
+            taken += some as f64 / 1e9;
+        }
+        minute += 1;
+        let next = r.node.now() + SECOND * 60;
+        r.until(next).await;
+        let (now, more) = face(&r);
+        if slow && now != was {
+            say(&format!(
+                "OWN {name}: {taken:.1} SOL taken, {} min after the first: {now} ({more})",
+                (r.node.now() - t0).as_secs() / 60
+            ));
+            was = now;
+        }
+    }
+    let all = thief(&r);
+    let after = (r.node.now() - t0).as_secs() / 60;
+    match all.get(before) {
+        Some(l) => say(&format!(
+            "OWN {name}: {behind} turns behind, {taken:.1} SOL taken: SAID after {after} min: {l}"
+        )),
+        None => say(&format!(
+            "OWN {name}: {behind} turns behind, {taken:.1} SOL taken: NOT SAID in {after} min"
+        )),
+    }
+    say(&format!("OWN {name}: false ones before: {before}"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn own_theft_in_a_quiet_world() {
+    let k = Knobs::default;
+    theft("theft-quiet-2", k(), 1, HOUR * 6, 2.0, false, true).await;
+    theft("theft-quiet-1.2", k(), 1, HOUR * 6, 1.2, false, true).await;
+}
+#[tokio::test(start_paused = true)]
+async fn own_theft_in_a_catch_up() {
+    let k = Knobs::default;
+    theft("theft-catch-up-2", k(), 1_049, HOUR * 4, 2.0, false, true).await;
+}
+#[tokio::test(start_paused = true)]
+async fn own_theft_in_a_catch_up_on_a_paid_node() {
+    let k = || paid(5, Some(1));
+    theft("theft-paid-2", k(), 1_049, HOUR, 2.0, false, true).await;
+    theft("theft-paid-1.2", k(), 1_049, HOUR, 1.2, false, true).await;
+}
+#[tokio::test(start_paused = true)]
+async fn own_theft_while_nothing_lands() {
+    let k = paid(5, Some(1));
+    theft("theft-nothing-lands-2", k, 1_049, HOUR, 2.0, false, false).await;
+}
+#[tokio::test(start_paused = true)]
+async fn own_theft_slowly() {
+    let k = Knobs::default();
+    theft("theft-slowly-0.9", k, 1, HOUR * 6, 0.9, true, true).await;
+}
+
+// ------------------------------------------------------------ orders nobody can reveal, and a start without a node
+
+/// The program refuses the Reveal of one march for good; the others of its turn and nation go on.
+#[tokio::test(start_paused = true)]
+async fn own_one_bad_order() {
+    let name = "one-bad-order";
+    knob(|k| {
+        *k = Knobs {
+            refuse_march: Some(40),
+            ..Knobs::default()
+        }
+    });
+    let mut r = Run::start(67, ORDERS).await;
+    r.until(TURN * 24).await;
+    judge(name, &r, &mut Seen::default());
+    for l in said(&r).iter().filter(|l| l.contains("marches")) {
+        say(&format!("OWN {name}:   {l}"));
+    }
+    r.report(&format!("OWN {name}"));
+    knob(|k| *k = Knobs::default());
+}
+
+/// The node answers nothing for twelve minutes when the keeper starts; then every second answer is an error for half an hour, and it
+/// starts forty times.
+#[tokio::test(start_paused = true)]
+async fn own_start_without_a_node() {
+    let name = "start-without-a-node";
+    knob(|k| *k = Knobs::default());
+    let mut r = Run::on(Some(dir(name)), 3, 67, 30, 6).await;
+    r.until(TURN * 6).await;
+    let t0 = r.node.now();
+    knob(|k| k.blind = t0..t0 + SECOND * 720);
+    r.said.clear();
+    r.starts_again(RESTART).await;
+    say(&format!(
+        "OWN {name}: started after {} s; said {:?}",
+        (r.node.now() - t0).as_secs(),
+        said(&r)
+            .iter()
+            .filter(|l| l.contains("the node"))
+            .collect::<Vec<_>>()
+    ));
+    let on = r.node.now() + TURN * 4;
+    r.until(on).await;
+    let mut seen = Seen {
+        born: r.node.now(),
+        ..Seen::default()
+    };
+    let t0 = r.node.now();
+    knob(|k| k.shaky = t0..t0 + SECOND * 36_000);
+    for _ in 0..40 {
+        restart(&mut r, RESTART, &mut seen).await;
+        let on = r.node.now() + SECOND * 90;
+        run_on(&mut r, on, &mut seen).await;
+    }
+    knob(|k| k.shaky = Duration::ZERO..Duration::ZERO);
+    say(&format!(
+        "OWN {name}: every second answer an error: 40 starts, {} more that failed, five quick ends in a row {} times: {:?}",
+        seen.no_start, seen.given_up, seen.why
+    ));
+    let on = r.node.now() + TURN * 6;
+    run_on(&mut r, on, &mut seen).await;
+    judge(name, &r, &mut seen);
 }
 
 // ------------------------------------------------------------ how long it takes
@@ -449,10 +813,22 @@ fn face(r: &Run) -> (String, String) {
     (short, more)
 }
 
+/// Every line the keepers of this run have said.
+fn said(r: &Run) -> Vec<String> {
+    r.said.iter().chain(&r.k.health.lines).cloned().collect()
+}
+
+/// Those that say that somebody else has the keys.
+fn thief(r: &Run) -> Vec<String> {
+    let mut all = said(r);
+    all.retain(|l| l.contains("left the keeper's wallets"));
+    all
+}
+
 /// The lines it has said, by their kind (their words without the numbers), with the first of each.
 fn lines(r: &Run) -> Vec<String> {
     let mut kinds: BTreeMap<String, (usize, String)> = BTreeMap::new();
-    for l in &r.k.health.lines {
+    for l in &said(r) {
         let kind: String = l.chars().filter(|c| !c.is_ascii_digit()).take(60).collect();
         kinds.entry(kind).or_insert_with(|| (0, l.clone())).0 += 1;
     }
@@ -467,8 +843,11 @@ async fn says(name: &str, k: Knobs, each: u64) {
     let mut was = String::new();
     let mut minutes: BTreeMap<String, u64> = BTreeMap::new();
     let mut left = 0;
-    // (the first is true: the test took the funders' money down to `each`)
     let mut alarms = 0;
+    let first = r.k.health.funding.as_ref().expect("a first look");
+    for l in first.table() {
+        say(&format!("OWN {name}: at the start: {l}"));
+    }
     let mut hour = b.back + HOUR;
     while left < 60 && r.node.now() < b.back + HOUR * 40 {
         let at = r.node.now() + SECOND * 60;
@@ -478,8 +857,7 @@ async fn says(name: &str, k: Knobs, each: u64) {
             b.say(&r);
             hour += HOUR;
         }
-        let gone = |l: &&String| l.contains("left the keeper's wallets");
-        for l in r.k.health.lines.iter().filter(gone).skip(alarms) {
+        for l in thief(&r).iter().skip(alarms) {
             let l: String = l.chars().take(64).collect();
             say(&format!(
                 "OWN {name}: alarm {} at {:.2} h, {} behind: {l}",
@@ -493,17 +871,21 @@ async fn says(name: &str, k: Knobs, each: u64) {
         *minutes.entry(now.clone()).or_default() += 1;
         if now != was {
             say(&format!("OWN {name}: {:.2} h: {now} ({more})", b.hours(&r)));
-            let last = r.k.health.lines.iter().rev().find(|l| l.contains("money"));
+            let last = said(&r).into_iter().rev().find(|l| l.contains("money"));
             say(&format!(
                 "OWN {name}:   its last line: {}",
-                last.map_or("-", |l| l.as_str())
+                last.unwrap_or_default()
             ));
             was = now;
         }
     }
     b.say(&r);
     say(&format!("OWN {name}: minutes in each state: {minutes:?}"));
-    let all = &r.k.health.lines;
+    say(&format!(
+        "OWN {name}: FALSE ALARMS about the keys: {}",
+        thief(&r).len()
+    ));
+    let all = said(&r);
     let warned = all.iter().filter(|l| l.starts_with("WARNING")).count();
     say(&format!(
         "OWN {name}: {} lines, {warned} of them begin with WARNING",
@@ -516,15 +898,15 @@ async fn says(name: &str, k: Knobs, each: u64) {
 
 #[tokio::test(start_paused = true)]
 async fn own_says_in_a_healthy_catch_up() {
-    says("says-public-14-each", Knobs::default(), 14_000_000_000).await;
+    says("says-public-15-each", Knobs::default(), FIFTEEN).await;
 }
 #[tokio::test(start_paused = true)]
 async fn own_says_on_a_paid_node() {
-    says("says-paid-14-each", paid(5, Some(1)), 14_000_000_000).await;
+    says("says-paid-15-each", paid(5, Some(1)), FIFTEEN).await;
 }
 #[tokio::test(start_paused = true)]
 async fn own_says_on_a_paid_node_that_says_nothing() {
-    says("says-paid-no-retry-after", paid(5, None), 14_000_000_000).await;
+    says("says-paid-no-retry-after", paid(5, None), FIFTEEN).await;
 }
 #[tokio::test(start_paused = true)]
 async fn own_says_on_a_paid_node_with_a_gap_of_100() {
@@ -533,11 +915,23 @@ async fn own_says_on_a_paid_node_with_a_gap_of_100() {
         feed_gap: Some(100),
         ..paid(5, Some(1))
     };
-    says("says-paid-gap-100", k, 14_000_000_000).await;
+    says("says-paid-gap-100", k, FIFTEEN).await;
 }
 #[tokio::test(start_paused = true)]
-async fn own_says_with_little_money() {
+async fn own_says_with_24_sol() {
     says("says-public-6-each", Knobs::default(), 6_000_000_000).await;
+}
+#[tokio::test(start_paused = true)]
+async fn own_says_with_24_sol_on_a_paid_node() {
+    says("says-paid-6-each", paid(5, Some(1)), 6_000_000_000).await;
+}
+#[tokio::test(start_paused = true)]
+async fn own_says_with_10_sol() {
+    says("says-public-2.5-each", Knobs::default(), 2_500_000_000).await;
+}
+#[tokio::test(start_paused = true)]
+async fn own_says_with_10_sol_on_a_paid_node() {
+    says("says-paid-2.5-each", paid(5, Some(1)), 2_500_000_000).await;
 }
 
 // ------------------------------------------------------------ trouble
@@ -546,8 +940,9 @@ async fn own_says_with_little_money() {
 struct Seen {
     /// From when to when what was wrong.
     bad: Vec<(Duration, Duration, &'static str)>,
-    /// What the keepers before this one have said they lost.
+    /// What the keepers before this one have said they lost, and that the program refused.
     lost: u64,
+    refused: u64,
     /// How often one ended itself, and could not start.
     exits: u64,
     no_start: u64,
@@ -653,6 +1048,7 @@ async fn go(r: &mut Run, at: Duration) -> Option<String> {
                 }
             }
         }
+        r.said.extend(r.k.health.lines.drain(..));
         let took = r.node.now() - began;
         r.passes.push((began, took));
     }
@@ -682,9 +1078,11 @@ fn build(
 async fn restart(r: &mut Run, gone: Duration, seen: &mut Seen) {
     let lost = &r.k.health.lost;
     seen.lost += lost.ordinary + lost.wide;
+    seen.refused += lost.refused;
     tally(r, seen);
     let began = r.node.now();
     seen.ended(began - seen.born);
+    r.said.extend(r.k.health.lines.drain(..));
     let mut journal = r.k.journal.take();
     assert!(journal.is_some(), "a journal");
     r.k.port.feed = None; // (its files are closed)
@@ -853,6 +1251,7 @@ fn judge(name: &str, r: &Run, seen: &mut Seen) {
         ));
     }
     let said = seen.lost + r.k.health.lost.ordinary + r.k.health.lost.wide;
+    let turned = seen.refused + r.k.health.lost.refused;
     // Every transfer goes to one of the keeper's own wallets.
     let p = &r.k.payers;
     let own: HashSet<Address> = p
@@ -910,7 +1309,7 @@ fn judge(name: &str, r: &Run, seen: &mut Seen) {
         say(&format!("OWN {name}:   the fullest wallet held {part:.2} of its ceiling at {} s; its top-ups: {list:?}", at.as_secs()));
     }
     say(&format!(
-        "OWN {name}: {all} marches had their window, {lost} lost, the keepers said {said} ({} of those they took for lost had been revealed before the process began, {} while it ran); {} behind at the end; {} troubles; it ended itself {} times and could not start {} times, and World 4's supervisor would have given up {} times; {strangers} transfers to a stranger; errors {:?}",
+        "OWN {name}: {all} marches had their window, {lost} lost, the keepers said {said} and {turned} refused ({} of those they took for lost had been revealed before the process began, {} while it ran); {} behind at the end; {} troubles; it ended itself {} times and could not start {} times, and World 4's supervisor would have given up {} times; {strangers} transfers to a stranger; errors {:?}",
         seen.taken_before, seen.taken_own, r.lag(now), seen.bad.len(), seen.exits, seen.no_start, seen.given_up, r.errors
     ));
     for (what, n) in seen.said.iter().chain(&seen.why) {
@@ -992,6 +1391,7 @@ async fn storm(seed: u64, age: u32, turns: u32, players: (u32, u32)) {
     let at = r.node.now() + TURN * 14;
     run_on(&mut r, at, &mut seen).await;
     judge(&name, &r, &mut seen);
+    say(&format!("OWN {name}: {}", rent(&r, 0).words()));
     r.errors.clear();
     r.report(&format!("OWN {name}"));
 }
@@ -1074,6 +1474,11 @@ async fn own_deaths_in_a_long_catch_up() {
     let at = r.node.now() + TURN * 4;
     run_on(&mut r, at, &mut seen).await;
     judge(name, &r, &mut seen);
+    say(&format!("OWN {name}: {}", rent(&r, 0).words()));
+    say(&format!(
+        "OWN {name}: FALSE ALARMS about the keys: {}",
+        thief(&r).len()
+    ));
 }
 
 /// A week without a keeper while players go on: six marches in every turn.
@@ -1201,7 +1606,10 @@ async fn own_late_landings_again_and_again() {
                 bad += 1;
                 let name = format!("late-{slow}-{i}");
                 judge(&name, &r, &mut seen);
-                say(&format!("OWN {name}:   the stop from {} s on; behind every 10 min: {behind:?}", from.as_secs()));
+                say(&format!(
+                    "OWN {name}:   the stop from {} s on; behind every 10 min: {behind:?}",
+                    from.as_secs()
+                ));
                 r.report(&format!("OWN {name}"));
             }
         }

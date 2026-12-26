@@ -57,6 +57,9 @@ fn serve(answer: Answer) -> (String, Arc<Mutex<usize>>) {
                     len = v.trim().parse().unwrap();
                 }
             }
+            if len == 0 {
+                continue; // (closed before it asked anything)
+            }
             let mut body = vec![0; len];
             r.read_exact(&mut body).unwrap();
             let q: Value = serde_json::from_slice(&body).unwrap();
