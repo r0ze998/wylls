@@ -519,7 +519,9 @@ function parseHtml(src) {
  * HTML source → {keys: [{kind: 'html'|'attr', key, line, elements}], stray}:
  * the text of an element with data-i18n (its child elements as {0}…, or the
  * attribute's own key) and the attributes it names in data-i18n-attr give
- * keys; Japanese in any other text or attribute is stray.
+ * keys; Japanese in any other text or attribute is stray. A long text written out in both languages (terms.html,
+ * privacy.html) is a pair of [data-twin] siblings, lang="ja" and lang="en": the Japanese one needs no dictionary entry,
+ * because its English stands next to it. Without that English sibling it is stray like any other.
  */
 function scanHtml(src) {
   const keys = [], stray = [], lineAt = lineIndex(src);
@@ -537,7 +539,9 @@ function scanHtml(src) {
       const key = lang.staticKey(el.attrs['data-i18n'] || derived);
       if (JP.test(key)) keys.push({ kind: 'html', key, line: lineAt(el.at), elements: k });
     }
+    const twin = (c, l) => c.tag && c.attrs.lang === l && Object.prototype.hasOwnProperty.call(c.attrs, 'data-twin');
     for (const c of el.children) {
+      if (twin(c, 'ja') && el.children.some(o => twin(o, 'en') && o.tag === c.tag)) continue;
       if (c.tag) walk(c);
       else if (!marked) flag(c);
     }
@@ -573,6 +577,13 @@ test('the scanner itself: keys, stray Japanese, comments, nesting, regexes, mark
     ['html', '題 — テスト', 1, 0], ['html', '{0}。国は{1}つ & 以上', 3, 2], ['attr', '拡大', 4, null], ['html', '明示キー', 5, 0],
   ]);
   assert.deepEqual(h.stray.map(s => s.line), [4, 5, 5]);
+  // the two-language pair: only with an English sibling of the same tag, and only when both are marked
+  const strays = body => scanHtml(`<html lang="ja"><body>${body}</body></html>`).stray.length;
+  assert.equal(strays('<section lang="ja" data-twin><p>本文</p></section><section lang="en" data-twin><p>text</p></section>'), 0);
+  assert.equal(strays('<section lang="ja" data-twin><p>本文</p></section>'), 1, 'no English sibling');
+  assert.equal(strays('<section lang="ja"><p>本文</p></section><section lang="en" data-twin><p>text</p></section>'), 1, 'not marked');
+  assert.equal(strays('<section lang="ja" data-twin><p>本文</p></section><p lang="en" data-twin>text</p>'), 1, 'another tag');
+  assert.equal(strays('<section lang="ja" data-twin><p>本文</p></section><section lang="en" data-twin><p>text 本文</p></section>'), 1, 'Japanese in the English one');
 });
 
 function webFiles() {

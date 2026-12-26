@@ -1,7 +1,9 @@
 // The live devnet page's short test-network notice (v1-devnet-notice; owner Q-OPS-1 (a) 2026-12-19, from stage (a)): three
 // facts only — the world runs on a test network (Solana devnet); nothing in it has money value and there are no prizes;
-// it may stop or start over without notice (wording: reports/v1-ops-prep.md §6.1). Full terms and privacy text wait for
-// legal review (stage (c)); age / region / contact / operator lines are deferred by the owner — none of them here.
+// it may stop or start over without notice (wording: reports/v1-ops-prep.md §6.1). Age / region / contact / operator lines
+// are deferred by the owner — none of them in these sentences.
+// (launch lane 9, 2026-12-25) Under them, two links to the DRAFT terms and privacy pages (terms.html, privacy.html), which
+// say themselves that no lawyer has read them and that the owner has not approved them (stage (c) is still to come).
 //
 // Where (2–4 OSS references, reports/v1-devnet-notice.md): the dapps keep a testnet's "no real value" sentence inline where
 // value comes up and a small mark elsewhere, not a full-width banner (Aave's faucet text + "Test Mode" chip, Uniswap's
@@ -48,10 +50,14 @@ export function noticeText({ guest = false } = {}) {
     : L`この世界は、テスト用ネットワーク（Solana devnet）で動いている試験運用版です。ゲームの中の物・記録・テスト用 SOL にお金としての価値はなく、換金も賞金もありません。世界は予告なく止まったり、最初からやり直しになったりすることがあります。`;
 }
 
+/** The two draft pages (markup): in the language now, in a tab of their own — the game page keeps its place. A screen reader says so. */
+const link = (page, words, spoken) => html`<a href="${page}.html#${lang()}" target="_blank" rel="noopener" aria-label="${spoken}">${words}</a>`;
+export const linksHtml = () => html`<span class="dn-links">${link('terms', L`利用規約（下書き）`, L`利用規約（下書き）、新しいタブで開きます`)} ${link('privacy', L`プライバシー（下書き）`, L`プライバシー（下書き）、新しいタブで開きます`)}</span>`;
+
 /** The join card's note (markup): `at` 'card' (in the confirm card, wide screens) or 'head' (the sheet's head, phones). */
-export const joinNoteHtml = ({ guest = false, at = 'card' } = {}) => html`<p class="dn-notice" role="note" data-devnet-notice="join" data-at="${at}">${noticeText({ guest })}</p>`;
+export const joinNoteHtml = ({ guest = false, at = 'card' } = {}) => html`<p class="dn-notice" role="note" data-devnet-notice="join" data-at="${at}">${noticeText({ guest })} ${linksHtml()}</p>`;
 /** The More sheet's foot (markup). */
-export const footHtml = ({ guest = false } = {}) => html`<footer class="dn-foot" data-devnet-notice="foot"><h3>${L`テスト用の世界について`}</h3><p>${noticeText({ guest })}</p></footer>`;
+export const footHtml = ({ guest = false } = {}) => html`<footer class="dn-foot" data-devnet-notice="foot"><h3>${L`テスト用の世界について`}</h3><p>${noticeText({ guest })}</p><p>${linksHtml()}</p></footer>`;
 
 const fragment = (doc, markup) => { const t = doc.createElement('template'); t.innerHTML = String(markup); return t.content.firstElementChild; };
 /**

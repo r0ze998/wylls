@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Wylls — Privacy (draft)</title>
+<link rel="icon" href="art/ui/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="legal.css">
+</head>
+<body>
+<!-- A DRAFT: see the note in terms.html. Written from the code. Where each fact lives (whoever changes what one of them stores
+     changes this page too; permutation-gateway/test/web-frontier-legal-pages.test.mjs holds the numbers and the main facts):
+     the browser's storage: fbrowserkey.mjs, controller.mjs (SESSION_DAYS), lang.mjs, permutation-gateway/demo/src/; its end: WebKit's
+     https://webkit.org/tracking-prevention/ (7 days without a touch; not for a home screen web app), https://webkit.org/blog/10882/
+     (since iOS 14 in the other browsers too), https://webkit.org/blog/17333/ (from iOS 26 on every site on the home screen opens as a
+     web app; before, only one that declares itself as one, and index.html does not), MDN "Storage quotas and eviction criteria";
+     Play online: demo/src/matchnet.mjs; fees the operator pays, what was sent and the log: permutation-gateway/src/frontier/
+     join-sponsor.mjs, routes/relay.mjs, relay-attempts.mjs (a day, then at the next send of that kind), play-sent.mjs (2,000; a day,
+     then at the next order of that kind or at the start), quota.mjs + shapes.mjs quotaKeyOf (no end; under a code of the day,
+     address-tags.mjs, when the sender is not confirmed); the web server's own log: scripts/devnet/production/edge/
+     nginx-wylls.conf.example (it does not switch it off); marches: frontier-node/crates/keeper/src/journal.rs owner_material; chat:
+     frontier-node/crates/herald/src/chat.rs (KEEP_DAYS, REPORT_KEEP_DAYS); AI connections: workstreams/03-composability/mcp/src/
+     audit.mjs, api-keys.mjs, bin/public-settings.mjs.
+     Left out on purpose: with agent wallets on, the OPERATOR's own network address is written down when they settle an open call by
+     hand (agent/gateway.mjs settleUnresolved). It is no player's, and World 4 runs without agent wallets. -->
+<header>
+<nav aria-label="Languages">
+<a href="#ja" lang="ja" data-twin>日本語</a>
+<a href="#en" lang="en" data-twin>English</a>
+</nav>
+</header>
+<main>
+<section id="ja" lang="ja" data-twin>
+<p class="way">ゲームに戻るには、このページを閉じるか、「戻る」を押してください。ほかのページ：<a href="terms.html#ja">利用規約（下書き）</a></p>
+<h1>プライバシー（下書き）</h1>
+<div class="draft" role="note">
+<p><strong>これは下書きです。まだ正式な文ではありません。</strong></p>
+<p>弁護士などの専門家は、まだ読んでいません。運営者の承認もまだです。色のついた［未記入］は、これから運営者が決めるところです。</p>
+</div>
+
+<h2>短くまとめると</h2>
+<ul>
+<li>遊ぶのに、名前もメールアドレスも要りません。</li>
+<li>広告、クッキー、行動の分析はありません。</li>
+<li>体験版（一人用の練習）の記録は、あなたのブラウザの中だけにあります。</li>
+<li>ほかの人と同じ世界で遊ぶほうを「本物の世界」と呼びます。そこでしたことは、だれでも見られる公開の記録に残り、だれにも消せません。</li>
+<li>本物の世界では、運営者のサーバーにも記録が残ります（4 にあります）。</li>
+<li>ウォレットなしで始めた村の鍵は、あなたのブラウザの中にしかありません。消えると、その村には戻れません（2 にあります）。</li>
+</ul>
+
+<h2>1. 運営者と連絡先</h2>
+<p>運営者：r0ze（個人）。連絡先：X の @wyllsOS</p>
+
+<h2>2. あなたのブラウザに残るもの</h2>
+<p>次のものは、いま使っているブラウザの中に保存します。</p>
+<ul>
+<li>設定：言語、音、お知らせ、画面の表示。</li>
+<li>体験版：ゲームの進み具合。</li>
+<li>本物の世界：自分で書いたメモのようなもの（自分につけた名前、村の見た目、地図の印、予想、進軍の控え、前に来た時の記録、チャットでミュートした人の番号）。</li>
+<li>本物の世界をウォレットなしで始めたとき：村を動かす鍵。このブラウザだけの鍵です。運営者には送りません。控えもありません。</li>
+<li>本物の世界でウォレットを使うとき：つないだウォレットの名前と番号。ウォレットの鍵は、ゲームには渡りません。</li>
+<li>体験版では、来た回数を数えるための、でたらめな番号も作ります。タブを閉じると消え、どこにも送りません。</li>
+</ul>
+<h3>いつ消えるか</h3>
+<ul>
+<li>ブラウザのサイトデータを消したとき、プライベートブラウズの画面を閉じたとき、端末をなくしたとき。</li>
+<li>iPhone と iPad のブラウザ（Safari も、ほかのブラウザも）と、Mac の Safari では、このサイトを 7 日間さわらないと、ブラウザが自分で消します。iOS 26 と iPadOS 26 からは、ホーム画面に追加したページは、ふつうはブラウザとは別のアプリとして開き、この決まりはありません。ただし保存する場所もブラウザとは別なので、ブラウザで始めた村は、そこには出ません。それより前の版では、ホーム画面から開いてもブラウザで開くので、この決まりがあります。</li>
+<li>ほかのブラウザも、端末の空きが少なくなると、自分で消すことがあります。</li>
+</ul>
+<h3>ウォレットなしで始めた村の鍵</h3>
+<ul>
+<li>鍵が消えると、<strong>その村には戻れません。</strong>運営者にも戻せません。</li>
+<li>体験版と本物の世界のアドレスが同じ名前で終わるとき（例：example.com と world.example.com）、Safari と Firefox は二つを一つのサイトと数えます。その設定で体験版のデータを消すと、<strong>村の鍵も一緒に消えます。</strong>Chrome では、二つが一つの組で並びます。組ごと消すと、やはり村の鍵も消えます。</li>
+<li>鍵が残っていても、参加してから 30 日で使えなくなります。いまのゲームには、のばす方法がありません。</li>
+<li>ゲームのページのアドレス（URL）が変わると、前のアドレスで作った鍵は見つかりません。</li>
+</ul>
+
+<h2>3. 公開の記録に残るもの</h2>
+<p>本物の世界は、Solana devnet という公開のブロックチェーンで動きます。参加、建設、進軍などの操作は、あなたの番号（公開鍵）と時刻といっしょに残ります。だれでも見られ、運営者にも消せません。名前やメールアドレスは入りません。</p>
+
+<h2>4. 運営者のサーバーに残るもの</h2>
+<p>本物の世界のサーバーの話です。体験版は、ここには何も送りません。</p>
+<h3>送った操作と、手数料の立て替え</h3>
+<p>あなたの操作は、運営者のサーバーを通って、公開の記録に送られます。参加、最初の村、ウォレットなしで遊ぶ人の操作は、手数料も運営者が払います。届いたかを確かめ、一人が使いすぎるのを防ぐために、次のものを保存します。</p>
+<ul>
+<li>最初の村の手数料を立て替えた番号（公開鍵）と、その日付。二度目を防ぐため、期限なく残します。</li>
+<li>参加や最初の村などを送った記録：種類、取引の番号、日付、あなたの番号。IP アドレス（ネットのつなぎ先を表す番号）は書きません。だれの操作か確かめられないときは、あなたの番号も書きません。届いたかどうかが決まり、約一日たったものは、次にだれかが参加や最初の村などを送ったときに消えます。だれも送らなければ、残ります。自分で作ったプログラムで遊ぶと、ほかの操作も、このように一つずつ残ることがあります。</li>
+<li>ゲームのページから送った操作（収穫、建設、進軍など。自分のウォレットで手数料を払うときも）の記録：種類、取引の番号、時刻。新しい 2,000 件までを残します。一日たったものは、次にだれかがこの種類の操作を送ったときか、サーバーを起動したときに消えます。どちらもなければ、残ります。あなたの番号は書きませんが、取引の番号がわかると、公開の記録であなたの番号もわかります。</li>
+<li>送れる回数の残り：参加や最初の村などを送った人の番号ごとに、最後に送った日、残りの回数、かかった手数料。期限なく残ります。だれの操作か確かめられないときは、次に書く符号ごとに数え、おそくとも一日ほどで消します。</li>
+<li>その日に使った回数：あなたの番号ごと、接続元（IP アドレス）ごと、その接続元が入る大きなまとまり（ネットの会社など）ごとに数えます。IP アドレスそのものは書かず、その日だけの符号にして数えます。その日のうちは、この記録を持つ人が手間をかければ、もとの IP アドレスを割り出せます。それがだれのものか、わかることもあります。おそくとも一日ほどで（サーバーが止まっていたときは、次に動いたときに）、この回数も、符号も、符号を作るのに使ったでたらめな数も消します。そのあとは、この記録からは、だれにも割り出せません。</li>
+</ul>
+<h3>サーバーの動作記録</h3>
+<p>サーバーは、次のことを書き残します。残す期間：約 30 日</p>
+<ul>
+<li>参加や最初の村などを送ったとき：種類、取引の番号、だれの操作か確かめられたときはあなたの番号。</li>
+<li>手数料を断ったとき：短くした番号。</li>
+<li>ページやデータを取りに来たとき：<strong>IP アドレスそのもの</strong>、時刻、開いた場所、ブラウザの種類。開いた場所の名前に、あなたの番号が入ることがあります。</li>
+</ul>
+<h3>進軍の中身</h3>
+<p>兵が着くと、あなたのページが、進軍の中身（行き先、道すじ、構え）を運営者のサーバーに渡します。そのころには、だれでも封を開けて読めます。サーバーには、期限なく残ります。</p>
+<h3>国のチャット（使える世界だけ）</h3>
+<p>書いた文、番号（公開鍵）、国、時刻を、サーバーに 7 日間残します。同じ国の人が読めます。通報があると、その文の写しと、通報した人の番号も、通報の日から 7 日間残り、運営者が読みます。</p>
+<h3>AI をつないで遊ぶとき（MCP）</h3>
+<p>時刻、使った道具の名前、結果、かかった時間、大きさ、接続元の符号、接続用の鍵を渡した人にはその鍵の番号を、14 日間残します。この記録には、送った中身、あなたの番号、IP アドレスそのものは入れません。ただし、サーバーの中のものをすべて持つ人が手間をかければ、接続元の符号から、もとの IP アドレスを割り出せます。AI がした操作は、あなたがした操作と同じように、上の「送った操作と、手数料の立て替え」と「サーバーの動作記録」にも残ります。</p>
+<p>接続用の鍵を渡した人については、鍵の名札、使うのが人か AI かプログラムか、だれが動かしているか、渡した日と終わる日を、一覧に書きます。この一覧には、消える期限がありません。</p>
+<h3>控え</h3>
+<p>こわれたときに戻せるように、サーバーの記録の写しを取ります。上で消えると書いたものも、写しには残っていることがあります。残す期間：約 14 日</p>
+
+<h2>5. ほかの会社に伝わるもの</h2>
+<ul>
+<li>ページを開くと、置き場所の会社に IP アドレスなどが伝わります。体験版は GitHub です。本物の世界は <mark data-blank="hosts">［未記入：サーバーと通信の会社］</mark> です。</li>
+<li>公開サイト（お知らせの登録があるページ）は Vercel に置いています。文字の形を Google から読みこむので、Google にも IP アドレスが伝わります。</li>
+<li>体験版の「いっしょに戦う」を押したときだけ、対戦相手を見つけるための外のサーバー（openwebtorrent.com、webtorrent.dev、Google、Cloudflare）につながります。相手とブラウザどうしで直接つながるので、<strong>相手にもあなたの IP アドレスが見えます。</strong></li>
+<li>ウォレットを使うと、そのウォレットの会社の決まりも当てはまります。</li>
+<li>X などへのリンクは、押したときだけ開きます。</li>
+</ul>
+
+<h2>6. お知らせの登録（公開サイト）</h2>
+<p>公開サイトで登録した人の、メールアドレス、ウォレットの番号（任意）、人か AI か（任意）、言語、時刻を、Google のスプレッドシートに保存します。公開テストのお知らせにだけ使います。残す期間：公開テストのお知らせを送り終えてから 30 日</p>
+
+<h2>7. 見たいとき、消したいとき</h2>
+<ul>
+<li>ブラウザの中のもの：ブラウザの設定で、このサイトのデータを消してください。<strong>ウォレットなしの村の鍵も消え、その村は動かせなくなります。</strong></li>
+<li>サーバーのもの：1 の連絡先に書いてください。一人ぶんの記録だけを見せたり消したりする道具は、いまはありません。手で探すことになり、消せないものもあります。控えの中のものは、その控えを捨てるまで残ります。</li>
+<li>お知らせの登録：公開サイトに書いてあるとおり、X の @wyllsOS にメッセージを送ってください。</li>
+<li>公開の記録：だれにも消せません。</li>
+</ul>
+
+<h2>8. 子どもの利用</h2>
+<p>13 歳から遊べます。18 歳未満の人は、保護者の同意が必要です。</p>
+
+<h2>9. この文が変わるとき</h2>
+<p>変えたときは、このページを新しくして、日付を書きます。いまの版の日付：<mark data-blank="date">［未記入：効力が始まる日］</mark></p>
+<p>遊ぶときの決まりは、<a href="terms.html#ja">利用規約（下書き）</a>にあります。</p>
+</section>
+
+<section id="en" lang="en" data-twin>
+<p class="way">To go back to the game, close this page or press Back. The other page: <a href="terms.html#en">Terms of use (draft)</a></p>
+<h1>Privacy (draft)</h1>
+<div class="draft" role="note">
+<p><strong>This is a draft. It is not the final text yet.</strong></p>
+<p>No lawyer has read it, and the operator has not approved it. The coloured [to fill in] parts are for the operator to decide.</p>
+</div>
+
+<h2>In short</h2>
+<ul>
+<li>You need no name and no e-mail address to play.</li>
+<li>There are no advertisements, no cookies and no analytics.</li>
+<li>The records of the demo (practice for one person) are only in your browser.</li>
+<li>The world that you share with other people is called “the real world” here. What you do there stays in a public record that anyone can see and nobody can delete.</li>
+<li>In the real world the operator's servers keep records too (section 4).</li>
+<li>The key of a village started without a wallet is only in your browser. If it is deleted, you cannot get back to that village (section 2).</li>
+</ul>
+
+<h2>1. Who runs it, and contact</h2>
+<p>Operator: r0ze (a private person). Contact: @wyllsOS on X</p>
+
+<h2>2. What stays in your browser</h2>
+<p>These are saved inside the browser you are using.</p>
+<ul>
+<li>Settings: language, sound, notifications, how the screen looks.</li>
+<li>The demo: how far your game has come.</li>
+<li>The real world: things like your own notes (the name you gave yourself, the looks of your village, pins on the map, forecasts, your copy of your marches, when you were last here, the addresses of people you muted in the chat).</li>
+<li>The real world, started without a wallet: the key that moves your village. It is for this browser only. It is not sent to the operator, and there is no copy.</li>
+<li>The real world, played with a wallet: the name and the address of the wallet. The wallet's own key is never given to the game.</li>
+<li>The demo also makes a random number to count visits. It goes away when you close the tab and is not sent anywhere.</li>
+</ul>
+<h3>When they are deleted</h3>
+<ul>
+<li>When you clear the site's data in the browser, close a private window or lose the device.</li>
+<li>The browsers on iPhone and iPad (Safari and the others) and Safari on a Mac delete them by themselves when you have not tapped or clicked anything on this site for 7 days. From iOS 26 and iPadOS 26 on, a page that you add to the home screen normally opens as an app of its own and does not have this rule. But it also saves apart from the browser, so a village started in the browser does not appear there. On older versions the icon opens in the browser, and the rule stays.</li>
+<li>Other browsers may also delete them by themselves when the device is short of space.</li>
+</ul>
+<h3>The key of a village started without a wallet</h3>
+<ul>
+<li>If the key is deleted, <strong>you cannot get back to that village.</strong> The operator cannot bring it back.</li>
+<li>When the addresses of the demo and of the real world end in the same name (for example example.com and world.example.com), Safari and Firefox count the two as one website. If you delete the demo's data in their settings, <strong>the key of your village goes too.</strong> Chrome lists the two as one group. If you delete the whole group, the key of your village goes as well.</li>
+<li>Even if the key is still there, it stops working 30 days after you joined. At present the game has no way to renew it.</li>
+<li>If the address (URL) of the game's page changes, a key made at the old address is not found.</li>
+</ul>
+
+<h2>3. What stays in a public record</h2>
+<p>The real world runs on Solana devnet, a public blockchain. What you do, such as joining, building and marching, stays there with your address (a public key) and the time. Anyone can see it and the operator cannot delete it. It holds no name and no e-mail address.</p>
+
+<h2>4. What stays on the operator's servers</h2>
+<p>This is about the servers of the real world. The demo sends nothing to them.</p>
+<h3>What you send, and fees that the operator pays</h3>
+<p>Your actions go through the operator's server to the public record. For joining, the first village and what players without a wallet do, the operator also pays the fee. To see whether an action arrived, and so that one person cannot use too much, we save:</p>
+<ul>
+<li>The address (public key) whose first village the operator paid for, and the day. This stays without an end date, to prevent a second time.</li>
+<li>The record of sending your joining, your first village and the like: its kind, the number of the transaction, the day and your address. Your IP address (the number of your internet connection) is not in it. If it cannot be confirmed whose action it was, your address is not in it either. Once it is certain whether it arrived and about a day has passed, it is deleted the next time anyone sends a joining, a first village or the like. If nobody does, it stays. If you play with a program of your own, your other actions can be recorded one by one like this too.</li>
+<li>The record of what you send from the game's page (harvesting, building, marching and the like, also when your own wallet pays the fee): its kind, the number of the transaction and the time. We keep the newest 2,000. Those older than a day are deleted the next time anyone sends an action of this kind, or when the server starts. If neither happens, they stay. Your address is not in it, but whoever knows the number of the transaction can find your address in the public record.</li>
+<li>How many sends are left: for the address of each person whose joining, first village or the like was sent, the day of the last one, how many are left and what it cost. This stays without an end date. If it cannot be confirmed whose action it was, we count for a code as described in the next point, and delete that count within about a day.</li>
+<li>How often it was used that day, for each address, for each connection (IP address) and for the larger network it is part of (such as your internet company's). The IP address itself is not saved, only a code made from it for that day. During that day, whoever holds this record can, with some effort, work out the original IP address, and sometimes whose it is. Within about a day (or when the server next starts, if it was stopped), the counts, the codes and the random number the codes were made with are all deleted. After that, nobody can work it out from this record.</li>
+</ul>
+<h3>Server logs</h3>
+<p>The servers write down the following. Kept for: about 30 days</p>
+<ul>
+<li>When your joining, your first village and the like are sent: the kind, the number of the transaction and, if it can be confirmed whose action it was, your address.</li>
+<li>When a fee is refused: a shortened address.</li>
+<li>When a page or data is fetched: <strong>the IP address itself</strong>, the time, what was opened and the kind of browser. The name of what was opened may hold your address (public key).</li>
+</ul>
+<h3>What was in a march</h3>
+<p>When your soldiers arrive, your page gives the contents of the march (where it goes, its path, its stance) to the operator's server. By then anyone can open the seal and read them. They stay on the server without an end date.</p>
+<h3>Nation chat (only in worlds that have it)</h3>
+<p>What you write, your address (public key), your nation and the time stay on the server for 7 days. People of the same nation can read it. If a message is reported, a copy of it and the address of the person who reported it stay for 7 days from the report, and the operator reads them.</p>
+<h3>Playing with a connected AI (MCP)</h3>
+<p>The time, the name of the tool, the result, how long it took, its size, a code for the connection and, if we gave you an access key, the number of that key stay for 14 days. This log does not hold what was sent, your address or the IP address itself. But whoever holds everything on the server can, with some effort, work out the original IP address from the code for the connection. What the AI does is also recorded under “What you send, and fees that the operator pays” and “Server logs” above, just like what you do yourself.</p>
+<p>If we gave you an access key, a list holds the label of the key, whether a person, an AI or a program uses it, who runs it, and the days on which it was given and ends. This list has no end date.</p>
+<h3>Backups</h3>
+<p>We copy the servers' records so that they can be restored if something breaks. What is described as deleted here may still be in a copy. Kept for: about 14 days</p>
+
+<h2>5. What other companies receive</h2>
+<ul>
+<li>When you open a page, the company that hosts it receives your IP address and similar details. For the demo this is GitHub. For the real world: <mark data-blank="hosts">[to fill in: the server and network companies]</mark>.</li>
+<li>The public site (the page with the sign-up list) is hosted by Vercel. It loads its fonts from Google, so Google receives your IP address too.</li>
+<li>Only when you press “Play online” in the demo, your browser contacts outside servers that help to find the other players (openwebtorrent.com, webtorrent.dev, Google, Cloudflare). The browsers then connect directly, so <strong>the other players can see your IP address too.</strong></li>
+<li>If you use a wallet, the rules of the company that makes it apply as well.</li>
+<li>Links to X and other sites open only when you press them.</li>
+</ul>
+
+<h2>6. The sign-up list (public site)</h2>
+<p>If you signed up on the public site, your e-mail address, wallet address (optional), human or AI (optional), language and the time are saved in a Google spreadsheet. We use them only to tell you about the public test. Kept for: 30 days after the last news about the public test</p>
+
+<h2>7. To see it or delete it</h2>
+<ul>
+<li>What is in your browser: clear this site's data in the browser's settings. <strong>The key of a village started without a wallet goes too, and you can no longer move that village.</strong></li>
+<li>What is on the servers: write to the contact in section 1. Today there is no tool that shows or deletes the records of one person only. They are looked up by hand, and some cannot be deleted. What is in a backup stays until that backup is thrown away.</li>
+<li>The sign-up list: send a message to @wyllsOS on X, as the public site says.</li>
+<li>The public record: nobody can delete it.</li>
+</ul>
+
+<h2>8. Children</h2>
+<p>You may play from the age of 13. If you are under 18, a parent or guardian must agree.</p>
+
+<h2>9. When this text changes</h2>
+<p>We will update this page and write the date. Date of this version: <mark data-blank="date">[to fill in: the day it takes effect]</mark></p>
+<p>The rules for playing: <a href="terms.html#en">Terms of use (draft)</a>.</p>
+</section>
+</main>
+</body>
+</html>

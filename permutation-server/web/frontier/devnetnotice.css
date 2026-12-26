@@ -13,3 +13,9 @@
 #panel-body > .dn-foot { font-size: var(--t1); line-height: 1.5; color: var(--ink-2); }
 #panel-body > .dn-foot h3 { margin: 0 0 2px; font-size: var(--t2); }
 #panel-body > .dn-foot p { margin: 0; }
+/* the draft terms and privacy pages: links of the text's own colour, tall enough for a finger in the More sheet */
+.dn-links { display: inline-flex; flex-wrap: wrap; gap: 0 14px; }
+.dn-links a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.dn-foot .dn-links a { display: inline-flex; align-items: center; min-height: 44px; }
+/* (over the nation cards every line counts: at 375 x 667 a 44px row pushed the first cards under the confirm card) */
+.nation-confirm .dn-links a, .nations > .dn-notice .dn-links a { display: inline-flex; align-items: center; min-height: 24px; padding: 0; }

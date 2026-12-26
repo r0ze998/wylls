@@ -10,10 +10,12 @@
 //   demo-mapchanges.js) stay under a budget
 // - (demo-ogp) with --site-url (the Pages build): every page a link can land on carries the Open Graph + X card tags in
 //   its static HTML, with absolute https URLs under that site, and og:image names the 1200×630 PNG in the bundle
+// - (launch lane 9) the terms and the privacy page have no empty blank left: they must not be published with one
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { emptyBlanks } from './legalpages.mjs';
 
 const { values: opt } = parseArgs({ options: { dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, 'site-url': { type: 'string', default: '' }, 'max-mib': { type: 'string', default: '60' }, 'max-js-kib': { type: 'string', default: '4608' }, 'max-bgm-mib': { type: 'string', default: '32' }, 'arena-walk': { type: 'boolean', default: false } } });
 const D = opt.dir;
@@ -52,6 +54,15 @@ for (const f of ['index.html', 'practice.html', 'spectate.html']) {
   check(!/(?:href|src)="\/(?!\/)/.test(s), `frontier/${f} has no root-absolute href/src`);
 }
 check(pages.length >= 3, `${pages.length} pages in frontier/`);
+// (launch lane 9) The terms and the privacy page are drafts with blanks that only the operator can fill in. A merge to main that
+// touches the page or the demo publishes this bundle, also when CI is red (pages-demo.yml does not wait for it), but never before
+// this file has passed.
+for (const f of ['terms.html', 'privacy.html']) {
+  const s = await readFile(join(D, 'frontier', f), 'utf8').catch(() => null), empty = s === null ? [] : emptyBlanks(s);
+  check(s !== null && empty.length === 0, s === null ? `frontier/${f} is in the bundle (the More sheet links to it)`
+    : empty.length > 0 ? `frontier/${f} must not be published yet: the operator still has to fill in ${empty.length} (${empty.join(', ')})`
+    : `frontier/${f} has no empty blank`);
+}
 // (v1-devnet-notice) the live devnet page's notice module, its sheet and its words are not in the demo at all
 for (const f of ['frontier/devnetnotice.mjs', 'frontier/devnetnotice.css', 'lang/en-frontier-live.mjs']) check(!(await stat(join(D, f)).then(() => true, () => false)), `${f} is not in the demo (the live devnet page's own)`);
 // the page bundle's eager part: the entry and every chunk it imports statically (import "./chunk-….mjs" / from "./chunk-….mjs")
