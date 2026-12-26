@@ -58,6 +58,15 @@ pub const WARN_EVERY: Duration = Duration::from_secs(300);
 /// minutes.)
 pub const STUCK_AFTER: Duration = Duration::from_secs(60);
 const STUCK_TIMES: u64 = 3;
+/// Marches that can have no Reveal are said from this many on.
+pub const REFUSED_FEW: usize = 3;
+/// One counts for this long (chain seconds), and longer while no march has
+/// been revealed since: in a quiet world a keeper that does not fit the program
+/// is refused only now and then.
+const REFUSED_FOR: i64 = 3_600;
+/// The writes that reveal a march (within the rings; between them and the wide
+/// world).
+const REVEALS: [&str; 2] = ["reveal", "exp-reveal"];
 /// The journal cursor for [`Health::judged_to`].
 pub const JUDGED_CURSOR: &str = "marches_judged";
 /// The health file is rewritten at most this often (at once on a change).
@@ -756,9 +765,10 @@ pub struct Lost {
     /// When the last of these windows closed.
     pub last_at: Option<i64>,
     /// The program refused their Reveal for good, or none can be made of what
-    /// the player sealed. They lose as much as the others. A few are marches
-    /// that break the rules. Every march of a turn: this keeper does not fit
-    /// the program, and nothing else would say it (it settles turns and pays).
+    /// the player sealed. They lose as much as the others. One now and then is
+    /// a march that breaks the rules, and only counted. Every march of a turn:
+    /// this keeper does not fit the program, and nothing else would say it (it
+    /// settles turns and pays). From [`REFUSED_FEW`] on it is said.
     pub refused: u64,
 }
 
@@ -807,9 +817,12 @@ pub struct Health {
     said_trouble: Option<(&'static str, Instant)>,
     pub lost: Lost,
     said_lost: u64,
-    said_refused: u64,
+    /// When those were refused that are not said yet.
+    refusals: Vec<i64>,
     /// Why the last one was refused.
     refusal: String,
+    /// The Reveals that have landed, and when the last of them was counted.
+    revealed: (u64, i64),
     /// Up to this chain time every closed window has been looked at: by the
     /// keeper before this one (its last lost marches are not said again), and
     /// by this one.
@@ -847,8 +860,9 @@ impl Health {
             said_trouble: None,
             lost: Lost::default(),
             said_lost: 0,
-            said_refused: 0,
+            refusals: vec![],
             refusal: String::new(),
+            revealed: (0, i64::MIN),
             judged: None,
             judged_to: None,
             undecided: None,
@@ -945,6 +959,7 @@ impl Health {
     /// The Reveal of a march is refused for good, or cannot be made.
     pub fn march_refused(&mut self, why: String) {
         self.lost.refused += 1;
+        self.refusals.extend(self.now());
         self.refusal = why;
     }
 
@@ -1009,7 +1024,7 @@ impl Health {
         }
     }
 
-    fn say_lost(&mut self) {
+    fn say_lost(&mut self, r: &Reading<'_>) {
         let new = self.lost.all() - self.said_lost;
         if new > 0 {
             self.say(format!(
@@ -1019,13 +1034,21 @@ impl Health {
             self.said_lost = self.lost.all();
             self.filed = None;
         }
-        let new = self.lost.refused - self.said_refused;
-        if new > 0 {
+        let reveals = r.landed.iter().filter(|x| REVEALS.contains(&x.0));
+        let reveals: u64 = reveals.map(|x| x.1).sum();
+        if reveals > self.revealed.0 {
+            self.revealed = (reveals, r.now);
+        }
+        let last = self.revealed.1;
+        self.refusals
+            .retain(|at| *at > last || r.now - at < REFUSED_FOR);
+        let new = self.refusals.len();
+        if new >= REFUSED_FEW {
             self.say(format!(
                 "WARNING: marches that cannot be revealed: {new}, the last one because of: {}. Since the keeper started: {}. A few break the rules; if it is every march, this keeper does not fit the program",
                 self.refusal, self.lost.refused
             ));
-            self.said_refused = self.lost.refused;
+            self.refusals.clear();
             self.filed = None;
         }
     }
@@ -1062,7 +1085,7 @@ impl Health {
         let funding = self.funding_of(&r);
         self.say_what_is_new(r.now, &funding);
         self.say_trouble();
-        self.say_lost();
+        self.say_lost(&r);
         self.funding = Some(funding);
         self.write_file(r.now);
         kept
@@ -1918,6 +1941,9 @@ mod tests {
             let f = p.h.funding.as_ref().unwrap();
             let seen = f.per_day as f64 / (144 * 2 * good) as f64;
             assert!(f.measured && (0.9..1.1).contains(&seen), "{seen}: {f:?}");
+            // And the turns still behind are reckoned as dear as those.
+            let one = (2 * good - cost().archives) * 9 / 10 + cost().anchors;
+            assert!(f.gap >= u64::from(f.behind.unwrap()) * one, "{f:?}");
         }
     }
 
@@ -2139,8 +2165,8 @@ mod tests {
         assert!(line.contains("window closed: 3."), "{line}");
         let v = json!({"ordinary": 1, "wide": 2, "last_at": 1_250, "refused": 0});
         assert_eq!(h.json(1_300)["lost"], v);
-        // And two that can have no Reveal.
-        for why in ["Path", "error 6999"] {
+        // And three that can have no Reveal.
+        for why in ["Path", "Shielded", "error 6999"] {
             h.march_refused(why.into());
         }
         for _ in 0..2 {
@@ -2149,9 +2175,9 @@ mod tests {
         let lines = h.lines.iter().filter(|l| l.contains("cannot be revealed"));
         let lines: Vec<&String> = lines.collect();
         assert_eq!(lines.len(), 1);
-        let want = "revealed: 2, the last one because of: error 6999. Since the keeper started: 2.";
+        let want = "revealed: 3, the last one because of: error 6999. Since the keeper started: 3.";
         assert!(lines[0].contains(want), "{lines:?}");
-        assert_eq!(h.json(1_310)["lost"]["refused"], 2);
+        assert_eq!(h.json(1_310)["lost"]["refused"], 3);
         // The next process knows up to when this one had looked.
         let mut next = health();
         next.judged = Some(1_150);
@@ -2160,6 +2186,33 @@ mod tests {
         next.march_lost(Some(1_100), true);
         next.march_lost(Some(1_200), false);
         assert_eq!((next.lost.ordinary, next.lost.wide), (1, 0));
+    }
+
+    /// keeper-silent: a march that breaks the rules is counted and alarms
+    /// nobody, as long as the others are revealed. Three within an hour are
+    /// said. Where none is revealed (turns are settled all the same), three are
+    /// said however long they take.
+    #[test]
+    fn fkc_health_one_march_that_breaks_the_rules_alarms_nobody() {
+        for (apart, lands, lines) in [
+            (1_000, "reveal", 3),
+            (3_000, "reveal", 0),
+            (3_000, "exp-reveal", 0),
+            (3_000, "resolve", 3),
+        ] {
+            let mut h = health();
+            for i in 1..=9u32 {
+                let now = i64::from(i) * apart;
+                h.saw_clock(now);
+                h.march_refused("Path".into());
+                let mut r = facts(Money::default(), now);
+                r.landed = vec![(lands, i.into())];
+                h.beat(r);
+            }
+            let said = h.lines.iter().filter(|l| l.contains("cannot be revealed"));
+            assert_eq!(said.count(), lines, "{apart} {lands}: {:?}", h.lines);
+            assert_eq!(h.json(0)["lost"]["refused"], 9);
+        }
     }
 
     #[test]

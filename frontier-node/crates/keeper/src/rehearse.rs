@@ -387,6 +387,14 @@ async fn the_repair_of_world_4() {
             lines.len(),
             warnings.count()
         ));
+        for l in lines.iter().filter(|l| {
+            h <= 2
+                || l.contains("money low")
+                || l.contains("money critical")
+                || l.contains("money empty")
+        }) {
+            say(&format!("REPAIR   said in hour {h}: {l}"));
+        }
         let of = |w: &str| lines.iter().filter(|l| l.contains(w)).collect::<Vec<_>>();
         if let Some(l) = of("money ").last() {
             say(&format!("SAID   {l}"));

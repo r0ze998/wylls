@@ -1597,6 +1597,12 @@ impl PlayDuty {
         self.anchor_tried.clear();
     }
 
+    /// The anchors that were not there when they were asked for.
+    #[cfg(test)]
+    pub fn not_there(&mut self) -> &mut BTreeMap<(u32, u8), u64> {
+        &mut self.anchor_tried
+    }
+
     /// keeper-marches: takes in the feed and what players handed over, then
     /// decrypts and plans the Reveals. They have the minutes of a reveal
     /// window, the other duties have hours: the keeper plans this part first

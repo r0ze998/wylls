@@ -5454,6 +5454,48 @@ mod tests {
         }
     }
 
+    /// keeper-marches: an anchor from behind the scan window is not kept when
+    /// it is seen: whatever waits for it reads it. So once one has landed, what
+    /// was not there before is asked for again.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_marches_what_waits_for_a_late_anchor_asks_for_it_again() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let info = fclient::beacon::quicknet_info();
+        let season = crate::testkit::season(1_000_000, 100, &info);
+        for landed in [false, true] {
+            let mut k = ksp_keeper(0, 750_000_000);
+            k.start().await.unwrap();
+            k.port.moving.store(true, SeqCst);
+            *k.port.send_for.lock().unwrap() = Duration::from_secs(1);
+            k.cfg.feed = FeedSource::Rpc;
+            k.engine.set_feed_ready(true);
+            let read = k.payers.refresh_at_least(&k.port, fkc::SLOT, 0);
+            read.await.unwrap();
+            let key = beacon::backfill_key(5, 0, 1);
+            ksp_write(&mut k, key.clone(), "anchor-multi", 5);
+            let (cfg, addrs) = (k.cfg.clone(), k.addrs.clone());
+            let mut t = Tick {
+                slot: fkc::SLOT,
+                now: bell_end(season.genesis_ts, 5),
+                season: &season,
+                clock: SeasonClock::from_season(&season),
+                addrs: &addrs,
+                cfg: &cfg,
+            };
+            let mut r = crate::engine::StepReport::default();
+            k.post_anchors(&mut t, &mut r, ..).await;
+            assert!(r.sent > 0 && k.engine.is_pending(&key));
+            k.play.not_there().insert((5, 0), t.slot);
+            if landed {
+                let d = crate::testkit::bell_anchor(addrs.season_id, 5, 0, 0, 1);
+                let there = crate::testkit::acct(addrs.program, d);
+                k.port.inner.put(addrs.anchor(5, 0), there);
+            }
+            k.follow_anchors(&t).await;
+            assert_eq!(k.play.not_there().is_empty(), landed);
+        }
+    }
+
     /// keeper-marches: the same for a province of the wide land in which no
     /// march arrives ([`wideresolve`]): it asks for the turn it waits for.
     #[cfg(feature = "playable-lane")]

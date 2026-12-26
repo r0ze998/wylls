@@ -1786,6 +1786,12 @@ mod tests {
             duty.want(990, 7); // inside the scan window
             let mut rounds = rounds_of_ended_bells(&season, b_now);
             let mut engine = Engine::new(Budgets::placeholder(), EngineParams::default());
+            let rent = fclient::rent::RentSysvar {
+                lamports_per_byte_year: 2_575,
+                exemption_threshold: 1.0,
+                burn_percent: 0,
+            };
+            engine.rent = Some(rent);
             let t = Tick {
                 slot: 5_000,
                 now,
@@ -1871,6 +1877,10 @@ mod tests {
                 key_of(&engine, 53, 0).as_deref(),
                 Some("anchor-multi:53:0:m18")
             );
+            // (keeper-silent: it takes the rent of those two)
+            let one = rent.minimum_balance(fclient::abi::size::BELL_ANCHOR);
+            let two = one.map(|l| 2 * l);
+            assert_eq!(Some(engine.front_of("anchor-multi:53:0:m18")), two);
 
             // keeper-stall2: bell 53's write is still pending (its status not
             // read) when its regions 3 and 4 are posted and region 2 turns out to
