@@ -21,7 +21,8 @@ Japanese: [PLAY-DEVNET.ja.md](PLAY-DEVNET.ja.md). To play on your own Mac only, 
 World 3, the world before it (program `GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr`), cannot be opened from outside today
 either.
 
-The rules below were read from World 4's own record on devnet, and the page's words from the code on `main`, on 2026-12-25.
+The rules below were read from World 4's own record on devnet, and the page's words from the code on `main`, on 2026-12-25
+and 26.
 Where the running page and this guide differ, believe the page.
 
 ## 1. The page's address, and starting without a wallet
@@ -38,9 +39,10 @@ the six nations.
 - **There is no backup.** The same browser is the same village. If you clear the site's data, or use another browser or
   device, that village cannot be reached again. Safari also deletes the key by itself when you have not tapped or
   clicked anything on the site for 7 days.
-- **In Safari, deleting the demo's data can delete the village's key.** When the demo's address and this page's address
-  end in the same name (for example `example.com` and `world.example.com`), Safari counts them as one website: delete the
-  demo's data in Safari's settings, and the key of your village goes with it.
+- **In Safari and Firefox, deleting the demo's data can delete the village's key.** When the demo's address and this
+  page's address end in the same name (for example `example.com` and `world.example.com`), these two browsers count them
+  as one website: delete the demo's data in the browser's settings, and the key of your village goes with it. Chrome on a
+  computer lists them as one group: the group's delete button removes both, the button beside one address only that one.
 - **Do not start in a private window.** The page usually lets you, but the key is deleted when you close the window, and
   you cannot get back to the village.
 - The key works for 30 days after you join, and the page has no way to renew it yet. It also belongs to one address: if
@@ -110,8 +112,10 @@ daily limit. The nation card says which of the two applies before you press.
 2. **Join and first village.** That one press sends two commands, first your Join and then your first village, so a wallet
    asks you to sign twice. The second comes once the page sees your Join, which can take tens of seconds ("Waiting for the
    record…"). If it has not shown after 180 seconds, press "Check again"; nothing is sent twice. A village that is placed
-   at once comes with 500 Spearmen. If no place is free at once, the page sends a village request instead; its result
-   comes about 11 to 21 minutes later, and that village starts without the Spearmen.
+   at once comes with 500 Spearmen, and its first building takes about 1 minute. If no place is free at once, the page
+   sends a village request instead; its result comes about 11 to 21 minutes later, and that village has neither: no
+   Spearmen, and its first building takes 1 hour 30 minutes. The page tells you before you press when a nation has no
+   free place; a nation that has one gives you a village at once.
 3. **Follow the guide.** It has eight steps: first village, train troops, form a host, raid a nearby barbarian camp, build,
    march on a keep, hold its tile, take the province. The screens are those of the local version, so
    [PLAY-LOCAL.md](PLAY-LOCAL.md) §3 explains them. The page shows when each result is expected, on your own clock. A
@@ -122,20 +126,22 @@ Good to know:
 - **A keep is taken by holding its tile for 36 turns**, about 6 hours.
 - Each march spends 74 stamina. Stamina returns 1 a turn, up to 120, so the same host waits about 28 turns (about 4 hours
   40 minutes) before its next march.
-- **A new village is "Provisional" at first.** The page says when it can be confirmed; then harvest once ("Harvest to
-  confirm your village"). Do that before you claim your first tile: until then a claim is refused.
+- **A village that came by request is "Provisional" at first.** The page says when it can be confirmed; then harvest once
+  ("Harvest to confirm your village"). Do that before you claim your first tile: until then a claim is refused. A village
+  that was placed at once is confirmed from the start.
 - **Your own land** (single tiles, bought with ore from the village screen) costs food every turn. If your first village
   cannot pay, no new tile can be claimed, and after 24 unpaid turns (4 hours) the farthest tile goes back, one every turn,
   until the village can pay again. The rules are in [PLAY-LOCAL.md](PLAY-LOCAL.md) §4.1. On devnet the page reads your land
   every 60 seconds, so the count can be up to a minute old.
 - Once you have a village on the wide land, the page has no "Claim a tile" row for that province. Other provinces' rows work
   as usual.
-- **A new first village cannot be attacked for its first 24 hours.** After that it can, whether you are there or not.
+- **A new first village cannot be attacked for its first 24 hours.** In that time it cannot attack another nation's
+  village either. After that it can be attacked, whether you are there or not.
 - **You join a world that is already running.** Its clock has gone on since 2026-12-20, 144 turns a day, also while the
   world is closed, so the turn number is high when you arrive. The number alone costs you nothing: whenever you join, your
   first village gets the same stores (300 food, 300 wood, 200 stone, 100 ore and 100 gold) and the same 24 hours in which
   it cannot be attacked. **But not everybody starts from the same place.** Those who came before you have had longer to
-  grow, the land differs from village to village, and the nations differ in what they hold and what they have learned.
+  grow, the land differs from village to village, and the nations can differ in what they hold and what they have learned.
 - **If you stay away:** after 5 days without an order your village's production is halved. The village itself is not taken
   away for being idle.
 - The map has fog: you see what your nation can see. This is a matter of display only. Everything on the chain is public.
