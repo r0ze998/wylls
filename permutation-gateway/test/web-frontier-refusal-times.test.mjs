@@ -148,6 +148,8 @@ test('a player without a wallet: whatever refuses their village, no word of a wa
   for (const code of ['RelayOutcomeUnknown', 'RelayMessageChanged', 'Unconfirmed', 'TxUnqueryable', 'Duplicate']) { assert.match(ja(() => failureText({ code, guest: true })), /届いていれば、.*出なければ、もう一度押してください。$/, code); assert.match(en(() => failureText({ code, guest: true })), /If it did, it shows here in a moment; if it does not, press again\.$/, code); }
   // what their key cannot do is said with what it can
   for (const code of ['SponsorActNotAllowed', 'SponsorActPaysRent']) assert.equal(ja(() => failureText({ code, guest: true })), ja(() => failureText({ code: 'BrowserKeyNotPaid' })), code);
+  // a time the gateway names is said in place of "a little"
+  for (const code of ['SponsorActSessionExpired', 'SponsorActOff', 'RelayPending', 'RelayRejected', 'LocalActRejected', 'BlockhashExpired']) assert.match(ja(() => failureText({ code, guest: true, retryAt: at(9, 12) })), /18:12 を過ぎたら、もう一度押してください。$/, code);
   // a refusal of the world's rules that this page has no words for: its number, so that somebody can look it up
   for (const say of [ja, en]) assert.match(say(() => failureText({ programCode: 9999, guest: true })), /9999/);
   // with a wallet every one of these keeps the words it had

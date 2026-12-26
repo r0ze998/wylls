@@ -136,10 +136,15 @@ test('the page asks the switch again while it is off: at most once a minute, one
   page.start({ sponsoredMarches: [] }); assert.equal(page.marchPaysNow(), false);
   await ask(59_000); assert.equal(asked.length, 0, 'read a moment ago'); await ask(1_000); assert.deepEqual(asked, [ORIGIN]); assert.deepEqual(told, []);
   await ask(0, { force: true }); assert.equal(asked.length, 2, 'after a refusal that says it is off: at once');
+  await ask(60_000, { every: 300_000 }); assert.equal(asked.length, 2, 'by itself, while somebody only looks: slowly');
   answer = null; await ask(60_000); assert.deepEqual([asked.length, page.marchPaysNow()], [3, false]);
   answer = { sponsoredMarches: ['ExpeditionDepart'] }; await ask(60_000); assert.equal(page.marchPaysNow(), false, 'the boundary departure is not sent from here');
   answer = { sponsoredMarches: ['Depart', 'ExpeditionDepart'] }; await ask(60_000); assert.equal(page.marchPaysNow(), true); assert.deepEqual(told, ['file', 'panel,map']);
   answer = null; await ask(60_000); assert.equal(page.marchPaysNow(), true, 'a lost answer does not close it');
+  // the open page asks by itself, and the guide knows (hud/firststeps.mjs marchOpenFor reads FS.marchUnpaid)
+  assert.match(CTL, /if \(!hidden\(\) && marchUnpaidNow\(\)\) askMarchPays\(\{ every: 5 \* MARCH_PAYS_EVERY_MS \}\);/);
+  assert.match(CTL, /const marchUnpaidNow = \(\) => !localPlay && browserKeyNow\(\) !== null && !marchPaysNow\(\);/);
+  assert.match(CTL, /Object\.defineProperty\(FS, 'marchUnpaid', \{ configurable: true, enumerable: false, get: marchUnpaidNow \}\);/);
 });
 
 test('one press: the vector\'s exact message, one POST the real gateway takes, one send; the payer\'s signature names it; followed to its landing', async () => {
