@@ -309,6 +309,14 @@ test('who sets this up is asked for both addresses, by every guide and every too
   assert.match(text('mac/mac-jobs.mjs'), /fileHoles\(/); assert.match(text('vps-release.mjs'), /\bholes\(/); assert.match(text('bootstrap/world-move.mjs'), /\bholes\(/);
 });
 
+test('what a service writes lies in the journal alone, for 30 days, as the privacy page says. Ubuntu by itself hands a second copy to /var/log/syslog', () => {
+  const text = (f) => fs.readFileSync(path.join(PROD, f), 'utf8'), j = parseUnit(text('logrotate/journald-wylls.conf.example')).sections.Journal;
+  assert.deepEqual([j.Storage, j.MaxRetentionSec, j.ForwardToSyslog], [['persistent'], ['30day'], ['no']]);
+  // Ubuntu's own /usr/lib/systemd/journald.conf.d/syslog.conf says "yes", and of all such files the one whose NAME sorts last decides
+  const name = /^put \d+ \/etc\/systemd\/journald\.conf\.d\/(\S+\.conf) /m.exec(text('bootstrap/harden.sh'))?.[1]; assert.ok(name > 'syslog.conf', `${name} would be read before Ubuntu's own file`);
+  assert.match(text('bootstrap/README.md'), /`grep -c wylls-herald \/var\/log\/syslog` must say 0/, 'a person looks once on the real server');
+});
+
 test('no guide deletes old records by itself: the launch checklist has the step, in which the owner sees the list first', () => {
   for (const f of ['mac/README.md', 'bootstrap/README.md']) {
     const t = fs.readFileSync(path.join(PROD, f), 'utf8'), list = /`(docs\/[^`]*LAUNCH-CHECKLIST\.md)`, chapter 8/.exec(t)?.[1];
