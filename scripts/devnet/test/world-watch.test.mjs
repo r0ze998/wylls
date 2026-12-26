@@ -90,6 +90,30 @@ test('turns: our clock counts, not the herald\'s; a young or a stopped world is 
   assert.equal(level(turnsCheck({ season: { statusName: 'Running' }, nexts: {}, now: NOW }).checks, 'turns.advance'), 'WARN');
 });
 
+test('turns: catching up = late, and at least twice as fast as the clock for 45 minutes. The province furthest behind decides', () => {
+  /** At turn 100 the furthest province stands at `low`, the other at `far`; `min` minutes ago the furthest one stood at `was`. `ago` = minutes since anything was settled (0: just now). */
+  const look = ({ low = 40, far = 60, was = low - 12, min = 60, ago = 0, samples = [[NOW - min * 60, 20, was]], ...more } = {}) => turnsCheck({ season, nexts: { '0,0': low, '1,0': far }, prev: { advancedAt: NOW - ago * 60, next: { '0,0': low, '1,0': ago ? far : far - 1 }, settled: 50, samples }, now: NOW, ...more });
+  const said = (o) => { const r = look(o), c = r.checks[1]; assert.equal(r.catching, c.key === 'turns.catchup'); return `${c.level} ${c.key}`; }, YES = 'WARN turns.catchup', NO = 'FAIL turns.behind';
+  assert.deepEqual([{}, { was: 29 }, { min: 45 }, { min: 44 }, { was: 40 }].map(said), [YES, NO, YES, NO, NO], '12 an hour, 11, seen for 45 minutes, for 44, a province that stands still while the other goes on');
+  assert.deepEqual([said({ low: 94, far: 98 }), said({ low: 95, far: 98 })], [YES, 'OK turns.behind'], 'not late: nothing to make up');
+  // a pause is told by turns.advance, and from 25 minutes on nothing is quiet any more
+  assert.deepEqual([said({ ago: 24 }), said({ ago: 25 })], [YES, NO]); assert.equal(look({ ago: 24 }).checks[0].level, 'WARN');
+  assert.match(look().checks[1].detail, /^catching up: the furthest province is 60 turns behind and settles 12 an hour \(the clock asks 6\): about 10 h to go;/); assert.match(look().checks[1].ja, /残り60ターンで、1時間に約12ターンずつ.*あと約10時間です$/);
+  const soon = look({ low: 94, far: 98, was: 50 }).checks[1]; assert.match(soon.ja, /1時間以内に終わります$/); assert.match(soon.detail, /done within the hour/);
+  // after a stop the pace is counted from the look before it went on, or it would look slower than it is; a short pause belongs to it
+  const steps = [[NOW - 3600, 20, 28], [NOW - 300, 20, 39]];
+  const goesOn = (ago) => turnsCheck({ season, nexts: { '0,0': 40, '1,0': 60 }, prev: { advancedAt: NOW - ago * 60, next: { '0,0': 39, '1,0': 59 }, settled: 20, samples: steps }, now: NOW }).rec.samples.map((x) => [NOW - x[0], x[2]]);
+  assert.deepEqual([goesOn(25), goesOn(24)], [[[300, 39], [0, 40]], [[3600, 28], [300, 39], [0, 40]]]);
+  // a province that was not read this time stands where it stood: it may be the one that hangs
+  const blind = turnsCheck({ season, nexts: { '1,0': 60 }, prev: { advancedAt: NOW, next: { '0,0': 40, '1,0': 59 }, settled: 50, samples: [[NOW - 3600, 20, 40]] }, now: NOW });
+  assert.deepEqual([blind.catching, blind.rec.samples.at(-1)[2]], [false, 40]);
+  // the memory of an older version of this program; a world file with limits of its own that do not speak of it
+  assert.equal(said({ samples: [[NOW - 3600, 20]] }), NO); assert.equal(said({ limits: { posted: { warn: 5, fail: 7 }, behind: { warn: 6, fail: 12 }, stallMin: { warn: 15, fail: 25 } } }), NO);
+  // the seeds of the newest turns may then come late too: a warning at most. What the herald says of itself ("behind") is known
+  const seeds = (o) => level(look({ posted: [98, 90], lookedBack: 16, ...o }).checks, 'turns.posted'); assert.deepEqual([seeds({}), seeds({ was: 29 })], ['WARN', 'FAIL']);
+  const own = (state, known) => settlingCheck({ settling: { state, lagTurns: 60 } }, known).level; assert.deepEqual([own('behind', true), own('behind', false), own('stopped', true)], ['OK', 'WARN', 'FAIL']);
+});
+
 test('the herald\'s own words: another world is a FAIL, a failing chain read is one after 15 minutes, a settling state can only make it worse', () => {
   const id = (s) => identityCheck({ season: { ...season, ...s }, program: PROGRAM, seasonAddress: SEASON, label: 'World 4' }).level;
   assert.deepEqual([id({}), id({ programId: 'other' }), id({ seasonAddress: 'other' })], ['OK', 'FAIL', 'FAIL']);
@@ -182,6 +206,8 @@ test('money: planning number first, then the measured one; a top-up is not spend
   assert.equal(said([50, 0.05]), 'kの残り: あと約25.0日分、2個のうち1個が空です | k: about 25.0 days left, 1 of 2 wallets empty');
   assert.equal(said([0.9]), 'kの残り: あと約0.5日分、決めてある最低額を下回りました | k: about 0.5 days left, below the fixed minimum');
   assert.equal(said([500]), 'kの残り: 足りています | k: enough');
+  // whoever spends it says itself how long it lasts: this count may only warn. Its fixed minimum, and one empty wallet, stay a failure
+  const counted = (sols) => fundsCheck({ spec, wallets: sols.map(() => 'w'), sols, counted: true, now: NOW }).check.level; assert.deepEqual([[20], [13.9], [3.9], [0.9], [50, 0.05]].map(counted), ['OK', 'WARN', 'WARN', 'FAIL', 'FAIL']);
   // the unread and the unlisted are holes in the watch: said, never "OK"
   assert.equal(fundsCheck({ spec, wallets: ['w'], sols: undefined, now: NOW }).check.level, 'WARN');
   assert.match(fundsCheck({ spec, wallets: undefined, sols: undefined, now: NOW }).check.detail, /nobody is told/);

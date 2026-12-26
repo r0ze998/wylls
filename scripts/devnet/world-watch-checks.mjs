@@ -10,8 +10,9 @@ export const DEFAULT_LIMITS = Object.freeze({
   // `turn_scoring`), so "behind" is a fact, not a guess. World 4's public archive of 2026-12-20: in the 11 healthy hours the
   // furthest province was 1-3 turns behind, the slowest of the 16 regions had its public seed 2-4 turns after a turn began,
   // and two settlements were never more than 10.5 minutes apart. A keeper with `rest = true` leaves resting provinces behind
-  // on purpose: raise `behind` there.
-  turns: { posted: { warn: 5, fail: 7 }, behind: { warn: 6, fail: 12 }, stallMin: { warn: 15, fail: 25 } },
+  // on purpose: raise `behind` there. `catchUp`: times the clock's own pace. A late world that goes so much faster makes up what it has
+  // lost in no more time than it took to lose it. (The keeper of the repair made 54 turns an hour in a stand-in world, the clock makes 6.)
+  turns: { posted: { warn: 5, fail: 7 }, behind: { warn: 6, fail: 12 }, stallMin: { warn: 15, fail: 25 }, catchUp: 2 },
   // Days a wallet lasts at the rate it really shrinks (measured once there are 6 hours of readings, else `solPerDay`).
   days: { warn: 7, fail: 2 },
   // The AI residents: over five days two landed orders were at most 90 minutes apart (median 10).
@@ -63,7 +64,8 @@ export function clockCheck({ own, outside, limits = DEFAULT_LIMITS.clockMin }) {
  * of /h/province/{p},{q}/latest); `posted` = for every region the newest turn whose public seed is out (null: none among the
  * `lookedBack` newest turns; leave it out when it was not read); `prev` = the record the last run returned. The clock is OURS
  * (`now`), never the herald's: a herald that lost its RPC would stop its own clock and call the world up to date.
- * → `{checks, rec}`; rec = {advancedAt, next, settled, samples: [[t, settled]]}.
+ * → `{checks, rec, catching}`; rec = {advancedAt, next, settled, samples: [[t, settled, the lowest of `next`]]}; `catching`: it is late and
+ * makes it up (a world that is being repaired: docs/frontier/devnet/WORLD4-DEPLOY-RUNBOOK.md §10).
  */
 export function turnsCheck({ season, nexts, posted, lookedBack = 0, prev = null, now, limits = DEFAULT_LIMITS.turns }) {
   const genesis = Number(season?.genesisTs), secs = Number(season?.bellSecs);
@@ -81,22 +83,35 @@ export function turnsCheck({ season, nexts, posted, lookedBack = 0, prev = null,
   const before = prev?.next ?? {};
   const moved = keys.reduce((n, k) => n + (k in before ? Math.max(0, nexts[k] - before[k]) : 0), 0);
   const settled = (prev?.settled ?? 0) + moved;
+  const goesOn = moved > 0 && now - prev.advancedAt >= limits.stallMin.fail * 60; // after a stop
   const advancedAt = !Number.isFinite(prev?.advancedAt) || moved > 0 ? now : prev.advancedAt;
   const stalled = (now - advancedAt) / 60;
   const sorted = keys.map((k) => nexts[k]).sort((a, b) => a - b);
   const count = keys.length;
   const furthest = Math.max(0, clock - sorted[0]);
   const median = Math.max(0, clock - sorted[count >> 1]);
-  const samples = [...(prev?.samples ?? []).filter((x) => now - x[0] <= 75 * 60 && x[0] < now), [now, settled]];
+  const next = { ...before, ...nexts }, low = Math.min(...Object.values(next));
+  // The pace: over the last 75 minutes. (After a stop: since the look before it went on, or the hour of standing still would count.)
+  const seen = (prev?.samples ?? []).filter((x) => now - x[0] <= 75 * 60 && x[0] < now);
+  const samples = [...(goesOn ? seen.slice(-1) : seen), [now, settled, low]];
   const hours = (now - samples[0][0]) / 3600;
   const rate = hours >= 0.75 ? `; settled ${Math.round((settled - samples[0][1]) / hours)} an hour, the clock asks ${Math.round((count * 3600) / secs)}` : '';
 
   // Nothing may be due (a young world whose first turn is still open): a stall counts only while somebody is behind.
   const stall = furthest >= 3 ? atLeast(stalled, limits.stallMin) : 'OK';
+
+  // A world that is being repaired is late for hours, and everybody knows it: that is not told again and again as long as it catches up. The
+  // province furthest behind decides, so that a region whose wallet is dry cannot hide behind the others.
+  const from = samples.find((x) => Number.isFinite(x[2])), over = (now - from[0]) / 3600, asks = 3600 / secs, late = clock - low;
+  const pace = over >= 0.75 ? (low - from[2]) / over : 0;
+  const catching = stall !== 'FAIL' && furthest >= limits.behind.warn && pace > asks && pace >= limits.catchUp * asks;
+  const toGo = Math.round(late / (pace - asks));
   const checks = [
     check(stall, 'turns.advance', stall === 'OK' ? `turn ${clock}, ${count} provinces; the last settled turn is ${round(stalled, 0)} min old or less${rate}` : `NO turn settled for ${round(stalled, 0)} min (turn ${clock} on the clock, provinces at ${sorted[0]}..${sorted[count - 1]})`,
       stall === 'OK' ? 'ターンは進んでいます' : `ターンが進んでいません。最後に進んでから${round(stalled, 0)}分たちました`),
-    check(atLeast(furthest, limits.behind), 'turns.behind', `furthest province ${furthest} turns behind, half of them ${median} or more (WARN from ${limits.behind.warn}, FAIL from ${limits.behind.fail})${rate}`,
+    catching ? check('WARN', 'turns.catchup', `catching up: the furthest province is ${late} turns behind and settles ${round(pace, 0)} an hour (the clock asks ${round(asks, 0)}): ${toGo < 1 ? 'done within the hour' : `about ${toGo} h to go`}; half of them are ${median} or more behind${rate}`,
+      `追いついている途中です。一番遅れている土地は残り${late}ターンで、1時間に約${round(pace, 0)}ターンずつ進んでいます。この速さなら、${toGo < 1 ? '1時間以内に終わります' : `あと約${toGo}時間です`}`)
+      : check(atLeast(furthest, limits.behind), 'turns.behind', `furthest province ${furthest} turns behind, half of them ${median} or more (WARN from ${limits.behind.warn}, FAIL from ${limits.behind.fail})${rate}`,
       `一番遅れている土地は${furthest}ターン遅れ、半分の土地は${median}ターン以上の遅れです`),
   ];
   if (posted?.length) {
@@ -105,19 +120,20 @@ export function turnsCheck({ season, nexts, posted, lookedBack = 0, prev = null,
     const lag = posted.map((x) => (x === null ? Math.min(clock + 1, lookedBack) : clock - x));
     const worstLag = Math.max(...lag), best = Math.min(...lag);
     const late = lag.filter((x) => x >= limits.posted.warn).length;
-    const none = posted.every((x) => x === null);
-    checks.push(check(atLeast(worstLag, limits.posted), 'turns.posted', `${none ? `no region has a seed among the last ${lookedBack} turns` : `slowest region ${worstLag} turns late, fastest ${best}; ${late} of ${lag.length} regions are ${limits.posted.warn}+ late`} (WARN from ${limits.posted.warn}, FAIL from ${limits.posted.fail})`,
+    const none = posted.every((x) => x === null), lv = atLeast(worstLag, limits.posted);
+    checks.push(check(catching && lv === 'FAIL' ? 'WARN' : lv, 'turns.posted', `${none ? `no region has a seed among the last ${lookedBack} turns` : `slowest region ${worstLag} turns late, fastest ${best}; ${late} of ${lag.length} regions are ${limits.posted.warn}+ late`} (WARN from ${limits.posted.warn}, FAIL from ${limits.posted.fail})`,
       none ? 'どの地域でも、ターンを進める準備（公開乱数）が出ていません。ターンを進める係（キーパー）が止まっている疑いがあります' : `ターンを進める準備（公開乱数）が、一番遅い地域で${worstLag}ターン遅れています（${lag.length}地域のうち${late}地域が${limits.posted.warn}ターン以上の遅れ）`));
   }
-  return { checks, rec: { advancedAt, next: { ...before, ...nexts }, settled, samples } };
+  return { checks, rec: { advancedAt, next, settled, samples }, catching };
 }
 
 /** The herald's own word on the turns: `/h/status` `settling`, from the chain alone (null before the genesis and in a herald
- *  that does not have it yet). It can only make the picture worse: the turns are counted here too. */
-export function settlingCheck(status) {
+ *  that does not have it yet). It can only make the picture worse: the turns are counted here too. `known` = this look found them late
+ *  itself: "behind" is no news then. */
+export function settlingCheck(status, known = false) {
   const s = status?.settling;
   if (!s || typeof s !== 'object') return null;
-  const lv = { ok: 'OK', behind: 'WARN', stopped: 'FAIL' }[s.state] ?? 'WARN';
+  const lv = { ok: 'OK', behind: known ? 'OK' : 'WARN', stopped: 'FAIL' }[s.state] ?? 'WARN';
   const word = { ok: '進んでいる', behind: '遅れている', stopped: '止まっている' }[s.state] ?? '不明';
   const lag = Number.isFinite(s.lagTurns) ? s.lagTurns : null;
   return check(lv, 'turns.herald', `the herald itself says: ${s.state ?? '?'}${lag !== null ? `, the middle province ${lag} turns behind` : ''}`, `サーバー自身の報告: ターンの処理は「${word}」${lag !== null ? `（まん中の土地で${lag}ターン遅れ）` : ''}`);
@@ -231,9 +247,9 @@ export function spentPerDay(samples, now, windowS = DAY) {
  * balances. FAIL below `minSol`, below `days.fail`, or when ONE wallet is under `minEach` (the others may be full: it stops its
  * share all the same). A purse nobody listed is a WARN: that is a watch with a hole, and it must show.
  * `seen` = {who, samples}: the readings so far and the addresses they are of. Another list starts them again: a wallet taken off it
- * is not money spent.
+ * is not money spent. `counted` = whoever spends it says itself how long it lasts: the days counted here can then only warn.
  */
-export function fundsCheck({ spec, wallets, sols, seen = null, now, limits = DEFAULT_LIMITS.days }) {
+export function fundsCheck({ spec, wallets, sols, seen = null, counted = false, now, limits = DEFAULT_LIMITS.days }) {
   const key = `funds.${spec.key}`;
   if (!wallets?.length) return { check: check('WARN', key, `${spec.label}: no address listed, so nobody is told when it runs dry (add "${spec.group ?? spec.key}" to the wallets file)`, `${spec.ja}の住所が登録されておらず、残高を見張れていません`), seen };
   if (!sols || sols.length !== wallets.length || !sols.every(Number.isFinite)) return { check: check('WARN', key, `${spec.label}: balance not read this time`, `${spec.ja}の残高を今回は読めませんでした`), seen };
@@ -248,7 +264,8 @@ export function fundsCheck({ spec, wallets, sols, seen = null, now, limits = DEF
   const why = known ? `measured over ${round(m.hours, 0)} h${apart}` : apart ? `planning number; ${round(m.hours, 0)} h${apart} show less` : m ? 'nothing spent lately; planning number' : 'planning number until 6 h of readings';
   const dry = spec.minEach ? sols.filter((x) => x < spec.minEach).length : 0;
   const low = sol < (spec.minSol ?? 0);
-  const lv = worst([low || dry ? 'FAIL' : 'OK', left === Infinity ? 'OK' : below(left, days)]);
+  const lasting = left === Infinity ? 'OK' : below(left, days);
+  const lv = worst([low || dry ? 'FAIL' : 'OK', counted && lasting === 'FAIL' ? 'WARN' : lasting]);
   const leftText = left === Infinity ? '' : left > 99 ? ', more than 99 days left' : `, about ${round(left)} days left at ${round(perDay, 2)} SOL a day (${why})`;
   // what leaves this machine says how long it lasts, never how much is there
   const lasts = left === Infinity || left > 99 ? null : round(left);
@@ -473,6 +490,7 @@ const HIDES = Object.freeze({
   'herald.ingest': ['turns.herald', 'keeper', 'funds.pools'], // /h/status itself did not answer
   'keeper.report': ['funds.pools', 'keeper.marches'], // a silent keeper
   'turns.read': ['turns'],
+  'turns.catchup': ['turns.behind', 'turns.cause'], // it is late, and why is known
   'rpc.answer': ['turns.cause', 'clock'], // (our clock is compared with the time in its answers)
   'gateway.answer': ['gateway.chain'],
   'public.page': ['public.world', 'public.cert'],

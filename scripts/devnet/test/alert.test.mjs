@@ -55,6 +55,16 @@ test('a WARN: from the third look, once a day, never at night', async () => {
   for (const level of ['WARN', 'FAIL']) assert.equal((await runs(Array(5).fill([c(level, 'alert.channel')]))).sent.length, 0, '"nobody can be told" cannot be told');
 });
 
+test('a world that is catching up is no alarm and no warning: a note, once a day, by day. The trouble it stands for stays open, and is over when the turns keep up', async () => {
+  const F = [c('FAIL', 'turns.behind'), c('FAIL', 'turns.cause')], N = [c('WARN', 'turns.catchup')], ok = [c('OK', 'turns.behind'), c('OK', 'turns.cause')], kinds = (r) => texts(r).map((t) => t.replace(/ ・.*$/, ''));
+  // six hours after the first message nothing is "still not fixed"; a day later the note comes again
+  assert.deepEqual(kinds(await runs([F, ...Array(300).fill(N), ok, ok])), ['0: ■ 対応が必要です', '3: ■ お知らせ（何もしなくてかまいません）', '291: ■ お知らせ（何もしなくてかまいません）', '302: ■ 直りました']);
+  assert.deepEqual((await runs(Array(60).fill(N), { from: NIGHT })).sent.map((s) => s.i), [], 'not at night');
+  // it stops catching up: the reminder that was due comes at once
+  assert.deepEqual(kinds(await runs([F, ...Array(100).fill(N), F])).slice(2), ['101: ■ まだ直っていません']);
+  const m = compose({ items: [{ kind: 'note', key: 'turns.catchup', detail: 'd', ja: 'j', since: NOON }], label: 'World 4', now: NOON, lang: 'en' }); assert.deepEqual([m.title, m.urgent, m.text], ['WYLLS World 4: OK', false, '■ for your information (nothing to do)\n・d [turns.catchup]']);
+});
+
 test('what a second failure hides is unknown, not fixed: "over" needs a look that could see it', () => {
   const okOf = (...keys) => keys.map((k) => c('OK', k));
   const cases = [

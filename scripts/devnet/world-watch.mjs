@@ -236,9 +236,9 @@ const IO = {
 
 const line = (level, key, detail, ja) => ({ level, key, detail, ja });
 
-/** Money and "who is late": the only part that asks the chain. `late` = the herald looked late. */
-async function chainPart(o, world, h, late, prev, now, x) {
-  const checks = [], sols = {}, funds = { ...(prev?.funds ?? {}) };
+/** Money and "who is late": the only part that asks the chain. `w` = worldPart()'s answer; its `late`: does the herald look late? */
+async function chainPart(o, world, w, prev, now, x) {
+  const checks = [], sols = {}, funds = { ...(prev?.funds ?? {}) }, { h, late } = w;
   let purses = {}, clock = null;
   // a mistake in this file must not blind the rest of the watch: it is a failure of its own
   if (o.wallets) try { purses = readWallets(x.read(o.wallets), world.funds.map((f) => f.key)); } catch (e) { checks.push(line('FAIL', 'funds.list', e instanceof ConfigError ? e.message : `cannot read the wallets file (${e.code ?? 'error'})`, '見張る財布の一覧が読めません')); }
@@ -265,10 +265,14 @@ async function chainPart(o, world, h, late, prev, now, x) {
       } catch (e) { trouble = e instanceof ReadError ? e.message : netError(e, 20).en; }
     }
     if (trouble) checks.push(line('WARN', 'rpc.answer', `the chain could not be read: ${trouble}`, 'チェーンの窓口（RPC）から読めませんでした'));
-    if (blame) checks.push(blame); else if (h.season && !late) checks.push(line('OK', 'turns.cause', 'no turn is late: no cause to look for', '遅れているターンはありません'));
+    if (blame) checks.push(blame); else if (h.season && late === false) checks.push(line('OK', 'turns.cause', 'no turn is late: no cause to look for', '遅れているターンはありません'));
   }
+  // The keeper counts the days of its money itself (funds.pools), with the turns that it is behind and the rent that comes back. When it says
+  // them, those of its purse can only warn; and what a catch-up takes in hours is not what a day costs: the readings begin anew after it
+  const own = h.status?.keeper, says = own?.report === 'fresh' && Number.isFinite(own.funding?.daysLeft);
   for (const f of world.funds) {
-    const r = fundsCheck({ spec: f, wallets: purses[f.key], sols: sols[f.key], seen: funds[f.key] ?? null, now, limits: world.limits.days });
+    const counted = f.key === 'keeper' && says;
+    const r = fundsCheck({ spec: f, wallets: purses[f.key], sols: sols[f.key], seen: counted && w.catching ? null : funds[f.key] ?? null, counted, now, limits: world.limits.days });
     funds[f.key] = r.seen;
     checks.push(r.check);
   }
@@ -283,15 +287,16 @@ async function worldPart(world, prev, now, x) {
   // another world's turns say nothing about this one
   if (id.level !== 'OK') return { h, late: false, turns: prev?.turns ?? null, checks: [id] };
   const t = turnsCheck({ season: h.season, nexts: h.nexts, posted: h.posted, lookedBack: h.lookedBack, prev: prev?.turns ?? null, now, limits: world.limits.turns });
-  const lost = marchesCheck({ status: h.status, prev: prev?.marches ?? null, now });
-  const checks = [id, ingestCheck(h.status, now), ...t.checks, settlingCheck(h.status), ...keeperChecks(h.status, world.limits.days), lost.check].filter(Boolean);
+  const lost = marchesCheck({ status: h.status, prev: prev?.marches ?? null, now }), late = t.checks.some((c) => c.level !== 'OK');
+  const checks = [id, ingestCheck(h.status, now), ...t.checks, settlingCheck(h.status, late), ...keeperChecks(h.status, world.limits.days), lost.check].filter(Boolean);
   if (h.unread > 0 && !checks.some((c) => c.key === 'turns.read')) checks.push(line('WARN', 'turns.read', `${h.unread} of the herald's land and seed pages gave no answer this time`, `画面用サーバーの土地や乱数のページのうち${h.unread}件が読めませんでした`));
   // the players' door (herald → gateway): does it answer, can a newcomer start for free now, and does it still reach the chain?
   const door = doorCheck({ r: await get(x.fetch, `${world.herald}/gw/f/sponsor/join`, { seconds: 10 }), free: world.freeStart, now });
   checks.push(door);
   let doorChain = prev?.door ?? null;
   if (door.level !== 'FAIL') { const c = doorChainCheck({ r: await get(x.fetch, `${world.herald}/gw/f/relay`, { seconds: 15 }), prev: doorChain, now }); checks.push(c.check); doorChain = c.rec; }
-  return { h, late: t.checks.some((c) => c.level !== 'OK'), turns: t.rec, door: doorChain, marches: lost.rec, checks };
+  // (late: null = it is catching up. Nobody needs to ask whose fault it is, and the repair needs the RPC for itself)
+  return { h, late: t.catching ? null : late, catching: !!t.catching, turns: t.rec, door: doorChain, marches: lost.rec, checks };
 }
 
 /** A public-host file holds what the herald's --public-host takes, "127.0.0.1,name.example": the first name that is not this machine. */
@@ -370,7 +375,7 @@ export async function watch(o, world, prev = null, io = {}) {
   const x = { ...IO, ...io };
   const now = x.now();
   const [[w, c], pub] = await Promise.all([
-    worldPart(world, prev, now, x).then(async (r) => [r, await chainPart(o, world, r.h, r.late, prev, now, x)]),
+    worldPart(world, prev, now, x).then(async (r) => [r, await chainPart(o, world, r, prev, now, x)]),
     publicPart(o, world, now, x),
   ]);
   const m = machinePart(o, world, prev, now, x);

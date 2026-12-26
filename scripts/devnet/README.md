@@ -220,10 +220,11 @@ On a server `wylls-status.timer` runs the same two programs (`production/systemd
 | `turns.posted`: the slowest region's public seed, in turns after a turn began | 5 | 7 |
 | `turns.behind`: the province furthest behind the clock, in turns | 6 | 12 |
 | `turns.advance`: minutes since any province settled a turn | 15 | 25 |
+| `turns.catchup`, in place of `turns.behind` and `turns.cause`: late, but the province furthest behind settles at least twice as many turns an hour as the clock makes (a world that is being repaired) | as long as it lasts | |
 | `turns.herald`, `keeper.report`, `funds.pools`: what the herald and the keeper say themselves, when they do | behind, low, gets nothing done | stopped, silent, critical, nothing done for 15 min or because of a full disk |
 | `keeper.marches`: marches that the keeper did not reveal in time (their players lost troops), when the herald says it | one found in the last 24 h | |
 | `turns.cause` (only while turns are late): is the herald behind the chain, or do the turns not settle on the chain? | | |
-| `funds.*`: days the wallets of `--wallets` last at the rate they really shrink (a planning number for the first 6 hours) | 7 | 2, or one funder dry |
+| `funds.*`: days the wallets of `--wallets` last at the rate they really shrink (a planning number for the first 6 hours). The keeper's own only warn when it says its days itself (`funds.pools`) | 7 | 2, or one funder dry |
 | `public.*`: the page, the right world behind it, the public MCP, days left on the certificate | 14 days | 3 days, or not reachable |
 | `gateway.answer`: orders are taken; a newcomer can start for free | free starts off or used up | no answer, or one of a day that is over |
 | `gateway.chain`: the gateway hands out a blockhash that it has just read (no order without one) | | none, or the one of the last look |
@@ -245,7 +246,8 @@ minutes before the last settled turn; `health.mjs`, pointed at world 4 by hand, 
 
 **Who is told, and when.** The channel is the operator's choice: Discord, Slack, ntfy or any https address that takes JSON
 (`production/env/alert.env.example`). A FAIL is told at once (from the second look when a network hiccup can cause it), again
-every 6 hours while it lasts, and once when it is over; a WARN from the third look, once a day, between 8:00 and 22:00 JST. What
+every 6 hours while it lasts, and once when it is over; a WARN from the third look, once a day, between 8:00 and 22:00 JST. A
+world that catches up is a note at those hours, not a warning, and its lateness is not told again every 6 hours. What
 could not be delivered is tried again. A dead machine cannot send anything: set `WYLLS_HEARTBEAT_URL` to an outside "dead man's
 switch", which tells you when the pings stop. While it is empty the watch warns about that too (`alert.heartbeat`); `none` says
 that you do without it.
@@ -257,7 +259,9 @@ that you do without it.
 Turns still missing, turns settled in the last hour, SOL left against SOL needed, and one sentence at the end: it goes well, it
 is too slow, or the money ends before the turns do (exit 0, or 2 when somebody must act; 1 when it cannot be said yet). One GET
 on this machine, nothing else. Japanese; `--en` for English. It needs the herald and the keeper of the repair
-(`docs/frontier/devnet/WORLD4-DEPLOY-RUNBOOK.md` §10.1).
+(`docs/frontier/devnet/WORLD4-DEPLOY-RUNBOOK.md` §10.1). Who is told meanwhile: that turns go up again; one note a day with the hours
+to go; that it is over. At once, also at night, when no turn is settled for 25 minutes, when one region hangs, when it is hardly
+faster than the clock, when the keeper is silent or its money ends (`test/world-watch-freeze.test.mjs` plays all of it).
 
 ## Live-stack health check (`health.mjs`, `health-loop.sh`)
 
