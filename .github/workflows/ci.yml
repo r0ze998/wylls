@@ -701,6 +701,14 @@ jobs:
           cargo test --locked -p permutation-frontier --features wide-world-experimental --lib -- --skip map_growth_runtime_tests::wide_land::wide_land_host_musters_resolves_dissolves_and_returns_through_the_envelope --test-threads=1
           cargo test --locked -p frontier-abi --features world-index-experimental --lib -- world_index::territory world_index::rules world_index::land world_index::research world_index::resolve world_index::wide_ix::tests::set_research_rule_encodes_and_routes 2>&1 | tee "$RUNNER_TEMP/abi-world-index.log"
           python3 -I scripts/ci/cargo-test-count.py "$RUNNER_TEMP/abi-world-index.log" --min 61 --name world_index::territory --name world_index::rules --name world_index::land --name world_index::research --name world_index::resolve --name world_index::wide_ix::tests::set_research_rule_encodes_and_routes
+      # (2026-12-26) tests/wide_*.rs and tests/legacy_bridge_interlocks.rs of frontier-abi (17 files: the wide land's
+      # conquest, economy, defence, garrisons, expeditions) exist only with this feature. The runs above turn it on for
+      # the lib alone, every other run built these files empty: "running 0 tests", green. Here the whole crate runs with it.
+      - name: ABI tests of the wide land (conquest, economy, defence, expeditions)
+        if: hashFiles('frontier-abi/Cargo.toml') != ''
+        run: |
+          cargo test --locked -p frontier-abi --features world-index-experimental 2>&1 | tee "$RUNNER_TEMP/abi-wide.log"
+          python3 -I scripts/ci/cargo-test-count.py "$RUNNER_TEMP/abi-wide.log" --min 152
       # test-gaps-13: the .so itself is built only in key-tests, so here each feature set scripts/build-frontier*.sh hand
       # to cargo-build-sbf is type-checked on the poisoned tree (rights-test-beacon = rights-experimental,test-beacon).
       - name: "Flag-off: every program feature set the build scripts ship compiles without the flag-off sources"
