@@ -122,7 +122,7 @@ jobs:
       - name: CI stays key-free on push and pull request
         run: |
           python3 -c 'import yaml' 2>/dev/null || pip install --user pyyaml==6.0.2
-          python3 scripts/ci/check-ci-keyfree.py .github/workflows/ci.yml .github/workflows/pages-demo.yml
+          python3 scripts/ci/check-ci-keyfree.py .github/workflows/ci.yml .github/workflows/pages-demo.yml .github/workflows/page-trial.yml .github/workflows/page-screens.yml
           # fix-ci-keeper-filter: the cargo test count guard, and its use on every Rust run that names its tests
           python3 -I scripts/tests/test_cargo_test_count.py
       # (test-gaps-10: the checker's walletless-demo smoke rule on small workflow files; #309, finish-pr309 N6)
