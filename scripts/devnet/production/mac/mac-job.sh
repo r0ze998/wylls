@@ -1,19 +1,20 @@
 #!/bin/zsh
-# mac-job: what launchd starts for one program of World 4 on a Mac (mac-jobs.mjs writes the jobs). It asks three things, then becomes the program:
+# mac-job: what launchd starts for one program of World 4 on a Mac (mac-jobs.mjs writes the jobs). It asks four things, then becomes the program:
 #   1. did the world move to the server? (MOVED-TO-SERVER in the run directory) Then nothing starts here: two keepers must never run.
 #      A first line `packing PID FILE` in it: the last copy is being made (state-backup.mjs pack --last). That one gone and FILE not
 #      there: it was cut off, nothing has moved, and the world goes on here
 #   2. does the program run already, started by hand? Then this one stays away. (Who only reads or edits its loop file runs nothing: VIEWERS)
-#   3. does everything it needs answer? It waits for that: after a restart the network and the herald come up later than this
+#   3. (the keeper) is FILE the right one? Not without the words TEXT in it: the keeper from before the repair must not start again
+#   4. does everything it needs answer? It waits for that: after a restart the network and the herald come up later than this
 #
-#   mac-job.sh NAME RUN-DIR [--files N] [--unless TEXT]… [--wait URL]… -- PROGRAM ARG…
+#   mac-job.sh NAME RUN-DIR [--files N] [--unless TEXT]… [--knows FILE TEXT] [--wait URL]… -- PROGRAM ARG…
 # Ends with 0 when it stays away: launchd then leaves it alone (KeepAlive.SuccessfulExit = false).
 set -u
 NAME=${1:?}; RUN=${2:?}; shift 2
 MARK=$RUN/MOVED-TO-SERVER
-unless=(); waits=(); files=
+unless=(); waits=(); files= program= knows=
 VIEWERS='bat|cat|code|diff|ed|emacs|git|grep|head|less|man|more|nano|nvim|open|rg|sed|shellcheck|tail|vi|view|vim|vimdiff|wc' # (the list of bootstrap/move-lib.mjs)
-while (( $# )) && [[ $1 != -- ]]; do case $1 in --unless) unless+=("$2");; --wait) waits+=("$2");; --files) files=$2;; *) print -u2 "mac-job: unknown argument $1"; exit 0;; esac; shift 2; done
+while (( $# )) && [[ $1 != -- ]]; do case $1 in --unless) unless+=("$2");; --wait) waits+=("$2");; --files) files=$2;; --knows) program=$2; knows=${3:?}; shift;; *) print -u2 "mac-job: unknown argument $1"; exit 0;; esac; shift 2; done
 (( $# > 1 )) || { print -u2 "mac-job: no program"; exit 0; }
 shift
 say() { print -r -- "$(date '+%F %T %Z') $NAME: $1"; }
@@ -37,7 +38,10 @@ away() {
     [[ $line =~ '^ *[0-9]+ ([^ ]*/)?-?(sh|bash|zsh|dash) -[a-z]*c' || $line =~ "^ *[0-9]+ ([^ ]*/)?($VIEWERS) " ]] && continue
     for t in $unless; do [[ $line == *$t* ]] && { say "stays off: it runs already (pid ${${=line}[1]})"; return 0; }; done
   done
-  return 1
+  [[ -n $knows ]] || return 1
+  LC_ALL=C /usr/bin/grep -aqF -e "$knows" -- "$program" 2>/dev/null && return 1
+  if [[ -e $program ]]; then say "stays off: $program is an older one, from before the repair. Once the right one lies there, start this job again"; else say "stays off: $program is not there"; fi
+  return 0
 }
 stays() {   # (asked again a few times: after a kill the old copy may need a moment to be gone, and nobody would start this one later)
   local i

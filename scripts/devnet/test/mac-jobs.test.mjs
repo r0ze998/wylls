@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { jobsOf, plist } from '../production/mac/mac-jobs.mjs';
+import { KEEPER_WORDS } from '../production/release-files.mjs';
 
 const MAC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../production/mac'), REPO = path.resolve(MAC, '../../../..');
 const skip = process.platform !== 'darwin' && 'launchd jobs are for a Mac';
@@ -19,6 +20,8 @@ const until = async (what, ok) => { for (let i = 0; i < 150; i++) { if (ok()) re
 const LOOPS = { herald: 'run-herald-w4.sh', keeper: 'run-keeper-w4.sh', 'world-goals': 'run-world-goals-w4.sh', gateway: 'run-gateway-w4.sh' };
 const settings = { world: 4, runDir: '~/run & more/world4', logDir: '~/logs', loops: LOOPS, quickTunnel: true, residents: { config: '~/res.json', checkout: '~/src' }, mcp: { env: '~/mcp.env', checkout: '~/src' }, watch: { checkout: REPO, args: '--public-host-file ~/ph' }, keepAwake: true };
 for (const [n, f] of Object.entries(LOOPS)) put(`run & more/world4/${f}`, `#!/bin/zsh\nprint "${n} \$\$ \$(ulimit -Sn)" >> ${at('ups')}\nwhile true; do sleep 1; done\n`, 0o755);
+/** The keeper program that lies in the run directory: only looked at, never started here. The repair's, or the one from before it. */
+const KEEPER = 'run & more/world4/bin/frontier-keeper', REPAIRED = `\0\x7f${Object.values(KEEPER_WORDS).join('\0')}\0`, OLD = '\0\x7funknown key `reveal_floor` send_spare_lamports\0'; put(KEEPER, REPAIRED);
 fs.mkdirSync(at('logs')); put('res.json', '{}'); put('mcp.env', ''); put('src/scripts/devnet/ai-supervisor.mjs', ''); put('src/workstreams/03-composability/mcp/deploy/devnet/run-devnet-mcp.sh', '');
 // `ps`, but only what belongs to this test: the machine this runs on may run the real world
 put('ps', `#!/bin/sh\n/bin/ps -axo pid=,command= | grep -F "${T}" | grep -v "grep -F"\necho "1 launchd"\n`, 0o755);
@@ -73,6 +76,17 @@ test('two keepers never run: started by hand, two jobs at once, a list of progra
   const talk = spawn('/bin/zsh', ['-c', `sleep 20; : ${at('run & more/world4', LOOPS.keeper)}`.replace(/&/g, '\\&')], { env, detached: true, stdio: 'ignore' }); talk.done = new Promise((r) => talk.on('close', r)); started.push(talk);
   const m = ups('keeper'), sure = start(k); await until('the keeper, although a shell mentions its name', () => ups('keeper') === m + 1); await kill(sure); await kill(talk);
   const blind = start(k, { WYLLS_PS: '/usr/bin/false' }); assert.equal(await blind.done, 0); assert.match(blind.out, /could not be listed/);
+});
+test('the keeper from before the repair is never started by its job: not at first, not when it is put back while the job waits; the repaired one is', { skip, timeout: 90_000 }, async () => {
+  const n0 = ups('keeper'), off = /stays off: .*bin\/frontier-keeper is .*older/; put('answers', 'x');
+  const stays = async (c, why) => { await until('it ends by itself', () => 'code' in c); assert.equal(c.code, 0, 'launchd leaves it alone'); assert.match(c.out, why); };
+  put(KEEPER, OLD); await stays(start(byName('keeper')), off);
+  fs.rmSync(at(KEEPER)); await stays(start(byName('keeper')), /stays off: .*bin\/frontier-keeper is not there/);
+  put(KEEPER, REPAIRED); fs.rmSync(at('answers')); const waits = start(byName('keeper')); await until('it waits', () => /waits for/.test(waits.out));
+  put(KEEPER, OLD); put('answers', 'x'); await stays(waits, off); assert.equal(ups('keeper'), n0, 'not once');
+  // the other programs do not ask for it
+  const g0 = ups('gateway'), gateway = start(byName('gateway')); await until('the gateway beside an old keeper', () => ups('gateway') === g0 + 1); await kill(gateway);
+  put(KEEPER, REPAIRED); const right = start(byName('keeper')); await until('the repaired keeper', () => ups('keeper') === n0 + 1); await kill(right);
 });
 test('after the move nothing starts here, also when the world moves while a job waits', { skip, timeout: 90_000 }, async () => {
   const run = at('run & more/world4'), n0 = ups('keeper'); fs.rmSync(at('answers'), { force: true });

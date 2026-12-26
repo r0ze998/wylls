@@ -36,6 +36,9 @@ test('it goes well: what is missing, the pace, the money left against the money 
   assert.match(r.out, /残り612ターン/); assert.match(r.out, /627ターン/, 'the land that is furthest behind'); assert.match(r.out, /1時間で58ターン/);
   // 612 turns, and the 71 that fall due in the 11.8 hours until then
   assert.match(r.out, /残り30\.0 SOL.*約21\.2 SOL/); assert.match(r.en, /30\.0 SOL left.*21\.2 SOL/);
+  // (fees do not come back: less than half of what a repair takes does)
+  const done = await both(report({ missing: 0, slowest: 0, days: 5.2 }), /預けた分のSOLは/, /as a deposit comes back/, 0);
+  assert.match(r.out, /そのうち預けた分は48時間後に戻ります/); assert.match(r.en, /what of it is a deposit comes back/); for (const t of [r.out, r.en, done.out, done.en]) assert.doesNotMatch(t, /多く|most of/);
 });
 
 test('it is too slow: no faster than the clock, or more than two days to go', async () => {

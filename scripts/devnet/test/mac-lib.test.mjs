@@ -7,14 +7,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VIEWERS } from '../production/bootstrap/move-lib.mjs';
 import { jobsOf, plist } from '../production/mac/mac-lib.mjs';
+import { KEEPER_WORDS } from '../production/release-files.mjs';
 import { loadWorld, parseArgs } from '../world-watch.mjs';
 
 const MAC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../production/mac'), text = (f) => fs.readFileSync(path.join(MAC, f), 'utf8');
 /** The example as a person fills it in. */
 const filled = (more = {}) => ({ ...JSON.parse(text('mac.example.json').replaceAll('CHANGE-ME', 'w4')), ...more });
-/** The jobs of made-up files: `program` = the residents' supervisor of the checkout that is named, `residents` = its settings. */
-const jobs = (c = filled(), { program = "'--stay-on-halt='", residents = { stateRoot: '/r/state' } } = {}) => {
-  const notes = [], list = jobsOf(c, { home: '/Users/p', exists: () => true, read: (f) => (f.endsWith('.mjs') ? program : JSON.stringify(residents)), note: (n) => notes.push(n) });
+/** The jobs of made-up files: `program` = the residents' supervisor of the checkout that is named, `residents` = its settings, `keeper` = what the keeper program knows. */
+const REPAIRED = { report: true, ownReserve: true };
+const jobs = (c = filled(), { program = "'--stay-on-halt='", residents = { stateRoot: '/r/state' }, keeper = REPAIRED } = {}) => {
+  const notes = [], list = jobsOf(c, { home: '/Users/p', exists: () => true, read: (f) => (f.endsWith('.mjs') ? program : /run-herald/.test(f) ? '--keeper-health x' : JSON.stringify(residents)), knows: () => keeper, note: (n) => notes.push(n) });
   return { notes, list, of: (n) => list.find((j) => j.Label === `local.wylls.w4.${n}`) };
 };
 const after = (j) => j.ProgramArguments.slice(j.ProgramArguments.indexOf('--') + 1);
@@ -30,10 +32,18 @@ test('the example, filled in, gives a job for every program; what is left out ha
 
 test('the keeper counts its own money: a herald that is not told where only gives a NOTE, and nothing is changed', () => {
   // the loop script is the person's own file: it is read, never written
-  const notes = (loop, keeper = true) => { const said = []; jobsOf(filled(), { home: '/Users/p', exists: () => true, read: (f) => (/run-herald/.test(f) ? loop : f.endsWith('.mjs') ? "'--stay-on-halt='" : JSON.stringify({ stateRoot: '/r/state' })), keeperReports: () => keeper, note: (n) => said.push(n) }); return said.join('\n'); };
+  const notes = (loop, keeper = true) => { const said = []; jobsOf(filled(), { home: '/Users/p', exists: () => true, read: (f) => (/run-herald/.test(f) ? loop : f.endsWith('.mjs') ? "'--stay-on-halt='" : JSON.stringify({ stateRoot: '/r/state' })), knows: () => ({ report: keeper, ownReserve: true }), note: (n) => said.push(n) }); return said.join('\n'); };
   const line = 'exec bin/frontier-herald --data d';
   assert.match(notes(line), /--keeper-health .*keeper-a\/keeper\.journal\.sqlite\.health\.json/); assert.match(notes(`# --keeper-health x\n${line}`), /--keeper-health/, 'a comment does nothing');
   assert.equal(notes(`${line} \\\n  --keeper-health x`), ''); assert.equal(notes(line, false), '', 'a keeper that writes no report: nothing to say');
+});
+
+test('the keeper\'s job names the program and the words by which it knows the repaired one; while the old one lies there, a person is told', () => {
+  // the old keeper, once there is SOL in its wallets, spends it and does not catch up
+  const a = jobs().of('keeper').ProgramArguments, i = a.indexOf('--knows'); assert.ok(i > 0 && i < a.indexOf('--')); assert.deepEqual(a.slice(i + 1, i + 3), ['/Users/p/w4/world4/bin/frontier-keeper', KEEPER_WORDS.ownReserve]);
+  for (const j of jobs().list) if (!j.Label.endsWith('.keeper')) assert.ok(!j.ProgramArguments.includes('--knows'), j.Label);
+  assert.deepEqual(jobs().notes, []);
+  const old = jobs(filled(), { keeper: { report: false, ownReserve: false } }); assert.equal(old.notes.length, 1); assert.match(old.notes[0], /\/Users\/p\/w4\/world4\/bin\/frontier-keeper .*older.*keeper.*starts nothing/); assert.ok(old.of('keeper'), 'its job is written all the same: it asks again at each start');
 });
 
 test('the owner stops the AI residents with the file HALT: no alarm, and they come back when it is gone', () => {

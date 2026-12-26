@@ -19,13 +19,15 @@ const list = (dir) => { try { return fs.readdirSync(dir).filter((f) => UNIT.test
  */
 export const KEEPER_REPORT = '/run/wylls/keeper/health.json';
 /**
- * What the keeper program `file` knows, by the words in it (keeper.toml belongs to the machine, the program to the release):
+ * What a keeper program knows, by the words in it (keeper.toml belongs to the machine, the program to the release):
  * `report`: the line `health_file`, which an older one refuses as unknown and then never starts.
  * `ownReserve`: it keeps back what each write needs by itself; with an older one that is done by `reveal_floor` and `send_spare_lamports`.
  */
+export const KEEPER_WORDS = Object.freeze({ report: 'health_file', ownReserve: 'each write now keeps back what it needs itself' });
+/** → {report, ownReserve} of the program `file`; a file that is not there knows nothing. */
 export function keeperKnows(file) {
   let b; try { b = fs.readFileSync(file); } catch (e) { if (e.code === 'ENOENT') return { report: false, ownReserve: false }; throw e; }
-  return { report: b.includes('health_file'), ownReserve: b.includes('each write now keeps back what it needs itself') };
+  return { report: b.includes(KEEPER_WORDS.report), ownReserve: b.includes(KEEPER_WORDS.ownReserve) };
 }
 /** Do this keeper.toml and a keeper that `knows` fit? → null, or {level, why}. */
 export function keeperReportFits(toml, knows) {

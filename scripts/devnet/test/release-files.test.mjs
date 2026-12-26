@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { HOST_SCRIPTS, KEEPER_REPORT, PAGE_DIR, UNIT_DIR, compareFiles, halfStages, keepOld, keeperKnows, keeperReportFits, leftBehind, pageProblems, putFiles, writeWhole } from '../production/release-files.mjs';
+import { HOST_SCRIPTS, KEEPER_REPORT, KEEPER_WORDS, PAGE_DIR, UNIT_DIR, compareFiles, halfStages, keepOld, keeperKnows, keeperReportFits, leftBehind, pageProblems, putFiles, writeWhole } from '../production/release-files.mjs';
 import { BROKEN, filledIn, OLDER } from '../production/bootstrap/rehearsal/other-releases.mjs'; // (not made-up-state.mjs: that starts sqlite3, and CI leaves out a test that starts programs until somebody has reviewed it)
 
 const PROD = fileURLToPath(new URL('../production', import.meta.url)), T = fs.mkdtempSync(path.join(os.tmpdir(), 'release-files-'));
@@ -94,6 +94,11 @@ test('what a release\'s keeper knows is read from its program; a keeper.toml tha
   assert.equal(said('# health_file = "x"\n[t]\nhealth_file = "x"\n', false), null, 'a comment, a table\'s own line');
   for (const other of ['program = "P"\n', 'health_file = "off"\n', 'health_file = "/var/lib/wylls/keeper/h.json"\n', `# ${line}\n`, `[t]\n${line}\n`]) { const [l, w] = said(other, true); assert.equal(l, 'WARN', other); assert.ok(w.includes(line), 'the line to write is given'); }
 });
+test('the words by which the repaired keeper is known stand in its source (once that is here): without them its own job on the Mac would keep it off', () => {
+  const src = path.join(PROD, '../../../frontier-node/crates/keeper/src'), has = (f, word) => fs.readFileSync(path.join(src, f), 'utf8').includes(word);
+  if (fs.existsSync(path.join(src, 'health.rs'))) { assert.ok(has('config.rs', KEEPER_WORDS.report)); assert.ok(has('pools.rs', KEEPER_WORDS.ownReserve)); }
+});
+
 test('the terms and the privacy page: a blank that only the operator can fill in, or a page that is not there, keeps a release from being made', () => {
   const page = (body) => [`<!doctype html><link rel="stylesheet" href="legal.css"><link rel="icon" href="art/logo.svg">\n<!-- what is open is a <mark data-blank="note">［未記入：note］</mark> -->\n${body}\n<a href="terms.html#ja">a</a> <a href="privacy.html#en">b</a> <a href="https://example.org/x">c</a> <a href="#en">d</a>`];
   const whole = { 'terms.html': page('<p>Wylls is run by Somebody.</p>'), 'privacy.html': page('<p>Kept for: 30 days. The [to fill in] parts are gone.</p>'), 'legal.css': ['p{}'], 'art/logo.svg': ['<svg/>'], 'index.html': ['<p>'], 'devnetnotice.mjs': ["const link = (page) => html`<a href=\"${page}.html\">`; [link('terms'), link('privacy')];\n"] };

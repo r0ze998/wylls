@@ -18,7 +18,7 @@ import { loadWorld } from './world-watch.mjs';
 
 /** Turns an hour by the clock (a turn is 600 seconds in every world): only what goes faster catches up. */
 const CLOCK = 6;
-/** More hours to go than this is too slow. In a stand-in world 761 turns took 14; and each further day holds some 3 SOL more. */
+/** More hours to go than this is too slow. In the stand-in worlds a repair of more than 1,000 turns took less than one day; and each further day takes more SOL. */
 const SLOW_H = 48;
 /** The keeper's report is older than this many seconds: it is silent (as the herald says it). So is a herald that read nothing new for so long. */
 const SILENT_S = 900;
@@ -72,7 +72,7 @@ function sentence(x, { status, badFile, asked }, now) {
     return say(1, '画面用サーバー（ヘラルド）が古い版で、ターンの進み具合を答えません。修理の前に新しい版へ替えます（WORLD4-DEPLOY-RUNBOOK §10.1）。', 'The herald is an older one and does not say how the turns stand. A newer one takes its place before the repair (WORLD4-DEPLOY-RUNBOOK §10.1).');
   }
   if (x.ok && x.money === 'known' && ['empty', 'critical'].includes(x.level)) return say(2, `追いつきましたが、お金がほとんど残っていません。${FUNDER[0]}へ足してください（いくら要るかは frontier-keeper の --check-funding が言います）。`, `It has caught up, but the money is almost gone. Add SOL to ${FUNDER[1]} (frontier-keeper --check-funding says how much).`);
-  if (x.ok && !x.late) return say(0, '追いつきました。キーパーは動かしたままにしてください。決着のために預けたSOLの多くは、これから2日ほどで戻ります。', 'It is done. Let the keeper run on: most of the SOL that the turns hold comes back in the next two days.');
+  if (x.ok && !x.late) return say(0, '追いつきました。キーパーは動かしたままにしてください。決着のために預けた分のSOLは、これから2日ほどで戻ります。', 'It is done. Let the keeper run on: the SOL that the turns hold as a deposit comes back in the next two days.');
   if (x.ok) return say(1, `ほぼ追いつきました。あと${x.late}か所の土地が遅れています。30分後にもう一度見て、減っていなければ、${LOG[0]}`, `Almost. ${x.late} provinces are still behind. Look again in 30 minutes; if they are not fewer then: ${LOG[1]}`);
   const NO_REPORT = () => say(1, 'まだ判断できません。キーパーの報告が届いていないので、お金は分かりません。画面用サーバー（ヘラルド）を --keeper-health 付きで動かすか、--file でその報告を渡してください。', "Nothing can be said yet: the keeper's report is not there, so the money is not known. Start the herald with --keeper-health, or name the report with --file.");
   const enough = (turns) => Math.max(x.pays, x.paysBack) >= turns, need = x.each && x.each * x.toDo;
@@ -107,8 +107,8 @@ function table(x, label, now) {
   if (x.money === 'early') { ja.push(`お金    残り${down(x.left)} SOL。いくら要るかはまだ分かりません`); en.push(`money   ${down(x.left)} SOL left. How much it takes is not known yet`); return { ja, en }; }
   if (x.ok || x.each === null) { const d = x.days.toFixed(1); ja.push(`お金    残り${down(x.left)} SOL、あと約${d}日分`); en.push(`money   ${down(x.left)} SOL left: about ${d} days`); return { ja, en }; }
   const need = up(x.each * x.toDo), all = x.toDo > x.missing, back = x.pays < x.toDo && x.paysBack >= x.toDo;
-  ja.push(`お金    残り${down(x.left)} SOL。${all ? '追いつくまでに' : 'いま残っているターンだけで'}約${need} SOL要ります（その多くは48時間後に戻ります${back ? '。この2日に預けた分が間に合うように戻るので足ります' : ''}）`);
-  en.push(`money   ${down(x.left)} SOL left. ${all ? 'Until it is done it takes' : 'The turns that are missing now take'} about ${need} SOL (most of it comes back after 48 hours${back ? '; what the last two days hold comes back in time, so it is enough' : ''})`);
+  ja.push(`お金    残り${down(x.left)} SOL。${all ? '追いつくまでに' : 'いま残っているターンだけで'}約${need} SOL要ります（そのうち預けた分は48時間後に戻ります${back ? '。この2日に預けた分が間に合うように戻るので足ります' : ''}）`);
+  en.push(`money   ${down(x.left)} SOL left. ${all ? 'Until it is done it takes' : 'The turns that are missing now take'} about ${need} SOL (what of it is a deposit comes back after 48 hours${back ? '; what the last two days hold comes back in time, so it is enough' : ''})`);
   return { ja, en };
 }
 

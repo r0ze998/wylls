@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { keeperKnows } from '../release-files.mjs';
+import { KEEPER_WORDS, keeperKnows } from '../release-files.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), DEVNET = path.resolve(HERE, '../..');
 const NODE = '/opt/homebrew/opt/node@20/bin/node', LABEL = (world, n) => `local.wylls.w${world}.${n}`;
@@ -21,8 +21,8 @@ export function plist(job) {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n${v(job, '')}\n</plist>\n`;
 }
 
-/** The settings → [job]. `exists` is asked for every file a job needs; `keeperReports` for the keeper program; `note` hears what a person should know about them. */
-export function jobsOf(c, { home = os.homedir(), exists = fs.existsSync, read = (f) => fs.readFileSync(f, 'utf8'), keeperReports = (f) => keeperKnows(f).report, note = () => {} } = {}) {
+/** The settings → [job]. `exists` is asked for every file a job needs; `knows` for the keeper program; `note` hears what a person should know about them. */
+export function jobsOf(c, { home = os.homedir(), exists = fs.existsSync, read = (f) => fs.readFileSync(f, 'utf8'), knows = keeperKnows, note = () => {} } = {}) {
   const at = (p) => String(p).replace(/^~(?=\/|$)/, home), out = [];
   if (JSON.stringify({ ...c, _: 0 }).includes('CHANGE-ME')) stop('the settings still say CHANGE-ME');
   if (!Number.isInteger(c.world) || !exists(path.join(DEVNET, 'worlds', `world-${c.world}.json`))) stop('"world" must be the number of a world in scripts/devnet/worlds/');
@@ -31,9 +31,9 @@ export function jobsOf(c, { home = os.homedir(), exists = fs.existsSync, read = 
   const herald = `http://${services.herald.listen}`, run = at(c.runDir ?? stop('"runDir" is missing')), logs = at(c.logDir ?? stop('"logDir" is missing'));
   const need = (f) => (path.isAbsolute(f) && exists(f) ? f : stop(`not there: ${f}`));
   need(run); need(logs);
-  const job = (name, cmd, { files = 8192, unless = [], wait = [], cwd = run, keep = true, env = {}, more = {} } = {}) => out.push({
+  const job = (name, cmd, { files = 8192, unless = [], only = [], wait = [], cwd = run, keep = true, env = {}, more = {} } = {}) => out.push({
     Label: LABEL(c.world, name),
-    ProgramArguments: ['/bin/zsh', path.join(HERE, 'mac-job.sh'), name, run, '--files', String(files), ...unless.flatMap((t) => ['--unless', t]), ...wait.flatMap((u) => ['--wait', u]), '--', ...cmd],
+    ProgramArguments: ['/bin/zsh', path.join(HERE, 'mac-job.sh'), name, run, '--files', String(files), ...unless.flatMap((t) => ['--unless', t]), ...only, ...wait.flatMap((u) => ['--wait', u]), '--', ...cmd],
     WorkingDirectory: cwd, EnvironmentVariables: { PATH: PATHS, HOME: home, ...env }, RunAtLoad: true,
     // 0 = it stayed away on purpose (mac-job.sh). ThrottleInterval: at most one start in 30 s
     ...(keep ? { KeepAlive: { SuccessfulExit: false }, ThrottleInterval: 30 } : {}),
@@ -42,9 +42,12 @@ export function jobsOf(c, { home = os.homedir(), exists = fs.existsSync, read = 
   const alive = `${herald}/h/status`;
   job('herald', ['/bin/zsh', loop('herald')], { files: 65536, unless: [path.basename(loop('herald')), `${run}/bin/frontier-herald `] });
   // the keeper's own count of its money goes beside its journal, and the herald gives it on when it is told where. The loop is the person's own file: only read
-  if (keeperReports(path.join(run, 'bin/frontier-keeper')) && !/^[^#\n]*--keeper-health\s/m.test(read(loop('herald')))) note(`the keeper counts the days its money lasts, and nobody hears of it: in ${loop('herald')} the herald needs --keeper-health ${run}/keeper-a/keeper.journal.sqlite.health.json`);
-  // (the keeper's loop gives up on purpose after five quick deaths, "needs a person": launchd must not overrule that. The watch tells it)
-  job('keeper', ['/bin/zsh', loop('keeper')], { files: 16384, unless: [path.basename(loop('keeper')), `${run}/bin/frontier-keeper `], wait: [NET, alive], keep: false });
+  const keeper = path.join(run, 'bin/frontier-keeper'), known = knows(keeper);
+  if (known.report && !/^[^#\n]*--keeper-health\s/m.test(read(loop('herald')))) note(`the keeper counts the days its money lasts, and nobody hears of it: in ${loop('herald')} the herald needs --keeper-health ${run}/keeper-a/keeper.journal.sqlite.health.json`);
+  // (the keeper's loop gives up on purpose after five quick deaths, "needs a person": launchd must not overrule that. The watch tells it.
+  // The keeper from before the repair lies in the same place under the same name: with SOL in its wallets it spends them and does not catch up)
+  if (!known.ownReserve) note(`${keeper} is not there or an older keeper, from before the repair: its job starts nothing as long as that is so`);
+  job('keeper', ['/bin/zsh', loop('keeper')], { files: 16384, unless: [path.basename(loop('keeper')), `${keeper} `], only: ['--knows', keeper, KEEPER_WORDS.ownReserve], wait: [NET, alive], keep: false });
   job('world-goals', ['/bin/zsh', loop('world-goals')], { unless: [path.basename(loop('world-goals')), `--dir ${run}/world-goals-${c.world}`], wait: [NET, alive] });
   job('gateway', ['/bin/zsh', loop('gateway')], { files: 16384, unless: [path.basename(loop('gateway')), `--port ${services.relay.port} `], wait: [NET, alive] });
   if (c.quickTunnel) job('tunnel', ['/bin/zsh', path.join(HERE, 'mac-tunnel.sh'), run, services.herald.listen.split(':').pop(), LABEL(c.world, 'herald')], { unless: [`--url ${herald}`], wait: [NET, alive] });
