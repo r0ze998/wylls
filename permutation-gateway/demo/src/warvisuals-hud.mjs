@@ -280,7 +280,8 @@ export const CSS = `
 #war-news[data-tone="near"]{border-color:#c07a12}
 @keyframes wn-in{from{opacity:0;transform:translate(-50%,-10px)}to{opacity:1;transform:translate(-50%,0)}}
 @media (prefers-reduced-motion:reduce){#war-news{animation:none}}
-@media (max-width:700px){#war-news{top:58px;left:8px;right:8px;transform:none;max-width:none;padding:5px 12px 6px;animation-name:wn-in-phone}#war-news .wn-title{font-size:14.5px}#war-news .wn-sub{font-size:12px}}
+/* (lane6: a phone's two map buttons, search and layers, stay free at its left) */
+@media (max-width:700px){#war-news{top:58px;left:58px;right:8px;transform:none;max-width:none;padding:5px 12px 6px;animation-name:wn-in-phone}#war-news .wn-title{font-size:14.5px}#war-news .wn-sub{font-size:12px}}
 @keyframes wn-in-phone{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:none}}
 #demo-goal ol.dg-war li[data-wf-level]{position:relative;flex-wrap:wrap;row-gap:1px}
 #demo-goal ol.dg-war li[data-wf-level] .dg-war-v{white-space:nowrap}

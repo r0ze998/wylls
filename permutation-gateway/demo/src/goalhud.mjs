@@ -1743,15 +1743,17 @@ export const councilWait = (waited, tollUp, step = 250) => (waited < COUNCIL_PHO
  * across the screen — when the goal card (`cardTop`: its top, null when there is none) leaves it the room; else (a phone
  * held sideways: the card begins right under the dial) with its foot on the card's top, left of the dial, never above the
  * top bar's foot `barBottom` (then it lies on the card's header for its few seconds: not on its lines). `h`: the banner's
- * own height at `width`, asked through `heightAt(width)`. Pure. → `{left, top, width}`
+ * own height at `width`, asked through `heightAt(width)`. (lane6) `keep`: the right edge of the map's own buttons at the
+ * screen's left (search, layers) or null — it stands beside them; what is too tall there grows up over the dial's foot, never
+ * down over the card. Pure. → `{left, top, width}`
  */
-export function councilBand({ vw, dial, cardTop = null, barBottom = 0, heightAt, gap = 4, edge = 8 }) {
-  const full = Math.max(120, Math.min(560, vw - 2 * edge)), under = (dial?.b ?? barBottom) + gap;
-  const spot = (left, top, width) => ({ left: Math.round(left), top: Math.round(top), width: Math.round(width) });
-  if (cardTop === null || cardTop === undefined || under + heightAt(full) <= cardTop - 2) return spot((vw - full) / 2, under, full);
-  const beside = Math.min(full, (dial ? dial.l - 6 : vw - edge) - edge);
-  if (beside < 240) return spot((vw - full) / 2, under, full);
-  return spot(edge, Math.max(barBottom + 2, cardTop - 2 - heightAt(beside)), beside);
+export function councilBand({ vw, dial, cardTop = null, barBottom = 0, heightAt, gap = 4, edge = 8, keep = null }) {
+  const from = keep === null ? edge : keep + 6, full = Math.max(120, Math.min(560, vw - from - edge)), under = (dial?.b ?? barBottom) + gap;
+  const spot = (left, top, width) => ({ left: Math.round(left), top: Math.round(top), width: Math.round(width) }), onCard = w => Math.max(barBottom + 2, cardTop - 2 - heightAt(w));
+  if (cardTop === null || cardTop === undefined || under + heightAt(full) <= cardTop - 2) return spot(Math.max(from, (vw - full) / 2), under, full);
+  const beside = Math.min(full, (dial ? dial.l - 6 : vw - edge) - from);
+  if (beside < 240) return spot(Math.max(from, (vw - full) / 2), keep === null ? under : onCard(full), full);
+  return spot(from, onCard(beside), beside);
 }
 /** (fix-0730-ui) Is alert `a` the notice of the very council choice banner `b` shows (a phone tells it once: the banner)? (fix-lp81: also a council that chose nobody) Pure. */
 export const bannerSays = (a, b) => !!a && !!b && (b.nobody ? a.kind === 'dipNobody' : a.kind === 'dipRival' || a.kind === 'dipChosen') && a.bell === b.bell;
@@ -2463,15 +2465,15 @@ const CSS = `
 #demo-council .dcb-sub{font-size:13.5px}
 @keyframes dcb-in{from{opacity:0;transform:translate(-50%,-8px)}to{opacity:1;transform:translate(-50%,0)}}
 @media (prefers-reduced-motion:reduce){#demo-council{animation:none}}
-#demo-council.dcb-phone{flex-direction:row;flex-wrap:wrap;justify-content:center;align-items:center;gap:1px 6px;padding:5px 12px 6px;font-size:13px;line-height:1.3;border-radius:10px}
+#demo-council.dcb-phone:not([hidden]){display:block;padding:3px 8px 4px;font-size:13px;line-height:1.3;border-radius:10px}
 #demo-council.dcb-phone:not(.dcb-over){left:var(--dcb-l,8px);top:var(--dcb-t,82px);width:var(--dcb-w,auto);max-width:none;transform:none;animation-name:dcb-in-phone}
 #demo-council.dcb-phone::before,#demo-council.dcb-phone::after{display:none}
-#demo-council.dcb-phone .dcb-turn{font-size:11.5px}
-#demo-council.dcb-phone .dcb-flag{width:11px;height:11px}
-#demo-council.dcb-phone .dcb-title{font-size:14.5px}
-#demo-council.dcb-phone .dcb-sub{flex-basis:100%;font-size:12.5px}
+#demo-council.dcb-phone .dcb-turn{margin-right:5px;font-size:11.5px}
+#demo-council.dcb-phone .dcb-flag{display:inline-block;width:11px;height:11px;margin-right:4px;vertical-align:-1px}
+#demo-council.dcb-phone .dcb-title{font-size:13.5px}
+#demo-council.dcb-phone .dcb-sub{display:block;font-size:12px}
 @keyframes dcb-in-phone{from{opacity:0}to{opacity:1}}
-@media (orientation:landscape) and (max-height:500px){#demo-council.dcb-phone{padding:2px 12px 3px;line-height:1.2}}
+@media (orientation:landscape) and (max-height:500px){#demo-council.dcb-phone:not([hidden]){padding:2px 12px 3px;line-height:1.2}}
 #demo-goal.composing{z-index:37}
 #demo-goal.dg-short:not(.dg-forced) .dg-body{display:none}
 #demo-goal.dg-forced{z-index:37}
@@ -3895,8 +3897,9 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     if (!el || el.hidden || !el.classList.contains('dcb-phone')) return;
     const box = x => { const r = x?.getClientRects?.().length ? x.getBoundingClientRect() : null; return r && r.width > 0 && r.height > 0 ? r : null; };
     const dial = box(doc.querySelector('.dial')), c = box(card), bar = box(doc.querySelector('.topbar'));
+    const keep = Math.max(...['.lens-toggle', '#search-btn'].map(s => box(doc.querySelector(s))?.right ?? 0)) || null;
     const heightAt = w => { el.style.setProperty('--dcb-w', `${Math.round(w)}px`); return el.offsetHeight; };
-    const at = councilBand({ vw: doc.documentElement.clientWidth, dial: dial ? { l: dial.left, b: dial.bottom } : null, cardTop: c ? c.top : null, barBottom: bar ? bar.bottom : 0, heightAt });
+    const at = councilBand({ vw: doc.documentElement.clientWidth, dial: dial ? { l: dial.left, b: dial.bottom } : null, cardTop: c ? c.top : null, barBottom: bar ? bar.bottom : 0, heightAt, keep });
     el.style.setProperty('--dcb-l', `${at.left}px`); el.style.setProperty('--dcb-t', `${at.top}px`); el.style.setProperty('--dcb-w', `${at.width}px`);
   }
   function showCouncil(b, wait = 0) {

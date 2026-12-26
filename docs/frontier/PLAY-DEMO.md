@@ -869,7 +869,7 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   line keeps the count (fix-lp81, loop-play81 LP81-1; owner 07:30 item 16 = Q-LP77-2 ★a; `goalhud.mjs` `councilNobody`).
   **On a phone** (upright, or held sideways; fix-0730-ui, owner 07:30 12-09 item 16 = Q-LP77-2 ★a) the banner comes after
   the turn banner — 1.5 s after the council's choice is read, later while "Turn N / A new turn" is still up, 3.5 s at the
-  most —, smaller, in the band under the dial (sideways: left of the dial, its foot on the goal card's top), so it stands
+  most —, smaller, in the band under the dial, right of the map's two buttons (search, layers), which stay free (sideways: left of the dial, its foot on the goal card's top), so it stands
   neither on the open goal card nor on the turn banner; and the notice with the same words ("Warning: the world council
   chose Aster (1/2)…", "The world council chose your nation (1/2).") is not written there — the banner says it once (the
   card still flashes; the card's council line and "Race" line carry it afterwards). A desktop is as before: at once, in the
