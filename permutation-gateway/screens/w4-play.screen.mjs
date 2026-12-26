@@ -31,6 +31,8 @@ after(async () => { globalThis.fetch = realFetch; await browser?.close(); rmSync
 // The player: nation 4, a village at (2,1). The resident: nation 3, at (3,0). The castle of nation 3 at (3,1) stands three tiles from
 // the player's village and seven from the resident's.
 const PLAYER = { nation: 4, p: 2, q: 1, site: 0 }, RESIDENT = { nation: 3, p: 3, q: 0, site: 0 }, CASTLE = { p: 3, q: 1 }, NEXT = { p: 1, q: 3 };
+/** The herald tells of an order a few seconds after the chain took it, as the real one does (ms): what the page knows of its own armies is that old. */
+const BEHIND = 3_000;
 const VIEWS = { desktop: { viewport: { width: 1440, height: 900 } }, phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } };
 
 /** Where a tile of the map is on the screen now, once the map stands still. */
@@ -76,7 +78,7 @@ const DEBUG = process.env.W4_SAY === '1';
  * `keyEnds`: the order key works for so many seconds more (else 30 days, and the player's clock is this machine's); `ordersADay`: w4/server.mjs.
  */
 async function play(view, scene, act, { keyEnds = null, ordersADay = null } = {}) {
-  const s = await startW4({ turn: 31, ordersADay }), w = s.world, ctx = await browser.newContext({ ...VIEWS[view], locale: 'ja-JP', timezoneId: 'Asia/Tokyo' }), ahead = () => Math.round(s.clock.t * 1000 - Date.now());
+  const s = await startW4({ turn: 31, ordersADay, behind: BEHIND }), w = s.world, ctx = await browser.newContext({ ...VIEWS[view], locale: 'ja-JP', timezoneId: 'Asia/Tokyo' }), ahead = () => Math.round(s.clock.t * 1000 - Date.now());
   await ctx.addInitScript(() => { for (const [k, v] of Object.entries({ 'ps-lang': 'ja', 'ps-fintro:v1': '1', 'wylls-bgm:v1': '{"v":1,"on":false}', 'ps-ffx:v1': '{"muted":true}' })) localStorage.setItem(k, v); });
   if (keyEnds !== null) await ctx.addInitScript(ms => { const wall = Date.now; globalThis.__ahead = ms; Date.now = () => wall() + globalThis.__ahead; }, ahead());
   const page = await ctx.newPage(), errors = [], marches = [], refused = [];

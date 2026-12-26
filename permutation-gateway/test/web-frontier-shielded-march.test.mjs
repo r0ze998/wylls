@@ -73,8 +73,8 @@ test('the words, in both languages', () => {
 const bytes = n => new Uint8Array(n).fill(7);
 const march = { season: SEASON, nowBell: 41, resolvedNext: 40, holding: { state: 2, p: 2, q: 0, site: 0, faction: 0, transit: [{ state: 0 }, { state: 0 }] }, host: { id: 7n, tile: 3, troops: 100_000, unit: 0, state: 1, pendOp: 0, stamina: 120, staminaValue: 120, staminaBell: 41 },
   dest: { p: 2, q: 0, tile: 33 }, route: { dirs: [0], provinces: [{ p: 2, q: 0 }], secs: 600 }, earliest: null, arriveBell: 43, stance: 1, retreat: { choice: 'never' }, tip: 14_671n, holdingAddress: 'h' };
-const send = answer => { const m = new Map(); return sendMarch(march, { seal: async () => ({ ok: true, salt: bytes(16), commit: bytes(32), sealRoot: bytes(32), ctHash: bytes(32), seal: bytes(80), round: 1 }), clock: { genesisTs: 0 }, publicKey: null, bookKey: 'k', session: null, accounts: null,
-  storage: { get: k => m.get(k) ?? null, set: (k, v) => { m.set(k, v); return true; } }, submit: async () => answer, track: async () => ({ ok: true }) }); };
+const send = (answer, over = {}, m = new Map(), asked = []) => sendMarch({ ...march, ...over }, { seal: async () => ({ ok: true, salt: bytes(16), commit: bytes(32), sealRoot: bytes(32), ctHash: bytes(32), seal: bytes(80), round: 1 }), clock: { genesisTs: 0 }, publicKey: null, bookKey: 'k', session: null, accounts: null,
+  storage: { get: k => m.get(k) ?? null, set: (k, v) => { m.set(k, v); return true; } }, submit: async req => { asked.push(req.fields.transit_slot); return answer; }, track: async () => ({ ok: true }) });
 
 test('a refusal for good stays one: the march\'s answer keeps `retry: false`, and the notice has no "Try again"', async () => {
   const problems = checkMarch(march); assert.deepEqual(problems, [], problems.join());
@@ -83,4 +83,24 @@ test('a refusal for good stays one: the march\'s answer keeps `retry: false`, an
   assert.equal(statusOf({ notice: { ...r, busy: false, unsent: 'march-send' }, compose: null }, { canRetry: true })?.retry, false);
   // any other refusal is as before: nothing is said about trying again
   assert.equal(Object.hasOwn(await send({ ok: false, code: 'TipNotPreset' }), 'retry'), false);
+});
+
+// ------------------------------------------------------------------ two armies, one right after the other
+// (found 2026-12-26 by the play of two armies in Safari's engine) A march leaves in one of the village's four transit records, and the page
+// named the first one that was free in the village AS IT HAD LAST READ IT: read again 1.5 s after a march has landed, from a herald that is
+// a moment behind the chain itself. A second army sent within those seconds named the record the first had just taken: 「進軍の状態が合いません」.
+test('a second army sent before the village was read again leaves in another transit record than the first', async () => {
+  const army = id => ({ host: { ...march.host, id } }), took = { ok: true, signature: 's' };
+  /** Marches one after the other over one book → the transit record each of them named; one is `{id, answer, …what else is so by then}`. */
+  const slots = async (...list) => { const kept = new Map(), asked = []; for (const { id, answer = took, ...over } of list) await send(answer, { ...army(id), ...over }, kept, asked); return asked; };
+  assert.deepEqual(await slots({ id: 7n }, { id: 8n }), [0, 1], 'the village as it was read before the first left');
+  assert.deepEqual(await slots({ id: 7n }, { id: 8n, holding: { ...march.holding, transit: [{ state: 1, hostId: 7n }, { state: 0 }] } }), [0, 1], 'and read again: as before');
+  // what never left, what is over, and what left from another village hold nothing
+  assert.deepEqual(await slots({ id: 7n, answer: { ok: false, code: 'TipNotPreset' } }, { id: 8n }), [0, 0], 'refused before it left');
+  assert.deepEqual(await slots({ id: 7n }, { id: 8n, nowBell: 44, resolvedNext: 43, arriveBell: 46 }), [0, 0], 'the first one\'s arrival turn is over');
+  assert.deepEqual(await slots({ id: 7n }, { id: 8n, holdingAddress: 'another' }), [0, 0], 'another village');
+  // a march whose answer was lost may have left; and where the village shows no other free record, its word stands as before
+  assert.deepEqual(await slots({ id: 7n, answer: { ok: false, code: 'network' } }, { id: 8n }, { id: 9n }), [0, 1, 0]);
+  // the same army again is the same march still: the book refuses it, and nothing is asked of anybody
+  assert.deepEqual(await slots({ id: 7n }, { id: 7n }), [0]);
 });
