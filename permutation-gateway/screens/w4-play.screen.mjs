@@ -336,7 +336,9 @@ for (const view of Object.keys(VIEWS)) {
     await g.depart(async () => { await waits.waitFor({ state: 'visible' }); there = true; });
     assert.deepEqual(sent(g), [['Depart', null]]);
     // ---- and 「この村の鍵」, at the end of the village's tab, offers the file as it does on a page that was answered at once
-    await page.locator('#tabs [data-tab="holding"]').click(); const save = page.locator('[data-recovery-card] [data-do="save"]'); await save.waitFor({ state: 'attached' }); await save.scrollIntoViewIfNeeded(); await save.waitFor({ state: 'visible' });
+    await page.locator('#tabs [data-tab="holding"]').click();
+    // (the panel is drawn anew now and then, so the button is looked for each time; and it is there for a finger only where nothing lies over it)
+    await until('the button that saves the file is on the screen, and free', () => page.evaluate(() => { const b = document.querySelector('[data-recovery-card] [data-do="save"]'); b?.scrollIntoView({ block: 'center' }); const r = b?.getBoundingClientRect(); return !!r && r.width > 0 && b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }));
     assert.match((await page.locator('[data-recovery-card]').innerText()).replace(/\s+/g, ' '), /この村の鍵 この村を開けるのは、いまはこのブラウザだけです。/); await g.shot('village-key');
   }));
 }
