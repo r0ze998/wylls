@@ -1,6 +1,6 @@
 #!/bin/sh
 # backup-gather DIR [--whole] — root's half of a backup (wylls-backup.service): copies the state of every WYLLS service, which only its own
-# user may read, into DIR for the user wylls-backup. It stays in memory (/run) and is gone when the service ends. System programs
+# user may read, into DIR for the user wylls-backup, and is gone when the service ends (ExecStopPost). System programs
 # only, no release file: vps-release.mjs install copies this to /usr/local/lib/wylls/backup-gather (root:root 0755).
 # What goes where is STATE in bootstrap/move-lib.mjs; test/state-backup.test.mjs holds the two together.
 set -eu
@@ -58,9 +58,9 @@ if [ -f "$root$j" ] && [ ! -L "$root$j" ]; then
   rm -f "$to/keeper/keeper.journal.sqlite-wal" "$to/keeper/keeper.journal.sqlite-shm" # (outside WAL mode they mean nothing; a Mac's sqlite3 leaves them)
 fi
 # what the keeper has read of the chain could be read again, but slowly, and the world would stand still meanwhile. It comes last, and one that
-# is very large or cannot be copied (no room left in memory) stays out of an hourly copy: it must not crowd out what cannot be made again.
+# is very large or cannot be copied (no room left) stays out of an hourly copy: it must not crowd out what cannot be made again.
 # The last copy of a move (--whole) has it, or is none
-feed=$v/keeper/keeper.journal.sqlite.feed max=${WYLLS_BACKUP_FEED_MAX_MB:-256} missed=
+feed=$v/keeper/keeper.journal.sqlite.feed max=${WYLLS_BACKUP_FEED_MAX_MB:-1024} missed=
 case $max in *[!0-9]*) echo "backup-gather: WYLLS_BACKUP_FEED_MAX_MB is not a number" >&2; exit 1;; esac
 if [ "${2:-}" != --whole ] && [ -d "$root$feed" ] && [ "$(du -sk "$root$feed" | cut -f1)" -gt $((max * 1024)) ]; then
   echo "backup-gather: what the keeper has read of the chain is larger than $max MB: left out" >&2

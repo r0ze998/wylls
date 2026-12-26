@@ -17,17 +17,18 @@ Type=oneshot
 User=wylls-backup
 Group=wylls
 EnvironmentFile=/etc/wylls/backup.env
-StateDirectory=wylls/backup
+# backup: the encrypted files. backup-open: the open copy while this runs, on the same disk as what it is a copy of. Not in memory: the
+# keeper's journal grows by some 10 MB a day and is never tidied, so in some weeks it would not fit (/run is a tenth of the memory).
+StateDirectory=wylls/backup wylls/backup-open
 # (0750: the watch, in the same group, sees how old the newest file is. The files themselves are 0600; so must be what you add here)
 StateDirectoryMode=0750
-# the open copy lives here, in memory, and goes when this ends
-RuntimeDirectory=wylls/backup
-RuntimeDirectoryMode=0700
 WorkingDirectory=/var/lib/wylls/backup
 ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA256SUMS
 # each service's state is readable by its own user only: root's script (+, no release file) copies it for this user
-ExecStartPre=+/usr/local/lib/wylls/backup-gather /run/wylls/backup
-ExecStart=/opt/wylls/current/node/bin/node --preserve-symlinks-main /opt/wylls/current/src/scripts/devnet/production/state-backup.mjs pack --away --gathered /run/wylls/backup/state --out /var/lib/wylls/backup $BACKUP_ARGS
+ExecStartPre=+/usr/local/lib/wylls/backup-gather /var/lib/wylls/backup-open
+ExecStart=/opt/wylls/current/node/bin/node --preserve-symlinks-main /opt/wylls/current/src/scripts/devnet/production/state-backup.mjs pack --away --gathered /var/lib/wylls/backup-open/state --out /var/lib/wylls/backup $BACKUP_ARGS
+# the open copy goes, however this ends (as root: what the first half left half done is root's). After a power cut: at the next start
+ExecStopPost=+/bin/rm -rf /var/lib/wylls/backup-open/state
 TimeoutStartSec=900
 MemoryMax=768M
 TasksMax=64

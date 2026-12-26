@@ -75,12 +75,13 @@ test('what the keeper has read of the chain is in the backup, from a server and 
   const hurt = fresh(); fs.truncateSync(path.join(hurt.dir, FEED, 'seg-000001.log'), 3); sums(hurt.dir); const h = hurt.pack(); assert.equal(h.status, 0, h.out); assert.match(h.out, /seg-000001\.log/); assert.match(h.out, says); assert.equal(opened(hurt.out, 'opened-hurt'), null);
   const none = fresh({ leave: [FEED] }), n0 = none.pack(); assert.equal(n0.status, 0, n0.out); assert.match(n0.out, says);
 });
-test('a large file is read piece by piece: what the keeper has read may be 256 MB, and the unit has 768 MB for the open copy (it lies in memory) and the programs together', () => {
+test('a large file is read piece by piece (the journal and what the keeper has read grow by the day, the unit has 768 MB), and the backup is packed: it is sent away every hour', () => {
   const c = fresh(), [records, list] = ['seg-000001.log', 'manifest.json'].map((f) => path.join(c.dir, FEED, f)), m = JSON.parse(fs.readFileSync(list, 'utf8')), big = 3 << 20;
   fs.writeFileSync(records, 'r'.repeat(big)); m.segments[0].bytes = big; fs.writeFileSync(list, JSON.stringify(m)); sums(c.dir);
   fs.writeFileSync(at('whole.mjs'), "import fs from 'node:fs';\nconst real = fs.readFileSync; if (process.argv[1]?.endsWith('state-backup.mjs')) fs.readFileSync = (f, ...a) => { const b = real(f, ...a); if (b.length > 2 << 20) throw new Error(`${f} was read whole`); return b; };\n");
   const r = run(['pack', '--gathered', c.dir, '--recipient', at('pub.pem'), '--out', c.out], { NODE_OPTIONS: `--import=${pathToFileURL(at('whole.mjs')).href}` });
   assert.equal(r.status, 0, r.out); assert.match(r.out, /OK   packed/); assert.doesNotMatch(r.out, /\.feed/);
+  const [f] = fs.readdirSync(c.out), sent = fs.statSync(path.join(c.out, f)).size; assert.ok(sent < big / 10, `${sent} bytes for ${big} equal ones`);
 });
 test('what could not be restored from is not called a backup', () => {
   for (const s of STATE.filter((x) => x.need)) refused(fresh({ leave: [s.from] }).pack(), new RegExp(s.from.replaceAll('.', '\\.')));
@@ -251,7 +252,7 @@ test('an open copy that was put into another place is looked for there only: the
   const root = at('srv7'); server(root); fs.mkdirSync(at('elsewhere')); fs.writeFileSync(at('idle7'), '#!/bin/sh\necho inactive\nexit 3\n', { mode: 0o755 });
   const p = (o, env) => run(['pack', '--server', '--recipient', at('pub.pem'), '--out', at(o)], { WYLLS_ROOT: root, WYLLS_SYSTEMCTL: at('idle7'), ...env });
   const r = p('o7', { TMPDIR: at('elsewhere') }); assert.equal(r.status, 0, r.out); const note = r.out.indexOf(`with TMPDIR=${at('elsewhere')} in front`); assert.ok(note >= 0 && note < r.out.indexOf('OK   packed'), r.out);
-  const u = p('o7u', { TMPDIR: at('tmp'), RUNTIME_DIRECTORY: at('elsewhere') }); assert.equal(u.status, 0, u.out); assert.doesNotMatch(u.out, /TMPDIR=/, 'the hourly unit has its own place');
+  const u = run(['pack', '--gathered', fresh().dir, '--recipient', at('pub.pem'), '--out', at('o7u')], { TMPDIR: at('elsewhere') }); assert.equal(u.status, 0, u.out); assert.doesNotMatch(u.out, /TMPDIR=/, 'the hourly unit brings its open copy, and takes it away itself');
 });
 test('backup-gather.sh never follows a link of a service, and stops on a damaged journal', () => {
   const root = at('srv2'); server(root); fs.writeFileSync(at('foreign'), 'not yours');

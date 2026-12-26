@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A small stand-in for systemd, for rehearse.mjs: `systemctl` on a machine that is one directory (WYLLS_REHEARSAL_ROOT). It reads
 // the unit files that install.sh put there and really does what they say: EnvironmentFile, LoadCredential, StateDirectory, every
-// ExecStartPre, then ExecStart as a process of its own. Paths of the server are turned into paths under the directory.
+// ExecStartPre, then ExecStart as a process of its own, and a oneshot's ExecStopPost. Paths of the server are turned into paths under the directory.
 // NOT done, and so not proven: users and groups, the hardening lines, Restart=, timers firing, boot. Those need a real server.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -66,17 +66,19 @@ function startUnit(unit) {
     fs.mkdirSync(d, { recursive: true }); fs.rmSync(path.join(d, name), { force: true });
     fs.copyFileSync(path.join(ROOT, from), path.join(d, name)); fs.chmodSync(path.join(d, name), 0o400);
   }
-  for (const [k, base] of [['StateDirectory', 'var/lib'], ['LogsDirectory', 'var/log'], ['RuntimeDirectory', 'run']]) for (const d of s[k] ?? []) fs.mkdirSync(path.join(ROOT, base, d), { recursive: true });
+  for (const [k, base] of [['StateDirectory', 'var/lib'], ['LogsDirectory', 'var/log'], ['RuntimeDirectory', 'run']]) for (const d of (s[k] ?? []).flatMap((x) => x.split(' '))) fs.mkdirSync(path.join(ROOT, base, d), { recursive: true });
   const envs = { PATH: process.env.PATH, HOME: ROOT, LANG: 'C', NODE_OPTIONS: process.env.WYLLS_REHEARSAL_NODE_OPTIONS, WYLLS_ROOT: ROOT };
   for (const [k, v] of Object.entries(process.env)) if (k.startsWith('WYLLS_REHEARSAL_')) envs[k] = v;
   for (const [k, v] of Object.entries(env)) envs[k] = here(v);
   if (one('UMask')) process.umask(Number.parseInt(one('UMask'), 8)); // (what the unit starts inherits it)
   const opt = { cwd: here(one('WorkingDirectory') ?? '/var/lib/wylls'), env: envs, stdio: ['ignore', log, log] };
   const cut = (l) => { const m = /^([-+!@:]*)(.*)$/s.exec(l); return [m[1], words(m[2], env, unit)]; };
+  /** However a oneshot ends, also when it never came to its ExecStart. */
+  const post = () => { for (const l of s.ExecStopPost ?? []) { const [, argv] = cut(l); spawnSync(argv[0], argv.slice(1), opt); } };
   for (const l of s.ExecStartPre ?? []) {
     const [how, argv] = cut(l);
     let code; try { code = argv[0] === '/usr/bin/sha256sum' ? pins(argv) : spawnSync(argv[0], argv.slice(1), opt).status; } catch (e) { fs.writeSync(log, `${e.message}\n`); code = 1; }
-    if (code !== 0 && !how.includes('-')) { fs.writeSync(log, `ExecStartPre=${argv[0]} ended with ${code}\n`); note(unit, 'refused'); return one('Type') === 'oneshot' ? ended(unit, false) : 1; }
+    if (code !== 0 && !how.includes('-')) { fs.writeSync(log, `ExecStartPre=${argv[0]} ended with ${code}\n`); note(unit, 'refused'); if (one('Type') !== 'oneshot') return 1; post(); return ended(unit, false); }
   }
   const [, argv] = cut(s.ExecStart.at(-1));
   // the one replaced program: the gateway would derive the paying wallets from its seed, and no key is ever made here
@@ -85,8 +87,7 @@ function startUnit(unit) {
   if (one('Type') === 'oneshot') {
     const out = one('StandardOutput')?.startsWith('append:') ? fs.openSync(here(one('StandardOutput').slice(7)), 'a') : log;
     const code = spawnSync(argv[0], argv.slice(1), { ...opt, stdio: ['ignore', out, log] }).status;
-    for (const d of s.RuntimeDirectory ?? []) if (unit === 'wylls-backup.service') { note(unit, fs.existsSync(path.join(ROOT, 'run', d, 'state/keeper/keeper.seed')) ? 'gathered' : 'gathered nothing'); fs.rmSync(path.join(ROOT, 'run', d), { recursive: true, force: true }); } // (systemd takes it away; the status unit's is kept here to be looked at)
-    note(unit, `ended ${code}`); return ended(unit, code === 0 || (s.SuccessExitStatus ?? []).includes(String(code)));
+    post(); note(unit, `ended ${code}`); return ended(unit, code === 0 || (s.SuccessExitStatus ?? []).includes(String(code)));
   }
   const c = spawn(argv[0], argv.slice(1), { ...opt, detached: true });
   c.on('error', (e) => { fs.writeSync(log, `${e.message}\n`); });

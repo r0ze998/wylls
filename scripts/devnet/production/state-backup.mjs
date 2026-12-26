@@ -21,7 +21,8 @@
 //      [--restore]  the server is lost for good and an hourly backup is all there is (as with `cutover state`)
 //   check FILE --key PEM                the same, then throws the opened copy away: do this now and then
 //
-// While it works, the state lies OPEN in a folder of its own: in memory on a server (/run), in your temporary folder on a Mac. Told to
+// While it works, the state lies OPEN in a folder of its own: in your temporary folder on a Mac, in memory for a command that root gives on
+// a server (/run), on the disk beside the state itself for the hourly unit (it takes that away itself, whatever happens to this). Told to
 // stop (Ctrl-C, systemctl stop, a closed window) it takes that away before it ends. Killed without a warning (kill -9, a power cut)
 // it cannot: the next command does, and says so. So after such an end run any of these commands once, with the same TMPDIR in front if
 // you had given one: it looks only where it would put its own.
@@ -75,8 +76,8 @@ function sweep(dir, name) {
   }
 }
 const away = (p) => fs.rmSync(p, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
-/** Where the open copy is while this works. By hand as root on a server: memory too, as for the hourly unit. */
-const openPlace = () => fs.realpathSync(process.env.RUNTIME_DIRECTORY || process.env.TMPDIR || (process.platform === 'linux' && process.getuid() === 0 ? '/run' : os.tmpdir()));
+/** Where the open copy is while this works. By hand as root on a server: in memory. (The hourly unit brings its own: --gathered.) */
+const openPlace = () => fs.realpathSync(process.env.TMPDIR || (process.platform === 'linux' && process.getuid() === 0 ? '/run' : os.tmpdir()));
 const OPEN = /^wylls-state-(\d+)-\w{6}$/, OPENING = /\.opening-(\d+)-\w{6}$/, HALF = /^wylls-w4-\S+\.tar\.cms\.part-(\d+)$/;
 const privateDir = () => fs.mkdtempSync(path.join(openPlace(), `wylls-state-${process.pid}-`));
 
@@ -168,7 +169,7 @@ export async function pack(o) {
   if (o.last) busy();
   fs.mkdirSync(o.out, { recursive: true, mode: 0o700 }); sweep(path.resolve(o.out), HALF);
   const tmp = privateDir(); let part = null;
-  if (o.server && process.env.TMPDIR && !process.env.RUNTIME_DIRECTORY) console.log(`NOTE open copy ${tmp}, until this ends. If it is cut off by a kill -9 or a power cut: run this again with TMPDIR=${process.env.TMPDIR} in front, or remove that directory. No other command looks there`);
+  if (o.server && process.env.TMPDIR) console.log(`NOTE open copy ${tmp}, until this ends. If it is cut off by a kill -9 or a power cut: run this again with TMPDIR=${process.env.TMPDIR} in front, or remove that directory. No other command looks there`);
   try {
     let dir = o.gathered && path.resolve(o.gathered);
     if (o.server) { const r = await runs(path.join(HERE, 'backup-gather.sh'), [tmp, ...(o.last ? ['--whole'] : [])], { stdio: 'inherit', group: true }); if (r.status !== 0) stop('backup-gather failed (no room in memory? TMPDIR=<a directory that only root may read> in front of the command puts the open copy there; after a kill -9 or a power cut only a command with the same TMPDIR takes it away)'); dir = path.join(tmp, 'state'); }
@@ -192,7 +193,8 @@ export async function pack(o) {
     if (bad.length) stop(`this would not be a backup one can restore from:\n  - ${bad.join('\n  - ')}`);
     for (const s of STATE) if (!files.some((f) => f === s.from || f.startsWith(`${s.from}/`))) console.log(`NOTE left out  ${s.from}: ${s.what}${o.oldMachine ? { 'residents/ai-residents.json': ' (--residents-config)', 'residents/state': ' (--residents-config)', 'mcp/keys.json': ' (--mcp-keys)' }[s.from] ?? '' : ''}`);
     part = `${file}.part-${process.pid}`;
-    await piped(['tar', '--no-xattrs', '-cf', '-', '-C', dir, '.'], [bin, 'cms', '-encrypt', '-binary', '-stream', '-aes-256-gcm', '-outform', 'DER', '-out', part, '-recip', o.recipient, '-keyopt', 'rsa_padding_mode:oaep', '-keyopt', 'rsa_oaep_md:sha256']);
+    // (packed: every hour a whole copy goes away. `tar -t` and `-x` below see by themselves whether a file is)
+    await piped(['tar', '--no-xattrs', '-czf', '-', '-C', dir, '.'], [bin, 'cms', '-encrypt', '-binary', '-stream', '-aes-256-gcm', '-outform', 'DER', '-out', part, '-recip', o.recipient, '-keyopt', 'rsa_padding_mode:oaep', '-keyopt', 'rsa_oaep_md:sha256']);
     fs.chmodSync(part, 0o600); fs.renameSync(part, file); part = null; made = true;
     if (mark) write(`a last copy was taken ${now.toISOString()}. Nothing of this world may start here; state-backup.mjs lay takes this file away\n`);
     console.log(`OK   packed    ${path.basename(file)} (${files.length} files, ${Math.ceil(fs.statSync(file).size / 1024)} KiB, sha256 ${sha(file).slice(0, 16)}…)`);

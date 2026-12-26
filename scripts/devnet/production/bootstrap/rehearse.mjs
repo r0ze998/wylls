@@ -86,6 +86,8 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
   const caughtUp = async (name) => { const says = /herald +has caught up with the chain/; let r; for (let i = 0; i < 40; i++) { r = await run(...node('where')); if (says.test(r.out)) break; await new Promise((x) => { setTimeout(x, 500); }); } check(name, says.test(r.out), r.out.slice(-900)); };
   const snapshot = (of = () => true) => Object.fromEntries(listFiles(root).filter((f) => !/^(\.|run\/|var\/log\/|etc\/wylls\/(backup|move\.json)|opt\/)/.test(f) && of(f)).map((f) => [f, `${fs.statSync(path.join(root, f)).mode & 0o777} ${sha(fs.readFileSync(path.join(root, f)))}`]));
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  /** The hourly unit had its place for the open copy, and nothing is in it any more. */
+  const noOpenCopy = () => { const d = path.join(root, 'var/lib/wylls/backup-open'); return fs.existsSync(d) && fs.readdirSync(d).length === 0; };
   /** What the keeper has read of the chain, beside its journal `j` → [[file, digest], …]; and what the keeper on the server said of it at its last start. */
   const store = (j) => listFiles(`${j}.feed`).map((f) => [f, sha(fs.readFileSync(path.join(`${j}.feed`, f)))]), keeperSaid = () => fs.readFileSync(path.join(root, '.log/wylls-keeper.service.log'), 'utf8').match(/^it (goes on|reads the whole).*$/gm)?.at(-1);
   let commit, inst, hosts, harden, go, byHand, backup, away, key, only; // (set below; used by the restore half)
@@ -111,7 +113,7 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     check('server 1 holds something of every kind', STATE.filter((s) => !s.special && s.from !== 'judges/answer.json').every((s) => Object.keys(before).some((k) => k.startsWith(s.to))) && /accepted later/.test(before[`/${J}`]), JSON.stringify(Object.keys(before)));
     await step('server 1: the hourly backup, by its own unit', ...systemctl('start', 'wylls-backup.service'));
     const file = only(away);
-    check('… it is away, and no open copy is left', !fs.existsSync(path.join(root, 'run/wylls/backup')));
+    check('… it is away, and no open copy is left', noOpenCopy());
     await step('the drill: the backup can be opened', ...backup('check', file, '--key', key), { says: /OK +opened/ });
     await run(...systemctl('stop', 'wylls-herald.service')); fs.rmSync(root, { recursive: true, force: true }); roots.pop();
     check('server 1 is lost', !fs.existsSync(root));
@@ -283,7 +285,7 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     const started = fs.readFileSync(path.join(root, '.starts.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((x) => x.what === 'started' || x.what === 'flag').map((x) => x.unit);
     check('every service was started, each once, in the right order', same(started, [...ORDER.readers, ...ORDER.writers, ...ORDER.public]), started.join(' '));
     const said = fs.readFileSync(path.join(root, '.log/wylls-backup.service.log'), 'utf8');
-    check('the first backup was made and sent away, and no open copy is left', /OK +packed[\s\S]*OK +sent/.test(said) && fs.readdirSync(away).length === 1 && !fs.existsSync(path.join(root, 'run/wylls/backup')), said);
+    check('the first backup was made and sent away, and no open copy is left', /OK +packed[\s\S]*OK +sent/.test(said) && fs.readdirSync(away).length === 1 && noOpenCopy(), said);
     const seen = JSON.parse(fs.readFileSync(path.join(root, 'run/wylls/status/health.json'), 'utf8'));
     // (disk: how full the machine is that rehearses says nothing about the made-up server; a CI machine is nearly full at the end of its builds)
     const at = (level) => seen.checks.filter((l) => l.level === level).map((l) => l.key), other = at('FAIL').filter((k) => !/^(residents\.act$|public|mcp|cert|disk)/.test(k));
@@ -298,7 +300,7 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     fs.writeFileSync(benv, says.replace(/^WYLLS_BACKUP_SEND=.*$/m, 'WYLLS_BACKUP_SEND=/usr/bin/false {}'));
     await step('a backup that cannot be sent away: its unit fails', ...systemctl('start', 'wylls-backup.service'), { want: 1 });
     await step('… alert-send leaves it to the watch', '/bin/sh', [path.join(root, 'usr/local/lib/wylls/alert-send'), 'wylls-backup.service'], { says: /the watch runs, it tells about wylls-backup\.service/, env: { STATE_DIRECTORY: path.join(root, 'var/lib/wylls/status'), WYLLS_ALERT_FORMAT: 'json', WYLLS_ALERT_URL: 'http://127.0.0.1:9/' } });
-    await look(); await look(); check('… and the watch tells a person', items('fail') === 1, JSON.stringify(told));
+    await look(); await look(); check('… and the watch tells a person', items('fail') === 1 && noOpenCopy(), JSON.stringify(told));
     fs.writeFileSync(benv, says); await step('the other side takes it again', ...systemctl('start', 'wylls-backup.service'));
     await look(); await look(); check('… and the person hears that it is over', items('over') === 1, JSON.stringify(told));
 

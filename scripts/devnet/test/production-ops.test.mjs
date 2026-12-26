@@ -280,7 +280,10 @@ test('the hourly backup: it must leave the machine, its failure is handed over, 
   assert.deepEqual(b.Unit.OnFailure, ['wylls-alert@%n.service']);
   const out = / --out (\S+)/.exec(b.Service.ExecStart[0])[1], env = /^WATCH_EXTRA_ARGS=(.*)$/m.exec(fs.readFileSync(path.join(PROD, 'env/world4/status.env.example'), 'utf8'))[1].split(' ');
   assert.equal(env[env.indexOf('--backups') + 1], out);
-  assert.equal(`/var/lib/${b.Service.StateDirectory[0]}`, out);
+  // (the open copy: on the disk, for the journal alone outgrows a server's /run in some weeks; and it goes however the unit ends, also what root's half left half done)
+  const [files, open] = b.Service.StateDirectory[0].split(' ').map((d) => `/var/lib/${d}`), at = (k, word) => b.Service[k].find((l) => l.includes(word)).split(' ');
+  assert.equal(files, out); assert.equal(at('ExecStartPre', 'backup-gather')[1], open); assert.equal(at('ExecStart', '--gathered')[at('ExecStart', '--gathered').indexOf('--gathered') + 1], `${open}/state`);
+  assert.deepEqual(b.Service.ExecStopPost, [`+/bin/rm -rf ${open}/state`]);
 });
 
 test('the owner may stop the AI residents (the file HALT) without an alarm: their supervisor stays up (on the Mac: mac-lib.test.mjs)', () => {
