@@ -946,7 +946,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             // legacy rows remain ungrouped and are held just as strictly.
             let mut checked = BTreeSet::new();
             for a in &keep {
-                if checked.insert(a.object_key.clone()) {
+                if checked.insert(a.object_key.clone()) && !self.goes_on(j, a)? {
                     self.engine.hold_adopted_until_known(&a.object_key);
                 }
             }
@@ -1002,6 +1002,22 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         }
         self.publish(clock.slot, clock.unix_timestamp, None);
         Ok(adopted)
+    }
+
+    /// keeper-marches: whether this process goes on with the write that the
+    /// attempt `a` of the last one belongs to, before anybody knows what
+    /// became of it. Only a Reveal, on a public node: it has five minutes, and
+    /// that one got lost on its way is certain after two. The others of its
+    /// nation wait behind it, and a keeper that died late in a window lost
+    /// them all. It is the same write as before: the versions on their way
+    /// count, so while two are unknown no third goes out, and all of them
+    /// together pay no more than one write may. If a version of it has ended
+    /// already, its fee is not among them, and the write is held.
+    fn goes_on(&self, j: &Journal, a: &Attempt) -> Result<bool, String> {
+        Ok(self.cfg.feed == FeedSource::Rpc
+            && REVEAL_KINDS.contains(&a.kind.as_str())
+            && a.write_id.is_some()
+            && !j.has_settled_attempt_in_write(a)?)
     }
 
     /// loud-keeper: recomputes the money and the pace from what the keeper
@@ -5210,6 +5226,61 @@ mod tests {
             assert_eq!(r.sent, 0, "{feed:?}");
             k.post_anchors(&mut t, &mut r, 5).await;
             assert_eq!(r.sent, times, "{feed:?}");
+        }
+    }
+
+    /// keeper-marches: nobody knows yet what became of the Reveal that the
+    /// last process sent. The new one repeats it as the last one would have:
+    /// the version on its way counts. Any other write, one whose fees the
+    /// journal cannot give any more, and all of them on a chain of its own,
+    /// where that is known in a moment, wait until it is certain.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_marches_a_reveal_goes_on_after_a_restart() {
+        let sig = |n: u8| Signature::from([n; 64]).to_string();
+        for (feed, kind, failed_before, goes_on) in [
+            (FeedSource::Rpc, "reveal", false, true),
+            (FeedSource::Rpc, "exp-reveal", false, true),
+            (FeedSource::Rpc, "reveal", true, false),
+            (FeedSource::Rpc, "anchor", false, false),
+            (FeedSource::Localnet, "reveal", false, false),
+        ] {
+            let mut k = ksp_keeper(0, 750_000_000);
+            k.cfg.feed = feed;
+            let mut sent = Attempt {
+                kind: kind.into(),
+                object_key: "r:7:2".into(),
+                class: "W".into(),
+                payer: k.payers.reveal.keys[0].pubkey().to_string(),
+                write_id: Some("one write".into()),
+                first_valid_slot: fkc::SLOT - 4,
+                sent_slot: fkc::SLOT - 4,
+                ..recovery_attempt(sig(1))
+            };
+            let j = k.journal.as_ref().unwrap();
+            j.record_attempt(&sent).unwrap();
+            if failed_before {
+                (sent.sig, sent.status) = (sig(2), "failed".into());
+                j.record_attempt(&sent).unwrap();
+            }
+            assert_eq!(k.start().await.unwrap(), 1);
+            let of = |slot| WriteSpec {
+                key: "r:7:2".into(),
+                kind: "reveal",
+                tag: tag::REVEAL,
+                class: Class::W,
+                bell: Some(5),
+                region: Some(3),
+                build: Arc::new(|_| vec![]),
+                deadline_slot: None,
+                not_before_slot: slot,
+                fixed_payer: None,
+            };
+            let why = format!("{feed:?} {kind} {failed_before}");
+            k.engine.set_feed_ready(true);
+            assert_eq!(k.engine.ensure(of(0), fkc::SLOT), goes_on, "{why}");
+            // (its first version is the one on its way)
+            let first = goes_on.then_some(fkc::SLOT - 4);
+            assert_eq!(k.engine.first_slot("r:7:2"), first, "{why}");
         }
     }
 
