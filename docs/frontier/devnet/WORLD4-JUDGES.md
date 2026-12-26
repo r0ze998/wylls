@@ -18,7 +18,7 @@ log lines on 2026-12-25 at about 21:30 JST were such refusals (HTTP 429), for th
 failed read keeps the last served answer, so a result can appear late. Today one look at the land is 8 calls; it grows with the
 world, to 496 in a row with ring 128 open, which the public node never answers.
 
-**The version of 2026-12-27 reads with a few calls and asks again what was refused** ("How the chain is read", below). The public
+**The version of 2026-12-27 needs three calls for a look and asks again what was refused** ("How the chain is read", below). The public
 node is enough for it. It is started anew with the keeper's repair ([WORLD4-DEPLOY-RUNBOOK.md](WORLD4-DEPLOY-RUNBOOK.md) §10.3,
 step 4), on the same directory: its record goes on. A second `--rpc` is still worth having for the days when the first does not
 answer.
@@ -55,7 +55,7 @@ chain; a host naming mainnet or testnet is refused at start. A later `--rpc` wit
 |---|---|---|
 | Flag keeps | wide-flags.mjs (wide-flags-v1), as the world 3 devnet judge: neutral wide keeps and Free Cities held 24 h (Q-PT-7 b). World 4 keeps NeutralTerritoryV1 | the herald's wide pages |
 | Science (world goal ②) | world-research.mjs researchStep: world firsts settled once their bell closed, the science path, chronicle lines | the chain's research records (one getMultipleAccounts) and the Clock |
-| Unexplored marker | local-play-marker.mjs markerStep | the ordinary land's Provinces from the RPC (see below); the Season's genesis seed |
+| Unexplored marker | local-play-marker.mjs markerStep | seven Provinces of ring 128 from the RPC (see below); the Season's genesis seed |
 | Economy (great work), council | not built (Q-W4B-7 a) | — |
 
 - A world first is recorded as a title and chronicle line only. Its history entry carries an empty SIMULATED prize
@@ -65,43 +65,45 @@ chain; a host naming mainnet or testnet is refused at start. A later `--rpc` wit
   `world4.judges`, and shows the marker under the card only then. World 3's judge, answer and page are unchanged.
 - `--program` refuses a herald of another program, so the judge cannot be pointed at world 3 by mistake.
 - The RPC caller refuses any method that is not a read before sending it. No key, no signature, no transaction.
-- `--replay D/archive-w4.jsonl --print` rebuilds the served answer from the archive alone. (The land is in the archive once, with
-  the look that posts the marker; with every look it would be 20 to 40 MB a day.)
+- `--replay D/archive-w4.jsonl --print` rebuilds the served answer from the archive alone. (The marker's land is in the archive
+  once, with the look that posts the marker, and then its own Province with every look.)
 
 ## How the chain is read
 
-A look every five minutes (`--every-ms`) asks for the Clock, the research records, and what the marker needs:
+A look every five minutes (`--every-ms`) is three calls: the Clock, the research records, and the marker's land. (The first look also
+reads the Season.) The marker's land is the Frontier account and the seven Provinces on one of which the marker will stand ("Where the
+marker goes", below), all in one call and so of one moment; once the marker is posted, the Frontier and the marker's own Province.
 
-| The world | Calls for the marker |
-|---|---|
-| Ring 128 has no Province yet, as while the keeper opens ring after ring | 1 (2 from ring 99 on): the Frontier and the rings' own records. Nothing can be chosen yet, so nothing else is read |
-| It has Provinces, and the marker is not posted | about 13 the first time, 4 at the next looks: the rings' records say how many Provinces each ring has; a ring that has more than are known is searched; then all of them are read |
-| The marker is posted | 1: its own Province |
-
-- **One moment.** The marker is chosen once, so the land it is chosen from is taken only when as many Provinces are found in every
-  ring as its record said just before. What opens during the search, or what a node does not have yet, makes the look begin again.
-- **Pace.** One call at a time, 2 seconds apart, at most 5 of a kind in 10 seconds: the keeper and the herald use the same node.
-- **Refusals.** What was refused, lost or came back incomplete is asked again, that piece alone, after 5 seconds and then later
-  each time, never before the time in `Retry-After`. The clock and the research have a minute for it, the marker's land four. What is
-  not read by then waits for the next look, and what was served stays.
-- **In the log:** `marker not posted (16 rings are open, it waits for ring 128)`, `marker not posted (ring 128 has 42 Provinces and no
-  village yet)`, `marker posted at -128,67 (ring 128, turn 1290)`. A failed read says why, and how often it was asked.
+- **Refusals.** What was refused, lost or came back incomplete is asked again, that call alone, after 5 seconds and then later each
+  time, never before the time in `Retry-After`. Each call has a minute for that. What is not read by then waits for the next look, and
+  what was served stays.
+- **What is not there yet.** The marker is chosen once. So nothing is chosen before all seven Provinces are open, nor while the node
+  that answers does not have one of them.
+- **In the log:** `marker not posted (16 rings are open, it waits for ring 128)`, `marker not posted (no village yet on its 7
+  Provinces, -128,62 to -128,68)`, `marker posted at -128,68 (ring 128, turn 1299)`. A failed read says why, and how often it was asked.
 
 ## Where the marker goes
 
 The rule is that of the local worlds (`local-play-marker.mjs`): a Province of the world's outermost ring with no village and no flag
-keep, as near as can be to one long march (24 tiles) from the nearest village. It is chosen once and stays there for good. Three
-things are settled for World 4 alone, in its judge (owner, 2026-12-27):
+keep, as near as can be to one long march (24 tiles) from the nearest village. It is chosen once and stays there for good, also when a
+village is founded beside it later. Three things are settled for World 4 alone, in its judge (owner, 2026-12-27):
 
 - **A neutral town does not rule a Province out.** World 4 opens every Province from ring 4 on with one (`free_city_min_ring` 4), so
   there would be no marker at all. The marker never stands on a site's tile, the town's neither.
 - **It stands on ring 128,** the last of the ordinary land. The wide land beyond is not looked at: only an expedition goes there, and
   each of its Provinces is a flag keep's.
-- **It is posted once the first village stands on ring 128.** It then stands within one march of that village (20 to 29 steps in
-  eight rehearsals on World 4's own land; a march has 32 at most). Ring 128 has Provinces in six places, some 850 tiles apart, and the page
-  offers newcomers of every nation their first village in one of them. Before anybody lives out there, the villages of the heartland
-  would decide which of the six gets the marker, and it might be one that no newcomer can reach. Also, anybody may open a Province:
-  without this, one opened while the world still grows could draw the marker to a nearer ring for good.
+- **It is posted once the first village stands there,** and it then stands within one march of that village: 20 to 30 steps on foot,
+  from every site where that village can stand, on the land of eight rehearsals (a march has 32 steps at most).
+
+**Only one place of ring 128 counts, for the village and for the marker:** the seven Provinces -128,62 to -128,68 (`MARKER_LAND`). Ring
+128 has Provinces in six places, 850 tiles apart and more. The page offers a newcomer three first places: the first is in this one place
+for all six nations, the third never is, and a tap on the map, or anybody's own ticket, may choose any other. The marker is posted once,
+so one village elsewhere would draw it out of reach of nearly everybody, for good. A village elsewhere is as good as any other; only the
+marker does not follow it.
+
+The seven are what World 4's keeper opens there (`rim_per_wedge` 6), and World 4's genesis seed gives them to the six nations. Another
+world, another setting of the keeper, or another order of the first places in the page (`home.mjs`, `outwardCandidates`) needs another
+look at `MARKER_LAND`. The judge's test fails when the page's order changes.
 
 So there is no hurry: it does not matter when the judge first looks after ring 128 has opened.
 

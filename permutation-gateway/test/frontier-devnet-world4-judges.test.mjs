@@ -15,7 +15,6 @@ import { FrontierAddresses } from '../client/src/frontier/addresses.mjs';
 import { decodeAccount, encodeAccount } from '../client/src/frontier/codec.mjs';
 import { chooseLocalMarker, provinceFacts } from '../src/frontier/local-play-marker.mjs';
 import { homeNation, tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
-import { planHomes } from '../../permutation-server/web/frontier/home.mjs';
 
 const SEASON = '4';
 const WORLD = 'ab'.repeat(32);
@@ -300,16 +299,16 @@ test('the marker: wherever on its land the first village stands, it is one march
 });
 
 test('the marker: its land is where the page sends the newcomers of every nation first, and a village anywhere else does not count', async () => {
-  const at = (k, homes = []) => ({ ...provinceFacts(provinceAt('-128,65', { homes })), p: pq(k)[0], q: pq(k)[1] });
-  const overviews = new Map([[128, { ring: 128, provinces: LAND.opened.map(([p, q]) => ({ p, q, sites: Array(12).fill(0), owners: Array(12).fill(7) })) }]]);
-  const read = async (p, q) => { const f = at(`${p},${q}`); return { p, q, siteCount: f.sites.length, sites: f.sites.map(s => s.tile), siteMirror: f.sites.map(s => ({ ...s, gen: 0 })), ticketCohorts: [] }; };
-  const choices = await Promise.all([0, 1, 2, 3, 4, 5].map(faction => planHomes({ overviews, read, faction, ringsOpen: 129, seed: 'a visitor', place: { ...PLACE, outward: true, anyOpen: true } })));
-  const keys = choices.map(c => c.candidates.map(h => `${h.p},${h.q}`));
-  assert.ok(keys.every(([one]) => SEVEN.includes(one)), `the page's choices: ${keys.join(' | ')}`);
+  // (the page's order, home.mjs outwardCandidates: the farthest ring first, then the least P, then the least Q; one place in each Province)
+  const page = await readFile(new URL('../../permutation-server/web/frontier/home.mjs', import.meta.url), 'utf8');
+  assert.ok(page.includes('return out.sort((a, b) => b.ring - a.ring || a.p - b.p || a.q - b.q);'), 'the page puts the first places in another order now: look at MARKER_LAND of devnet-world4-judges.mjs');
+  const keys = [0, 1, 2, 3, 4, 5].map(nation => LAND.opened.filter(at => homeNation(...at, PLACE) === nation).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, 3).map(String));
+  assert.ok(keys.every(([one]) => SEVEN.includes(one)), `the first places: ${keys.map(([one]) => one).join(' ')}`);
   // (but the page's third choice is another place for every nation; and anybody may open a Province and ask for a village there: next to
   //  this land, or on a nearer ring)
   const elsewhere = [...keys.map(x => x[2]), '-128,61', '-128,69', '-127,64', '2,0'];
   assert.ok(elsewhere.every(k => !SEVEN.includes(k)));
+  const at = (k, homes) => ({ ...provinceFacts(provinceAt('-128,65', { homes })), p: pq(k)[0], q: pq(k)[1] });
   const step = facts => stepJudges(null, { bell: null, facts, rings: 129, seed: LAND.genesisSeed }).marker.posted, want = step(factsAt({ homes: [HOME] }));
   for (const k of elsewhere) {
     assert.equal(step([...factsAt({}), at(k, [HOME])]), null, `a village on ${k}`);
@@ -320,6 +319,7 @@ test('the marker: its land is where the page sends the newcomers of every nation
 test('the marker: while it waits the log says for what', () => inDir(async dir => {
   const all = SEVEN.map(k => homeAt(k)), cases = [
     [{ rings: 16, open: [] }, '16 rings are open, it waits for ring 128'],
+    [{ rings: 128, open: [] }, '128 rings are open, it waits for ring 128'],
     [{ open: SEVEN.slice(0, 3), homes: all }, 'only 3 of its 7 Provinces, -128,62 to -128,68, are open'],
     [{ homes: all }, 'none of its 7 Provinces, -128,62 to -128,68, is free'],
   ];
@@ -362,6 +362,9 @@ test('the marker: a Province or a Frontier the node does not have yet costs a lo
     let world = new Map(whole); world.delete(key);
     const look = await judgeOn(madeUpNode(() => world), path.join(dir, String(i)), { log: m => said.push(m) });
     assert.equal((await look()).marker?.posted ?? null, null);
+    // (somebody sent SOL to its address before the Province was made)
+    world.set(key, { owner: '11111111111111111111111111111111', data: ['', 'base64'] });
+    assert.equal((await look()).marker?.posted ?? null, null);
     world = whole;
     assert.equal((await look()).marker.posted.q, 68);
     // (nor does the marker go once its own Province is not there)
@@ -369,7 +372,7 @@ test('the marker: a Province or a Frontier the node does not have yet costs a lo
     assert.equal((await look()).marker.posted.q, 68);
   }
   assert.deepEqual([...new Set(said)], ["world 4 judges: marker read failed: the Frontier or the marker's own Province did not read"]);
-  assert.equal(said.length, 9);
+  assert.equal(said.length, 10);
 }));
 
 test('the marker: posted, it stays where it is, also when its town is taken and a village is founded beside it; it is held and founded, and the archive alone tells the same', () => inDir(async dir => {

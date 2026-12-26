@@ -175,10 +175,10 @@ export const pause = (ms, stop = null) => new Promise(res => {
 });
 
 /**
- * World 4's marker stands on one of these, and a village counts for it only here: the seven Provinces in the middle of ring 128's western
- * side, as the keeper opens them (`rim_per_wedge` 6). Here the page sends the newcomers of all six nations first (home.mjs planHomes).
- * Its second and third choice, a tap on the map and anybody's own ticket lead to the five other places where ring 128 has Provinces, 850
- * tiles away and more: one village there would draw the marker to it for good.
+ * World 4's marker stands on one of these, and a village counts for it only here: the seven Provinces in the middle of one of ring 128's six
+ * sides, as the keeper opens them (`rim_per_wedge` 6). Here the page sends the newcomers of all six nations first (home.mjs planHomes). Its
+ * other choices, a tap on the map and anybody's own ticket lead to the five other places where ring 128 has Provinces, 850 tiles away and
+ * more: one village there would draw the marker to it for good.
  */
 const MARKER_LAND = Array.from({ length: 7 }, (_, i) => [-R_MAX_HARD, 62 + i]);
 

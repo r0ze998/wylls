@@ -487,10 +487,10 @@ it starts again after a `kill`.
 
    **[r0ze: stop and start the judge]** The judge of the world goals is started anew too ([WORLD4-JUDGES.md](WORLD4-JUDGES.md)), before
    step 7: every five minutes the old one asks the public node for the whole map, call after call until it is refused, and the keeper
-   needs those calls. The new one asks for the map in one call while the world grows, two from ring 99 on. Its loop file names the
-   checkout it runs from; that has to be one with the new version:
+   needs those calls. The new one needs three calls for a look. Its loop file names the checkout it runs from; that has to be one with
+   the new version:
    ```sh
-   grep -c 'PACE' <checkout of main>/permutation-gateway/src/frontier/devnet-world4-judges.mjs
+   grep -c 'MARKER_LAND' <checkout of main>/permutation-gateway/src/frontier/devnet-world4-judges.mjs
    [ -e run-world-goals-w4.sh.before-repair ] || cp -p run-world-goals-w4.sh run-world-goals-w4.sh.before-repair
    sed 's|^SRC=.*|SRC=<checkout of main>|' run-world-goals-w4.sh.before-repair > run-world-goals-w4.sh.repair
    put run-world-goals-w4.sh.repair run-world-goals-w4.sh && grep '^SRC=' run-world-goals-w4.sh
@@ -502,8 +502,10 @@ it starts again after a `kill`.
    nohup /bin/zsh ~/wylls-devnet-run/world4/run-world-goals-w4.sh >/dev/null 2>&1 &
    ```
    It is right when `tail -3 world-goals-4-judge.log` says, within ten minutes, `marker not posted (16 rings are open, it waits for
-   ring 128)` (the version before says nothing in brackets). The number grows with the world. From ring 128 on the line says `ring 128
-   has 42 Provinces and no village yet`; the marker is posted when the first village stands there, and stays for good.
+   ring 128)` (the version before says nothing in brackets). The number grows with the world. Once ring 128 is open the line says
+   `no village yet on its 7 Provinces, -128,62 to -128,68`: the marker is posted when the first village stands there, and stays for
+   good. That is where the page puts a newcomer of any nation first, so the owner's own trial village before the opening posts it,
+   if the place is left as the page has chosen it (the page's other choices may be elsewhere).
 5. **[r0ze: stop the keeper]**
    ```sh
    ps -axo pid,ppid,command | grep -E 'world4/(run-keeper-w4|bin/frontier-keeper)' | grep -v grep
