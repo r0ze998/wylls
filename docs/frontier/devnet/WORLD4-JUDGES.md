@@ -4,6 +4,25 @@ Owner decisions: r0ze 2026-12-18 01:00 item 5, Q-W4B-7 (a) — win paths judged 
 (flag keeps, science, the marker; economy and council once they exist locally; no program change); manager decision
 Q-W4RD-2 (inbox 2026-12-18-0403) — a devnet research judge for world 4 (world firsts, titles, chronicle).
 
+## State (2026-12-25)
+
+World 4 is deployed (#806 prepared its build). Its record on devnet says it was created on 2026-12-20 at 11:41 JST and that its first turn
+began at 11:57 JST.
+
+The judges run beside its herald on the operator's Mac since 2026-12-24 (11:08 JST), started with that herald, the RPC, a
+directory, `--program` and `--cluster devnet`, and write `answer.json` there.
+
+**Many of their chain reads fail.** They have one RPC URL and no fallback, and it often answers HTTP 429 (too many requests):
+181 of the last 400 log lines on 2026-12-25 at about 21:30 JST were such refusals, for the clock, the research records and
+the marker. A failed read keeps the last served answer, so a result can appear late. They need a dedicated RPC, and a
+fallback, before the opening.
+
+Nothing has been judged as reached yet: no flag keep held for 24 hours, no world first in science, the marker not posted.
+World 4's turns stand still ([WORLD4-LAUNCH-CHECKLIST.md](WORLD4-LAUNCH-CHECKLIST.md), "State"), so there is nothing new
+to judge until the keeper has caught up. They read only: no key, no transaction, 0 SOL.
+
+The VPS unit (`wylls-world4-judges.service`) is only a template so far.
+
 ## What runs
 
 ```
@@ -41,12 +60,9 @@ chain; a host naming mainnet or testnet is refused at start. A later `--rpc` wit
 
 ## Not done here
 
-- The judge is not installed yet. World 4 is deployed (#806) and its Season 4 was initialized on devnet on 2026-12-20
-  at 12:01 JST, but no judge runs beside the world 4 herald yet, so the page gets no answer for world 4. Off-chain
-  judging was decided for World 4 (Q-W4B-7 a; Q-W4RD-2, manager decision without objection). Installing the judge
-  beside the world 4 herald/gateway is an operator step with r0ze's OK (not asked yet): start the judge with the
-  world 4 herald, the RPC, a directory and `--program`, check one `--once` pass, and point the gateway's
-  `--world-goals-file` at `D/answer.json`. It reads only (no key, no transaction, 0 SOL).
+- Installing the judges was not part of the change that wrote them; it was done later (see "State" above). To install them
+  anywhere else (an operator step with r0ze's OK): start the judge with the world 4 herald, the RPC, a directory and
+  `--program`, check one `--once` pass, and point the gateway's `--world-goals-file` at `D/answer.json`.
 - The research records' V1 → V2 switch bell is not looked up (world 4 starts on V2, Q-W4RD-1); the research judge
   infers it as world-research.mjs does without a receipt.
 - The localnet end-to-end page session of the brief was not run in this change (no frontier-localnet binary on the
