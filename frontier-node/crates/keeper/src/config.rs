@@ -60,8 +60,9 @@ use solana_address::Address;
 pub const EXTEND_MAX_RING_DEFAULT: u16 = 17;
 
 /// `keeper.toml` `feed_pull_max`'s default (keeper-firstread-chunk): one
-/// chunk ≈ 9 min of `getTransaction` at the devnet budget, so a restart
-/// mid-read loses at most that much. Smaller chunks cost more listing: each
+/// chunk ≈ 9 min of `getTransaction` at the devnet budget, between two of
+/// which the tick does what does not wait for the feed (a restart mid-read
+/// loses one `clusterfeed::PIECE`). Smaller chunks cost more listing: each
 /// poll lists the node's whole remaining history newest first (1,000 per
 /// `getSignaturesForAddress` page), so a 21k-transaction first read lists
 /// ≈ 483 pages at 500 per chunk but ≈ 4,600 at the herald's 50.
@@ -505,8 +506,8 @@ pub struct KeeperConfig {
     /// `feed = "rpc"`: the most transactions one poll fetches and hands
     /// back (keeper-firstread-chunk; `findex::RpcPoll::max_batch`). A
     /// first read (no store, or one moved aside) then proceeds in chunks,
-    /// each appended to the feed store before the next is fetched: a
-    /// restart mid-read resumes after the last stored chunk instead of
+    /// each appended to the feed store as it comes (`clusterfeed::PIECE`): a
+    /// restart mid-read resumes after what is stored instead of
     /// starting over, and every tick between two chunks runs the duties
     /// that do not wait for the feed (payer care, the beacon, outcome
     /// polls). Default 500; 0 = no cap (the whole backlog in one poll, as

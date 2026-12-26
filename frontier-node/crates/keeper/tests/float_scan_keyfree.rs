@@ -14,7 +14,7 @@ use fclient::decode::Season;
 use fclient::ports::*;
 use fclient::Address;
 use keeper_core::beacon::{keep_bells, BeaconDuty};
-use keeper_core::config::KeeperConfig;
+use keeper_core::config::{FeedSource, KeeperConfig};
 use keeper_core::engine::{Engine, EngineParams};
 use keeper_core::journal::{Attempt, Journal};
 use keeper_core::rounds::Rounds;
@@ -180,6 +180,15 @@ impl Fx {
     }
     /// One beacon pass: `getMultipleAccounts` requests and keys read.
     async fn plan(&mut self) -> (usize, Vec<Address>) {
+        self.part(false).await.unwrap();
+        self.port.take()
+    }
+    /// The end of a pass on a public node: the same.
+    async fn behind(&mut self) -> (usize, Vec<Address>) {
+        self.part(true).await.unwrap();
+        self.port.take()
+    }
+    async fn part(&mut self, behind: bool) -> PortResult<()> {
         let t = Tick {
             slot: 5_000,
             now: self.now,
@@ -188,18 +197,13 @@ impl Fx {
             addrs: &self.addrs,
             cfg: &self.cfg,
         };
+        let (port, engine, j) = (&self.port, &mut self.engine, self.journal.as_ref());
+        if behind {
+            return self.duty.look_behind(&t, port, engine, j).await;
+        }
         self.duty
-            .plan(
-                &t,
-                &self.port,
-                &NoDrand,
-                &mut self.rounds,
-                &mut self.engine,
-                self.journal.as_ref(),
-            )
+            .plan(&t, port, &NoDrand, &mut self.rounds, engine, j)
             .await
-            .unwrap();
-        self.port.take()
     }
     fn oldest(&self) -> Option<u32> {
         self.duty.anchors.keys().next().map(|k| k.0)
@@ -380,11 +384,10 @@ async fn caches_of_archived_anchors_are_found_through_the_journal() {
     );
 }
 
-/// The whole bill of a restart with its journal in a steady 48-h season
-/// (one cache per anchor, 289 bells live, older ones closed). Main: 82.
-#[tokio::test]
-async fn the_bill_of_a_steady_restart() {
-    let mut x = Fx::new(2 * DAY, |_| {});
+/// A steady 48-h season: one cache per anchor, 289 bells live, older ones
+/// closed, and all of them in the journal.
+fn steady(f: impl FnOnce(&mut KeeperConfig)) -> Fx {
+    let mut x = Fx::new(2 * DAY, f);
     let j = Journal::open(std::path::Path::new(":memory:")).unwrap();
     for b in B_NOW - 700..B_NOW {
         for r in 0..16u8 {
@@ -396,6 +399,25 @@ async fn the_bill_of_a_steady_restart() {
     }
     x.anchors(B_NOW - 289..B_NOW);
     x.journal = Some(j);
+    x
+}
+
+/// Whether all that a steady season has to archive is known.
+fn all_known(x: &Fx) {
+    let cached = x.duty.anchors.values().filter(|a| a.cache.is_some());
+    assert_eq!((x.duty.anchors.len(), cached.count()), (289 * 16, 289 * 16));
+    assert!(x.duty.float_caches.is_empty());
+}
+
+fn public(c: &mut KeeperConfig) {
+    c.feed = FeedSource::Rpc;
+}
+
+/// The whole bill of a restart with its journal in a steady 48-h season.
+/// Main: 82.
+#[tokio::test]
+async fn the_bill_of_a_steady_restart() {
+    let mut x = steady(|_| {});
     let (first, _) = x.plan().await;
     let (second, _) = x.plan().await;
     println!(
@@ -403,15 +425,92 @@ async fn the_bill_of_a_steady_restart() {
     );
     // 41 + 41 as on main; 52 anchors, 46 caches of closed bells, 6 caches more.
     assert_eq!((first, second), (41 + 41 + 52 + 46 + 6, 0));
-    assert_eq!(
-        x.duty
-            .anchors
-            .values()
-            .filter(|a| a.cache.is_some())
-            .count(),
-        289 * 16
-    );
-    assert!(x.duty.float_caches.is_empty());
+    all_known(&x);
+}
+
+/// keeper-marches: the same restart on a public node, where such a bill is
+/// minutes. The first pass reads the anchors of the newest bells and their
+/// caches, the end of every pass a part of the others.
+#[tokio::test]
+async fn on_a_public_node_a_restart_reads_the_old_bells_in_parts() {
+    let mut x = steady(public);
+    let held = |x: &Fx| x.duty.bells_held(Some(B_NOW), 288);
+    assert_eq!(held(&x), 288, "those not read yet hold their rent, too");
+    assert_eq!(x.duty.bells_held(Some(3), 288), 3, "a young world");
+    assert_eq!(x.duty.bells_held(None, 288), 0, "no season read");
+    let (first, _) = x.plan().await;
+    assert_eq!((first, x.duty.anchors.len()), (2, 6 * 16));
+    assert_eq!(x.duty.next_bell, Some(B_NOW));
+    assert_eq!(held(&x), 288);
+    let mut parts = vec![];
+    while x.duty.float_scan.is_some_and(|(next, to)| next < to) {
+        parts.push(x.behind().await.0);
+        assert_eq!(x.plan().await.0, 0, "nothing at the start of a pass");
+        assert!(held(&x) >= 288 && parts.len() < 30, "{parts:?}");
+    }
+    let all: usize = parts.iter().sum();
+    println!("steady restart on a public node: {first} getMultipleAccounts in the first pass, then {parts:?}, {all} in all");
+    assert!(parts.iter().all(|&n| n <= 11), "{parts:?}");
+    all_known(&x);
+    assert_eq!(x.behind().await.0, 0);
+}
+
+/// Where the first scan starts there: it goes back over the bells without an
+/// anchor, not further than the window, and past the end of the season it
+/// has nothing to do.
+#[tokio::test]
+async fn on_a_public_node_the_first_scan_goes_back_over_the_holes() {
+    let mut x = Fx::new(2 * DAY, public);
+    x.anchors(B_NOW - 100..B_NOW - 40);
+    let (calls, _) = x.plan().await;
+    assert_eq!((x.oldest(), calls), (Some(B_NOW - 48), 8 + 1));
+    assert_eq!(x.duty.next_bell, Some(B_NOW - 40));
+    assert_eq!(x.duty.float_scan, Some((0, B_NOW - 48)));
+
+    let mut x = Fx::new(2 * DAY, public);
+    let (calls, _) = x.plan().await;
+    assert_eq!(x.duty.next_bell, Some(B_NOW - 256));
+    assert!(calls <= 256 / 6 + 2, "{calls}");
+
+    let mut x = Fx::new(2 * DAY, public);
+    x.season.end_bell = B_NOW - 300;
+    x.plan().await;
+    assert!(x.duty.skipped.is_empty(), "{:?}", x.duty.skipped);
+}
+
+/// A cache nobody has a record of is looked for with all 256 nonces: at the
+/// start of a pass on a public node only if a duty waits for its seed.
+#[tokio::test]
+async fn on_a_public_node_unknown_caches_wait_for_the_end_of_a_pass() {
+    let mut x = Fx::new(2 * DAY, public);
+    x.anchors(B_NOW - 6..B_NOW);
+    x.plan().await; // (no journal names one)
+    assert_eq!(x.plan().await.0, 0);
+    let waits = (B_NOW - 2, 5);
+    x.duty.seeds_waited = [waits].into();
+    let (_, keys) = x.plan().await;
+    let of = |n: u8| x.addrs.seed_cache(waits.0, waits.1, n);
+    assert_eq!(keys, (0..=255).map(of).collect::<Vec<_>>());
+    // 95 others, four in a part; then the float scan has its turn.
+    let mut parts = 0;
+    while x.duty.float_read == 0 {
+        assert!(x.behind().await.0 <= 11 && parts < 25);
+        parts += 1;
+    }
+    assert_eq!(parts, 95usize.div_ceil(4) + 1);
+}
+
+/// Caches that could not be read are read again. (They counted as unknown to
+/// the journal, and each was then looked for with all 256 nonces.)
+#[tokio::test]
+async fn caches_that_could_not_be_read_are_read_again() {
+    let mut x = steady(public);
+    *x.port.fail_on.lock().unwrap() = Some(x.addrs.seed_cache(B_NOW - 1, 0, 5));
+    assert!(x.part(false).await.is_err());
+    x.port.take();
+    *x.port.fail_on.lock().unwrap() = None;
+    assert_eq!(x.plan().await.0, 1);
+    assert!(x.duty.anchors.values().all(|a| a.cache.is_some()));
 }
 
 /// fix-fkfs2: a restart whose journal names two nonces of a live anchor

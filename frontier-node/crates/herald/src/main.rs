@@ -48,11 +48,12 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use fclient::rpc::RpcPort;
 use findex::{Enriched, LocalnetFeed, RpcPoll};
+use herald_fold::fold::Fold;
 use herald_fold::runner::{self, Ingest, IngestCfg};
 use herald_fold::server::{self, App};
 use herald_fold::views::SeasonStatic;
@@ -440,10 +441,20 @@ async fn main_inner() -> Result<(), String> {
         }
     };
     let (diffs, _) = broadcast::channel(4_096);
+    let mut refused = None;
     let ing = if read_only {
         None
     } else {
-        Some(Ingest::open(cfg.clone(), diffs.clone())?)
+        match Ingest::open(cfg.clone(), diffs.clone()) {
+            Ok(ing) => Some(ing),
+            // The page comes from here, too: without this process its
+            // address is dead, and nobody tells the visitor why.
+            Err(e) if a.contains_key("web") && e.contains(findex::DAMAGED) => {
+                refused = Some(e);
+                None
+            }
+            Err(e) => return Err(e),
+        }
     };
     #[cfg(feature = "local-play-bootstrap")]
     let local_play_status = match (&local_play, &ing) {
@@ -455,6 +466,7 @@ async fn main_inner() -> Result<(), String> {
     };
     let fold = match &ing {
         Some(ing) => ing.fold.clone(),
+        None if refused.is_some() => Arc::new(RwLock::new(Fold::new(cfg.fold_cfg(), cfg.out()))),
         None => {
             #[cfg(feature = "wide-index-read-experimental")]
             {
@@ -497,6 +509,7 @@ async fn main_inner() -> Result<(), String> {
     app.chat = chat_of(&a)?;
     app.reads = reads_of(&a)?;
     app.conn = conn_of(&a)?;
+    app.down = refused.is_some().then_some("ArchiveRefused");
     if let Some(c) = app.chat.clone() {
         // (messages and reports are dropped 7 days after they were posted, also while nobody asks)
         tokio::spawn(async move {
@@ -515,7 +528,20 @@ async fn main_inner() -> Result<(), String> {
         program,
         listener.local_addr().map_err(|e| e.to_string())?
     );
-    if read_only {
+    let only_page = refused.is_some();
+    if let Some(why) = refused {
+        // (the archive is left alone from here on: somebody is about to
+        // repair it, and to open a directory that was moved aside makes a
+        // new one in its place)
+        tokio::spawn(async move {
+            let mut t = tokio::time::interval(Duration::from_secs(60));
+            loop {
+                t.tick().await;
+                eprintln!("frontier-herald: only the page is served, not the world: {why}. Then start the herald again");
+            }
+        });
+    }
+    if read_only || only_page {
         return tokio::select! {
             r = server::serve(listener, Arc::new(app)) => r.map_err(|e| e.to_string()),
             _ = tokio::signal::ctrl_c() => Ok(()),
