@@ -104,14 +104,15 @@ const NONCES: usize = 8;
 /// has no record of (after a restart: 256 nonces per anchor).
 const PROBE_PER_TICK: usize = 2_048;
 /// keeper-skip-fix: bells from a wanted anchor on that the backfill checks
-/// in its region (two SkipQuiet batches: the province's next holes go out
-/// with the first instead of one round trip each).
-pub const BACKFILL_AHEAD: u32 = 48;
-/// keeper-skip-fix: regions the backfill reads per tick (each one
-/// `getMultipleAccounts` of ≤ 48 anchors and their ≤ 2 archives).
+/// in its region (two passes' [`LATE_BELLS`]: the province's next holes go
+/// out with the first instead of one round trip each).
+pub const BACKFILL_AHEAD: u32 = 2 * LATE_BELLS as u32;
+/// keeper-skip-fix: regions the backfill reads per tick.
 /// keeper-stall2: every region (was 4: the first hole round took 4
 /// passes, and a backfill write's mask is checked only against regions
-/// read in the same tick).
+/// read in the same tick). keeper-marches: all together, about five
+/// `getMultipleAccounts`; one for each region was half of the calls a long
+/// catch-up made on a public node.
 pub const BACKFILL_REGIONS_PER_TICK: usize = 16;
 /// keeper-pace: the newest ended bells; the anchors and seeds of older ones
 /// are the work of a catch-up.
@@ -586,19 +587,30 @@ impl BeaconDuty {
             .collect();
         self.read_anchors(t, port, engine, &sent).await?;
         self.advance();
-        // (those behind the scan window: a duty that needs one reads it)
-        let mut behind: Vec<Address> = vec![];
+        // (those behind the scan window are not kept: a duty that needs one
+        // reads it)
+        let (mut behind, mut keys) = (vec![], vec![]);
         for k in engine.pending_keys() {
             if let (Some(_), Some((b, _, Some(mask)))) =
                 (engine.first_slot(&k), parse_multi_key(&k))
             {
                 let named = (0..16u8).filter(|r| mask & (1 << r) != 0);
-                behind.extend(named.map(|r| t.addrs.anchor(b, r)));
+                let before = keys.len();
+                keys.extend(named.map(|r| t.addrs.anchor(b, r)));
+                behind.push((k, keys.len() - before));
             }
         }
-        let there = fetch(port, &behind).await?.iter().flatten().count();
-        self.found += there;
-        Ok(there < behind.len() || sent.iter().any(|&b| !self.missing(b).is_empty()))
+        let mut got = fetch(port, &keys).await?.into_iter();
+        let mut waits = false;
+        for (k, named) in behind {
+            let there = got.by_ref().take(named).flatten().count();
+            self.found += there;
+            if there == named {
+                engine.cancel(&k, CancelReason::ChainStateObserved);
+            }
+            waits |= there < named;
+        }
+        Ok(waits || sent.iter().any(|&b| !self.missing(b).is_empty()))
     }
 
     /// The scan window: reads the anchors of its bells (each bell once; after
@@ -874,7 +886,7 @@ impl BeaconDuty {
     ) -> PortResult<usize> {
         // The window's own bells are its business.
         self.wanted.retain(|_, b| *b < window_start);
-        if self.wanted.is_empty() {
+        if self.wanted.is_empty() || self.room == 0 {
             return Ok(0);
         }
         let mut picks: Vec<(u32, u8)> = self.wanted.iter().map(|(&r, &b)| (b, r)).collect();
@@ -884,23 +896,21 @@ impl BeaconDuty {
         // keeper-stall2: the regions read at each bell (a pending backfill
         // write is judged against these only).
         let mut read: BTreeMap<u32, Vec<u8>> = BTreeMap::new();
-        for &(from, r) in &picks {
-            let to = from.saturating_add(BACKFILL_AHEAD).min(window_start);
-            let bells: Vec<u32> = (from..to).collect();
-            let parts: Vec<u32> = bells
-                .iter()
-                .map(|&b| archive_part(b))
-                .collect::<BTreeSet<u32>>()
-                .into_iter()
-                .collect();
-            let mut keys: Vec<Address> = bells.iter().map(|&b| t.addrs.anchor(b, r)).collect();
+        let (mut spans, mut keys) = (vec![], vec![]);
+        for (from, r) in picks {
+            let bells = from..from.saturating_add(BACKFILL_AHEAD).min(window_start);
+            let parts: BTreeSet<u32> = bells.clone().map(archive_part).collect();
+            keys.extend(bells.clone().map(|b| t.addrs.anchor(b, r)));
             keys.extend(parts.iter().map(|&p| t.addrs.archive(r, p)));
-            let got = fetch(port, &keys).await?;
-            self.backfill_read += keys.len() as u64;
-            let (an_got, ar_got) = got.split_at(bells.len());
+            spans.push((r, bells, parts));
+        }
+        let mut got = fetch(port, &keys).await?.into_iter();
+        self.backfill_read += keys.len() as u64;
+        for (r, bells, parts) in spans {
+            let an_got: Vec<_> = got.by_ref().take(bells.len()).collect();
             let archives: BTreeMap<u32, AnchorArchive> = parts
                 .iter()
-                .zip(ar_got)
+                .zip(got.by_ref())
                 .filter_map(|(&p, a)| {
                     let ar = a
                         .as_ref()
@@ -911,9 +921,9 @@ impl BeaconDuty {
                 })
                 .collect();
             let mut any = false;
-            for (&b, acct) in bells.iter().zip(an_got) {
+            for (b, acct) in bells.zip(an_got) {
                 read.entry(b).or_default().push(r);
-                if anchor_info(t, b, r, acct.clone()).is_some() {
+                if anchor_info(t, b, r, acct).is_some() {
                     continue;
                 }
                 if archives
@@ -1846,6 +1856,8 @@ mod tests {
 
         /// keeper-skip-fix: the backfill reads at most
         /// `BACKFILL_REGIONS_PER_TICK` regions a tick, lowest bells first.
+        /// keeper-marches: in one list, and no further than it is to post;
+        /// once the pass has its share in work, nothing.
         #[tokio::test]
         async fn backfill_is_bounded_per_tick() {
             let drand = PublicDrand;
@@ -1861,7 +1873,7 @@ mod tests {
             for r in 0..16u8 {
                 duty.want(100 + r as u32, r);
             }
-            let mut rounds = Rounds::new(info.public_key);
+            let mut rounds = rounds_of_ended_bells(&season, 1_000);
             let mut engine = Engine::new(Budgets::placeholder(), EngineParams::default());
             let t = Tick {
                 slot: 5_000,
@@ -1874,19 +1886,23 @@ mod tests {
             duty.plan(&t, &port, &drand, &mut rounds, &mut engine, None)
                 .await
                 .unwrap();
-            let backfill_reads: Vec<Vec<Address>> = port
-                .take_calls()
-                .into_iter()
-                .filter(|keys| {
-                    keys.first()
-                        .is_some_and(|k| (0..16u8).any(|r| *k == addrs.anchor(100 + r as u32, r)))
-                })
-                .collect();
-            assert_eq!(backfill_reads.len(), BACKFILL_REGIONS_PER_TICK);
-            for (i, keys) in backfill_reads.iter().enumerate() {
-                // 48 anchors and the archives of their half days (100..148: parts 1 and 2)
-                assert_eq!(keys.len(), BACKFILL_AHEAD as usize + 2, "read {i}");
-            }
+            // 24 anchors and the archive of their half day (72..144: part 1)
+            let of_region = |r: u8| {
+                let bells = 100 + r as u32..100 + r as u32 + BACKFILL_AHEAD;
+                let anchors = bells.map(move |b| addrs.anchor(b, r));
+                anchors.chain([addrs.archive(r, 1)]).collect::<Vec<_>>()
+            };
+            let regions = 0..BACKFILL_REGIONS_PER_TICK as u8;
+            let want: Vec<Address> = regions.flat_map(of_region).collect();
+            let calls = port.take_calls();
+            let first = calls.iter().position(|keys| keys[0] == want[0]).unwrap();
+            let read = calls[first..].iter().take(want.len().div_ceil(100));
+            assert_eq!(read.flatten().copied().collect::<Vec<_>>(), want);
+            duty.plan_late(&t, &port, &drand, &mut rounds, &mut engine)
+                .await
+                .unwrap();
+            let again = port.take_calls().concat();
+            assert!(again.iter().all(|k| !want.contains(k)));
             assert_eq!(duty.wanted.len(), 16, "every region still has its holes");
         }
 
