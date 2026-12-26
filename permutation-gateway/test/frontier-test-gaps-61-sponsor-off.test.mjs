@@ -18,7 +18,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { loadFrontierConfig, checkFrontierConfig, FRONTIER_DEFAULTS, validateRelayRecords } from '../src/frontier/config.mjs';
@@ -919,6 +919,21 @@ test('every minute, also when nobody plays: an older file is written anew at the
   // the request limits forget whoever has been quiet
   ctx.limiter.check('someone', { burst: 2, perSecond: 1 }); minute(); assert.equal(ctx.limiter.buckets.has('someone'), true);
   world.now += 2_000; minute(); assert.equal(ctx.limiter.buckets.size, 0);
+});
+
+// A gateway that is killed inside a write leaves the copy it was writing beside the file, with that day's secret and counts in
+// it, and nothing ever took it away. (Found by the independent check.)
+test('the start takes away the copies that a killed gateway left beside its state file, by their exact name, also on a full disk', async t => {
+  const { ctx, store, onFile } = freeStart(t, BEFORE()), minute = everyMinute(ctx), dir = path.dirname(store.file), name = path.basename(store.file), save = store.save;
+  const left = [`${name}.4242.0123456789abcdef.tmp`, `${name}.7.${'f'.repeat(16)}.tmp`];
+  const stay = [name, `${name}.bak`, `agent-${name}.4242.0123456789abcdef.tmp`, `${name.replace('relay', 'other')}.4242.0123456789abcdef.tmp`, `${name}.4242.tmp`, `${name}.4242.0123456789abcdef.tmp.txt`, `${name}.x.0123456789abcdef.tmp`, 'notes.tmp', `${name}.9.0123456789abcdef.tmp`];
+  for (const f of [...left, ...stay.slice(1, -1)]) writeFileSync(path.join(dir, f), 'x');
+  mkdirSync(path.join(dir, stay.at(-1)));   // (no file: left alone, and no reason to stop)
+  store.save = () => { throw new Error('disk full'); };
+  assert.throws(minute, /disk full/); assert.deepEqual(readdirSync(dir).sort(), [...stay].sort());
+  store.save = save; minute(); assert.deepEqual([readdirSync(dir).sort(), onFile().sponsorJoin.count], [[...stay].sort(), 5]);
+  // (a store without a file, as tests and tools have it)
+  assert.doesNotThrow(everyMinute({ ...ctx, store: { state: store.state, save() {} } }));
 });
 
 test('a gateway without the operator\'s book forgets what an earlier start counted by address, as it is put together', t => {

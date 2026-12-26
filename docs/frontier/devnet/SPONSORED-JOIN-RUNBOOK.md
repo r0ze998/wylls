@@ -185,8 +185,8 @@ pool would have paid for any Join within the per-Citizen quota. `DEVNET-DEPLOY-R
   - While its day runs, whoever has the file can still try addresses against it, and a number that only one player and only one
     tag have (say, 137 acts) tells whose tag it is. Keep the file private (mode 0600), and leave the secrets
     out of a copy that is kept (a backup would hold them past their day). A gateway that starts from such a copy makes new ones:
-    only the day's counts by network begin again. A crash in the middle of a write can leave a `relay-state.json.<pid>.….tmp`
-    beside the file: delete it.
+    only the day's counts by network begin again. A kill in the middle of a write can leave a `relay-state.json.<pid>.….tmp`
+    beside the file, with that day's secret in it: the next start of the gateway on that file removes it.
 
     ```bash
     (umask 077; node -e 's = JSON.parse(fs.readFileSync(0)); delete s.quotaSecret; delete s.sponsorJoin?.secret; console.log(JSON.stringify(s))' < relay-state.json > relay-state.backup.json)

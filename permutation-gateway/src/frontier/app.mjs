@@ -261,11 +261,13 @@ export function sponsorOf(cfg, book, pool) {
  * → what the gateway does every minute (server.mjs), also when nobody plays: the counts by address of a day that is over go,
  * from the saved file too, with the secret they were tagged with; and the request limits forget who has been quiet. The first
  * time it writes the file in any case (an older gateway's names the addresses themselves). A write that fails throws, and is
- * tried again the next time.
+ * tried again the next time. Before the first write the copies go that a killed gateway left beside the file: they hold the
+ * same secret and counts.
  */
 export function everyMinute({ store, joinSponsor, quota, limiter }) {
   let onFile = null;
   return () => {
+    if (onFile === null) store.dropLeftCopies?.();
     joinSponsor?.ledger();
     quota.forgetAddresses();
     limiter.prune();
