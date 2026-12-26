@@ -280,8 +280,9 @@ impl HostPolicy {
     }
 }
 
-/// `(fold version, live clock)`: what a cached season answer depends on.
-type SeasonKey = (u64, Option<(u64, i64)>);
+/// `(fold version, live clock, unread seconds)`: what a cached season answer
+/// depends on.
+type SeasonKey = (u64, Option<(u64, i64)>, Option<u64>);
 /// A season answer: body and ETag.
 type SeasonAnswer = Arc<(Vec<u8>, String)>;
 /// A territory answer (`/h/world/wide/territory`): gzip, JSON and ETag.
@@ -628,9 +629,11 @@ fn read_fold(app: &App) -> std::sync::RwLockReadGuard<'_, Fold> {
 async fn season(State(app): State<Shared>, h: HeaderMap) -> Response {
     let entry = {
         let f = read_fold(&app);
+        // (`unreadSecs` goes on while nothing else does)
+        let key = (f.version, f.live, crate::settling::unread_secs(&f));
         let mut c = app.cache.lock().unwrap_or_else(|e| e.into_inner());
         match &c.season {
-            Some((v, e)) if *v == (f.version, f.live) => e.clone(),
+            Some((v, e)) if *v == key => e.clone(),
             _ => {
                 let Some(v) = views::season_json(&f, &app.season) else {
                     return err(StatusCode::SERVICE_UNAVAILABLE, "NoSeasonYet");
@@ -638,7 +641,7 @@ async fn season(State(app): State<Shared>, h: HeaderMap) -> Response {
                 let body = serde_json::to_vec(&v).unwrap_or_default();
                 let etag = format!("\"{}\"", &hex::encode(Sha256::digest(&body))[..32]);
                 let e = Arc::new((body, etag));
-                c.season = Some(((f.version, f.live), e.clone()));
+                c.season = Some((key, e.clone()));
                 e
             }
         }
@@ -702,6 +705,7 @@ async fn status(State(app): State<Shared>) -> Response {
     }
     // loud-keeper: whether the turns are being settled (from the chain), and the keeper's own money and pace
     v["settling"] = crate::settling::settling_json(&f);
+    v["unreadSecs"] = json!(crate::settling::unread_secs(&f));
     if let Some(file) = keeper {
         let now = f.live.map_or(f.st.last_time, |l| l.1);
         v["keeper"] = crate::settling::keeper_json(file.as_deref(), now);

@@ -462,6 +462,14 @@ pub struct PlayDuty {
     dead_closes: BTreeMap<String, Option<(u64, [u8; 32])>>,
     /// `accounts()` calls of the closes duty (the tick log, W6T-2).
     pub closes_reads: u64,
+    /// keeper-silent: the marches lost since the keeper last took these: when
+    /// the window of each closed (`None`: just now).
+    pub lost: Vec<Option<i64>>,
+    /// Why the program refused a Reveal for good, for each march since then.
+    pub refusals: Vec<String>,
+    /// When the first window closed of those whose Reveal can still turn out
+    /// to have landed.
+    pub undecided: Option<i64>,
     /// The keeper already read this tick's feed pages into the index (one
     /// read for the land and play indexes, W6T-2); reset by the plan.
     pub feed_read: bool,
@@ -745,8 +753,9 @@ impl PlayDuty {
                     Some(abi::err::SLOT_MOVED) => {
                         self.stats.slot_moved += 1;
                         ts.slot_moved += 1;
-                        if ts.slot_moved > SLOT_MOVED_RETRIES {
+                        if ts.slot_moved > SLOT_MOVED_RETRIES && !ts.refused {
                             ts.refused = true;
+                            self.lost.push(None);
                         }
                     }
                     // A deterministic program refusal (`Path`, `ArrivalBell`,
@@ -758,17 +767,18 @@ impl PlayDuty {
                     // until refused, then routed).
                     Some(c) if !reveal_transient(c) && c != abi::err::QUOTA_REFUSED => {
                         let first = !ts.refused;
+                        // (somebody else's Reveal may have put it there)
+                        let stands = ts.stands;
                         ts.refused = true;
                         if first {
+                            let why = abi::error_name(c)
+                                .map_or_else(|| format!("error {c}"), str::to_string);
                             self.stats.reveals_refused += 1;
                             self.findings.push((
                                 *slot,
-                                format!(
-                                    "reveal refused {} host {}: out of its group",
-                                    abi::error_name(c).unwrap_or("?"),
-                                    k.0
-                                ),
+                                format!("reveal refused {why} host {}: out of its group", k.0),
                             ));
+                            self.refusals.extend((!stands).then_some(why));
                         }
                     }
                     Some(abi::err::QUOTA_REFUSED) => {
@@ -798,6 +808,7 @@ impl PlayDuty {
                     if !ts.missed {
                         ts.missed = true;
                         self.stats.reveals_missed += 1;
+                        self.lost.push(None);
                     }
                 }
                 if let Some(ok) = ok {
@@ -2045,6 +2056,7 @@ impl PlayDuty {
                                 // be revealed: not a liveness finding.
                                 if !st.outranked {
                                     self.stats.reveals_missed += 1;
+                                    self.lost.push(Some(c));
                                     self.findings.push((
                                         t.slot,
                                         format!("ValidSealUnrevealed host {} arrive {arrive}", k.0),
@@ -2180,6 +2192,7 @@ impl PlayDuty {
                     }
                     self.findings
                         .push((t.slot, format!("path not revealable host {}", d.host)));
+                    self.refusals.push("its way is none".into());
                     continue;
                 };
                 let (hp, hq, hs, _, _) = match fclient::addr::host_parts(d.host) {
@@ -2253,6 +2266,7 @@ impl PlayDuty {
     /// engine's deadline slot is an estimate; this is the Clock's rule).
     pub fn guard_reveals(&mut self, t: &Tick<'_>, engine: &mut Engine) {
         let eps = self.rate.epsilon();
+        self.undecided = None;
         for key in engine.pending_keys() {
             let Some(rest) = key.strip_prefix("reveal:") else {
                 continue;
@@ -2273,10 +2287,12 @@ impl PlayDuty {
             let p = seal::unpack(&plain);
             let region = ix::region_of(p.dest_p as i32, p.dest_q as i32);
             if let Some(a) = self.anchors.get(&(d.arrive, region)) {
-                if t.now + eps >= t.clock.reveal_close(d.arrive, a.a) {
+                let close = t.clock.reveal_close(d.arrive, a.a);
+                if t.now + eps >= close {
                     if !engine.cancel_at_cutoff(&key) {
                         // The old signature can still land. The engine will
                         // deliver Landed or Dead after it is definitive.
+                        self.undecided = self.undecided.into_iter().chain([close]).min();
                         continue;
                     }
                     if self.stale {
@@ -2289,6 +2305,7 @@ impl PlayDuty {
                         st.missed = true;
                     }
                     self.stats.reveals_missed += 1;
+                    self.lost.push(Some(close));
                     self.findings.push((
                         t.slot,
                         format!(
@@ -6444,6 +6461,20 @@ mod reveal_secrecy_keyfree_tests {
             .await
         }
 
+        /// The cutoff of what was sent, as the keeper sees to it after each
+        /// look at the open windows.
+        fn guard(&mut self, d: &mut PlayDuty, slot: u64, now: i64) {
+            let t = Tick {
+                slot,
+                now,
+                season: &self.season,
+                clock: SeasonClock::from_season(&self.season),
+                addrs: &self.addrs,
+                cfg: &self.cfg,
+            };
+            d.guard_reveals(&t, &mut self.engine);
+        }
+
         /// The chain is behind a public node.
         fn public() -> KEnv {
             let mut e = KEnv::new();
@@ -6857,14 +6888,30 @@ mod reveal_secrecy_keyfree_tests {
             .await
             .unwrap();
         e.stands(&d, first, 0, true);
+        let mut payers = testkit::fake_payers(&e.cfg, &Budgets::canonical());
+        for a in payers.reveal.addresses() {
+            payers.set_balance(a, 1_000_000_000_000);
+        }
         for (slot, secs) in [(58, 12), (9_000, 700)] {
             e.try_marches(&mut d, slot, bell_end() + secs, &j)
                 .await
                 .unwrap();
+            e.guard(&mut d, slot, bell_end() + secs);
+            // (what is pending goes out, and nothing is heard of it)
+            let mut r = crate::engine::StepReport::default();
+            e.engine
+                .send(&e.port, &mut payers, None, slot, &mut r)
+                .await;
         }
         let missed = [first, second, third].map(|h| d.transits[&(h, ARRIVE - 3)].missed);
         assert_eq!(missed, [false, false, true]);
         assert_eq!((d.stats.reveals_missed, d.to_reveal), (1, 0));
+        let (close, clock) = (bell_end() + 602, SeasonClock::from_season(&e.season));
+        assert_eq!(clock.reveal_close(ARRIVE, bell_end() + 2), close);
+        assert_eq!(
+            (d.lost.clone(), d.undecided),
+            (vec![Some(close)], Some(close))
+        );
         // (one of them was somebody else's, the other never landed)
         for host in [first, second] {
             let dead = Outcome::Dead {
@@ -6875,6 +6922,60 @@ mod reveal_secrecy_keyfree_tests {
         }
         assert_eq!(d.stats.reveals_missed, 2);
         assert!(!d.transits[&(first, ARRIVE - 3)].missed);
+        assert_eq!(d.lost, [Some(close), None]);
+    }
+
+    /// keeper-silent: another keeper's Reveals took a march's place each time
+    /// it was sent. It is not sent any more, and that is said.
+    #[tokio::test]
+    async fn fkc_marches_one_refused_too_often_counts_as_lost() {
+        let mut e = KEnv::public();
+        let mut d = PlayDuty::default();
+        let j = Journal::open(std::path::Path::new(":memory:")).unwrap();
+        let [first, ..] = e.nation(&mut d, &j);
+        e.try_marches(&mut d, 50, bell_end() + 10, &j)
+            .await
+            .unwrap();
+        for n in 1..=SLOT_MOVED_RETRIES + 3 {
+            let moved = Outcome::Failed {
+                code: Some(abi::err::SLOT_MOVED),
+                err: "SlotMoved".into(),
+                slot: 60,
+            };
+            e.outcome(&mut d, &reveal_key((first, ARRIVE - 3)), moved);
+            assert_eq!(d.lost.len(), usize::from(n > SLOT_MOVED_RETRIES));
+        }
+    }
+
+    /// keeper-silent: the program refuses a Reveal for good. That is said once
+    /// for each march; that stronger marches have its nation's places is the
+    /// game's rule, and says nothing about the keeper.
+    #[tokio::test]
+    async fn fkc_marches_one_the_program_refuses_is_said() {
+        for (code, said) in [
+            (
+                frontier_abi::error::FrontierError::Path.code(),
+                vec!["Path"],
+            ),
+            (6_999, vec!["error 6999"]),
+            (abi::err::QUOTA_REFUSED, vec![]),
+            (abi::err::NO_ANCHOR, vec![]),
+        ] {
+            let mut e = KEnv::public();
+            let mut d = PlayDuty::default();
+            let j = Journal::open(std::path::Path::new(":memory:")).unwrap();
+            let [first, ..] = e.nation(&mut d, &j);
+            e.try_marches(&mut d, 50, bell_end() + 10, &j)
+                .await
+                .unwrap();
+            for _ in 0..2 {
+                let (code, err, slot) = (Some(code), "refused".to_string(), 60);
+                let no = Outcome::Failed { code, err, slot };
+                e.outcome(&mut d, &reveal_key((first, ARRIVE - 3)), no);
+            }
+            assert_eq!(d.refusals, said);
+            assert!(d.lost.is_empty(), "{code}");
+        }
     }
 
     /// keeper-marches: a wallet that cannot pay for what a Reveal creates, and

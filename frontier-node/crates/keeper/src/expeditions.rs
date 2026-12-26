@@ -125,6 +125,13 @@ pub struct ExpeditionDuty {
     pub landed: Vec<(String, u64)>,
     /// Refused writes `(key, why)`.
     pub refused: Vec<(String, String)>,
+    /// keeper-silent: the marches lost since the keeper last took these: when
+    /// the window of each closed (`None`: just now).
+    pub lost: Vec<Option<i64>>,
+    /// As [`PlayDuty::refusals`].
+    pub refusals: Vec<String>,
+    /// As [`PlayDuty::undecided`].
+    pub undecided: Option<i64>,
     /// Verified public signatures by round (T(arrive)).
     sigs: BTreeMap<u64, [u8; 48]>,
     /// keeper-marches: ended bells a destination waits for whose anchor is not
@@ -364,6 +371,7 @@ impl ExpeditionDuty {
                         m.moved
                     });
                     if moved > SLOT_MOVED_RETRIES {
+                        self.lost.push(None);
                         self.give_up(id, format!("refused {moved} times: {why}"), None);
                     }
                     return;
@@ -378,7 +386,7 @@ impl ExpeditionDuty {
                     return;
                 }
                 if let Some(id) = march {
-                    self.give_up(id, format!("refused: {why}"), None);
+                    self.turn_down(id, format!("refused: {why}"));
                 } else if let Some(x) = transit {
                     let records = self.marches.get(&x).map_or(0, |m| m.records);
                     let why = format!("{key} refused: {why}");
@@ -396,9 +404,16 @@ impl ExpeditionDuty {
             .filter(|m| m.opened.as_ref().is_some_and(|o| o.arrive == id.1))
     }
 
+    /// Gives the Reveal of a march up that can have none.
+    fn turn_down(&mut self, id: MarchId, why: String) -> String {
+        self.refusals.push(why.clone());
+        self.give_up(id, why, None)
+    }
+
     /// Gives the Reveal of a march up (its other steps go on). Returns the
     /// decision's words.
     fn give_up(&mut self, id: MarchId, why: String, missed: Option<i64>) -> String {
+        self.lost.extend(missed.map(Some));
         let words = format!("Reveal given up: {why}");
         self.unrevealed.insert(id, Unrevealed { why, missed });
         words
@@ -470,6 +485,7 @@ impl ExpeditionDuty {
             return Ok(());
         }
         self.to_reveal = 0;
+        self.undecided = None;
         let a = t.addrs;
         let ctx = steps::ctx_of(a);
         self.refresh(&play.index);
@@ -630,7 +646,7 @@ impl ExpeditionDuty {
                     .ok_or("no landed Depart of this transit in the feed")?;
                 match steps::open_departed(&tr, &d, e.slot, &sig48) {
                     Ok(o) => m.opened.insert(o).clone(),
-                    Err(er) => return Err(self.give_up(id, format!("not revealable: {er}"), None)),
+                    Err(er) => return Err(self.turn_down(id, format!("not revealable: {er}"))),
                 }
             }
         };
@@ -678,7 +694,7 @@ impl ExpeditionDuty {
             for m in group {
                 let mut words = "its destination province is not open".to_string();
                 if late {
-                    words = self.give_up(m.id, words, None);
+                    words = self.turn_down(m.id, words);
                 }
                 note(&mut self.reveals, m.id.0, words);
             }
@@ -740,6 +756,7 @@ impl ExpeditionDuty {
         if let Some(c) = close.filter(|c| t.now + rate.epsilon() >= *c) {
             for (m, place) in ranked {
                 let words = if !engine.cancel_at_cutoff(&m.key) {
+                    self.undecided = self.undecided.into_iter().chain([c]).min();
                     "the reveal window closes; the Reveal sent can still land".into()
                 } else if self.stale {
                     "its reveal window is closed; the history says what became of it".into()
@@ -759,7 +776,7 @@ impl ExpeditionDuty {
         if steps::resolved_next_at(&read, a, to).is_ok_and(|next| next > arrive) {
             for (m, _) in ranked {
                 let why = format!("its destination is resolved past bell {arrive}");
-                let words = self.give_up(m.id, why, None);
+                let words = self.turn_down(m.id, why);
                 note(&mut self.reveals, m.id.0, words);
             }
             return;
@@ -810,7 +827,7 @@ impl ExpeditionDuty {
                         }
                         Err(why) => {
                             wait = true;
-                            self.give_up(id, why, None)
+                            self.turn_down(id, why)
                         }
                     }
                 }
@@ -1526,6 +1543,7 @@ mod tests {
             d.on_outcome(&key, &Outcome::Dead { reason, code });
             assert_eq!(d.unrevealed.contains_key(&(transit, 200)), given_up);
             assert_eq!(d.refused.len(), usize::from(given_up));
+            assert_eq!(d.refusals.len(), usize::from(given_up));
             assert!(d.stopped.is_empty(), "its other steps go on");
         }
     }
@@ -2663,6 +2681,7 @@ mod tests {
             assert_eq!(w.round().await, vec![]);
             let lost = &w.duty.unrevealed[&m.id()];
             assert_eq!(lost.missed, Some(bell_end() + 302), "{lost:?}");
+            assert_eq!(w.duty.lost, [Some(bell_end() + 302)]);
             assert!(w.duty.stopped.is_empty());
         }
     }

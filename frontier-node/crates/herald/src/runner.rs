@@ -376,8 +376,8 @@ impl Ingest {
     /// loud-keeper: a pull begun at chain time `at` left nothing behind
     /// ([`nothing_left`]).
     pub fn note_whole(&self, at: Option<i64>) {
-        if let (Some(at), Ok(mut f)) = (at, self.fold.write()) {
-            f.whole_at = Some(f.whole_at.map_or(at, |w| w.max(at)));
+        if let Ok(mut f) = self.fold.write() {
+            f.whole(at);
         }
     }
 
@@ -472,6 +472,9 @@ async fn ingest_loop<S: Source>(
     mut stop: watch::Receiver<bool>,
 ) -> Result<(), String> {
     ing.findex.resume(&mut src);
+    if let Ok(mut f) = ing.fold.write() {
+        f.heard = Some(std::time::Instant::now()); // (from now on it should)
+    }
     loop {
         if *stop.borrow() {
             break;
