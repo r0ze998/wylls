@@ -67,10 +67,11 @@ async function put([o, place, war]) {
   const { baseProduction, BUILD_ITEMS } = await import('/frontier/fland.mjs'), { RESOURCE_ORDER } = await import('/frontier/resources.mjs'), { fmtNum } = await import('/lang.mjs'), { setS1 } = await import('/frontier/fs1.mjs');
   const { holdingModel } = await import('/frontier/screens/holding.mjs');
   const keep = globalThis.__keep ??= { holdings: FS.holdings, season: FS.season };
-  // (the page reads its records again on its own time: what it reads then does not replace the state)
-  if (!globalThis.__mine) { globalThis.__mine = { v: FS.holdings }; Object.defineProperty(FS, 'holdings', { configurable: true, enumerable: true, get: () => globalThis.__mine.v, set: () => {} }); }
-  const hold = v => { globalThis.__mine.v = v; };
-  hold(keep.holdings); FS.season = o.s1 ? { ...keep.season, programVersion: 4 } : keep.season; setS1(FS.season);
+  // (the page reads its records and the season again on its own time: what it reads then does not replace the state)
+  const mine = globalThis.__mine ??= { ...keep };
+  for (const k of Object.keys(mine)) Object.defineProperty(FS, k, { configurable: true, enumerable: true, get: () => mine[k], set: () => {} });
+  const hold = v => { mine.holdings = v; };
+  hold(keep.holdings); mine.season = o.s1 ? { ...keep.season, programVersion: 4 } : keep.season; setS1(FS.season);
   clock.setTurnTerms(() => war);
   const h = activeHolding(FS), now = Math.floor(FS.chain.now()), production = [...baseProduction(o.tier)].map(BigInt);
   for (const b of BUILD_ITEMS) if (b.perHour > 0) production[RESOURCE_ORDER.indexOf(b.resource)] += BigInt(b.perHour * 1000 * o.copies);
