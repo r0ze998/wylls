@@ -178,6 +178,7 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
     res.end(obj === null ? '' : JSON.stringify(obj));
   };
   const note = (req, o) => { if (req.wyllsAudit) Object.assign(req.wyllsAudit, o); };
+  const ended = new WeakSet(); // the connections that `sendLast` ends
   /**
    * `send`, to a request whose body is not read to its end. Its connection ends with this answer: the next request on it would wait
    * behind the rest, and be told 408. The answer goes first and whole; then the rest flows away for a moment (`body` keeps nothing of it),
@@ -185,6 +186,7 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
    */
   async function sendLast(req, res, status, obj, headers = {}) {
     const text = JSON.stringify(obj), bytes = Buffer.byteLength(text);
+    ended.add(req.socket);
     note(req, { bytes });
     res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers, 'content-length': bytes, connection: 'close' });
     res.write(text);
@@ -262,6 +264,9 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
   });
 
   async function handler(req, res) {
+    // Behind an answer that ends the connection nothing is carried out any more (RFC 9112, 9.6): its caller would never hear of it. It
+    // never hears this answer either; but Node reads no further while enough answers wait, and without one such requests pile up in memory.
+    if (ended.has(req.socket)) { note(req, { outcome: 'AfterClose' }); return send(res, 400, null); }
     let url;
     try { url = new URL(req.url, 'http://public.invalid'); } catch { return send(res, 400, { error: 'invalid_request' }); }
     try {
@@ -345,5 +350,8 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
     }
   }
 
-  return audited(handler, audit, { addressOf: req => clientAddress(req, trustProxy), now, paths: [PUBLIC_PATH] });
+  /** `handler`; what an early answer leaves unread of its request's body flows away. (Node keeps it for as long as that answer waits behind another one.) */
+  async function answer(req, res) { try { return await handler(req, res); } finally { req.resume?.(); } }
+
+  return audited(answer, audit, { addressOf: req => clientAddress(req, trustProxy), now, paths: [PUBLIC_PATH] });
 }

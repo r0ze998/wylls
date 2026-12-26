@@ -246,9 +246,10 @@ How it works, and what it cannot do:
   seconds at most; if it had signed an order by then, nobody knows whether that left, and no new order goes for two minutes,
   nor in the rest of that turn. If it goes on after that, it answers `TurnLost` (or the error of the write it was in the middle
   of) and sends no order any more, and the journal it was just writing (`state.json`: what was ordered in which turn) does not
-  replace the one the others wrote meanwhile. The player's own count of the day (`devnet-budget.json`) has no such guard: a client that
-  stood still right before it wrote that puts an older number back, and the player's own daily limit lets that many more orders
-  through. The server's limits and the gateway's hold all the same.
+  replace the one the others wrote meanwhile. The player's own counts of the day (`devnet-budget.json`, and `devnet-marches.json`
+  for its marches) have no such guard: a client that stood still right before it wrote one puts the older file back. Then the
+  player's own daily limit lets that many more orders through, and a march that the others sent meanwhile is not in the
+  player's own list any more. The server's limits and the gateway's hold all the same.
 - **An order can be stopped until it leaves**: by the HALT file, or when the client gives the call up
   (`notifications/cancelled`: somebody stopped it, or it took the client too long), also while it waits for its turn or for
   room at the server. What has left is never called back. Closing the client does not stop an order that is

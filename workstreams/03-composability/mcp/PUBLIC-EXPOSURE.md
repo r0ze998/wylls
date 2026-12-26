@@ -185,7 +185,9 @@ leaves half of these to callers that wrote little (2026-12-26, test A10). So no 
 that cannot be written (a full disk) is counted and said in the server's own log, at most every ten minutes (A11); that log
 usually lies on the same disk, so its lines can be lost too, and requests are answered all the same (A13). A play write that was
 taken, or may have been, always has its own line; a rehearsed one (dry run) counts like any other request (A12). `gone: true`:
-the caller hung up before its answer was sent (tests A1–A13). **Retention in days (public server, 2026-12-02, §9 Q6):**
+the caller hung up before its answer was sent, or that answer still waited behind another one when the connection ended (A14; tests A1–A14).
+`AfterClose`: a request that came behind a body that is too large, on the same connection. The answer to such a body ends the connection,
+so nothing behind it is carried out (2026-12-27, test R21). **Retention in days (public server, 2026-12-02, §9 Q6):**
 `WYLLS_MCP_PUBLIC_AUDIT_RETENTION_DAYS` — at start and then at most once an hour, a rotated file last written before
 the limit is deleted (each of them) and older lines of the live file are dropped; the default is **14 days when the public origin is
 not loopback** and off on loopback (a number 1–366 or `off` overrides). The owner server has no retention setting.
