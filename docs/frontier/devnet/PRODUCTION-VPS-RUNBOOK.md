@@ -365,7 +365,9 @@ see the other host; both would sign the same duties from the same payers.
    `run-world-goals-w4.sh`), that `run-devnet-mcp.sh`, and the AI residents' `ai-supervisor.mjs`, which shows only its config
    file.
 
-   Write down the PIDs of all of them first: once a supervisor is gone, its server has no parent to tell it by. Stop the
+   Write down the PIDs of all of them first: once a supervisor is gone, its server has no parent to tell it by. Write down as
+   well which file each server writes its log to (`lsof -a -p <PID> -d 1,2`; it need not lie in the run directory): the old
+   gateway's log is deleted before the privacy page comes out (launch checklist §8). Stop the
    supervisors first (one left running starts its server again: gateway, herald and keeper after 5 seconds, the judges after
    30, the MCP server after 10 seconds to 5 minutes), then the servers: gateway, keeper. Stop by the saved PIDs, never by a
    name pattern. Wait half a minute, then **make both lists again, keepers and gateways: World 3's must still be there,
@@ -381,6 +383,10 @@ see the other host; both would sign the same duties from the same payers.
    gateway uses is in its supervisor's command line (D-v1-ops-prep-15). Set modes, then start keeper → gateway.
 4. Named tunnel (#506) to the VPS herald; check the page, `/h/season`, a join on devnet; then retire the Mac's quick
    tunnel. Keep the Mac's files untouched for rollback.
+
+One exception to "untouched": what the old programs wrote down about visitors is deleted before the privacy page comes out
+([launch checklist §8](WORLD4-LAUNCH-CHECKLIST.md#8-edge-address-and-announcement)). A rollback does not need it: it takes the
+gateway's newer state from the VPS.
 
 ## 12. Upgrade and rollback
 

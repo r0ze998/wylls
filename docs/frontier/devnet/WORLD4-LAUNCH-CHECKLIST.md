@@ -35,7 +35,7 @@ held).
 | Public MCP | read-only passes its smoke test; play goes `dry-run` first, `on` only after its counters were read | §5 |
 | Judges | the World 4 judges write an answer and the gateway serves it | §6 |
 | AI residents | the supervisor's config passes `--check`, caps fit inside the operator's caps | §7 |
-| Terms, privacy, contact | r0ze approved the texts and filled their blanks, a lawyer has read them, the page links them | §8 |
+| Terms, privacy, contact | r0ze approved the texts and filled their blanks, a lawyer has read them, what they say about records is true (the server's settings are so, the old records of visitors are deleted), the page links them | §8 |
 | Edge and address | one public path per host, rate limits at the edge, the address reported to r0ze before anyone hears it | §8 |
 | Rollback | each layer's way back is written down and was rehearsed where it can be | §9 |
 
@@ -133,6 +133,8 @@ templates: `scripts/devnet/production/env/world4/` (its `README.md` lists what d
 
 **First cut-over from the Mac [r0ze]** (runbook §11; the order matters):
 
+- [ ] Before anything is stopped, write down which file each of World 4's programs writes its log to (runbook §11, step 2):
+      the list in §8 needs it.
 - [ ] **Never two keepers or two gateways on one seed.** On the Mac stop World 4's supervisors, then its gateway and keeper
       (saved PIDs only; World 3's stay). Then make both lists of runbook §11 again: World 3's are there, every line names a
       program, none names World 4's. Only then may the VPS keeper or gateway start.
@@ -140,7 +142,9 @@ templates: `scripts/devnet/production/env/world4/` (its `README.md` lists what d
 - [ ] The gateway's state file, invite secret and `resident-turns/` move **together with its seed** (a gateway started
       on an empty state file gives a returning player a second free join that day).
 - [ ] Start keeper → gateway on the VPS, then the named tunnel; check the page, `/h/season` and one join.
-- [ ] Keep the Mac's files untouched until the VPS has run a week (the way back, §9).
+- [ ] Keep the Mac's files untouched until the VPS has run a week (the way back, §9). One exception: what the
+      old programs wrote down about visitors goes before the privacy page comes out (§8). The way back does not need it: it
+      takes the gateway's newer state from the VPS.
 
 ## 3. RPC primary + fallback: verify the failover
 
@@ -316,6 +320,27 @@ Runbook: [PRODUCTION-VPS-RUNBOOK.md §8](PRODUCTION-VPS-RUNBOOK.md#8-tls--tunnel
       terms and a privacy text after a legal review and **before an announced launch**. So: r0ze approved both texts and
       filled every blank (who runs it, how to reach them, age, region), a lawyer has read them, the page links them, and
       no page still says "draft".
+- [ ] **[r0ze] Before the privacy page comes out: what the old programs wrote down about visitors is deleted.** The page says
+      that the gateway writes no visitor's address down. The one that World 4 ran on before the move (code older than #1038)
+      could: its log and its `relay-state.json` may hold an address, or a code from which it can be worked out.
+  1. **Not before World 4 has moved** (§2) and nothing of it writes on the old machine any more: both lists of runbook §11
+     name nothing of World 4's.
+  2. **Whoever did the move lists what goes: path and size of each file, never its contents.**
+     - every log of the old gateway: the one that runbook §11 found, and those from before, when it was started in another way;
+     - `relay-state.json` and every copy of it, also one made before an update or for a trial. This names them (and
+       those of local test worlds, which no visitor ever reached):
+       `find ~ -path ~/Library -prune -o -name 'relay-state.json*' -print`
+     - the old MCP server's audit file with the `.salt.` file beside it: only a running server drops its lines after 14 days.
+  3. **What stays: every `seg-*.log`**, World 3's too. They are not logs: they hold the transactions that the keeper and the
+     herald have read from the public chain, and no visitor's address. Without them the whole history is read again before the
+     next turn is settled.
+  4. **r0ze sees the list and says yes.** Nothing is deleted before that, because it cannot be undone. Then delete exactly the
+     files on the list, by name and not by a pattern.
+  5. **Backups count too**, wherever they were sent: one from before the move can hold the same records. Write down the day on
+     which the last of them is deleted; the page waits for that day: ________
+- [ ] **What the privacy page says about time is really set.** Look at the server, not at this list: the services' logs go after
+      about 30 days (`MaxRetentionSec` of the journal), the web server's own log too (its rotation), backups after about 14 days,
+      also at the place that they are sent to.
 - [ ] Every form that asks for personal data (the public site's sign-up asks for an e-mail address and a wallet address)
       says who receives it, what for, for how long, and how to have it deleted.
 - [ ] **[r0ze] A report of a weakness reaches a person.** `SECURITY.md` sends reports to GitHub's private vulnerability

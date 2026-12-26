@@ -320,6 +320,7 @@ test('SECURITY.md: both languages, a draft, the same private way to report, no e
     assert.match(s, /draft/i); assert.match(s, /下書き/);
   };
   rule(s);
+  assert.match(src('README.md'), /\]\(SECURITY\.md\)/, 'the README leads there');
   // a change in one language only, and an address: refused
   assert.throws(() => rule(s.replace(form, 'https://github.com/r0ze998/wylls/issues/new')), /en: where to report/);
   assert.throws(() => rule(`${s}\nhelp@example.org\n`), /no e-mail address/);
