@@ -10,6 +10,7 @@ import { ARGS_FROM_ENV, DEVNET_GENESIS_HASH, HARDENING, PIN_CHECK, lintDir, lint
 import os from 'node:os';
 import { parseRanges, rangeMatcher } from '../../../workstreams/03-composability/mcp/src/shared-ranges.mjs';
 import { AiSupervisor, validateConfig } from '../ai-supervisor-lib.mjs';
+import { COPY_HOURS } from '../production/bootstrap/move-lib.mjs';
 import { KEEPER_REPORT } from '../production/release-files.mjs';
 import { STATUS_SCHEMA, fromHealth, fromSupervisor, fromUnits, healthAtMs, parseArgs, parseSystemctlShow, run } from '../production/status-view.mjs';
 
@@ -339,6 +340,49 @@ test('what a service writes lies in the journal alone, for 30 days, as the priva
   // Ubuntu's own /usr/lib/systemd/journald.conf.d/syslog.conf says "yes", and of all such files the one whose NAME sorts last decides
   const name = /^put \d+ \/etc\/systemd\/journald\.conf\.d\/(\S+\.conf) /m.exec(text('bootstrap/harden.sh'))?.[1]; assert.ok(name > 'syslog.conf', `${name} would be read before Ubuntu's own file`);
   assert.match(text('bootstrap/README.md'), /`grep -c wylls-herald \/var\/log\/syslog` must say 0/, 'a person looks once on the real server');
+});
+
+// --- the guide that a person follows for the move
+const GUIDE = fs.readFileSync(path.join(PROD, 'bootstrap/README.md'), 'utf8'), BOOK = fs.readFileSync(path.join(HERE, '../../../docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md'), 'utf8');
+/** Its steps → [number, text]. */
+const STEPS = GUIDE.split('## Every step a person must do')[1].split('\n## ')[0].split(/^(?=\d+\. )/m).slice(1).map((t) => [Number.parseInt(t, 10), t]);
+test('one instruction for the move: the runbook keeps what others point to in its sections 10 and 11, and no second way by hand', () => {
+  const section = (n) => BOOK.split(new RegExp(`^## ${n}\\. `, 'm'))[1].split(/^## /m)[0];
+  for (const n of [6, 10, 11]) assert.ok(section(n).includes('](../../../scripts/devnet/production/bootstrap/README.md)'), `section ${n} does not name the guide`);
+  for (const n of [10, 11]) assert.doesNotMatch(section(n), /\bscp\b|\.backup\b|restic|\bgpg\b|quick tunnel/, `section ${n}`);
+  assert.match(section(10), / hourly, keep 48 \+ daily 14 /); assert.match(section(11), /\*\*Never run two keepers \(or two gateways\) with the same seed\.\*\*/);
+  for (const list of ['for p in $(pgrep -x frontier-keeper); do', "grep '[f]rontier/server\\.mjs'"]) assert.ok(section(11).includes(list), list); // (the launch checklist: "make both lists of runbook §11 again")
+  assert.match(GUIDE, /\*\*This is the only instruction for the move\.\*\*/);
+});
+test('the guide: eighteen steps, each with its commands, and every command and flag in it is one that the tool knows', () => {
+  assert.deepEqual(STEPS.map(([n]) => n), Array.from({ length: 18 }, (_, i) => i + 1));
+  // (the first command's whole name is not written out here: by that word CI takes a file for one that makes keys, and leaves all of it out)
+  const has = { 1: [/`ssh-\S+ -t ed25519`/, /ssh root@<server>/], 4: [/gh workflow run linux-release\.yml --ref/, /gh run download <number> --name wylls-linux-x86_64-<commit>/], 5: [/git clone \S+ repo && git -C repo checkout <commit>/, /SHASUMS256\.txt/, /cloudflared-linux-amd64$/m, /> cloudflared\.sha256$/m, /> ruleset-hash$/m, /scp wylls-build\/\*/],
+    6: [/console/, /ufw allow 22\/tcp/], 8: [/scp \S+\.json root@<server>:\/etc\/wylls\/credentials\/cloudflared-tunnel\.json/, /apt-get install -y rclone/, /systemctl status wylls-herald/], 9: [/scp manifest\.json seg-\*\.log root@<server>:\/root\/history\//, /cutover history --from \/root\/history --go/],
+    10: [/--to opened-1\n +scp -r opened-1 root@<server>:\/root\/$/m, /--herald http:\/\/127\.0\.0\.1:41240/, /\*\*World 3 on the same machine stays alone\.\*\*/, /\*\*Giving the move up\?\*\* On the server `\$N \$B\/world-move\.mjs back --go`/], 11: [/cutover state --from \/root\/opened-1 --go/], 12: [/--old-machine-stopped --go/], 13: [/province\/0,1\/latest/], 14: [/\*\*Until here the way back is easy; from here on it is not\*\*/] };
+  for (const [n, all] of Object.entries(has)) for (const re of all) assert.match(STEPS[n - 1][1], re, `step ${n}`);
+  // what install.sh wants to find is what steps 4 and 5 put there
+  for (const [, f] of fs.readFileSync(path.join(PROD, 'bootstrap/install.sh'), 'utf8').matchAll(/^# {3}(\S+?)(?:\/|-<commit>\S*|-v20\S*)?(?: \+ (\S+))? {2,}/gm)) assert.ok(STEPS[3][1].includes(f) || STEPS[4][1].includes(f), f);
+  // a word that a command uses was said before: where the scripts lie, which Node, the program that keeps a command going
+  const steps = STEPS.map(([, t]) => t).join(''); for (const [said, used] of [['B=/root/wylls-stage/repo/scripts/devnet/production/bootstrap', '$B/'], ['N=/opt/wylls/releases/<commit>/node/bin/node', '$N '], ['apt-get install -y curl git tmux', 'tmux new -A -s wylls']]) assert.ok(steps.includes(said) && steps.indexOf(said) < steps.indexOf(used), used);
+  // the commands themselves, as the tools read them
+  const source = (f) => fs.readFileSync(path.join(PROD, f), 'utf8'), keys = (t, name) => [...new RegExp(`^const ${name} = \\{(.*)\\};$`, 'm').exec(t)[1].matchAll(/(?:^|, | )'?([a-z-][a-z -]*?)'?(?=[:,]| *$)/g)].map((m) => m[1]);
+  const move = source('bootstrap/world-move.mjs'), backup = source('state-backup.mjs'), known = { move: { commands: keys(move, 'COMMANDS'), values: keys(move, 'FLAGS'), marks: keys(move, 'BOOLS') }, backup: { commands: keys(backup, 'COMMANDS'), values: keys(backup, 'FLAGS'), marks: ['--last', '--server', '--away', '--restore'] } };
+  assert.ok(known.move.commands.includes('cutover history') && known.move.marks.includes('--old-machine-stopped') && known.backup.values.includes('--herald') && known.backup.commands.length === 4, JSON.stringify(known));
+  let seen = 0;
+  for (const [tool, k] of [['world-move', known.move], ['state-backup', known.backup]]) for (const [, line] of GUIDE.replace(/\\\n\s*/g, '').matchAll(new RegExp(`${tool}\\.mjs ([^\\n\`#]+)`, 'g'))) {
+    const w = line.replace(/<[^>]*>/g, 'X').trim().split(/\s+/), command = w.splice(0, w[0] === 'cutover' ? 2 : 1).join(' '); seen++;
+    assert.ok(k.commands.includes(command), `${tool} knows no \`${command}\``);
+    for (let i = 0; i < w.length; i++) if (w[i].startsWith('--')) { assert.ok(k.values.includes(w[i]) || k.marks.includes(w[i]), `${tool} ${command}: ${w[i]}`); if (k.values.includes(w[i])) { i++; assert.ok(w[i] && !w[i].startsWith('--'), `${line}: a value is missing`); } }
+  }
+  assert.ok(seen >= 20, `${seen} commands found`);
+  // … and a flag that is named by itself (`--no-key` is the rehearsal's, `--print-addresses` the keeper's, `--without` the watch's)
+  for (const [, f] of GUIDE.matchAll(/`(--[a-z-]+)(?: [a-z]+)?`/g)) assert.ok([known.move, known.backup].some((k) => k.values.includes(f) || k.marks.includes(f)) || ['--no-key', '--print-addresses', '--without'].includes(f), f);
+  assert.equal(COPY_HOURS, 6); assert.match(STEPS[9][1], /more than six hours/);
+});
+test('the guide says until when the way back is easy, and what comes after that', () => {
+  const back = GUIDE.split('\n## If it goes wrong\n')[1]?.split('\n## ')[0] ?? '';
+  for (const re of [/\*\*Before step 12:\*\*/, /\*\*After step 12, before step 14:\*\* .*its state is the newer one\. Carry it back first/, /\*\*After step 14 the way is forward\.\*\* .*world4\.<domain>/, /pack --last --server/, /state-backup\.mjs lay/]) assert.match(back, re);
 });
 
 test('no guide deletes old records by itself: the launch checklist has the step, in which the owner sees the list first', () => {
