@@ -21,7 +21,12 @@ It changes the programs, the unit files and root's two scripts together, keeps t
 Before:
 
 1. Rent the server (Ubuntu 24.04, x86_64) with your SSH key; log in once with the key.
-2. Get the domain and put it on Cloudflare. On your own computer: `cloudflared tunnel login`, `cloudflared tunnel create wylls`, and one DNS route for each of the two names (`cloudflared tunnel route dns wylls <name>`). Keep the tunnel's JSON file and its id.
+2. Get the domain and put it on Cloudflare. Three names are needed:
+    - `world4.<domain>`: the world. **It keeps this name for good.** A village without a wallet is kept by the visitor's browser under the address of the page, so the name cannot change after the first visitor, and the next world gets its own (`world5.<domain>`). Step 7 stops at a name that does not carry the world's number.
+    - `mcp.<domain>`: the server for AI players.
+    - `world.<domain>`: nothing lives there, it only sends people on to the world that is open. In the Cloudflare dashboard: Rules → Overview → Create rule → Redirect Rule, "Wildcard pattern", Request URL `http*://world.<domain>/*`, Target URL `https://world4.<domain>/${2}`, Status code **307**, "Preserve query string" on. A link then keeps its path and what stands behind the `?`. (301 is filled in there at first. Browsers remember a 301, and would still go to the old world when the next one is open.) Programs do not follow it: the bridge, the starter bot and the MCP server refuse a redirect, so every setting names `world4.<domain>`.
+
+    On your own computer: `cloudflared tunnel login`, `cloudflared tunnel create wylls`, and one DNS route for each of the three names (`cloudflared tunnel route dns wylls <name>`; the rule needs one too, and without the rule `world.<domain>` answers 404). Keep the tunnel's JSON file and its id.
 3. Get a devnet address from an RPC provider.
 4. Run the workflow `linux-release.yml` on the commit you want, and download its build. Take the commit that the old machine's keeper was built from, or a later one: an older keeper may not be able to read what a newer one wrote into its journal. (A commit whose terms or privacy page still has a blank that only you can fill in is refused in step 7.) On your own computer, make the backup key ("Backup" below, step 1) and choose where backups go. The move needs the key too.
 5. Put into one directory on the server, for example `/root/wylls-stage`: the build with `SHA256SUMS.tarball`; Node 20 for linux-x64 with `SHASUMS256.txt`; `cloudflared-linux-amd64` with `cloudflared.sha256` (the value the release page shows); `ruleset-hash` (`rulesetHash` in the running world's `/h/season`); and `repo/`, a clone checked out at that commit and owned by root.
@@ -29,7 +34,7 @@ Before:
 On the server, as root (`B` is `repo/scripts/devnet/production/bootstrap`):
 
 6. `bash $B/harden.sh`, read it, then `--go`. (`ADMIN_SSH_CIDR=<your address>/32` in front of `bash` closes SSH to everybody else; a later run keeps that.) Before you close the window, log in a second time in another one.
-7. `bash $B/install.sh --commit <40 hex> --stage /root/wylls-stage --world-host <name> --mcp-host <name> --tunnel-id <id>`, read it, then `--go`. It ends by naming what is still missing.
+7. `bash $B/install.sh --commit <40 hex> --stage /root/wylls-stage --world-host world4.<domain> --mcp-host mcp.<domain> --tunnel-id <id>`, read it, then `--go`. It ends by naming what is still missing.
 8. Write the RPC address into `/etc/wylls/credentials/rpc.env`; who is told into `alert.env` beside it (`WYLLS_ALERT_FORMAT` and `WYLLS_ALERT_URL`: your channel; `WYLLS_HEARTBEAT_URL`: an outside service that tells you when the pings of this server stop, because a dead server cannot; the file says how, and `none` means that you do without it); the addresses of the paying wallets into `/etc/wylls/watch-wallets.json`; put the tunnel's JSON at `/etc/wylls/credentials/cloudflared-tunnel.json` (mode 0400), the **public** half of the backup key at `/etc/wylls/backup-recipient.pem` (mode 0644), and say in `/etc/wylls/backup.env` how a backup is sent away. Run step 7 with `--go` again; do that too whenever `rpc.env` changes later, so that the keeper gets the new address. Then send yourself a test, and look whether it arrives:
 
     ```

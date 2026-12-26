@@ -214,7 +214,7 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
 
     harden = ['bash', [path.join(repo, 'scripts/devnet/production/bootstrap/harden.sh')]]; go = (x) => [x[0], [...x[1], '--go']];
     inst = (...more) => ['bash', [path.join(repo, 'scripts/devnet/production/bootstrap/install.sh'), '--commit', commit, '--stage', stage, ...more]];
-    hosts = ['--world-host', 'world.rehearsal.invalid', '--mcp-host', 'mcp.rehearsal.invalid', '--tunnel-id', '11111111-2222-3333-4444-555555555555'];
+    hosts = ['--world-host', 'world4.rehearsal.invalid', '--mcp-host', 'mcp.rehearsal.invalid', '--tunnel-id', '11111111-2222-3333-4444-555555555555'];
     if (restore) { await lostAndRebuilt(); return { ok: true, steps, dir: T }; }
     await step('harden.sh without --go changes nothing', ...harden, { says: /WOULD: useradd/ });
     check('… and it changed nothing', !fs.existsSync(path.join(root, 'etc/wylls')) && !/(^|\n)(apt-get|useradd|systemctl) /.test(fs.readFileSync(asked, 'utf8')));

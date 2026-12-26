@@ -66,6 +66,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { channelOf, holes } from '../alert.mjs';
 import { loadWorld, parseArgs as watchArgs, readWallets } from '../world-watch.mjs';
+import { nameProblem } from './bootstrap/move-lib.mjs';
 import { HOST_SCRIPTS, PAGE_DIR, UNIT_DIR, compareFiles, halfStages, keeperKnows, keeperReportFits, leftBehind, listFiles, pageProblems, putFiles, writeWhole } from './release-files.mjs';
 import { lintUnit, parseUnit } from './unit-lint.mjs';
 
@@ -615,12 +616,22 @@ export async function preflight(ctx) {
   } catch (e) { bad('alert', `${ETC}/credentials/alert.env: ${e.message}`); } // (never the address itself)
   // and is it THIS world that is watched? (a watch on world 3 is how world 4's freeze of 2026-12-21 went unseen)
   const statusEnv = parseEnv(read(`${ETC}/status.env`) ?? '');
+  let watched = null;
   if (!statusEnv.WATCH_EXTRA_ARGS) bad('watch', `WATCH_EXTRA_ARGS is not set in ${ETC}/status.env${statusEnv.HEALTH_EXTRA_ARGS ? ': HEALTH_EXTRA_ARGS is of the older health.mjs and no longer read' : ''}: the watch would not start (copy the line from env/${world.envDir ? `${world.envDir}/` : ''}status.env.example)`);
   else try {
     const w = watchArgs([...statusEnv.WATCH_EXTRA_ARGS.split(/\s+/), '--state', 'given-by-the-unit']);
     if (String(w.world) !== String(worldNo)) bad('watch', `${ETC}/status.env watches world ${w.world}, this host is world ${worldNo}`);
     else say('OK', 'watch', `watches world ${worldNo}`);
+    watched = w.publicHost;
   } catch (e) { bad('watch', `${ETC}/status.env WATCH_EXTRA_ARGS: ${e.message}`); }
+  // the name that the world opens under is its own for good (nameProblem says why); whoever else gives it must give the same one
+  const page = parseEnv(read(`${ETC}/mcp-public.env`) ?? '').WYLLS_MCP_PUBLIC_WORLD_URL, hostOf = (u) => { try { return new URL(u).hostname; } catch { return u; } };
+  const given = String(parseEnv(read(`${ETC}/herald.env`) ?? '').HERALD_PUBLIC_HOST ?? '').toLowerCase().split(',').map((h) => h.trim()).filter(Boolean), filled = (h) => !/change-me/i.test(h), served = given.filter(filled);
+  const named = [...served.map((h) => ['herald.env HERALD_PUBLIC_HOST', h]), ...(watched ? [['status.env --public-host', watched]] : []), ...(page ? [['mcp-public.env WYLLS_MCP_PUBLIC_WORLD_URL', hostOf(page)]] : [])].filter(([, h]) => filled(h));
+  const misnamed = named.map(([where, h]) => [where, nameProblem(h, worldNo) || (!served.length || served.includes(h) ? '' : `${h} is not a name that the herald answers to (herald.env HERALD_PUBLIC_HOST)`)]).filter(([, why]) => why);
+  if (!given.length) bad('names', `${ETC}/herald.env HERALD_PUBLIC_HOST is empty: the herald does not start without the name that the world opens under`);
+  for (const [where, why] of misnamed) bad('names', `${ETC}/${where}: ${why}`);
+  if (served.length && !misnamed.length) say('OK', 'names', `the world opens as ${served.join(', ')}`);
   const purseKeys = loadWorld(worldNo).funds.map((f) => f.key), listed = read(`${ETC}/watch-wallets.json`);
   let purses = null;
   if (listed !== null) try { purses = readWallets(listed, purseKeys); } catch (e) { bad('alert.wallets', `${ETC}/watch-wallets.json: ${e.message}`); }

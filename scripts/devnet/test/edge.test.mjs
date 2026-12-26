@@ -17,7 +17,7 @@ const RULE = JSON.parse(read(EDGE, 'cloudflare-rate-limit.example.json'));
 const profile = JSON.parse(read(HERE, '../devnet-world4-profile.json'));
 const envOf = (f) => Object.fromEntries(read(HERE, '../production/env', f).split('\n').map((l) => /^([A-Z_]+)=(.*)$/.exec(l)).filter(Boolean).map((m) => [m[1], m[2]]));
 const PORTS = { herald: Number(profile.services.herald.listen.split(':')[1]), mcp: Number(envOf('world4/world.env.example').MCP_PUBLIC_PORT) };
-const WORLD = 'world.CHANGE-ME.example', MCP = 'mcp.CHANGE-ME.example';
+const WORLD = 'world4.CHANGE-ME.example', MCP = 'mcp.CHANGE-ME.example';
 const routes = nginxRoutes(parseNginx(NGINX));
 const at = (p, s = WORLD) => routeFor(routes, s, p);
 
@@ -145,7 +145,7 @@ test('every rule catches its mistake', () => {
 
 test('the tunnel and nginx must name the same two hosts: nginx answers 404 to a name it does not know', () => {
   assert.deepEqual(lintNames(NGINX, TUNNEL), []);
-  assert.match(lintNames(NGINX.replace(`server_name ${WORLD}`, 'server_name play.CHANGE-ME.example'), TUNNEL).join('\n'), /world\.CHANGE-ME\.example.*404/);
+  assert.match(lintNames(NGINX.replace(`server_name ${WORLD}`, 'server_name play.CHANGE-ME.example'), TUNNEL).join('\n'), /world4\.CHANGE-ME\.example.*404/);
   assert.match(lintNames(NGINX, TUNNEL.replaceAll(MCP, 'mcp.other.example')).join('\n'), /mcp\.other\.example.*404/);
 });
 

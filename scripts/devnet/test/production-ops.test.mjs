@@ -171,6 +171,8 @@ test('env / config templates carry placeholders only: no key material, devnet on
     assert.doesNotMatch(t, /[a-z]+-[a-z]+-[a-z]+-[a-z]+\.trycloudflare\.com/, `${f}: a live quick-tunnel host`);
     assert.doesNotMatch(t, /\/Users\/r0ze/, `${f}: an operator home path`);
     assert.doesNotMatch(t, /api-key=[A-Za-z0-9-]{12,}/i, `${f}: a provider key`);
+    // a world's name has its number in it. `world.` only sends people on, and the bridge, the starter bot and the MCP server do not follow it
+    if (f.endsWith('.example')) assert.doesNotMatch(t, /(?<![\w.-])(world\.)?CHANGE-ME\.example/, `${f}: which world?`);
   }
 });
 

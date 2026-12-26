@@ -106,8 +106,8 @@ function stageOne(root, r, c, extra = {}) {
 function fillConfig(root, { fallback = PUBLIC, primary = PRIMARY } = {}) {
   const edit = (rel, f) => { const p = path.join(root, rel); const mode = fs.statSync(p).mode & 0o777; fs.chmodSync(p, 0o600); fs.writeFileSync(p, f(fs.readFileSync(p, 'utf8'))); fs.chmodSync(p, mode); };
   edit('etc/wylls/world.env', (t) => t.replace('CHANGE-ME-64-hex-ruleset-hash', 'ab'.repeat(32)));
-  edit('etc/wylls/herald.env', (t) => t.replace('world.CHANGE-ME.example', 'world.example.org'));
-  edit('etc/wylls/status.env', (t) => t.replace('CHANGE-ME.example', 'world.example.org'));
+  edit('etc/wylls/herald.env', (t) => t.replace('world4.CHANGE-ME.example', 'world4.example.org'));
+  edit('etc/wylls/status.env', (t) => t.replace('world4.CHANGE-ME.example', 'world4.example.org'));
   edit('etc/wylls/mcp-public.env', (t) => t.replace('mcp.CHANGE-ME.example', 'mcp.example.org'));
   edit('etc/wylls/credentials/rpc.env', (t) => t.replace(/^WYLLS_RPC_PRIMARY=.*$/m, `WYLLS_RPC_PRIMARY=${primary}`).replace(/^WYLLS_RPC_FALLBACK=.*$/m, `WYLLS_RPC_FALLBACK=${fallback}`));
   edit('etc/wylls/credentials/keeper.toml', (t) => t.replace(/^program = .*$/m, 'program = "Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes"').replace(/^season = .*$/m, 'season = 4')
@@ -343,6 +343,23 @@ test('preflight: the watch must name THIS world: settings from before world-watc
     [null, /WATCH_EXTRA_ARGS is not set/],
   ]) { const r = await look(text); assert.equal(r.ok, false); assert.match(r.fails.join('\n'), why); }
   assert.match((await look(good, 3)).fails.join(), /watches world 4, this host is world 3/);
+});
+
+test('preflight: a world has a name of its own, with its number in it, and every settings file names the same one', async () => {
+  const { root } = readyHost(), at = (f) => path.join(root, 'etc/wylls', f), good = Object.fromEntries(['herald.env', 'status.env', 'mcp-public.env'].map((f) => [f, fs.readFileSync(at(f), 'utf8')]));
+  const look = async (edits, world = 4) => { for (const [f, t] of Object.entries(good)) fs.writeFileSync(at(f), edits[f] ? edits[f](t) : t); const ctx = ctxOf(root, { world }); const { ok } = await preflight(ctx); return { ok, fails: levels(ctx, 'FAIL').filter((l) => l.startsWith('names')).join('\n'), oks: levels(ctx, 'OK').filter((l) => l.startsWith('names')) }; };
+  const all = (name) => ({ 'herald.env': (t) => t.replaceAll('world4.example.org', name), 'status.env': (t) => t.replaceAll('world4.example.org', name) });
+  const ready = await look({}); assert.deepEqual([ready.ok, ready.fails, ready.oks.length], [true, '', 1]);
+  for (const name of ['world.example.org', 'example.org', 'world3.example.org']) { const r = await look(all(name)); assert.equal(r.ok, false, name); assert.match(r.fails, new RegExp(`herald\\.env HERALD_PUBLIC_HOST: ${name.replaceAll('.', '\\.')} .*without a wallet`)); }
+  // a second name beside the right one is one too many as well: `world.` only sends people on, and that happens before the herald
+  assert.match((await look({ 'herald.env': (t) => t.replace('world4.example.org', 'world4.example.org,world.example.org') })).fails, /HERALD_PUBLIC_HOST: world\.example\.org /);
+  // the watch, and the MCP server for the links it gives, use a name that the herald answers to
+  assert.match((await look({ 'status.env': (t) => t.replace('world4.example.org', 'world4.example.com') })).fails, /status\.env --public-host: world4\.example\.com is not a name that the herald answers to/);
+  const page = (host) => ({ 'mcp-public.env': (t) => t.replace(/^#?WYLLS_MCP_PUBLIC_WORLD_URL=.*$/m, `WYLLS_MCP_PUBLIC_WORLD_URL=https://${host}`) });
+  assert.match((await look(page('world.example.org'))).fails, /mcp-public\.env WYLLS_MCP_PUBLIC_WORLD_URL: world\.example\.org .*without a wallet/); assert.equal((await look(page('world4.example.org'))).ok, true);
+  // what is still to be filled in is said once, by the line about CHANGE-ME
+  assert.equal((await look({ 'herald.env': (t) => t.replace('world4.example.org', 'world4.CHANGE-ME.example') })).fails, '');
+  assert.match((await look({ 'herald.env': (t) => t.replace('world4.example.org', '') })).fails, /HERALD_PUBLIC_HOST is empty/);
 });
 
 test('preflight: it asks only for the purses of its world, and stops at a wallets file the watch would refuse', async () => {

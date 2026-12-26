@@ -39,4 +39,5 @@ It reads the files by its own rules, then asks the real `nginx -t`, `caddy valid
 not installed is a SKIP, said in so many words.
 
 By hand, once: `worker_rlimit_nofile 32768;` and `events { worker_connections 8192; }` in `/etc/nginx/nginx.conf` (Debian ships 768,
-too few for sockets); the Cloudflare rule; "Always Use HTTPS" in the Cloudflare dashboard.
+too few for sockets); in the Cloudflare dashboard the flood rule, "Always Use HTTPS", and the redirect from `world.<domain>` to the world
+that is open (`../bootstrap/README.md`, step 2: 307, with path and query).

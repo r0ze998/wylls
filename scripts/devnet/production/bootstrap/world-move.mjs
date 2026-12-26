@@ -95,7 +95,7 @@ async function bringUp(t, o, unit, proof) {
 
 export async function settings(o) {
   const answers = { worldHost: o.worldHost, mcpHost: o.mcpHost, tunnelId: o.tunnelId, rulesetHash: o.rulesetHash || undefined };
-  const bad = answersProblems(answers); if (bad.length) stop(bad.join('; '));
+  const bad = answersProblems(answers, WORLD); if (bad.length) stop(bad.join('; '));
   const t = tools(o), todo = [];
   for (const [file, template, pairs] of FILL) {
     const have = t.read(file), text = have ?? (template ? fs.readFileSync(path.join(PROD, template), 'utf8') : null);

@@ -12,7 +12,7 @@ credentials-file: /run/credentials/wylls-tunnel.service/tunnel.json
 no-autoupdate: true
 ingress:
   # the shared map: page, /h/*, WS /h/ws, /h/chat/*, /gw/* (the herald 404s every other path itself)
-  - hostname: world.CHANGE-ME.example
+  - hostname: world4.CHANGE-ME.example
     service: http://127.0.0.1:41170
     originRequest:
       connectTimeout: 10s

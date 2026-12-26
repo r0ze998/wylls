@@ -27,7 +27,7 @@
 	header_up -X-Real-IP
 }
 
-world.CHANGE-ME.example {
+world4.CHANGE-ME.example {
 	import wylls_common
 	@gw path /gw/*
 	@chat path /h/chat/*

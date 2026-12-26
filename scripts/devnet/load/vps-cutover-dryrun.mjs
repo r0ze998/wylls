@@ -224,8 +224,8 @@ export async function runDryRun({ overlay = null, inject = null, keep = false, t
       'world.env': t => t.replace('CHANGE-ME-program-id-from-the-profile', profile.programId).replace(/^WYLLS_PROGRAM=.*$/m, l => (inject === 'world3-program' ? `WYLLS_PROGRAM=${world3.programId}` : l)).replace('CHANGE-ME-season-id', String(profile.operator.seasonId))
         .replace('CHANGE-ME-64-hex-ruleset-hash', 'ab'.repeat(32)).replace(/^(HERALD_PORT|GATEWAY_PORT|GATEWAY_PUBLIC_PORT|KEEPER_API_PORT)=.*$/gm, (_, k) => `${k}=${inject === 'port-41920' && k === 'HERALD_PORT' ? '41920' : ports[k]}`),
       'rpc.env': t => t.replace('https://CHANGE-ME-devnet-provider.example/CHANGE-ME-path', inject === 'mainnet-rpc-host' ? 'https://api.mainnet-beta.solana.com' : stagingPrimary),
-      'herald.env': t => (inject === 'placeholder-left' ? t : t.replace('world.CHANGE-ME.example', 'world.staging.invalid')),
-      'status.env': t => t.replace('--public-host CHANGE-ME.example', '--public-host world.staging.invalid'),
+      'herald.env': t => (inject === 'placeholder-left' ? t : t.replace('world4.CHANGE-ME.example', 'world4.staging.invalid')),
+      'status.env': t => t.replace('--public-host world4.CHANGE-ME.example', '--public-host world4.staging.invalid'),
       'mcp-public.env': t => t.replace('CHANGE-ME-program-id-from-the-profile', profile.programId).replace('CHANGE-ME-world-id', String(profile.operator.seasonId)).replace('https://mcp.CHANGE-ME.example', 'https://mcp.staging.invalid')
         .replace(/^WYLLS_MCP_PUBLIC_HERALD=.*$/m, `WYLLS_MCP_PUBLIC_HERALD=http://127.0.0.1:${ports.HERALD_PORT}`),
       'gateway.env': t => { let x = inject === 'undefined-env-var' ? t.replace(/^GATEWAY_POOL_SIZE=.*$/m, '') : t; if (inject === 'sponsor-flags-off') x = x.replace(/^GATEWAY_SPONSOR_ARGS=.*$/m, 'GATEWAY_SPONSOR_ARGS='); if (applyOverlay) x += `${Object.entries(OVERLAY_WORLD4.env).map(([k, v]) => `${k}=${v}`).join('\n')}\n`; return x; },

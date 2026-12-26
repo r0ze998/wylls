@@ -67,7 +67,7 @@ server {
 
 server {
     listen 127.0.0.1:41170;
-    server_name world.CHANGE-ME.example;
+    server_name world4.CHANGE-ME.example;
     server_tokens off;
 
     # cloudflared says how the visitor came. (Cloudflare's own "Always Use HTTPS" may be on as well.)

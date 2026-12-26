@@ -2,7 +2,7 @@
 # install.sh — one commit of WYLLS onto the server: its programs, its units, its settings (PRODUCTION-VPS-RUNBOOK.md §4-§6).
 # It starts no service. Run harden.sh first.
 #
-#   sudo bash install.sh --commit <40 hex> --stage /root/wylls-stage --world-host world.example --mcp-host mcp.example --tunnel-id <uuid> [--go]
+#   sudo bash install.sh --commit <40 hex> --stage /root/wylls-stage --world-host world4.example --mcp-host mcp.example --tunnel-id <uuid> [--go]
 #
 # ONE COMMIT = ONE BUILD. The programs, the page, the units and this script are all of --commit: the build must have been made from
 # exactly that commit (.github/workflows/linux-release.yml). "Nothing relevant changed since" is not accepted.

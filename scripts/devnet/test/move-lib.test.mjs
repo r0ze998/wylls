@@ -118,21 +118,30 @@ test('every secret of the day that the gateway keeps beside its counts is one th
 });
 
 test('what a person types is checked; a filled file is left alone, a contradicting answer is said', () => {
-  const good = { worldHost: 'world.example.net', mcpHost: 'mcp.example.net', tunnelId: '11111111-2222-3333-4444-555555555555', rulesetHash: 'a'.repeat(64) };
-  assert.deepEqual(answersProblems(good), []); assert.deepEqual(answersProblems({}), []);
-  for (const bad of [{ worldHost: 'https://a.example' }, { worldHost: 'a.example/x' }, { worldHost: 'A.example' }, { worldHost: 'a.example; rm' }, { worldHost: 'x.CHANGE-ME.example' }, { worldHost: '$(id).example' }, { worldHost: '203.0.113.7' }, { mcpHost: '10.0.0.1' }, { worldHost: 'a.example.7' }, { mcpHost: good.worldHost }, { tunnelId: 'x' }, { rulesetHash: 'ab' }]) assert.equal(answersProblems({ ...good, ...bad }).length, 1, JSON.stringify(bad));
-  const pairs = [['CHANGE-ME-TUNNEL-UUID', 'tunnelId'], ['world.CHANGE-ME.example', 'worldHost']], text = '# world.CHANGE-ME.example\ntunnel: CHANGE-ME-TUNNEL-UUID\nhostname: world.CHANGE-ME.example\n';
+  const good = { worldHost: 'world4.example.net', mcpHost: 'mcp.example.net', tunnelId: '11111111-2222-3333-4444-555555555555', rulesetHash: 'a'.repeat(64) };
+  assert.deepEqual(answersProblems(good, 4), []); assert.deepEqual(answersProblems({}, 4), []);
+  for (const bad of [{ worldHost: 'https://a.example' }, { worldHost: 'a.example/x' }, { worldHost: 'A.example' }, { worldHost: 'a.example; rm' }, { worldHost: 'x.CHANGE-ME.example' }, { worldHost: '$(id).example' }, { worldHost: '203.0.113.7' }, { mcpHost: '10.0.0.1' }, { worldHost: 'a.example.7' }, { mcpHost: good.worldHost }, { tunnelId: 'x' }, { rulesetHash: 'ab' }]) assert.equal(answersProblems({ ...good, ...bad }, 4).length, 1, JSON.stringify(bad));
+  const pairs = [['CHANGE-ME-TUNNEL-UUID', 'tunnelId'], ['world4.CHANGE-ME.example', 'worldHost']], text = '# world4.CHANGE-ME.example\ntunnel: CHANGE-ME-TUNNEL-UUID\nhostname: world4.CHANGE-ME.example\n';
   assert.deepEqual(fillText(text, pairs, { tunnelId: 'u' }).missing, ['worldHost']);
   const done = fillText(text, pairs, good); assert.deepEqual([done.missing, done.other], [[], []]); assert.ok(!/CHANGE-ME/.test(done.text));
   assert.equal(fillText(done.text, pairs, {}).text, done.text); assert.deepEqual(fillText(done.text, pairs, { worldHost: 'other.example' }).other, ['worldHost']);
 });
+test('a world opens under a name of its own, with its number in it; anything else is stopped, and it is said why that cannot be mended later', () => {
+  const of = (worldHost, world = 4) => answersProblems({ worldHost, mcpHost: 'mcp.example.net' }, world);
+  for (const host of ['world4.example.net', 'w4.example.net', 'world-4.example.net', '4.example.net']) assert.deepEqual(of(host), [], host);
+  assert.deepEqual(of('world5.example.net', 5), []);
+  // the name that only sends people on, the bare domain, another world's, and numbers that merely hold a 4
+  for (const host of ['world.example.net', 'www.example.net', 'play.example.net', 'example.net', 'world3.example.net', 'world40.example.net', 'world14.example.net', 'play.world4.example.net']) {
+    const [why, ...more] = of(host); assert.deepEqual(more, [], host); assert.ok(why?.startsWith(`--world-host: ${host} `), `${host}: ${why}`); assert.match(why, /without a wallet.*address of the page.*world4\.<your domain>/, host);
+  }
+});
 test('a line that waits for a decision behind a # is filled too: later only the # is taken away; it is never asked for', () => {
-  const pairs = [['mcp.CHANGE-ME.example', 'mcpHost'], ['world.CHANGE-ME.example', 'worldHost', 'behind #']], text = 'ORIGIN=https://mcp.CHANGE-ME.example\n#URL=https://world.CHANGE-ME.example\n';
-  const r = fillText(text, pairs, { mcpHost: 'mcp.example.net', worldHost: 'world.example.net' }); assert.deepEqual(r, { text: 'ORIGIN=https://mcp.example.net\n#URL=https://world.example.net\n', missing: [], other: [] });
+  const pairs = [['mcp.CHANGE-ME.example', 'mcpHost'], ['world4.CHANGE-ME.example', 'worldHost', 'behind #']], text = 'ORIGIN=https://mcp.CHANGE-ME.example\n#URL=https://world4.CHANGE-ME.example\n';
+  const r = fillText(text, pairs, { mcpHost: 'mcp.example.net', worldHost: 'world4.example.net' }); assert.deepEqual(r, { text: 'ORIGIN=https://mcp.example.net\n#URL=https://world4.example.net\n', missing: [], other: [] });
   assert.deepEqual(fillText(text, pairs, {}).missing, ['mcpHost']); assert.deepEqual(fillText(r.text, pairs, { worldHost: 'other.example' }), { text: r.text, missing: [], other: [] });
   // the shipped file: with every # of the launch's block taken away nothing is left to fill
   const [, , fills] = FILL.find(([f]) => f === '/etc/wylls/mcp-public.env'), shipped = readFileSync(new URL('../production/env/world4/mcp-public.env.example', import.meta.url), 'utf8');
-  const open = fillText(shipped, fills, { mcpHost: 'mcp.example.net', worldHost: 'world.example.net' }).text.replace(/^#(?=WYLLS_)/gm, ''); assert.doesNotMatch(open, /^[^#].*CHANGE-ME/m); assert.match(open, /^WYLLS_MCP_PUBLIC_WORLD_URL=https:\/\/world\.example\.net$/m);
+  const open = fillText(shipped, fills, { mcpHost: 'mcp.example.net', worldHost: 'world4.example.net' }).text.replace(/^#(?=WYLLS_)/gm, ''); assert.doesNotMatch(open, /^[^#].*CHANGE-ME/m); assert.match(open, /^WYLLS_MCP_PUBLIC_WORLD_URL=https:\/\/world4\.example\.net$/m);
 });
 test('every CHANGE-ME of the shipped settings has somebody who fills it', () => {
   const at = (f) => new URL(`../production/${f}`, import.meta.url), read = (f) => { try { return readFileSync(at(f), 'utf8'); } catch { return null; } };

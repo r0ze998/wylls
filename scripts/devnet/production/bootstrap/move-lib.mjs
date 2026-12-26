@@ -205,11 +205,18 @@ export function residentsForServer(old, { heraldPort, gatewayPort, program, seas
 
 /** A host name. Its last part holds a letter: 203.0.113.7 is an address, and no certificate or tunnel is made for one. */
 const HOST = /^(?=.{4,200}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+(?=[0-9-]*[a-z])[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
+/**
+ * '' or why the world must not open under this name. A village without a wallet is kept by the visitor's browser under the address of the page:
+ * after the first visitor no other name will do, and the next world needs one of its own. So the name says which world it is.
+ */
+export const nameProblem = (host, world) => (new RegExp(`(^|\\D)${world}(\\D|$)`).test(host.split('.')[0]) ? ''
+  : `${host} does not say which world it is. A village without a wallet is tied to the address of the page: a world keeps the name that it opens with, and the next one needs another. Use world${world}.<your domain> (world.<your domain> only sends people on to the world that is open: bootstrap/README.md, step 2)`);
 /** The settings a person gives, checked → problems. */
-export function answersProblems({ worldHost, mcpHost, tunnelId, rulesetHash }) {
+export function answersProblems({ worldHost, mcpHost, tunnelId, rulesetHash }, world) {
   const bad = [];
   for (const [k, v] of [['--world-host', worldHost], ['--mcp-host', mcpHost]]) if (v !== undefined && (!HOST.test(v) || /change-me/i.test(v))) bad.push(`${k}: a host name in small letters (not an address in numbers), without https:// and without a path`);
   if (worldHost && worldHost === mcpHost) bad.push('--world-host and --mcp-host must be two names');
+  if (worldHost && !bad.length && nameProblem(worldHost, world)) bad.push(`--world-host: ${nameProblem(worldHost, world)}`);
   if (tunnelId !== undefined && !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(tunnelId)) bad.push('--tunnel-id: the id `cloudflared tunnel create` printed');
   if (rulesetHash !== undefined && !/^[0-9a-f]{64}$/.test(rulesetHash)) bad.push('--ruleset-hash: 64 hex characters');
   return bad;
@@ -217,11 +224,11 @@ export function answersProblems({ worldHost, mcpHost, tunnelId, rulesetHash }) {
 /** What each settings file needs filled: [file, template (made from it when missing), [[placeholder, which answer], …]]. */
 export const FILL = Object.freeze([
   ['/etc/wylls/world.env', null, [['CHANGE-ME-64-hex-ruleset-hash', 'rulesetHash']]],
-  ['/etc/wylls/herald.env', null, [['world.CHANGE-ME.example', 'worldHost']]],
-  ['/etc/wylls/mcp-public.env', null, [['mcp.CHANGE-ME.example', 'mcpHost'], ['world.CHANGE-ME.example', 'worldHost', 'behind #']]],
-  ['/etc/wylls/status.env', null, [['CHANGE-ME.example', 'worldHost']]],
-  ['/etc/wylls/cloudflared.yml', 'edge/cloudflared.yml.example', [['CHANGE-ME-TUNNEL-UUID', 'tunnelId'], ['world.CHANGE-ME.example', 'worldHost'], ['mcp.CHANGE-ME.example', 'mcpHost']]],
-  ['/etc/nginx/conf.d/wylls.conf', 'edge/nginx-wylls.conf.example', [['world.CHANGE-ME.example', 'worldHost'], ['mcp.CHANGE-ME.example', 'mcpHost']]],
+  ['/etc/wylls/herald.env', null, [['world4.CHANGE-ME.example', 'worldHost']]],
+  ['/etc/wylls/mcp-public.env', null, [['mcp.CHANGE-ME.example', 'mcpHost'], ['world4.CHANGE-ME.example', 'worldHost', 'behind #']]],
+  ['/etc/wylls/status.env', null, [['world4.CHANGE-ME.example', 'worldHost']]],
+  ['/etc/wylls/cloudflared.yml', 'edge/cloudflared.yml.example', [['CHANGE-ME-TUNNEL-UUID', 'tunnelId'], ['world4.CHANGE-ME.example', 'worldHost'], ['mcp.CHANGE-ME.example', 'mcpHost']]],
+  ['/etc/nginx/conf.d/wylls.conf', 'edge/nginx-wylls.conf.example', [['world4.CHANGE-ME.example', 'worldHost'], ['mcp.CHANGE-ME.example', 'mcpHost']]],
 ]);
 /** One file filled → {text, missing: answers still needed, other: answers the file contradicts}. A pair marked `behind #` stands only in lines that wait for a decision: filled, never asked for. */
 export function fillText(text, pairs, answers) {
