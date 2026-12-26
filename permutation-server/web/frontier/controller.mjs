@@ -80,6 +80,7 @@ import { askToKeep, loadKeepNotes } from './fkeepvillage.mjs';
 import { SPONSORED_MARCH_PARTS, guestMarchClosedText, submitSponsoredAct } from './fguest-act.mjs';
 import { sponsorStatus, sponsorAgainMs, sponsorUnread } from './realworld.mjs';
 import { keptRefusal, loadAgainTexts, waitNamed } from './fagain.mjs';
+import { latePart } from './flate.mjs';
 import * as devnetResearch from './fdevnet-research.mjs';
 import { waitForOwnRecord } from './fown-wait.mjs';
 import { outpostCost } from './fdevnet-outpost.mjs';
@@ -693,9 +694,10 @@ function askMarchPays({ force = false } = {}) {
   marchPaysAsking = devnetPlayMod.readDevnetPlay({ origin: devnetPlay.relay, pin: io.pinned(), rulesetHash: FS.season?.rulesetHash })
     .then(dp => { if (dp) marchPays = dp.sponsoredMarches; if (marchPaysNow() !== was) { guestMarchReady(); invalidate('panel', 'map'); } }, () => {}).finally(() => { marchPaysAsking = null; });
 }
-/** The march file, loaded once, for the player who needs it (`kept`: this browser holds a march sent before); null for everybody else. */
+const marchFile = latePart('the march', () => import('./fguest-march.mjs'), () => import('./fguest-march.mjs?retry=1'), () => import('./fguest-march.mjs?retry=2'));
+/** The march file, loaded once, for the player who needs it (`kept`: this browser holds a march sent before); null for everybody else, and while it did not come. */
 async function guestMarchReady(kept = false) {
-  if (!guestMarch && browserKeyNow() && (kept || marchPaysNow())) { try { guestMarch = await import('./fguest-march.mjs'); invalidate('panel'); } catch (e) { console.error('frontier guest march:', e); } }
+  if (!guestMarch && browserKeyNow() && (kept || marchPaysNow())) await marchFile(m => { guestMarch = m; invalidate('panel'); });
   return guestMarch;
 }
 /**
@@ -717,7 +719,7 @@ function guestMarchHeld() {
 function guestMarchStopped(dm, c, fxa) {
   if (dm && !dm.sender.held(c.host.id).length) return false;
   fxEmit('action:refused', fxa);
-  if (dm) guestMarchHeld(); else failed({ ...guestMarch?.guestMarchAnswer({ ok: false, step: 'saved', code: 'NoIndexedDB' }) ?? { code: 'Unavailable' }, unsent: 'march-send' });
+  if (dm) guestMarchHeld(); else failed({ ...guestMarch?.guestMarchAnswer({ ok: false, step: 'saved', code: 'NoIndexedDB' }) ?? { code: 'PagePart' }, unsent: 'march-send' });
   return true;
 }
 /** What a look found of marches sent earlier (fguest-march.mjs `look`): each said once, its order record answered, the card of an army that is not where it was put away. */
@@ -805,7 +807,8 @@ async function devnetBookNow() {
   const a = FS.wallet?.address ?? null;
   if (!devnetPlay || !a) return null;
   if (devnetBook?.wallet !== a && devnetBookOpening?.wallet !== a) {
-    const p = openDevnetBook(devnetPlay, a).then(b => { if (devnetBookOpening?.p === p) devnetBook = b; return b; }, () => null);
+    // (a book that did not open is asked for again at the next reading: its code may have been lost on the way, flate.mjs)
+    const p = openDevnetBook(devnetPlay, a).then(b => { if (devnetBookOpening?.p === p) devnetBook = b; return b; }, () => { if (devnetBookOpening?.p === p) devnetBookOpening = null; return null; });
     devnetBookOpening = { wallet: a, p };
   }
   const b = devnetBook?.wallet === a ? devnetBook : await devnetBookOpening.p;

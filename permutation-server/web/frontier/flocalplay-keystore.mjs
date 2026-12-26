@@ -20,6 +20,8 @@
 // by a non-extractable AES-GCM key kept in IndexedDB), dfinity/icp-js-core `identity/ecdsa.ts` (non-extractable by
 // default), anza-xyz/wallet-adapter `unsafe-burner` (memory-only keypair: the baseline this replaces for TEST worlds).
 
+import { latePart } from './flate.mjs';
+
 export const KEYSTORE_DB = 'wylls-local-play-test-v1';
 export const KEYSTORE_VERSION = 1;
 const WALLETS = 'wallets', SECRETS = 'secrets';
@@ -103,4 +105,8 @@ export const bookScope = (scope, address) => `${scope}|book|${address}`;
  * browser → `{storage, flush}` (fsealedbook.mjs, loaded with the first book). `storage` is the loaded book: open this
  * BEFORE the page boots and await it.
  */
-export const openSealedBook = async (store, scope, address, options) => (await import('./fsealedbook.mjs')).openSealedBook(store, bookScope(scope, address), options);
+export async function openSealedBook(store, scope, address, options) {
+  const m = await bookCode();
+  return m ? m.openSealedBook(store, bookScope(scope, address), options) : fail('NoIndexedDB', 'the code of the march book did not load');
+}
+const bookCode = latePart('the march book', () => import('./fsealedbook.mjs'), () => import('./fsealedbook.mjs?retry=1'), () => import('./fsealedbook.mjs?retry=2'));

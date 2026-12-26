@@ -35,7 +35,8 @@ import { toBase64 } from '../sdk/bytes.mjs';
 
 addEnglish({ 'frontier-march': marchEn });
 
-const fail = code => { throw Object.assign(new Error(code), { code }); };
+const refusal = code => Object.assign(new Error(code), { code });
+const fail = code => { throw refusal(code); };
 const check = (ok, code) => { if (!ok) fail(code); };
 const object = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 const address = v => { try { const b = decode(v); return typeof v === 'string' && v.length <= 44 && b.length === 32 && encode(b) === v; } catch { return false; } };
@@ -102,7 +103,7 @@ const answerIn = (e, end) => (ON_ITS_WAY.includes(e?.state) ? (e.state === 'sett
  * (`FS.compose`); `tell`: the page's notice, which also draws the card again. Another army's card, opened meanwhile, has no say.
  */
 export function guestSend(c, FS, tell) {
-  const stop = new AbortController(), stopped = () => Object.assign(new Error('MarchStopped'), { code: 'MarchStopped' });
+  const stop = new AbortController(), stopped = () => refusal('MarchStopped');
   let left = null;
   return Object.freeze({
     get left() { return left; },

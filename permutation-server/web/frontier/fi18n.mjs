@@ -267,6 +267,8 @@ const CLIENT_TEXT = {
   BrowserKeyNoEd25519: () => L`このブラウザは、参加に必要な署名の機能（Ed25519）に対応していません。Chrome または Edge 137 以降、Firefox 129 以降、Safari 17 以降で開いてください。`,
   BrowserKeyStoredKeyInvalid: () => L`このブラウザに残っている鍵を読めませんでした。何も送っていません。`,
   BrowserKeyFailed: () => L`このブラウザの鍵を用意できませんでした。読み込み直してから、もう一度押してください。何も送っていません。`,
+  // (launch-lane3: a file of the page that was lost on the way, flate.mjs)
+  PagePart: () => L`ページの一部を読み込めませんでした。電波のよいところで読み込み直してから、もう一度押してください。`,
   BrowserKeyScope: () => L`このブラウザの鍵は、この世界のものではありません。何も送っていません。`,
   BrowserKeyCluster: () => L`このブラウザの鍵は、devnet の世界でだけ使えます。何も送っていません。`,
   BrowserKeyAccount: () => L`このブラウザの鍵のものではない署名を求められたので、署名しませんでした。`,

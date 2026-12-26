@@ -3,6 +3,7 @@
 // not to throw the page's data away, says so where a browser does it by itself, and warns inside another app's screen, whose
 // data an ordinary browser never sees.
 // This is the part of the first load; what the start screen says of it is fkeepvillage-text.mjs. No key, no chain.
+import { latePart } from './flate.mjs';
 
 /**
  * Ask the browser to keep this page's data (StorageManager.persist). → 'kept' | 'not-kept' | 'unknown' (no such request here,
@@ -20,10 +21,10 @@ export async function askToKeep({ storage = globalThis.navigator?.storage, ua = 
 
 /** What the start screen says of it: `html(g)` under the start button, `above(g)` over the nations (fkeepvillage-text.mjs writes itself in); until then the one old line stands (screens/join.mjs guestJoin). `draw`: draw again. */
 export const keepNotes = {};
-let asked = null;
+const words = latePart('what the start screen says of keeping a village', () => import('./fkeepvillage-text.mjs'), () => import('./fkeepvillage-text.mjs?retry=1'), () => import('./fkeepvillage-text.mjs?retry=2'));
 /** Bring that file: as a real world's page starts, and again at the start screen's next question if it failed. Never in the walletless demo, which keeps no village. `then`: draw again. */
 export function loadKeepNotes(then = null) {
   if (globalThis.__wyllsDemo || keepNotes.html) return null;
   keepNotes.draw = then;
-  return asked ??= import('./fkeepvillage-text.mjs').then(() => { then?.(); }, e => { asked = null; console.error('frontier keep notes:', e); });
+  return words(then);
 }

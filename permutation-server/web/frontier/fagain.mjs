@@ -4,7 +4,8 @@
 // A refusal can come long before a day's limit is reached — the gateway shares the last places out —, so the time is
 // always the gateway's own word: the page never makes one up from "today" or "midnight".
 // The sentences themselves are in fagain-text.mjs, which comes later (loadAgainTexts): the first load holds what decides,
-// not what is said. No import here.
+// not what is said.
+import { latePart } from './flate.mjs';
 
 /** A shorter wait is said in seconds, a longer one by the clock. */
 const SOON_S = 60;
@@ -34,9 +35,6 @@ export const waitNamed = r => againAt(r) !== null || (whole(r?.retryIn) ?? 0) > 
 
 /** What fagain-text.mjs says, once it is here (it writes itself in); until then every text is the one the code had before. */
 export const againTexts = {};
-let asked = null;
+const texts = latePart('what a refusal says of the time', () => import('./fagain-text.mjs'), () => import('./fagain-text.mjs?retry=1'), () => import('./fagain-text.mjs?retry=2'));
 /** Bring the sentences: at the start of a real world's page, and again at a refusal if that failed. Never in the walletless demo, which meets no operator. `then`: draw again. */
-export function loadAgainTexts(then = null) {
-  if (globalThis.__wyllsDemo || againTexts.refusedNow) return null;
-  return asked ??= import('./fagain-text.mjs').then(() => { then?.(); }, e => { asked = null; console.error('frontier again texts:', e); });
-}
+export const loadAgainTexts = (then = null) => (globalThis.__wyllsDemo || againTexts.refusedNow ? null : texts(then));
