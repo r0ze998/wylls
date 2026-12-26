@@ -663,13 +663,8 @@ async fn an_unreadable_or_other_node_confirms_nothing() {
     let n = Node::new("run1", &ledger());
     let url = start(n.clone()).await;
     let fa = archive(&tmp("ua"), &url, a(), Some("run1")).await.unwrap();
-    let dead = {
-        let l = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let addr = l.local_addr().unwrap();
-        drop(l);
-        format!("http://{addr}")
-    };
-    let why = findex::ledger::check_node(&dead, &[part("A", &fa)]).await;
+    let dead = "http://127.0.0.1:1";
+    let why = findex::ledger::check_node(dead, &[part("A", &fa)]).await;
     assert!(says(&why, "could not be read"), "{why:?}");
     n.reset("run2", &ledger());
     let why = findex::ledger::check_node(&url, &[part("A", &fa)]).await;

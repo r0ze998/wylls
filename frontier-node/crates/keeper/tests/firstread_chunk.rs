@@ -165,6 +165,9 @@ fn serve(port: u16, c: Arc<Chain>) {
                     len = v.trim().parse().unwrap();
                 }
             }
+            if len == 0 {
+                continue; // (closed before it asked anything)
+            }
             let mut body = vec![0; len];
             if r.read_exact(&mut body).is_err() {
                 continue;
