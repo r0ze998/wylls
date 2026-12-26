@@ -216,12 +216,16 @@ const order = ['pick', 'urgent', 'guide', 'village', 'march', 'todo', 'path', 'p
 let lastT = -1, g = await goal();
 for (let k = 0; k < 110 && !g.result; k++) {
   s = await steps();
-  const ranks = s.map(x => order.indexOf(x.kind));
-  if (JSON.stringify(ranks) !== JSON.stringify([...ranks].sort((a, b) => a - b))) check(false, `T${g.war.T}: steps out of order: ${s.map(x => x.kind).join()}`);
+  // (lane6: a suggestion that stood first for four turns and was not followed stands behind the others for three — nextbtn.mjs
+  //  standDown — so the list is at most TWO runs, each of them in r0ze's order)
+  const ranks = s.map(x => order.indexOf(x.kind)), falls = ranks.filter((x, i) => i > 0 && x < ranks[i - 1]).length;
+  if (falls > 1) check(false, `T${g.war.T}: steps out of order: ${s.map(x => x.kind).join()}`);
   // (read at once: the button, its count and the steps of the same poll)
-  const b = await page.evaluate(() => { const e = document.getElementById('war-next'), st = globalThis.__wyllsNext.steps(); return { label: e.querySelector('.nb-t')?.textContent ?? '', more: Number(e.dataset.nbMore), moreText: e.querySelector('.nb-more')?.textContent ?? '', first: st[0] ?? null, n: st.filter((x, i) => i > 0 && x.kind !== 'watch').length, hidden: e.hidden }; });
+  const b = await page.evaluate(() => { const e = document.getElementById('war-next'), st = globalThis.__wyllsNext.steps(); return { label: e.querySelector('.nb-t')?.textContent ?? '', more: Number(e.dataset.nbMore), name: e.getAttribute('aria-label') ?? '', badge: !!e.querySelector('.nb-more'), first: st[0] ?? null, n: st.filter((x, i) => i > 0 && x.kind !== 'watch').length, hidden: e.hidden }; });
   if (b.first && !b.hidden && b.label !== (b.first.label[opt.lang] ?? b.first.label.en)) check(false, `T${g.war.T}: the button says "${b.label}", the first step is "${b.first.label[opt.lang]}"`);
-  if (b.more > 0 && b.moreText !== (JA ? `ほか ${b.more}` : `${b.more} more`)) check(false, `T${g.war.T}: the count says "${b.moreText}" for ${b.more}`);
+  // (ui-trim-1217, owner r0ze 2026-12-17: no count on the button; its name for a screen reader says it)
+  if (b.badge) check(false, `T${g.war.T}: a count stands on the button`);
+  if (!b.hidden && b.more > 0 && !b.name.endsWith(JA ? `（ほか ${b.more}）` : ` (${b.more} more waiting)`)) check(false, `T${g.war.T}: the button's name says "${b.name}" for ${b.more} more`);
   if (b.first && b.first.kind !== 'watch' && b.more !== b.n) check(false, `T${g.war.T}: the count ${b.more} is not the ${b.n} other things waiting`);
   if (s[0] && !covered.has(keyOf(s[0]))) { await pressStep(s[0], 'button'); await tidy(); }
   for (const x of s.slice(1)) if (!covered.has(keyOf(x))) { await pressStep(x, 'row'); await tidy(); }
