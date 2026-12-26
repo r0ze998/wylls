@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use fclient::beacon;
 use fclient::ix::BeaconArg;
-use fclient::ports::DrandPort;
+use fclient::ports::{Beacon, DrandPort};
 
 pub struct Rounds {
     pub pk96: [u8; 96],
@@ -25,6 +25,11 @@ pub struct Rounds {
     /// Rounds served and verified.
     pub fetched: u64,
     keep: usize,
+    /// keeper-pace (tests only): take every served round as verified, with
+    /// empty hints. A key-free test of thousands of turns has no beacon
+    /// anybody signed; nothing in it checks one.
+    #[cfg(test)]
+    pub(crate) unchecked: bool,
 }
 
 impl Rounds {
@@ -36,6 +41,8 @@ impl Rounds {
             bad: 0,
             fetched: 0,
             keep: 4_096,
+            #[cfg(test)]
+            unchecked: false,
         }
     }
 
@@ -61,6 +68,20 @@ impl Rounds {
         self.cache.insert(arg.round, arg);
     }
 
+    /// The served round `b` as an instruction carries it, if it is round
+    /// `r` and verifies.
+    fn verified(&self, r: u64, b: &Beacon) -> Option<BeaconArg> {
+        #[cfg(test)]
+        if self.unchecked {
+            return Some(BeaconArg {
+                round: r,
+                sig48: b.sig48,
+                hints: vec![0; fclient::ix::HINTS_LEN],
+            });
+        }
+        (b.round == r && beacon::verify(r, &b.sig48, &self.pk96)).then(|| beacon::beacon_arg(b))
+    }
+
     /// The verified round `r`, if published.
     pub async fn get<D: DrandPort>(&mut self, drand: &D, r: u64, slot: u64) -> Option<BeaconArg> {
         if let Some(a) = self.cache.get(&r) {
@@ -71,11 +92,10 @@ impl Rounds {
         }
         self.asked.insert(r, slot);
         let b = drand.round(r).await.ok().flatten()?;
-        if b.round != r || !beacon::verify(r, &b.sig48, &self.pk96) {
+        let Some(arg) = self.verified(r, &b) else {
             self.bad += 1;
             return None;
-        }
-        let arg = beacon::beacon_arg(&b);
+        };
         self.fetched += 1;
         self.asked.remove(&r);
         self.cache.insert(r, arg.clone());

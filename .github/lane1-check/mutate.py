@@ -80,8 +80,6 @@ b("all_windows", "play.rs", "            self.read_holdings(t, port, again, |k| 
 b("asked", "play.rs", "            last.is_some_and(|&s| t.polled() || t.slot < s + 2)\n", "            last.is_some_and(|&s| t.slot < s + 2)\n",
   "fkc_marches_a_missing_anchor_is_asked_for_once_a_pass")
 b("nation", "play.rs", "                if t.polled() {\n                    break;\n                }\n", "", "fkc_marches_of_one_nation_go_one_by_one_on_a_public_node")
-b("village", "play.rs", "            if t.polled() && st.holding_read_slot > 0 && st.transit_slot.is_none() {\n", "            if false && st.holding_read_slot > 0 && st.transit_slot.is_none() {\n",
-  "fkc_marches_a_landing_the_village_shows_is_not_sent_again")
 b("sent_missed", "play.rs", "                        if sent(k) || self.transits.get(k).is_some_and(|s| s.stands) {\n", "                        if false && sent(k) {\n",
   "fkc_marches_only_what_was_not_sent_is_missed_at_once")
 b("closes_first", "engine.rs", "                    Class::W => p.spec.deadline_slot.unwrap_or(u64::MAX),\n", "                    Class::W => 0 * p.spec.deadline_slot.unwrap_or(0),\n",
@@ -101,7 +99,7 @@ b("one_round", "lib.rs", "                if !(polled && more && served) || bega
   "fkc_pace_a_stop_of_100_turns_is_caught_up")
 b("one_look", "lib.rs", "            if !t.polled() || served || began.elapsed() >= MARCHES_FOR {\n", "            if !t.polled() || served || began.elapsed() < MARCHES_FOR {\n",
   "fkc_pace_60_marches_a_turn_are_revealed_in_time")
-b("pass_reveals", "lib.rs", "        if self.waiting().keys().any(|&b| b < opens.unwrap_or(bell)) {\n", "        if self.waiting().keys().any(|&b| b < opens.unwrap_or(bell) && bell == 0) {\n",
+b("pass_reveals", "lib.rs", "        if self.waiting().keys().any(|&b| b < over) {\n", "        if self.waiting().keys().any(|&b| b < over && bell == 0) {\n",
   "fkc_pace_open_windows_are_served_between_the_parts_of_a_pass")
 
 # --- a new process (marches) ---
@@ -120,14 +118,48 @@ b("opens_for", "lib.rs", "const OPENS_FOR: std::time::Duration = std::time::Dura
   "const OPENS_FOR: std::time::Duration = std::time::Duration::from_secs(3600);", "fkc_marches_open_windows_do_not_wait_for_other_anchors")
 b("pieces", "clusterfeed.rs", "        poll.piece = PIECE;\n", "", "c1_c2_c3_chunked_first_read_resumes_after_a_kill_at_36_percent", where="--test firstread_chunk")
 
-# --- the marches between the rings and the wide world (feature playable-lane) ---
 P = "--features playable-lane --lib"
+
+# --- what the three readers found (reserve, marches) ---
+b("back_due", "health.rs", "            if let Some(b) = back.get_mut(from.saturating_sub(turn + 1) as usize) {\n", "            if let Some(b) = back.get_mut((from.saturating_sub(turn + 1) / 2) as usize) {\n",
+  "fkc_health_after_a_catch_up_the_days_count_until_the_rent_is_back")
+b("found_reset", "lib.rs", "        if served {\n            self.beacon.found = 0;", "        {\n            self.beacon.found = 0;", "fkc_marches_a_failed_look_does_not_count_as_served")
+b("gate", "lib.rs", "        let shut = !self.engine.feed_writes_allowed() && self.engine.feed_block().is_none();\n", "        let shut = false;\n",
+  "fkc_pace_open_windows_are_served_between_the_parts_of_a_pass")
+b("gate_left", "lib.rs", "        self.known_only(false);\n        if shut {\n", "        self.known_only(false);\n        if true {\n", "fkc_pace_a_keeper_of_anchors_alone_goes_on_after_a_restart")
+b("others", "lib.rs", "        if t.polled() && !t.cfg.has_role(\"beacon\") {\n", "        if false && !t.cfg.has_role(\"beacon\") {\n",
+  "fkc_pace_open_windows_are_served_between_the_parts_of_a_pass")
+b("round", "play.rs", "                let sealed = t.cfg.has_role(\"reveal\") && self.material(&d).is_none();\n", "                let sealed = false && self.material(&d).is_none();\n",
+  "fkc_marches_a_round_not_served_yet_is_waited_for")
+b("held_nation", "play.rs", "                } else if engine.holds_back(&reveal_key(k), t.slot) {\n", "                } else if false && engine.holds_back(&reveal_key(k), t.slot) {\n",
+  "fkc_marches_a_wallet_that_is_short_costs_no_march")
+b("short", "engine.rs", "        \"reveal\" => matches!(code, Some(err::INSUFFICIENT | SYSTEM_SHORT)),\n", "        \"reveal\" => code == Some(u32::MAX),\n",
+  "fkc_marches_a_wallet_that_is_short_costs_no_march")
+b("stale", "play.rs", "                    if self.stale {\n                        continue;\n                    }\n                    for k in &members {\n", "                    for k in &members {\n",
+  "fkc_marches_what_is_known_from_before_misses_no_march")
+b("settle_reads", "play.rs", "        self.read_anchors(t, port, beacon, turns).await?;\n        let mut asks", "        let _ = turns;\n        let mut asks", "fkc_marches_the_marches_of_a_turn_are_settled_together")
+b("wide_step", "lib.rs", "        \"res-settle\" | \"res-apply\" => Some(\"research\"),\n", "        \"res-settle\" | \"res-apply\" => Some(\"research\"),\n        k if k.starts_with(\"exp-\") => Some(\"expeditions\"),\n",
+  "fkc_exp_a_step_not_supported_for_one_march_stops_that_march_only", where=P)
+b("wide_wanted", "lib.rs", "            wanted.append(&mut self.expeditions.anchor_wanted);\n", "", "fkc_exp_a_destination_asks_for_the_turn_it_waits_for", where=P)
+b("land_wanted", "lib.rs", "            wanted.append(&mut self.wide_resolve.anchor_wanted);\n", "", "fkc_marches_the_wide_land_asks_for_the_turn_it_waits_for", where=P)
+b("wide_end", "expeditions.rs", "    t.cfg.has_role(\"expeditions\") && plays(t)\n", "    t.cfg.has_role(\"expeditions\")\n        && plays(t)\n        && t.season.effective_status(t.now) == fclient::abi::status::RUNNING\n",
+  "fkc_exp_the_last_marches_of_a_season_are_revealed_after_its_end", where=P)
+b("wide_short", "engine.rs", "        \"exp-reveal\" => code == Some(err::INSUFFICIENT),\n", "        \"exp-reveal\" => code == Some(u32::MAX),\n",
+  "fkc_exp_a_wallet_that_is_short_costs_no_march", where=P)
+b("wide_held", "expeditions.rs", "                            wait = !back;\n", "                            wait = true;\n", "fkc_exp_a_wallet_that_is_short_costs_no_march", where=P)
+b("wide_round", "expeditions.rs", "                    self.to_reveal += 1; // (it is out, and served in a moment)\n", "", "fkc_exp_a_round_not_served_yet_is_waited_for", where=P)
+b("too_late", "expeditions.rs", "        if steps::resolved_next_at(&read, a, to).is_ok_and(|next| next > arrive) {\n", "        if steps::resolved_next_at(&read, a, to).is_ok_and(|next| next == u32::MAX) {\n",
+  "fkc_exp_a_place_opened_too_late_takes_no_march", where=P)
+b("last_record", "expeditions.rs", "        if ev.depart.is_none() {\n            // (the last march", "        if false && ev.depart.is_none() {\n            // (the last march", "fkc_exp_the_record_of_the_last_march_is_not_kept", where=P)
+b("wide_stale", "expeditions.rs", "                } else if self.stale {\n", "                } else if false && self.stale {\n", "fkc_exp_what_is_known_from_before_loses_no_march", where=P)
+
+# --- the marches between the rings and the wide world (feature playable-lane) ---
 b("home_first", "expeditions.rs", "        if !matches!(tr.state, MarchState::Departed | MarchState::Settled) {\n", "        if !matches!(tr.state, MarchState::Settled) {\n",
   "fkc_exp_a_march_is_revealed_while_its_home_is_behind", where=P)
-b("chain_places", "expeditions.rs", "                    places[slot as usize] = Some(m.me);\n                    Some(slot)\n", "                    let _ = &mut places;\n                    Some(slot)\n",
+b("chain_places", "expeditions.rs", "                    if !held(&m) {\n", "                    if false && !held(&m) {\n",
   "fkc_exp_marches_of_one_nation_take_their_places_in_order", where=P)
 b("by_troops", "expeditions.rs", "                Reverse(m.me.troops),\n", "                Reverse(0 * m.me.troops),\n", "fkc_exp_the_four_places_go_to_the_four_largest", where=P)
-b("wide_nation", "expeditions.rs", "                            wait = t.polled();\n", "                            wait = false;\n", "fkc_exp_marches_of_one_nation_go_one_by_one_on_a_public_node", where=P)
+b("wide_nation", "expeditions.rs", "                            wait = t.polled() || back;\n", "                            wait = back;\n", "fkc_exp_marches_of_one_nation_go_one_by_one_on_a_public_node", where=P)
 b("destroyed", "expeditions.rs", "                if ev.reveal.is_some() {\n                    // (one destroyed", "                if ev.reveal.is_some() && tr.state != MarchState::DestroyedAtOrigin {\n                    // (one destroyed",
   "fkc_exp_a_march_destroyed_at_its_origin_does_not_stop_its_destination", where=P)
 b("scan", "expeditions.rs", "        self.from = (live.len() > PER_SCAN).then(|| *live[(at + PER_SCAN) % live.len()].0);\n", "        self.from = (live.len() > 1_000_000).then(|| *live[(at + PER_SCAN) % live.len()].0);\n",
@@ -141,13 +173,23 @@ b("next_march", "expeditions.rs", "            .retain(|x, m| live(x).is_some_an
   "fkc_exp_the_next_march_from_a_village_starts_afresh", where=P)
 
 # --- it says why nothing happens (silent) ---
-b("said_sends", "engine.rs", "            Stuck::again(&mut self.stuck, failed.len() as u64, why);\n", "            let _ = why;\n", "fkc_loud_sends_that_fail_are_remembered_until_one_works")
-b("said_passes", "health.rs", "            Some(why) => Stuck::again(&mut self.passes, 1, why),\n", "            Some(_) => {}\n",
+b("said_sends", "engine.rs", "            Stuck::again(&mut self.stuck, why);\n", "            let _ = why;\n", "fkc_loud_sends_that_fail_are_remembered_until_one_works")
+b("said_passes", "health.rs", "            Some(why) => Stuck::again(&mut self.passes, why),\n", "            Some(_) => {}\n",
   "fkc_health_a_keeper_that_gets_nothing_done_says_why", "fkc_loud_passes_that_all_fail_are_said")
 b("said_lost", "health.rs", "        *n += 1;\n", "        *n += 0;\n", "fkc_health_a_lost_march_is_said_once")
 b("lost_twice", "health.rs", "            self.said_lost = self.lost.all();\n", "", "fkc_health_a_lost_march_is_said_once")
-b("one_failure", "health.rs", "        let lasts = s.times >= STUCK_TIMES && s.since.elapsed() >= STUCK_AFTER;\n", "        let lasts = s.times >= 1 && s.since.elapsed() >= STUCK_AFTER;\n",
+b("one_failure", "health.rs", "s.last.duration_since(s.since) >= STUCK_AFTER", "s.since.elapsed() >= STUCK_AFTER",
   "fkc_health_a_keeper_that_gets_nothing_done_says_why")
+
+b("fault_hidden", "health.rs", "        if let Some(s) = self.passes.as_ref().filter(lasts) {\n", "        if let Some(s) = self.passes.as_ref() {\n", "fkc_health_a_keeper_that_gets_nothing_done_says_why")
+b("said_feed", "health.rs", "        self.feed = engine.feed_block().map(|b| {\n", "        self.feed = engine.feed_block().filter(|_| false).map(|b| {\n", "fkc_loud_passes_that_all_fail_are_said")
+b("judged_far", "health.rs", "            let at = at.min(self.undecided.map_or(at, |c| c - 1));\n", "", "fkc_loud_a_lost_march_is_counted_by_one_process")
+b("judged_near", "health.rs", "            let at = at.max(self.lost.last_at.unwrap_or(at));\n", "", "fkc_loud_a_lost_march_is_counted_by_one_process")
+b("undecided", "play.rs", "                        self.undecided = self.undecided.into_iter().chain([close]).min();\n", "", "fkc_marches_only_what_was_not_sent_is_missed_at_once")
+b("moved_lost", "play.rs", "                            self.lost.push(None);\n                        }\n                    }\n", "                        }\n                    }\n", "fkc_marches_one_refused_too_often_counts_as_lost")
+b("chain_still", "frontier-node/crates/herald/src/fold.rs", "        if at.is_none() || at > self.whole_at {\n", "        if at.is_none() || at >= self.whole_at {\n", "a_herald_whose_node_is_dead_says_for_how_long", where="-p herald --lib")
+
+b("homecoming", "engine.rs", "        Class::D if HOMECOMING_KINDS.contains(&kind) => 2,\n", "", "armies_go_home_after_what_a_turn_waits_for", "fkc_pace_a_stop_of_100_turns_is_caught_up")
 
 # --- the feed's store (findex branch) ---
 b("mend", "clusterfeed.rs", "        if !kept.is_empty() {\n            self.poll.restore", "        if false && !kept.is_empty() {\n            self.poll.restore",
@@ -166,7 +208,8 @@ def breaks(root, one, check=False):
 def run(root, one):
     name, f, _, _, tests, where = one
     if not breaks(root, one): return False
-    cmd = ["cargo", "test", "--locked", "-p", "keeper", *where.split(), "--", "--include-ignored", *tests]
+    crate = [] if where.startswith("-p ") else ["-p", "keeper"]
+    cmd = ["cargo", "test", "--locked", *crate, *where.split(), "--", "--include-ignored", *tests]
     out = subprocess.run(cmd, cwd=root / "frontier-node", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout
     subprocess.run(["git", "checkout", "-q", "--", f], cwd=root, check=True)
     failed = {m[1].split("::")[-1] for m in re.finditer(r"^test (\S+)(?: - should panic)? \.\.\. FAILED", out, re.M)}

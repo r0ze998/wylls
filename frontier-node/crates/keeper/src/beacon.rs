@@ -26,10 +26,30 @@
 //!   posts, as far back as [`keep_bells`] keeps them. Read only: a bell
 //!   back there with no anchor is archived or was never posted, and is
 //!   not posted by the scan.
+//! - **A new process on a public node** (keeper-marches): in a world older
+//!   than two days those reads are 186 calls (`float_scan_keyfree.rs`), three
+//!   to four minutes in front of everything else, and the windows the last
+//!   process had opened closed meanwhile. There the first scan goes back from
+//!   the newest bell only to the first [`FIRST_SCAN`] bells whose anchors are
+//!   all there, and the float scan, with the caches and the nonces it has to
+//!   look for, is done at the end of the passes, about ten calls in each
+//!   ([`BeaconDuty::look_behind`]).
 //! - **Backfill** (keeper-skip-fix): an ended bell behind the window whose
 //!   anchor a province needs ([`BeaconDuty::wanted`], from the play duty)
 //!   and that is neither posted nor archived is posted late, with the
 //!   holes of the next [`BACKFILL_AHEAD`] bells of its region.
+//! - **Catching up** (keeper-pace): an anchor opens the reveal window of
+//!   the marches that arrive in its bell, and one not revealed in it loses
+//!   half its troops. A keeper that was away first has to read which
+//!   marches are in the air. So the anchors of older bells go out after the
+//!   pass has read the feed ([`BeaconDuty::plan_late`]), [`LATE_BELLS`] in a
+//!   pass, as many as it can settle, and no more of them together than
+//!   [`OPEN_MARCHES`] marches wait for. Their seeds follow
+//!   [`LATE_SEEDS`] at a time, those a duty waits for first. The newest
+//!   bells' go out at the start of a pass ([`BeaconDuty::plan_now`]) where
+//!   the feed is quick to read ([`BeaconDuty::hold`]), elsewhere when the
+//!   bell ends, if the marches that arrive in it are known by then
+//!   ([`BeaconDuty::plan_ended`]).
 //!
 //! Every rule time comes from the chain's Clock (the `now` of the tick).
 //! No anchor is planned for a bell at or after the season's `end_bell`
@@ -41,7 +61,7 @@ use std::sync::Arc;
 use rand::seq::SliceRandom;
 use solana_address::Address;
 
-use fclient::abi::{tag, Class};
+use fclient::abi::{tag, Class, BELL_SECS};
 use fclient::addr::archive_part;
 use fclient::decode::{AnchorArchive, BeaconLog, BellAnchor, SeedCache};
 use fclient::ix;
@@ -49,6 +69,7 @@ use fclient::ports::{ChainPort, DrandPort, PortResult};
 
 use crate::engine::{BuildCtx, CancelReason, Engine, WriteSpec};
 use crate::journal::Journal;
+use crate::reads::fetch;
 use crate::rounds::Rounds;
 use crate::Tick;
 
@@ -65,10 +86,18 @@ const FLOAT_KEYS_PER_TICK: usize = 8_192;
 /// landing), plus a margin for the archive itself. Never less than
 /// `rescan_bells` (an operator looking for older float raises that).
 pub fn keep_bells(archive_after: u32, rescan_bells: u32) -> u32 {
-    (archive_after.div_ceil(fclient::abi::BELL_SECS as u32) + SCAN_BELLS + ARCHIVE_MARGIN_BELLS)
-        .max(rescan_bells)
+    (archive_after.div_ceil(BELL_SECS as u32) + SCAN_BELLS + ARCHIVE_MARGIN_BELLS).max(rescan_bells)
 }
 const ARCHIVE_MARGIN_BELLS: u32 = 32;
+/// keeper-marches: how many bells the first scan of a new process goes back at
+/// a time on a public node: with 16 regions one call.
+pub const FIRST_SCAN: u32 = 6;
+/// keeper-marches: how many addresses one [`BeaconDuty::look_behind`] reads of
+/// each kind: five calls.
+const BEHIND_KEYS: usize = 500;
+/// keeper-marches: and how many of them if it looks for caches nobody has a
+/// record of (256 nonces for one anchor).
+const BEHIND_PROBES: usize = 1_024;
 /// Nonces a seed write may rotate through.
 const NONCES: usize = 8;
 /// Cache addresses probed per tick for anchors whose cache this process
@@ -84,6 +113,24 @@ pub const BACKFILL_AHEAD: u32 = 48;
 /// passes, and a backfill write's mask is checked only against regions
 /// read in the same tick).
 pub const BACKFILL_REGIONS_PER_TICK: usize = 16;
+/// keeper-pace: the newest ended bells; the anchors and seeds of older ones
+/// are the work of a catch-up.
+pub const FRESH_BELLS: u32 = 2;
+/// keeper-pace: older bells whose anchors are in work at a time. On a public
+/// RPC the anchors of 12 bells take a pass about 45 s, a small part of their
+/// reveal window; the pass then settles the 12 bells.
+pub const LATE_BELLS: usize = 12;
+/// keeper-marches: at most so many marches have their windows opened together
+/// (one bell's always go together); the next ones follow when these are
+/// revealed ([`BeaconDuty::more`]). With the reads around them a public RPC
+/// takes a Reveal in two to three seconds, and now and then none for ten: in
+/// 24 long stops (the runs of `crate::pace`) the last of 30 stood in its place
+/// 201 s after its anchor, the last of 48 243 s, and the window closes
+/// after 300. Catching up takes about as long with either.
+pub const OPEN_MARCHES: usize = 30;
+/// keeper-pace: seeds of older bells in work at a time. Only contested
+/// provinces, tickets and (two days later) the archive need them.
+pub const LATE_SEEDS: usize = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CacheInfo {
@@ -139,6 +186,7 @@ fn parse_multi_key(k: &str) -> Option<(u32, usize, Option<u16>)> {
     };
     it.next().is_none().then_some((b, c, m))
 }
+
 /// One key per nonce, so the journal names the cache address each
 /// version targeted (a restart finds its caches without probing).
 pub fn seed_key(b: u32, r: u8, nonce: u8) -> String {
@@ -198,6 +246,30 @@ pub struct BeaconDuty {
     pub backfill_planned: u64,
     /// keeper-stall2: pending backfill writes dropped for a stale mask.
     pub backfill_dropped: u64,
+    /// keeper-pace: the bells of the scan window below this were read once.
+    looked_to: u32,
+    /// keeper-pace: the first bell whose anchors, and whose seeds, belong to
+    /// the start of a pass.
+    fresh: (u32, u32),
+    /// keeper-pace: the newest anchors wait for the feed read, too: always
+    /// where a public node is polled for it, elsewhere in the first pass and
+    /// after one that did not read it. Such a pass may come to its reveals
+    /// only after their window.
+    pub hold: bool,
+    /// keeper-pace: anchors found on chain since the keeper last took this:
+    /// their windows may be running and nobody has revealed for them yet.
+    pub found: usize,
+    /// keeper-pace: seeds a duty asked for in the last pass and nobody has
+    /// posted yet ([`crate::seeds::SeedFinder::waited`]).
+    pub seeds_waited: BTreeSet<(u32, u8)>,
+    /// keeper-marches: how many marches wait for the anchor of each bell, and
+    /// those of the bells in work: 0 again when they are revealed.
+    pub marches: BTreeMap<u32, usize>,
+    pub opening: usize,
+    /// How many older bells this pass still takes in work ([`LATE_BELLS`]).
+    room: usize,
+    /// Whether the last plan left a bell out because of [`Self::opening`].
+    pub more: bool,
 }
 
 impl BeaconDuty {
@@ -224,6 +296,15 @@ impl BeaconDuty {
             backfill_read: 0,
             backfill_planned: 0,
             backfill_dropped: 0,
+            looked_to: 0,
+            fresh: (0, 0),
+            hold: false,
+            found: 0,
+            marches: BTreeMap::new(),
+            opening: 0,
+            room: LATE_BELLS,
+            more: false,
+            seeds_waited: BTreeSet::new(),
         }
     }
 
@@ -244,8 +325,36 @@ impl BeaconDuty {
             .collect()
     }
 
-    /// Plans anchors, seed caches and beacon-log posts for this tick.
+    /// [`Self::plan_now`] and [`Self::plan_late`] in one: a pass that reads
+    /// no feed.
     pub async fn plan<P: ChainPort, D: DrandPort>(
+        &mut self,
+        t: &Tick<'_>,
+        port: &P,
+        drand: &D,
+        rounds: &mut Rounds,
+        engine: &mut Engine,
+        journal: Option<&Journal>,
+    ) -> PortResult<()> {
+        self.plan_now(t, port, drand, rounds, engine, journal)
+            .await?;
+        self.plan_late(t, port, drand, rounds, engine).await
+    }
+
+    /// Whether a write of this duty goes out at the start of a pass. The
+    /// others wait for the feed read (anchors) and for the game's own writes
+    /// (seeds).
+    pub fn goes_first(&self, w: &WriteSpec) -> bool {
+        let bell = w.bell.unwrap_or(u32::MAX);
+        match w.kind {
+            "seed" => bell >= self.fresh.1,
+            _ => !self.hold && bell >= self.fresh.0,
+        }
+    }
+
+    /// The start of a pass: the newest bells' anchors and seeds, and the
+    /// beacon logs.
+    pub async fn plan_now<P: ChainPort, D: DrandPort>(
         &mut self,
         t: &Tick<'_>,
         port: &P,
@@ -257,9 +366,9 @@ impl BeaconDuty {
         let Some(b_now) = t.clock.bell_at(t.now) else {
             return Ok(());
         };
+        (self.opening, self.room) = (0, LATE_BELLS);
         let skipped = self.skipped.len();
-        self.anchors_plan(t, b_now, port, drand, rounds, engine)
-            .await?;
+        self.plan_ended(t, port, drand, rounds, engine).await?;
         if let Some(j) = journal {
             for (from, to) in &self.skipped[skipped..] {
                 let _ = j.alert(
@@ -271,10 +380,18 @@ impl BeaconDuty {
         }
         // Nothing of the game waits for the float: a failed read is tried
         // again next tick, and this tick's anchors and seeds still go out.
+        // (On a public node it has its place at the end of a pass:
+        // [`Self::look_behind`].)
         let keep = keep_bells(t.clock.archive_after, t.cfg.rescan_bells);
-        if t.cfg.has_role("archive") {
+        if t.cfg.has_role("archive") && !t.polled() {
             if let Err(e) = self
-                .float_plan(t, b_now.saturating_sub(keep), port, journal)
+                .float_plan(
+                    t,
+                    b_now.saturating_sub(keep),
+                    port,
+                    journal,
+                    FLOAT_KEYS_PER_TICK,
+                )
                 .await
             {
                 if let Some(j) = journal {
@@ -282,21 +399,216 @@ impl BeaconDuty {
                 }
             }
         }
-        self.seeds_plan(t, port, drand, rounds, engine, journal)
-            .await?;
+        self.caches_read(t, port, engine, journal, false).await?;
+        for (k, round) in self.seeds_due(t) {
+            if k.0 >= self.fresh.1 {
+                self.plan_seed(t, k, round, drand, rounds, engine).await;
+            }
+        }
         self.beacon_log_plan(t, b_now, port, drand, rounds, engine)
             .await?;
         // Keep what the archive duty needs, drop the rest.
         let floor = b_now.saturating_sub(keep);
-        self.anchors.retain(|(b, _), _| *b >= floor);
+        let waited = &self.seeds_waited;
+        let kept = |k: &(u32, u8)| k.0 >= floor || waited.contains(k);
+        self.anchors.retain(|k, _| kept(k));
         self.first_seen.retain(|b, _| *b >= floor);
-        self.probed.retain(|(b, _)| *b >= floor);
-        self.journal_checked.retain(|(b, _)| *b >= floor);
+        self.probed.retain(kept);
+        self.journal_checked.retain(kept);
         self.contested_bells.retain(|b| *b >= floor);
         self.extra_nonces.retain(|(b, _), _| *b >= floor);
         Ok(())
     }
 
+    /// keeper-marches: what a new process on a public node has still to find of
+    /// the bells before its first scan, a part at a time, for the end of a
+    /// pass: first the caches of newer anchors that the journal does not name
+    /// (their seeds are not posted before), then the float scan.
+    pub async fn look_behind<P: ChainPort>(
+        &mut self,
+        t: &Tick<'_>,
+        port: &P,
+        engine: &mut Engine,
+        journal: Option<&Journal>,
+    ) -> PortResult<()> {
+        let Some(b_now) = t.clock.bell_at(t.now).filter(|_| t.polled()) else {
+            return Ok(());
+        };
+        let probed = self.probed.len();
+        self.caches_read(t, port, engine, journal, true).await?;
+        if self.probed.len() > probed || !t.cfg.has_role("archive") || !self.scanning() {
+            return Ok(());
+        }
+        let keep = keep_bells(t.clock.archive_after, t.cfg.rescan_bells);
+        self.float_plan(t, b_now.saturating_sub(keep), port, journal, BEHIND_KEYS)
+            .await?;
+        self.caches_read(t, port, engine, journal, true).await
+    }
+
+    /// Whether the float scan has still bells to read.
+    fn scanning(&self) -> bool {
+        self.float_scan.is_some_and(|(next, to)| next < to)
+    }
+
+    /// The bells whose anchors hold rent now. Those of the last `bells` (the
+    /// archive delay) that nobody has looked at yet count: a keeper posts the
+    /// anchors of every bell.
+    pub fn bells_held(&self, now_bell: Option<u32>, bells: u32) -> u32 {
+        let held = self.anchors.values().filter(|a| !a.archived).count();
+        let known = (held / self.regions.len().max(1)) as u32;
+        let unread = now_bell.map_or(0, |now| {
+            let (next, to) = self.float_scan.unwrap_or((0, now));
+            to.saturating_sub(next.max(now.saturating_sub(bells)))
+        });
+        known + unread
+    }
+
+    /// Reads the anchors of the newest bells that have ended and, unless they
+    /// are held ([`Self::hold`]), plans those that are missing.
+    pub async fn plan_ended<P: ChainPort, D: DrandPort>(
+        &mut self,
+        t: &Tick<'_>,
+        port: &P,
+        drand: &D,
+        rounds: &mut Rounds,
+        engine: &mut Engine,
+    ) -> PortResult<()> {
+        let Some(b_now) = t.clock.bell_at(t.now) else {
+            return Ok(());
+        };
+        let anchors = b_now.min(t.season.end_bell).saturating_sub(FRESH_BELLS);
+        // (a seed is public this much later than its anchor)
+        let later = (t.clock.window(b_now) + t.clock.seed_margin) / BELL_SECS as u32;
+        self.fresh = (anchors, anchors.saturating_sub(later));
+        self.anchors_plan(t, b_now, port, drand, rounds, engine)
+            .await
+    }
+
+    /// keeper-pace: the work of a catch-up, for after the pass has read the
+    /// feed: the anchors of the oldest [`LATE_BELLS`] bells without one
+    /// (first the ones behind the scan window that a province waits for),
+    /// the newest anchors if they were held ([`Self::hold`]), and
+    /// [`LATE_SEEDS`] seeds. A bell or seed whose writes the program refuses
+    /// takes no place of another. keeper-marches: a pass makes such a plan
+    /// again while it says [`Self::more`].
+    pub async fn plan_late<P: ChainPort, D: DrandPort>(
+        &mut self,
+        t: &Tick<'_>,
+        port: &P,
+        drand: &D,
+        rounds: &mut Rounds,
+        engine: &mut Engine,
+    ) -> PortResult<()> {
+        self.more = false;
+        let Some(start) = self.next_bell else {
+            return Ok(()); // `plan_now` has not looked yet
+        };
+        self.anchors_of_waited(t, port).await?;
+        let behind = self
+            .backfill_plan(t, start, port, drand, rounds, engine)
+            .await?;
+        let end = self.looked_to;
+        let late = start..self.fresh.0.min(end);
+        // Those posted in an earlier pass: have they landed?
+        let sent: Vec<u32> = late
+            .clone()
+            .filter(|b| self.first_seen.contains_key(b))
+            .collect();
+        self.read_anchors(t, port, engine, &sent).await?;
+        self.room = self.room.saturating_sub(behind);
+        for b in late {
+            if self.room == 0 {
+                break;
+            }
+            match self.plan_anchors(t, b, drand, rounds, engine).await {
+                None => break,
+                Some(waits) => self.room -= usize::from(waits),
+            }
+        }
+        if self.hold {
+            self.plan_newest(t, drand, rounds, engine).await;
+        }
+        self.advance();
+        let (tracked, mut new): (Vec<_>, Vec<_>) = self
+            .seeds_due(t)
+            .into_iter()
+            .filter(|(k, _)| k.0 < self.fresh.1)
+            .partition(|(k, _)| self.seeds.contains_key(k));
+        let in_work = tracked
+            .iter()
+            .filter_map(|(k, _)| Some((k, self.seeds.get(k)?)))
+            .filter(|(k, s)| engine.is_pending(&seed_key(k.0, k.1, s.nonces[s.idx])))
+            .count();
+        new.sort_by_key(|(k, _)| (!self.seeds_waited.contains(k), *k));
+        new.truncate(LATE_SEEDS.saturating_sub(in_work));
+        for (k, round) in tracked.into_iter().chain(new) {
+            self.plan_seed(t, k, round, drand, rounds, engine).await;
+        }
+        Ok(())
+    }
+
+    /// The anchors of the seeds a duty waits for that lie behind the window
+    /// ([`Self::backfill_plan`] posts those and keeps none). Without them
+    /// nobody posted the seed, and a province where a march had arrived in
+    /// such a bell was never settled again.
+    async fn anchors_of_waited<P: ChainPort>(&mut self, t: &Tick<'_>, port: &P) -> PortResult<()> {
+        let want: Vec<(u32, u8)> = self
+            .seeds_waited
+            .iter()
+            .filter(|k| self.regions.contains(&k.1) && !self.anchors.contains_key(k))
+            .take(LATE_SEEDS)
+            .copied()
+            .collect();
+        if want.is_empty() {
+            return Ok(());
+        }
+        let keys: Vec<Address> = want.iter().map(|&(b, r)| t.addrs.anchor(b, r)).collect();
+        let got = fetch(port, &keys).await?;
+        for (&(b, r), acct) in want.iter().zip(got) {
+            if let Some(info) = anchor_info(t, b, r, acct) {
+                self.anchors.insert((b, r), info);
+            }
+        }
+        Ok(())
+    }
+
+    /// Reads the anchors that were sent and not seen on chain yet; whether
+    /// one is still missing. A march is revealed only after its anchor was
+    /// seen ([`crate::play`]), and the anchor opens the window when it lands.
+    pub async fn see_landed<P: ChainPort>(
+        &mut self,
+        t: &Tick<'_>,
+        port: &P,
+        engine: &mut Engine,
+    ) -> PortResult<bool> {
+        let chunks = self.chunks().len();
+        let next = self.next_bell.unwrap_or(0);
+        let sent: Vec<u32> = (next..self.looked_to)
+            .filter(|&b| {
+                (0..chunks).any(|i| engine.first_slot(&multi_key(b, i)).is_some())
+                    && !self.missing(b).is_empty()
+            })
+            .collect();
+        self.read_anchors(t, port, engine, &sent).await?;
+        self.advance();
+        // (those behind the scan window: a duty that needs one reads it)
+        let mut behind: Vec<Address> = vec![];
+        for k in engine.pending_keys() {
+            if let (Some(_), Some((b, _, Some(mask)))) =
+                (engine.first_slot(&k), parse_multi_key(&k))
+            {
+                let named = (0..16u8).filter(|r| mask & (1 << r) != 0);
+                behind.extend(named.map(|r| t.addrs.anchor(b, r)));
+            }
+        }
+        let there = fetch(port, &behind).await?.iter().flatten().count();
+        self.found += there;
+        Ok(there < behind.len() || sent.iter().any(|&b| !self.missing(b).is_empty()))
+    }
+
+    /// The scan window: reads the anchors of its bells (each bell once; after
+    /// that only the newest, and in [`Self::plan_late`] those in work) and
+    /// plans the newest bells' missing ones.
     async fn anchors_plan<P: ChainPort, D: DrandPort>(
         &mut self,
         t: &Tick<'_>,
@@ -314,9 +626,13 @@ impl BeaconDuty {
         let last = (b_now - 1).min(t.season.end_bell - 1);
         // (A first scan starts inside the window: the bells behind it were
         // not "left with an anchor missing", nobody looked yet.)
-        let mut start = *self
-            .next_bell
-            .get_or_insert(b_now.saturating_sub(t.cfg.rescan_bells.min(SCAN_BELLS)));
+        let window = b_now.saturating_sub(t.cfg.rescan_bells.min(SCAN_BELLS));
+        let mut start = match self.next_bell {
+            Some(next) => next,
+            None if t.polled() => self.first_scan(t, port, engine, window, last).await?,
+            None => window,
+        };
+        self.next_bell = Some(start);
         self.float_scan.get_or_insert((0, start));
         // The window always reaches the newest bell: a bell older than the
         // window whose anchor is still missing is left behind (and alerted)
@@ -328,18 +644,101 @@ impl BeaconDuty {
             self.next_bell = Some(start);
         }
         let end = last.min(start.saturating_add(SCAN_BELLS - 1));
-        if start > end {
-            return self
-                .backfill_plan(t, start, port, drand, rounds, engine)
-                .await;
+        let from = start.max(self.looked_to.min(self.fresh.0));
+        let bells: Vec<u32> = (from..=end).collect();
+        self.read_anchors(t, port, engine, &bells).await?;
+        self.looked_to = self.looked_to.max(end + 1);
+        if !self.hold {
+            self.plan_newest(t, drand, rounds, engine).await;
         }
-        // Read the anchors not known yet.
-        let want: Vec<(u32, u8)> = (start..=end)
-            .flat_map(|b| self.regions.iter().map(move |&r| (b, r)))
-            .filter(|k| !self.anchors.contains_key(k))
+        self.advance();
+        Ok(())
+    }
+
+    /// keeper-marches: where the scan of a new process starts on a public node.
+    /// It goes back from bell `last`, [`FIRST_SCAN`] bells at a time and not
+    /// before `window`, to the first of these stretches in which no anchor is
+    /// missing: anchors are posted in the order of their bells. A hole further
+    /// back is posted when a province waits for it ([`Self::wanted`]).
+    async fn first_scan<P: ChainPort>(
+        &mut self,
+        t: &Tick<'_>,
+        port: &P,
+        engine: &mut Engine,
+        window: u32,
+        last: u32,
+    ) -> PortResult<u32> {
+        let mut start = (last + 1).max(window);
+        while start > window {
+            let end = start;
+            start = end.saturating_sub(FIRST_SCAN).max(window);
+            let bells: Vec<u32> = (start..end).collect();
+            self.read_anchors(t, port, engine, &bells).await?;
+            if bells.iter().all(|&b| self.missing(b).is_empty()) {
+                break;
+            }
+        }
+        self.looked_to = last + 1;
+        Ok(start)
+    }
+
+    /// Plans the missing anchors of the newest bells.
+    async fn plan_newest<D: DrandPort>(
+        &mut self,
+        t: &Tick<'_>,
+        drand: &D,
+        rounds: &mut Rounds,
+        engine: &mut Engine,
+    ) {
+        for b in self.fresh.0.max(self.next_bell.unwrap_or(0))..self.looked_to {
+            if self
+                .plan_anchors(t, b, drand, rounds, engine)
+                .await
+                .is_none()
+            {
+                break;
+            }
+        }
+    }
+
+    /// The regions of `bell` whose anchor is not known.
+    fn missing(&self, bell: u32) -> Vec<u8> {
+        self.regions
+            .iter()
+            .copied()
+            .filter(|&r| !self.anchors.contains_key(&(bell, r)))
+            .collect()
+    }
+
+    /// Moves [`Self::next_bell`] past the bells whose anchors are all known.
+    fn advance(&mut self) {
+        let Some(mut next) = self.next_bell else {
+            return;
+        };
+        while next < self.looked_to && self.missing(next).is_empty() {
+            next += 1;
+        }
+        self.next_bell = Some(next);
+    }
+
+    /// Reads the anchors of `bells` not known yet; the writes of those found
+    /// have nothing left to do.
+    async fn read_anchors<P: ChainPort>(
+        &mut self,
+        t: &Tick<'_>,
+        port: &P,
+        engine: &mut Engine,
+        bells: &[u32],
+    ) -> PortResult<()> {
+        let want: Vec<(u32, u8)> = bells
+            .iter()
+            .flat_map(|&b| self.missing(b).into_iter().map(move |r| (b, r)))
             .collect();
+        if want.is_empty() {
+            return Ok(());
+        }
         let keys: Vec<Address> = want.iter().map(|&(b, r)| t.addrs.anchor(b, r)).collect();
-        let got = port.accounts(&keys, 0).await?;
+        let got = fetch(port, &keys).await?;
         for (&(b, r), acct) in want.iter().zip(got) {
             let Some(info) = anchor_info(t, b, r, acct) else {
                 continue;
@@ -350,95 +749,112 @@ impl BeaconDuty {
             // Present: its fallback (if any) has nothing left to do.
             engine.cancel(&anchor_key(b, r), CancelReason::ChainStateObserved);
             self.anchors.insert((b, r), info);
+            self.found += 1;
         }
-        // Plan the missing ones, bell by bell.
         let chunks = self.chunks();
-        for b in start..=end {
-            let missing: Vec<u8> = self
-                .regions
-                .iter()
-                .copied()
-                .filter(|&r| !self.anchors.contains_key(&(b, r)))
-                .collect();
+        for &b in bells {
+            let missing = self.missing(b);
             for (i, c) in chunks.iter().enumerate() {
                 if c.iter().all(|r| !missing.contains(r)) {
                     engine.cancel(&multi_key(b, i), CancelReason::ChainStateObserved);
                 }
             }
-            if missing.is_empty() {
+        }
+        Ok(())
+    }
+
+    /// How many marches wait for the anchor of `bell`.
+    fn marching(&self, bell: u32) -> usize {
+        self.marches.get(&bell).copied().unwrap_or(0)
+    }
+
+    /// Whether the windows of `bell` are opened with those in work (alone
+    /// they always are; [`OPEN_MARCHES`]). A bell whose anchors the program
+    /// refuses takes no place of another.
+    fn opens(&mut self, bell: u32) -> bool {
+        let opens = self.opening == 0 || self.opening + self.marching(bell) <= OPEN_MARCHES;
+        self.more |= !opens;
+        opens
+    }
+
+    /// Plans the missing anchors of `bell`, the combined form and the
+    /// fallbacks. `None`: its round is not out yet, or windows enough are open
+    /// (so nor a later bell's); else whether a write of the bell waits to
+    /// land.
+    async fn plan_anchors<D: DrandPort>(
+        &mut self,
+        t: &Tick<'_>,
+        b: u32,
+        drand: &D,
+        rounds: &mut Rounds,
+        engine: &mut Engine,
+    ) -> Option<bool> {
+        let missing = self.missing(b);
+        if missing.is_empty() {
+            return Some(false);
+        }
+        let round = t.clock.tlock_round(b);
+        if t.clock.drand.round_time(round) > t.now || !self.opens(b) {
+            return None;
+        }
+        let arg = Arc::new(rounds.get(drand, round, t.slot).await?);
+        let first = *self.first_seen.entry(b).or_insert(t.slot);
+        let mut waits = false;
+        for (i, c) in self.chunks().iter().enumerate() {
+            if !c.iter().any(|r| missing.contains(r)) {
                 continue;
             }
-            let round = t.clock.tlock_round(b);
-            if t.clock.drand.round_time(round) > t.now {
-                break;
-            }
-            let Some(arg) = rounds.get(drand, round, t.slot).await else {
-                break;
-            };
-            let first = *self.first_seen.entry(b).or_insert(t.slot);
-            let arg = Arc::new(arg);
-            for (i, c) in chunks.iter().enumerate() {
-                if !c.iter().any(|r| missing.contains(r)) {
-                    continue;
-                }
-                let mask = c.iter().fold(0u16, |m, &r| m | (1 << r));
-                let (a, arg2, ben) = (t.addrs.clone(), arg.clone(), t.cfg.beneficiary);
-                engine.ensure(
-                    WriteSpec {
-                        key: multi_key(b, i),
-                        kind: "anchor-multi",
-                        tag: tag::POST_ANCHOR_MULTI,
-                        class: Class::D,
-                        bell: Some(b),
-                        region: None,
-                        build: Arc::new(move |c: &BuildCtx| {
-                            vec![ix::post_anchor_multi(&a, c.payer, b, &arg2, mask, &ben)]
-                        }),
-                        deadline_slot: None,
-                        not_before_slot: 0,
-                        fixed_payer: None,
-                    },
-                    t.slot,
-                );
-            }
-            let lag = if self.contested_bells.contains(&b) {
-                0
-            } else {
-                t.cfg.fallback_lag_slots
-            };
-            for &r in &missing {
-                let (a, arg2, ben) = (t.addrs.clone(), arg.clone(), t.cfg.beneficiary);
-                engine.ensure(
-                    WriteSpec {
-                        key: anchor_key(b, r),
-                        kind: "anchor",
-                        tag: tag::POST_ANCHOR,
-                        class: Class::D,
-                        bell: Some(b),
-                        region: Some(r),
-                        build: Arc::new(move |c: &BuildCtx| {
-                            vec![ix::post_anchor(&a, c.payer, r, b, &arg2, &ben)]
-                        }),
-                        deadline_slot: None,
-                        not_before_slot: first + lag,
-                        fixed_payer: None,
-                    },
-                    t.slot,
-                );
-            }
+            let mask = c.iter().fold(0u16, |m, &r| m | (1 << r));
+            let (a, arg2, ben) = (t.addrs.clone(), arg.clone(), t.cfg.beneficiary);
+            engine.ensure(
+                WriteSpec {
+                    key: multi_key(b, i),
+                    kind: "anchor-multi",
+                    tag: tag::POST_ANCHOR_MULTI,
+                    class: Class::D,
+                    bell: Some(b),
+                    region: None,
+                    build: Arc::new(move |c: &BuildCtx| {
+                        vec![ix::post_anchor_multi(&a, c.payer, b, &arg2, mask, &ben)]
+                    }),
+                    deadline_slot: None,
+                    not_before_slot: 0,
+                    fixed_payer: None,
+                },
+                t.slot,
+            );
+            waits |= engine.is_pending(&multi_key(b, i));
         }
-        let mut next = start;
-        while next <= end
-            && self
-                .regions
-                .iter()
-                .all(|&r| self.anchors.contains_key(&(next, r)))
-        {
-            next += 1;
+        let lag = if self.contested_bells.contains(&b) {
+            0
+        } else {
+            t.cfg.fallback_lag_slots
+        };
+        for &r in &missing {
+            let (a, arg2, ben) = (t.addrs.clone(), arg.clone(), t.cfg.beneficiary);
+            engine.ensure(
+                WriteSpec {
+                    key: anchor_key(b, r),
+                    kind: "anchor",
+                    tag: tag::POST_ANCHOR,
+                    class: Class::D,
+                    bell: Some(b),
+                    region: Some(r),
+                    build: Arc::new(move |c: &BuildCtx| {
+                        vec![ix::post_anchor(&a, c.payer, r, b, &arg2, &ben)]
+                    }),
+                    deadline_slot: None,
+                    not_before_slot: first + lag,
+                    fixed_payer: None,
+                },
+                t.slot,
+            );
+            waits |= engine.is_pending(&anchor_key(b, r));
         }
-        self.next_bell = Some(next);
-        self.backfill_plan(t, start, port, drand, rounds, engine)
-            .await
+        if waits {
+            self.opening += self.marching(b);
+        }
+        Some(waits)
     }
 
     /// keeper-skip-fix: the anchors behind the scan window that a consumer
@@ -450,6 +866,8 @@ impl BeaconDuty {
     /// `Archived`), one write per bell and region chunk. A region whose
     /// read finds nothing missing is done. Not kept in [`Self::anchors`]
     /// (the archive keep window prunes them; `rescan_bells` reaches them).
+    /// keeper-pace: the oldest bells with a hole, as many as the pass has
+    /// [`Self::room`] for; returns how many of them wait for a write to land.
     async fn backfill_plan<P: ChainPort, D: DrandPort>(
         &mut self,
         t: &Tick<'_>,
@@ -458,11 +876,11 @@ impl BeaconDuty {
         drand: &D,
         rounds: &mut Rounds,
         engine: &mut Engine,
-    ) -> PortResult<()> {
+    ) -> PortResult<usize> {
         // The window's own bells are its business.
         self.wanted.retain(|_, b| *b < window_start);
         if self.wanted.is_empty() {
-            return Ok(());
+            return Ok(0);
         }
         let mut picks: Vec<(u32, u8)> = self.wanted.iter().map(|(&r, &b)| (b, r)).collect();
         picks.sort();
@@ -482,7 +900,7 @@ impl BeaconDuty {
                 .collect();
             let mut keys: Vec<Address> = bells.iter().map(|&b| t.addrs.anchor(b, r)).collect();
             keys.extend(parts.iter().map(|&p| t.addrs.archive(r, p)));
-            let got = port.accounts(&keys, 0).await?;
+            let got = fetch(port, &keys).await?;
             self.backfill_read += keys.len() as u64;
             let (an_got, ar_got) = got.split_at(bells.len());
             let archives: BTreeMap<u32, AnchorArchive> = parts
@@ -536,7 +954,9 @@ impl BeaconDuty {
                 }
             }
         }
-        let mut plan: BTreeMap<u32, Vec<(usize, u16)>> = BTreeMap::new();
+        // Per bell with a hole: whether a write of it is pending, and the new
+        // ones it needs.
+        let mut plan: BTreeMap<u32, (bool, Vec<_>)> = BTreeMap::new();
         for (&b, rr) in &read {
             let regs = missing.get(&b).cloned().unwrap_or_default();
             for (i, c) in chunks.iter().enumerate() {
@@ -556,14 +976,20 @@ impl BeaconDuty {
                     }
                 }
                 let mask = miss_m | carry;
-                if !covered && mask != 0 {
-                    plan.entry(b).or_default().push((i, mask));
+                if covered {
+                    plan.entry(b).or_default().0 = true;
+                } else if mask != 0 {
+                    plan.entry(b).or_default().1.push((i, mask));
                 }
             }
         }
-        for (b, writes) in plan {
+        let mut in_work = 0;
+        for (b, (mut waits, writes)) in plan {
+            if in_work >= self.room {
+                break;
+            }
             let round = t.clock.tlock_round(b);
-            if t.clock.drand.round_time(round) > t.now {
+            if t.clock.drand.round_time(round) > t.now || !self.opens(b) {
                 break;
             }
             let Some(arg) = rounds.get(drand, round, t.slot).await else {
@@ -572,9 +998,10 @@ impl BeaconDuty {
             let arg = Arc::new(arg);
             for (i, mask) in writes {
                 let (a, arg2, ben) = (t.addrs.clone(), arg.clone(), t.cfg.beneficiary);
+                let key = backfill_key(b, i, mask);
                 if engine.ensure(
                     WriteSpec {
-                        key: backfill_key(b, i, mask),
+                        key: key.clone(),
                         kind: "anchor-multi",
                         tag: tag::POST_ANCHOR_MULTI,
                         class: Class::D,
@@ -591,20 +1018,27 @@ impl BeaconDuty {
                 ) {
                     self.backfill_planned += 1;
                 }
+                waits |= engine.is_pending(&key);
+            }
+            if waits {
+                in_work += 1;
+                self.opening += self.marching(b);
             }
         }
-        Ok(())
+        Ok(in_work)
     }
 
     /// The float scan: the anchors of `[floor, first bell the anchor scan
     /// covered)` that are still on chain, once per process, oldest (due
     /// first) first, and the caches of those already archived. Plans no write.
+    /// One call reads at most `most` anchors.
     async fn float_plan<P: ChainPort>(
         &mut self,
         t: &Tick<'_>,
         floor: u32,
         port: &P,
         journal: Option<&Journal>,
+        most: usize,
     ) -> PortResult<()> {
         let Some((next, to)) = self.float_scan else {
             return Ok(());
@@ -614,13 +1048,13 @@ impl BeaconDuty {
             self.float_scan = Some((to, to));
             return Ok(());
         }
-        let bells = (FLOAT_KEYS_PER_TICK / self.regions.len()) as u32;
+        let bells = (most / self.regions.len()).max(1) as u32;
         let end = to.min(from.saturating_add(bells));
         let want: Vec<(u32, u8)> = (from..end)
             .flat_map(|b| self.regions.iter().map(move |&r| (b, r)))
             .collect();
         let keys: Vec<Address> = want.iter().map(|&(b, r)| t.addrs.anchor(b, r)).collect();
-        let got = port.accounts(&keys, 0).await?;
+        let got = fetch(port, &keys).await?;
         let found: Vec<((u32, u8), Option<AnchorInfo>)> = want
             .iter()
             .zip(got)
@@ -659,7 +1093,7 @@ impl BeaconDuty {
         let got = if cache_keys.is_empty() {
             vec![]
         } else {
-            port.accounts(&cache_keys, 0).await?
+            fetch(port, &cache_keys).await?
         };
         for (&(b, r, n), acct) in caches.iter().zip(got) {
             let Some(c) = acct
@@ -683,27 +1117,33 @@ impl BeaconDuty {
         Ok(())
     }
 
-    async fn seeds_plan<P: ChainPort, D: DrandPort>(
+    /// Reads the seed caches that may have appeared. keeper-marches: on a
+    /// public node the start of a pass reads those of its own writes, those the
+    /// journal names for the bells of the anchor scan, and what a duty waits
+    /// for; [`Self::look_behind`] reads the others (`behind`).
+    async fn caches_read<P: ChainPort>(
         &mut self,
         t: &Tick<'_>,
         port: &P,
-        drand: &D,
-        rounds: &mut Rounds,
         engine: &mut Engine,
         journal: Option<&Journal>,
+        behind: bool,
     ) -> PortResult<()> {
-        let switch = t.cfg.nonce_switch_slots.max(1);
-        // 1. Which cache addresses to look at: every nonce a tracked write
-        //    has tried; for an anchor this process did not see land (a
-        //    restart, another keeper), the nonces its journal names, then —
-        //    bounded per tick — all 256.
+        // Which cache addresses to look at: every nonce a tracked write has
+        // tried; for an anchor this process did not see land (a restart,
+        // another keeper), the nonces its journal names, then — bounded per
+        // tick — all 256.
         let mut want: Vec<((u32, u8), u8)> = vec![];
-        for (k, s) in &self.seeds {
+        for (k, s) in self.seeds.iter().filter(|_| !behind) {
             for n in &s.nonces[..=s.idx] {
                 want.push((*k, *n));
             }
         }
-        let mut probe_budget = PROBE_PER_TICK;
+        let mut probe_budget = if t.polled() {
+            BEHIND_PROBES
+        } else {
+            PROBE_PER_TICK
+        };
         let mut unknown: Vec<(u32, u8)> = self
             .anchors
             .iter()
@@ -713,9 +1153,17 @@ impl BeaconDuty {
         // The float scan's anchors take the probe budget last: the newer
         // bells' seeds are what marches and tickets wait for.
         let float_to = self.float_scan.map_or(0, |(_, to)| to);
-        unknown.sort_by_key(|&(b, r)| (b < float_to, b, r));
+        unknown.sort_by_key(|k| (!self.seeds_waited.contains(k), k.0 < float_to, *k));
+        let scanning = self.scanning();
+        let (mut named, mut all) = (vec![], vec![]);
         for (b, r) in unknown {
+            let (old, waited) = (b < float_to, self.seeds_waited.contains(&(b, r)));
+            let first = t.polled() && !behind;
+            if first && old && !waited {
+                continue;
+            }
             if self.journal_checked.insert((b, r)) {
+                named.push((b, r));
                 // First the nonces this keeper's journal names.
                 let ns: Vec<u8> = journal
                     .and_then(|j| j.object_keys_with_prefix(&format!("seed:{b}:{r}:")).ok())
@@ -735,11 +1183,14 @@ impl BeaconDuty {
             } else if !self.first_seen.contains_key(&b)
                 && !self.probed.contains(&(b, r))
                 && probe_budget >= 256
+                && (!first || waited)
+                && !(behind && old && scanning)
             {
                 // Not seen landing by this process and not in its journal:
                 // any keeper's cache counts, so look at all 256 nonces.
                 probe_budget -= 256;
                 self.probed.insert((b, r));
+                all.push((b, r));
                 want.extend((0..=255).map(|n| ((b, r), n)));
             }
         }
@@ -748,7 +1199,16 @@ impl BeaconDuty {
                 .iter()
                 .map(|&((b, r), n)| t.addrs.seed_cache(b, r, n))
                 .collect();
-            let got = port.accounts(&keys, 0).await?;
+            let got = match fetch(port, &keys).await {
+                Ok(got) => got,
+                Err(e) => {
+                    // (not looked at: once more. As if the journal named none,
+                    // each of them was then asked for with all 256 nonces.)
+                    self.journal_checked.retain(|k| !named.contains(k));
+                    self.probed.retain(|k| !all.contains(k));
+                    return Err(e);
+                }
+            };
             for (&((b, r), n), acct) in want.iter().zip(got) {
                 let Some(acct) = acct else { continue };
                 if acct.owner != t.addrs.program {
@@ -798,63 +1258,74 @@ impl BeaconDuty {
                 }
             }
         }
-        // 2. New writes and the nonce switch.
-        let cands: Vec<((u32, u8), i64)> = self
-            .anchors
+        Ok(())
+    }
+
+    /// The anchors without a cache whose seed is public, each with its round.
+    fn seeds_due(&self, t: &Tick<'_>) -> Vec<((u32, u8), u64)> {
+        self.anchors
             .iter()
             .filter(|(k, a)| a.cache.is_none() && !a.archived && self.probed_or_seen(k))
-            .map(|(k, a)| (*k, a.a))
-            .collect();
-        for ((b, r), a_ts) in cands {
-            let s_round = t.clock.seed_round(b, a_ts);
-            if t.clock.drand.round_time(s_round) > t.now {
-                continue;
+            .map(|(k, a)| (*k, t.clock.seed_round(k.0, a.a)))
+            .filter(|(_, round)| t.clock.drand.round_time(*round) <= t.now)
+            .collect()
+    }
+
+    /// The seed write of `(b, r)`: a new one, or the nonce switch of one
+    /// that did not land.
+    async fn plan_seed<D: DrandPort>(
+        &mut self,
+        t: &Tick<'_>,
+        (b, r): (u32, u8),
+        round: u64,
+        drand: &D,
+        rounds: &mut Rounds,
+        engine: &mut Engine,
+    ) {
+        let Some(arg) = rounds.get(drand, round, t.slot).await else {
+            return;
+        };
+        let track = self.seeds.entry((b, r)).or_insert_with(|| {
+            let mut all: Vec<u8> = (0..=255).collect();
+            all.shuffle(&mut rand::rngs::OsRng);
+            SeedTrack {
+                nonces: all[..NONCES].to_vec(),
+                idx: 0,
+                available_slot: t.slot,
             }
-            let Some(arg) = rounds.get(drand, s_round, t.slot).await else {
-                continue;
-            };
-            let track = self.seeds.entry((b, r)).or_insert_with(|| {
-                let mut all: Vec<u8> = (0..=255).collect();
-                all.shuffle(&mut rand::rngs::OsRng);
-                SeedTrack {
-                    nonces: all[..NONCES].to_vec(),
-                    idx: 0,
-                    available_slot: t.slot,
-                }
-            });
-            let key = seed_key(b, r, track.nonces[track.idx]);
-            if let Some(f) = engine.first_slot(&key) {
-                if t.slot < f + switch || track.idx + 1 >= track.nonces.len() {
-                    continue;
-                }
-                // Not landed within the switch time: a held cache address
-                // must not stall the seed; the next random nonce goes out.
-                engine.cancel(&key, CancelReason::SupersededNonce);
-                track.idx += 1;
-            } else if engine.is_pending(&key) {
-                continue;
+        });
+        let key = seed_key(b, r, track.nonces[track.idx]);
+        if let Some(f) = engine.first_slot(&key) {
+            let switch = t.cfg.nonce_switch_slots.max(1);
+            if t.slot < f + switch || track.idx + 1 >= track.nonces.len() {
+                return;
             }
-            let n = track.nonces[track.idx];
-            let (a, ben, arg) = (t.addrs.clone(), t.cfg.beneficiary, Arc::new(arg));
-            engine.ensure(
-                WriteSpec {
-                    key: seed_key(b, r, n),
-                    kind: "seed",
-                    tag: tag::POST_SEED,
-                    class: Class::D,
-                    bell: Some(b),
-                    region: Some(r),
-                    build: Arc::new(move |c: &BuildCtx| {
-                        vec![ix::post_seed(&a, c.payer, r, b, n, &arg, &ben)]
-                    }),
-                    deadline_slot: None,
-                    not_before_slot: 0,
-                    fixed_payer: None,
-                },
-                t.slot,
-            );
+            // Not landed within the switch time: a held cache address
+            // must not stall the seed; the next random nonce goes out.
+            engine.cancel(&key, CancelReason::SupersededNonce);
+            track.idx += 1;
+        } else if engine.is_pending(&key) {
+            return;
         }
-        Ok(())
+        let n = track.nonces[track.idx];
+        let (a, ben, arg) = (t.addrs.clone(), t.cfg.beneficiary, Arc::new(arg));
+        engine.ensure(
+            WriteSpec {
+                key: seed_key(b, r, n),
+                kind: "seed",
+                tag: tag::POST_SEED,
+                class: Class::D,
+                bell: Some(b),
+                region: Some(r),
+                build: Arc::new(move |c: &BuildCtx| {
+                    vec![ix::post_seed(&a, c.payer, r, b, n, &arg, &ben)]
+                }),
+                deadline_slot: None,
+                not_before_slot: 0,
+                fixed_payer: None,
+            },
+            t.slot,
+        );
     }
 
     /// The nonces of `(b, r)` other than `primary` (the cache the archive
@@ -922,7 +1393,7 @@ impl BeaconDuty {
             .iter()
             .map(|&r| t.addrs.beacon_log(r))
             .collect();
-        let got = port.accounts(&keys, 0).await?;
+        let got = fetch(port, &keys).await?;
         let arg = Arc::new(arg);
         for (&r, acct) in self.regions.iter().zip(got) {
             let log = acct.and_then(|a| BeaconLog::decode(&a.data).ok());
@@ -1219,14 +1690,14 @@ mod tests {
                 Some(vec![3, 4]),
                 "only the holes, never archived 6"
             );
-            for b in 54..98 {
+            for b in 54..65 {
                 assert_eq!(
                     regions_of(b, 0),
                     Some(vec![3]),
                     "bell {b}: region 3's lookahead"
                 );
             }
-            assert_eq!(regions_of(98, 0), None, "BACKFILL_AHEAD bells from 50");
+            assert_eq!(regions_of(65, 0), None, "LATE_BELLS bells from 53");
             assert!(
                 regions_of(60, 0).is_some_and(|r| !r.contains(&5)),
                 "region 5 has no hole"
@@ -1253,11 +1724,10 @@ mod tests {
                         .is_some_and(|b| b < start)
                 })
                 .collect();
-            assert_eq!(
-                behind.len(),
-                45,
-                "bells 53..98 (50, 52 posted, 51 archived): {behind:?}"
-            );
+            assert_eq!(behind.len(), LATE_BELLS, "bells 53..65: {behind:?}");
+            // (the window's own older bells wait their turn; its newest do not)
+            assert!(!engine.is_pending(&multi_key(start, 0)));
+            assert!(engine.is_pending(&multi_key(b_now - 1, 0)));
 
             assert_eq!(
                 key_of(&engine, 53, 0).as_deref(),
@@ -1423,6 +1893,466 @@ mod tests {
                 assert_eq!(keys.len(), BACKFILL_AHEAD as usize + 2, "read {i}");
             }
             assert_eq!(duty.wanted.len(), 16, "every region still has its holes");
+        }
+
+        /// A world 120 bells old, every bell's round out.
+        struct Late {
+            season: Season,
+            addrs: Addresses,
+            cfg: KeeperConfig,
+            port: FakePort,
+            rounds: Rounds,
+            engine: Engine,
+            duty: BeaconDuty,
+            /// Every anchor address of the world, by its bell.
+            bell_of: BTreeMap<Address, u32>,
+        }
+
+        const LATE_NOW: u32 = 120;
+
+        impl Late {
+            fn new() -> Late {
+                let info = quicknet_info();
+                let season = testkit::season(info.genesis_time + 3_000, 100_000, &info);
+                let program = Address::new_from_array([0x5F; 32]);
+                let cfg = KeeperConfig::new(program, 7, Address::new_from_array([0xBE; 32]));
+                let addrs = Addresses::new(program, 7);
+                let bell_of = (0..LATE_NOW)
+                    .flat_map(|b| (0..16u8).map(move |r| (b, r)))
+                    .map(|(b, r)| (addrs.anchor(b, r), b))
+                    .collect();
+                Late {
+                    rounds: rounds_of_ended_bells(&season, LATE_NOW),
+                    duty: BeaconDuty::new(cfg.regions.clone()),
+                    engine: Engine::new(Budgets::placeholder(), EngineParams::default()),
+                    port: FakePort::default(),
+                    season,
+                    addrs,
+                    cfg,
+                    bell_of,
+                }
+            }
+
+            /// Both halves of a pass, `before` and after the feed read.
+            async fn plan(&mut self, slot: u64, before: bool) {
+                let clock = SeasonClock::from_season(&self.season);
+                let t = Tick {
+                    slot,
+                    now: self.season.genesis_ts + LATE_NOW as i64 * 600 + 100,
+                    season: &self.season,
+                    clock,
+                    addrs: &self.addrs,
+                    cfg: &self.cfg,
+                };
+                let (duty, port) = (&mut self.duty, &self.port);
+                let (rounds, engine) = (&mut self.rounds, &mut self.engine);
+                if before {
+                    duty.plan_now(&t, port, &PublicDrand, rounds, engine, None)
+                        .await
+                } else {
+                    duty.plan_late(&t, port, &PublicDrand, rounds, engine).await
+                }
+                .unwrap();
+            }
+
+            /// When [`Self::post`] posts the anchors of `b`: 5 s after it ended.
+            fn posted_at(&self, b: u32) -> i64 {
+                self.season.genesis_ts + (b as i64 + 1) * 600 + 5
+            }
+
+            fn post(&self, bells: impl IntoIterator<Item = u32>) {
+                for b in bells {
+                    for r in 0..16u8 {
+                        let d = testkit::bell_anchor(7, b, r, self.posted_at(b), 1);
+                        self.port.put(
+                            self.addrs.anchor(b, r),
+                            testkit::acct(self.addrs.program, d),
+                        );
+                    }
+                }
+            }
+
+            /// The bells with a combined anchor waiting to be sent.
+            fn waiting(&self) -> Vec<u32> {
+                let keys = self.engine.pending_keys();
+                let bells: BTreeSet<u32> = keys
+                    .iter()
+                    .filter_map(|k| parse_multi_key(k))
+                    .map(|(b, _, _)| b)
+                    .collect();
+                bells.into_iter().collect()
+            }
+
+            /// The bells whose anchors were read since the last call.
+            fn read(&self) -> Vec<u32> {
+                let calls = self.port.take_calls();
+                let bells: BTreeSet<u32> = calls
+                    .iter()
+                    .flatten()
+                    .filter_map(|k| self.bell_of.get(k).copied())
+                    .collect();
+                bells.into_iter().collect()
+            }
+
+            fn seeds(&self) -> BTreeSet<(u32, u8)> {
+                self.engine
+                    .pending_keys()
+                    .iter()
+                    .filter_map(|k| k.strip_prefix("seed:"))
+                    .map(|k| {
+                        let mut p = k.split(':').map(|x| x.parse::<u32>().unwrap());
+                        (p.next().unwrap(), p.next().unwrap() as u8)
+                    })
+                    .collect()
+            }
+        }
+
+        /// Whether a write of `kind` for `bell` goes out at a pass's start.
+        fn first(duty: &BeaconDuty, kind: &'static str, bell: u32) -> bool {
+            duty.goes_first(&WriteSpec {
+                key: String::new(),
+                kind,
+                tag: 0,
+                class: Class::D,
+                bell: Some(bell),
+                region: None,
+                build: Arc::new(|_: &BuildCtx| vec![]),
+                deadline_slot: None,
+                not_before_slot: 0,
+                fixed_payer: None,
+            })
+        }
+
+        /// keeper-pace: after a stop of 120 bells the start of a pass plans
+        /// the two newest bells only. The oldest 12 follow once the feed was
+        /// read, and the next 12 when those have landed. A bell's anchors are
+        /// read once, and again only while its writes are out.
+        #[tokio::test]
+        async fn a_catch_up_goes_in_steps_after_the_feed() {
+            let mut w = Late::new();
+            let newest = [LATE_NOW - 2, LATE_NOW - 1];
+            w.plan(5_000, true).await;
+            assert_eq!(w.waiting(), newest);
+            assert_eq!(w.read(), (0..LATE_NOW).collect::<Vec<u32>>());
+            w.plan(5_000, false).await;
+            assert_eq!(
+                w.waiting(),
+                (0..12).chain(newest).collect::<Vec<u32>>(),
+                "the oldest LATE_BELLS bells"
+            );
+            assert!(w.read().is_empty(), "none of them was out yet");
+            assert!(first(&w.duty, "anchor-multi", newest[0]));
+            assert!(!first(&w.duty, "anchor-multi", newest[0] - 1));
+            assert!(!first(&w.duty, "anchor", 0));
+
+            // Only half of them land: the others stay, six more come.
+            w.post((0..6).chain(newest));
+            w.plan(5_050, true).await;
+            assert_eq!(w.read(), newest);
+            w.plan(5_050, false).await;
+            assert_eq!(w.read(), (0..12).collect::<Vec<u32>>());
+            assert_eq!(w.waiting(), (6..18).collect::<Vec<u32>>());
+            assert_eq!(w.duty.next_bell, Some(6));
+        }
+
+        /// keeper-pace: in a pass that may be slow (or while the feed cannot
+        /// be read) the newest anchors wait for the feed, too.
+        #[tokio::test]
+        async fn a_slow_pass_posts_no_anchor_before_the_feed() {
+            let mut w = Late::new();
+            w.duty.hold = true;
+            for slot in [5_000, 5_050] {
+                w.plan(slot, true).await;
+                assert!(w.waiting().is_empty());
+            }
+            assert!(!first(&w.duty, "anchor-multi", LATE_NOW - 1));
+            assert!(first(&w.duty, "seed", LATE_NOW - 1), "a seed opens nothing");
+            w.plan(5_050, false).await;
+            assert_eq!(
+                w.waiting(),
+                (0..12)
+                    .chain([LATE_NOW - 2, LATE_NOW - 1])
+                    .collect::<Vec<u32>>()
+            );
+        }
+
+        /// keeper-marches: a late anchor opens the window of every march that
+        /// waits for it. No more are opened together than can be revealed in
+        /// time, the newest turns last; a turn with more goes alone. When they
+        /// are revealed the same pass opens the next, twelve turns in all.
+        #[tokio::test]
+        async fn no_more_windows_are_opened_than_can_be_served() {
+            let newest = [LATE_NOW - 2, LATE_NOW - 1];
+            let mut w = Late::new();
+            w.duty.hold = true;
+            w.duty.marches = (0..LATE_NOW).map(|b| (b, OPEN_MARCHES / 3)).collect();
+            w.duty.marches.extend(newest.map(|b| (b, OPEN_MARCHES)));
+            w.duty.marches.insert(5, OPEN_MARCHES + 1);
+            w.plan(5_000, true).await;
+            for (landed, opens) in [
+                (0..0, vec![0, 1, 2]),
+                // (two of the last ones have not landed)
+                (0..1, vec![1, 2, 3]),
+                (1..4, vec![4]),
+                (4..5, vec![5]),
+                (5..6, vec![6, 7, 8]),
+                (6..9, vec![9]),
+                (9..10, vec![newest[0]]),
+            ] {
+                w.post(landed);
+                w.duty.opening = 0;
+                w.plan(5_000, false).await;
+                assert_eq!(w.waiting(), opens);
+                assert!(w.duty.more);
+            }
+            // The next pass. Where nobody marches: twelve turns at once, and
+            // the newest.
+            w.duty.marches.clear();
+            w.post([newest[0]]);
+            w.plan(5_150, true).await;
+            w.plan(5_150, false).await;
+            let all: Vec<u32> = (10..22).chain([newest[1]]).collect();
+            assert_eq!(w.waiting(), all);
+            assert!(!w.duty.more);
+        }
+
+        /// keeper-pace: an anchor that landed after the pass that sent it had
+        /// looked is said once: its window is running, and the next pass
+        /// reveals before it opens others.
+        #[tokio::test]
+        async fn an_anchor_that_landed_late_is_said() {
+            let mut w = Late::new();
+            for slot in [5_000, 5_050] {
+                w.plan(slot, true).await;
+                w.plan(slot, false).await;
+                assert_eq!(w.duty.found, 0);
+            }
+            w.post([3]);
+            w.plan(5_100, true).await;
+            w.plan(5_100, false).await;
+            assert_eq!(std::mem::take(&mut w.duty.found), 16);
+            w.plan(5_150, true).await;
+            w.plan(5_150, false).await;
+            assert_eq!(w.duty.found, 0);
+        }
+
+        /// keeper-pace: a march arrived in a turn that a long stop left behind
+        /// the window. The backfill posts such a turn's anchor and keeps none,
+        /// so nobody posted the seed, and the province was never settled
+        /// again. A duty that waits for the seed says so, and it is posted.
+        #[tokio::test]
+        async fn a_seed_behind_the_window_is_posted_once_it_is_asked_for() {
+            use crate::seeds::SeedFinder;
+            use fclient::abi::layout::{seed_cache as c, sh};
+            let info = quicknet_info();
+            let season = testkit::season(info.genesis_time + 3_000, 100_000, &info);
+            let clock = SeasonClock::from_season(&season);
+            let program = Address::new_from_array([0x5F; 32]);
+            let mut cfg = KeeperConfig::new(program, 7, Address::new_from_array([0xBE; 32]));
+            cfg.roles = vec!["beacon".into()];
+            cfg.rescan_bells = 8;
+            let addrs = Addresses::new(program, 7);
+            let port = FakePort::default();
+            let (k, b_now) = ((40u32, 3u8), 1_000u32);
+            let posted = season.genesis_ts + 990 * 600;
+            let mut rounds = rounds_of_ended_bells(&season, b_now);
+            rounds.insert_unverified(BeaconArg {
+                round: clock.seed_round(k.0, posted),
+                sig48: [0; 48],
+                hints: vec![0; HINTS_LEN],
+            });
+            let mut duty = BeaconDuty::new(cfg.regions.clone());
+            let mut engine = Engine::new(Budgets::placeholder(), EngineParams::default());
+            let mut seeds = SeedFinder::default();
+            let mut found = vec![];
+            for pass in 0..12u64 {
+                match pass {
+                    // (while there is no anchor, there is nothing to wait for)
+                    1 => {
+                        assert!(duty.seeds_waited.is_empty());
+                        let d = testkit::bell_anchor(7, k.0, k.1, posted, 1);
+                        port.put(addrs.anchor(k.0, k.1), testkit::acct(program, d));
+                    }
+                    8 => {
+                        let nonces = duty.seed_nonces(k.0, k.1).expect("planned");
+                        let mut d = testkit::seed_cache();
+                        testkit::put(&mut d, sh::SEASON_ID, &7u64.to_le_bytes());
+                        testkit::put(&mut d, c::BELL, &k.0.to_le_bytes());
+                        testkit::put(&mut d, c::REGION, &[k.1]);
+                        testkit::put(&mut d, c::NONCE, &nonces[..1]);
+                        let at = addrs.seed_cache(k.0, k.1, nonces[0]);
+                        port.put(at, testkit::acct(program, d));
+                    }
+                    _ => {}
+                }
+                let t = Tick {
+                    slot: 5_000 + pass * 50,
+                    now: season.genesis_ts + b_now as i64 * 600 + 100,
+                    season: &season,
+                    clock,
+                    addrs: &addrs,
+                    cfg: &cfg,
+                };
+                let (r, e) = (&mut rounds, &mut engine);
+                duty.plan(&t, &port, &PublicDrand, r, e, None)
+                    .await
+                    .unwrap();
+                let got = seeds
+                    .find(&port, &addrs, &duty.anchors, k.0, k.1, t.slot)
+                    .await
+                    .unwrap();
+                found.push(got.is_some());
+                duty.seeds_waited = seeds.still_waited(&duty.anchors);
+            }
+            assert_eq!(found.iter().position(|f| *f), Some(8), "{found:?}");
+            // Nothing of it is kept.
+            assert!(duty.seeds_waited.is_empty());
+            assert!(!duty.anchors.contains_key(&k));
+        }
+
+        /// keeper-pace: a bell whose anchors the program refuses takes no
+        /// place of a later one (12 such bells would end the catch-up).
+        #[tokio::test]
+        async fn refused_anchors_hold_no_later_bell_back() {
+            let mut w = Late::new();
+            w.plan(5_000, true).await;
+            w.plan(5_000, false).await;
+            let mut payers = testkit::fake_payers(&w.cfg, &Budgets::canonical());
+            for a in payers.delay.addresses() {
+                payers.set_balance(a, 1_000_000_000_000);
+            }
+            // (a slot later, so that the fallbacks go out, too)
+            let mut r = crate::engine::StepReport::default();
+            w.engine
+                .send(&w.port, &mut payers, None, 5_001, &mut r)
+                .await;
+            assert_eq!(r.sent, 14 * (3 + 16));
+            for x in w.port.sent.lock().unwrap().iter() {
+                let refused = fclient::ports::Status {
+                    slot: 5_001,
+                    err: Some("InstructionError(2, Custom(1))".into()),
+                    code: Some(1), // BadData
+                };
+                let sig = fclient::tx::signature(x);
+                w.port.statuses.lock().unwrap().insert(sig, refused);
+            }
+            w.engine.poll(&w.port, None, 5_002).await;
+            assert!(w.waiting().is_empty());
+            // (nor do the marches that wait for it)
+            w.duty.marches = (0..12).map(|b| (b, OPEN_MARCHES + 1)).collect();
+            w.plan(5_003, true).await;
+            w.plan(5_003, false).await;
+            assert_eq!(w.waiting(), (12..24).collect::<Vec<u32>>());
+        }
+
+        /// keeper-pace: the seeds of old bells, 16 at a time, the ones a duty
+        /// waited for first; the newest bells' at once.
+        #[tokio::test]
+        async fn old_seeds_are_posted_in_steps_and_the_ones_waited_for_first() {
+            let mut w = Late::new();
+            w.post(0..LATE_NOW);
+            let clock = SeasonClock::from_season(&w.season);
+            for b in 0..LATE_NOW {
+                // (this keeper posted every anchor itself: nothing to probe)
+                w.duty.first_seen.insert(b, 1);
+                w.rounds.insert_unverified(BeaconArg {
+                    round: clock.seed_round(b, w.posted_at(b)),
+                    sig48: [0; 48],
+                    hints: vec![0; HINTS_LEN],
+                });
+            }
+            w.duty.seeds_waited = [(60, 3), (90, 7)].into();
+            w.plan(5_000, true).await;
+            // S(b) comes 660 s after the anchor: bells 117 and 118 are the
+            // newest whose seeds are out.
+            let new: BTreeSet<(u32, u8)> = (117..119)
+                .flat_map(|b| (0..16u8).map(move |r| (b, r)))
+                .collect();
+            assert_eq!(w.seeds(), new);
+            assert!(first(&w.duty, "seed", 117));
+            assert!(!first(&w.duty, "seed", 116));
+            w.plan(5_000, false).await;
+            let old: BTreeSet<(u32, u8)> = w.seeds().difference(&new).copied().collect();
+            let mut want: BTreeSet<(u32, u8)> = (0..14u8).map(|r| (0, r)).collect();
+            want.extend([(60, 3), (90, 7)]);
+            assert_eq!(old, want);
+
+            // (0, 0) and (60, 3) land: two more take their place.
+            for (b, r) in [(0u32, 0u8), (60, 3)] {
+                use fclient::abi::layout::{seed_cache as c, sh};
+                let n = w.duty.seed_nonces(b, r).unwrap()[0];
+                let mut d = testkit::seed_cache();
+                testkit::put(&mut d, sh::SEASON_ID, &7u64.to_le_bytes());
+                testkit::put(&mut d, c::BELL, &b.to_le_bytes());
+                testkit::put(&mut d, c::REGION, &[r]);
+                testkit::put(&mut d, c::NONCE, &[n]);
+                w.port.put(
+                    w.addrs.seed_cache(b, r, n),
+                    testkit::acct(w.addrs.program, d),
+                );
+            }
+            w.plan(5_050, true).await;
+            w.plan(5_050, false).await;
+            let old: BTreeSet<(u32, u8)> = w.seeds().difference(&new).copied().collect();
+            for k in [(0, 0), (60, 3)] {
+                assert!(want.remove(&k));
+            }
+            want.extend([(0, 14), (0, 15)]);
+            assert_eq!(old, want);
+        }
+
+        /// keeper-pace: a duty that asks for a seed the beacon duty has still
+        /// to post costs no read (it was four `getMultipleAccounts` a seed
+        /// and pass). After a while the finder looks itself: another keeper
+        /// may have posted it.
+        #[tokio::test]
+        async fn a_seed_still_to_be_posted_is_not_searched_for() {
+            use crate::seeds::SeedFinder;
+            let w = Late::new();
+            let k = (40u32, 3u8);
+            w.post([k.0]);
+            let anchors: BTreeMap<(u32, u8), AnchorInfo> = [(
+                k,
+                AnchorInfo {
+                    a: w.posted_at(k.0),
+                    slot: 1,
+                    round: 1,
+                    rent_to: Address::default(),
+                    cache: None,
+                    archived: false,
+                },
+            )]
+            .into();
+            let mut f = SeedFinder::default();
+            for slot in [1_000, 1_100, 2_499] {
+                let got = f
+                    .find(&w.port, &w.addrs, &anchors, k.0, k.1, slot)
+                    .await
+                    .unwrap();
+                assert_eq!(got, None);
+            }
+            assert!(w.port.take_calls().is_empty());
+            assert_eq!(f.waited.keys().collect::<Vec<_>>(), [&k]);
+            // Another keeper's cache.
+            let mut d = testkit::seed_cache();
+            testkit::put(
+                &mut d,
+                fclient::abi::layout::seed_cache::ANCHOR_KEY,
+                w.addrs.anchor(k.0, k.1).as_ref(),
+            );
+            w.port.put(
+                w.addrs.seed_cache(k.0, k.1, 77),
+                testkit::acct(w.addrs.program, d),
+            );
+            let got = f
+                .find(&w.port, &w.addrs, &anchors, k.0, k.1, 2_500)
+                .await
+                .unwrap();
+            assert_eq!(
+                got.map(|s| s.src),
+                Some(fclient::ix::SeedSource::Cache { nonce: 77 })
+            );
+            assert!(f.waited.is_empty());
         }
     }
 }

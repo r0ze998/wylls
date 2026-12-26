@@ -4,7 +4,7 @@
 //! `maxSupportedTransactionVersion` 0 the node refuses it (-32015), and the
 //! `feed = "rpc"` poller stopped on it at every poll, forever. Replayed
 //! offline with the RECORDED devnet answers (`fclient/tests/fixtures/
-//! devnet-b5/`), loopback port 41491.
+//! devnet-b5/`), on a free loopback port.
 //!
 //!   V1 the feed hands back the v1 record (and the one before it) and
 //!      reaches its head; every `getTransaction` asked for version ≥ 1
@@ -21,7 +21,6 @@ use keeper_core::clusterfeed::{ClusterPort, FeedPacing};
 use serde_json::{json, Value};
 use solana_address::Address;
 
-const PORT: u16 = 41491;
 const V1_SIG: &str =
     "4t9MfiyECe35pAzgAupvqBYJ9dYXciYyUKNU9heES1AxFPNhSfXGrt2w75nxpL2ggJqS9ihSK6RcSq6NBkDkYb2x";
 
@@ -76,9 +75,10 @@ fn answer(q: &Value, asked: &Mutex<Vec<u64>>) -> Value {
     json!({"jsonrpc": "2.0", "id": q["id"], "result": result})
 }
 
-fn mock() -> Arc<Mutex<Vec<u64>>> {
-    let l = TcpListener::bind(("127.0.0.1", PORT))
-        .unwrap_or_else(|e| panic!("127.0.0.1:{PORT} must be free: {e}"));
+/// The versions asked for, and the node's URL.
+fn mock() -> (Arc<Mutex<Vec<u64>>>, String) {
+    let l = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
     let asked = Arc::new(Mutex::new(vec![]));
     let a2 = asked.clone();
     std::thread::spawn(move || {
@@ -113,13 +113,12 @@ fn mock() -> Arc<Mutex<Vec<u64>>> {
             );
         }
     });
-    asked
+    (asked, url)
 }
 
 #[tokio::test]
 async fn v1_a_version_1_transaction_does_not_stall_the_feed() {
-    let asked = mock();
-    let url = format!("http://127.0.0.1:{PORT}");
+    let (asked, url) = mock();
     let program = Address::new_from_array([3; 32]);
     let port = ClusterPort::polled(
         RpcPort::new(url.clone(), program),

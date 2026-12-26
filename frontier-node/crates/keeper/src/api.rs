@@ -1043,16 +1043,11 @@ mod tests {
         }
         let shared: Arc<Mutex<Shared>> = Default::default();
         let tok = "t".repeat(32);
-        let mut running = None;
-        for port in 41_101..41_150u16 {
-            let a: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
-            if let Ok(r) = serve_with(a, shared.clone(), tok.clone(), Some(Arc::new(Refuse))).await
-            {
-                running = Some(r);
-                break;
-            }
-        }
-        let r = running.expect("a free port in 41101-41149");
+        // (any free port: a fixed one can belong to a world running here)
+        let any = "127.0.0.1:0".parse().unwrap();
+        let r = serve_with(any, shared.clone(), tok.clone(), Some(Arc::new(Refuse)))
+            .await
+            .unwrap();
         let p = fclient::seal::Plain {
             version: 1,
             host_id: 42,

@@ -31,7 +31,14 @@
 //! every slot, but never a second one in the chain slot its last version
 //! went out in (a tick that ran late sent its version in the next slot,
 //! where the next tick's version joined it: two Reveals of one march in
-//! one block, one `AlreadyDone`; 203 in w6-s7).
+//! one block, one `AlreadyDone`; 203 in w6-s7). On a public node, where a
+//! version is seen seconds after it was sent and ten seconds have room for
+//! ten, the next one waits [`EngineParams::w_resend_slots`].
+//!
+//! **Seen on chain (keeper-marches):** a duty that sees on chain what a
+//! write is for says so ([`Engine::set_seen`]). Such a read is not final, so
+//! the write still ends with its status; but no further version goes out
+//! while the duty sees it, and if that fork is gone, the write goes on.
 //!
 //! **Contested:** a write not landed `contested_slots` (2) slots after a
 //! version at a bid ≥ `p_tip` marks its `(bell, region)` contested; the
@@ -156,6 +163,10 @@ pub struct EngineParams {
     /// D and N writes with a version in flight: slots between versions at
     /// the class cap.
     pub cap_resend_slots: u64,
+    /// keeper-marches: W writes with a version in flight: slots between
+    /// versions. `0` (the engine's own default): one every slot. The keeper
+    /// sets it on a public node.
+    pub w_resend_slots: u64,
     /// W writes: at most this many versions whose status is unknown and
     /// whose blockhash can still land at once (⑱, owner decision
     /// 2026-11-05). Versions of one write are alternatives: once one
@@ -190,18 +201,27 @@ pub struct EngineParams {
 /// [`EngineParams::housekeeping_sends_per_call`].
 pub const HOUSEKEEPING_SENDS_PER_CALL: u32 = 48;
 
-/// keeper-skip-fix: the order one send call walks its writes in (stable by
-/// key inside a rank): window-closing and player writes, then the game's
-/// delay writes (beacon, gathers, resolves, skips, settles, …), then the
-/// archive (class D, but rent recovery) and class N housekeeping last.
-/// Before, the walk was by key alone: every `close-seed:*` and `archive:*`
-/// key went out before any `skip:*` one.
+/// keeper-marches: the writes that bring one army home. A gather waits for
+/// its departure to be settled (`settle-departure`), no turn for its return.
+const HOMECOMING_KINDS: [&str; 2] = ["settle-transit", "exp-settle"];
+
+/// keeper-skip-fix: the order one send call walks its writes in (inside a
+/// rank: [`Engine::send_candidates`]): window-closing and player writes,
+/// then the game's delay writes (beacon, gathers, resolves, skips, …), then
+/// the armies that go home, then the archive (class D, but rent recovery) and
+/// class N housekeeping last. Before, the walk was by key alone: every
+/// `close-seed:*` and `archive:*` key went out before any `skip:*` one.
+///
+/// keeper-marches: every `settle:*` one did, too. After a stop hundreds of
+/// armies may go home at once; whole passes sent nothing else, and the
+/// provinces, whose turns let the next ones go, stood still.
 pub fn send_rank(kind: &str, class: Class) -> u8 {
     match class {
         Class::W | Class::P => 0,
-        Class::D if kind == "archive" => 2,
+        Class::D if HOMECOMING_KINDS.contains(&kind) => 2,
+        Class::D if kind == "archive" => 3,
         Class::D | Class::O | Class::Test => 1,
-        Class::N => 3,
+        Class::N => 4,
     }
 }
 
@@ -219,6 +239,7 @@ impl Default for EngineParams {
             max_versions: 64,
             d_resend_slots: 2,
             cap_resend_slots: 16,
+            w_resend_slots: 0,
             // Off here (the engine's own tests keep the every-slot ladder);
             // the keeper sets it from `keeper.toml` (default 2).
             max_unknown_w_versions: 0,
@@ -353,6 +374,17 @@ struct Pending {
     front: Option<u64>,
     /// The wallet a transfer goes to.
     to: Option<Address>,
+    /// The duty sees on chain what this write is for ([`Engine::set_seen`]).
+    seen: bool,
+}
+
+impl Pending {
+    /// Nothing to do but wait for a version's final status: what the write is
+    /// for is seen on chain. (Once every version is known not to have landed,
+    /// somebody else did it: the next one ends `AlreadyDone`.)
+    fn rests(&self) -> bool {
+        self.seen && self.versions.iter().any(|v| !self.settled.contains(&v.sig))
+    }
 }
 
 /// What one step did.
@@ -410,11 +442,13 @@ pub struct Engine {
     pass: u64,
     /// Holds lifted early because the duty planned a different instruction.
     pub refusal_resets: u64,
-    /// verify-pr192: keys an open group turned away this pass, per kind …
-    refusal_asked: BTreeMap<&'static str, BTreeSet<String>>,
+    /// verify-pr192: keys an open group turned away this pass and their
+    /// regions, per kind …
+    refusal_asked: BTreeMap<&'static str, BTreeMap<String, Option<u8>>>,
     /// … and the one chosen at the pass start to take the kind's next probe
-    /// (a key outside the group first, else the one refused longest ago),
-    /// so a refused key planned before healthy ones cannot take every probe.
+    /// (of the region refused least often; a key outside the group first,
+    /// else the one refused longest ago), so a refused key planned before
+    /// healthy ones cannot take every probe.
     refusal_pick: BTreeMap<&'static str, String>,
     /// Versions whose write is gone (cancelled, adopted after a restart):
     /// polled until resolved so the journal is complete.
@@ -545,6 +579,27 @@ pub fn transient_refusal(code: u32) -> bool {
     )
 }
 
+/// The System program's answer to a transfer of more than the payer has. The
+/// Reveal of an ordinary march pays for its accounts with such a transfer
+/// before it checks anything, and the code reads like `BadData`; the wide one
+/// compares first.
+const SYSTEM_SHORT: u32 = 1;
+
+/// keeper-marches: whether a Reveal was refused because its payer could not
+/// pay for the accounts it creates. That is the wallet's state, not the
+/// march's: the next version draws another one.
+pub(crate) fn payer_short(kind: &str, code: Option<u32>) -> bool {
+    match kind {
+        "reveal" => matches!(code, Some(err::INSUFFICIENT | SYSTEM_SHORT)),
+        "exp-reveal" => code == Some(err::INSUFFICIENT),
+        _ => false,
+    }
+}
+
+/// After so many refusals in a row others do not wait for a write any more
+/// ([`Engine::holds_back`]).
+const PATIENCE: u32 = 2;
+
 /// Kinds the group breaker never closes (time-critical or not a program write).
 fn group_exempt(kind: &str, class: Class) -> bool {
     class == Class::W
@@ -556,7 +611,7 @@ fn group_exempt(kind: &str, class: Class) -> bool {
 
 /// What an ended write says for the refusal hold: `Some(code)` when the
 /// program refused it deterministically, `None` otherwise.
-fn refusal_of(o: &Outcome) -> Option<Option<u32>> {
+pub(crate) fn refusal_of(o: &Outcome) -> Option<Option<u32>> {
     match o {
         Outcome::Failed { code: Some(c), .. } if transient_refusal(*c) => None,
         // A payer short of lamports is the payer's state (care tops it up and
@@ -627,6 +682,8 @@ pub struct Refusal {
 pub struct RefusalGroup {
     /// Distinct keys refused since the kind last landed.
     pub keys: BTreeSet<String>,
+    /// keeper-pace: refusals since then by region.
+    pub regions: BTreeMap<u8, u32>,
     /// Refusals of the group while open (the probe interval doubles).
     pub probes_failed: u32,
     pub next_probe_slot: u64,
@@ -743,16 +800,40 @@ impl Engine {
     /// Feed/kind eligible queue entries; the send loop performs its usual
     /// timing, budget and payer checks only after this fail-safe filter.
     pub fn send_candidates(&self, kinds: Option<&[&str]>) -> Vec<String> {
-        let mut c: Vec<(u8, &String)> = self
+        let mut c: Vec<_> = self
             .pending
             .iter()
             .filter(|(_, p)| self.allows_write_kind(p.spec.kind))
             .filter(|(_, p)| kinds.is_none_or(|ks| ks.contains(&p.spec.kind)))
-            .map(|(k, p)| (send_rank(p.spec.kind, p.spec.class), k))
+            .filter(|(_, p)| !p.rests())
+            .map(|(k, p)| {
+                let duty = k.split_inclusive(':').next();
+                let ends = match p.spec.class {
+                    Class::W => p.spec.deadline_slot.unwrap_or(u64::MAX),
+                    _ => 0,
+                };
+                let first = std::cmp::Reverse(p.bonus_milli);
+                (
+                    send_rank(p.spec.kind, p.spec.class),
+                    ends,
+                    duty,
+                    p.spec.bell,
+                    first,
+                    k,
+                )
+            })
             .collect();
-        // (stable: key order inside a rank, as before)
-        c.sort_by_key(|(r, _)| *r);
-        c.into_iter().map(|(_, k)| k.clone()).collect()
+        // keeper-pace: inside a rank duty by duty as before, and of one duty
+        // the oldest turn first. A long pass is cut off, and by key alone
+        // the same provinces' skips were left out each time: in a catch-up
+        // the last province stood still for an hour, until the others had
+        // nothing left to skip. keeper-marches: before that the reveals by
+        // the end of their windows (a wide one may go out before its window
+        // is open), and of one turn's those with the higher bid first (the
+        // larger march of a nation: the others name the place that is theirs
+        // once it has landed).
+        c.sort();
+        c.into_iter().map(|(.., k)| k.clone()).collect()
     }
 
     pub fn persist_feed_block(&self, journal: Option<&Journal>) -> Result<(), String> {
@@ -1002,10 +1083,24 @@ impl Engine {
                 bonus_milli: 0,
                 front: None,
                 to: None,
+                seen: false,
                 spec,
             },
         );
         true
+    }
+
+    /// keeper-marches: whether [`Self::ensure`] turns `key` away for longer
+    /// than a moment: nobody knows yet what became of the version an earlier
+    /// process sent, or it was refused for good or again and again. A Reveal
+    /// that waits for this one's place goes ahead of it then.
+    pub fn holds_back(&self, key: &str, slot: u64) -> bool {
+        let refused = self.refusals.get(key);
+        let often = self.failures.get(key).is_some_and(|&n| n > PATIENCE);
+        self.held_replans.contains_key(key)
+            || self.adopted_ambiguous.contains(key)
+            || refused.is_some_and(|r| self.refusal_held(r, slot))
+            || (often && self.backoff.get(key).is_some_and(|&s| slot < s))
     }
 
     /// fix-keeper-backoff: one keeper pass begins (the refusal holds count
@@ -1030,22 +1125,27 @@ impl Engine {
         // that asked last pass (duties re-plan every pass). Plan order would
         // otherwise hand every probe to the first key planned: a stuck
         // region-0 batch ahead of healthy ones closed the kind for good.
+        // keeper-pace: the region refused least often is asked first. One
+        // refused for good has a new batch every eight turns, so there was
+        // always another of its keys that had not been tried.
         self.refusal_pick.clear();
         let min = self.params.refusal_group_min as usize;
         for (kind, asked) in std::mem::take(&mut self.refusal_asked) {
-            let members: BTreeSet<&String> = self
+            let open: Vec<&RefusalGroup> = self
                 .refusal_groups
                 .iter()
                 .filter(|(gk, g)| gk.0 == kind && min > 0 && g.keys.len() >= min)
-                .flat_map(|(_, g)| g.keys.iter())
+                .map(|(_, g)| g)
                 .collect();
-            let pick = asked.iter().find(|k| !members.contains(k)).or_else(|| {
-                asked
-                    .iter()
-                    .min_by_key(|k| self.refusals.get(*k).map_or(0, |r| r.last_slot))
+            let pick = asked.iter().min_by_key(|(key, region)| {
+                let of = |g: &&RefusalGroup| region.and_then(|r| g.regions.get(&r).copied());
+                let often: u32 = open.iter().filter_map(of).sum();
+                let member = open.iter().any(|g| g.keys.contains(*key));
+                let last = self.refusals.get(*key).map_or(0, |r| r.last_slot);
+                (often, member, last)
             });
-            if let Some(k) = pick {
-                self.refusal_pick.insert(kind, k.clone());
+            if let Some((key, _)) = pick {
+                self.refusal_pick.insert(kind, key.clone());
             }
         }
     }
@@ -1134,7 +1234,7 @@ impl Engine {
         self.refusal_asked
             .entry(spec.kind)
             .or_default()
-            .insert(spec.key.clone());
+            .insert(spec.key.clone(), spec.region);
         false
     }
 
@@ -1185,6 +1285,9 @@ impl Engine {
         let g = self.refusal_groups.entry((spec.kind, code)).or_default();
         let was_open = g.keys.len() >= min;
         g.keys.insert(key.to_string());
+        if let Some(r) = spec.region {
+            *g.regions.entry(r).or_default() += 1;
+        }
         if g.probing.as_deref() == Some(key) {
             // The probe was refused the same way: the next one waits longer.
             g.probing = None;
@@ -1477,6 +1580,10 @@ impl Engine {
     /// sibling cannot reconstruct its original fee cap from the in-flight
     /// journal rows alone. Keep polling the unknown signatures as orphans,
     /// but do not adopt them into a newly planned write with a fresh cap.
+    pub fn held_keys(&self) -> Vec<&String> {
+        self.held_replans.keys().collect()
+    }
+
     pub fn hold_adopted_until_known(&mut self, key: &str) {
         self.adopted_write_ids.remove(key);
         self.adopted_ambiguous.remove(key);
@@ -1648,6 +1755,22 @@ impl Engine {
         let r = self.poll_inner(port, journal, slot, None).await;
         self.feed_only = false;
         r
+    }
+
+    /// Whether a write of `kinds` is on its way: sent, and neither seen on
+    /// chain nor known to have landed or failed.
+    pub fn on_its_way(&self, kinds: &[&str]) -> bool {
+        self.pending
+            .values()
+            .any(|p| kinds.contains(&p.spec.kind) && !p.versions.is_empty() && !p.rests())
+    }
+
+    /// keeper-marches: whether the duty of the write `key` sees on chain what
+    /// it is for (module docs, "Seen on chain").
+    pub fn set_seen(&mut self, key: &str, seen: bool) {
+        if let Some(p) = self.pending.get_mut(key) {
+            p.seen = seen;
+        }
     }
 
     /// Signatures of `kind` still unresolved (pending versions + orphans).
@@ -1911,7 +2034,7 @@ impl Engine {
         }
         for (k, o) in finished {
             if let Some(p) = self.pending.remove(&k) {
-                let refusal = refusal_of(&o);
+                let refusal = refusal_of(&o).filter(|c| !payer_short(p.spec.kind, *c));
                 let s = self.stats.entry(p.spec.kind.into()).or_default();
                 match &o {
                     Outcome::Landed {
@@ -2097,6 +2220,25 @@ impl Engine {
         slot: u64,
         report: &mut StepReport,
         kinds: Option<&[&str]>,
+        watch: Option<Watch<'_, K>>,
+    ) {
+        let all = |_: &WriteSpec| true;
+        self.send_some(port, payers, journal, slot, report, kinds, all, watch)
+            .await
+    }
+
+    /// keeper-pace: [`Self::send_watched`] for the writes `only` lets
+    /// through; the others stay pending for a later send.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn send_some<P: ChainPort, K: PayerKey>(
+        &mut self,
+        port: &P,
+        payers: &mut Payers<K>,
+        journal: Option<&Journal>,
+        slot: u64,
+        report: &mut StepReport,
+        kinds: Option<&[&str]>,
+        only: impl Fn(&WriteSpec) -> bool,
         mut watch: Option<Watch<'_, K>>,
     ) {
         // Library callers may skip Keeper::start; durable refusal still applies.
@@ -2151,7 +2293,7 @@ impl Engine {
                 chain_slot = None;
                 sends_on_hash = 0;
             }
-            let Some(p) = self.pending.get(&k) else {
+            let Some(p) = self.pending.get(&k).filter(|p| only(&p.spec)) else {
                 continue;
             };
             if p.provisional.is_some() || !p.journal_blocked.is_empty() {
@@ -2212,52 +2354,15 @@ impl Engine {
             // Once the cap is exhausted, remove the pending write so
             // unrelated duties can continue, but hold this key until all
             // old signatures have a final status.
-            if !p.versions.is_empty()
-                && p.versions.iter().all(|v| slot > v.sent_slot + EXPIRY_SLOTS)
+            let fees_out: u64 = p.versions.iter().map(|v| v.fee).sum();
+            let all_old = !p.versions.is_empty()
+                && p.versions.iter().all(|v| slot > v.sent_slot + EXPIRY_SLOTS);
+            if all_old
                 && (p.versions.len() as u32 >= self.params.max_versions
-                    || p.versions
-                        .iter()
-                        .map(|v| v.fee)
-                        .sum::<u64>()
-                        .saturating_add(fees::LAMPORTS_PER_SIGNATURE)
+                    || fees_out.saturating_add(fees::LAMPORTS_PER_SIGNATURE)
                         > self.params.per_write_cap)
             {
-                let err = format!(
-                    "{} {RETRY_WINDOW_UNRESOLVED} (cap {} versions, {} lamports)",
-                    p.versions.len(),
-                    self.params.max_versions,
-                    self.params.per_write_cap
-                );
-                let unknown = p.versions.iter().any(|v| !p.settled.contains(&v.sig));
-                if let Some(j) = journal {
-                    // Keep the existing alert code consumed by itest/operator
-                    // checks; its detail now says what is actually known.
-                    let _ = j.alert(slot, "write-expired", &format!("{k}: {err}"));
-                }
-                if unknown {
-                    self.pending.get_mut(&k).expect("pending").provisional =
-                        Some(Outcome::Failed {
-                            code: None,
-                            err: err.clone(),
-                            slot,
-                        });
-                    report.outcomes.push((k, Outcome::Unresolved { err, slot }));
-                } else {
-                    let p = self.pending.remove(&k).expect("pending");
-                    self.stats.entry(p.spec.kind.into()).or_default().failed += 1;
-                    let n = self.failures.entry(k.clone()).or_default();
-                    *n = n.saturating_add(1);
-                    let wait = BACKOFF_SLOTS << (*n - 1).min(9);
-                    self.backoff.insert(k.clone(), slot + wait);
-                    report.outcomes.push((
-                        k,
-                        Outcome::Failed {
-                            code: None,
-                            err,
-                            slot,
-                        },
-                    ));
-                }
+                self.end_exhausted(k, journal, slot, report);
                 continue;
             }
             // One version per chain slot: a W write whose last version went
@@ -2273,7 +2378,6 @@ impl Engine {
                     }
                 }
             }
-            let fees_out: u64 = p.versions.iter().map(|v| v.fee).sum();
             if p.versions.len() as u32 >= self.params.max_versions {
                 self.mark_contested(&k, slot, journal, report);
                 continue;
@@ -2360,7 +2464,9 @@ impl Engine {
                     if chain_slot.is_none() {
                         chain_slot = port.clock().await.ok().map(|c| c.slot);
                     }
-                    match port.blockhash().await {
+                    // (keeper-marches: without one nothing of this call is
+                    // sent, the reveals of an open window included)
+                    match crate::reads::again(|| port.blockhash()).await {
                         Ok((h, height)) if height > 0 => {
                             blockhash = Some(h);
                             last_valid_block_height = Some(height);
@@ -2419,7 +2525,16 @@ impl Engine {
                 }
             };
             if !p.versions.is_empty() && fees_out + fee > self.params.per_write_cap {
-                continue; // wait on the versions already out (§8.2 duplicates bound)
+                // Wait on the versions already out (§8.2 duplicates bound);
+                // exhausted once none of them can land any more.
+                // keeper-pace: that was judged by a fee of one signature. A
+                // write of much compute pays 80 times that: an anchor with
+                // 45 versions lost in an hour of failed sends was neither
+                // sent again nor given up, and its bell never settled.
+                if all_old {
+                    self.end_exhausted(k, journal, slot, report);
+                }
+                continue;
             }
             let t = match tx::build(&ixs, &budget, &[&payer], &bh) {
                 Ok(t) => t,
@@ -2509,6 +2624,54 @@ impl Engine {
         }
     }
 
+    /// Ends a write whose versions or fees are used up: its key is free for
+    /// a new write once every signature has a final status.
+    fn end_exhausted(
+        &mut self,
+        k: String,
+        journal: Option<&Journal>,
+        slot: u64,
+        report: &mut StepReport,
+    ) {
+        let Some(p) = self.pending.get_mut(&k) else {
+            return;
+        };
+        let err = format!(
+            "{} {RETRY_WINDOW_UNRESOLVED} (cap {} versions, {} lamports)",
+            p.versions.len(),
+            self.params.max_versions,
+            self.params.per_write_cap
+        );
+        if let Some(j) = journal {
+            // Keep the existing alert code consumed by itest/operator
+            // checks; its detail now says what is actually known.
+            let _ = j.alert(slot, "write-expired", &format!("{k}: {err}"));
+        }
+        if p.versions.iter().any(|v| !p.settled.contains(&v.sig)) {
+            p.provisional = Some(Outcome::Failed {
+                code: None,
+                err: err.clone(),
+                slot,
+            });
+            report.outcomes.push((k, Outcome::Unresolved { err, slot }));
+            return;
+        }
+        let p = self.pending.remove(&k).expect("pending");
+        self.stats.entry(p.spec.kind.into()).or_default().failed += 1;
+        let n = self.failures.entry(k.clone()).or_default();
+        *n = n.saturating_add(1);
+        let wait = BACKOFF_SLOTS << (*n - 1).min(9);
+        self.backoff.insert(k.clone(), slot + wait);
+        report.outcomes.push((
+            k,
+            Outcome::Failed {
+                code: None,
+                err,
+                slot,
+            },
+        ));
+    }
+
     /// loud-keeper: a write no wallet can pay for (none holds `need`) waits,
     /// and is said.
     ///
@@ -2531,10 +2694,11 @@ impl Engine {
         }
     }
 
-    /// Whether a D or N write waits for its version in flight instead of
-    /// sending the next one now (module docs, "Resend cadence").
+    /// Whether a write waits for its version in flight instead of sending the
+    /// next one now (module docs, "Resend cadence").
     fn resend_waits(&self, p: &Pending, bid: u64, slot: u64) -> bool {
-        if p.spec.class == Class::W {
+        let w = p.spec.class == Class::W;
+        if w && self.params.w_resend_slots == 0 {
             return false;
         }
         let Some(last) = p.versions.last() else {
@@ -2551,7 +2715,9 @@ impl Engine {
         if !in_flight {
             return false;
         }
-        let gap = if bid > last.bid_milli {
+        let gap = if w {
+            self.params.w_resend_slots
+        } else if bid > last.bid_milli {
             self.params.d_resend_slots
         } else {
             self.params.cap_resend_slots
@@ -4964,6 +5130,151 @@ mod tests {
         assert_eq!(j.in_flight().unwrap().len(), 1);
     }
 
+    /// keeper-pace: a long pass is cut off, and by then the provinces that
+    /// are furthest behind have had their turn. By key alone the same ones
+    /// were left out each time.
+    #[test]
+    fn fkc_pace_the_oldest_turn_of_each_duty_goes_first() {
+        let mut e = Engine::new(Budgets::placeholder(), EngineParams::default());
+        for (key, class, bell) in [
+            ("skip:-1,0:97:12", Class::D, 97),
+            ("skip:2,0:9:12", Class::D, 9),
+            ("skip:3,0:21:12", Class::D, 21),
+            ("seed:98:4", Class::D, 98),
+            ("seed:101:4", Class::D, 101),
+            ("close:slot:1,0:7", Class::N, 7),
+            ("reveal:5:12", Class::W, 12),
+            ("reveal:8:10", Class::W, 10),
+        ] {
+            let mut s = spec(key, class, abi::tag::SKIP_QUIET);
+            s.bell = Some(bell);
+            assert!(e.ensure(s, 10));
+        }
+        assert_eq!(
+            e.send_candidates(None),
+            [
+                "reveal:8:10",
+                "reveal:5:12",
+                "seed:98:4",
+                "seed:101:4",
+                "skip:2,0:9:12",
+                "skip:3,0:21:12",
+                "skip:-1,0:97:12",
+                "close:slot:1,0:7",
+            ]
+        );
+    }
+
+    /// keeper-marches: the Reveal whose window closes first goes first,
+    /// whatever its duty, and of those that close together the larger march of
+    /// a nation. A wide march may be revealed before its window is open: by
+    /// key alone those went before the ones that had only minutes.
+    #[test]
+    fn fkc_marches_the_window_that_closes_first_goes_first() {
+        let mut e = Engine::new(Budgets::placeholder(), EngineParams::default());
+        for (key, bell, closes, bonus) in [
+            ("exp-reveal:1", 20, None, 0),
+            ("exp-reveal:2", 12, Some(900), 0),
+            ("reveal:3:12", 12, Some(700), 0),
+            ("reveal:4:12", 12, Some(700), 9),
+            ("reveal:5:11", 11, Some(700), 0),
+            ("reveal:6:9", 9, Some(950), 0),
+        ] {
+            let mut s = spec(key, Class::W, abi::tag::REVEAL);
+            (s.bell, s.deadline_slot) = (Some(bell), closes);
+            assert!(e.ensure(s, 10));
+            e.set_bid_bonus(key, bonus);
+        }
+        assert_eq!(
+            e.send_candidates(None),
+            [
+                "reveal:5:11",
+                "reveal:4:12",
+                "reveal:3:12",
+                "exp-reveal:2",
+                "reveal:6:9",
+                "exp-reveal:1",
+            ]
+        );
+    }
+
+    /// keeper-marches: what its duty sees on chain is not sent again, and what
+    /// it no longer sees (that fork is gone) is. The write ends with the final
+    /// status of a version, as ever.
+    #[tokio::test]
+    async fn fkc_marches_what_stands_on_chain_is_not_sent_again() {
+        let port = Script::default();
+        let mut payers = key_free_payers();
+        payers.refresh(&port, 0).await.unwrap();
+        let mut e = Engine::new(Budgets::placeholder(), EngineParams::default());
+        let key = "reveal:1:2";
+        e.ensure(spec(key, Class::W, abi::tag::REVEAL), 1);
+        for (slot, seen, sent) in [(1, false, 1), (2, true, 0), (3, false, 1), (4, true, 0)] {
+            e.set_seen(key, seen);
+            assert_eq!(e.step(&port, &mut payers, None, slot).await.sent, sent);
+            assert_eq!(e.on_its_way(&["test"]), !seen);
+        }
+        let sig = tx::signature(&port.sent.lock().unwrap()[0]);
+        let landed = Status {
+            slot: 2,
+            err: None,
+            code: None,
+        };
+        port.statuses.lock().unwrap().insert(sig, landed);
+        let r = e.step(&port, &mut payers, None, 60).await;
+        assert!(matches!(r.outcomes[..], [(_, Outcome::Landed { .. })]));
+        assert!(!e.is_pending(key));
+    }
+
+    /// keeper-marches: a Reveal's next version goes out in the next slot on a
+    /// chain of its own; on a public node there is time to see the last land.
+    #[tokio::test]
+    async fn fkc_marches_a_reveal_is_repeated_when_it_could_have_landed() {
+        let port = Script::default();
+        let mut payers = key_free_payers();
+        payers.refresh(&port, 0).await.unwrap();
+        for (w_resend_slots, want) in [(0, 40), (16, 3)] {
+            let params = EngineParams {
+                w_resend_slots,
+                ..EngineParams::default()
+            };
+            let mut e = Engine::new(Budgets::placeholder(), params);
+            e.ensure(spec("reveal:1:2", Class::W, abi::tag::REVEAL), 0);
+            let mut sent = 0;
+            for slot in 0..40 {
+                sent += e.step(&port, &mut payers, None, slot).await.sent;
+            }
+            assert_eq!(sent, want);
+        }
+    }
+
+    /// keeper-pace: a write of much compute that is lost again and again
+    /// (an hour of refused sends) is given up at the fee cap and planned
+    /// anew. Before, no version went out any more, as the next one cost too
+    /// much, and the write was not given up either: that was judged by the
+    /// price of a signature.
+    #[tokio::test]
+    async fn fkc_pace_a_dear_write_that_never_lands_is_planned_again() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let port = Script::default();
+        let mut payers = key_free_payers();
+        payers.refresh(&port, 0).await.unwrap();
+        let mut e = Engine::new(Budgets::canonical(), EngineParams::default());
+        e.params.max_versions = u32::MAX; // (the fees decide)
+        let mut sent = vec![];
+        for i in 1..=200u64 {
+            let slot = i * 200;
+            port.blockhash_height.store(150 + slot, SeqCst);
+            e.ensure(spec("dear", Class::D, abi::tag::POST_ANCHOR_MULTI), slot);
+            if e.step(&port, &mut payers, None, slot).await.sent > 0 {
+                sent.push(i);
+            }
+        }
+        let stats = &e.stats["test"];
+        assert!(stats.writes > 1, "{stats:?}");
+        assert!(sent.last() > Some(&190), "{sent:?}");
+    }
+
     /// W6-C (W5-B F4): a D write whose version is in flight gets the next
     /// one 2 slots later while its bid rises and every 16 slots at P_delay;
     /// an N write (fixed bid) every 16 slots; a W write every slot. A held
@@ -5646,7 +5957,7 @@ mod tests {
             sp("skip:2,0:50:24".into(), "skip", Class::D);
             sp("reveal:1:2".into(), "reveal", Class::W);
             assert_eq!(send_rank("skip", Class::D), 1);
-            assert_eq!(send_rank("archive", Class::D), 2);
+            assert_eq!(send_rank("archive", Class::D), 3);
             let order = e.send_candidates(None);
             assert_eq!(order[0], "reveal:1:2");
             assert_eq!(order[1], "skip:2,0:50:24");
@@ -5689,6 +6000,29 @@ mod tests {
                 e2.ensure(s, 10);
             }
             assert_eq!(e2.step(&port, &mut payers, None, 10).await.sent, 60);
+        }
+
+        /// keeper-marches: armies that may go home wait for the writes a turn
+        /// waits for, however old their own turn is, and the oldest goes first.
+        #[test]
+        fn armies_go_home_after_what_a_turn_waits_for() {
+            let mut e = Engine::new(Budgets::placeholder(), EngineParams::default());
+            let order = [
+                ("reveal:1:2", "reveal", Class::W, 9),
+                ("sdep:1:2", "settle-departure", Class::D, 9),
+                ("skip:2,0:50:24", "skip", Class::D, 9),
+                ("exp-settle:x:3", "exp-settle", Class::D, 3),
+                ("settle:9:1", "settle-transit", Class::D, 2),
+                ("settle:1:2", "settle-transit", Class::D, 4),
+                ("archive:7", "archive", Class::D, 1),
+                ("close-seed:7", "close-seed", Class::N, 1),
+            ];
+            for (key, kind, class, bell) in order {
+                let mut s = spec(key, class, abi::tag::SKIP_QUIET);
+                (s.kind, s.bell) = (kind, Some(bell));
+                assert!(e.ensure(s, 10));
+            }
+            assert_eq!(e.send_candidates(None), order.map(|w| w.0));
         }
 
         /// keeper-stall2 (World 3, 12-08): on a public RPC the status cache
