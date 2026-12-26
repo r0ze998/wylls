@@ -105,6 +105,9 @@ async function pressOne(s, how) {
     case 'act': { const pop = await FS('hand.pop'), gopen = await FS('guideOpen'), sel = await FS('selected'); ok = !!pop || !!gopen || !!sel || !!(await FS('compose')); what = `pop ${pop ?? '-'} guide ${!!gopen} selected ${sel?.kind ?? '-'}`; break; }
     case 'attn': { const hand = await FS('hand'), sel = await FS('selected'); ok = !!sel && (s.sub !== 'idle' || !!hand?.host) && (!['build', 'muster'].includes(s.sub) || !!hand?.pop || !!sel); what = `selected ${sel?.kind ?? '-'} hand ${JSON.stringify(hand)}`; break; }
     case 'focus': for (let i = 0; i < 12 && !(await focused(o.sel)); i++) await sleep(200); ok = await focused(o.sel);
+      // (an offer that ran out in the turn just skipped: the page reads the world once a second, so its step can still be listed
+      //  when it is pressed. Not a pass and not a failure: the next offer is pressed instead)
+      if (!ok && !(await steps()).some(x => x.id === s.id)) { say(`note ${keyOf(s)}: it was over before the press ("${s.label[opt.lang] ?? s.label.en}")`); return false; }
       if (!ok) say(`note focus: ${await page.evaluate(sel => { const all = [...document.querySelectorAll(sel)]; const a = document.activeElement; return `${all.length} match(es), ${all.filter(e => e.getClientRects().length).length} on screen; focus on ${a?.tagName}.${a?.className} ${a?.textContent?.slice(0, 30)}`; }, o.sel)}`); if (s.sub === 'vote') ok = ok && await page.locator('#demo-goal .wp-vote-pick').isVisible(); what = `${o.sel} focused`; break;
     case 'pact': ok = await page.locator('#war-pact-card').isVisible() && Number(await page.locator('#war-pact-card [data-wp-nation]').first().getAttribute('data-wp-nation')) === o.nation; what = `the pact card of nation ${o.nation}`; break;
     case 'pin': ok = await page.locator('#gp-menu').isVisible().catch(() => false); what = `the guess list of nation ${o.nation}`; break;
