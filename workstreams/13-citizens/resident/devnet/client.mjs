@@ -17,7 +17,8 @@
 //   2. discovers the world from the gateway (devnet-play info): devnet only; the operator must pay the Join, the first
 //      village and the village acts (item25 #554 / #562 / #561), else it does not start (DevnetNotOperatorPaid).
 //   3. observes the public herald (`/h/season`, `/h/status`, `/h/me/<own>`, `/h/province/*`), as the page does.
-//   4. decides with the local resident's rule brain (no model, no paid API).
+//   4. decides with the local resident's rule brain (no model, no paid API), one decision a turn for as long as the
+//      world runs (limits.mjs).
 //   5. sends through transport.mjs: only operator-paid orders, inside its OWN daily limits (sends, lamports at the
 //      operator's worst-case count, a gap between sends) AND the operator's caps; a cap answer pauses it until the
 //      operator's next day. WideClaim, outposts — and marches without `--marches` — are refused before anything is signed.
@@ -46,7 +47,7 @@ import { goalOf } from '../local/winaware.mjs';
 import { createObserver } from '../local/observe.mjs';
 import { openState, settleIntendedOnOpen } from '../local/journal.mjs';
 import { localStep } from '../local/runner.mjs';
-import { BRAIN_KIND, LOCAL_LIMITS } from '../local/brain.mjs';
+import { BRAIN_KIND } from '../local/brain.mjs';
 import { MARCH_LIMITS } from '../local/war.mjs';
 import { ARCHETYPE_NAMES, archetypeOf } from '../personality.mjs';
 import { createInferenceBudget, createNarrator, voiceEvents, MODEL_PRICES, NARRATOR_DEFAULTS } from '../narrator.mjs';
@@ -54,6 +55,7 @@ import { BUILD_ITEMS } from '../../../../permutation-server/web/frontier/fland.m
 import { discoverDevnet, createDevnetTransport, createBudget, createSigMap, heraldGetJson, WORST_LAMPORTS } from './transport.mjs';
 import { createOrderKey, ENDED_LOOK_MS } from './orderkey.mjs';
 import { lockFolder } from './lock.mjs';
+import { devnetLimits } from './limits.mjs';
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
 /** The resident's own ceiling on its limits (a typo cannot make it spend more of the operator's money than this a day). */
@@ -179,8 +181,7 @@ async function play(o, { out, stop, deps }) {
   const send = async (order, opts) => { const r = await guarded(order, opts); if (r.stop) stopWhy = r.stop; if (r.code) out('send', { order: order.name, outcome: r.outcome, code: r.code, detail: r.detail ?? null }); return r; };
   const bellNow = async () => bellOf(lastObs?.genesisTs, chainSecondsOf(await getJson(`${o.herald}/h/status`)));
   const halted = () => existsSync(path.join(o.dir, 'HALT'));
-  // (one decision a turn as locally; the day's actions also bounded by the resident's own send limit)
-  const limits = { ...LOCAL_LIMITS, actionsPerDay: Math.min(LOCAL_LIMITS.actionsPerDay, o.maxSendsDay) };
+  const limits = devnetLimits(o.maxSendsDay);
   let misses = 0, quietSince = null, pausedSaid = null, round = 0;
   // (the voice: what the last decision was, so a landed order can be told; a line never blocks or stops the play)
   let lastDecide = null;
@@ -211,7 +212,7 @@ async function play(o, { out, stop, deps }) {
     if (narrator) await speak(r);
     if (stopWhy) { out('stop', { why: stopWhy }); break; }
     if (r.did === 'unreadable' || r.did === 'error') { if (++misses >= 20) { out('stop', { why: 'world-gone' }); break; } } else misses = 0;
-    if (r.did === 'halted' || r.did === 'max-turns') break;
+    if (r.did === 'halted') break;
     if (r.did === 'blocked' || r.did === 'asleep' || r.did === 'war-wait') { if (quietSince !== r.bell) { quietSince = r.bell; out('quiet', { bell: r.bell, did: r.did, why: r.why ?? `asleep until turn ${r.until}` }); } }
     await delay(o.cadenceMs, stop.signal);
   }

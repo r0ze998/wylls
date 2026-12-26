@@ -14,7 +14,8 @@ import { createW4, GENESIS_TS, FIRST_TURN, TURN_SECS, STARTER_HOST, KEEP_TURNS, 
 import { createResident } from '../screens/w4/resident.mjs';
 import { HOST, GATEWAY, address, standIn, noKey, operatorOf, actsOf, renewalOf } from '../screens/w4/operator.mjs';
 import { createObserver } from '../../workstreams/13-citizens/resident/local/observe.mjs';
-import { SESSION_SECONDS } from '../../workstreams/13-citizens/resident/local/brain.mjs';
+import { LOCAL_LIMITS, SESSION_SECONDS } from '../../workstreams/13-citizens/resident/local/brain.mjs';
+import { devnetLimits } from '../../workstreams/13-citizens/resident/devnet/limits.mjs';
 import { sha256 } from '../../permutation-server/web/sdk/sha256.mjs';
 import { TILE_OFFSETS, tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { sponsoredMarchWorst } from '../../permutation-server/web/frontier/fsponsored-act.mjs';
@@ -237,7 +238,7 @@ test('the 30 days of the key its orders are signed with: from a week before the 
   const given = await settle(g, { nation: 3, keyEnds: clock.t + DAY }); w.player(given.wallet).session = address('somebody else\'s key'); for (let i = 0; i < 3; i++) { await given.step(); clock.t += 60; } assert.deepEqual(given.asked, []);
   // the client puts it together as the look above does (it reads key files, so it is read here and not run)
   const client = readFileSync(new URL('../../workstreams/13-citizens/resident/devnet/client.mjs', import.meta.url), 'utf8');
-  for (const line of ['orderKey: true, deps: { getJson } });', 'renew: transport.renewKey, log: out, now: deps.now }), guarded = orderKey.guard(transport.send);', 'const r = await guarded(order, opts);', '\n    if (!await orderKey.keep()) { if (orderKey.over()) await delay(ENDED_LOOK_MS, stop.signal); continue; }\n    let r;\n    try { r = await localStep('])
+  for (const line of ['  const limits = devnetLimits(o.maxSendsDay);\n', ', limits, war: marches }); } catch (e) {', 'orderKey: true, deps: { getJson } });', 'renew: transport.renewKey, log: out, now: deps.now }), guarded = orderKey.guard(transport.send);', 'const r = await guarded(order, opts);', '\n    if (!await orderKey.keep()) { if (orderKey.over()) await delay(ENDED_LOOK_MS, stop.signal); continue; }\n    let r;\n    try { r = await localStep('])
     assert.equal(client.split(line).length, 2, line);
 });
 
@@ -403,6 +404,21 @@ test('it does not go where it is too weak: 1.5 times the guard, and an army of a
   w.remove(id);
   assert.ok(await live(g, [r], { turn: w.turn() + 10, every: 120, until: () => r.posts().length > 0 }), 'the army is gone: now it goes');
   assert.deepEqual(memoryOf(r).marches[0].to, { p: k.p, q: k.q, tile: k.keep.tile });
+});
+
+// (World 4's six had stopped after some days: the local resident's allowance of 500 decisions was theirs too, and nobody can
+//  extend it there. The count is in the folder, so a new start ended at once. A local world's resident keeps it: local-resident.test.mjs LR14)
+test('no number of decisions ends a resident: past the 500th it lives and marches on, also when it is started again over its folder; what is counted by the day stays', async () => {
+  const g = await start(), { w } = g, r = await settle(g, { nation: 2, home: homeFor(w, 2, x => castles(w, x, 2).length > 0) }), decided = () => r.parts.store.state.decisions;
+  for (const before of [498, 60_000]) {
+    r.parts.store.state.decisions = before; r.parts.store.save(); await r.again(); assert.equal(decided(), before);
+    const orders = r.acts.length + r.posts().length;
+    assert.ok(await live(g, [r], { turn: w.turn() + 40, every: 120, until: () => decided() >= before + 8 }), `${before}: ${decided()} ${JSON.stringify(r.log.at(-1))}`);
+    assert.ok(r.acts.length + r.posts().length > orders, 'it gives orders');
+  }
+  assert.ok(r.posts().some(p => p.taken)); assert.ok(!r.log.some(l => l.step === 'stop'));
+  const { maxTurns, actionsPerDay, ...rest } = devnetLimits(1_000), { maxTurns: _, actionsPerDay: aDay, ...local } = LOCAL_LIMITS;
+  assert.deepEqual([rest, actionsPerDay, devnetLimits(3).actionsPerDay], [local, aDay, 3]);
 });
 
 test('it goes only to a castle its own page would show: one in reach but out of sight stays unknown', async () => {

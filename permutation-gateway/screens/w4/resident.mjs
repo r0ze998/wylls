@@ -8,10 +8,10 @@ import { mkdirSync } from 'node:fs';
 import { localStep } from '../../../workstreams/13-citizens/resident/local/runner.mjs';
 import { openState, settleIntendedOnOpen } from '../../../workstreams/13-citizens/resident/local/journal.mjs';
 import { createObserver } from '../../../workstreams/13-citizens/resident/local/observe.mjs';
-import { LOCAL_LIMITS } from '../../../workstreams/13-citizens/resident/local/brain.mjs';
 import { discoverDevnet, createDevnetTransport, createBudget, createSigMap, heraldGetJson } from '../../../workstreams/13-citizens/resident/devnet/transport.mjs';
 import { createDevnetMarches } from '../../../workstreams/13-citizens/resident/devnet/march.mjs';
 import { createOrderKey } from '../../../workstreams/13-citizens/resident/devnet/orderkey.mjs';
+import { devnetLimits } from '../../../workstreams/13-citizens/resident/devnet/limits.mjs';
 
 /**
  * → `{name, address, session, dir, log, store, budget, marches, transport, step()}`; `step()` is one look of the client's
@@ -37,6 +37,6 @@ export async function createResident({ name, wallet, session, base, gateway, dir
   const orderKey = createOrderKey({ session: session.address, observe, seen: () => last, renew: renew ?? transport.renewKey, log: say, now });
   const guarded = orderKey.guard((order, x) => (act && order.name !== 'Depart' ? act(order, x, world) : transport.send(order, x)));
   const send = async (order, x) => { const r = await guarded(order, x); if (r.code) say('send', { order: order.name, outcome: r.outcome, code: r.code, detail: r.detail ?? null }); return r; };
-  const step = async () => (!await orderKey.keep() ? { did: 'key' } : localStep({ store, observe, send, follow: (s, n) => transport.follow(s, n), bellNow, log: say, limits: { ...LOCAL_LIMITS, actionsPerDay: Math.min(LOCAL_LIMITS.actionsPerDay, maxSends) }, war: marches, nowMs: now }));
+  const step = async () => (!await orderKey.keep() ? { did: 'key' } : localStep({ store, observe, send, follow: (s, n) => transport.follow(s, n), bellNow, log: say, limits: devnetLimits(maxSends), war: marches, nowMs: now }));
   return { name, address: wallet.address, session: session.address, nation, dir, log, store, budget, marches, transport, observe, step };
 }
