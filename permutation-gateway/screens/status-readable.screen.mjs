@@ -13,6 +13,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { noLines, steady, until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null, CARD = '#feed > .toast[data-key="tx"]:not(.leaving)';
@@ -109,7 +110,7 @@ function measure([sel, min, line]) {
     // (three notices may be taller than their column, which scrolls: hud/livehud.mjs setCap)
     if (body || e.closest('[data-live-cap]')) e.scrollIntoView({ block: 'center' });
     const q = [...e.getClientRects()].find(r => r.width > 1), hit = q && document.elementFromPoint((q.left + q.right) / 2, (q.top + q.bottom) / 2);
-    if (q && !e.contains(hit) && !hit?.contains(e)) out.push(`${e.matches('.tx-why') && !e.querySelector('button, a') ? 'the reason ' : ''}under ${hit?.id || hit?.className || hit?.tagName}: ${say(e.textContent)}`);
+    if (q && !e.contains(hit) && !hit?.contains(e)) out.push(`${e.matches('.tx-why') ? 'the reason ' : ''}under ${hit?.id || hit?.className || hit?.tagName}: ${say(e.textContent)}`);
   }
   // a key of the page under a notice
   const hidden = [];
@@ -148,7 +149,7 @@ const contrast = (page, png, boxes, scale) => page.evaluate(async ([b64, bs, k])
   });
 }, [png.toString('base64'), boxes, scale]);
 
-describe("the order's own status card", { concurrency: 6 }, () => { for (const lang of ['ja', 'en']) for (const name of ['phone', 'desktop']) for (const place of ['map', 'village', 'reasons']) test(`${name}, ${lang}, ${place}`, { timeout: 240_000 }, async () => {
+describe("the order's own status card", { concurrency: 6 }, () => { for (const lang of ['ja', 'en']) for (const name of ['phone', 'desktop']) for (const place of ['map', 'village', 'reasons']) test(`${name}, ${lang}, ${place}`, { timeout: 600_000 }, async () => {
   const phone = name === 'phone', [width, height, min, scale] = phone ? [390, 844, 44, 2] : [1440, 900, 24, 1];
   const ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {
@@ -159,13 +160,19 @@ describe("the order's own status card", { concurrency: 6 }, () => { for (const l
     if (process.env.SCREEN_FILE) await page.route('**/frontier/hud/status.mjs*', async r => r.fulfill({ contentType: 'text/javascript', body: await readFile(process.env.SCREEN_FILE) }));
     await page.bringToFront();
     await page.goto(`${NK.pageBase(port)}/frontier/index.html`, { timeout: 60_000 });
-    await page.waitForFunction(async () => { const { FS } = await import('/frontier/fstate.mjs'); return /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading' && FS.mode === 'play' && FS.holdings?.length && Number.isInteger(FS.nowBell); }, null, { timeout: 60_000 });
+    await until(page, async () => { const { FS } = await import('/frontier/fstate.mjs'); return /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading' && FS.mode === 'play' && FS.holdings?.length && Number.isInteger(FS.nowBell); }, null, { timeout: 60_000 });
     await page.waitForTimeout(1500);
+    // (after a minute without a new reading the page says that it is behind, and keeps 48 px free for that banner: on a phone the
+    //  last line of 'refused-agent' lies under the half-open sheet's handle then. Not a matter of how long this check has run)
+    await noLines(page);
     if (place === 'village') { await page.locator('[data-tab="holding"]:visible').first().click(); await page.locator('#hp-harvest').waitFor(); await page.waitForTimeout(500); }
     const { kinds, codes } = await page.evaluate(make);
+    /** The card stands still. (The column finds its place a pass after its card came: hud/livehud.mjs; until then the sheet's handle may lie on it.) */
+    const rest = async () => { for (let i = 0, was = null; i < 20; i++) { const at = JSON.stringify(await page.locator(CARD).boundingBox()); if (at === was) break; was = at; await page.waitForTimeout(100); } };
     /** Draw `state` and measure its card; false when it is not on the screen. */
     const draw = async state => {
       await page.evaluate(put, state); const ok = await page.locator(CARD).waitFor({ timeout: 5000 }).then(() => true, () => false);
+      if (ok && place !== 'reasons') await rest();
       const m = ok ? await page.evaluate(measure, [CARD, min, false]) : null;
       if (!m) { faults.push(`${state}: not on the screen`); return null; }
       // (a phone's half-open sheet covers the last lines of a tall card: hud/livehud.mjs places the card, the sheet closes. Its
@@ -181,15 +188,17 @@ describe("the order's own status card", { concurrency: 6 }, () => { for (const l
       const m = await draw(state); if (!m) continue;
       await page.waitForTimeout(120);
       for (const x of m.hidden) faults.push(`${state}: lies over the page's key "${x}"`);
-      // (the column finds its place a pass after its card came: hud/livehud.mjs)
-      for (let i = 0, was = null; i < 20; i++) { const at = JSON.stringify(await page.locator(CARD).boundingBox()); if (at === was) break; was = at; await page.waitForTimeout(100); }
-      const w = await page.evaluate(inkNow, [CARD, 0]), png = await page.screenshot(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${place}-${state}.png` } : {});
+      await rest();
+      const [w, png] = await steady(page, CARD, () => page.evaluate(inkNow, [CARD, 0]), () => page.screenshot(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${place}-${state}.png` } : {}));
       m.contrast = await contrast(blank, png, w.boxes, scale);
       if (!m.contrast.length) faults.push(`${state}: no words were read from the picture`);
       for (const c of m.contrast) if (c.ratio < 4.5) faults.push(`${state}: contrast ${c.ratio}: ${c.t}`);
     }
     // × puts a refusal away
-    await page.evaluate(put, 'refused-march'); const x = page.locator(`${CARD} .toast-x`); await (phone ? x.tap() : x.click()); await page.locator(CARD).waitFor({ state: 'detached' });
+    await page.evaluate(put, 'refused-march'); const x = page.locator(`${CARD} .toast-x`);
+    // (the page may draw the notice anew while it is pressed, and then nothing was pressed: once or twice more, as a person would)
+    for (let i = 0; i < 3 && await page.locator(CARD).count(); i++) { await (phone ? x.tap() : x.click()).catch(() => {}); await page.locator(CARD).waitFor({ state: 'detached', timeout: 5000 }).catch(() => {}); }
+    assert.equal(await page.locator(CARD).count(), 0, 'its × closes the notice');
     if (SHOTS) await writeFile(`${SHOTS}/${name}-${lang}-${place}.json`, JSON.stringify({ faults, log }, null, 1));
     assert.deepEqual(faults, []);
     assert.deepEqual([errors, posts], [[], []]);

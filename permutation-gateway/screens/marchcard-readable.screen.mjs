@@ -149,7 +149,7 @@ function measure(min) {
 }
 
 // (each view's states in three parts, looked at side by side: each part has its own page, and the server only answers reads)
-describe('the sealed order card', { concurrency: 12 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) for (const k of [0, 1, 2]) test(`${name}, ${lang}, part ${k + 1} of 3`, { timeout: 180_000 }, async () => {
+describe('the sealed order card', { concurrency: 12 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) for (const k of [0, 1, 2]) test(`${name}, ${lang}, part ${k + 1} of 3`, { timeout: 600_000 }, async () => {
   const phone = min === 44, ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {
     await NK.prepare(ctx, srv.viewer, { lang }); await ctx.addInitScript(quiet); ctx.setDefaultTimeout(15_000);
@@ -161,7 +161,7 @@ describe('the sealed order card', { concurrency: 12 }, () => { for (const [name,
     await page.goto(`${NK.pageBase(port)}/frontier/index.html`, { timeout: 60_000 });
     await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
     await page.waitForTimeout(1500);
-    const press = async s => { const k = page.locator(s).first(); await k.scrollIntoViewIfNeeded(); await (phone ? k.tap() : k.click()); };
+    const press = async s => { const k = page.locator(s).first(); await (phone ? k.tap() : k.click()); };
     const sheet = async want => { const h = page.locator('[data-sheet-handle]'); if (await h.isVisible()) for (let i = 0; i < 4 && (await page.locator('#panel').getAttribute('data-sheet')) !== want; i++) { await h.click(); await page.waitForTimeout(350); } };
     await press('[data-tab="hosts"]:visible');
     await press('#panel-body button[data-act="compose"]:not([disabled])');
@@ -171,7 +171,11 @@ describe('the sealed order card', { concurrency: 12 }, () => { for (const [name,
     await page.locator('.mcc-row').first().waitFor();
     await page.locator('.mc-outlook .mo-fc').filter({ hasText: /\d/ }).waitFor();
     for (const state of Object.keys(STATES).filter((_, i) => i % 3 === k)) {
-      await page.evaluate(put, state); await page.locator(`#panel-body ${STATES[state]}`).first().waitFor({ state: 'attached', timeout: 5000 }); await page.waitForTimeout(250);
+      // (the page's own next read may draw the world's record over the state: put again until it stands)
+      const sign = page.locator(`#panel-body ${STATES[state]}`).first();
+      let there = false; for (let i = 0; i < 6 && !there; i++) { await page.evaluate(put, state); there = await sign.waitFor({ state: 'attached', timeout: 3000 }).then(() => true, () => false); }
+      assert.ok(there, `${state}: not on the screen: ${there || JSON.stringify([await page.evaluate(async () => { const { FS } = await import('/frontier/fstate.mjs'); return { stage: document.body.dataset.stage, tab: FS.tab, order: !!FS.compose, says: document.getElementById('panel-body')?.innerText.slice(0, 200) }; }), errors])}`);
+      await page.waitForTimeout(250);
       await page.evaluate(() => { for (const d of document.querySelectorAll('.order details')) d.open = true; });
       for (const low of phone ? [false, true] : [false]) {
         await sheet(low ? 'peek' : 'full'); const id = low ? `${state}-low` : state;

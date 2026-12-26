@@ -928,6 +928,8 @@ legend { padding: 0 4px; font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 /* recs-a11y (owner Q-A11Y-5 (b)): the player's own "Motion: Reduced / Off" (More → Settings) — the same rule (app.mjs syncMotionClass) */
 html.motion-calm, html.motion-calm * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+/* (:root, "line-break: strict", is for Japanese; in an English line Safari reads it as leave to end the line after the slash of "+2.7/turn") */
+:root:not(:lang(ja)) { line-break: auto; }
 
 /* ---- the selection inspector (hud/inspect.mjs): a compact card, the name first */
 p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2) 0; }
@@ -2352,6 +2354,11 @@ body[data-kind="wait"] .plate .plate-go[data-act="join-open"] { display: none; }
   .tx-refused .tx-what, .tx-refused .tx-why { grid-column: 1 / -1; }
   .tx-refused .tx-why { font-size: var(--t1); line-height: 1.5; color: var(--hud-ink-2); }
 }
+/* (narrower than 360 px: a refusal's title is one word in Japanese and lay with its last two letters under the retry key; the mark before it makes room) */
+@media (max-width: 359px) {
+  .tx-refused .toast-icon { display: none; }
+  .tx-refused .toast-kind { grid-column: 1 / 3; }
+}
 @media (max-width: 759px) {
   /* the nation choice pulled down to its peek: the line that says what to do, whole (its heading's words were half under the bar) */
   .panel[data-sheet="peek"][data-kind="nation"] .nations-head { display: none; }
@@ -3009,6 +3016,11 @@ body:has(#wide-world:not([hidden])) :is(.hud-tl, .map-tools, .minimap, .rail, .p
 .inspect > .c-head .c-side .chip > .leader { display: none; }
 .inspect > .c-head .c-side .chip { gap: 5px; padding: 2px 8px; }
 .inspect > .c-head h3 { overflow-wrap: break-word; text-wrap: balance; }
+/* (a name longer than its column parts inside it; it ran under the nation's chip on a phone 320 px wide) */
+.inspect > .c-head .c-titles { grid-template-columns: minmax(0, 1fr); }
+/* (a far village's place has numbers of up to nineteen digits: the line under the title pushed the title under the stamp) */
+.wide-village > .c-head .c-titles { grid-template-columns: minmax(0, 1fr); }
+.wide-village > .c-head .c-sub { overflow-wrap: anywhere; }
 
 /* ---- the spectator's standings on the rail: what is so now comes first (when the season ends, the scores or that they
    are being read, the key that reads them again), and the rule that explains the score closes the card as its small
@@ -3065,6 +3077,8 @@ body:has(#error-line:not([hidden])) #stale-banner:not(:has(button)) { overflow: 
 }
 /* (narrower than 360 px "Unknown error (HTTP503)" takes two lines) */
 @media (max-width: 359px) { body:is([data-stage="none"], :has(.plate-main[data-act="home"])):has(#error-line:not([hidden])) .feed { top: calc(var(--strip) + 104px + 68px); } }
+/* (on such a phone a word of five letters that is held whole is wider than a key of the village's bar: it may part there) */
+@media (max-width: 359px) { .hand-why .nowrap { white-space: normal; } }
 @media (orientation: landscape) and (max-height: 500px) and (max-width: 759px) {
   /* …held sideways the village's bar is 115 px under the strip: both lines are low, and the red one stands close under the
      banner, or in its place, so that a notice keeps its own above the bar (it was behind it). A block of its own: the other
@@ -3226,6 +3240,8 @@ html[lang="en"] .unit-picks-costs .unit-pick > :not(.unit-card):not(input) { gri
 }
 .nchat-badge { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--ember); color: #fff; font: 700 11px/16px var(--ui); text-align: center; }
 .nchat-panel { position: fixed; z-index: 40; top: calc(var(--strip) + 8px); right: var(--edge); width: min(380px, calc(100vw - 2 * var(--edge))); max-height: calc(100vh - var(--strip) - 24px); display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--brass-lo); border-radius: 10px; background: var(--card); color: var(--ink); font: 400 var(--t2)/1.45 var(--ui); box-shadow: var(--shadow); }
+/* (on a low screen the opened rules leave no room for the rest: "Send" hung under the panel, off the screen of a phone of 320 x 568) */
+.nchat-panel { overflow-y: auto; overscroll-behavior: contain; }
 .nchat-panel[hidden] { display: none; }
 .nchat-head { display: flex; align-items: center; gap: 8px; }
 .nchat-title { flex: 1; margin: 0; font: 700 var(--t3)/1.2 var(--ui); }

@@ -20,8 +20,8 @@ export const whole = s => (typeof s === 'string' ? s.replace(HELD, w => [...w.re
 /** The same words held by a span, for a text that is read back from the page (a button's reason: app.mjs refuseInPlace says it and looks up its English): there it stays as it was written. */
 export const wholeSpans = s => (typeof s === 'string' ? s.split(new RegExp(`(${HELD.source})`)).map((x, i) => (i % 2 ? html`<span class="nowrap">${x}</span>` : x)) : s);
 
-/** A sentence under `auto-phrase`, with the words that rule parts (「と / なりの」, 「落と / して」, 「そろ / うまで」) each in one piece. By a span: a joiner would move the phrases around it. */
-export const unparted = s => String(s).split(/(となりの|落として|そろうまで)/).map((x, i) => (i % 2 ? html`<span class="nowrap">${x}</span>` : x));
+/** A sentence under `auto-phrase`, with the words that rule parts (「と / なりの」, 「落と / して」, 「そろ / うまで」, 「3 / 回」) each in one piece. By a span: a joiner would move the phrases around it. */
+export const unparted = s => String(s).split(/(となりの|落として|そろうまで|\d+ 回)/).map((x, i) => (i % 2 ? html`<span class="nowrap">${x}</span>` : x));
 
 /** A milestone's title may break after its 「：」 and between 「シンダー方面・」 and 「第104輪の州」 (U+200B), and not inside those (a phone's lines ended 「シンダー方」 and 「第」). */
 export const titleLines = s => s.replace('：', '：\u200b').replace(/第(?=\d)/, '第\u2060').replace(/方面・(.+輪の)州/, '方\u2060面・\u200b$1\u2060州');

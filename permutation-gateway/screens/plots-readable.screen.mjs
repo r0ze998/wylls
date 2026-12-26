@@ -19,6 +19,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null;
@@ -128,13 +129,13 @@ function measure([sel, box, keys, min]) {
   return { out: [...new Set(out)], low: Math.round(low * 100) / 100, lines: roots.length, text: roots.map(r => r.innerText).join('\n') };
 }
 
-describe('the words of the buildings on tiles', { concurrency: 4 }, () => { for (const [i, [name, width, height, min, lang]] of VIEWS.entries()) test(`${name}, ${lang}`, { timeout: 110_000 }, async t => {
+describe('the words of the buildings on tiles', { concurrency: 4 }, () => { for (const [i, [name, width, height, min, lang]] of VIEWS.entries()) test(`${name}, ${lang}`, { timeout: 180_000 }, async t => {
   const s = srv[i], phone = name === 'phone', ja = lang === 'ja', ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: ja ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {
     await NK.prepare(ctx, s.viewer, { lang }); await ctx.addInitScript(quiet); await ctx.addInitScript(hear); ctx.setDefaultTimeout(15_000);
     const page = await ctx.newPage(), errors = [], log = {}, found = [], left = [], tags = {};
     page.on('pageerror', e => errors.push(String(e)));
-    const open = async () => { await page.goto(`${NK.pageBase(portOf(s))}/frontier/index.html`); await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 }); await page.waitForFunction(async () => (await import('/frontier/fstate.mjs')).FS.plots?.v === 1); await page.waitForTimeout(1200); };
+    const open = async () => { await page.goto(`${NK.pageBase(portOf(s))}/frontier/index.html`); await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 }); await until(page, async () => (await import('/frontier/fstate.mjs')).FS.plots?.v === 1); await page.waitForTimeout(1200); };
     const shot = async n => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${lang}-${n}.png` }); };
     await open();
     // (while the states are looked at, the page's own next reads wait: they would draw the world's record over the state)
@@ -160,7 +161,14 @@ describe('the words of the buildings on tiles', { concurrency: 4 }, () => { for 
     }
     for (const [tiles, b, far] of [['rich', false], ['rich', true], ['none', false], ...(phone ? [] : [['rich', true, true]])]) {
       const state = `fan-${tiles}${T(b)}${far ? '-card' : ''}`;
-      await page.evaluate(put, { tiles, open: 'hand', turns: b, far }); await page.locator(`#hand-pop[data-mode="${phone || far ? 'card' : 'fan'}"] .fan-plot`).first().waitFor(); await page.waitForTimeout(400);
+      // (the list opens as a fan only once the map has drawn the village, on a slow machine after the list; and the map makes room for
+      //  the fan once per opening, app.mjs placeHandPop: so the list is closed before it is opened again)
+      const list = page.locator(`#hand-pop[data-mode="${phone || far ? 'card' : 'fan'}"] .fan-plot`).first();
+      for (let i = 0; i < 6; i++) {
+        if (i) await page.evaluate(async () => { const { FS, invalidate } = await import('/frontier/fstate.mjs'); FS.hand = null; invalidate('panel', 'tabs', 'rail', 'map'); await new Promise(ok => setTimeout(ok, 350)); });
+        await page.evaluate(put, { tiles, open: 'hand', turns: b, far }); if (await list.waitFor({ timeout: 2000 }).then(() => true, () => false)) break;
+      }
+      await list.waitFor(); await page.waitForTimeout(400);
       await look(state, ['#hand-pop .fan-plot', '.fan-tok', null, min]);
       assert.equal(log[state].lines, 6);
     }

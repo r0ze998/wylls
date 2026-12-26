@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as hand from '../../permutation-server/web/frontier/hud/hand.mjs';
 import { setLang, EN } from '../../permutation-server/web/lang.mjs';
+import { unparted } from '../../permutation-server/web/lang/ja-lines.mjs';
 
 const web = f => readFileSync(new URL(`../../permutation-server/web/${f}`, import.meta.url), 'utf8');
 const src = web('frontier/hud/hand.mjs'), css = f => web(`frontier/${f}`).replace(/\/\*[\s\S]*?\*\//g, '');
@@ -44,6 +45,20 @@ test('in a button the Japanese words that broke are kept whole; its title says t
   assert.match(bar([button({ why: '先に訓練しましょう' })]), / title="先に訓練しましょう"/, 'a title is not a narrow column');
 });
 
+test('on a phone the row of how many to train fits its card: a smaller gap and smaller keys, and the middle preset gives way on the narrowest', () => {
+  const sheet = css('conquest-hand.css'), part = w => sheet.split('\n@media ').filter(b => b.startsWith(`(max-width: ${w}px)`)).join('\n');
+  assert.match(part(409), /\.hand-pop \.pop-count \.pop-n \{ flex: none; min-width: 3\.5em; white-space: nowrap; \}/, 'the number is never squeezed');
+  assert.match(part(409), /\.hand-pop \.pop-presets \.btn \{ padding-inline: 6px; \}/);
+  assert.match(part(349), /\.hand-pop \.pop-presets \.btn:nth-child\(2\):nth-last-child\(2\) \{ display: none; \}/, 'the middle one of three gives way: + from 100 gives the same');
+  assert.doesNotMatch(part(349), /flex-wrap/, 'one line: a second one takes the room of the troops on a low phone');
+  assert.match(css('frontier.css'), /\.pop-presets \.btn \{ min-width: 44px; \}/, 'a finger\'s width stays');
+});
+
+test('the explore card keeps a count and its counter together: 「あと 3 / 回」 at 360 px', () => {
+  assert.equal(unparted('はじめの探索はあと 3 回、必ず功績 4 を得ます。').map(String).join('|'), 'はじめの探索はあと |<span class="nowrap">3 回</span>|、必ず功績 4 を得ます。');
+  assert.match(src, /unparted\(L`はじめの探索はあと \$\{floor\} 回、必ず功績 4 を得ます。`\)/);
+});
+
 test('the note and every card wrap Japanese between phrases, by a rule of the sheet and with no box of their own', () => {
   const out = bar([button()], { note: 'n', noteTone: 'why' });
   assert.match(out, /<\/div>\s*<p class="hand-note hand-note-why">n<\/p>/, 'the note is the bar\'s own child');
@@ -56,6 +71,8 @@ test('the note and every card wrap Japanese between phrases, by a rule of the sh
 test('a chip says a whole host; a title beside a place keeps its line; P and Q stay with their fields', () => {
   assert.match(bar([button()], { chips: [{ id: '1', unit: 4, text: '29,999 Crossbowmen', state: { text: '' }, ready: true }] }), /<bdi>29,999 Crossbowmen<\/bdi>/, 'not a span: a phone cuts a chip\'s span at 9em');
   assert.match(css('frontier.css'), /\.nowrap \{ white-space: nowrap; \}/);
+  // (five letters held whole are wider than a key of the bar on a phone narrower than 360 px: they may part there)
+  assert.match(css('frontier.css').split('\n@media ').filter(b => b.startsWith('(max-width: 359px)')).join('\n'), /\.hand-why \.nowrap \{ white-space: normal; \}/);
   assert.ok(src.includes('<strong class="pop-title${sub ? \' nowrap\' : \'\'}">'));
   assert.ok(src.includes('<span class="nowrap">${L`集める場所：`}</span>'));
   for (const k of ['P', 'Q']) assert.ok(src.includes(`<label class="nowrap">${k} <input`), k);

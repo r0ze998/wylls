@@ -109,7 +109,9 @@ function placeSide(feed, first, doc, on) {
   const was = lineState.placed, scrolled = first?.scrollTop ?? 0;
   if (was) { for (const k of ['translate', 'marginLeft', 'marginRight']) was.feed.style[k] = ''; was.first.style.maxHeight = was.first.style.overflowY = ''; lineState.placed = null; }
   if (!on || !first || PAGE_FS.sample?.demo || !globalThis.matchMedia?.(SIDE_SHEET).matches || doc.body.dataset.drawer === 'open') return;
-  const boxes = q => [...doc.querySelectorAll(q)].filter(e => e.checkVisibility?.({ visibilityProperty: true })).map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
+  // (Safari has checkVisibility from 17.4 on, and an iPhone 8, whose screen this is, ends before it: there the style is asked. Without a box it is out below)
+  const seen = e => e.checkVisibility?.({ visibilityProperty: true }) ?? globalThis.getComputedStyle?.(e).visibility !== 'hidden';
+  const boxes = q => [...doc.querySelectorAll(q)].filter(seen).map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
   const f = feed.getBoundingClientRect(), low = Math.min(...boxes('#panel, #hand').map(r => r.top)), dial = boxes('#bell-pill')[0];
   if (!dial || !Number.isFinite(low) || !f.height || f.bottom <= low || boxes('#hand-pop').length) return;
   const foot = (q, gap) => Math.max(0, ...boxes(q).map(r => r.bottom)) + gap, banner = foot('#stale-banner, #error-line', GAP);

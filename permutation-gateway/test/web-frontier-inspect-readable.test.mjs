@@ -28,8 +28,10 @@ test("how another nation's village stands to you is a chip under the nation's, s
   const tag = src.split('\n').find(l => l.includes('const relTag = ')) ?? '';
   assert.match(tag, /html`<br><span class="chip chip-\$\{relId === 'ally' \? 'ok' : 'bad'\}" data-rel-tag="\$\{relId\}">/);
   assert.match(src, /html`<span>\$\{chip\([^\n]*factionName\(site\.faction\)\}`\)\}\$\{relTag\}<\/span>`/);
-  // the side of a card's head never shrinks: what stands in it takes its width from the name
+  // the side of a card's head never shrinks: what stands in it takes its width from the name, and a name longer than what is
+  // left parts inside its column (it ran under the chip on a phone 320 px wide)
   assert.match(rule('.c-side'), /flex: none/);
+  assert.match(rule('.inspect > .c-head .c-titles'), /grid-template-columns: minmax\(0, 1fr\)/);
 });
 
 test('every key of the card is a .btn, 44 px high on a phone, in a row that wraps', () => {

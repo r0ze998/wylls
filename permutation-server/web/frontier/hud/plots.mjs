@@ -98,9 +98,10 @@ export const plotPermanentText = () => L`建てたあとは動かせません。
 
 /**
  * (p3-plots-phone-readability-1225) A Japanese rate's unit stays on the line of its number: 「+3.3/」 ended one line of the
- * Village card (and of the "started" notice) and 「ターン」 began the next. U+2060 after the slash: no width, no break, not read out.
+ * Village card (and of the "started" notice) and 「ターン」 began the next. U+2060 after the slash: no width, no break, not read out;
+ * and between the unit's letters, for Safari, which ends a line after any of them. (An English rate: frontier.css, `line-break`.)
  */
-const unitKept = s => s.replace(/\/(?=[\p{sc=Han}\p{sc=Kana}])/u, '/\u2060');
+const unitKept = s => s.replace(/\/([\p{sc=Han}\p{sc=Kana}\u30fc]+)/u, (_, unit) => `/${[...unit].map(c => `\u2060${c}`).join('')}`);
 /** (p3-plots-phone-readability-1225) Whether the page is laid out for a phone held upright (frontier.css, the same width). */
 const narrow = () => !!globalThis.matchMedia?.('(max-width: 759px)').matches;
 

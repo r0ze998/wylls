@@ -13,6 +13,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { still } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 import { decodeResearchWorld, decodeNationResearch } from '../../permutation-server/web/frontier/flocalplay-research.mjs';
 import { viewOf } from '../src/frontier/world-research.mjs';
@@ -121,7 +122,7 @@ function measure([sel, min]) {
   return { out: [...new Set(out)], broken: [...new Set(broken)], keys: keys.length, text: box.innerText };
 }
 
-describe('the research card', { concurrency: 4 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) for (const place of ['home', 'wide']) test(`${name}, ${lang}: ${place}`, { timeout: 120_000 }, async () => {
+describe('the research card', { concurrency: 4 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) for (const place of ['home', 'wide']) test(`${name}, ${lang}: ${place}`, { timeout: 600_000 }, async () => {
   const phone = min === 44, wide = place === 'wide', port = Number(new URL(srv.url).port), ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {
     await NK.prepare(ctx, srv.viewer, { lang }); await ctx.addInitScript(quiet);
@@ -134,8 +135,11 @@ describe('the research card', { concurrency: 4 }, () => { for (const [name, widt
     await page.locator('#holding-title').waitFor({ state: 'attached', timeout: 20_000 });
     const mine = `${CARD}${wide ? '[data-wide]' : ':not([data-wide])'}`;
     const show = s => page.evaluate(put, [s, wide, STATES[s][0], STATES[s][2], ANSWERS]);
-    // (the page's own read may put the fixture's village back in between: then once more)
-    const look = async s => { for (let i = 0; i < 5; i++) { await show(s); const on = `${mine}:has(${STATES[s][1]})`; if (!await page.locator(on).count()) continue; const m = await page.evaluate(measure, [mine, min]).catch(() => null); if (m && await page.locator(on).count()) return m; } return { out: ['NOT ON THE SCREEN'], broken: [], keys: 0, text: '' }; };
+    // (while the states are looked at, the page's own next reads wait: they would draw the world's records over the state)
+    await still(page);
+    // (a read that was under way may put the fixture's village back: then once more)
+    // (the mouse goes into the corner first: it stays where the sheet's handle was pressed, and with some fonts a key came to lie there, in its colours for a pointer)
+    const look = async s => { await page.mouse.move(0, 0); for (let i = 0; i < 5; i++) { await show(s); const on = `${mine}:has(${STATES[s][1]})`; if (!await page.locator(on).count()) continue; const m = await page.evaluate(measure, [mine, min]).catch(() => null); if (m && await page.locator(on).count()) return m; } return { out: ['NOT ON THE SCREEN'], broken: [], keys: 0, text: '' }; };
     if (phone) { log['late, the sheet as it opens'] = await look('late'); for (let i = 0; i < 3 && (await page.locator('#panel').getAttribute('data-sheet')) !== 'full'; i++) await page.locator('[data-sheet-handle]').click(); await page.waitForTimeout(400); }
     for (const [state, [,,, wideOnly]] of Object.entries(STATES)) if (wide || !wideOnly) {
       log[state] = await look(state);

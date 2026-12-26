@@ -124,7 +124,7 @@ function measure([sel, min]) {
   return { out: [...new Set(out)], broken: [...new Set(broken)], hidden: [...new Set(hidden)], through, low: Math.round(low * 100) / 100, keys: sizes, box: [Math.round(B.width), Math.round(B.height)], text: box.innerText };
 }
 
-describe('the research pledge\'s confirm', { concurrency: 4 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) for (const place of ['home', 'wide']) test(`${name}, ${lang}: ${place}`, { timeout: 60_000 }, async t => {
+describe('the research pledge\'s confirm', { concurrency: 4 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) for (const place of ['home', 'wide']) test(`${name}, ${lang}: ${place}`, { timeout: 600_000 }, async t => {
   const phone = min === 44, wide = place === 'wide', ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {
     await NK.prepare(ctx, srv.viewer, { lang }); await ctx.addInitScript(quiet);

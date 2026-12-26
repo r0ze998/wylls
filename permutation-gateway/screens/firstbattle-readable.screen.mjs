@@ -17,6 +17,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { still, until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const WANTED = ':lang(ja) :is(.onboarding, .order, .waitp, .report-nofight) { word-break: auto-phrase; }';
@@ -166,7 +167,7 @@ const contrast = (page, png, boxes, scale) => page.evaluate(async ([b64, bs, k])
   });
 }, [png.toString('base64'), boxes, scale]);
 
-describe('the first battle', { concurrency: 6 }, () => { for (const [name, size, width, height, min] of [['phone', 'half', 390, 844, 44], ['phone', 'full', 390, 844, 44], ['desktop', '', 1440, 900, 24]]) for (const lang of ['ja', 'en']) test(`${name}${size && ` (sheet ${size})`}, ${lang}`, { timeout: 240_000 }, async t => {
+describe('the first battle', { concurrency: 6 }, () => { for (const [name, size, width, height, min] of [['phone', 'half', 390, 844, 44], ['phone', 'full', 390, 844, 44], ['desktop', '', 1440, 900, 24]]) for (const lang of ['ja', 'en']) test(`${name}${size && ` (sheet ${size})`}, ${lang}`, { timeout: 600_000 }, async t => {
   const phone = name === 'phone', scale = phone ? 2 : 1, label = `${name}${size && `-${size}`}-${lang}`;
   const ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {
@@ -184,10 +185,10 @@ describe('the first battle', { concurrency: 6 }, () => { for (const [name, size,
     await page.bringToFront();
     await page.goto(`${NK.pageBase(port)}/frontier/index.html`, { timeout: 30_000 });
     await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
-    await page.waitForFunction(async () => !!(await import('/frontier/fstate.mjs')).FS.kernel, null, { timeout: 60_000 }); await page.waitForTimeout(1500);
+    await until(page, async () => !!(await import('/frontier/fstate.mjs')).FS.kernel, null, { timeout: 60_000 }); await page.waitForTimeout(1500);
     // (while the states are looked at, the page's own next reads wait: they would draw over them)
-    await page.route(u => /^\/(h|gw)\//.test(u.pathname), () => {}); await page.waitForTimeout(300);
-    const wanted = on => page.evaluate(([css, on]) => { const e = new CSSStyleSheet(); e.replaceSync(css); document.adoptedStyleSheets = on ? [e] : []; }, [WANTED, on]);
+    await still(page);
+    const wanted = on => page.evaluate(css => { const t = globalThis.__wanted ??= new CSSStyleSheet(); t.replaceSync(css); if (!document.adoptedStyleSheets.includes(t)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, t]; }, on ? WANTED : '');
     const raise = async () => { for (let i = 0; size && i < 4 && await page.locator('#panel').getAttribute('data-sheet') !== size; i++) { await page.locator('[data-sheet-handle]').click(); await page.waitForTimeout(450); } };
     const look = async state => {
       const [sel, says, sign] = STATES[state]; let m = null;

@@ -1,10 +1,11 @@
 // The nation chat (hud/nationchat.mjs) is readable where a player sees it (p3-nationchat-phone-readability, 2026-12-25): the
-// real game page on the fixture server (server.mjs: a FIXTURE herald, no chain; ws07/nokey-page.mjs: no key), at 390 x 844
-// and 1440 x 900, in both languages. The herald's chat is answered here, by hand (`/h/chat/*`; nothing leaves the page), and
-// the page's wallet is given a signMessage that hands back 64 zeros: no key, nothing is signed. Each state is reached by
-// the player's own presses. Measured on the panel and its key in the header: nothing is cut, runs out or lies over other
-// words, no Japanese word is on two lines, every key can be pressed (44 px on a phone, 24 on a desktop; not under other
-// UI), and words stand out from their ground (4.5:1, the ground read from the picture). Muted.
+// real game page on the fixture server (server.mjs: a FIXTURE herald, no chain; ws07/nokey-page.mjs: no key), at 390 x 844,
+// 320 x 568 and 1440 x 900, in both languages. (At 320 x 568 the panel may be taller than its room: it scrolls, and every key
+// can be brought into sight.) The herald's chat is answered here, by hand (`/h/chat/*`; nothing leaves the page), and the
+// page's wallet is given a signMessage that hands back 64 zeros: no key, nothing is signed. Each state is reached by the
+// player's own presses. Measured on the panel and its key in the header: nothing is cut, runs out or lies over other words,
+// no Japanese word is on two lines, every key can be pressed (44 px on a phone, 24 on a desktop; not under other UI), and
+// words stand out from their ground (4.5:1, the ground read from the picture). Muted.
 //   PORT=<port> (default: any free one)   SHOTS=<directory for pictures and measurements>
 //   SCREEN_FILE=<another nationchat.mjs to try instead: main's shows the faults>
 import { describe, test, before, after } from 'node:test';
@@ -13,6 +14,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { steady, until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null, PANEL = '#nchat-panel';
@@ -37,19 +39,19 @@ const TALK = {
 const messagesOf = (lang, me) => TALK[lang].map((text, i) => ({ id: String(i + 1), wallet: [A, B, me, B][i], turn: 123456 + i, text }));
 
 /** What is wrong with the chat as drawn. */
-function measure([sel, min]) {
+function measure([sel, min, low]) {
   const box = document.querySelector(sel); if (!box || box.hidden) return null;
   const out = [], broken = [], say = t => t.replace(/\s+/g, ' ').trim().slice(0, 60), B = box.getBoundingClientRect();
   const shown = e => e.checkVisibility() && e.getClientRects().length, all = [box, ...box.querySelectorAll('*')].filter(shown), log = box.querySelector('.nchat-log'), top = log.scrollTop;
   if (B.left < 0 || B.right > innerWidth || B.top < 0 || B.bottom > innerHeight) out.push(`the panel is off the screen: ${[B.left, B.top, B.right, B.bottom].map(Math.round)}`);
   if (document.documentElement.scrollWidth > innerWidth) out.push('the page is wider than the screen');
   for (const e of all) if (e.clientWidth && e.scrollWidth > e.clientWidth + 1 && !e.closest('svg')) out.push(`cut: ${e.className || e.tagName}: ${say(e.textContent)}`);
-  if (box.scrollHeight > box.clientHeight + 1) out.push(`the panel is taller than its room: ${box.scrollHeight} > ${box.clientHeight}`);
+  if (box.scrollHeight > box.clientHeight + 1 && !(low && getComputedStyle(box).overflowY === 'auto')) out.push(`the panel is taller than its room: ${box.scrollHeight} > ${box.clientHeight}`);
   if (shown(log) && log.clientHeight < 78) out.push(`the log is ${log.clientHeight} high`);
   const nodes = []; { const w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) if (n.data.trim() && shown(n.parentElement) && !n.parentElement.closest('select, textarea')) nodes.push(n); }
   const rects = (n, a = 0, b = n.data.length) => { const g = document.createRange(); g.setStart(n, a); g.setEnd(n, b); return [...g.getClientRects()].filter(r => r.width > 1); };
   // (the log scrolls: what is outside its window is not on the screen)
-  const L = log.getBoundingClientRect(), seen = (n, r) => !log.contains(n) || (r.top >= L.top - 1 && r.bottom <= L.bottom + 1);
+  const L = log.getBoundingClientRect(), seen = (n, r) => (!log.contains(n) || (r.top >= L.top - 1 && r.bottom <= L.bottom + 1)) && !(low && box.contains(n) && (r.top < B.top || r.bottom > B.bottom));
   const words = nodes.flatMap(n => rects(n).filter(r => seen(n, r)).map(r => [r, n]));
   words.forEach(([a, n], i) => {
     if (a.left < B.left - .5 || a.right > B.right + .5 || a.bottom > B.bottom + .5) out.push(`out of the panel: ${say(n.data)}`);
@@ -65,14 +67,14 @@ function measure([sel, min]) {
   // the header's keys stand side by side, on the screen and clear of the dial
   const strip = [document.getElementById('bell-pill'), ...document.querySelector('#topbar .strip-r').querySelectorAll('button')].filter(shown).map(e => [e.id || e.textContent.trim(), e.getBoundingClientRect()]);
   strip.forEach(([t, r], i) => { if (r.right > innerWidth) out.push(`${t} is off the screen`); if (i && r.left < strip[i - 1][1].right - 1) out.push(`${t} lies on ${strip[i - 1][0]}`); });
-  const keys = [];
+  const keys = [], from = box.scrollTop;
   for (const k of [...box.querySelectorAll('button, summary, select, textarea'), document.getElementById('nchat-toggle')].filter(shown)) {
-    if (log.contains(k)) k.scrollIntoView({ block: 'nearest' });
+    if (log.contains(k) || (low && box.contains(k))) k.scrollIntoView({ block: 'nearest' });
     const r = k.getBoundingClientRect(), hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2), t = say(k.getAttribute('aria-label') || k.textContent || k.id);
     if (!k.contains(hit)) out.push(`${t}: under ${hit?.id || hit?.className || hit?.tagName}`);
     keys.push([t, Math.round(r.width * 10) / 10, Math.round(r.height * 10) / 10]);
   }
-  log.scrollTop = top;
+  log.scrollTop = top; box.scrollTop = from;
   return { out: [...new Set(out)], broken: [...new Set(broken)], keys, small: keys.filter(k => k[1] < min || k[2] < min), panel: [B.left, B.top, B.width, B.height].map(Math.round), log: shown(log) ? [log.clientHeight, log.scrollHeight] : null, text: box.innerText };
 }
 /** The panel's words in sight now, with their ink. */
@@ -99,8 +101,8 @@ const contrast = (page, png, boxes, scale) => page.evaluate(async ([b64, bs, k])
   });
 }, [png.toString('base64'), boxes, scale]);
 
-describe('the nation chat', { concurrency: 4 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) test(`${name}, ${lang}`, { timeout: 180_000 }, async () => {
-  const phone = name === 'phone', scale = phone ? 2 : 1, ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
+describe('the nation chat', { concurrency: 4 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['phone-low', 320, 568, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) test(`${name}, ${lang}`, { timeout: 180_000 }, async () => {
+  const phone = name !== 'desktop', scale = phone ? 2 : 1, ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {
     await NK.prepare(ctx, srv.viewer, { lang }); await ctx.addInitScript(quiet); ctx.setDefaultTimeout(10_000);
     let chat = null;
@@ -122,7 +124,7 @@ describe('the nation chat', { concurrency: 4 }, () => { for (const [name, width,
     const open = async () => {
       await page.goto(`${NK.pageBase(port)}/frontier/index.html`, { timeout: 30_000 });
       await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
-      await page.waitForFunction(async () => { const { FS } = await import('/frontier/fstate.mjs'); return FS.playReady && FS.meStatus === 'ready' && FS.wallet && Number.isInteger(FS.citizen?.faction); }, null, { timeout: 60_000 });
+      await until(page, async () => { const { FS } = await import('/frontier/fstate.mjs'); return FS.playReady && FS.meStatus === 'ready' && FS.wallet && Number.isInteger(FS.citizen?.faction); }, null, { timeout: 60_000 });
     };
     await open();
     // (the chat's answer names the page's own world and program: read from the page, which is then opened again)
@@ -138,9 +140,9 @@ describe('the nation chat', { concurrency: 4 }, () => { for (const [name, width,
     const press = s => page.locator(`${PANEL} ${s}`).first().click();
     const look = async state => {
       await page.waitForTimeout(150);
-      const m = await page.evaluate(measure, [PANEL, min]);
+      const m = await page.evaluate(measure, [PANEL, min, name === 'phone-low']);
       if (!m) { faults.push(`${state}: the panel is not on the screen`); return; }
-      const boxes = await page.evaluate(inkNow, PANEL), png = await page.screenshot(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${state}.png` } : {});
+      const [boxes, png] = await steady(page, PANEL, () => page.evaluate(inkNow, PANEL), () => page.screenshot(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${state}.png` } : {}));
       m.contrast = await contrast(blank, png, boxes, scale); log[state] = m;
       for (const x of m.out) faults.push(`${state}: ${x}`);
       for (const [t, w, h] of m.small) faults.push(`${state}: a key of ${w} x ${h}: ${t}`);
