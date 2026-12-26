@@ -44,10 +44,14 @@ export function jobsOf(c, { home = os.homedir(), exists = fs.existsSync, read = 
   // the keeper's own count of its money goes beside its journal, and the herald gives it on when it is told where. The loop is the person's own file: only read
   const keeper = path.join(run, 'bin/frontier-keeper'), known = knows(keeper);
   if (known.report && !/^[^#\n]*--keeper-health\s/m.test(read(loop('herald')))) note(`the keeper counts the days its money lasts, and nobody hears of it: in ${loop('herald')} the herald needs --keeper-health ${run}/keeper-a/keeper.journal.sqlite.health.json`);
-  // (the keeper's loop gives up on purpose after five quick deaths, "needs a person": launchd must not overrule that. The watch tells it.
+  // (on the public RPC the herald reads less than a keeper with its own writes: the page would fall hours behind. No address goes into the note)
+  const host = (f, re) => (exists(f) ? re.exec(read(f))?.[1] ?? null : null), toml = path.join(run, 'keeper-a/keeper.toml');
+  const [writes, reads] = [host(toml, /^[ \t]*rpc[ \t]*=[ \t]*\[\s*"https?:\/\/([^/?#"\s]+)/m), host(loop('herald'), /^[^#\n]*--rpc[= ]\s*["']?https?:\/\/([^/?#\s"'\\]+)/m)];
+  if (writes && reads && writes !== reads) note(`the herald (${loop('herald')}, --rpc) does not ask the same RPC as the keeper (${toml}, rpc). On the public RPC it cannot follow a keeper that has one of its own, and the page falls hours behind: give both the same`);
+  // (the keeper's own loop gives up after five quick deaths. Without the keeper the world stands still, so its job starts that anew, for ever.
   // The keeper from before the repair lies in the same place under the same name: with SOL in its wallets it spends them and does not catch up)
   if (!known.ownReserve) note(`${keeper} is not there or an older keeper, from before the repair: its job starts nothing as long as that is so`);
-  job('keeper', ['/bin/zsh', loop('keeper')], { files: 16384, unless: [path.basename(loop('keeper')), `${keeper} `], only: ['--knows', keeper, KEEPER_WORDS.ownReserve], wait: [NET, alive], keep: false });
+  job('keeper', ['/bin/zsh', loop('keeper')], { files: 16384, unless: [path.basename(loop('keeper')), `${keeper} `], only: ['--again', '--knows', keeper, KEEPER_WORDS.ownReserve], wait: [NET, alive] });
   job('world-goals', ['/bin/zsh', loop('world-goals')], { unless: [path.basename(loop('world-goals')), `--dir ${run}/world-goals-${c.world}`], wait: [NET, alive] });
   job('gateway', ['/bin/zsh', loop('gateway')], { files: 16384, unless: [path.basename(loop('gateway')), `--port ${services.relay.port} `], wait: [NET, alive] });
   if (c.quickTunnel) job('tunnel', ['/bin/zsh', path.join(HERE, 'mac-tunnel.sh'), run, services.herald.listen.split(':').pop(), LABEL(c.world, 'herald')], { unless: [`--url ${herald}`], wait: [NET, alive] });

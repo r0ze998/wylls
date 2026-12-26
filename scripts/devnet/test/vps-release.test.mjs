@@ -565,6 +565,15 @@ test('(G-15) preflight FAILs a keeper.toml that does not pin devnet: no cluster 
   assert.equal(DEVNET_GENESIS, DEVNET_GENESIS_HASH, 'one hash in the lint and the release tool');
 });
 
+test('one RPC for the keeper and the herald: an own one for the keeper alone is a FAIL, because the page would fall hours behind; another one is a WARN. No address is printed', async () => {
+  const OTHER = 'https://other.provider.example/SECRET-2', about = (ctx) => ctx.lines.filter((l) => /same address/.test(l.detail)).map((l) => `${l.level} ${l.key}`);
+  const run = async (herald, keeper) => { const { root } = readyHost(); editCred(root, 'rpc.env', (t) => t.replace(/^WYLLS_RPC_PRIMARY=.*$/m, `WYLLS_RPC_PRIMARY=${herald}`).replace(/^WYLLS_RPC_FALLBACK=.*$/m, 'WYLLS_RPC_FALLBACK=')); editCred(root, 'keeper.toml', (t) => t.replace(/^rpc = .*$/m, `rpc = ["${keeper}"]`)); const ctx = ctxOf(root, { world: 4 }); const res = await preflight(ctx); assert.doesNotMatch(JSON.stringify(ctx.lines), /SECRET-2/); return [res.ok, about(ctx)]; };
+  // (the key of one may stand in its address and the other's in a file of its own: the provider is the same)
+  assert.deepEqual([await run(PRIMARY, new URL(PRIMARY).origin), await run(PUBLIC, `${PUBLIC}/`)], [[true, []], [true, []]]);
+  assert.deepEqual(await run(PUBLIC, OTHER), [false, ['FAIL keeper.toml']]);
+  assert.deepEqual([await run(PRIMARY, OTHER), await run(OTHER, PUBLIC)], [[true, ['WARN keeper.toml']], [true, ['WARN keeper.toml']]]);
+});
+
 test('(G-16) keeper.toml: a blank fallback entry is skipped like the keeper skips it; a blank rpc[0] is a FAIL', async () => {
   const run = async (rpc) => { const { root } = readyHost(); editCred(root, 'keeper.toml', (t) => t.replace(/^rpc = .*$/m, `rpc = ${rpc}`)); const ctx = ctxOf(root, { world: 4 }); const res = await preflight(ctx); return { res, ctx }; };
   const blank = await run(`["${PRIMARY}", ""]`);

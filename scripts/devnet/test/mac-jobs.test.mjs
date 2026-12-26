@@ -25,7 +25,7 @@ const KEEPER = 'run & more/world4/bin/frontier-keeper', REPAIRED = `\0\x7f${Obje
 fs.mkdirSync(at('logs')); put('res.json', '{}'); put('mcp.env', ''); put('src/scripts/devnet/ai-supervisor.mjs', ''); put('src/workstreams/03-composability/mcp/deploy/devnet/run-devnet-mcp.sh', '');
 // `ps`, but only what belongs to this test: the machine this runs on may run the real world
 put('ps', `#!/bin/sh\n/bin/ps -axo pid=,command= | grep -F "${T}" | grep -v "grep -F"\necho "1 launchd"\n`, 0o755);
-const env = { PATH: '/usr/bin:/bin', HOME: T, WYLLS_PS: at('ps'), MAC_JOB_PAUSE: '0.2' };
+const env = { PATH: '/usr/bin:/bin', HOME: T, WYLLS_PS: at('ps'), MAC_JOB_PAUSE: '0.2', MAC_JOB_AGAIN: '0.3 0.6' };
 const jobs = () => jobsOf(settings, { home: T });
 /** What launchd does with a job: its arguments, its directory, its own process group. Every --wait is a file here: no network. */
 const start = (j, over = {}) => {
@@ -37,9 +37,9 @@ const ups = (n) => (fs.existsSync(at('ups')) ? fs.readFileSync(at('ups'), 'utf8'
 const byName = (n) => jobs().find((j) => j.Label.endsWith(`.${n}`));
 const kill = async (c) => { try { process.kill(-c.pid, 'SIGKILL'); } catch { /* it ended */ } await c.done; };
 
-test('the jobs: every program, valid files, nothing installed, the keeper is not started again and again', { skip }, () => {
+test('the jobs: every program, valid files, nothing installed', { skip }, () => {
   assert.deepEqual(jobs().map((j) => j.Label.split('.').pop()), ['herald', 'keeper', 'world-goals', 'gateway', 'tunnel', 'residents', 'mcp', 'awake', 'watch']);
-  assert.equal(byName('keeper').KeepAlive, undefined); assert.deepEqual(byName('herald').KeepAlive, { SuccessfulExit: false });
+  for (const n of ['keeper', 'herald']) assert.deepEqual(byName(n).KeepAlive, { SuccessfulExit: false }, n);
   put('set.json', JSON.stringify({ ...settings, runDir: at('run & more/world4'), logDir: at('logs'), residents: null, mcp: null }));
   const tool = (out) => spawnSync(process.execPath, [path.join(MAC, 'mac-jobs.mjs'), '--settings', at('set.json'), '--out', out], { encoding: 'utf8' });
   const r = tool(at('jobs')); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /Nothing is installed/);
@@ -61,7 +61,7 @@ test('a restart: everything waits for the herald, then runs once; a second start
   assert.equal(ups('keeper') + ups('gateway') + ups('world-goals'), 0, 'not before the herald answers');
   put('answers', 'x'); await until('all of them', () => names.every((n) => ups(n) === 1));
   assert.match(fs.readFileSync(at('ups'), 'utf8'), /^herald \d+ 65536$/m, 'also when launchd gives only 256 open files');
-  const second = names.map((n) => start(byName(n))); await Promise.all(second.map((c) => c.done));
+  const second = names.filter((n) => n !== 'keeper').map((n) => start(byName(n))); await Promise.all(second.map((c) => c.done));
   for (const c of second) { assert.equal(c.code, 0); assert.match(c.out, /stays off: it runs already/); }
   await kill(first.gateway); first.gateway = start(byName('gateway')); await until('the gateway again', () => ups('gateway') === 2);
   assert.deepEqual(names.map(ups), [1, 1, 1, 2]);
@@ -71,8 +71,11 @@ test('two keepers never run: started by hand, two jobs at once, a list of progra
   const n0 = ups('keeper'), k = byName('keeper');
   const hand = spawn('/bin/zsh', [at('run & more/world4', LOOPS.keeper)], { env, detached: true, stdio: 'ignore' }); hand.done = new Promise((r) => hand.on('close', r)); started.push(hand);
   await until('the keeper by hand', () => ups('keeper') === n0 + 1);
-  const job = start(k); assert.equal(await job.done, 0); assert.match(job.out, /it runs already/); await kill(hand);
-  const pair = [start(k), start(k)]; await new Promise((r) => setTimeout(r, 3000)); assert.ok(ups('keeper') - n0 - 1 <= 1, 'two at once: one at most'); for (const c of pair) await kill(c);
+  // the job waits beside it, and starts it when that one has ended: a loop that was started by hand gives up for good
+  const job = start(k); await until('it waits beside the one started by hand', () => /waits beside .*it runs already/.test(job.out)); assert.equal(ups('keeper'), n0 + 1); await kill(hand); await until('it took over', () => ups('keeper') === n0 + 2);
+  // … and again when its own ends, whoever ended it
+  process.kill(Number(fs.readFileSync(at('ups'), 'utf8').trim().split('\n').at(-1).split(' ')[1]), 'SIGKILL'); await until('it is started again', () => ups('keeper') === n0 + 3); assert.match(job.out, /ended with \d+.*again in 0\.3 s/); await kill(job);
+  const p0 = ups('keeper'), pair = [start(k), start(k)]; await new Promise((r) => setTimeout(r, 3000)); assert.ok(ups('keeper') - p0 <= 1, 'two at once: one at most'); for (const c of pair) await kill(c);
   const talk = spawn('/bin/zsh', ['-c', `sleep 20; : ${at('run & more/world4', LOOPS.keeper)}`.replace(/&/g, '\\&')], { env, detached: true, stdio: 'ignore' }); talk.done = new Promise((r) => talk.on('close', r)); started.push(talk);
   const m = ups('keeper'), sure = start(k); await until('the keeper, although a shell mentions its name', () => ups('keeper') === m + 1); await kill(sure); await kill(talk);
   const blind = start(k, { WYLLS_PS: '/usr/bin/false' }); assert.equal(await blind.done, 0); assert.match(blind.out, /could not be listed/);

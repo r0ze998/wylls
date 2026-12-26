@@ -103,7 +103,7 @@ test('the herald is late, not the keeper: the alarm says so in the same message,
   const H = [c('OK', T.advance), c('FAIL', T.behind), c('OK', T.posted), { ...c('WARN', T.cause), herald: true }], LOG = /画面用サーバー（ヘラルド）の記録を見てください/, PURSE = /キーパー）の財布の残り/;
   for (const from of [NOON, NIGHT]) {
     const r = await runs(x(74, H), { from }); assert.deepEqual(heard(r), ['0: 対応が必要です behind 早めに確認してください cause', `72: ${STILL} behind 早めに確認してください cause`]);
-    assert.match(r.sent[0].body, LOG); assert.doesNotMatch(r.sent[0].body, PURSE);
+    assert.match(r.sent[0].body, LOG); assert.match(r.sent[0].body, /ヘラルドにも同じRPC/, 'the usual reason: only the keeper has a fast one'); assert.doesNotMatch(r.sent[0].body, PURSE);
   }
   // known only after the alarm (the chain gave no answer at first): as every warning, from the third look, by day
   assert.deepEqual(heard(await runs([H.slice(0, 3), ...x(6, H)])), ['0: 対応が必要です behind', '3: 早めに確認してください cause']);

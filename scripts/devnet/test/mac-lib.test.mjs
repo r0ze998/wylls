@@ -27,7 +27,9 @@ test('the example, filled in, gives a job for every program; what is left out ha
   assert.deepEqual(jobs(filled({ quickTunnel: false, residents: null, mcp: null, watch: null, keepAwake: false })).list.map((j) => j.Label.split('.').pop()), ['herald', 'keeper', 'world-goals', 'gateway']);
   assert.throws(() => jobsOf(JSON.parse(text('mac.example.json'))), /CHANGE-ME/);
   for (const j of jobs().list) { assert.deepEqual(j.ProgramArguments.slice(0, 2), ['/bin/zsh', path.join(MAC, 'mac-job.sh')], 'nothing starts without its questions'); assert.ok(!JSON.stringify(j).includes('~'), j.Label); }
-  assert.equal(jobs().of('keeper').KeepAlive, undefined, 'its loop gives up on purpose'); assert.deepEqual(jobs().of('gateway').KeepAlive, { SuccessfulExit: false });
+  for (const j of jobs().list.filter((x) => !x.Label.endsWith('.watch'))) assert.deepEqual(j.KeepAlive, { SuccessfulExit: false }, j.Label);
+  // the keeper's own loop gives up after five quick deaths: its job starts that anew
+  assert.deepEqual(jobs().list.filter((j) => j.ProgramArguments.slice(0, j.ProgramArguments.indexOf('--')).includes('--again')).map((j) => j.Label), ['local.wylls.w4.keeper']);
   assert.match(plist(jobs().of('herald')), /^<\?xml[^]*<key>RunAtLoad<\/key>\n\s*<true\/>[^]*<\/plist>\n$/); assert.match(plist({ a: '<&>' }), /&lt;&amp;&gt;/);
 });
 
@@ -44,6 +46,15 @@ test('the keeper counts its own money: a herald that is not told where only give
   const line = 'exec bin/frontier-herald --data d';
   assert.match(notes(line), /--keeper-health .*keeper-a\/keeper\.journal\.sqlite\.health\.json/); assert.match(notes(`# --keeper-health x\n${line}`), /--keeper-health/, 'a comment does nothing');
   assert.equal(notes(`${line} \\\n  --keeper-health x`), ''); assert.equal(notes(line, false), '', 'a keeper that writes no report: nothing to say');
+});
+
+test('the keeper has an RPC of its own and the herald asks another: a NOTE, because the page would fall hours behind. No address stands in it', () => {
+  const OWN = 'https://own.example/?api-key=SECRET', PUB = 'https://api.devnet.solana.com';
+  const notes = (herald, toml) => { const said = []; jobsOf(filled(), { home: '/Users/p', exists: (f) => toml !== null || !f.endsWith('keeper.toml'), read: (f) => (f.endsWith('keeper-a/keeper.toml') ? toml : /run-herald/.test(f) ? `exec bin/frontier-herald --keeper-health x ${herald}` : f.endsWith('.mjs') ? "'--stay-on-halt='" : JSON.stringify({ stateRoot: '/r/state' })), knows: () => REPAIRED, note: (n) => said.push(n) }); return said; };
+  const toml = (...u) => `# rpc = ["https://old.example"]\nprogram = "x"\nrpc = [${u.map((x) => `"${x}"`).join(', ')}]\n`;
+  for (const [h, k] of [[`--rpc ${PUB} --source rpc`, toml(OWN, PUB)], [`--source rpc --rpc "${OWN}"`, toml(PUB)], ['\\\n  --rpc https://other.example/x', toml(OWN)]]) { const said = notes(h, k); assert.equal(said.length, 1, h); assert.match(said[0], /herald.*same RPC.*keeper|keeper.*same RPC.*herald/s); assert.doesNotMatch(said[0], /SECRET|own\.example|api\.devnet/); }
+  // the same one (its key in the address, or in a file of its own); one that stands in a variable: nobody can tell; no such file
+  for (const [h, k] of [[`--rpc ${OWN}`, toml(OWN, PUB)], ['--rpc https://own.example --rpc-header-file /x', toml(OWN)], [`--rpc '${PUB}/' --rpc-min-gap-ms 250`, toml(PUB)], ['--rpc $RPC', toml(OWN)], [`--rpc ${PUB}`, null]]) assert.deepEqual(notes(h, k), [], h);
 });
 
 test('the keeper\'s job names the program and the words by which it knows the repaired one; while the old one lies there, a person is told', () => {

@@ -166,18 +166,20 @@ const FIRST = {
   mcp: { ja: 'AI用の接続口（MCP）の記録を見てから、起動し直してください', en: 'read the MCP server\'s log, then start it again' },
   residents: { ja: 'AI住民の見張り役の記録と、止まった住民の decisions.jsonl の終わりを見てください。原因を直したら、見張り役を起動し直してください（止まった住民は、それまで動きません）', en: 'read the log of the residents\' supervisor, and the end of that resident\'s decisions.jsonl. Put the cause right, then start the supervisor again: until then that resident stays off' },
   herald: { ja: '画面用サーバー（ヘラルド）の記録を見てください', en: 'look at the herald\'s log' },
-  process: { ja: '止まった理由を記録で見てから、起動し直してください', en: 'read why it stopped in its log, then start it again' },
-  service: { ja: 'journalctl で止まった理由を見てから、起動し直してください', en: 'read why it stopped with journalctl, then start it again' },
+  process: { ja: '止まった理由を記録で見て直してから、起動し直してください', en: 'read why it stopped in its log and put that right, then start it again' },
+  service: { ja: 'journalctl で止まった理由を見て直してから、起動し直してください（systemctl restart）', en: 'read why it stopped with journalctl and put that right, then start it again (systemctl restart)' },
   job: { ja: 'journalctl で失敗した理由を見て、直したら systemctl start で一度動かしてください', en: 'read why it failed with journalctl, mend it, then run it once with systemctl start' },
   'job.backup': { ja: 'journalctl -u wylls-backup.service を見てください。送り先のパスワード切れか満杯がよくある理由です。直したら systemctl start wylls-backup.service', en: 'read journalctl -u wylls-backup.service: often the other side is full, or its password expired. Mended? systemctl start wylls-backup.service' },
   disk: { ja: '古い記録や不要なファイルを片づけてください', en: 'free some space' },
   watch: { ja: '見張りのタイマー（またはループ）を起動し直してください', en: 'start the watch timer (or loop) again' },
 };
 FIRST['turns.read'] = FIRST.herald;
+/** … and when it is the herald that is late, not the keeper */
+const LATE_HERALD = { ja: '画面用サーバー（ヘラルド）の記録を見てください。キーパーだけが専用のRPCを使っているなら、ヘラルドにも同じRPCを使わせてください（公開のRPCでは、キーパーに追いつけません）', en: 'look at the herald\'s log. If only the keeper has an RPC of its own, give the herald the same one: on the public RPC it cannot follow such a keeper' };
 /** Items → {title, text, urgent}. The check's key is always there: the runbook and the log are searched by it. */
 export function compose({ items, label, now, lang = 'ja' }) {
   const W = WORDS[lang], out = [], notKeeper = items.some((i) => i.herald);
-  const first = (key) => (notKeeper && late(key) ? FIRST.herald : FIRST[key] ?? FIRST[key.split('.')[0]]);
+  const first = (key) => (notKeeper && late(key) ? LATE_HERALD : FIRST[key] ?? FIRST[key.split('.')[0]]);
   for (const kind of ['fail', 'still', 'over', 'warn', 'note']) {
     const list = items.filter((i) => i.kind === kind);
     if (!list.length) continue;

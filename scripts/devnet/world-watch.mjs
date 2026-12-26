@@ -382,9 +382,9 @@ function machinePart(o, world, prev, now, x) {
     if (t && !span) checks.push(line('WARN', 'rpc.refusals.read', 'the journal could not be read: refused RPC calls are not counted', 'サーバーの記録（journal）が読めず、RPCに断られた回数を数えられません'));
   }
   if (o.refusals || Object.keys(o.logs).length) checks.push(refusalsCheck({ counts, seconds: span, limits: L.refusalsPerHour }));
-  if (o.ps) { const t = named(o.ps, 'process.list', '動いているプログラムの一覧'); if (t !== null) for (const spec of asked(world.processes, 'process', processes)) { const r = processCheck({ spec, procs: parsePs(t), prev: processes[spec.key] ?? null, now, shut: !!shut, restartMin: L.restartMin }); processes[spec.key] = r.rec; seen(spec, r.check); } }
+  if (o.ps) { const t = named(o.ps, 'process.list', '動いているプログラムの一覧'); if (t !== null) for (const spec of asked(world.processes, 'process', processes)) { const r = processCheck({ spec, procs: parsePs(t), prev: processes[spec.key] ?? null, now, shut: !!shut, limits: L }); processes[spec.key] = r.rec; seen(spec, r.check); } }
   // each unit the world names, and any other that failed
-  if (units) { for (const spec of asked(world.units, 'service', services)) { const r = serviceCheck({ spec, units, prev: services[spec.key] ?? null, now, shut: !!shut, limits: L.diesADay }); services[spec.key] = r.rec; seen(spec, r.check); } checks.push(...strayChecks(units, world.units ?? [])); }
+  if (units) { for (const spec of asked(world.units, 'service', services)) { const r = serviceCheck({ spec, units, prev: services[spec.key] ?? null, now, shut: !!shut, limits: L }); services[spec.key] = r.rec; seen(spec, r.check); } checks.push(...strayChecks(units, world.units ?? [])); }
   const ended = states(o.jobs, 'job.list', '決まった時刻に動く仕事の一覧');
   if (ended) { for (const spec of world.jobs ?? []) { const r = jobCheck({ spec, units: ended, prev: jobs[spec.key] ?? null }); jobs[spec.key] = r.rec; checks.push(r.check); } checks.push(...strayChecks(ended, world.jobs ?? [])); }
   if (!o.jobs && o.units && world.jobs?.length) checks.push(line('WARN', 'job.list', `nothing says how the last run of ${world.jobs.map((j) => j.unit).join(', ')} ended (--jobs): a failure there is told to nobody`, '決まった時刻に動く仕事（バックアップなど）が失敗しても、見張りには分かりません'));

@@ -9,12 +9,13 @@ import path from 'node:path';
 import { backupCheck, blameCheck, certCheck, channelCheck, clockCheck, countRefusals, diskCheck, fundsCheck, hidden, identityCheck, ingestCheck, jobCheck, judgesCheck, keeperChecks, meant, netError, overallOf, parsePs, processCheck, refusalsCheck,
   residentsCheck, serviceCheck, settlingCheck, spentPerDay, turnsCheck } from '../world-watch-checks.mjs';
 import { RPC_READS, createReader, loadWorld, logGrowth, parseArgs, publicName, readState, readWallets, watch } from '../world-watch.mjs';
-import { decide } from '../alert.mjs';
+import { decide, settle } from '../alert.mjs';
 import { fromHealth } from '../production/status-view.mjs';
 import { seasonPda } from '../../../permutation-gateway/client/src/frontier/addresses.mjs';
 import { DEVNET_GENESIS_HASH, GENESIS, PROGRAM, SEASON, answer, chainFetch, freezeWorld, heraldFetch, operatorDay } from './fixtures/freeze-world.mjs';
 
 const NOW = GENESIS + 100 * 600 + 30; // turn 100
+const DEVNET = path.resolve(import.meta.dirname, '..');
 const season = { genesisTs: GENESIS, bellSecs: 600, statusName: 'Running', programId: PROGRAM, seasonAddress: SEASON };
 const level = (checks, key) => checks.find((c) => c.key === key)?.level;
 const WALLET = (c) => `FakeFunder${c}${'1'.repeat(32)}`;
@@ -491,9 +492,9 @@ test('a service that dies again and again and always comes back: said from the t
   const unit = { key: 'keeper', unit: 'wylls-keeper.service', ja: 'k' }; let rec = null;
   const look = (n, now) => { const r = serviceCheck({ spec: unit, units: [{ Id: unit.unit, LoadState: 'loaded', ActiveState: 'active', SubState: 'running', Result: 'success', NRestarts: String(n) }], prev: rec, now }); rec = r.rec; return r.check; };
   assert.equal(look(7, NOW).level, 'OK', 'what it did before the first look has no time');
-  // one death every 8 minutes never reaches systemd's limit
-  assert.deepEqual([8, 9, 10].map((n, i) => look(n, NOW + (i + 1) * 480).level), ['OK', 'OK', 'WARN']);
-  const c = look(12, NOW + 2400); assert.match(c.detail, /wylls-keeper\.service active, but it died and was started again 5 times in 24 h/); assert.match(c.ja, /24時間に5回/);
+  // one death every 40 minutes: too seldom to be dying again and again, and it always comes back
+  assert.deepEqual([8, 9, 10].map((n, i) => look(n, NOW + (i + 1) * 2400).level), ['OK', 'OK', 'WARN']);
+  const c = look(12, NOW + 4 * 2400); assert.match(c.detail, /wylls-keeper\.service active, but it died and was started again 5 times in 24 h/); assert.match(c.ja, /24時間に5回/);
   assert.equal(look(12, NOW + 12 * 3600).level, 'WARN'); assert.equal(look(12, NOW + 26 * 3600).level, 'OK');
   // a person starts it anew: the count begins at 0 again, and that is no death
   assert.deepEqual([look(0, NOW + 27 * 3600).level, look(1, NOW + 28 * 3600).level, rec.at.length], ['OK', 'OK', 1]);
@@ -639,6 +640,61 @@ test('an AI resident that waits for its next start for two hours is told, althou
   // two short waits hours apart are no long one; and what is worse goes first
   assert.deepEqual([...looks(3, WAITS), ...looks(30, RUNS), ...looks(3, WAITS)].filter((l) => l !== 'OK'), []); looks(30, WAITS); assert.equal(look(WAITS, { haltedFatal: 1 }).level, 'FAIL');
   looks(49, WAITS, { totalSendsToday: 7 }); const none = look(WAITS, { totalSendsToday: 7 }); assert.equal(none.level, 'FAIL', 'no order of anybody for four hours'); assert.match(none.detail, /last order \d+ min ago/);
+});
+
+test('what is started again for ever (the keeper): who hears of it when it dies again and again, and that it is over', () => {
+  const unit = fs.readFileSync(path.join(DEVNET, 'production/systemd/wylls-keeper.service'), 'utf8'), [sec, steps, most] = ['RestartSec', 'RestartSteps', 'RestartMaxDelaySec'].map((k) => Number(new RegExp(`^${k}=(\\d+)$`, 'm').exec(unit)[1]));
+  /** The pause before its k-th start (systemd.service(5), RestartSteps=). */
+  const pause = (k) => (k <= 1 ? sec : k > steps ? most : sec * (most / sec) ** ((k - 1) / steps)), spec = { key: 'keeper', unit: 'wylls-keeper.service', ja: 'k' };
+  /** It dies in minute 10 and lives `lives` seconds after each start, until `mended` (seconds; `byHand`: a person starts it then). Looks every 5 minutes → 'minute kind' of all that is told. `n`: how often it had died before */
+  const told = (lives, { mended = Infinity, byHand = false, hours = 5, from = Date.UTC(2026, 11, 26, 0) / 1000, n = 0, say = [] } = {}) => {
+    const was = [[0, 'active', n]]; let rec = null, mem = null; const out = [];
+    for (let t = 610; t < hours * 3600;) {
+      was.push([t, 'activating', n]); const next = t + pause(n + 1);
+      if (byHand && next > mended) { was.push([mended, 'active', 0]); break; }
+      was.push([next, 'active', ++n]); if (next > mended) break; t = next + lives;
+    }
+    for (let s = 0; s <= hours * 3600; s += 300) {
+      const [, state, count] = was.findLast(([since]) => since <= s), up = state === 'active';
+      const r = serviceCheck({ spec, units: [{ Id: spec.unit, LoadState: 'loaded', ActiveState: state, SubState: up ? 'running' : 'auto-restart', Result: up ? 'success' : 'exit-code', NRestarts: String(count) }], prev: rec, now: from + s }); rec = JSON.parse(JSON.stringify(r.rec));
+      const d = decide({ checks: [r.check] }, mem, from + s); mem = settle(d.mem, d.items, from + s); for (const i of d.items) { out.push(`${s / 60} ${i.kind}`); say.push(i); }
+    }
+    return out;
+  }, night = Date.UTC(2026, 11, 26, 14) / 1000, words = [];
+  assert.deepEqual(told(2, { say: words }), ['20 fail']); assert.match(words[0].detail, /^wylls-keeper\.service dies again and again: \d+ times within an hour/); assert.match(words[0].ja, /^kが、落ちては起動し直すことを繰り返しています（1時間に\d+回）$/);
+  // one word, whatever its rhythm, by day and by night; no "over" in between
+  for (const lives of [40, 180, 300, 600]) for (const from of [undefined, night]) { const l = told(lives, { from }); assert.equal(l.filter((x) => !x.endsWith('warn')).length, 1, `${lives} s: ${l}`); const m = parseInt(l.find((x) => x.endsWith('fail')), 10); assert.ok(m <= 70, `${lives} s: ${l}`); }
+  // … also when only every second look sees a death: over 20 minutes after the last one, not a day later
+  for (const lives of [40, 300, 600]) { const l = told(lives, { mended: 7200, from: night }); assert.deepEqual(l.map((x) => x.split(' ')[1]), ['fail', 'over'], `${lives} s: ${l}`); assert.ok(parseInt(l[1], 10) <= 160, `${lives} s: ${l}`); }
+  // every 20 minutes: most turns are settled in between. A warning, by day
+  assert.deepEqual([told(1200).map((x) => x.split(' ')[1]), told(1200, { from: night })], [['warn'], []]);
+  // a hiccup of a minute, and one death after a good year, when the pause is the longest: nobody is woken
+  assert.deepEqual([told(2, { mended: 650, from: night }), told(2, { mended: 611, n: 40, from: night }), told(2, { mended: 611, n: 40 })], [[], [], []]);
+  // it comes back by itself: over once nothing has died for 20 minutes. A person has started it: over at the second look
+  const self = told(2, { mended: 7200 }), hand = told(2, { mended: 7200, byHand: true }); assert.deepEqual([self, hand].map((l) => l.map((x) => x.split(' ')[1])), [['fail', 'over'], ['fail', 'over']]);
+  assert.ok(parseInt(self[1], 10) <= 160, self[1]); assert.equal(hand[1], '125 over');
+  // stopped by a person in the middle of it: it is not running, that is all
+  const one = (o, prev) => serviceCheck({ spec, units: [{ Id: spec.unit, LoadState: 'loaded', ActiveState: 'active', SubState: 'running', Result: 'success', NRestarts: '9', ...o }], prev, now: NOW }), loop = { n: 9, at: Array(9).fill(NOW - 60), loop: 3 };
+  assert.match(one({}, loop).check.detail, /again and again/); assert.match(one({ ActiveState: 'inactive', SubState: 'dead' }, loop).check.detail, /is inactive\/dead/); assert.equal(one({ ActiveState: 'inactive', SubState: 'dead' }, loop).rec.loop, 0);
+  // the number is the one of the hour before its last death; and a single death, seen while it waits for its next start, is no alarm
+  assert.match(one({}, { n: 9, at: [4000, 3000, 2000, 600].map((s) => NOW - s), loop: 2 }).check.ja, /1時間に4回/);
+  const w = one({ ActiveState: 'activating', SubState: 'auto-restart', Result: 'exit-code' }, { n: 9, at: [], loop: 0 }).check; assert.deepEqual([w.level, /died \(exit-code\); systemd starts it again/.test(w.detail)], ['WARN', true]);
+});
+
+test('on a Mac only the process number shows it: another one at look after look is an alarm; a person who starts a program a few times is not', async () => {
+  const spec = { key: 'keeper', label: 'keeper', ja: 'k', all: ['frontier-keeper'] };
+  /** One pid a look (0: none) → 'look kind' of what is told, at night. */
+  const told = (pids) => { let rec = null, mem = null; const out = []; pids.forEach((pid, i) => { const now = Date.UTC(2026, 11, 26, 14) / 1000 + i * 300, r = processCheck({ spec, procs: pid ? [{ pid, cmd: '/x/frontier-keeper' }] : [], prev: rec, now }); rec = r.rec && JSON.parse(JSON.stringify(r.rec)); const d = decide({ checks: [r.check] }, mem, now); mem = settle(d.mem, d.items, now); for (const k of d.items) out.push(`${i} ${k.kind} ${/again and again/.test(k.detail) ? 'again' : 'other'}`); }); return out; };
+  const n = (from, k, step = 1) => Array.from({ length: k }, (_, i) => from + i * step), same = (pid, k) => Array(k).fill(pid);
+  assert.deepEqual(told([...same(5, 3), ...n(10, 20)]), ['7 fail again']);
+  assert.deepEqual(told([...same(5, 3), ...n(10, 20), ...same(99, 12)]), ['7 fail again', '30 over again'], 'its last start stays news for half an hour');
+  assert.deepEqual(told([5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 9, 9, 9]), [], 'four times in 40 minutes, but it ran at every second look');
+  assert.deepEqual(told([5, 5, 0, 6, 0, 0, 7, 0, 0, 0]), ['4 fail other']); assert.deepEqual(told([5, 5, 0, 5, 5]), []);
+  // the number is a limit of the world like every other, and the watch hands it on
+  const w4 = loadWorld('4'), ps = (pid) => w4.processes.map((p, i) => ` ${p.key === 'keeper' ? pid : 100 + i} 01:00:00 /x/${p.all.join(' ')}\n`).join(''), at = async (limits, pid, prev) => { const r = await watch(args('--no-rpc', '--ps', 'ps'), { ...w4, limits: { ...w4.limits, ...limits } }, prev, quietIo({ fetch: async () => { throw new Error('off'); }, read: () => ps(pid) })); return [r.state, r.report.checks.find((c) => c.key === 'process.keeper')]; };
+  for (const [limits, level] of [[{}, 'WARN'], [{ diesAnHour: { fail: 1 } }, 'FAIL'], [{ restartMin: 0 }, 'OK']]) { const [first] = await at(limits, 5, null), [, c] = await at(limits, 6, first); assert.equal(c.level, level, JSON.stringify(limits)); }
+  // it never came back: then it is not running, and the word for that is another one
+  const gone = processCheck({ spec, procs: [], prev: { pid: 5, since: NOW - 3000, at: Array(5).fill(NOW - 1500), loop: 4 }, now: NOW }); assert.match(gone.check.detail, /is not running/); assert.equal(gone.rec.loop, 0);
 });
 
 test('processes and services: gone, twice, restarted, crashed for good', () => {

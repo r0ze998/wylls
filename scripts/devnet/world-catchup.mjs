@@ -75,7 +75,7 @@ function sentence(x, { status, badFile, asked }, now) {
   if (badFile) return say(1, '--file のファイルは、キーパーの報告として読めません。場所を確かめてください（キーパーの記録ファイルの隣の ….health.json）。', "The file of --file cannot be read as the keeper's report. It lies beside the keeper's journal: ….health.json");
   if (x.k?.report === 'silent') { const m = Math.round((x.k.ageSecs ?? 0) / 60); return say(2, `キーパーが${m}分間、何も報告していません。動いているか見てください。`, `The keeper has said nothing for ${m} minutes. Look whether it runs.`); }
   if (!x.turns) {
-    if (x.frozen) { const m = Math.round(x.frozen / 60); return say(2, `画面用サーバー（ヘラルド）が${m}分間、チェーンから新しいことを読めていません。RPCが動いているか見てください。いまの進み具合は分かりません。`, `The herald has read nothing new for ${m} minutes. Look whether the RPC answers. How the turns stand now is not known.`); }
+    if (x.frozen) { const m = Math.round(x.frozen / 60); return say(2, `画面用サーバー（ヘラルド）が${m}分間、チェーンの新しいところまで読めていません。RPCが動いているか、キーパーと同じRPCを使っているかを見てください。いまの進み具合は分かりません。`, `The herald has read nothing new for ${m} minutes. Look whether the RPC answers, and whether it is the same RPC as the keeper's. How the turns stand now is not known.`); }
     if (!asked) return say(2, '画面用サーバー（ヘラルド）から返事がありません。動いているか見てください。', 'The herald does not answer. Look whether it runs.');
     if (status && 'settling' in status) return say(1, '画面用サーバー（ヘラルド）は、動き始めたばかりで、まだ世界を読み込んでいるところです。あとでもう一度見てください。', 'The herald has just started and is still reading the world. Look again later.');
     return say(1, '画面用サーバー（ヘラルド）が古い版で、ターンの進み具合を答えません。修理の前に新しい版へ替えます（WORLD4-DEPLOY-RUNBOOK §10.1）。', 'The herald is an older one and does not say how the turns stand. A newer one takes its place before the repair (WORLD4-DEPLOY-RUNBOOK §10.1).');

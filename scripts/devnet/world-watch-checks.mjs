@@ -29,6 +29,8 @@ export const DEFAULT_LIMITS = Object.freeze({
   restartMin: 30,
   // times a day that systemd had to start a dead service again: fewer than its own limit counts (5 in 10 minutes), more than chance
   diesADay: { warn: 3 },
+  // … and times an hour that anything was started again. The keeper on a server, and its job on a Mac, never give up: this is the word that a person is needed
+  diesAnHour: { fail: 4 },
   // this machine's clock against the outside's. Everything here is measured with ours
   clockMin: { warn: 1, fail: 5 },
 });
@@ -456,41 +458,60 @@ export function judgesCheck({ mtime, now, limits = DEFAULT_LIMITS.judgeMin }) {
 
 /** `ps -axo pid=,etime=,command=` text → [{pid, cmd}]. */
 export const parsePs = (text) => String(text).split('\n').map((l) => /^\s*(\d+)\s+\S+\s+(.*)$/.exec(l)).filter(Boolean).map((m) => ({ pid: Number(m[1]), cmd: m[2] }));
+/** Nothing has died for so long (seconds): then dying again and again is over. The longest pause between two starts is 5 minutes. */
+const CALM_S = 20 * 60;
+/**
+ * How often something died that is started again each time. `prev` = {at: when that was seen, one day back; loop: in how many looks it was seen to die
+ * too often}, `more` = deaths since the last look. → the same, `hour` = how many within the hour before the last one, and `again`: it dies again and
+ * again. One look of that may be a hiccup that is over; after the second it holds until nothing has died for CALM_S. Then all of it is forgotten, and
+ * who was told hears that it is over.
+ */
+function deaths(prev, more, now, limit) {
+  const at = [...(prev?.at ?? []), ...Array(Math.min(more, 50)).fill(now)].filter((t) => now - t < DAY).slice(-50), last = at.at(-1) ?? 0, was = prev?.loop ?? 0;
+  const hour = at.filter((t) => last - t < 3600).length, calm = now - last >= CALM_S, dies = more > 0 && hour >= (limit?.fail ?? Infinity);
+  const loop = dies ? was + 1 : calm ? 0 : was;
+  return { at: calm && was > 1 ? [] : at, loop, hour, again: dies || loop > 1 };
+}
+
 /**
  * A process of this world: `spec` = {key, label, ja, all: [texts its command line must hold], not?: [texts it must not hold]}.
  * None → FAIL, unless the door is `shut` on purpose and only players need it; two → WARN (two writers); another pid than last time → WARN
- * for a while. → {check, rec: {pid, since}}
+ * for a while, FAIL when that happens again and again. → {check, rec: {pid, since, at, loop}}
  */
-export function processCheck({ spec, procs, prev = null, now, shut = false, restartMin = DEFAULT_LIMITS.restartMin }) {
+export function processCheck({ spec, procs, prev = null, now, shut = false, limits = DEFAULT_LIMITS }) {
   const key = `process.${spec.key}`;
   const hits = procs.filter((p) => spec.all.every((t) => p.cmd.includes(t)) && !(spec.not ?? []).some((t) => p.cmd.includes(t)));
   if (!hits.length && shut && FOR_PLAYERS.has(spec.key)) return { check: offLine(key, spec.label, spec.ja), rec: null };
-  if (!hits.length) return { check: check('FAIL', key, `${spec.label} is not running`, `${spec.ja}が動いていません`), rec: prev };
-  const pid = hits[0].pid;
-  const changed = prev && !hits.some((p) => p.pid === prev.pid);
-  const rec = { pid: changed || !prev ? pid : prev.pid, since: changed ? now : prev?.since ?? null };
+  const pid = hits[0]?.pid, changed = !!prev && hits.length > 0 && !hits.some((p) => p.pid === prev.pid), { at, loop, hour, again } = deaths(prev, changed ? 1 : 0, now, limits.diesAnHour);
+  const rec = hits.length ? { pid: changed || !prev ? pid : prev.pid, since: changed ? now : prev?.since ?? null, at, loop } : prev && { ...prev, at, loop };
+  // (a look sees one death at most)
+  if (again) return { check: check('FAIL', key, `${spec.label} dies again and again: it was started anew at least ${hour} times within an hour`, `${spec.ja}が、落ちては起動し直すことを繰り返しています（1時間に少なくとも${hour}回）`), rec };
+  if (!hits.length) return { check: check('FAIL', key, `${spec.label} is not running`, `${spec.ja}が動いていません`), rec };
   if (hits.length > 1) return { check: check('WARN', key, `${spec.label} runs ${hits.length} times (pids ${hits.map((p) => p.pid).join(', ')}): two at once may write twice`, `${spec.ja}が${hits.length}個同時に動いています`), rec };
-  const fresh = rec.since != null && now - rec.since < restartMin * 60;
+  const fresh = rec.since != null && now - rec.since < limits.restartMin * 60;
   return { check: check(fresh ? 'WARN' : 'OK', key, `${spec.label} pid ${pid}${fresh ? `, restarted ${round((now - rec.since) / 60, 0)} min ago or less` : ''}`, fresh ? `${spec.ja}が再起動しました` : `${spec.ja}は動いています`), rec };
 }
 
 /**
  * A systemd service of this world: `spec` = {key, unit, ja}, `units` = parseSystemctlShow() of the status run. systemd starts a dead one
- * again and gives up only when it dies fast: one that dies every few minutes and always comes back would look well for ever.
- * `prev` = {n, at}: systemd's count of such starts at the last look, and when it grew. `shut`: as in processCheck. → {check, rec}
+ * again and gives up only when it dies fast, the keeper never: one that dies every few minutes and always comes back would look well for ever.
+ * `prev` = {n, at, loop}: systemd's count of such starts at the last look, and deaths(). `shut`: as in processCheck. → {check, rec}
  */
-export function serviceCheck({ spec, units, prev = null, now, shut = false, limits = DEFAULT_LIMITS.diesADay }) {
+export function serviceCheck({ spec, units, prev = null, now, shut = false, limits = DEFAULT_LIMITS }) {
   const key = `service.${spec.key}`;
   const u = units.find((x) => x.Id === spec.unit);
   if (!u || u.LoadState === 'not-found') return { check: check('FAIL', key, `${spec.unit} is not installed`, `${spec.ja}が入っていません`), rec: prev };
-  // (a count that fell was begun anew by a person's start; at the first look nothing says when the ones before it were)
-  const n = Number(u.NRestarts) || 0, more = !prev ? 0 : n >= prev.n ? n - prev.n : n;
-  const rec = { n, at: [...(prev?.at ?? []), ...Array(Math.min(more, 50)).fill(now)].filter((t) => now - t < DAY).slice(-50) }, died = rec.at.length;
+  // (a count that fell was begun anew by a person's start: who did that knows of the ones before. At the first look nothing says when they were)
+  const n = Number(u.NRestarts) || 0, anew = !!prev && n < prev.n, up = u.ActiveState === 'active', waits = /^auto-restart/.test(u.SubState ?? '');
+  const d = deaths(anew ? null : prev, !prev ? 0 : anew ? n : n - prev.n, now, limits.diesAnHour), again = d.again && (up || waits), rec = { n, at: d.at, loop: up || waits ? d.loop : 0 }, died = rec.at.length;
   if (u.Result === 'start-limit-hit') return { check: check('FAIL', key, `${spec.unit} crashed again and again and was stopped: it needs a person`, `${spec.ja}が何度も落ちて止まりました。人の手が必要です`), rec };
   // (stopped, not crashed)
   if (shut && FOR_PLAYERS.has(spec.key) && u.ActiveState === 'inactive' && u.Result === 'success') return { check: offLine(key, spec.unit, spec.ja), rec };
-  if (u.ActiveState !== 'active') return { check: check('FAIL', key, `${spec.unit} is ${u.ActiveState}/${u.SubState ?? '?'} (${u.Result ?? '?'})`, `${spec.ja}が動いていません`), rec };
-  if (atLeast(died, limits) !== 'OK') return { check: check(atLeast(died, limits), key, `${spec.unit} active, but it died and was started again ${died} times in 24 h`, `${spec.ja}は動いていますが、24時間に${died}回落ちて、そのたびに起動し直しています`), rec };
+  if (again) return { check: check('FAIL', key, `${spec.unit} dies again and again: ${d.hour} times within an hour. systemd starts it each time`, `${spec.ja}が、落ちては起動し直すことを繰り返しています（1時間に${d.hour}回）`), rec };
+  // (the pause before the next start, 5 minutes at most: no reason to wake anybody)
+  if (waits) return { check: check('WARN', key, `${spec.unit} died (${u.Result ?? '?'}); systemd starts it again within minutes`, `${spec.ja}が落ちました。まもなく自動で起動し直します`), rec };
+  if (!up) return { check: check('FAIL', key, `${spec.unit} is ${u.ActiveState}/${u.SubState ?? '?'} (${u.Result ?? '?'})`, `${spec.ja}が動いていません`), rec };
+  if (atLeast(died, limits.diesADay) !== 'OK') return { check: check(atLeast(died, limits.diesADay), key, `${spec.unit} active, but it died and was started again ${died} times in 24 h`, `${spec.ja}は動いていますが、24時間に${died}回落ちて、そのたびに起動し直しています`), rec };
   if (u.UnitFileState === 'disabled') return { check: check('WARN', key, `${spec.unit} runs, but it is switched off (disabled): after a restart of this machine it stays down. systemctl enable ${spec.unit}`, `${spec.ja}は動いていますが、このマシンが再起動すると動きません（systemctl enable が必要です）`), rec };
   return { check: check('OK', key, `${spec.unit} active${n > 0 ? `, ${n} restarts since it was started` : ''}`, `${spec.ja}は動いています`), rec };
 }

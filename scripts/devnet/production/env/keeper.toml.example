@@ -4,6 +4,7 @@
 # lines below change on the VPS. Keys of keeper.toml: frontier-node/crates/keeper/src/config.rs (code wins).
 program = "CHANGE-ME-program-id-from-the-profile"
 season = 0
+# The addresses of rpc.env, in the same order: a herald on a slower RPC than the keeper's falls hours behind (vps-release.mjs preflight looks).
 # Primary first, then the fallback (v1-rpc-fallback, runbook §13): with feed = "rpc" every further URL is a fallback on
 # its own pacer; reads fail over, a transaction only after a 4xx. No URL twice. Without a fallback: the primary alone
 # (a blank entry after rpc[0] is dropped, G-16; a blank rpc[0] is refused).

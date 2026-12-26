@@ -569,6 +569,12 @@ export async function preflight(ctx) {
     if (!raw.length) bad('keeper.toml', 'no rpc = ["…"] line');
     else if (raw[0].trim() === '') bad('keeper.toml', 'rpc[0] is blank: the keeper has no chain without its primary');
     list.filter(([, u]) => u.trim() !== '').forEach(([i, u]) => urls.push([`keeper.toml rpc[${i}]`, u]));
+    // On the public RPC the herald reads less than a keeper with its own writes. (Only the hosts: a key stands in the address or in a file of its own)
+    const host = (u) => { try { return new URL(u).host; } catch { return null; } }, [writes, reads] = [host(raw[0]), host(rpcEnv.WYLLS_RPC_PRIMARY)];
+    if (writes && reads && writes !== reads) {
+      if (reads === 'api.devnet.solana.com') bad('keeper.toml', 'rpc[0] is an RPC of its own, but the herald reads the public one (rpc.env WYLLS_RPC_PRIMARY): it cannot follow such a keeper, and the page falls hours behind. Give both the same address');
+      else say('WARN', 'keeper.toml', 'rpc[0] is with another provider than WYLLS_RPC_PRIMARY in rpc.env, which the herald reads: whichever is slower falls behind the other. Meant so? If not, give both the same address');
+    }
     if (list.length < raw.length && guard === false) bad('keeper.toml', 'rpc has a blank fallback entry and the current release is from before G-16: its frontier-keeper does not drop it (remove the entry, or activate a newer release)');
     if (list.length === 1) say('WARN', 'keeper.toml', `rpc has one URL${raw.length > 1 ? ' (blank entries are dropped)' : ''}: the keeper runs without a fallback`);
     // G-15: devnet named in keeper.toml itself, so the keeper refuses every other chain (not only mainnet-beta)

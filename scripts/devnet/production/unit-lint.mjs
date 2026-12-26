@@ -14,7 +14,8 @@
 //   U1  sections: a .service has [Unit], [Service], [Install] (a oneshot — timer-driven or an OnFailure= template —
 //       may omit [Install]; a oneshot without [Install] that is not an @-template needs a .timer beside it);
 //       a .timer has [Unit], [Timer], [Install]
-//   U2  StartLimitIntervalSec / StartLimitBurst live in [Unit] (systemd ignores them in [Service] since v230)
+//   U2  StartLimitIntervalSec / StartLimitBurst live in [Unit] (systemd ignores them in [Service] since v230). A crash loop stops and
+//       alerts; or, with StartLimitIntervalSec=0, it never gives up (the keeper): then its pauses must grow, to 10 minutes at most
 //   S1  User= is a wylls-* system user (never root, never empty); Group=wylls; ExecStart= never carries a full-privilege
 //       prefix (+ ! !!), and no Exec* line runs a release file (/opt/wylls/…) with one (verify-pr809: such a line runs as
 //       root with the hardening off; only a system binary in an ExecStartPre=/ExecStopPost= may, as wylls-status's cp)
@@ -166,7 +167,12 @@ export function lintUnit(name, parsed) {
   for (const k of ['StartLimitIntervalSec', 'StartLimitBurst']) {
     if (s[k]) bad('U2', `${k} is in [Service]; systemd reads it from [Unit]`);
   }
-  if (!oneshot) for (const k of ['StartLimitIntervalSec', 'StartLimitBurst']) if (!one(u, k)) bad('U2', `[Unit] ${k} not set (a crash loop must stop and alert)`);
+  if (!oneshot) {
+    const steps = one(s, 'RestartSteps'), most = one(s, 'RestartMaxDelaySec'), grows = Number(steps) >= 1 && seconds(most) > seconds(one(s, 'RestartSec')) && seconds(most) <= 600;
+    if (seconds(one(u, 'StartLimitIntervalSec')) !== 0) { for (const k of ['StartLimitIntervalSec', 'StartLimitBurst']) if (!one(u, k)) bad('U2', `[Unit] ${k} not set (a crash loop must stop and alert)`); }
+    else if (!grows) bad('U2', 'StartLimitIntervalSec=0 (it never gives up) without pauses that grow: [Service] RestartSteps= and RestartMaxDelaySec= (longer than RestartSec=, 10 min at most)');
+    if ((steps === undefined) !== (most === undefined)) bad('U2', 'RestartSteps= and RestartMaxDelaySec= work only together: systemd ignores one without the other');
+  }
 
   const runtime = one(u, 'X-Wylls-Runtime');
   if (!['native', 'node'].includes(runtime)) bad('S6', `[Unit] X-Wylls-Runtime must be native or node, is ${runtime ?? 'unset'}`);

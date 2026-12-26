@@ -86,6 +86,9 @@ test('the lint catches each rule it claims (one mutation of a clean unit per rul
     ['S12', ok.replace('--cluster devnet', '--cluster devnet --expected-genesis-hash 5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d')],
     ['U2', ok.replace('[Service]\n', '[Service]\nStartLimitBurst=3\n')],
     ['U2', ok.replace(/StartLimitIntervalSec=.*\n/, '')],
+    // it never gives up, but tries every 5 seconds for ever
+    ['U2', ok.replace(/StartLimitIntervalSec=.*\n/, 'StartLimitIntervalSec=0\n')],
+    ['U2', ok.replace('RestartSec=5\n', 'RestartSec=5\nRestartSteps=6\n')], ['U2', ok.replace('RestartSec=5\n', 'RestartSec=5\nRestartMaxDelaySec=300\n')],
     ['U1', ok.replace('[Install]\nWantedBy=multi-user.target\n', '')],
   ];
   for (const [rule, text] of cases) assert.ok(rules('wylls-herald.service', text).includes(rule), `${rule} not caught`);
@@ -93,6 +96,14 @@ test('the lint catches each rule it claims (one mutation of a clean unit per rul
   // S12: devnet's own hash beside the name is fine; a unit that passes no rpc.env URL needs no --cluster
   assert.deepEqual(rules('wylls-herald.service', ok.replace('--cluster devnet', `--cluster devnet --expected-genesis-hash ${DEVNET_GENESIS_HASH}`)), []);
   assert.deepEqual(rules('wylls-keeper.service', fs.readFileSync(path.join(UNITS, 'wylls-keeper.service'), 'utf8')), [], 'the keeper reads cluster from keeper.toml');
+});
+
+test('the keeper never gives up: without it the world stands still. Its pauses grow to half a turn; every other service stops after a few quick deaths and needs a person', () => {
+  const read = (f) => fs.readFileSync(path.join(UNITS, f), 'utf8'), k = read('wylls-keeper.service'), of = (t, name) => new RegExp(`^${name}=(.*)$`, 'm').exec(t)?.[1];
+  assert.deepEqual(['StartLimitIntervalSec', 'StartLimitBurst', 'Restart', 'RestartSec', 'RestartSteps', 'RestartMaxDelaySec', 'OnFailure'].map((n) => of(k, n)), ['0', undefined, 'always', '5', '6', '300', 'wylls-alert@%n.service']);
+  assert.deepEqual(rules('wylls-keeper.service', k), []);
+  for (const bad of [k.replace(/^RestartSteps=.*\n/m, ''), k.replace(/^RestartMaxDelaySec=.*\n/m, ''), ...['30min', '5'].map((v) => k.replace('RestartMaxDelaySec=300', `RestartMaxDelaySec=${v}`)), k.replace('RestartSteps=6', 'RestartSteps=0')]) assert.deepEqual([...new Set(rules('wylls-keeper.service', bad))], ['U2']);
+  assert.deepEqual(fs.readdirSync(UNITS).filter((f) => of(read(f), 'StartLimitIntervalSec') === '0'), ['wylls-keeper.service']);
 });
 
 test('(G-15 / G-16) every unit that passes an rpc.env URL names --cluster devnet; the keeper template names it in keeper.toml; an empty fallback is documented as none', () => {

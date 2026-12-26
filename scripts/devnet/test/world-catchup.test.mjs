@@ -87,7 +87,7 @@ test('what it cannot know it says, and never that it goes well', async () => {
 });
 
 test('a herald that reads nothing new: its numbers stand still, the keeper looks fresh on that clock, and it is said', async () => {
-  const r = await both({ ...report(), unreadSecs: 4 * 3600 }, /^→ .*240分間.*新しい/, /^→ .*nothing new for 240 minutes/, 2); assert.doesNotMatch(r.out + r.en, /順調です|goes well/);
+  const r = await both({ ...report(), unreadSecs: 4 * 3600 }, /^→ .*240分間.*新しい.*キーパーと同じRPC/, /^→ .*nothing new for 240 minutes.*the same RPC as the keeper/, 2); assert.doesNotMatch(r.out + r.en, /順調です|goes well/);
   await both({ ...report({ missing: 0, slowest: 0, days: 5 }), unreadSecs: 1000 }, /^→ .*新しい/, /^→ .*nothing new/, 2);
   // a herald that does not know the field yet: the time up to which it knows everything
   await both(report({ settling: { asOf: NOW - 3600 } }), /^→ .*60分間/, /^→ .*60 minutes/, 2);
