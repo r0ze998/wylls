@@ -46,8 +46,8 @@ function makeFakeChild(pid) {
 function baseConfig(stateRoot, overrides = {}) {
   return validateConfig({
     world: 'devnet-world4',
-    gateway: 'https://world.wylls.xyz/gw',
-    herald: 'https://world.wylls.xyz',
+    gateway: 'https://world.example/gw',
+    herald: 'https://world.example',
     expectProgram: 'GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr',
     expectSeason: '5iDH2fZy6jstCpHRvnVxAKY5xqnS63ohAyayvVNPLBHJ',
     stateRoot,
@@ -79,7 +79,7 @@ test('validateConfig accepts valid config and rejects placeholders, insecure URL
     assert.equal(cfg.residents[0].maxLamportsDay, Math.round(0.02 * LAMPORTS_PER_SOL));
 
     // Rejects remote http
-    assert.throws(() => baseConfig(tmp.dir, { gateway: 'http://world.wylls.xyz/gw' }), /gateway/);
+    assert.throws(() => baseConfig(tmp.dir, { gateway: 'http://world.example/gw' }), /gateway/);
     // Allows localhost http
     assert.doesNotThrow(() => baseConfig(tmp.dir, { gateway: 'http://127.0.0.1:41920/gw', herald: 'http://localhost:41920' }));
     // Rejects placeholder
@@ -115,8 +115,8 @@ test('world4-ai-residents.example.json template parses cleanly, covers all 6 nat
   try {
     const filled = {
       ...raw,
-      gateway: 'https://world.wylls.xyz/gw',
-      herald: 'https://world.wylls.xyz',
+      gateway: 'https://world.example/gw',
+      herald: 'https://world.example',
       expectProgram: 'GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr',
       expectSeason: '5iDH2fZy6jstCpHRvnVxAKY5xqnS63ohAyayvVNPLBHJ',
       stateRoot: tmp.dir,
@@ -296,7 +296,7 @@ test('archetype: validated, off by default, and handed to the resident; the exam
     assert.throws(() => baseConfig(tmp.dir, { narratorModel: 'bad model!' }), /narratorModel/);
 
     const raw = JSON.parse(readFileSync(EXAMPLE_CFG_PATH, 'utf8'));
-    const cfg = validateConfig({ ...raw, gateway: 'https://world.wylls.xyz/gw', herald: 'https://world.wylls.xyz', expectProgram: 'GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr', expectSeason: '5iDH2fZy6jstCpHRvnVxAKY5xqnS63ohAyayvVNPLBHJ', stateRoot: tmp.dir });
+    const cfg = validateConfig({ ...raw, gateway: 'https://world.example/gw', herald: 'https://world.example', expectProgram: 'GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr', expectSeason: '5iDH2fZy6jstCpHRvnVxAKY5xqnS63ohAyayvVNPLBHJ', stateRoot: tmp.dir });
     assert.deepEqual(new Set(cfg.residents.map(r => r.archetype)), new Set(['expansionist', 'fortifier', 'scholar', 'raider']), 'all four personalities are in World 4');
     assert.ok(cfg.residents.every(r => r.archetype), 'every nation has one');
     assert.equal(cfg.fleetCaps.maxTotalInferenceUsdDay, 0, 'the template spends nothing on inference');
