@@ -43,6 +43,8 @@ const NEEDS_TWO = /^(public|gateway|mcp|herald\.answer|turns\.read|process|servi
 const MAX_TEXT = 1800; // Discord takes 2000 characters
 /** The note that stands in the place of "turns are late" while they are made up. */
 const NOTE = 'turns.catchup';
+/** Whose fault it is that turns are late. As a warning it says: not the keeper's (blameCheck). */
+const CAUSE = 'turns.cause';
 /** Looks (half an hour): what goes on for so long goes on. A keeper that settles one turn and stops again is told as well for less. */
 const STEADY = 6;
 /** Is this one of the lines that together say that the world is late or stands still? (turns.read is not: nobody can look.) */
@@ -86,8 +88,9 @@ export function decide(report, mem, now) {
     // it was all right again, and nobody was told so because the world was still late: this is a new trouble
     if (e.well >= STEADY) Object.assign(e, { since: now, runs: 0, told: null });
     delete e.well; e.runs += 1;
-    // turns go up again, and within the hour it is known whether that is enough: one word then, none now
-    if (tooSoon && late(key) && e.told !== null) { e.due = (e.due ?? 0) + 1; continue; }
+    // turns go up again, and within the hour it is known whether that is enough: one word then, none now. (Looks that are far
+    // apart may never know it: the reminder waits an hour at most)
+    if (tooSoon && late(key) && e.told !== null && now - lateTold < REMIND_S + HOUR) { e.due = (e.due ?? 0) + 1; continue; }
     if (e.due < STEADY) delete e.due;
     if (e.told === null ? e.runs >= (NEEDS_TWO.test(key) ? 2 : 1) : e.calmed || e.due || now - (late(key) ? lateTold : e.told) >= REMIND_S) items.push({ kind: e.told === null || e.calmed ? 'fail' : 'still', key, detail: e.detail, ja: e.ja, since: e.since });
   }
@@ -108,12 +111,14 @@ export function decide(report, mem, now) {
   for (const [key, c] of warns) {
     const w = warned[key] = { at: null, runs: 0, ...warned[key] };
     w.runs += 1;
-    // (one trouble: while it is told as a FAIL, or a note stands for it, a warning about another of its lines is no news)
-    if (late(key) && key !== NOTE && (warns.has(NOTE) || [...fails.keys()].some(late))) continue;
+    // (one trouble: while it is told as a FAIL, or a note stands for it, a warning about another of its lines is no news.
+    // But "the herald is late, not the keeper" is: it goes out with the alarm, which would send a person to the wrong place)
+    const cause = key === CAUSE, along = cause && items.some((i) => late(i.key) && (i.kind === 'fail' || i.kind === 'still'));
+    if (late(key) && key !== NOTE && (warns.has(NOTE) || (!cause && [...fails.keys()].some(late)))) continue;
     // the note is the word that somebody waits for who has heard the alarm: it comes at any hour. (Told before, and nobody has started anything
     // since? Then it wavers, and must last an hour first)
     const note = key === NOTE, told = note ? Object.entries(open).filter(([k, e]) => late(k) && e.told !== null).map(([, e]) => e) : [], awaited = told.some((e) => !e.calmed);
-    if (w.runs >= (note && w.at !== null && !told.some((e) => e.due) ? 12 : 3) && (awaited || (hour >= 8 && hour < 22 && (w.at === null || now - w.at >= (note ? REMIND_S : WARN_EVERY_S))))) items.push({ kind: note ? 'note' : 'warn', key, ...said(c), since: now });
+    if (along || w.runs >= (note && w.at !== null && !told.some((e) => e.due) ? 12 : 3) && (awaited || (hour >= 8 && hour < 22 && (w.at === null || now - w.at >= (note ? REMIND_S : WARN_EVERY_S))))) items.push({ kind: note ? 'note' : 'warn', key, ...said(c), since: now });
   }
   // (a warning that comes and goes is still told once a day only)
   if (!report.blind) for (const [key, w] of Object.entries(warned)) if (!warns.has(key)) { if (w.at === null || now - w.at >= WARN_EVERY_S) delete warned[key]; else w.runs = 0; }
@@ -164,13 +169,14 @@ const FIRST = {
 FIRST['turns.read'] = FIRST.herald;
 /** Items → {title, text, urgent}. The check's key is always there: the runbook and the log are searched by it. */
 export function compose({ items, label, now, lang = 'ja' }) {
-  const W = WORDS[lang], out = [];
+  const W = WORDS[lang], out = [], notKeeper = items.some((i) => i.key === CAUSE && i.kind === 'warn');
+  const first = (key) => (notKeeper && late(key) ? FIRST.herald : FIRST[key] ?? FIRST[key.split('.')[0]]);
   for (const kind of ['fail', 'still', 'over', 'warn', 'note']) {
     const list = items.filter((i) => i.kind === kind);
     if (!list.length) continue;
     out.push(`■ ${W[list.some((i) => i.more) ? `${kind}More` : kind]}`);
     for (const i of list) out.push(`・${kind !== 'over' ? '' : i.caught ? W.caught : W.was}${lang === 'ja' ? i.ja : i.detail}${kind === 'still' ? W.since(W.time(now - i.since)) : i.late !== undefined ? W.late(W.time(i.late)) : ''} [${i.key}]`);
-    if (kind === 'fail') for (const f of new Set(list.map((i) => FIRST[i.key] ?? FIRST[i.key.split('.')[0]]))) if (f) out.push(`${W.next}${f[lang]}`);
+    if (kind === 'fail') for (const f of new Set(list.map((i) => first(i.key)))) if (f) out.push(`${W.next}${f[lang]}`);
   }
   const kept = [];
   let size = 0;
