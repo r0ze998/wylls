@@ -88,8 +88,7 @@ function startUnit(unit) {
   const gw = argv.findIndex((a) => a.endsWith('/permutation-gateway/src/frontier/server.mjs'));
   if (gw >= 0) argv.splice(gw, 1, path.join(HERE, 'gateway-stand-in.mjs'), argv[gw]);
   if (one('Type') === 'oneshot') {
-    const out = one('StandardOutput')?.startsWith('append:') ? fs.openSync(here(one('StandardOutput').slice(7)), 'a') : log;
-    const code = spawnSync(argv[0], argv.slice(1), { ...opt, stdio: ['ignore', out, log] }).status;
+    const code = spawnSync(argv[0], argv.slice(1), opt).status;
     post(); note(unit, `ended ${code}`); return ended(unit, code === 0 || (s.SuccessExitStatus ?? []).includes(String(code)));
   }
   const c = spawn(argv[0], argv.slice(1), { ...opt, detached: true });

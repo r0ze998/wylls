@@ -45,6 +45,8 @@
 //       `--cluster devnet` (the herald's and the judges' genesis-hash guard, G-15; the gateway's devnet play), and an
 //       --expected-genesis-hash, when written, is devnet's. The keeper takes its URLs and `cluster = "devnet"` from
 //       keeper.toml, which vps-release.mjs preflight checks (keeper.cluster)
+//   S13 no StandardOutput= / StandardError= into a file (file:, append:, truncate:): systemd opens it as root, and before it has made
+//       StateDirectory=. The very first start then fails (209/STDOUT), and what is written belongs to root. The program, or a shell, writes it
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -272,6 +274,7 @@ export function lintUnit(name, parsed) {
   for (const v of s.ReadWritePaths ?? []) for (const d of v.split(/\s+/).filter(Boolean)) {
     if (!d.replace(/^-/, '').startsWith('/var/lib/wylls/')) bad('S10', `ReadWritePaths=${d} is not under /var/lib/wylls/`);
   }
+  for (const k of ['StandardOutput', 'StandardError']) for (const v of s[k] ?? []) if (/^(?:file|append|truncate):/.test(v)) bad('S13', `${k}=${v}: systemd opens it as root, before it has made StateDirectory=`);
   if (!one(s, 'StateDirectory') && !oneshot) bad('S10', 'StateDirectory= not set (ProtectSystem=strict leaves nothing writable otherwise)');
   return out;
 }

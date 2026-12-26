@@ -217,7 +217,8 @@ Linux ELF** (a Mach-O copied from the Mac is named). Exit 1 = do not start the s
 (hardening set, systemd.exec(5)), S6 (`MemoryDenyWriteExecute=yes` on native services, **off on Node.js** — V8's JIT
 needs W+X pages), S7 (LimitNOFILE / MemoryMax / TasksMax), S8 (no inline secret, no RPC address on a Node unit's command line (§5), env/credential paths under
 `/etc/wylls`), S9 (loopback only), S10 (writable only under `/var/lib/wylls`), S11 (no other cluster than devnet), S12 (a unit that passes
-`--rpc ${WYLLS_RPC_…}` or `--rpc env:WYLLS_RPC_…` names exactly one `--cluster devnet`, the genesis-hash guard of §13).
+`--rpc ${WYLLS_RPC_…}` or `--rpc env:WYLLS_RPC_…` names exactly one `--cluster devnet`, the genesis-hash guard of §13), S13 (no
+`StandardOutput=append:…`: systemd opens such a file as root, before it has made `StateDirectory=`).
 
 Before the first start of `wylls-mcp-public` (D-verify-pr809-11): its unit's `--check` refuses without the key file,
 and `StateDirectory=` does not exist yet — create it once: `install -d -o wylls-mcp -g wylls -m 0700 /var/lib/wylls/mcp`,
@@ -298,7 +299,8 @@ first. The templates from before #1003 lead to World 3: 41140 and 41146. #1003 c
   `supervisor-health.json` (`wylls-ai-supervisor-health-v1`, #807: stale > 20 min or `haltedFatal` = FAIL; fleet cap,
   back-off, ≥ 80 % of the SOL cap, 3+ failures in a row = WARN), and (c) `health.mjs --json` (each WARN/FAIL check
   becomes an alert; stale = FAIL) into one JSON line `wylls-ops-status-v1` (`overall`, `changed`, `alerts[]`), appended
-  to `/var/lib/wylls/status/status.jsonl`; exit 0/1/2 like health.mjs.
+  to `/var/lib/wylls/status/status.jsonl`; exit 0/1/2 like health.mjs. (What the alert says of itself, sent or not, is in
+  the journal: `journalctl -u wylls-status`.)
 - **On the Mac today** the same script works without systemd:
   `node scripts/devnet/health.mjs --json > /tmp/h.json; node scripts/devnet/production/status-view.mjs --health /tmp/h.json --supervisor <stateRoot>/supervisor-health.json`.
 - **`health.mjs --host linux`** (G-5, v1-ops-gaps; the default `--host mac` is unchanged): units instead of `ps`

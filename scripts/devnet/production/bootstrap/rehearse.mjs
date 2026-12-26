@@ -345,6 +345,7 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     // (disk: how full the machine is that rehearses says nothing about the made-up server; a CI machine is nearly full at the end of its builds)
     const at = (level) => seen.checks.filter((l) => l.level === level).map((l) => l.key), other = at('FAIL').filter((k) => !/^(residents\.act$|public|mcp|cert|disk)/.test(k));
     check('the watch sees the turns advance and every unit up; it says that no resident acts (they are switched off) and that the made-up address is not there', other.length === 0 && at('FAIL').includes('residents.act') && ['turns.posted', 'turns.behind', 'backup', 'mcp.answer', 'keeper.report', 'funds.pools'].every((k) => at('OK').includes(k)), JSON.stringify(seen.checks.map((l) => `${l.level} ${l.key}`)));
+    { const kept = fs.readFileSync(path.join(root, 'var/lib/wylls/status/status.jsonl'), 'utf8').trim().split('\n'); check('… and its first look, into a directory that nobody had made for it, left one line of JSON', kept.length === 1 && JSON.parse(kept[0]).schema === 'wylls-ops-status-v1', kept.join('\n').slice(0, 900)); }
     await step('where', ...node('where'), { says: /OK +public/ });
     // the keeper dies: systemd starts it again by itself, after a pause that has grown to minutes. Until then it does not run, and it is not off
     const K = 'wylls-keeper.service', dies = () => run(...systemctl('dies', K)); await dies();

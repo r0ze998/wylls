@@ -78,6 +78,8 @@ test('the lint catches each rule it claims (one mutation of a clean unit per rul
     ['S9', ok.replace('--listen 127.0.0.1:${HERALD_PORT}', '--listen 127.0.0.1:${HERALD_PORT} --host 10.0.0.5')],
     ['S10', ok.replace('StateDirectory=wylls/herald', 'StateDirectory=herald')],
     ['S10', ok.replace('[Service]\n', '[Service]\nReadWritePaths=/opt/wylls\n')],
+    // (on a real server the first start of the watch failed: systemd opened its file before it had made the directory)
+    ['S13', ok.replace('[Service]\n', '[Service]\nStandardOutput=append:/var/lib/wylls/herald/x.jsonl\n')], ['S13', ok.replace('[Service]\n', '[Service]\nStandardError=file:/var/lib/wylls/herald/x.log\n')],
     ['S11', ok.replace('--cluster devnet', '--cluster devnet --witness https://api.mainnet-beta.solana.com')],
     // (p2-vps-preflight-keeper-cluster) the genesis-hash guard of the herald hangs on --cluster devnet (G-15)
     ['S12', ok.replace(' --cluster devnet', '')],
@@ -261,10 +263,12 @@ test('the status unit: pins first, then the watch, then the alert, and only then
   assert.ok(at('sha256sum') < at('world-watch.mjs') && at('world-watch.mjs') < at('alert.mjs'), svc.ExecStartPre.join('\n'));
   for (const w of ['world-watch.mjs', 'alert.mjs']) assert.match(svc.ExecStartPre[at(w)], /^-/, `${w}: its exit 1/2 must not stop the run`);
   // what one writes the next one reads
-  const watch = svc.ExecStartPre[at('world-watch.mjs')], alert = svc.ExecStartPre[at('alert.mjs')];
+  const watch = svc.ExecStartPre[at('world-watch.mjs')], alert = svc.ExecStartPre[at('alert.mjs')], file = '/var/lib/wylls/status/status.jsonl';
   assert.match(watch, /> \/run\/wylls\/status\/health\.json'$/); assert.match(alert, /--from \/run\/wylls\/status\/health\.json /);
   const memory = '/var/lib/wylls/status/alert-state.json';
   assert.ok(watch.includes(`--alert-state ${memory}`) && alert.endsWith(`--state ${memory}`));
+  // … and what is kept: written by the service's own user, the one that logrotate becomes
+  assert.match(svc.ExecStart[0], new RegExp(`^/bin/sh -c 'exec \\S+/node .*/status-view\\.mjs .* \\$\\$STATUS_EXTRA_ARGS >> ${file}'$`)); assert.match(fs.readFileSync(path.join(PROD, 'logrotate/wylls.example'), 'utf8'), new RegExp(`^${file} \\{[^}]*\\n +su ${svc.User[0]} ${svc.Group[0]}\\n`, 'm'));
   // every world's settings name their world, their unit files and nothing on a command line that is secret
   for (const [f, n, archive] of [['env/status.env.example', 3, 'archive.jsonl'], ['env/world4/status.env.example', 4, 'archive-w4.jsonl']]) {
     const args = /^WATCH_EXTRA_ARGS=(.*)$/m.exec(fs.readFileSync(path.join(PROD, f), 'utf8'))[1].split(' ');

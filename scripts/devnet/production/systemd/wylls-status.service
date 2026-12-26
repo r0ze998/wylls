@@ -48,11 +48,10 @@ ExecStartPre=-/bin/sh -c '/opt/wylls/current/node/bin/node --preserve-symlinks-m
 # before status-view.mjs, whose exit 2 ends the run. It runs only after the release passed its pin check; when that fails,
 # wylls-alert@ sends the message with system binaries alone
 ExecStartPre=-/opt/wylls/current/node/bin/node --preserve-symlinks-main /opt/wylls/current/src/scripts/devnet/alert.mjs --from /run/wylls/status/health.json --state /var/lib/wylls/status/alert-state.json
-ExecStart=/opt/wylls/current/node/bin/node --preserve-symlinks-main /opt/wylls/current/src/scripts/devnet/production/status-view.mjs --units /run/wylls/status/units.txt --state /var/lib/wylls/status/last.json $STATUS_EXTRA_ARGS
-StandardOutput=append:/var/lib/wylls/status/status.jsonl
-# (verify-pr809) StandardError= defaults to inherit = the same file: a missing supervisor-health.json (cp/chown above)
-# or a pin-check failure would write plain text lines into the JSONL. Errors go to the journal.
-StandardError=journal
+# the shell adds its line to the file, as this service's user. StandardOutput=append: would not do (lint rule S13): systemd opens such a file
+# itself, as root and before it has made StateDirectory=, so the very first start failed (209/STDOUT), and logrotate, which works as this user,
+# could not read what was then root's. All other words (the alert's, errors) go to the journal, and so none of them stands between the JSON lines
+ExecStart=/bin/sh -c 'exec /opt/wylls/current/node/bin/node --preserve-symlinks-main /opt/wylls/current/src/scripts/devnet/production/status-view.mjs --units /run/wylls/status/units.txt --state /var/lib/wylls/status/last.json $$STATUS_EXTRA_ARGS >> /var/lib/wylls/status/status.jsonl'
 SuccessExitStatus=1
 # world-watch.mjs: ≈ 10 s of paced devnet RPC; when everything is down its timeouts add up to about 95 s, alert.mjs's to 25 s
 TimeoutStartSec=240

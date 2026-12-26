@@ -254,6 +254,18 @@ esac
   assert.match((await look())[0], /^WARN the journal could not be read/);
 });
 
+test('wylls-status.service: its last command adds one line to a file that need not be there, and ends as status-view.mjs does', () => {
+  const dir = mk('kept'), line = parseUnit(fs.readFileSync(path.join(DIR, 'production/systemd/wylls-status.service'), 'utf8')).sections.Service.ExecStart[0], file = path.join(dir, 'status.jsonl');
+  const script = /^\/bin\/sh -c '([^']+)'$/.exec(line)[1].replaceAll('$$', '$').replace('/opt/wylls/current/node/bin/node', process.execPath).replace('/opt/wylls/current/src/scripts/devnet', DIR).replaceAll('/run/wylls/status', dir).replaceAll('/var/lib/wylls/status', dir);
+  assert.doesNotMatch(script, /\/(?:opt|run|var\/lib)\/wylls/);
+  const unit = (state) => `Id=wylls-herald.service\nLoadState=loaded\nActiveState=${state}\nSubState=x\nResult=success\nNRestarts=0\nUnitFileState=enabled\n`;
+  const go = (state, extra) => { fs.writeFileSync(path.join(dir, 'units.txt'), unit(state)); const r = spawnSync('/bin/sh', ['-c', script], { env: { ...process.env, ...extra }, encoding: 'utf8' }); assert.equal(r.stdout, ''); return [r.status, lines(file).map((l) => JSON.parse(l).overall)]; };
+  assert.deepEqual(go('active', {}), [0, ['OK']]);
+  assert.deepEqual(go('inactive', {}), [2, ['OK', 'FAIL']]);
+  // (its settings are words, not one word)
+  assert.deepEqual(go('active', { STATUS_EXTRA_ARGS: `--supervisor ${path.join(dir, 'none.json')} --max-age-s 60` }), [2, ['OK', 'FAIL', 'FAIL']]); assert.match(lines(file).at(-1), /"ai-supervisor\.missing"|cannot read/);
+});
+
 test('started through a link, as on a server, each program runs: by the units\' flag, and by hand without it', () => {
   const link = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ww-link-')), 'current');
   fs.symlinkSync(fileURLToPath(new URL('../../..', import.meta.url)), link);
