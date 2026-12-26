@@ -5,10 +5,8 @@
 //   - no council is announced that would meet after the war's end;
 //   - an alliance goes on only with both yeses (one side's was told as "extended"), what exile does stands with the vote,
 //     and the turn on which every pact ends is on the pact card;
-//   - the goods an excavated ruin gives are told, as the village really received them;
-//   - the last five orders the page can send in a war are told while there are some left (38 were gone at T58 of a whole match on
-//     the built page; a wide screen counts the last five, a phone none).
-// Words only: the same world with and without (the ruin's `got` is a note beside the find). Keyless: no server, no browser.
+//   - the goods an excavated ruin gives are told, as the village really received them.
+// (The page's own 38 orders were told here, too, until r0ze took that limit out of the demo on 2026-12-27: -rules.test.mjs.)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -18,7 +16,7 @@ import { createHeadlessMatch } from '../mcp/headless-match.mjs';
 import { attachMapChanges } from '../screens/demomapchanges-world.mjs';
 import * as PA from '../screens/demopact.mjs';
 import * as GOAL from '../demo/src/goalhud.mjs';
-import { lateWords, SENDS_LOW } from '../demo/src/goalwords-late.mjs';
+import { lateWords } from '../demo/src/goalwords-late.mjs';
 import * as PACT from '../demo/src/warpact-hud.mjs';
 import { stripBadge } from '../demo/src/warvisuals-hud.mjs';
 import * as WAR from '../demo/src/warvisuals.mjs';
@@ -153,26 +151,6 @@ test('from turn 52 on a castle taken cannot be held for 24 turns: said once, on 
   const rival = (T, k) => { const prev = structuredClone(at(war, T - 1)), g = structuredClone(at(war, T)), of = r => r.progress.find(x => x.nation === 4); of(prev).captured = k - 1; Object.assign(of(g), { captured: k, reachAt: k > 2 ? g.turn + 24 : null }); return told(prev, g).filter(x => x.kind === 'near' || x.kind === 'full'); };
   assert.match(rival(51, 2)[0].en, /Ember/); assert.equal(rival(51, 2)[0].kind, 'near');
   for (const T of [52, 60, 73]) { assert.deepEqual(rival(T, 2), [], `turn ${T}`); assert.deepEqual(rival(T, 3).map(x => x.kind), ['full'], `turn ${T}`); }
-});
-
-// ------------------------------------------------------------------ the page's own orders
-
-test('the last five orders the page can send are told once, with what needs none — never where more come before the end, or where there is no limit', async () => {
-  const war = await idleWar(), prev = at(war, 40), g = at(war, 41), sends = (left, turns = null) => ({ left, turns });
-  const news = (s, said = new Set()) => GOAL.newsOf(prev, g, [], { sends: s }, said).fresh.filter(a => a.kind === 'sends');
-  for (const s of [undefined, null, sends(38), sends(6), sends(5, 9), sends(0)]) assert.deepEqual(news(s), [], JSON.stringify(s));
-  const [a, ...more] = news(sends(5)), n = GOAL.alertNotice(a);
-  assert.deepEqual(more, []);
-  assert.equal(n.words.en, '5 actions left to send: no more come in this war. Science, caravans, pacts and votes need none.');
-  assert.equal(n.words.ja, '送れる操作は、あと5回です。この戦争のあいだは増えません。科学・隊商・協定・投票は、数に入りません。');
-  assert.match(GOAL.alertNotice(news(sends(1))[0]).words.en, /^1 action left to send: /);
-  assert.deepEqual([GOAL.WARNING(a), !!n.lead], [false, false], 'a word beside the others, no warning before them');
-  // once a match: the next look, with fewer left, says nothing more
-  assert.deepEqual(news(sends(4), new Set([a.key])), []);
-  // the page asks its own world, and the number is the one the strip of a wide screen begins to count at
-  const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
-  assert.match(src('../demo/src/goalhud.mjs'), /newsOf\(base, g, attacked, \{ canMarch: !!advice\?\.march\?\.ok, sends: advice\?\.sends \?\? null \}, told, owed\)/);
-  assert.equal(Number(/export const QUOTA_LOW = (\d+);/.exec(src('../../permutation-server/web/frontier/app.mjs'))[1]), SENDS_LOW);
 });
 
 // ------------------------------------------------------------------ the world council

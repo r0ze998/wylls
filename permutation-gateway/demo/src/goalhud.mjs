@@ -11,8 +11,7 @@
 //               the question) and "Keep looking".
 import { lang, inEachLang, fmtNum } from '../../../permutation-server/web/lang.mjs';
 import { setMatch, turnNo } from '../../../permutation-server/web/frontier/matchturn.mjs';
-import { pastWarTurns, turnTermsOn, perTurnRate, pastWar, BELL_SECS, bellAt } from '../../../permutation-server/web/frontier/clock.mjs';
-import { setOrdersBack } from '../../../permutation-server/web/frontier/fi18n.mjs';
+import { pastWarTurns, turnTermsOn, perTurnRate, pastWar, BELL_SECS } from '../../../permutation-server/web/frontier/clock.mjs';
 import { decode } from '../../../permutation-server/web/frontier/fcodec.mjs';
 import { fromBase64 } from '../../../permutation-server/web/sdk/bytes.mjs';
 import { battleScene } from '../../../permutation-server/web/frontier/people/battle.mjs';
@@ -776,7 +775,7 @@ export function takeLateWords(make) {
   return (late = x);
 }
 /** Whether alert `a` is said with the late words only. */
-const needsLate = a => ['held', 'decides', 'endgame', 'ruin', 'castleIn', 'stoodLost', 'stoodHeld', 'routed', 'sends'].includes(a.kind) || (a.kind === 'captured' && !!a.late) || ((a.kind === 'dipRival' || a.kind === 'dipChosen') && !!a.last);
+const needsLate = a => ['held', 'decides', 'endgame', 'ruin', 'castleIn', 'stoodLost', 'stoodHeld', 'routed'].includes(a.kind) || (a.kind === 'captured' && !!a.late) || ((a.kind === 'dipRival' || a.kind === 'dipChosen') && !!a.last);
 /** Whether alert `a` can be told now: it needs none of the late words, or they are here. */
 export const tellable = a => !!late || !needsLate(a);
 /**
@@ -1762,7 +1761,7 @@ const isHeld = h => h !== null && h !== undefined;
 export const attackersOf = (a, player) => [...new Set([].concat(a?.by ?? []).filter(n => Number.isInteger(n) && n >= 0 && n < 6 && n !== player))].sort((x, y) => x - y);
 /** (lane6) The ruins the player's nation has dug up, as the record's map changes tell them. Pure. */
 const dugBy = g => (g?.mapChanges?.finds ?? []).filter(f => f.kind === 'ruin' && f.taken !== null && f.taken !== undefined && f.by === g.player);
-export function goalAlerts(prev, g, attacked = [], { canMarch = false, sends = null } = {}) {
+export function goalAlerts(prev, g, attacked = [], { canMarch = false } = {}) {
   const out = [];
   if (!g || g.posted === null || g.posted === undefined || g.result) return out;
   if (!prev || prev.posted === null || prev.posted === undefined || prev.player !== g.player || prev.posted !== g.posted) return out;
@@ -1789,9 +1788,9 @@ export function goalAlerts(prev, g, attacked = [], { canMarch = false, sends = n
       out.push({ key: `moved:${c.nation}:${c.holder}:${bell}`, kind: 'ownMoved', castle: c, holder: c.holder, from: was.holder, bell });
     }
   }
-  // (lane 6: an army on its way to a castle, troops that stood in a battle, a hold that is complete, the last turns, the last orders, a ruin's goods, a march
+  // (lane 6: an army on its way to a castle, troops that stood in a battle, a hold that is complete, the last turns, a ruin's goods, a march
   //  that was not let in: goalwords-late.mjs `alerts`, with the words they are said in. What it misses before it is here is `owed`: newsOf)
-  late?.alerts(prev, g, { canMarch, sends }, out);
+  late?.alerts(prev, g, { canMarch }, out);
   const need = g.need;
   if (need >= 2) for (const x of g.progress) {
     if (x.nation === g.player) continue;
@@ -2250,7 +2249,7 @@ export function endWarnings(feed, end) {
 }
 /** Whether an alert is a warning (a notice that leads and flashes the card), not a success notice (a capture). */
 export const WARNING = a => a.kind !== 'captured' && a.kind !== 'retaken' && a.kind !== 'dropped' && a.kind !== 'ecoRaid' && a.kind !== 'expPlanted' && a.kind !== 'dipChosen' && a.kind !== 'dipNobody' && a.kind !== 'stoodHeld'
-  && a.kind !== 'held' && a.kind !== 'endgame' && a.kind !== 'sends' && a.kind !== 'ruin' && !(a.kind === 'dipRival' && a.last);
+  && a.kind !== 'held' && a.kind !== 'endgame' && a.kind !== 'ruin' && !(a.kind === 'dipRival' && a.last);
 /** (lane6) A notice that is no warning but may not wait behind one: on a phone, which shows one, "not won yet" goes first. */
 const LEADS = a => WARNING(a) || a.kind === 'held';
 
@@ -3530,15 +3529,9 @@ export function cornerRail(rail, view = globalThis) {
  * 40vh are the card's cap in this corner (the style sheet above), `over` its place under the bar and its row of buttons (fit()).
  */
 export const openGap = ({ gap, tall, viewH, over = 88 }) => Math.max(12, Math.min(gap, Math.floor(viewH - over - Math.min(360, viewH * 0.4, tall))));
-/** (lane6) The turns until this page may send orders again once it has none left: from what the relay last said of its allowance (`FS.quota`), or null. */
-export function ordersBackOf(FS) {
-  const at = FS?.quota?.resetsAt, b = Number.isInteger(at) && FS.clock ? bellAt(FS.clock.genesisTs, at) : null;
-  return b !== null && Number.isInteger(FS.nowBell) ? b - FS.nowBell : null;
-}
 export function startGoalHud(doc = globalThis.document, { FS = null, invalidate = null, read = (p, q, b) => fetch(`/h/clash/${p},${q}/${b}`).then(r => (r.ok ? r.json() : null)) } = {}) {
   if (!doc || doc.getElementById('demo-goal-style')) return;
   setMatch(warMatch(null));   // (war-turn-dial: the war's page says no world turn before its record is read)
-  setOrdersBack(() => ordersBackOf(FS));   // (lane6: a refused march says no turns of its own — fi18n.mjs QuotaExceeded)
   const style = doc.createElement('style');
   style.id = 'demo-goal-style'; style.textContent = `${CSS}\n${POT_CSS}`;
   doc.head.appendChild(style);
@@ -3953,7 +3946,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     // (fix-0730-ui: a phone waits for the turn banner — not when the result came with it: no turn banner is written then)
     const cbOnPhone = cbs.length && cbPhone() ? cbs.at(-1) : null;
     if (cbs.length) showCouncil(cbs.at(-1), cbOnPhone && !g.result ? COUNCIL_PHONE_WAIT_MS : 0);
-    const news = newsOf(base, g, attacked, { canMarch: !!advice?.march?.ok, sends: advice?.sends ?? null }, told, owed), { fresh } = news;
+    const news = newsOf(base, g, attacked, { canMarch: !!advice?.march?.ok }, told, owed), { fresh } = news;
     owed = news.owed;
     prevRec = g;
     // (what was compared — and so told — is kept for the next load; written only when it changed: the save is written whole)

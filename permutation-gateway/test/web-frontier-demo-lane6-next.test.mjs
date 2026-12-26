@@ -14,11 +14,10 @@ import { readFileSync } from 'node:fs';
 import { createHeadlessMatch } from '../mcp/headless-match.mjs';
 import { adviceOf } from '../demo/src/demoadvice.mjs';
 import { createGuess } from '../demo/src/guesspin.mjs';
-import { openGap, ordersBackOf, startCan, startGoalHud, startRow, TEXT } from '../demo/src/goalhud.mjs';
+import { openGap, startCan, startGoalHud, startRow, TEXT } from '../demo/src/goalhud.mjs';
 import * as N from '../demo/src/nextbtn.mjs';
 import { pactCardModel } from '../demo/src/warpact-hud.mjs';
 import { setTurnTerms, setWarLeft } from '../../permutation-server/web/frontier/clock.mjs';
-import { failureText, setOrdersBack } from '../../permutation-server/web/frontier/fi18n.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 
 const NAMES = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'], name = n => NAMES[n] ?? String(n);
@@ -93,61 +92,6 @@ test('"hosts ready" opens the order card of the strongest host that can leave, w
   assert.match(src, /const list = el\.closest\?\.\('\.quick-dest'\), box = list\?\.closest\('\[data-scroll\]'\);/);
   // without the advice (an older world, or its part not fetched yet): the item's own host in hand, as before
   assert.deepEqual(N.nextSteps(G, page({ items: idle })).find(x => x.sub === 'idle').open, { do: 'attn', kind: 'idle', p: 0, q: 0, i: 0 });
-});
-
-test('the page\'s orders are used up: nothing that needs one is asked for, the button says so, and what needs none stays (EN + JA)', () => {
-  const spent = o => none({ builds: [0, 5].map(i => build(i, { turns: null, why: 'orders' })), train: { ok: false, n: 0, turns: null, why: 'orders', res: null }, march: { ok: false, host: null, turns: null, why: 'orders', hosts: 3 }, hosts: { 7: { ok: false, turns: null, why: 'orders' } }, sends: { left: 0, turns: null }, ...o });
-  for (const k of Object.keys(GUIDES)) {
-    const s = N.nextSteps(G, page({ ...GUIDES[k], items: ITEMS, paths: PATHS, draftHost: '7', holding: 1, advice: spent() }));
-    assert.deepEqual(ids(s), ['wait:orders', 'watch'], k);
-    assert.deepEqual([s[0].label, s[0].kind, s[0].open], [{ en: 'No actions left to send in this war', ja: 'この戦争で送れる操作は、もうありません' }, 'watch', { do: 'home' }]);
-  }
-  // science, caravans and votes go another way: they are still asked for first
-  const paths = [{ dg: 'sci', path: 'science', text: 'Contribute 6' }, { dg: 'eco', path: 'economy', text: 'Send caravan' }];
-  assert.deepEqual(ids(N.nextSteps(G, page({ paths, advice: spent() }))), ['path:science:sci', 'path:economy:eco', 'wait:orders', 'watch']);
-  // (some left: as always)
-  assert.ok(!ids(N.nextSteps(G, page({ advice: none({ sends: { left: 1, turns: null } }) }))).includes('wait:orders'));
-  // a host on the road still arrives
-  assert.deepEqual(ids(N.nextSteps(G, page({ advice: spent({ march: { ok: false, host: '9', turns: 3, why: 'road', hosts: 0 }, hosts: {} }) }))), ['wait:orders', 'wait:road', 'watch']);
-  // a game day that turns before the match is over: how long, and why
-  assert.equal(N.nextSteps(G, page({ advice: none({ builds: [build(0, { turns: 3, why: 'orders' })], march: { ok: false, host: null, turns: null, why: 'orders', hosts: 0 }, hosts: {}, train: { ok: false, n: 0, turns: 3, why: 'orders', res: null }, sends: { left: 0, turns: 3 } }) }))[0].label.en, 'Next build in 3 turns (order limit)');
-  for (const l of ['en', 'ja']) assert.ok(N.NEXT_TEXT[l].spent.length <= (l === 'ja' ? 20 : 38), N.NEXT_TEXT[l].spent);
-});
-
-test('a refused order says the truth in the War: no more come in this match; elsewhere the next game day, as before (EN + JA)', () => {
-  const r = { ok: false, code: 'QuotaExceeded', turns: 101 };
-  try {
-    setTurnTerms(true); setWarLeft(() => 17);
-    assert.equal(failureText(r), 'この戦争で送れる操作の回数を使い切りました。科学・隊商・協定・投票は、まだできます。');
-    setLang('en');
-    assert.equal(failureText(r), 'You have used up the actions you can send in this war. Science, caravans, pacts and votes still work.');
-    const day = 'You have used up the actions you can send today. You can send more when the game day rolls over.';
-    assert.equal(failureText({ ...r, turns: 9 }), day, 'a day that turns within the war');
-    assert.equal(failureText({ ok: false, code: 'QuotaExceeded' }), day, 'a relay that says no turns');
-    setTurnTerms(false);
-    assert.equal(failureText(r), day, 'no war');
-  } finally { setTurnTerms(false); setWarLeft(() => null); setLang('ja'); }
-});
-
-test('a refused march says it too: its answer comes without the turns, so the page asks what the relay last said of its allowance', () => {
-  // (seen on the built page, 2026-12-26: "Not sent yet. … You can send more when the game day rolls over." on the order card, of a war the day outlasts)
-  const G = 1_700_000_000, FS = { quota: { left: 0, resetsAt: G + 86_400 }, clock: { genesisTs: G }, nowBell: 95 };
-  assert.equal(ordersBackOf(FS), 49, 'the game day has 144 turns');
-  for (const no of [null, {}, { ...FS, quota: null }, { ...FS, quota: { left: 0 } }, { ...FS, clock: null }, { ...FS, nowBell: null }]) assert.equal(ordersBackOf(no), null, JSON.stringify(no));
-  const march = { ok: false, step: 'sent', code: 'QuotaExceeded', error: 'used up', attempts: 1 }, war = 'この戦争で送れる操作の回数を使い切りました。科学・隊商・協定・投票は、まだできます。', day = '今日送れる操作の回数を使い切りました。ゲーム内の日付が変わると、また送れます。';
-  try {
-    setTurnTerms(true); setWarLeft(() => 23);
-    assert.equal(failureText(march), day, 'a page that was told nothing');
-    setOrdersBack(() => ordersBackOf(FS));
-    assert.equal(failureText(march), war);
-    assert.equal(failureText({ ...march, turns: 9 }), day, 'the answer\'s own turns come first');
-    setWarLeft(() => 60);
-    assert.equal(failureText(march), day, 'a day that turns within the war');
-    setWarLeft(() => 23); setTurnTerms(false);
-    assert.equal(failureText(march), day, 'no war');
-  } finally { setTurnTerms(false); setWarLeft(() => null); setOrdersBack(() => null); }
-  // the demo's page tells it, and nothing else does
-  assert.match(readFileSync(new URL('../demo/src/goalhud.mjs', import.meta.url), 'utf8'), /setOrdersBack\(\(\) => ordersBackOf\(FS\)\);/);
 });
 
 test('the words fit a phone\'s two lines in both languages, for every reason', () => {

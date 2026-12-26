@@ -202,7 +202,7 @@ function world() {
     // (solo-war-p2: the war's pacts — screens/pactworld.mjs, built as frontier/demo-pacts.js — fetched only in the war)
     if (WAR) WAR_OPT.pacts = (await import('./demo-pacts.js')).attachPacts;
     W.setLiveStorage(true);
-    const live = createLive({ viewer: v, stage: 'none', opening: true, water: WATER_ON, territory: true, nations: true, landUpkeep: true, landClaim: true, travelers: true, camps: true, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, turn: DEMO.turnSecs, delay: DEMO.delaySecs, smallStart: true, mapChanges, ...WAR_OPT, landMs: DEMO.landMs, ...ECON_OPT });
+    const live = createLive({ viewer: v, stage: 'none', opening: true, water: WATER_ON, territory: true, nations: true, landUpkeep: true, landClaim: true, travelers: true, camps: true, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, turn: DEMO.turnSecs, delay: DEMO.delaySecs, smallStart: true, mapChanges, ...WAR_OPT, landMs: DEMO.landMs, ...ECON_OPT, quota: false });
     return { v, live };
   })();
   return made;
@@ -217,7 +217,7 @@ function stillHerald(v, path, url) {
   if ((m = /^\/h\/roster\/(\d+)\/latest\.bin$/.exec(path))) return Number(m[1]) < 3 ? { status: 200, bytes: W.roster(Number(m[1])) } : json(404, { code: 'NotFound' });
   if ((m = /^\/h\/province\/(-?\d+),(-?\d+)\/(latest|\d+)$/.exec(path))) return json(200, W.provinceEnvelope(Number(m[1]), Number(m[2]), m[3] === 'latest' ? W.BELL : Number(m[3]), 'none'));
   if ((m = /^\/h\/bell\/(\d+)\/region\/(\d+)$/.exec(path))) return json(200, W.bellRegion(Number(m[1]), Number(m[2])));
-  if ((m = /^\/h\/me\/(\w+)$/.exec(path))) return json(200, W.meRecord({ ...v, wallet: m[1] }, 'none'));
+  if ((m = /^\/h\/me\/(\w+)$/.exec(path))) return json(200, W.meRecord({ ...v, wallet: m[1] }, 'none'));   // (stage 'none': a record without an allowance)
   if (path === '/h/events') {
     let after = 0n;
     try { after = BigInt(url.searchParams.get('after') ?? '0'); } catch { after = 0n; }
@@ -227,7 +227,7 @@ function stillHerald(v, path, url) {
   return json(404, { code: 'NotFound' });
 }
 function stillRelay(v, path, method) {
-  const quota = { left: 38, resetsAt: W.GENESIS_TS + 86_400, lamportsLeft: '400000000' };
+  const quota = { lamportsLeft: '400000000' };   // (no `left`: the demo counts no orders — liveworld.mjs QUOTA)
   if (method === 'GET' && path === '/gw/f/quota') return json(200, { ok: true, ...quota });
   if (method === 'GET' && path === '/gw/f/relay') return json(200, { ok: true, feePayer: v.A.season, blockhash: '11111111111111111111111111111111', lastValidBlockHeight: 1000, programId: W.PROGRAM, quota });
   return json(200, { ok: false, code: 'Unavailable', error: 'not part of this demo' });

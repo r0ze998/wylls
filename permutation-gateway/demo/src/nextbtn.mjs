@@ -95,7 +95,7 @@ export const NEXT_TEXT = {
     watch: s => (int(s) ? `Next turn in ${s} s` : 'Watch the next turn'), result: 'Result · Play again',
     build: 'Build: a slot is free', train: n => `Train ${n} troops`,
     wait: (what, k, why) => (what === 'road' ? `Your host arrives in ${k} turn${k === 1 ? '' : 's'}` : `Next ${{ march: 'march', build: 'build', train: 'training' }[what]} in ${k} turn${k === 1 ? '' : 's'}${why ? ` (${why})` : ''}`),
-    why: { queue: () => 'queue full', stores: r => `needs ${['food', 'wood', 'stone', 'ore', 'horses', 'gold', 'science', 'influence'][r]}`, stamina: () => 'stamina low', resting: () => 'host resting', forming: () => 'host forming', result: () => 'result due', slots: () => '4 on the road', orders: () => 'order limit' }, spent: 'No actions left to send in this war',
+    why: { queue: () => 'queue full', stores: r => `needs ${['food', 'wood', 'stone', 'ore', 'horses', 'gold', 'science', 'influence'][r]}`, stamina: () => 'stamina low', resting: () => 'host resting', forming: () => 'host forming', result: () => 'result due', slots: () => '4 on the road', orders: () => 'order limit' },
     more: k => `${k} more`, name: 'Next step', all: 'Everything waiting', how: 'long press: everything waiting',
     label: (s, k) => `Next step: ${s}${k > 0 ? ` (${k} more waiting)` : ''}`,
   },
@@ -107,7 +107,7 @@ export const NEXT_TEXT = {
     watch: s => (int(s) ? `次のターンまで${s}秒` : '次のターンを待つ'), result: '結果 · もう一度',
     build: '建物を建てる（空きあり）', train: n => `${n}兵を訓練する`,
     wait: (what, k, why) => (what === 'road' ? `軍勢の到着まであと${k}ターン` : `次の${{ march: '進軍', build: '建設', train: '訓練' }[what]}まであと${k}ターン${why ? `（${why}）` : ''}`),
-    why: { queue: () => '列が満杯', stores: r => `${['食料', '木材', '石材', '鉱石', '馬', '金', '科学', '影響力'][r]}不足`, stamina: () => '体力不足', resting: () => '休息中', forming: () => '編成中', result: () => '結果待ち', slots: () => '枠が満杯', orders: () => '命令の上限' }, spent: 'この戦争で送れる操作は、もうありません',
+    why: { queue: () => '列が満杯', stores: r => `${['食料', '木材', '石材', '鉱石', '馬', '金', '科学', '影響力'][r]}不足`, stamina: () => '体力不足', resting: () => '休息中', forming: () => '編成中', result: () => '結果待ち', slots: () => '枠が満杯', orders: () => '命令の上限' },
     more: k => `ほか ${k}`, name: '次にやること', all: '待っていること', how: '長押し：待っていることの一覧',
     label: (s, k) => `次にやること：${s}${k > 0 ? `（ほか ${k}）` : ''}`,
   },
@@ -314,9 +314,7 @@ export function nextSteps(g, page = {}) {
   }
 
   // ---- (lane6) what can be ordered next, in how many turns and why
-  // (…or that nothing can be any more: this page's orders are used up for the rest of the match)
   const w = waitLine(a, passed), eye = { camera: page.home ?? seatOf(g, me) };
-  if (a?.sends && a.sends.left < 1 && a.sends.turns === null) add('watch', { id: 'wait:orders', sub: 'wait', label: both(l => words(l).spent), target: eye, open: { do: 'home' } });
   if (w) add('watch', { id: `wait:${w.what}`, sub: 'wait', label: both(l => words(l).wait(w.what, w.turns, words(l).why[w.why]?.(w.res) ?? '')), target: eye, open: { do: 'home' } });
 
   // ---- watch until the next turn (it passes by itself)

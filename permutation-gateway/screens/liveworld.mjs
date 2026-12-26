@@ -209,7 +209,7 @@ const REFUSED_TEXT = Object.freeze({
 /** (workstream 07) The keyless sample world's fee payer: a 32-byte name made from no key. */
 export const KEYLESS_FEE_PAYER = toBase58(new Uint8Array(32).fill(0x5c));
 
-export function createLive({ viewer, stage = 'holding', territory = false, turn = LIVE.TURN_SECS, delay = LIVE.DELAY, landMs = LIVE.LAND_MS, wall = () => Date.now(), seed = LIVE.SEED, neighbours = true, paused = false, stores = null, opening = false, claims = false , keyless = false, nations = false, landUpkeep = false, landClaim = false, goal = false, war = false, pacts = false, smallStart = false, camps = false, travelers = false, water = false, plots = false, science = false, economy = false, exploration = false, diplomacy = false, mapChanges = false } = {}) {
+export function createLive({ viewer, stage = 'holding', territory = false, turn = LIVE.TURN_SECS, delay = LIVE.DELAY, landMs = LIVE.LAND_MS, wall = () => Date.now(), seed = LIVE.SEED, neighbours = true, paused = false, stores = null, opening = false, claims = false , keyless = false, nations = false, landUpkeep = false, landClaim = false, quota = true, goal = false, war = false, pacts = false, smallStart = false, camps = false, travelers = false, water = false, plots = false, science = false, economy = false, exploration = false, diplomacy = false, mapChanges = false } = {}) {
   // (`landClaim` plays on the land of `landUpkeep`)
   if (landClaim) landUpkeep = true;
   // (small-start, owner r0ze 2026-12-10 11:15 — the walletless demo: a one-tile start and a free tile for every completed
@@ -220,6 +220,11 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   //  goal; off in every other world, whose rules are what they were. `war`: true, or an object over DEMO_WAR)
   const WAR = war && goal && nations && territory ? DW.warRules(war) : null;
   if (WAR) { camps = false; travelers = false; }
+  // (r0ze 2026-12-27, "as recommended") The relay's allowance (40 orders a game day, 38 left after joining) keeps the fees of the
+  //  real chain; the walletless demo pays none, and a match of 75 turns never sees the day turn: from T58 on a player could do
+  //  nothing any more. The War counts no orders, nor does a world made with `quota: false` (the demo's classic page). Every
+  //  other sample world stands for the real relay and keeps it. (The action bucket is a rule of the game and stays.)
+  const QUOTA = quota && !WAR;
   // (owner r0ze 2026-12-15 22:39: the war's prize from Wylls — demopot.mjs DEMO_PRIZE, `war.prize` an object over it for a
   //  measurement; no entry, nobody pays in. Read from the result only (goalRecord `prize`): nothing of the world reads it
   //  back, so who wins is untouched)
@@ -423,7 +428,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   const st = {
     log: [], slots: new Map(), closed: new Map(), reports: new Map(), clashes: new Map(),
     next: { anchor: 0, transit: 0, resolve: 0, npc: 0 }, sent: new Map(), tracks: 0, slotSeq: 0,
-    quota: { left: 38, day: bellOf(START) / R.BELLS_PER_DAY | 0 }, npc: [], npcLog: [],
+    quota: QUOTA ? { left: 38, day: bellOf(START) / R.BELLS_PER_DAY | 0 } : null, npc: [], npcLog: [],
   };
   const held = new Map();
   for (let d = 0; d <= 2; d++) for (const r of decodeOverview(W.overview(d)).provinces) held.set(key(r.p, r.q), r.sites.map((s, i) => (s === 1 ? r.owners[i] : null)));
@@ -2450,7 +2455,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     }
     // the relay's quota: 40 a game day, unused allowance carried up to 60 (gateway src/frontier/quota.mjs)
     const day = Math.floor(bellOf(t) / R.BELLS_PER_DAY);
-    while (st.quota.day < day) { st.quota.day++; st.quota.left = Math.min(60, st.quota.left + 40); }
+    while (st.quota && st.quota.day < day) { st.quota.day++; st.quota.left = Math.min(60, st.quota.left + 40); }
     return t;
   }
 
@@ -2518,8 +2523,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
 
   // ------------------------------------------------------------------ the relay
   const answer = r => ({ status: 200, body: r });
-  /** The turns from turn b until the relay's next allowance (settle, above). */
-  const quotaTurns = b => (st.quota.day + 1) * R.BELLS_PER_DAY - b;
+  /** The relay's allowance as it answers it: `{left, resetsAt}`; `{}` where there is none (QUOTA). */
+  const quotaNow = () => (st.quota ? { left: st.quota.left, resetsAt: GENESIS_TS + (st.quota.day + 1) * R.DAY } : {});
   /** POST /f/relay: the checks of the real relay that need no chain, then the instruction as the program runs it. */
   async function sponsor(body) {
     if (keyless) return answer({ ok: false, code: 'RelayRejected', error: 'relay refused: this keyless sample world signs nothing (workstream 07)' });
@@ -2549,8 +2554,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     if (opening && acc.citizen !== undefined && acc.citizen !== viewer.citizen) return refuse(no('NotOwner'));
     if (opening && JOINED && shape.authority && !['Join', 'SetSession'].includes(shape.name) && Number(JOINED.sessionExpiry) <= t) return refuse(no('SessionExpired'));
     if (shape.name !== 'PlaceHome' && acc.holding !== undefined && acc.holding !== myHolding()) return refuse(no('NotOwner'));
-    // (lane6: `retry: false` — the notice offers no "Try again" (hud/status.mjs), which would be refused again)
-    if (st.quota.left < 1) return refuse({ ...no('QuotaExceeded'), retryAt: GENESIS_TS + (st.quota.day + 1) * R.DAY, turns: quotaTurns(turnNow), retry: false });
+    if (st.quota?.left < 1) return refuse({ ...no('QuotaExceeded'), retryAt: GENESIS_TS + (st.quota.day + 1) * R.DAY });
     const pv = acc.province ? provinceAt.get(acc.province) ?? null : null;
     let r = startOrder(shape.name, d, acc, t);
     if (r) { /* start order already checked */ }
@@ -2561,7 +2565,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     if (!r.ok) return refuse(r);
     const signature = toBase58(await fk.sign(tx.message));
     st.sent.set(signature, { at: wall() + landMs, slot: slotNow() });
-    st.quota.left--;
+    if (st.quota) st.quota.left--;
     orders.push({ name: shape.name, ok: true, signature, turn: turnNow });
     return answer({ ok: true, signature });
   }
@@ -2605,7 +2609,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       foodShortfall: H.foodShortfall, reserve: H.reserve, transit: H.transit.map(x => x ?? FREE_TRANSIT), ...(H.explore ? { explore: H.explore } : {}), escrow: H.escrow, finalTs: H.finalTs, poolOwed: H.poolOwed });
   }
   function me() {
-    if (!ME) return JOINED ? { v: 1, wallet: viewer.wallet, citizen: { address: viewer.citizen, bytes_b64: toBase64(W.encode('Citizen', JOINED)) }, holdings: [], slots: [] } : W.meRecord(viewer, stage);
+    if (!ME) return JOINED ? { v: 1, wallet: viewer.wallet, citizen: { address: viewer.citizen, bytes_b64: toBase64(W.encode('Citizen', JOINED)) }, holdings: [], slots: [] } : st.quota ? W.meRecord(viewer, stage) : (({ quota: none, ...r }) => r)(W.meRecord(viewer, stage));
     const c = ME.citizen;
     const citizen = W.encode('Citizen', { ...W.citizenValues(viewer, stage), ...(JOINED ?? {}), faction: ME.faction, holdingsN: 1, holding: [{ p: ME.p, q: ME.q, site: ME.site, gen: ME.gen }], flags: c.flags, exploresFloorLeft: c.exploresFloorLeft, works: BigInt(c.works), explores: c.explores, arrivals: c.arrivals, bucketMilli: c.bucketMilli, bucketT: Math.floor(c.bucketT), lastActionTs: Math.floor(c.lastActionTs) });
     const hosts = [], slots = [];
@@ -2613,7 +2617,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     for (const list of st.slots.values()) for (const s of list) if (s.citizenTag === VIEWER_TAG && !s.settled) slots.push({ key: slotJson(s).key, slot: s.slot, bytes_b64: slotJson(s).bytes });
     return { v: 1, wallet: viewer.wallet, citizen: { address: viewer.citizen, bytes_b64: toBase64(citizen) }, holdings: [{ address: myHolding(), bytes_b64: toBase64(holdingBytes(ME)) }], hosts,
       transits: ME.transit.map((x, slot) => (x ? { slot, host: String(x.hostId), state: x.state, departBell: x.departBell, arriveBell: x.arriveBell } : null)).filter(Boolean), slots, seals: [],
-      quota: { left: st.quota.left, resetsAt: GENESIS_TS + (st.quota.day + 1) * R.DAY }, latestSlot: slotNow(), ...(plots ? { demoPlots: plotsRecord(ME) } : {}) };
+      ...(st.quota ? { quota: quotaNow() } : {}), latestSlot: slotNow(), ...(plots ? { demoPlots: plotsRecord(ME) } : {}) };
   }
   // (a record of the prototype is no PS2 record and has no body: `{seq, kind: 'PROTO_LAND', proto: true, ...}`; `slot` is its banner's slot)
   const eventJson = x => { if (x.proto) return { seq: String(x.seq), chainSlot: x.slot, kind: 'PROTO_LAND', proto: true, ...x.fields }; x.body ??= toBase64(W.record(x.kind, x.bell, x.fields)); return { seq: String(x.seq), slot: x.slot, sig: String((x.seq % 9) + 1).repeat(64), body_b64: x.body }; };
@@ -2663,7 +2667,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       return { turn: b, into: Math.floor(t - bs(b)), turnSecs, paused: frozen, resolvedNext: home.resolvedNext, camp: { ...home.camp }, explored: home.exploredMask.toString(2).split('').reverse().map((x, i) => (x === '1' ? i : -1)).filter(i => i >= 0),
         me: ME ? { ...of(ME), tier: mine.tier, stores: mine.stores.map(s => Math.floor(s.value / MILLI)), perHour: mine.stores.map(s => s.rate / MILLI), queue: mine.queue.filter(Boolean).map(q => ({ kind: q.kind, arg: q.arg, doneIn: Math.round(q.doneAt - t) })),
           walls: mine.walls, garrison: Math.floor(provinces.get(key(ME.p, ME.q)).siteMirror[ME.site].garrison / MILLI), explore: ME.explore ? { bell: ME.explore.bell, tiles: ME.explore.tiles.filter(x => x !== NO_TILE) } : null, works: ME.citizen.works, floorLeft: ME.citizen.exploresFloorLeft,
-          bucket: Math.floor(ME.citizen.bucketMilli / 1000), quota: st.quota.left, shieldUntilBell: bellFrom(ME.shieldUntil), finalAt: ME.state === 1 ? ME.finalTs : null } : null,
+          bucket: Math.floor(ME.citizen.bucketMilli / 1000), quota: st.quota?.left ?? null, shieldUntilBell: bellFrom(ME.shieldUntil), finalAt: ME.state === 1 ? ME.finalTs : null } : null,
         neighbours: all().filter(H => H.npc).map(of), ...(territory ? { territory: [...provinces.values()].map(pv => ({ p: pv.p, q: pv.q, ...territoryOf(pv) })) } : {}), records: st.log.length, ...(proto ? { proto: proto.summary() } : {}),
         ...(landUpkeep ? { land: { tiles: [...LAND.tiles.values()].map(x => ({ ...x })), claimed: LAND.claimed, unpaidSince: LAND.unpaidSince, upkeepMilliPerHour: landRate(), npc: Object.fromEntries(NPC_LAND), ...(SMALL ? { auto: AUTO_LOG.map(x => ({ ...x })) } : {}) } } : {}),
         ...(GOAL ? { goal: goalRecord() } : {}) };
@@ -2704,7 +2708,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     /** The relay's answer `{status, body}`, or null for what this world does not play (the fixture's old refusal then). */
     async relay(method, path, body) {
       settle();
-      const quota = { left: st.quota.left, resetsAt: GENESIS_TS + (st.quota.day + 1) * R.DAY };
+      const quota = quotaNow();
       if (method === 'GET' && path === '/gw/f/relay') return answer({ feePayer: await feePayerName(), blockhash: '11111111111111111111111111111111', lastValidBlockHeight: 1000, programId: PROGRAM, quota });
       if (method === 'GET' && path === '/gw/f/quota') return answer({ ...quota, lamportsLeft: '400000000' });
       if (proto && method === 'POST' && path === '/gw/f/proto/land') return answer(proto.route(body, Math.floor(now()), orders));
@@ -2757,9 +2761,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       for (const pv of provinces.values()) for (const e of pv.entries) if (e.state !== ES.FREE && holdingOfHost(e.id) === ME) hosts.push({ id: String(e.id), unit: e.unit, troops: Math.floor(e.troops / MILLI), forming: e.state === ES.MUSTER_PENDING, busy: e.pendOp !== OP.NONE,
         stamina: R.staminaAt(e.staminaValue, e.staminaBell, b), readyBell: e.readyBell, fromBell: e.fromBell });
       return adviceOf({ R, village: ME, faction: ME.faction, now: t, bell: b, startOf: bs, left: Math.max(0, (WAR ? WAR.matchBells : Infinity) - (b - GOAL.posted)), order: (name, d) => ORDER[name](ME, { ...d, dry: true }, at, t),
-        hosts, marches: ME.transit.filter(Boolean).map(x => ({ host: String(x.hostId), unit: x.unit, arriveBell: x.arriveBell, settles: bellOf(transitAt(x.arriveBell)) })), depart: DEPART_ST, free: ME.transit.some(x => !x), acts,
-        // (the relay's allowance, sponsor above: what this page may still send before the game day turns)
-        sends: { left: st.quota.left, turns: quotaTurns(b) } });
+        hosts, marches: ME.transit.filter(Boolean).map(x => ({ host: String(x.hostId), unit: x.unit, arriveBell: x.arriveBell, settles: bellOf(transitAt(x.arriveBell)) })), depart: DEPART_ST, free: ME.transit.some(x => !x), acts });
     } : null,
     /** (`plots`, slice 2 Q-BLD-8) The other nations' villages' plots `[{nation, p, q, site, plots}]` and their placement log, or null when off. */
     nationPlots: () => { settle(); return plots ? { villages: all().filter(H => H !== ME && H.plots?.length).map(H => ({ nation: H.faction, p: H.p, q: H.q, site: H.site, tile: H.tile, tier: H.tier, production: [...H.production], plots: structuredClone(H.plots) })), log: [...PLOT_NPC_LOG] } : null; },
