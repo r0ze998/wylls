@@ -9,8 +9,8 @@ This is one ordered list over the existing runbooks. It adds no new procedure: e
 holds the commands and the reasons. Code wins over this text, and a runbook wins over this list.
 
 Public addresses are placeholders here: `<WORLD_URL>` (World 4's page and data), `<MCP_URL>` (`https://<mcp
-host>/public/mcp`). No domain is bought and no address is announced. Which name serves what, and why World 4's name cannot
-change later: [OWN-DOMAIN.md §1](../../ops/OWN-DOMAIN.md#1-the-names) (it takes over from draft #506).
+host>/public/mcp`). The domain is `wylls.xyz`; so far only the demo is there, and no address of World 4 is announced.
+Which name serves what, and why World 4's name cannot change later: [OWN-DOMAIN.md §1](../../ops/OWN-DOMAIN.md#1-the-names) (it takes over from draft #506).
 
 **State on 2026-12-25** (read from the public chain, public DNS, the process list of the operator's Mac and `main` at
 `3fa0d2929`; nothing was started, stopped or sent for it). World 4 is **not open**, and no opening date is set.
@@ -65,7 +65,7 @@ State on 2026-12-26 (`main` at `b964b02bc`). Re-read with `gh pr view <n>` befor
 | Public MCP before strangers reach it: no address in the docs that nobody owns, limits that one caller cannot use up for the others, an audit log that one caller cannot flood, a guide for an AI that arrives cold, one smoke pass, one way to play | #985, #992, #993, #994, #1002, #1004, #1006 | merged |
 | Fixes for the launch itself: keeper and herald, gateway, the page, the edge, watching and moving the world, backups, the public texts | `gh pr list --repo r0ze998/wylls --state open --limit 200 --search "head:claude/ created:>=2026-12-25"` lists them | drafts on 2026-12-26, **not on `main`** |
 | A march without SOL of one's own: the gateway can pay it (`--sponsor-marches`, off in World 4), but the page on `main` cannot send one | #1025 | draft on 2026-12-26, **not on `main`** |
-| A domain of our own: the names, the demo's move, a build for it | [OWN-DOMAIN.md](../../ops/OWN-DOMAIN.md), from draft #506 | the guide and the build are ready; **nothing is bought, set or switched**. The named tunnel's steps come with the server work |
+| A domain of our own: the names, the demo's move, a build for it | [OWN-DOMAIN.md](../../ops/OWN-DOMAIN.md), from draft #506 | the domain is ours and the demo is there; World 4 has no name in use yet. The named tunnel's steps come with the server work |
 
 - [ ] Each pull request the launch depends on is merged with CI green and an independent verification (a browser
       play-through for anything that changes play or the page).

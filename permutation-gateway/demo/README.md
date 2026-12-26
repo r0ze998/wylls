@@ -225,17 +225,17 @@ X intent cannot attach the video, and the button says to attach the downloaded f
 The sentence is `SHARE_TEXT` in `src/castleclip.mjs` (a take, or a loss, without naming one nation twice).
 The picture is framed on that province's town, close enough that the pennant's colour is the thing you see.
 
-## GitHub Pages (https://r0ze998.github.io/wylls/)
+## GitHub Pages (https://wylls.xyz/)
 
-`.github/workflows/pages-demo.yml` builds `dist/` with `--base /<repo>/` and deploys it with `actions/deploy-pages`
-on every push to `main` that touches the demo's sources (and by hand: Actions → "Walletless demo → GitHub Pages" →
-Run workflow). It needs no secret. One-time: Settings → Pages → Source = "GitHub Actions". The repository variable
-`DEMO_LIVE_URL` (optional, an `https://` page) becomes the tag's live-world link; empty = no link. The variable
-`DEMO_DOMAIN` (optional, a bare host name of our own) builds for the root of that host instead (`--base /`, link
-previews at `https://<name>/`); it changes together with Settings → Pages → Custom domain, in the order of
-[docs/ops/OWN-DOMAIN.md](../../docs/ops/OWN-DOMAIN.md). Empty = the addresses here.
+`.github/workflows/pages-demo.yml` builds `dist/` for the root of our own host (`--base /`) and deploys it with
+`actions/deploy-pages` on every push to `main` that touches the demo's sources (and by hand: Actions → "Walletless demo →
+GitHub Pages" → Run workflow). It needs no secret. One-time: Settings → Pages → Source = "GitHub Actions". The repository
+variable `DEMO_LIVE_URL` (optional, an `https://` page) becomes the tag's live-world link; empty = no link. The variable
+`DEMO_DOMAIN` is that host (`wylls.xyz`); it changes together with Settings → Pages → Custom domain, in the order of
+[docs/ops/OWN-DOMAIN.md](../../docs/ops/OWN-DOMAIN.md). Empty = `--base /<repo>/` for https://r0ze998.github.io/wylls/, the
+demo's first address, which now sends people on.
 
-**Link previews (demo-ogp).** With `--site-url https://<owner>.github.io/<repo>/` (pages-demo.yml passes it; its
+**Link previews (demo-ogp).** With `--site-url https://wylls.xyz/` (pages-demo.yml passes it; its
 path must be `--base`) every page a link can land on — each top-level page (`index.html`, `404.html`, `spectate.html`) and each
 `frontier/*.html` — carries the
 Open Graph and X card tags (`og:title`, `og:description`, `og:url` = the site, `og:image`, `og:type` website,
@@ -497,7 +497,7 @@ marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontie
   escort,share` (also `fast`, `haul`, and `name:N`, e.g. `escort:200`, `share:11500`), and in a browser
   `frontier/index.html?econ-lever=escort` (the root page's redirect drops the query) or `smoke-economy.mjs --lever escort`.
   The rules are `screens/demoeconomy.mjs` `LEVERS`; numbers: `~/Projects/wylls-grok-state/reports/econ-levers.md`.
-- `node smoke-goal.mjs --path win|lose [--nation 3] [--lang ja] [--fast 4] [--reload] [--url https://r0ze998.github.io/wylls/]`:
+- `node smoke-goal.mjs --path win|lose [--nation 3] [--lang ja] [--fast 4] [--reload] [--url https://wylls.xyz/]`:
   Playwright, at the Pages host name, played to the result screen through the page's controls (manual key-tests job:
   the page signs with its test Dev Wallet). The win path's page-driven castle player must win as Dunmar (the default) or
   Cinder (65–69 turns); Ember (68) is close to Aster's castles at 73, and as Aster, Borealis or Fjordal it is slower

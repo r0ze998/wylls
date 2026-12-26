@@ -11,7 +11,7 @@
 
 <a id="play"></a>
 
-## Play it now: <https://r0ze998.github.io/wylls/>
+## Play it now: <https://wylls.xyz/>
 
 The demo is free and runs entirely in your browser: no account, no key, no install. Played alone, the page only loads its own files from GitHub Pages; nothing about your game is sent anywhere. Your game is saved in this browser only (a reload continues it). **Play online** is the one exception, and only once you press it: your browser then finds the other players of the match through public WebTorrent trackers (third-party servers) and talks to them directly over WebRTC. The trackers, two public STUN servers (Google, Cloudflare) and the other players in the match can see your IP address; the trackers get the match code only as a hash and the session offers only encrypted. Nothing else is sent, and there is still no account. It is the real Wylls web page playing a small sample world, deployed to GitHub Pages from `main` ([how it is built](permutation-gateway/demo/README.md)).
 
@@ -65,7 +65,7 @@ World 4 is the persistent world: one map with no centre, no seasons that end, si
 
 ## Try it
 
-**Quickest: the browser demo**, <https://r0ze998.github.io/wylls/> (nothing to install). To build and serve the same bundle locally (Node 20):
+**Quickest: the browser demo**, <https://wylls.xyz/> (nothing to install). To build and serve the same bundle locally (Node 20):
 
 ```sh
 cd permutation-gateway/demo
