@@ -172,6 +172,19 @@ case $1 in
       fkc_pace_a_catch_up_in_which_the_keeper_dies_loses_no_march; do
       echo "##### $t $n"; cargo test --locked -p keeper --lib -- --exact "pace::$t" --nocapture 2>&1 | grep -vE 'throttled|money ok|^ *(Compiling|Finished|Running)' | cut -c1-900
     done; done ;;
+  mutations-*) # <i>-<n>: part i of n of the planted faults: break one, build, run the tests that should see it, put it back
+    IFS=- read -r _ i n <<< "$1"; m=$root/.github/lane1-check/mutate.py; a=0; c=0; cp "$m" "$RUNNER_TEMP/mutate.py"
+    python3 -I "$RUNNER_TEMP/mutate.py" "$root" --check && python3 -I "$RUNNER_TEMP/mutate.py" "$root" --run "$i" "$n"; b=$? ;;
+  only-*) # <names joined by +>: these planted faults
+    m=$root/.github/lane1-check/mutate.py; a=0; c=0; cp "$m" "$RUNNER_TEMP/mutate.py"; x=${1#only-}
+    python3 -I "$RUNNER_TEMP/mutate.py" "$root" --check && python3 -I "$RUNNER_TEMP/mutate.py" "$root" --only "${x//+/,}"; b=$? ;;
+  whole-*) # <names joined by +>: each of these planted faults, and every key-free test of the library: which ones fail
+    cp "$root/.github/lane1-check/mutate.py" "$RUNNER_TEMP/mutate.py"; a=0; b=0; c=0; x=${1#whole-}
+    for f in ${x//+/ }; do
+      python3 -I "$RUNNER_TEMP/mutate.py" "$root" --break "$f" || exit 1
+      echo "== $f"; cargo test --locked --no-fail-fast -p keeper --lib -- fkc_ ci_keyfree tg6_ v290_ test_gaps_6_ 2>&1 | grep -E "^test .*FAILED|^test result|^error"
+      git -C "$root" checkout -q -- frontier-node
+    done ;;
   commits-*) # <n>: do the last n commits of the marches branch compile, each by itself, and is its list of key-free tests right
     a=0; b=0; c=0; git fetch -q --depth 80 origin claude/lane1-keeper-marches-20261226 || exit 1
     for x in $(git rev-list --reverse --first-parent -n "${1#commits-}" FETCH_HEAD); do

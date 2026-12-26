@@ -19,7 +19,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        what: [knobs-1-10-400-0-9-84, knobs-1-50-20-5-9-84, knobs-0-10-400-0-9-84]
+        what: [knobs-1-500-20-50-9-84]
     steps:
       - uses: actions/checkout@v7
       - name: Rust toolchain
