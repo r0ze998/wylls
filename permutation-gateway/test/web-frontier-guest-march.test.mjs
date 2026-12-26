@@ -131,8 +131,8 @@ test('the switch is read from the gateway\'s own info, with the rest of it (fdev
 
 test('the page asks the switch again while it is off: at most once a minute, one question at a time; an answer that is no answer changes nothing', async () => {
   const from = CTL.indexOf('export const MARCH_PAYS_EVERY_MS'), end = '\n}\n', to = CTL.indexOf(end, CTL.indexOf('function askMarchPays(')) + end.length; assert.ok(from > 0 && to > from);
-  const clock = { t: T0 }, asked = [], told = []; let answer = { sponsoredMarches: [] };
-  const page = new Function('devnetPlay', 'devnetPlayMod', 'io', 'FS', 'guestMarchReady', 'invalidate', 'Date', `${CTL.slice(from, to).replace(/^export /gm, '')}\nreturn { askMarchPays, marchPaysNow, start: dp => { marchPays = dp.sponsoredMarches; marchPaysAt = Date.now(); } };`)(
+  const clock = { t: T0 }, asked = [], told = []; let answer = { sponsoredMarches: [], sponsoredActs: ['Harvest'] };
+  const page = new Function('devnetPlay', 'devnetPlayMod', 'io', 'FS', 'guestMarchReady', 'invalidate', 'Date', `${CTL.slice(from, to).replace(/^export /gm, '')}\nreturn { askMarchPays, marchPaysNow, unpaid: () => !ordersPaid, start: dp => { marchPays = dp.sponsoredMarches; marchPaysAt = Date.now(); } };`)(
     { relay: ORIGIN }, { readDevnetPlay: async q => { asked.push(q.origin); return answer; } }, { pinned: () => 'pin' }, { season: { rulesetHash: HASH } }, () => told.push('file'), (...k) => told.push(k.join()), { now: () => clock.t });
   const ask = async (ms, o) => { clock.t += ms; page.askMarchPays(o); await new Promise(r => setImmediate(r)); };
   page.start({ sponsoredMarches: [] }); assert.equal(page.marchPaysNow(), false);
@@ -140,13 +140,17 @@ test('the page asks the switch again while it is off: at most once a minute, one
   await ask(0, { force: true }); assert.equal(asked.length, 2, 'after a refusal that says it is off: at once');
   await ask(60_000, { every: 300_000 }); assert.equal(asked.length, 2, 'by itself, while somebody only looks: slowly');
   answer = null; await ask(60_000); assert.deepEqual([asked.length, page.marchPaysNow()], [3, false]);
-  answer = { sponsoredMarches: ['ExpeditionDepart'] }; await ask(60_000); assert.equal(page.marchPaysNow(), false, 'the boundary departure is not sent from here');
-  answer = { sponsoredMarches: ['Depart', 'ExpeditionDepart'] }; await ask(60_000); assert.equal(page.marchPaysNow(), true); assert.deepEqual(told, ['file', 'panel,map']);
+  // (whether it pays any order at all comes with the same answer: the words for a march that cannot go promise nothing else then)
+  assert.equal(page.unpaid(), false); answer = { sponsoredMarches: [], sponsoredActs: [] }; await ask(60_000); assert.equal(page.unpaid(), true); answer = null; await ask(60_000); assert.equal(page.unpaid(), true, 'no answer: as it was');
+  answer = { sponsoredMarches: ['ExpeditionDepart'], sponsoredActs: ['Harvest'] }; await ask(60_000); assert.deepEqual([page.marchPaysNow(), page.unpaid()], [false, false], 'the boundary departure is not sent from here');
+  answer = { sponsoredMarches: ['Depart', 'ExpeditionDepart'], sponsoredActs: ['Harvest'] }; await ask(60_000); assert.equal(page.marchPaysNow(), true); assert.deepEqual(told, ['file', 'panel,map']);
   answer = null; await ask(60_000); assert.equal(page.marchPaysNow(), true, 'a lost answer does not close it');
   // the open page asks by itself, and the guide knows (hud/firststeps.mjs marchOpenFor reads FS.marchUnpaid)
   assert.match(CTL, /if \(!hidden\(\) && marchUnpaidNow\(\)\) askMarchPays\(\{ every: 5 \* MARCH_PAYS_EVERY_MS \}\);/);
   assert.match(CTL, /const marchUnpaidNow = \(\) => !localPlay && browserKeyNow\(\) !== null && !marchPaysNow\(\);/);
   assert.match(CTL, /Object\.defineProperty\(FS, 'marchUnpaid', \{ configurable: true, enumerable: false, get: marchUnpaidNow \}\);/);
+  assert.match(CTL, /Object\.defineProperty\(FS, 'ordersUnpaid', \{ configurable: true, enumerable: false, get: \(\) => !ordersPaid \}\);/);
+  assert.match(CTL, /ordersPaid = !devnetPlay \|\| devnetPlay\.sponsoredActs\.length > 0;/); assert.match(CTL, /text: \(\) => guestMarchClosedText\(!ordersPaid\) \}\);/);
 });
 
 test('one press: the vector\'s exact message, one POST the real gateway takes, one send; the payer\'s signature names it; followed to its landing', async () => {
@@ -652,6 +656,10 @@ test('the answer the page tells, from sendMarch\'s and the submit\'s own: every 
     [['TransactionFailed', 'S', guestLookText('failed')()], ['Unconfirmed', 'S', guestHeldText()]]);
   // refused before the send: the reason with what the submit said beside its code
   assert.equal(say(guestMarchAnswer({ ...sent, code: 'SponsorMarchOff' }, { code: 'SponsorMarchOff' })), guestMarchClosedText()); assert.ok(GUEST_MARCH_CLOSED.includes('SponsorMarchOff'));
+  // the operator pays nothing at all: said as that — no word that the other orders still go —, and the page asks the switch again
+  const none = plain(guestMarchAnswer({ ...sent, code: 'SponsorActOff' }, { code: 'SponsorActOff' }).text, 'SponsorActOff'); assert.ok(GUEST_MARCH_CLOSED.includes('SponsorActOff'));
+  assert.match(none.ja, /命令の手数料を払っていません/); assert.match(none.en, /not paying/); assert.doesNotMatch(`${none.ja}${none.en}`, /いまもできます|work now/); assert.match(guestMarchClosedText(), /いまもできます/);
+  assert.equal(guestMarchClosedText(true), none.ja);
   const rejected = guestMarchAnswer({ ...sent, code: 'LocalActRejected' }, { programCode: 26 }); assert.equal(rejected.programCode, 26); assert.match(say(rejected), /決着/);
   assert.equal(guestMarchAnswer({ ...sent, code: 'SponsorMarchDailyCount' }, { retryAt: 1796655600 }).retryAt, 1796655600);
   // the page's own checks: their words are the page's (no text here)
@@ -696,6 +704,9 @@ test('a card that cannot be sent says why beside its grey button; one whose pres
     const lag = { provinces: new Map([['2,0', { province: { p: 2, q: 0, resolvedNext: 8, entries: [], ticketCohorts: [] } }]]) };
     assert.deepEqual(says(lag), [false, `${order}${l === 'ja' ? '押すと、州のターンの決着を待ってから1回だけ送ります。送った命令は取り消せません。' : 'A press waits for the province to finish its turn, then sends the order once. Once sent, it cannot be taken back.'}`]);
     assert.deepEqual(says(lag, {}, { pending: { untilBell: 12 } }), [true, `${order}${l === 'ja' ? '州のターンの決着を待っています。整いしだい、1回だけ送ります。' : 'Waiting for the province to finish its turn. The order is then sent once.'}`]); assert.deepEqual(says({}, {}, { sending: true }), [true, goes]); assert.deepEqual(says(lag, {}, { sending: true, step: 'saved' }), [true, goes]);
+    // (a world that has run for a week: the whole number of the turn)
+    const old = says({ season: { ...CARD_SEASON, endBell: 0xffffffff }, nowBell: 1100, chain: { now: () => 1100 * 600 }, provinces: new Map([['2,0', { province: { p: 2, q: 0, resolvedNext: 1100, entries: [], ticketCohorts: [] } }]]) }, {}, { earliest: 1104, arriveBell: 1104 });
+    assert.ok(old[1].startsWith(l === 'ja' ? `${to}へ、ターン 1,104 に到着。` : `To ${to}, arriving on turn 1,104. `), old[1]);
     // the steps of a send that failed stay on the card: the grey button has its reason all the same
     assert.deepEqual(says({}, { host: { readyBell: 40 } }, { step: 'saved' }), [true, failureText({ code: 'Cooldown' })]);
     // the way there is still looked for (the card's own list has "no way there" already), and there is none

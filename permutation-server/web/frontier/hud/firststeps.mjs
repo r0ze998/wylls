@@ -31,7 +31,7 @@ export const marchOpenFor = FS => (FS?.localPlay ? FS?.localMarch?.open === true
  */
 export function marchClosedText(FS) {
   if (marchOpenFor(FS)) return '';
-  return (!FS.localPlay && againTexts.marchShut?.()) || marchClosedReasonText(FS?.localMarch?.reason);
+  return (!FS.localPlay && againTexts.marchShut?.(FS.ordersUnpaid === true)) || marchClosedReasonText(FS?.localMarch?.reason);
 }
 /** (fix-loop5, L5-8) The same sentence for one host's own answer (controller localMarchFor): by its reason, never "not yet". */
 export function marchClosedReasonText(reason) {

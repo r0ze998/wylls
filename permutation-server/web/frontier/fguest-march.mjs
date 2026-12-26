@@ -313,7 +313,7 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
 const SAY = {
   // (the words of fguest-act.mjs guestMarchClosedText; that file is not imported here: see SPONSORED_MARCH_PARTS there)
   closed: () => againTexts.marchShut?.() ?? L`いまは送れませんでした。`,
-  // (what every order of this player can be refused with — whose limit it is and until when, the key, the costs: fagain-text.mjs)
+  // (what every order of this player can be refused with — nothing paid at all, whose limit it is and until when, the key, the costs: fagain-text.mjs)
   limit: r => failureText({ ...r, guest: true }),
   later: r => { const again = againTexts.againText?.(r); return again ? L`いまは送れませんでした。${again}` : L`いまは送れませんでした。少し待ってから、もう一度押してください。`; },
   village: () => L`村の記録が、このページの表示と合いませんでした。少し待ってから、もう一度確かめてください。`,
@@ -325,8 +325,8 @@ const SAY = {
   leaving: () => L`進軍の命令は、もう送っています。取り消せません。結果がわかりしだい、ここでお知らせします。`,
 };
 const GROUPS = Object.freeze({
-  closed: ['SponsorMarchOff', 'SponsorActOff', 'NotFound'],
-  limit: ['SponsorMarchDailyCount', 'SponsorActDailyCount', 'SponsorActDailySol', 'SponsorMarchWalletLimit', 'SponsorActWalletLimit', 'SponsorActIpLimit', 'SponsorActNotSession', 'SponsorActSessionExpired', 'SponsorMarchOverCost'],
+  closed: ['SponsorMarchOff', 'NotFound'],
+  limit: ['SponsorActOff', 'SponsorMarchDailyCount', 'SponsorActDailyCount', 'SponsorActDailySol', 'SponsorMarchWalletLimit', 'SponsorActWalletLimit', 'SponsorActIpLimit', 'SponsorActNotSession', 'SponsorActSessionExpired', 'SponsorMarchOverCost'],
   later: ['RateLimited', 'OperatorLowFunds', 'LocalMarchRpcUnavailable', 'LocalActRpcUnavailable', 'SponsorActBookUnavailable', 'SponsorActPayer', 'BadLocalMarchContext',
     'LocalMarchNoAnswer', 'LocalActNoAnswer', 'LocalMarchChanged', 'LocalMarchRefused', 'LocalMarchFailed'],
   village: ['LocalMarchCitizen', 'LocalMarchHolding', 'LocalMarchProvince', 'LocalMarchNotYourHost', 'LocalMarchWideHolding'],
@@ -338,8 +338,8 @@ const GROUPS = Object.freeze({
 });
 const GROUP_OF = Object.freeze(Object.fromEntries(Object.entries(GROUPS).flatMap(([g, codes]) => codes.map(c => [c, g]))));
 
-/** The refusals that say the world pays no march now: the page asks its switch again. */
-export const GUEST_MARCH_CLOSED = Object.freeze([...GROUPS.closed]);
+/** The refusals that say the world pays no march now — or nothing at all —: the page asks its switch again. */
+export const GUEST_MARCH_CLOSED = Object.freeze([...GROUPS.closed, 'SponsorActOff']);
 
 /**
  * Why a march was not sent, as a function of the language (a notice's `text`), or null for a reason that is not this
