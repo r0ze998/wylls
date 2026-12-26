@@ -260,7 +260,14 @@ async fn the_repair_of_world_4() {
         slot + 100 - from.as_millis() as u64 / SLOT_MS,
         Ordering::Relaxed,
     );
-    c.herald = (c.history.len(), false, from);
+    // (the herald on the same address has read all of it, too)
+    let read = c.history.len();
+    c.herald = Herald {
+        read,
+        to: read,
+        free: from,
+        ..Herald::default()
+    };
     let next = |k: &Address| u32_at(&c.accounts[k].data, l::province::RESOLVED_NEXT);
     let (least, most) = (
         c.provinces.iter().map(next).min().unwrap(),
