@@ -17,6 +17,8 @@ import { devnetIdentityOf } from '../../permutation-server/web/frontier/fdevnetp
 import { seasonAddresses } from '../../permutation-server/web/frontier/faddr.mjs';
 import { rulesetFor } from '../../permutation-server/web/sdk/frontier/profile.mjs';
 import * as RW from '../../permutation-server/web/frontier/realworld.mjs';
+import { headText, confirmedText } from '../../permutation-server/web/frontier/hud/returnwords.mjs';
+import { renderNameForm } from '../../permutation-server/web/frontier/people/ui.mjs';
 import { guestJoin } from '../../permutation-server/web/frontier/screens/join.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 import { scanForbidden } from '../../scripts/ci/first5-audit-lib.mjs';
@@ -154,6 +156,19 @@ test('a player without a wallet: whatever refuses their village, no word of a wa
   for (const say of [ja, en]) assert.match(say(() => failureText({ programCode: 9999, guest: true })), /9999/);
   // with a wallet every one of these keeps the words it had
   assert.match(ja(() => failureText({ code: 'SponsorActNotAllowed' })), /ウォレットで払って/); assert.match(ja(() => failureText({ code: 'RelayOutcomeUnknown' })), /署名の結果を確認/);
+});
+
+test('… nor where nothing was refused: the card "while you were away" and the form for a name speak of this browser to them, and of the wallet to a player who has one', () => {
+  const s = mode => ({ mode, read: { n: 0 }, since: { bell: 9 }, confirm: { ok: true, toBell: 12 } }), r = { moved: true, lastSaved: false, marks: { confirmedBell: 12 } }, modes = ['firstOnDevice', 'otherWallet', 'newSeason', 'markAhead', 'sinceConfirmed'];
+  const form = guest => String(renderNameForm({ holdings: [{ ownerCitizen: new Uint8Array(8).fill(7) }], wallet: { address: 'W1' }, citizen: { faction: 1 }, ownProfile: null, guest })).replace(/<[^>]+>/g, ' ');
+  for (const [say, cjk] of [[ja, true], [en, false]]) {
+    for (const t of [...modes.map(m => say(() => headText(s(m), true))), say(() => confirmedText(r, true)), say(() => form(true))]) { assert.doesNotMatch(t, MACHINERY, t); assert.doesNotMatch(t, /NFT|undefined|\{\d\}/, t); assert.equal(/[ぁ-んァ-ン]/.test(t), cjk, t); }
+    for (const t of [...modes.slice(0, 2).map(m => say(() => headText(s(m)))), say(() => confirmedText(r)), say(() => form(false))]) assert.match(t, /ウォレット|wallet/i, t);
+    assert.equal(say(() => confirmedText(r, true)), say(() => confirmedText({ ...r, lastSaved: true })), 'the mark itself was kept');
+  }
+  assert.match(ja(() => headText(s('firstOnDevice'), true)), /^このブラウザには、この世界で確認した記録がまだありません。直近 \d+ ターンだけを見ています。/); assert.equal(ja(() => headText(s('newSeason'), true)), ja(() => headText(s('newSeason'))));
+  const app = readFileSync(new URL('../../permutation-server/web/frontier/app.mjs', import.meta.url), 'utf8');
+  assert.ok(app.includes('${returnWords.headText(s, FS.guest)} ${saved === undefined ? returnWords.confirmText(s) : returnWords.confirmedText(saved, FS.guest)}')); assert.equal(app.match(/returnWords\.(headText|confirmedText)\(/g).length, 2);
 });
 
 test('「もう一度」 stands only where a press can bring something: not before the time a refusal names, not for what no press of this player changes; it comes back by itself', () => {
