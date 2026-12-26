@@ -37,6 +37,16 @@ tree() { # tree NAME-IN-THE-BUNDLE PLACE [LIST]     (1: it could not be copied w
   find "$to/$1" ! -type f ! -type d -exec rm -f {} +
 }
 c=/etc/wylls/credentials v=/var/lib/wylls
+j=$v/keeper/keeper.journal.sqlite feed=$v/keeper/keeper.journal.sqlite.feed
+# on the disk that the world itself writes to 1 GiB stays free, whatever is copied: a full one stops the keeper. Counted: this copy, and the
+# packed file that is made of it (a half). In memory, or on another disk, a copy that finds no room hurts nobody but itself
+mb() { du -sk "$@" 2>/dev/null | awk '{ s += $1 } END { print int(s / 1024) }'; }
+disk() { df -Pk "$1" | awk 'NR == 2 { print $1, int($4 / 1024) }'; }
+there=$(disk "$root$v") free=$(disk "$to") room=
+if [ -n "$free" ] && [ "${free% *}" = "${there% *}" ]; then
+  free=${free##* } room=$((${free##* } - 1024 - $(mb "$root$j" "$root$j-wal") * 3 / 2))
+  if [ "$room" -lt 0 ]; then echo "backup-gather: only $free MB are free on the world's own disk: no copy is made" >&2; exit 1; fi
+fi
 file keeper/keeper.seed        $c/keeper.seed
 file keeper/keeper.token       $c/keeper.token
 file keeper/keeper.toml        $c/keeper.toml
@@ -50,7 +60,6 @@ file residents/ai-residents.json /etc/wylls/ai-residents.json
 tree residents/state           $v/ai-supervisor
 file mcp/keys.json             $v/mcp/keys.json
 # the keeper writes its journal all the time: SQLite's own copy is whole at one moment, a plain copy may not be
-j=$v/keeper/keeper.journal.sqlite
 if [ -f "$root$j" ] && [ ! -L "$root$j" ]; then
   sqlite3 "$root$j" ".timeout 20000" ".backup '$to/keeper/keeper.journal.sqlite'"
   # (leaving WAL mode folds everything into the one file; the keeper goes back to it when it opens the journal)
@@ -60,10 +69,13 @@ fi
 # what the keeper has read of the chain could be read again, but slowly, and the world would stand still meanwhile. It comes last, and one that
 # is very large or cannot be copied (no room left) stays out of an hourly copy: it must not crowd out what cannot be made again.
 # The last copy of a move (--whole) has it, or is none
-feed=$v/keeper/keeper.journal.sqlite.feed max=${WYLLS_BACKUP_FEED_MAX_MB:-1024} missed=
+max=${WYLLS_BACKUP_FEED_MAX_MB:-1024} missed=
 case $max in *[!0-9]*) echo "backup-gather: WYLLS_BACKUP_FEED_MAX_MB is not a number" >&2; exit 1;; esac
 if [ "${2:-}" != --whole ] && [ -d "$root$feed" ] && [ "$(du -sk "$root$feed" | cut -f1)" -gt $((max * 1024)) ]; then
   echo "backup-gather: what the keeper has read of the chain is larger than $max MB: left out" >&2
+elif [ -n "$room" ] && [ -d "$root$feed" ] && [ "$(($(mb "$root$feed") * 3 / 2))" -gt "$room" ]; then
+  echo "backup-gather: only $free MB are free on the world's own disk: what the keeper has read of the chain is left out" >&2
+  if [ "${2:-}" = --whole ]; then exit 1; fi
 else
   tree keeper/keeper.journal.sqlite.feed $feed manifest.json || missed=1
 fi

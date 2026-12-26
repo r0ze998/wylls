@@ -227,6 +227,21 @@ test('the keeper goes on reading while its store is copied: the copy holds all t
   const last = server5('--last'); assert.equal(last.status, 0, last.out); assert.doesNotMatch(last.out, /\.feed|larger than/);
   assert.notEqual(run(['pack', '--server', '--recipient', at('pub.pem'), '--out', at('o5x')], { ...env, WYLLS_BACKUP_FEED_MAX_MB: 'much' }).status, 0, 'a limit that is no number is said, not guessed');
 });
+test('the hourly copy lies on the disk that the world writes to: when too little would stay free, what can be read again stays out, then no copy is made at all', () => {
+  const root = at('srv8'), bin = at('bin8'); server(root); fs.mkdirSync(bin);
+  // `df` as on that server: this many KiB free; `du`: the journal 400 MB, what the keeper has read 900 MB
+  const M = 1024, go = (d, freeMb, { other = false, whole = false } = {}) => {
+    fs.writeFileSync(path.join(bin, 'df'), `#!/bin/sh\necho 'Filesystem 1024-blocks Used Available Capacity Mounted on'\ncase "$2" in *${d}*) echo '${other ? 'tmpfs' : '/dev/sda1'} 1 1 ${freeMb * M} 1% /';; *) echo '/dev/sda1 1 1 ${other ? 1 : freeMb * M} 1% /';; esac\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'du'), `#!/bin/sh\nfor f in "$@"; do case "$f" in *.feed) echo "${900 * M} $f";; *.sqlite) echo "${400 * M} $f";; esac; done\n`, { mode: 0o755 });
+    fs.mkdirSync(at(d)); const r = spawnSync('/bin/sh', [path.join(PROD, 'backup-gather.sh'), at(d), ...(whole ? ['--whole'] : [])], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, WYLLS_ROOT: root } });
+    return { status: r.status, err: r.stderr, has: (f) => fs.existsSync(at(`${d}/state`, f)) };
+  };
+  const J = 'keeper/keeper.journal.sqlite', roomy = go('g8a', 5000); assert.equal(roomy.status, 0, roomy.err); assert.ok(roomy.has(J) && roomy.has(FEED));
+  const tight = go('g8b', 2500); assert.equal(tight.status, 0, tight.err); assert.ok(tight.has(J) && !tight.has(FEED)); assert.match(tight.err, /2500 MB.*left out/);
+  const full = go('g8c', 1200); assert.notEqual(full.status, 0); assert.ok(!full.has(J)); assert.match(full.err, /1200 MB.*no copy is made/);
+  assert.notEqual(go('g8d', 2500, { whole: true }).status, 0, 'a last copy has everything or is none');
+  const memory = go('g8e', 700, { other: true }); assert.equal(memory.status, 0, `another disk (memory) is not the world's: ${memory.err}`); assert.ok(memory.has(FEED));
+});
 test('a file that vanishes while a directory is copied: the copy is made again', () => {
   const root = at('srv4'), bin = at('bin4'); server(root); fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, 'cp'), `#!/bin/sh\nif [ "$1" = -RP ] && [ ! -e "${at('once')}" ]; then touch "${at('once')}"; echo "cp: gone" >&2; exit 1; fi\nexec /bin/cp "$@"\n`, { mode: 0o755 });
