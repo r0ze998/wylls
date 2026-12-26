@@ -19,6 +19,7 @@ const until = async (what, f) => { for (let i = 0; i < 1500; i++) { if (f()) ret
 
 // ---- what a browser does with files, and what it logs
 const dom = { saved: [], shared: [], picker: null, share: null, coarse: false, log: [] }, had = {};
+let waits = 0;   // how often the page waited three seconds for the world's record
 before(() => {
   addEnglish({ late: EN });
   for (const k of ['document', 'location', 'navigator', 'matchMedia']) had[k] = Object.getOwnPropertyDescriptor(globalThis, k);
@@ -30,7 +31,7 @@ before(() => {
     return el;
   } });
   had.files = new Map(); had.create = URL.createObjectURL; URL.createObjectURL = f => { const u = `blob:${had.files.size}`; had.files.set(u, f); return u; };
-  had.timer = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...more) => { const t = had.timer(f, ms, ...more); if (ms > 60_000) t.unref(); return t; };   // (the address of a saved file is given up two minutes later: this file does not wait for that)
+  had.timer = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...more) => { if (ms === 3_000) waits++; const t = had.timer(f, ms === 3_000 ? 5 : ms, ...more); if (ms > 60_000) t.unref(); return t; };   // (the address of a saved file is given up two minutes later: this file does not wait for that; nor the three seconds until the world is looked at again)
   had.error = console.error; console.error = (...x) => dom.log.push(x.map(String).join(' '));
 });
 after(() => { console.error = had.error; globalThis.setTimeout = had.timer; URL.createObjectURL = had.create; for (const k of ['document', 'location', 'navigator', 'matchMedia']) if (had[k]) Object.defineProperty(globalThis, k, had[k]); else delete globalThis[k]; });
@@ -181,7 +182,7 @@ test('back with the file in a new browser: one press, and this device moves the 
   assert.deepEqual(again.sent, [[b.plays.get(v), a.plays.get(v)]]); assert.equal(w.players.get(v).session, a.plays.get(v)); assert.equal(see(again.at.note), '');
 });
 
-test('right after the change the world\'s record still shows the other key for a while: neither "another device" nor "yours" is said; a third key, a refusal, or two minutes end that', async t => {
+test('right after the change the world\'s record still shows the other key for a while: neither "another device" nor "yours" is said; the record itself, a third key, a refusal, or two minutes end that', async t => {
   const w = world(), a = browser(), v = a.begin(w), old = address('P'), p = page(a, w); await card(p); w.players.get(v).session = old; await p.read(); assert.equal(p.at.elsewhere(), old);
   p.do('take'); await p.do('yes'); assert.equal(p.at.elsewhere(), null); assert.doesNotMatch(told(p), /あなたの|この端末から動かせます/);
   p.FS.citizen = { ...p.FS.citizen, session: old }; assert.equal(p.at.elsewhere(), null, 'an older answer of the world'); assert.equal(see(p.at.note), '');
@@ -189,6 +190,8 @@ test('right after the change the world\'s record still shows the other key for a
   p.FS.citizen = { ...p.FS.citizen, session: old }; const real = Date.now; t.mock.method(Date, 'now', () => real() + 121_000); assert.equal(p.at.elsewhere(), old, 'two minutes later it is no old answer any more'); t.mock.restoreAll();
   assert.equal(p.at.elsewhere(), null); assert.match(see(() => p.at.stale()()), /いま別の端末（または別のブラウザ）から動かされています。この命令は送れません。動かす端末は、村のタブのいちばん上で替えられます。/); assert.equal(p.at.elsewhere(), old, 'the world refused an order: whatever was believed is over'); assert.deepEqual(p.soon, [], 'known: not asked again');
   p.FS.citizen = { ...p.FS.citizen, session: a.plays.get(v) }; p.at.stale(); assert.deepEqual(p.soon, [300], 'refused although the record names this key: it is read again');
+  // once the record has shown the change, the key before it means what it says: the other device took the village back, a moment later
+  w.players.get(v).session = old; await p.read(); p.do('take'); await p.do('yes'); assert.equal(p.at.elsewhere(), null); await p.read(); assert.equal(p.at.elsewhere(), null); w.players.get(v).session = old; await p.read(); assert.equal(p.at.elsewhere(), old, 'told at once'); assert.match(see(p.at.note), /いま別の端末/);
 });
 
 test('two devices in the same moment, an answer that is lost, a refusal of the operator: said as it is, nothing is sent twice by itself', async () => {
@@ -197,12 +200,23 @@ test('two devices in the same moment, an answer that is lost, a refusal of the o
   w.players.get(v).session = third; p.do('take'); await p.do('yes');
   assert.deepEqual(p.sent, [[other, a.plays.get(v)]]); assert.equal(w.players.get(v).session, third, 'nothing was replaced'); assert.match(told(p), /たったいま替わりました。何も送っていません。/); assert.equal(p.told.at(-1).retry, false); assert.deepEqual(p.soon, [300]);
   await p.read(); assert.match(see(p.at.note), /この端末で動かす/);
-  // it went through, and the answer was lost
-  p.answer = async (from, k) => { w.players.get(v).session = k.session.address; return { ok: false, code: 'RelayOutcomeUnknown' }; };
-  p.do('take'); await p.do('yes'); assert.equal(p.told.at(-1).ok, false); assert.equal(p.told.at(-1).retry, false); assert.doesNotMatch(told(p), /もう一度(試|送)/); assert.equal(p.at.elsewhere(), third, 'not known yet');
-  await p.read(); assert.equal(p.at.elsewhere(), null, 'the next reading shows it'); assert.equal(p.sent.length, 2);
-  // refused for today, and a sender that threw
-  w.players.get(v).session = other; await p.read(); p.answer = async () => ({ ok: false, code: 'SponsorActDailyCount', retryAt: 99 }); p.do('take'); await p.do('yes'); assert.deepEqual([p.told.at(-1).code, p.told.at(-1).retryAt], ['SponsorActDailyCount', 99]); assert.match(see(p.at.note), /この端末で動かす/, 'the button is back');
+  // it went through, and the answer was lost: the world's record is looked at until it shows it
+  const mine = a.plays.get(v), before = w.asked.length; const soons = p.soon.length; let late = 2; waits = 0; const me = w.me; w.me = async x => { const r = await me(x); if (late === 1) { late--; throw new Error('boom'); } return late-- > 0 ? { ok: false, code: 'network' } : r; };
+  p.answer = async (from, k) => { w.players.get(v).session = k.session.address; return { ok: false, code: 'network' }; };
+  p.do('take'); await p.do('yes'); w.me = me; assert.equal(told(p), '動かす端末の切り替えを、世界が受け付けました。'); assert.deepEqual([p.sent.length, w.asked.length - before, waits, p.soon.slice(soons)], [2, 3, 3, [300]], 'three looks, three seconds apart, and then the page reads itself again'); assert.equal(p.at.elsewhere(), null);
+  await p.read(); assert.equal(p.at.elsewhere(), null);
+  // the same, and the world cannot be read either: nobody knows, and it is said like that (never as "could not be done"), until the next reading shows it
+  for (const code of ['network', 'HTTP502', 'RelayOutcomeUnknown', 'Unconfirmed', 'TxUnqueryable']) {
+    w.players.get(v).session = third; await p.read(); p.at.stale(); const n = p.sent.length; p.answer = async (from, k) => { w.players.get(v).session = k.session.address; w.down = 'network'; return { ok: false, code }; };
+    p.do('take'); await p.do('yes'); const x = p.told.at(-1); assert.deepEqual([x.ok, x.state, x.code, x.retry], [false, 'unknown', 'Unconfirmed', false], code); assert.equal(p.at.elsewhere(), third, 'not known yet'); assert.match(see(p.at.note), /この端末で動かす/, 'the button is back');
+    w.down = null; await p.read(); assert.equal(p.at.elsewhere(), null, 'the next reading shows it'); assert.equal(p.sent.length, n + 1);
+  }
+  // nothing had arrived: it is looked at four times, and nothing is claimed
+  w.players.get(v).session = third; await p.read(); p.at.stale(); const asked = w.asked.length; p.answer = async () => ({ ok: false, code: 'network' }); p.do('take'); await p.do('yes'); assert.deepEqual([p.told.at(-1).code, p.told.at(-1).ok, w.asked.length - asked, w.players.get(v).session], ['Unconfirmed', false, 4, third]); assert.notEqual(third, mine);
+  // another player's page in the meantime: no further look, and nothing is said to them
+  { const n = p.told.length, m = w.asked.length, was = p.FS.wallet; w.me = async x => { const r = await me(x); p.FS.wallet = { address: 'someone else' }; return { ...r, ok: false }; }; p.do('take'); await p.do('yes'); w.me = me; p.FS.wallet = was; assert.equal(w.asked.length - m, 1); assert.deepEqual(p.told.slice(n).map(x => x.busy ?? false), [true], 'only what was said at the press'); }
+  // refused for today (a clear answer: the world is not asked about it), and a sender that threw
+  w.players.get(v).session = other; await p.read(); const clear = w.asked.length; p.answer = async () => ({ ok: false, code: 'SponsorActDailyCount', retryAt: 99 }); p.do('take'); await p.do('yes'); assert.deepEqual([p.told.at(-1).code, p.told.at(-1).retryAt, w.asked.length - clear], ['SponsorActDailyCount', 99, 0]); assert.match(see(p.at.note), /この端末で動かす/, 'the button is back');
   p.answer = async () => { throw new Error('boom'); }; p.do('take'); await p.do('yes'); assert.equal(p.told.at(-1).code, 'Unavailable');
   // while it is under way: said, and a second press does nothing
   let go; p.answer = () => new Promise(r => { go = r; }); p.do('take'); const run = p.do('yes'); assert.match(see(p.at.note), /この端末から動かせるようにしています…/); const n = p.sent.length; await p.do('yes'); assert.equal(p.sent.length, n); go({ ok: true }); await run; assert.equal(p.at.elsewhere(), null);

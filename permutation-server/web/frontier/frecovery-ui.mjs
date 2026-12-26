@@ -16,7 +16,9 @@ let back = null;               // the way back with a file: {busy} | {code} | {v
 let took = null;               // this browser's key was named in place of another device's: {key, from, at}
 let ask = false, working = false, field = null;
 
-const DAY_MS = 86_400_000, LOOK_MS = 15_000, URL_MS = 120_000, TOOK_MS = 120_000;
+const DAY_MS = 86_400_000, LOOK_MS = 15_000, URL_MS = 120_000, TOOK_MS = 120_000, AGAIN_MS = 3_000, LOOKS = 4;
+/** Answers that leave open whether it reached the world: the connection broke, a server in between spoke, or the relay does not know. */
+const UNSURE = /^(network|HTTP5\d\d|RelayOutcomeUnknown|SendOutcomeUnknown|RelayMessageChanged|Unconfirmed|TxUnqueryable|Duplicate|AlreadyProcessed)$/;
 const SAY = {
   RecoveryNotFile: () => L`これは復元ファイルではありません。「${`wylls-world${world().number}-recovery`}」で始まる名前のファイルを選んでください。`,
   RecoveryTwice: () => L`このファイルには、復元ファイルが2つ以上入っています。保存した元のファイルを選んでください。`,
@@ -142,9 +144,10 @@ function fileText(m) {
 
 // ------------------------------------------------------------------ another device moves this village
 
-/** The key another device had named for this village; null while this browser's own is the one, and while that is not known: right after this page named its own, the world's record still shows the one before. */
+/** The key another device had named for this village; null while this browser's own is the one, and while that is not known: right after this page named its own, the world's record still shows the one before. Once a reading has shown this one (`took.own`: what the page itself wrote there at its success is no reading), the one before is no old answer any more: that device took the village back. */
 export function elsewhere() {
   const k = P.key(), now = k && P.FS.citizen ? P.registeredKey(P.FS.citizen) : null;
+  if (now && now === k.session.address && P.FS.citizen !== took?.own) took = null;
   return !now || now === k.session.address || (took?.key === k.session.address && took.from === now && Date.now() - took.at < TOOK_MS) ? null : now;
 }
 /** An order was refused because another key moves the village: whatever this page believed is over, and the record is read again. → what is said of it. */
@@ -160,12 +163,17 @@ export function note() {
 }
 /** This browser's order key is named in place of `from`. What is said is what the world answered, and not whose the village is now: the next reading shows that. */
 async function take(from) {
-  const here = P.where(), key = P.key().session.address;
+  const here = P.where(), { address, session: { address: key } } = P.key();
   P.busy(() => L`この端末から動かせるようにしています…`);
-  const r = await P.name(from).catch(e => { log(e); return { ok: false, code: 'Unavailable' }; });
+  let r = await P.name(from).catch(e => { log(e); return { ok: false, code: 'Unavailable' }; });
+  // (the answer was lost: the world's own record tells, a moment later)
+  for (let i = 0; i < LOOKS && UNSURE.test(r.code) && P.where() === here; i++) {
+    await new Promise(go => setTimeout(go, AGAIN_MS));
+    const me = await P.me(address).catch(() => null); if (me?.ok && P.registeredKey(me.citizen) === key) { r = { ok: true }; P.soon(300); }
+  }
   if (P.where() !== here) return;   // (another player's page by now)
-  if (r.ok) { took = { key, from, at: Date.now() }; P.done(() => L`動かす端末の切り替えを、世界が受け付けました。`); return; }
-  if (r.code === 'SponsorActNotSession') { P.soon(300); P.failed({ code: 'RecoveryTurned', retry: false, text: SAY.RecoveryTurned }); } else P.failed({ ...r, retry: false });
+  if (r.ok) { took = { key, from, at: Date.now(), own: P.FS.citizen }; P.done(() => L`動かす端末の切り替えを、世界が受け付けました。`); return; }
+  if (r.code === 'SponsorActNotSession') { P.soon(300); P.failed({ code: 'RecoveryTurned', retry: false, text: SAY.RecoveryTurned }); } else P.failed({ ...r, ...(UNSURE.test(r.code) ? { state: 'unknown', code: 'Unconfirmed' } : {}), retry: false });
 }
 async function takeOver() {
   const from = elsewhere(); ask = false; if (!from || working) return;
