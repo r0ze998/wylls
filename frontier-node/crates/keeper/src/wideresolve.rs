@@ -159,11 +159,16 @@ pub struct WideResolveDuty {
     pub claimed: BTreeSet<(i64, i64)>,
     /// The last decision per province (status).
     pub last: BTreeMap<(i64, i64), String>,
+    /// loud-keeper: `resolved_next` of every wide province at the last scan.
+    pub at: BTreeMap<(i64, i64), u32>,
     /// Landed resolves (count) and the newest keys `(key, slot)`.
     pub landed: u64,
     pub recent: Vec<(String, u64)>,
     /// Refused resolves `(key, why)` (the newest [`KEEP_LANDED`]).
     pub refused: Vec<(String, String)>,
+    /// keeper-marches: ended bells a province waits for whose anchor is not on
+    /// chain ([`crate::beacon::BeaconDuty::want`]).
+    pub anchor_wanted: BTreeSet<(u32, u8)>,
 }
 
 fn adr(k: [u8; 32]) -> Address {
@@ -329,6 +334,10 @@ impl WideResolveDuty {
             }
             rows.push((pv, rn));
         }
+        self.at = rows
+            .iter()
+            .map(|(pv, rn)| ((pv.coord.p(), pv.coord.q()), *rn))
+            .collect();
         rows.sort_by_key(|(_, rn)| *rn);
         for (pv, rn) in rows.into_iter().take(PER_SCAN) {
             let (p, q) = (pv.coord.p(), pv.coord.q());
@@ -380,6 +389,9 @@ impl WideResolveDuty {
                 }
             }
             let step = decide(&v);
+            if let Step::WaitAnchor(b) = step {
+                self.anchor_wanted.insert((b, pv.region));
+            }
             let note = match &step {
                 Step::UpToDate => format!("resolved_next {rn} (now {now_bell})"),
                 Step::WaitAnchor(b) => format!("bell {b}: waiting for THE anchor (beacon role)"),

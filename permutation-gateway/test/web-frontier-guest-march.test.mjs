@@ -31,9 +31,11 @@ import { addEnglish, setLang } from '../../permutation-server/web/lang.mjs';
 import MARCH_EN from '../../permutation-server/web/lang/en-frontier-march.mjs';
 import { loadAgainTexts } from '../../permutation-server/web/frontier/fagain-load.mjs';
 import { againTexts } from '../../permutation-server/web/frontier/fagain.mjs';
+import { heldMarchAnswer } from '../../permutation-server/web/frontier/screens/villageorders.mjs';
+import { composerArrival, composerMarch } from '../../permutation-server/web/frontier/screens/march.mjs';
 import { hostId } from '../../permutation-server/web/frontier/faddr.mjs';
 import { baseProduction } from '../../permutation-server/web/frontier/fland.mjs';
-import { tipOptions } from '../../permutation-server/web/frontier/fmarch.mjs';
+import { sendMarch, tipOptions } from '../../permutation-server/web/frontier/fmarch.mjs';
 import { render as marchCard } from '../../permutation-server/web/frontier/hud/marchcard.mjs';
 import { render as marchList } from '../../permutation-server/web/frontier/screens/tracker.mjs';
 import { render as hostList } from '../../permutation-server/web/frontier/screens/host.mjs';
@@ -501,9 +503,9 @@ test('from the signature on "cancel" cannot take it back: the order goes out onc
 const cut = (a, b = '\n}\n') => { const i = CTL.indexOf(a); assert.ok(i > 0, a); return CTL.slice(i, CTL.indexOf(b, i) + b.length); };
 /** What the page knows of the gateway's answer, for the two pages below. */
 const gateOf = gate => ({ gatewaySilent: () => gate.silent, gateway: { now: () => { gate.asked = (gate.asked ?? 0) + 1; } }, ANSWER_WAIT_MS: gate.wait ?? 12_000, answerWait: null, MARCH_LAST_ACT: () => ({ name: 'march-send' }) });
-/** The page's own send and its card's "cancel", as controller.mjs has them, over the real march flow and the sender above. `key`: the renewal of the order key (fkeyrenew.mjs), a stand-in; without one the key runs. `kit`: the march's own file, null while it did not come. `gate`: whether the gateway has not answered yet what it carries (`silent`), how often it was asked, how long a press waits. */
-function page(w, key = { over: () => false }, kit = { guestMarchAnswer, guestLookNotice, GUEST_MARCH_CLOSED, guestSend, guestStoppedText }, gate = { silent: false }) {
-  const body = ['async function sendTheMarch() {', 'async function keyWait(', 'async function afterAnswer(', 'function marchLater(', 'async function marchKeyEnded('].map(f => cut(f)).join(''), close = /\n  'compose-close': (\(\) => \{[^\n]+\}),\n/.exec(CTL)[1];
+/** The page's own send and its card's "cancel", as controller.mjs has them, over the real march flow and the sender above. `key`: the renewal of the order key (fkeyrenew.mjs), a stand-in; without one the key runs. `kit`: the march's own file, null while it did not come. `gate`: whether the gateway has not answered yet what it carries (`silent`), how often it was asked, how long a press waits. `more`: further code of the controller instead of a stand-in here (`src`), with what it asks for (`names(FS)`), and what of it is handed out (`out`). */
+function page(w, key = { over: () => false }, kit = { guestMarchAnswer, guestLookNotice, GUEST_MARCH_CLOSED, guestSend, guestStoppedText }, gate = { silent: false }, more = { src: '', names: () => ({}), out: '' }) {
+  const body = ['async function sendTheMarch() {', 'async function keyWait(', 'async function afterAnswer(', 'function marchLater(', 'async function marchKeyEnded('].map(f => cut(f)).join('') + more.src, close = /\n  'compose-close': (\(\) => \{[^\n]+\}),\n/.exec(CTL)[1];
   const compose = { holding: { ...VILLAGE, gen: 0 }, host: { id: F.host_id, unit: 0, troops: 500, tile: 0 }, origin: { ...PROVINCE }, dest: { p: 1, q: 1, tile: 2 }, route: { secs: 1 }, arriveBell: 21 };
   const FS = { compose, inFlight: 0, holdings: [], provinces: new Map(), selected: 'here', tab: 'village', inspectOpen: true, notice: null }, notices = [], orders = [], fx = [];
   const names = { FS, localPlay: null, failed: r => { notices.push({ ok: false, ...r }); FS.notice = notices.at(-1); }, localPlayReadOnly: () => ({}), holdingByRef: () => ({ ...VILLAGE, gen: 0, tile: 9 }), activeHolding: () => null, guestMarchShut: () => false, io: { pinned: () => ({ addresses: A }) },
@@ -512,8 +514,8 @@ function page(w, key = { over: () => false }, kit = { guestMarchAnswer, guestLoo
     submit: null, track: null, loadEnvelope: null, nowBell: () => 18, busy: text => { FS.notice = { busy: true, text }; notices.push(FS.notice); }, L: (s, ...v) => s.reduce((a, b, i) => a + v[i - 1] + b), fmtNum: String, orderOf: (...a) => a, orderUnconfirmed: (...a) => orders.push(['unconfirmed', ...a]), orderAnswered: (...a) => orders.push(['answered', ...a]), LOCAL_MARCH_ANSWERED: ['TransactionFailed', 'LocalMarchExpired'], departedText: () => 'left',
     arrivalWindow: () => ({ min: 0 }), askMarchPays: () => {}, localMarchUnconfirmedText: null, recheckHeldMarch: null, localMarchRejectedText: null, refreshSoon: () => {}, pendingDriver: { cancel: () => {} },
     // (the march flow's own steps, with the sealing already done: `press` seals, keeps and hands over as fmarch.mjs sendMarch does)
-    sendMarch: async (_m, deps) => { const r = await press(w, { depsFor: () => deps }); if (!r.ok) return { ok: false, step: 'sent', code: r.code, entry: w.entry() }; const t = await r.track(); return t.ok ? { ok: true, step: 'onChain', signature: r.signature, entry: w.entry() } : { ok: false, step: 'onChain', code: t.code, signature: r.signature, entry: w.entry() }; } };
-  const own = new Function(...Object.keys(names), `${body}\nreturn { send: sendTheMarch, close: ${close}, sending: () => guestSending };`)(...Object.values(names));
+    sendMarch: async (_m, deps) => { const r = await press(w, { depsFor: () => deps }); if (!r.ok) return { ok: false, step: 'sent', code: r.code, entry: w.entry() }; const t = await r.track(); return t.ok ? { ok: true, step: 'onChain', signature: r.signature, entry: w.entry() } : { ok: false, step: 'onChain', code: t.code, signature: r.signature, entry: w.entry() }; }, ...more.names(FS) };
+  const own = new Function(...Object.keys(names), `${body}\nreturn { send: sendTheMarch, close: ${close}, sending: () => guestSending, ${more.out} };`)(...Object.values(names));
   return { FS, compose, notices, orders, fx, ...own };
 }
 
@@ -536,6 +538,78 @@ test('the page: the card put away while the relay is still asked — "stopped, n
   // (the card still open, as ever: put away by the success, the page on its map)
   const y = page(world()); await y.send(); assert.deepEqual([y.FS.compose, y.FS.tab, y.FS.selected, y.notices.at(-1).ok], [null, 'map', null, true]);
 });
+
+// ------------------------------------------------------------------ one army, sent again and again
+/**
+ * One army and its world, and pages that play it. On a page (`open`) everything of the page is its own: controller.mjs's send, hold and look, its orders' records and its lines for the book of marches; the order with all
+ * its checks (screens/march.mjs, fmarch.mjs); the sender; the gateway's context route. Stand-ins: the seal and the in-game key's signature (bytes: the fixed vectors know one arrival turn only), and the
+ * world behind the march route. THAT WORLD KEEPS THE PROGRAM'S LAW: an army that has left is on its way until its arrival turn is closed and resolved (transit.rs settle_transit, the one place where a march's record is
+ * freed), and an army on its way cannot leave (host.rs depart). So the next march of one army always arrives in a LATER turn than its last.
+ */
+function armyStory() {
+  const w = world(), at = { turn: 18 }, village = 9, field = 10, army = { tile: village, staminaBell: 0, staminaValue: 120 }, posted = [], sha = (...b) => createHash('sha256').update(Buffer.concat(b)).digest();
+  const record = { latestSlot: 100, transits: [], seals: [], hosts: [] }, stand = () => { record.hosts = record.transits.length ? [] : [{ id: F.host_id, province: [PROVINCE.p, PROVINCE.q], tile: army.tile }]; }; stand();
+  let lost = false, going = null;
+  w.own.session = { address: SESSION, sign: async () => new Uint8Array(64).fill(7) };
+  w.http.swap = async (path, run) => {
+    if (path.endsWith('/march/status')) return w.http.answer(200, { signature: w.posts.at(-1).body.signature, status: 'confirmed' });
+    if (!path.endsWith('/march/sponsored')) return run();
+    const f = w.posts.at(-1).body.fields, ct = sha(Buffer.from(f.seal, 'hex')), root = sha(Buffer.from(f.commit, 'hex'), ct).toString('hex');
+    assert.deepEqual(record.transits, [], 'an army on its way cannot leave'); assert.ok(f.arrive_bell >= at.turn + 2, 'two turns off at least'); assert.ok(f.arrive_bell > (posted.at(-1) ?? 0), 'later than its march before');
+    posted.push(f.arrive_bell); record.transits = [{ ...ON_ITS_WAY, departBell: at.turn, arriveBell: f.arrive_bell, sealRoot: root }]; Object.assign(army, { staminaBell: at.turn + 1, staminaValue: Math.min(120, army.staminaValue + at.turn + 1 - army.staminaBell) - 74 }); stand();
+    if (lost) { lost = false; throw new Error('the line broke'); }
+    return w.http.answer(200, { status: 'submitted', signature: encode(new Uint8Array(64).fill(posted.length)), name: 'Depart', ct_hash: ct.toString('hex'), seal_root: root });
+  };
+  /** The world goes on to `turn`: a march whose arrival turn is over is over, and its army stands where it was sent, free to leave when it has rested. */
+  const until = turn => { at.turn = turn; const t = record.transits[0]; if (t && turn > t.arriveBell + 1) { record.transits = []; record.seals = [{ host: F.host_id, outcome: 1, code: 0, bell: t.arriveBell + 1 }]; army.tile = going; } stand(); };
+  const LIST = CTL.slice(CTL.indexOf('  const transits = holding ? holding.transit.map('), CTL.indexOf('\n', CTL.indexOf("    dest: (t.flags & 4) ?"))) + cut('  const held = book.loadBook(store, key);\n', '\n  FS.book = entries;\n');
+  const kit = { guestMarchAnswer, guestMarchText, guestLookNotice, guestLookAnswer, guestLookGone, GUEST_MARCH_CLOSED, guestSend, guestStoppedText };
+  function open(sender = w.make()) {
+    const lane = { guest: true, book: { flush: async () => {} }, sender };
+    const p = page(w, undefined, kit, undefined, {
+      src: ['function guestMarchHeld() {', 'function guestMarchStopped(', 'function guestLookTold(', 'async function guestMarchLook(', 'function orderOf(', 'function orderAnswered(', 'function orderUnconfirmed('].map(f => cut(f)).join('')
+        + `function list(holding, b) { const store = guestStore, key = 'guest', revealed = [], forming = [];\n${LIST}}\n`,
+      names: FS => ({ devnetMarchSenderNow: async () => lane, devnetMarchSender: lane, guestStore: w.storage, nowBell: () => at.turn, composerArrival, composerMarch, sendMarch, sealMarch: async ({ plain, arriveBell }) => { const seal = hex(F.seal); seal[seal.length - 1] = arriveBell; const commit = sha(Buffer.from(plain)), ctHash = sha(Buffer.from(seal));
+        return { ok: true, commit: Uint8Array.from(commit), salt: new Uint8Array(32), seal, ctHash: Uint8Array.from(ctHash), sealRoot: Uint8Array.from(sha(commit, ctHash)), round: arriveBell }; },
+        orderSeq: 0, orderHere: () => true, ORDERS_MAX: 12, failureText, heldMarchAnswer, Buffer2hex: b => Buffer.from(b).toString('hex') }), out: 'look: guestMarchLook, list' }), { FS } = p;
+    /** What the page reads at every refresh: the turn, the village with its four records of marches, the armies that stand in the province; then the look, and the list. */
+    const refresh = async () => {
+      const free = { state: 0, hostId: 0n, arriveBell: 0, sealRoot: new Uint8Array(32), flags: 0 }, t = record.transits[0];
+      FS.nowBell = at.turn; FS.holdings = [{ ...VILLAGE, gen: 0, tile: village, state: 2, faction: 2, shieldUntil: 0n, transit: [t ? { state: 1, hostId: BigInt(t.host), arriveBell: t.arriveBell, sealRoot: hex(t.sealRoot), flags: 0 } : free, free, free, free] }];
+      FS.provinces = new Map([[`${PROVINCE.p},${PROVINCE.q}`, { province: { ...PROVINCE, resolvedNext: at.turn, sites: [village], siteCount: 1, siteMirror: [{ state: 1, faction: 2, shieldUntilBell: 0 }], entries: t ? [] : [{ id: BigInt(F.host_id), state: 1, pendOp: 0, unit: 0, troops: 500_000, tile: army.tile, readyBell: 0, staminaBell: army.staminaBell, staminaValue: army.staminaValue }] } }]]);
+      await p.look(record); p.list(FS.holdings[0], at.turn); await soon();
+    };
+    /** The army's order card, as controller.mjs `compose` opens it, with its destination: from the village to the field beside it, or home. */
+    const card = () => { const e = FS.provinces.get(`${PROVINCE.p},${PROVINCE.q}`).province.entries[0], to = e.tile === village ? field : village;
+      FS.compose = { holding: { ...VILLAGE, gen: 0 }, host: { ...e, id: F.host_id, troops: 500 }, origin: { ...PROVINCE }, stance: 0, retreat: 'never', ratio: null, tip: String(TIP), dest: { ...PROVINCE, tile: to }, route: { dirs: [0], provinces: [[PROVINCE.p, PROVINCE.q]], hexes: 1, secs: 60 }, arriveBell: at.turn + 2 }; going = to; return FS.compose; };
+    Object.assign(FS, { compose: null, season: { ...SEASON, minLead: 2, maxLead: 72 }, book: [], orders: [], guest: true, wallet: { address: WALLET } });
+    return { ...p, refresh, card, press: async () => { const c = FS.compose ?? card(); await p.send(); await soon(); return c; }, said: () => plain(FS.notice.text, 'said').ja, books: () => book.loadBook(w.storage, 'guest').map(e => [e.state, e.arriveBell]), held: () => sender.held(F.host_id).length };
+  }
+  return { w, at, posted, until, lose: () => { lost = true; }, open };
+}
+
+for (const closed of [false, true])
+  test(`the page: an army whose answer was lost is not held for good: found on its way, over, it leaves again at the next press; lost again and found only at its end, it leaves again (${closed ? 'the tab closed after each lost answer, the page opened anew' : 'one page, open all the time'})`, async () => {
+    const s = armyStory(); let p = s.open(); await p.refresh(); const back = async () => { if (closed) p = s.open(); await p.refresh(); };
+    // ---- the answer is lost: not known, the card stays, the army is held: a second press sends nothing
+    s.lose(); const card = await p.press();
+    assert.equal(p.said(), guestHeldText()); assert.deepEqual([s.posted, p.held(), p.books(), p.FS.compose === card, p.FS.orders.map(o => [o.state, o.sent])], [[20], 1, [['sent', 20]], true, [['unconfirmed', true]]]);
+    await p.press(); assert.match(p.said(), /世界に届いたかどうかを確かめています。わかるまで、この軍勢の進軍は出せません。/); assert.equal(p.FS.notice.code, 'LocalActUnconfirmed'); assert.deepEqual(s.posted, [20]);
+    // ---- the world's record shows it on its way: said, its order answered, its card put away, nothing held
+    await back();
+    assert.equal(p.said(), '送信済みだった進軍は記録されました。軍勢は進軍中です。'); assert.deepEqual([p.held(), p.books(), p.FS.compose, p.FS.orders.map(o => o.state)], [0, [['landed', 20]], null, closed ? [] : ['accepted']]);
+    // ---- it has arrived and rested: the next press sends it, home this time
+    s.until(60); await p.refresh(); assert.deepEqual(p.books(), [['settled', 20]]);
+    await p.press(); assert.equal(p.FS.notice.ok, true, JSON.stringify(p.FS.notice)); assert.deepEqual([s.posted, p.held(), p.books(), p.FS.compose, p.FS.orders[0].state], [[20, 62], 0, [['settled', 20], ['landed', 62]], null, 'accepted']);
+    // (pressed once more in the seconds in which this page's own reading of the village still has the army at its place: the same army for the same arrival turn IS that march, whatever the page has read. Nothing is sent)
+    await p.press(); assert.deepEqual([p.FS.notice.ok, p.FS.notice.code, s.posted, p.books()], [false, 'AlreadySent', [20, 62], [['settled', 20], ['landed', 62]]]); p.FS.compose = null;
+    // ---- lost again, and the page reads nothing until the march is over: its end is in the record, the army is where it was sent
+    s.until(130); await p.refresh(); s.lose(); await p.press(); assert.equal(p.said(), guestHeldText()); assert.deepEqual([s.posted, p.held()], [[20, 62, 132], 1]);
+    s.until(200); await back();
+    assert.match(p.said(), /^この軍勢の進軍は終わりました。結果：.+。軍勢はいま、州 128,-60 にいます。$/); assert.deepEqual([p.held(), p.books().at(-1), p.FS.compose], [0, ['settled', 132], null]);
+    // ---- and it leaves again
+    await p.press(); assert.equal(p.FS.notice.ok, true, JSON.stringify(p.FS.notice)); assert.deepEqual([s.posted, p.books().at(-1), p.FS.orders[0].state], [[20, 62, 132, 202], ['landed', 202], 'accepted']);
+  });
 
 test('the page: a march pressed after the key\'s end waits for its renewal, and says so; then it goes, once. Refused: with the time, and nothing sent. The card put away meanwhile: stopped, nothing sent', async () => {
   const wait = () => { const k = { asked: 0, over: () => !k.runs, ready: () => { k.asked++; return new Promise(r => { k.answer = no => { k.runs = no === null; r(no); }; }); } }; return k; };
