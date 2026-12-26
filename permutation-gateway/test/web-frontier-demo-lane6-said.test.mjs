@@ -5,10 +5,13 @@
 //   - no council is announced that would meet after the war's end;
 //   - an alliance goes on only with both yeses (one side's was told as "extended"), what exile does stands with the vote,
 //     and the turn on which every pact ends is on the pact card;
-//   - the goods an excavated ruin gives are told, as the village really received them.
+//   - the goods an excavated ruin gives are told, as the village really received them;
+//   - the last five orders the page can send in a war are told while there are some left (38 were gone at T58 of a whole match on
+//     the built page; a wide screen counts the last five, a phone none).
 // Words only: the same world with and without (the ruin's `got` is a note beside the find). Keyless: no server, no browser.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as W from '../screens/world.mjs';
 import { createLive } from '../screens/liveworld.mjs';
 import { createHeadlessMatch } from '../mcp/headless-match.mjs';
@@ -145,6 +148,26 @@ test('from turn 52 on a castle taken cannot be held for 24 turns: said once, on 
   assert.match(took(51).en, /Hold it for 24 turns and it counts toward your win\.$/);
   assert.match(took(52).en, /The war ends before it can be held for 24 turns\. Held to the end, it counts half in the final ranking\.$/);
   assert.match(took(52).ja, /戦争が終わるまでに24ターンは守れません。終わりまで持っていれば、最後の順位で半分に数えます。$/);
+});
+
+// ------------------------------------------------------------------ the page's own orders
+
+test('the last five orders the page can send are told once, with what needs none — never where more come before the end, or where there is no limit', async () => {
+  const war = await idleWar(), prev = at(war, 40), g = at(war, 41), sends = (left, turns = null) => ({ left, turns });
+  const news = (s, said = new Set()) => GOAL.newsOf(prev, g, [], { sends: s }, said).fresh.filter(a => a.kind === 'sends');
+  for (const s of [undefined, null, sends(38), sends(6), sends(5, 9), sends(0)]) assert.deepEqual(news(s), [], JSON.stringify(s));
+  const [a, ...more] = news(sends(5)), n = GOAL.alertNotice(a);
+  assert.deepEqual(more, []);
+  assert.equal(n.words.en, '5 actions left to send: no more come in this war. Science, caravans, pacts and votes need none.');
+  assert.equal(n.words.ja, '送れる操作は、あと5回です。この戦争のあいだは増えません。科学・隊商・協定・投票は、数に入りません。');
+  assert.match(GOAL.alertNotice(news(sends(1))[0]).words.en, /^1 action left to send: /);
+  assert.deepEqual([GOAL.WARNING(a), !!n.lead], [false, false], 'a word beside the others, no warning before them');
+  // once a match: the next look, with fewer left, says nothing more
+  assert.deepEqual(news(sends(4), new Set([a.key])), []);
+  // the page asks its own world, and the number is the one the strip of a wide screen begins to count at
+  const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
+  assert.match(src('../demo/src/goalhud.mjs'), /newsOf\(base, g, attacked, \{ canMarch: !!advice\?\.march\?\.ok, sends: advice\?\.sends \?\? null \}, told, owed\)/);
+  assert.equal(Number(/export const QUOTA_LOW = (\d+);/.exec(src('../../permutation-server/web/frontier/app.mjs'))[1]), GOAL.SENDS_LOW);
 });
 
 // ------------------------------------------------------------------ the world council

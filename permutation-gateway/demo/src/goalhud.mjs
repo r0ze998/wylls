@@ -774,7 +774,7 @@ export function takeLateWords(make) {
   late = x;
 }
 /** Whether alert `a` is said with the late words only. */
-const needsLate = a => ['held', 'decides', 'endgame', 'ruin', 'castleIn', 'stoodLost', 'stoodHeld', 'routed'].includes(a.kind) || (a.kind === 'captured' && !!a.late) || ((a.kind === 'dipRival' || a.kind === 'dipChosen') && !!a.last);
+const needsLate = a => ['held', 'decides', 'endgame', 'ruin', 'castleIn', 'stoodLost', 'stoodHeld', 'routed', 'sends'].includes(a.kind) || (a.kind === 'captured' && !!a.late) || ((a.kind === 'dipRival' || a.kind === 'dipChosen') && !!a.last);
 /** Whether alert `a` can be told now: it needs none of the late words, or they are here. */
 export const tellable = a => !!late || !needsLate(a);
 /**
@@ -1804,7 +1804,9 @@ export function stoodGroups(list) {
   }
   return [...out.values()];
 }
-export function goalAlerts(prev, g, attacked = [], { canMarch = false } = {}) {
+/** The orders left at which the page says how many there are (the strip's own number: app.mjs QUOTA_LOW). */
+export const SENDS_LOW = 5;
+export function goalAlerts(prev, g, attacked = [], { canMarch = false, sends = null } = {}) {
   const out = [];
   if (!g || g.posted === null || g.posted === undefined || g.result) return out;
   if (!prev || prev.posted === null || prev.posted === undefined || prev.player !== g.player || prev.posted !== g.posted) return out;
@@ -1856,6 +1858,9 @@ export function goalAlerts(prev, g, attacked = [], { canMarch = false } = {}) {
   //  without a winner ends
   const warLeft = tooLateToHold(g);
   if (warLeft !== null && Number.isInteger(prev.turn) && tooLateToHold(g, prev.turn) === null) out.push({ key: `endgame:${g.posted}`, kind: 'endgame', bell: g.turn, castle: null, left: warLeft, hold: g.rules.holdBells, of: g.war.rules.matchBells });
+  // (lane6) the page's orders of the game day are nearly used up and no day turns before the match is over: once, while there
+  //  are some left to choose for. A phone has no counter of them at all (frontier.css #quota-chip)
+  if (sends && sends.turns === null && sends.left > 0 && sends.left <= SENDS_LOW) out.push({ key: `sends:${g.posted}`, kind: 'sends', bell: g.turn, castle: null, left: sends.left });
   // (lane6, playtest problem 7) the ruins the player's nation dug up: what its village really received, those of one turn
   //  in one notice (the marker's holder reaches every ruin near it at once)
   const dug = new Set(prev.dug ?? dugBy(prev).map(f => f.id)), cache = g.mapChanges?.rules?.ruinCache ?? {};
@@ -2326,7 +2331,7 @@ export function endWarnings(feed, end) {
 }
 /** Whether an alert is a warning (a notice that leads and flashes the card), not a success notice (a capture). */
 export const WARNING = a => a.kind !== 'captured' && a.kind !== 'retaken' && a.kind !== 'dropped' && a.kind !== 'ecoRaid' && a.kind !== 'expPlanted' && a.kind !== 'dipChosen' && a.kind !== 'dipNobody' && a.kind !== 'stoodHeld'
-  && a.kind !== 'held' && a.kind !== 'endgame' && a.kind !== 'ruin' && !(a.kind === 'dipRival' && a.last);
+  && a.kind !== 'held' && a.kind !== 'endgame' && a.kind !== 'sends' && a.kind !== 'ruin' && !(a.kind === 'dipRival' && a.last);
 /** (lane6) A notice that is no warning but may not wait behind one: on a phone, which shows one, "not won yet" goes first. */
 const LEADS = a => WARNING(a) || a.kind === 'held';
 
@@ -4001,7 +4006,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     // (fix-0730-ui: a phone waits for the turn banner — not when the result came with it: no turn banner is written then)
     const cbOnPhone = cbs.length && cbPhone() ? cbs.at(-1) : null;
     if (cbs.length) showCouncil(cbs.at(-1), cbOnPhone && !g.result ? COUNCIL_PHONE_WAIT_MS : 0);
-    const news = newsOf(base, g, attacked, { canMarch: !!advice?.march?.ok }, told, owed), { fresh } = news;
+    const news = newsOf(base, g, attacked, { canMarch: !!advice?.march?.ok, sends: advice?.sends ?? null }, told, owed), { fresh } = news;
     owed = news.owed;
     prevRec = g;
     // (what was compared — and so told — is kept for the next load; written only when it changed: the save is written whole)

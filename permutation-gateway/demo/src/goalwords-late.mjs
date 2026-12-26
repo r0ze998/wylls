@@ -27,6 +27,8 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName }) 
       heldNow: { castles: need => `All ${need} flag castles held long ✓`, marker: hold => `Marker held for ${hold} turns ✓`, result: left => `Keep guarding: the result comes ${whenEn(left)}.` },
       lateCastles: hold => `A castle taken from now on cannot be held for ${hold} turns before the war ends. Held to the end, it counts half in the final ranking.`,
       warnEndgame: (left, hold, of) => `${turnsEn(left)} left: a flag castle taken from now on cannot be held for ${hold} turns before the war ends. If nobody has won by turn ${of}, the nation furthest along one path wins.`,
+      // (lane6: the page sends 38 orders in a war, and only a wide screen counted the last five)
+      sendsLow: k => `${k} action${k === 1 ? '' : 's'} left to send: no more come in this war. Science, caravans, pacts and votes need none.`,
       tookCastleLate: (c, turn, hold) => `You took ${c} (turn ${turnNo(turn)}). The war ends before it can be held for ${hold} turns. Held to the end, it counts half in the final ranking.`,
       // (… and the goods an excavated ruin gives, which arrived without a word)
       goods: { wood: k => `${k} wood`, stone: k => `${k} stone`, gold: k => `${k} gold`, science: k => `${k} science` },
@@ -69,6 +71,7 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName }) 
       heldNow: { castles: need => `旗の城を${need}つとも守り切りました ✓`, marker: hold => `未踏の印を${hold}ターン守り切りました ✓`, result: left => `まだ守り続けてください：${whenJa(left)}結果が出ます。` },
       lateCastles: hold => `いまから取る城は、戦争が終わるまでに${hold}ターン守れません。終わりまで持っていれば、最後の順位で半分に数えます。`,
       warnEndgame: (left, hold, of) => `残り${left}ターン：いまから取る旗の城は、戦争が終わるまでに${hold}ターン守れません。ターン ${of} までにだれも勝たなければ、どれか一つの道でいちばん進んだ国の勝ちです。`,
+      sendsLow: k => `送れる操作は、あと${k}回です。この戦争のあいだは増えません。科学・隊商・協定・投票は、数に入りません。`,
       tookCastleLate: (c, turn, hold) => `${c}を奪いました（ターン ${turnNo(turn)}）。戦争が終わるまでに${hold}ターンは守れません。終わりまで持っていれば、最後の順位で半分に数えます。`,
       goods: { wood: k => `木材${k}`, stone: k => `石材${k}`, gold: k => `金${k}`, science: k => `科学${k}` },
       ruinDug: (list, turn, full, k = 1) => `遺跡${k === 1 ? '' : `${k}つ`}から${list ? `${list}が村に入りました` : '村に入った品はありません'}（ターン ${turnNo(turn)}）。軍勢が未踏の印の近くで掘り当てました。${full ? '蔵がいっぱいで、残りは失われました。' : ''}`,
@@ -111,6 +114,7 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName }) 
     if (a.kind === 'held') return `${t.heldNow.result(a.open.left)}${gap}${a.open.path === 'exploration' ? t.heldNow.marker(a.hold) : t.heldNow.castles(a.need)} ${notWon(a.open, t)}`;
     if (a.kind === 'decides') return notWon(a.open, t);
     if (a.kind === 'endgame') return t.warnEndgame(a.left, a.hold, a.of);
+    if (a.kind === 'sends') return t.sendsLow(a.left);
     if (a.kind === 'captured') return t.tookCastleLate(cn, a.bell, a.hold ?? 20);
     if (a.kind === 'ruin') return t.ruinDug(Object.entries(a.got).filter(([k, v]) => v > 0 && t.goods[k]).map(([k, v]) => t.goods[k](num(v))).join(lang() === 'ja' ? '・' : ', '), a.bell, a.full, a.k);
     if (a.kind === 'castleIn') {
