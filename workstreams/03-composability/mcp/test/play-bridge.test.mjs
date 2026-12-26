@@ -284,18 +284,17 @@ test('P6 the nation: the first start keeps one, it can change until an entry may
   }
 });
 
-test('P7 an answer that does not say whether a transaction left is never told as "refused, not sent"', async () => {
+test('P7 the gateway\'s answer to an entry or a village passes in its own words, with the transaction that it names: which of them say "not sent" is the transport\'s to know; no answer at all is a failure of the network', async () => {
   let answer; const shim = gatewayShim({ call: async () => answer });
   const post = p => shim(`${SHIM_BASE}${p}`, { method: 'POST', body: JSON.stringify({ tx: 'AAAA' }) });
-  for (const [status, body] of [[500, { error: 'boom' }], [500, null], [502, { code: 'Bad' }], [504, { code: 'RelayOutcomeUnknown', error: 'unknown' }], [503, null]]) {
+  // (what a player hears after each of the first four: play-bridge-answers.test.mjs A4)
+  for (const [status, body] of [[500, { error: 'boom' }], [502, { code: 'Bad' }], [504, { code: 'RelayOutcomeUnknown', error: 'unknown', signature: 'its name' }], [503, { error: 'no code' }],
+    [503, { code: 'SponsorBookUnavailable', error: 'x' }], [429, { code: 'SponsorDailyCount', error: 'x' }], [409, { code: 'RelayPending', error: 'x' }], [400, { code: 'BadRequest', error: 'x' }]]) {
     answer = { ok: true, value: { status, body } };
-    for (const p of ['/f/join', '/f/relay']) await assert.rejects(post(p), TypeError, `${p} ${status}`);
+    for (const p of ['/f/join', '/f/relay']) { const r = await post(p); assert.deepEqual([r.status, await r.json()], [status, body], p); }
   }
-  // the gateway's own coded refusals pass as they are: nothing was sent
-  for (const [status, code] of [[503, 'SponsorBookUnavailable'], [429, 'SponsorDailyCount'], [409, 'RelayPending'], [400, 'BadRequest']]) {
-    answer = { ok: true, value: { status, body: { code, error: 'x' } } };
-    assert.deepEqual([(await post('/f/join')).status, (await (await post('/f/join')).json()).code], [status, code]);
-  }
+  answer = { ok: false, error: { code: 'GatewayUnavailable', message: 'x', sent: null } };
+  for (const p of ['/f/join', '/f/relay']) await assert.rejects(post(p), TypeError, p);
   // a read that failed at the gateway is no word on the order either; what the gateway says of itself passes as it is
   const read = async (status, body) => { answer = { ok: true, value: { status, body } }; const r = await shim(`${SHIM_BASE}/f/relay`), { code, retryIn } = await r.json(); return [r.status, code, retryIn]; };
   assert.deepEqual([await read(500, null), await read(503, { code: 'WorldUnavailable', error: 'x', retryIn: 7 }), await read(503, { code: 'OperatorLowFunds', error: 'x' })], [[429, 'RateLimited', 30], [429, 'RateLimited', 7], [503, 'OperatorLowFunds', undefined]]);

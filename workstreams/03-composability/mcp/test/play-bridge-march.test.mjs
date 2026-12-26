@@ -196,6 +196,8 @@ test('M7 a late province: the rule keeps the turn, and says so; what the player 
     }
     const act = await g.ask('play_act', { choice: other(o).id });
     assert.deepEqual([act.did, act.outcome, act.turn], ['act', 'landed', o.turn], JSON.stringify(act));
+    // (with the turn used up there is nothing to look for in it any more)
+    const then = await g.ask('play_options'); assert.deepEqual([then.canActNow, then.askAgainInSecs], [false, undefined], JSON.stringify(then));
   });
 });
 

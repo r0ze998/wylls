@@ -1,0 +1,70 @@
+// (2026-12-26, launch) A player's own orders against what the world shows by now, for the local bridge (src/play-bridge.mjs).
+//
+// Its journal (13-citizens/resident/local/journal.mjs) goes by the answers it got. An answer can be lost, and the world's record
+// follows the chain some seconds late; an entry and a first village are to be seen in that record, whatever was answered. So the
+// bridge asks both: what landed is not asked for again while the record is late, and what the record shows has landed.
+// KEY-FREE, and nothing here is asked of anybody.
+import { enterWorld, OPEN_STATES } from '../../../13-citizens/resident/local/journal.mjs';
+import { MARCH_ORDER } from '../../../13-citizens/resident/local/war.mjs';
+
+/** What landed is in the world's record within that many seconds, as a rule: look again then. */
+export const LOOK_AGAIN_SECS = 30;
+/** So many turns the record may be late; from then on it is told, and played, as it stands. */
+const LATE_TURNS = 2;
+
+const hasEntered = obs => obs.joined === true;
+/** Whether the world itself shows that the order of a journal line landed: the player is in, or its first village stands there. */
+export const shows = (line, obs) => (line?.kind === 'join' && hasEntered(obs))
+  || (line?.order === 'PlaceHome' && !!obs.holding && ['p', 'q', 'site'].every(k => Number(line.fields?.[k]) === Number(obs.holding[k])));
+
+/**
+ * The player's state `st` as an order finds it that somebody asks for now (changed in place, with the observation `obs`):
+ *   * of this world: what the files hold of an earlier one counts no more;
+ *   * an order that was given up as lost, and that the world shows, has landed;
+ *   * an entry has used up no turn. The world counts none as the turn's order, and the runner leaves the turn open after one that
+ *     landed at once: so is it after one that is seen to have landed later. (It is a player's first order: nothing else went before);
+ *   * nor have tries that never left. A resident that decides by itself lets a turn go after three of them; here somebody asked,
+ *     and what kept the order back has its own wait.
+ */
+export function asItIs(st, obs) {
+  enterWorld(st, `${obs.seasonId}:${obs.genesisTs}`);   // (the runner's own word for a world)
+  const lines = Object.values(st.journal);
+  for (const l of lines) if (l.state === 'not-sent') l.attempts = 0;
+  // (of several tries the last one, when no other is known to have landed, or may still)
+  for (const kind of ['join', 'home']) {
+    const its = lines.filter(l => l.kind === kind && shows(l, obs)), lost = its.findLast(l => l.state === 'expired-unknown');
+    if (lost && !its.some(l => l.state === 'landed' || OPEN_STATES.includes(l.state))) lost.state = 'landed';
+  }
+  if (hasEntered(obs) && lines.every(l => l.kind === 'join')) st.lastActBell = -1;
+  return st;
+}
+
+/** An entry or a first village that landed and that the world's record does not show yet, in words; null when there is none. */
+export function notShownYet(st, obs) {
+  const l = Object.values(st.journal).find(x => x.state === 'landed' && obs.bell - x.bell < LATE_TURNS
+    && ((x.kind === 'join' && !hasEntered(obs)) || (x.order === 'PlaceHome' && hasEntered(obs) && !obs.holding)));
+  if (!l) return null;
+  return `${l.kind === 'join' ? 'your entry landed' : 'your first village was founded'} in turn ${l.bell}; the world's record does not show it yet: look again in half a minute`;
+}
+
+/**
+ * What comes after an entry that left, or that may have, and when to look; nothing for one that did not. `taken`: the relay took
+ * it and named its transaction. (The operator keeps a place among the day's first villages for whoever enters, for ten minutes:
+ * permutation-gateway join-sponsor.mjs VILLAGE_ROOM_SECS.)
+ */
+export function entryNext(outcome, taken = false) {
+  const village = 'Your first village can go in this same turn: look again (play_options) in half a minute and choose its place. Do it within 10 minutes; later the first villages that the operator pays for today may be used up.';
+  if (outcome === 'landed') return { next: `You are in. ${village}`, askAgainInSecs: LOOK_AGAIN_SECS };
+  if (outcome === 'unknown') return { next: `${taken ? 'The operator\'s relay took your entry, and the chain has not confirmed it yet' : 'Whether your entry left is not known yet'}: play_status says "entered": true once you are in. ${village}`, askAgainInSecs: LOOK_AGAIN_SECS };
+  return {};
+}
+
+/**
+ * What `expired-unknown` means for this order: nobody saw it land, and it cannot land any more. `named`: an answer named its
+ * transaction, so the chain was asked. (What became of a march is told among the marches.)
+ */
+export function lostSays(line, named) {
+  if (line.state !== 'expired-unknown' || line.order === MARCH_ORDER) return {};
+  return { says: named ? 'no landing was seen, and it cannot land any more'
+    : `its answer was lost, so nobody could look for it. It cannot land any more, but it may have landed: ${line.kind === 'join' ? '"entered" shows it' : 'your village and its stores show it'}` };
+}
