@@ -920,7 +920,7 @@ impl BeaconDuty {
                         .then_some((p, ar))
                 })
                 .collect();
-            let mut any = false;
+            let mut hole = None;
             for (b, acct) in bells.zip(an_got) {
                 read.entry(b).or_default().push(r);
                 if anchor_info(t, b, r, acct).is_some() {
@@ -932,12 +932,15 @@ impl BeaconDuty {
                 {
                     continue;
                 }
-                any = true;
+                hole.get_or_insert(b);
                 missing.entry(b).or_default().push(r);
             }
-            if !any {
-                self.wanted.remove(&r);
-            }
+            // (the next time from here on: a duty that needs an earlier one
+            // asks for it again)
+            match hole {
+                Some(b) => self.wanted.insert(r, b),
+                None => self.wanted.remove(&r),
+            };
         }
         let chunks = self.chunks();
         let bits = |c: &[u8], f: &dyn Fn(u8) -> bool| {
@@ -1714,8 +1717,8 @@ mod tests {
             );
             assert_eq!(
                 duty.wanted.get(&3),
-                Some(&50),
-                "kept until a read finds no hole"
+                Some(&53),
+                "from its first hole on, until a read finds none"
             );
             assert!(!duty.wanted.contains_key(&7), "the window's own bell");
             let behind: Vec<String> = engine
