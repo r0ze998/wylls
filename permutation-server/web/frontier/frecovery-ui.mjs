@@ -227,12 +227,12 @@ function answer(plate = false) {
   const nation = P.factionName(back.nation), anew = P.kept() !== null;
   return html`<p class="${cls}" role="status" data-recovery-file="${back.home ? 'village' : 'nobody-home'}"><strong>${back.home ? L`${nameOf(back.home)}（${nation}）に戻りますか？` : L`${nation}の住民に戻りますか？いまは村がありません。`}</strong></p>
     ${line(anew ? L`開いたあと、「この端末で動かす」を押すと、この端末から動かせます。そのとき前の端末（またはブラウザ）は、見るだけになります。` : L`戻ると、この端末から動かせます。前の端末（またはブラウザ）は、見るだけになります。`)}
-    ${line(L`このファイルを作った人や、前の端末を持っている人も、この村を動かせます。端末を手放すときは、そのブラウザの WYLLS のデータを消してください。`)}
+    ${line(back.home ? L`このファイルを作った人や、前の端末を持っている人も、この村を動かせます。端末を手放すときは、そのブラウザの WYLLS のデータを消してください。` : L`このファイルを作った人や、前の端末を持っている人も、この住民を動かせます。端末を手放すときは、そのブラウザの WYLLS のデータを消してください。`)}
     ${back.page === null ? '' : html`<p class="callout" data-recovery-page="other">${back.page ? L`このファイルは、別のアドレス（${back.page}）で保存されました。覚えのないアドレスなら、この村は、ほかの人にも動かせるかもしれません。` : L`このファイルを保存したアドレスは、読めませんでした。自分で保存した覚えのないファイルなら、この村は、ほかの人にも動かせるかもしれません。`}</p>`}
     ${line(L`名前や地図の印、メモは、前のブラウザに残ります。`)}
     ${own() ? line(L`いま開いている村も、このブラウザに残ります。村のタブの「この村の鍵」から開けます。`) : ''}
     ${back.wait ? refused('RecoveryWait') : ''}
-    <div class="actions">${button('back', back.going ? L`戻っています…` : L`この村に戻る`, { cls: plate ? 'btn primary nc-btn' : 'btn primary', ic: 'home', off: !!back.going })}${button('stop', L`やめる`, { cls: small, off: !!back.going })}</div>`;
+    <div class="actions">${button('back', back.going ? L`戻っています…` : back.home ? L`この村に戻る` : L`この住民に戻る`, { cls: plate ? 'btn primary nc-btn' : 'btn primary', ic: 'home', off: !!back.going })}${button('stop', L`やめる`, { cls: small, off: !!back.going })}</div>`;
 }
 
 // ------------------------------------------------------------------ the places on the page

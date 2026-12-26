@@ -240,7 +240,7 @@ test('a file that cannot be used: why, in a sentence; what is wrong with the fil
   // stopped while it was being looked at: the late answer opens nothing
   let go; const me = w.me; w.me = a => new Promise(r => { go = () => r(me(a)); }); p.do('open'); choose(await fileOf(v)); await until('it asks', () => go); p.do('stop'); go(); await new Promise(r => setTimeout(r, 20)); assert.equal(p.at.panel(), null); w.me = me;
   // a player whose village is gone comes back all the same
-  w.join(v, address('P'), null); await p.choose('open', await fileOf(v)); assert.match(see(p.at.panel), /の住民に戻りますか？いまは村がありません。/); p.do('stop');
+  w.join(v, address('P'), null); await p.choose('open', await fileOf(v)); { const t = see(p.at.panel); assert.match(t, /の住民に戻りますか？いまは村がありません。/); assert.match(t, /この住民に戻る/); assert.doesNotMatch(t, /この村/, 'there is none'); } p.do('stop');
 });
 
 test('a file from somewhere else: the address is shown as text, with what it can mean; it can be used all the same', async () => {
