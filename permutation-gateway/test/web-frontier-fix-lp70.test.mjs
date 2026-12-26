@@ -202,7 +202,8 @@ test('Q-LP70-3 the doctrine line and the drilled stance\'s tag carry DOCTRINES_V
 
 test('Q-LP70-3 the stance buttons: only the nation\'s drilled stance carries the tag, in the pictures and in the compare table', () => {
   setLang('ja');
-  const tags = h => [...String(h).matchAll(/data-v="(\d)">[\s\S]*?<\/button>/g)].map(m => (/class="pick-drill">([^<]+)</.exec(m[0]) ?? [])[1] ?? null);
+  // (the long English tag stands on two lines, p3-marchcard-phone-readability: read as one)
+  const tags = h => [...String(h).replaceAll('<br>', ' ').matchAll(/data-v="(\d)">[\s\S]*?<\/button>/g)].map(m => (/class="pick-drill">([^<]+)</.exec(m[0]) ?? [])[1] ?? null);
   assert.deepEqual(tags(MC.stancePicks(0, { faction: 0 })), [null, null, null, '教義 +10%']);
   assert.deepEqual(tags(MC.stancePicks(0, { faction: 2 })), [null, '教義 +10.25%', null, null]);
   assert.deepEqual(tags(MC.stancePicks(0, { faction: 3 })), [null, null, '教義 +5%', null]);

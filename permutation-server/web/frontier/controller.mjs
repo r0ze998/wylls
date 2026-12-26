@@ -1016,6 +1016,15 @@ export function hostProvinces(meRecord, home = null) {
   return out;
 }
 /**
+ * (lane6) The provinces the page still holds with a host of the viewer's in the copy although its record, just read (`FS.hostPlaces`), names none there: the
+ * host marched off or was beaten, and nothing else reads such a province again. The old copy went on listing it: for 4 to 14 turns "Check your host's
+ * readiness" was the next step for an army that was gone, and it could be picked for a march. One more read, and the copy is the province's own again.
+ */
+export function leftProvinces(FS) {
+  const own = FS.holdings ?? [], named = new Set([...own, ...(FS.hostPlaces?.places ?? [])].map(x => `${x.p},${x.q}`)), bell = FS.nowBell ?? 0;
+  return [...(FS.provinces ?? [])].filter(([key, env]) => env?.province && !named.has(key) && own.some(h => hostsIn(env.province, h, bell).length)).map(([, env]) => ({ p: env.province.p, q: env.province.q }));
+}
+/**
  * The seed source a SettleExplore/SettleTicket may name for a bell-region
  * record: `{archived: true}` once archived, else `{nonce}` of a cache still
  * present whose round is THE anchor's S and whose A is THE anchor's; null
@@ -2350,7 +2359,7 @@ export async function refresh() {
     //  home province too — kept for the screen, which lists hosts only from the provinces the page HOLDS: a province
     //  named here and not held is "not read", not "no host". Nothing more is read for it; `ctx`: the context it was read under.)
     if (me.ok) FS.hostPlaces = { places: hostProvinces(me.record, null), ctx: contextSeq, world };
-    if (me.ok) for (const pq of hostProvinces(me.record, h ? { p: h.p, q: h.q } : null)) { await loadEnvelope(pq.p, pq.q); if (!currentViewer()) return; }
+    if (me.ok) for (const pq of [...hostProvinces(me.record, h ? { p: h.p, q: h.q } : null), ...leftProvinces(FS)]) { await loadEnvelope(pq.p, pq.q); if (!currentViewer()) return; }
     // SettleExplore is offered once the explore bell's seed is readable.
     FS.exploreSeedReady = false;
     // (2026-11-17, ⑦, corrected: under startPlay's setter this line takes back only a `true` written from outside — a

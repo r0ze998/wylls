@@ -28,7 +28,6 @@ const SHOTS = process.env.SHOTS ?? null, FIRST = Number(process.env.PORT ?? 0), 
 const STRICT = !!process.env.STRICT, KNOWN = [
   /^(entry|entry-open|line-\d|card-\d): shares its place with the page's key/,   // frontier.css .away-entry: the line and the notice stand among a phone's map keys
   /^opened: .* behind the closed fold$/,                               // app.mjs awayPump: the summary's head is the oldest of its notices
-  /: a word on two lines: .*\(no village-read\)$/,                     // hud/feed.mjs: the notices do not have the class yet
 ];
 const SCENES = ['losses', 'unknown', 'results', 'refused'], relays = {};
 let srv, browser, me;
@@ -218,19 +217,30 @@ describe('the summary of what happened while away', { concurrency: 6 }, () => { 
     assert.deepEqual([head.mode, head.failed, head.bad], { unknown: ['otherWallet', true, 2], results: ['sinceConfirmed', false, 0] }[scene] ?? ['firstOnDevice', false, 0]);
     await page.waitForTimeout(600);
     const press = async l => (phone ? l.tap() : l.click());
+    // The notices are at rest: none fades in or out, no battle is on the map, and no turn is played back. A playback dims them all to
+    // 0.12 on purpose (hud/playquiet.mjs, html[data-playback], owner Q-W16L-1 (a)) and goes on after its battle: read then, a word's
+    // "ground" is the map behind it, and the same notice passed (4.52) or failed (4.43) by where its lines broke.
+    const rest = () => document.body.dataset.fxPiece !== 'battle' && document.documentElement.dataset.playback === undefined && !document.querySelector('#feed > .leaving') && !['feed', 'away-entry'].some(i => document.getElementById(i)?.getAnimations({ subtree: true }).some(a => a.playState === 'running' && a.effect.getTiming().iterations < 9));
+    /** What `read` gives, read at rest from its first word to its picture: read again when a playback began meanwhile. */
+    const atRest = async read => {
+      for (let i = 0; i < 5; i++) { await until(page, rest, 30_000); await page.waitForTimeout(60); const x = await read(); if (await page.evaluate(rest)) return x; }
+      throw new Error('the notices were not at rest for one whole reading');
+    };
     const look = async (label, sel, { line = false } = {}) => {
-      // (a notice fades in, and the one before it out; while a battle plays on the map the page dims them all)
-      await until(page, () => document.body.dataset.fxPiece !== 'battle' && !document.querySelector('#feed > .leaving') && !['feed', 'away-entry'].some(i => document.getElementById(i)?.getAnimations({ subtree: true }).some(a => a.playState === 'running' && a.effect.getTiming().iterations < 9)), 30_000); await page.waitForTimeout(60);
-      const m = await page.evaluate(measure, [sel, min, line]);
+      const m = await atRest(() => page.evaluate(measure, [sel, min, line]));
       if (!m) { faults.push(`${label}: not on the screen`); return; }
       // (a picture of the box alone; faint words are read again: a notice still fading in is not a fault, one that stays faint is)
       let boxes = [], read = [];
       for (let i = 0; !line && i < 4; i++) {
         if (i) await page.waitForTimeout(1200);
-        boxes = await page.evaluate(inkNow, sel); if (!boxes.length) continue;
-        const x = Math.max(0, Math.min(...boxes.map(b => b.x)) - 14), y = Math.max(0, Math.min(...boxes.map(b => b.y)) - 14), clip = { x, y, width: Math.min(width, Math.max(...boxes.map(b => b.x + b.w)) + 14) - x, height: Math.min(height, Math.max(...boxes.map(b => b.y + b.h)) + 14) - y };
-        const png = await page.screenshot({ clip, ...(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${scene}-${label}.png` } : {}) });
-        read = await contrast(blank, png, boxes.map(b => ({ ...b, x: b.x - x, y: b.y - y })), scale);
+        let png = null, at = null;
+        [boxes, png, at] = await atRest(async () => {
+          const bs = await page.evaluate(inkNow, sel); if (!bs.length) return [bs, null, null];
+          const x = Math.max(0, Math.min(...bs.map(b => b.x)) - 14), y = Math.max(0, Math.min(...bs.map(b => b.y)) - 14), clip = { x, y, width: Math.min(width, Math.max(...bs.map(b => b.x + b.w)) + 14) - x, height: Math.min(height, Math.max(...bs.map(b => b.y + b.h)) + 14) - y };
+          return [bs, await page.screenshot({ clip, ...(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${scene}-${label}.png` } : {}) }), { x, y }];
+        });
+        if (!boxes.length) continue;
+        read = await contrast(blank, png, boxes.map(b => ({ ...b, x: b.x - at.x, y: b.y - at.y })), scale);
         if (read.every(c => c.ratio >= 4.5)) break;
       }
       log[label] = { ...m, contrast: read };

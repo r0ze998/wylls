@@ -184,16 +184,16 @@ export function upkeepPaidAgain(FS, horizon) {
 
 /**
  * (fix-loop24) What a standing host (state 1) waits for once its province has caught up with the turn, from its own
- * record alone: `{why: 'resting', turn}` before its ready turn, `{why: 'stamina', turn, stamina}` short of the stamina a
- * departure takes (the rule of keephand.mjs waitOf), or null — it may march then.
+ * record alone, by the rule of keephand.mjs waitOf — the later of two turns: `{why: 'resting', turn}` its ready turn,
+ * `{why: 'stamina', turn, stamina}` the turn it has the stamina a departure takes; or null — it may march then.
  */
 export function settledWait(FS, r) {
   const bell = FS?.nowBell ?? 0;
   if (!r || r.state !== 1) return null;
-  if (Number.isInteger(r.readyBell) && bell < r.readyBell) return { why: 'resting', turn: r.readyBell, stamina: null };
-  const st = Number(r.stamina);
-  if (Number.isFinite(st) && st < DEPART_STAMINA) return { why: 'stamina', turn: Math.max(bell + DEPART_STAMINA - st, Number.isInteger(r.readyBell) ? r.readyBell : 0), stamina: st };
-  return null;
+  // (lane6, 2026-12-26: the later of the two turns, as keephand.mjs waitOf — a host that rests until 36 with 28 of 74 stamina may march at 81)
+  const st = Number(r.stamina), rest = Number.isInteger(r.readyBell) ? r.readyBell : 0, back = bell + (Number.isFinite(st) ? Math.max(0, DEPART_STAMINA - st) : 0);
+  if (bell < rest && rest >= back) return { why: 'resting', turn: rest, stamina: null };
+  return back > bell ? { why: 'stamina', turn: back, stamina: st } : null;
 }
 
 /**
@@ -308,7 +308,9 @@ const waitKey = (x, a) => [x.kind, a.act ?? a.dg, a.data?.item ?? a.data?.tech ?
 function outlookDo(x) {
   const acts = outlookActs(x);
   if (!acts.length) return '';
-  return html`<span class="waitp-do">${acts.map(a => html`<button type="button" class="btn small waitp-do-b" ${raw(a.act ? `data-act="${String(a.act).replace(/[^\w-]/g, '')}"` : `data-dg-act="${String(a.dg).replace(/[^\w-]/g, '')}"`)} ${dataAttrs(a.data)} data-wait-do="${x.kind}" data-wait-key="${waitKey(x, a)}">${a.label}</button>`)}</span>`;
+  // (p3-waitpanel-phone-readability: `waitp-go` for its 44 px on a phone, frontier.css — they were 32 —; a box around each
+  //  press keeps it as wide as its words, for that class is as wide as what holds it)
+  return html`<span class="waitp-do">${acts.map(a => html`<span><button type="button" class="btn small waitp-do-b waitp-go" ${raw(a.act ? `data-act="${String(a.act).replace(/[^\w-]/g, '')}"` : `data-dg-act="${String(a.dg).replace(/[^\w-]/g, '')}"`)} ${dataAttrs(a.data)} data-wait-do="${x.kind}" data-wait-key="${waitKey(x, a)}">${a.label}</button></span>`)}</span>`;
 }
 
 const dataAttrs = d => raw(Object.entries(d ?? {}).map(([k, v]) => `data-${String(k).replace(/[^\w-]/g, '')}="${String(v).replace(/[^\w.,:-]/g, '')}"`).join(' '));
@@ -320,12 +322,14 @@ const dataAttrs = d => raw(Object.entries(d ?? {}).map(([k, v]) => `data-${Strin
  */
 export function renderWaitPanel(FS, model, { open = waitOpen(FS) } = {}) {
   if (!model) return '';
+  // (p3-waitpanel-phone-readability: `village-read` is borrowed for its one rule, no Japanese word broken over two lines,
+  //  people/leaders.css)
   // (fix-lp84 LP84-3: the finished game — the guide's own words and press, screens/onboarding.mjs endedGuide; game-over-trim,
   //  owner Q-V785-1 ★: its heading and Play again only, no "This world's game is over. Orders still go through …" line)
   if (model.ended) {
     const head = html`<h2 class="waitp-h" id="waitp-h"><button type="button" class="waitp-tab" data-act="wait-toggle" aria-expanded="${open ? 'true' : 'false'}" aria-controls="waitp-body">${icon('hourglass')}<span>${L`待つあいだに`}</span>${icon('chevron', 'waitp-mark')}</button></h2>`;
     const title = model.ended === 'won' ? L`勝利：ゲームは終わりました` : L`敗北：ゲームは終わりました`;
-    return html`<section class="waitp${open ? '' : ' waitp-closed'}" aria-labelledby="waitp-h" data-wait-panel="${open ? 'open' : 'closed'}" data-wait-ended="${model.ended}">${head}<div class="waitp-body" id="waitp-body" ${raw(open ? '' : 'hidden')}><p><strong>${title}</strong></p><p><button type="button" class="btn small primary" data-act="demo-again">${L`もう一度遊ぶ`}</button></p></div></section>`;
+    return html`<section class="waitp village-read${open ? '' : ' waitp-closed'}" aria-labelledby="waitp-h" data-wait-panel="${open ? 'open' : 'closed'}" data-wait-ended="${model.ended}">${head}<div class="waitp-body" id="waitp-body" ${raw(open ? '' : 'hidden')}><p><strong>${title}</strong></p><p><button type="button" class="btn small primary" data-act="demo-again">${L`もう一度遊ぶ`}</button></p></div></section>`;
   }
   // (ui-trim-1217, owner r0ze 2026-12-17: never 「いま待っているものはありません。」 — and no panel at all while that line and
   //  the guide's step, which the top strip and the next-step button already show, were all it had; "Looking ahead" and
@@ -343,5 +347,5 @@ export function renderWaitPanel(FS, model, { open = waitOpen(FS) } = {}) {
     return html`<li><button type="button" class="waitp-go" data-act="${s.act}" ${dataAttrs(s.data)} data-wait-suggest="${s.id}">${icon(SUGGEST_ICON[s.id] ?? 'next', 'waitp-ic')}<span class="waitp-go-t"><strong>${t.label}</strong><span class="waitp-note">${t.note}</span></span></button></li>`;
   })}</ul>` : '';
   // (folded: the body stays in the document, hidden, so the button's aria-controls always names an element)
-  return html`<section class="waitp${open ? '' : ' waitp-closed'}" aria-labelledby="waitp-h" data-wait-panel="${open ? 'open' : 'closed'}">${head}<div class="waitp-body" id="waitp-body" ${raw(open ? '' : 'hidden')}>${timers}${guide}${ahead}${sugg}</div></section>`;
+  return html`<section class="waitp village-read${open ? '' : ' waitp-closed'}" aria-labelledby="waitp-h" data-wait-panel="${open ? 'open' : 'closed'}">${head}<div class="waitp-body" id="waitp-body" ${raw(open ? '' : 'hidden')}>${timers}${guide}${ahead}${sugg}</div></section>`;
 }

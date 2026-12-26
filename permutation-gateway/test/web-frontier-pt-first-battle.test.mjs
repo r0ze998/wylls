@@ -169,7 +169,7 @@ test('the panel: always there, folded by a real button (aria-expanded / aria-con
   const s = fs({ extra: { marches: [{ entry: { arriveBell: 13 }, facts: { pipeline: 'pending' }, dest: { p: 3, q: 0, tile: 33 } }] } });
   const m = WP.waitModel(s, { offer: { kind: 'practice' } });
   const open = String(WP.renderWaitPanel(s, m));
-  assert.match(open, /<section class="waitp" aria-labelledby="waitp-h" data-wait-panel="open"><h2 class="waitp-h" id="waitp-h"><button type="button" class="waitp-tab" data-act="wait-toggle" aria-expanded="true" aria-controls="waitp-body">/);
+  assert.match(open, /<section class="waitp village-read" aria-labelledby="waitp-h" data-wait-panel="open"><h2 class="waitp-h" id="waitp-h"><button type="button" class="waitp-tab" data-act="wait-toggle" aria-expanded="true" aria-controls="waitp-body">/);
   assert.match(open, /<div class="waitp-body" id="waitp-body" ?>/);
   assert.match(open, /data-wait-timer="report"/);
   assert.match(open, /data-act="practice-first"[^>]*data-wait-suggest="practice"/);

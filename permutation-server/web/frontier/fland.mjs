@@ -263,6 +263,9 @@ const I64_MAX = 0x7fffffffffffffffn;
 const clampBig = (n, min, max) => n < min ? min : n > max ? max : n;
 /** Economic dormancy still uses Holding::DORMANT_AFTER, not the season's lifecycle timer. */
 export const ECONOMIC_DORMANT_SECS = 5 * 86400;
+/** S1: the store the workshops fill, what a copy makes an hour, and what each arm uses (permutation-rules holding.rs CONVERSION_INPUTS). */
+const ARMS_SLOT = RESOURCE_ORDER.indexOf(WORKSHOP.resource), WORKSHOP_MILLI = BigInt(WORKSHOP.perHour) * 1000n;
+const WORKSHOP_INPUTS = [[RESOURCE_ORDER.indexOf('Ore'), BigInt(WORKSHOP.orePerArm)], [RESOURCE_ORDER.indexOf('Wood'), BigInt(WORKSHOP.woodPerArm)]];
 
 function settleAccrual(a, t) {
   if (t <= a.t0) return 0n;
@@ -300,14 +303,62 @@ export function projectedHolding(holding, now) {
   if (time < h.stores[0].t0) return h;
   const dorm = holding.lastOwnerAction === undefined ? null : BigInt(holding.lastOwnerAction)+BigInt(ECONOMIC_DORMANT_SECS);
   const settle = t => { for (let i=0;i<h.stores.length;i++) { const short = settleAccrual(h.stores[i],t); if(i===0) h.foodShortfall = clampBig(h.foodShortfall+short,0n,I64_MAX); } };
-  const rates = t => { for(let i=0;i<h.stores.length;i++) { const prod=BigInt(prodRateWith(techs,i,Number(clampBig(h.production[i],0n,1000000n)))); h.stores[i].rate=(dorm!==null && t>=dorm ? prod/2n : prod)-clampBig(h.upkeep[i],0n,100000000000n); } };
+  // (lane6: every rate as the rules' Holding sets it — holding.rs net_rate, full_rates, limited_rates, lent_arms, dry_after,
+  //  dry_at. The page set production − upkeep alone after a completion or dormancy, so a village with workshops was shown
+  //  the ore and wood they use up as its own to spend. A holding that makes no arms gets the plain net rates, as before.)
+  const asleep = t => dorm!==null && t>=dorm;
+  const net = (i,sleeps) => { const prod=BigInt(prodRateWith(techs,i,Number(clampBig(h.production[i],0n,1000000n)))); return (sleeps ? prod/2n : prod)-clampBig(h.upkeep[i],0n,100000000000n); };
+  const works = Math.max(ARMS_SLOT,...WORKSHOP_INPUTS.map(([i])=>i))<h.stores.length;
+  const arms = () => works ? clampBig(h.production[ARMS_SLOT] ?? 0n,0n,1000000n) : 0n;
+  const ownArms = () => { const own=arms()-BigInt(Number(holding.lentWorkshops ?? 0))*WORKSHOP_MILLI; return own>0n ? own : 0n; };
+  const made = sleeps => sleeps ? ownArms()/2n : ownArms();
+  /** Every store's rate with the workshops at `share` / 10,000 of full speed. */
+  const ratesAt = (sleeps,share) => {
+    const r=h.stores.map((_,i)=>net(i,sleeps)), out=made(sleeps);
+    if(!works) return r;
+    for(const [i,per] of WORKSHOP_INPUTS) r[i]-=out*per*share/10000n;
+    r[ARMS_SLOT]-=out-out*share/10000n;
+    r[ARMS_SLOT]-=(sleeps ? arms()/2n : arms())-out;   // the lent copies' share
+    return r;
+  };
+  const full = sleeps => ratesAt(sleeps,10000n);
+  /** … at the share the scarcer input's own production sustains. */
+  const limited = sleeps => {
+    const out=made(sleeps);
+    let share=10000n;
+    if(out>0n) for(const [i,per] of WORKSHOP_INPUTS) { const own=net(i,sleeps), s=(own>0n ? own : 0n)*10000n/(out*per); if(s<share) share=s; }
+    return ratesAt(sleeps,share);
+  };
+  /** Whole seconds until the first input would fall below 0 at rates `r`; null when none falls. */
+  const dryIn = r => {
+    let first=null;
+    if(ownArms()>0n) for(const [i] of WORKSHOP_INPUTS) if(r[i]<0n) {
+      const a=h.stores[i], secs=clampBig(((a.value>0n ? a.value : 0n)*3600n+a.frac)/-r[i],0n,I64_MAX);
+      if(first===null || secs<first) first=secs;
+    }
+    return first;
+  };
+  /** When workshops at full speed run an input dry; null when they make nothing, run limited already, or none falls. */
+  const dryAt = () => {
+    const t=h.stores[0].t0;
+    if(made(asleep(t))<=0n) return null;
+    const r=full(asleep(t)), secs=h.stores.some((a,i)=>a.rate!==r[i]) ? null : dryIn(r);
+    return secs===null ? null : t+secs;
+  };
+  const setRates = r => { for(let i=0;i<h.stores.length;i++) h.stores[i].rate=r[i]; };
+  const rates = t => { const r=full(asleep(t)); setRates(dryIn(r)===0n ? limited(asleep(t)) : r); };
   while (true) {
     const t0=h.stores[0].t0;
     const due=h.queue.map((q,i)=>({q,i})).filter(({q})=>q && [1,2,3].includes(q.kind) && BigInt(q.doneAt)>0n && BigInt(q.doneAt)<=time)
       .sort((a,b)=>Number(BigInt(a.q.doneAt)-BigInt(b.q.doneAt)) || a.i-b.i);
     const next=due.length ? (BigInt(due[0].q.doneAt)>t0 ? BigInt(due[0].q.doneAt) : t0) : null;
-    if(dorm!==null && dorm>t0 && dorm<=time && (next===null || dorm<next)) { settle(dorm); rates(dorm); continue; }
-    if(next===null) break;
+    // (Holding::settle: whichever comes first; at one time a completion, then dormancy, then an input run dry)
+    const sleepDue=dorm!==null && dorm>t0 && dorm<=time, dryT=dryAt(), dry=dryT!==null && dryT<=time ? dryT : null, dryBefore=t=>dry!==null && dry<t;
+    if(next===null || (sleepDue && dorm<next) || dryBefore(next)) {
+      if(sleepDue && !dryBefore(dorm)) { settle(dorm); rates(dorm); continue; }
+      if(dry!==null) { settle(dry); setRates(limited(asleep(dry))); continue; }
+      break;
+    }
     settle(next);
     const oldTier=Number(h.tier ?? 0);
     for(const {q,i} of due.filter(({q})=>BigInt(q.doneAt)<=next)) {

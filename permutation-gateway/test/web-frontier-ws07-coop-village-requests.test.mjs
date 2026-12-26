@@ -34,7 +34,7 @@ test('villageRequests: this world and this village only, in 01\'s words; not rea
     req({ id: 'other-village', to: { p: 2, q: -1, site: 3, gen: 5 } }), req({ id: 'other-site', to: { p: 2, q: -1, site: 1, gen: 4 } }),
     req({ id: 'old-season', ctx: { programId: PROG, seasonId: '6' } }), req({ id: 'other-program', ctx: { programId: 'Othr1111111111111111111111111111111111111', seasonId: '7' } }),
   ] };
-  assert.deepEqual(CB.villageRequests(FS(), b, v).lines, ['この村あての依頼 3 件（受付中 2）', '依頼量に届いた（下限で証明）1・判定できない 1・届かなかった 0・まだ隊商がない 1']);
+  assert.deepEqual(CB.villageRequests(FS(), b, v).lines, ['この村あての依頼 3 件（受付中 2）', '依頼量に届いた（下限で証明）1・判定できない\u00a01・届かなかった\u00a00・まだ隊商がない\u00a01']);
   // not available (another Season, no village): nothing is said under the button
   assert.equal(CB.villageRequests(FS({ season: { seasonId: 8n } }), b, v), null);
   assert.equal(CB.villageRequests(FS({ holdings: [] }), b, v), null);
@@ -50,7 +50,7 @@ test('a board whose config names no program counts nothing (cannot be checked); 
 
 test('a fulfilment status that is not one of 01\'s four is counted as cannot be judged, never dropped or reached', () => {
   const v = { read: 'ok', requests: [req({ id: 'a', fulfilment: { status: 'fulfilled' } }), req({ id: 'b', fulfilment: { status: 'something-new' } }), req({ id: 'c', fulfilment: { status: '' } })] };
-  assert.deepEqual(CB.villageRequests(FS(), board(cfg('7')), v).lines, ['この村あての依頼 3 件（受付中 3）', '依頼量に届いた（下限で証明）1・判定できない 2・届かなかった 0・まだ隊商がない 0']);
+  assert.deepEqual(CB.villageRequests(FS(), board(cfg('7')), v).lines, ['この村あての依頼 3 件（受付中 3）', '依頼量に届いた（下限で証明）1・判定できない\u00a02・届かなかった\u00a00・まだ隊商がない\u00a00']);
 });
 
 test('the card: the view is read when the card asks, said under the button, and an older or other-world answer is dropped', async () => {
@@ -89,7 +89,7 @@ test('the sends: counted by 01\'s outcome; anything not known stays not known; n
     req({ id: 'other-village', to: { p: 9, q: 9, site: 1, gen: 1 }, sendings: [z('landed')] }),
   ] };
   const lines = CB.villageRequests(FS(), board(cfg('7')), v).lines;
-  assert.equal(lines[2], '送信 7：記録された 1・断られた 1・期限切れ 1・確かめが要る 2・まだ確かめられない 2');
+  assert.equal(lines[2], '送信\u00a07：記録された\u00a01・断られた\u00a01・期限切れ\u00a01・確かめが要る\u00a02・まだ確かめられない\u00a02');
   assert.equal(CB.villageRequests(FS(), board(cfg('7')), { read: 'ok', requests: [req()] }).lines.length, 2, 'no sends: no line');
 });
 

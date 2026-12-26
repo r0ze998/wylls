@@ -187,6 +187,16 @@ test('"Provinces held" is the standings record: six nations, the viewer\'s marke
   assert.doesNotMatch(plain(P.renderStrip(m)), /prototype|sample/i);
 });
 
+test('"Provinces held" with longer counts ends before the turn dial: the "You" tag and the chevron give way, no figure and no name', () => {
+  const model = counts => ({ bell: 5, final: false, total: 0, rows: counts.map((provinces, faction) => ({ faction, provinces, mine: faction === 3, lead: false })) });
+  const two = String(P.renderStrip(model([10, 99, 10, 10, 10, 10]))), counts = [128, 977, 310, 284, 542, 100], three = String(P.renderStrip(model(counts)));
+  assert.match(two, /class="ps-you"/); assert.match(two, /class="ps-go"/);
+  assert.doesNotMatch(three, /ps-you|ps-go/);
+  assert.match(three, /class="ps-n kh-n3 ps-mine"/, 'the gold ring still marks the viewer\'s nation');
+  assert.equal(three.match(/class="ps-name"/g).length, 6);
+  assert.deepEqual([...three.matchAll(/class="ps-v num">(\d+)</g)].map(m => Number(m[1])), counts);
+});
+
 test('the season-end card stands only when the records say so: the pool final after Tally and Finalize, or the final standings', () => {
   const over = extra => ({ ...fs({ bell: 96 }), ...extra });
   assert.equal(P.seasonEndModel(fs({ bell: 95, extra: { prize: POOL_FINAL } })), null, 'not before the season\'s end');
