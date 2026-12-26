@@ -338,6 +338,13 @@ test('A14 the world does not answer just then: each play tool says so and that n
   assert.deepEqual(g.handed, []); g.op.fetch = fetch; assert.equal((await tell(b, 'play_act', { choice })).outcome, 'landed');
 }));
 
+test('A14b the public server itself does not answer when a client starts: each play tool says that it was the server, and that nothing was sent', () => run({}, async g => {
+  const p = g.player('a', RICH); g.bridge(p); const choice = await act(g), b = g.bridge(p), inner = globalThis.fetch;
+  globalThis.fetch = async (url, init) => (new URL(String(url)).pathname === '/public/mcp' ? new Response('', { status: 503 }) : inner(url, init));
+  for (const [name, args] of [['play_status'], ['play_options'], ['play_act', { choice }], ['get_world_status']]) { const { error } = await tell(b, name, args); assert.deepEqual([name, error?.code, error?.sent], [name, 'ServerUnavailable', false]); }
+  globalThis.fetch = inner; assert.equal((await tell(b, 'play_act', { choice })).outcome, 'landed');
+}));
+
 test('A15 the call after an order that was given up is not stopped with it: it waits for room at the server as ever', () => run({}, async g => {
   const b = g.bridge(g.player('a', RICH)), choice = await act(g), stop = new AbortController(); let waited = 0;
   when(g, /\/context$/, () => stop.abort());
@@ -392,13 +399,15 @@ for (const [how, answer] of [['an HTTP 500 of its own', () => json(500, { error:
 }
 
 test('A20 what became of an order is told by play_status, without another order: landed, or known by nobody for good; to look writes nothing', () => run({}, async g => {
-  const p = g.player('a', RICH), b = g.bridge(p), state = path.join(p.dir, 'state.json'), last = async () => { const was = readFileSync(state, 'utf8'), [l] = (await tell(b, 'play_status')).lastOrders; assert.equal(readFileSync(state, 'utf8'), was); return l.state; };
-  g.quiet = true; assert.equal((await tell(b, 'play_act', { choice: await act(g) })).outcome, 'unknown'); assert.equal(await last(), 'unknown');
-  g.quiet = false; assert.equal(await last(), 'landed');
+  const p = g.player('a', RICH), b = g.bridge(p), state = path.join(p.dir, 'state.json'), last = async () => { const was = readFileSync(state, 'utf8'), [l] = (await tell(b, 'play_status')).lastOrders; assert.equal(readFileSync(state, 'utf8'), was); return [l.state, l.code]; };
+  // (the gateway sent it, and then had a failure: its answer names the transaction)
+  nextCall('submit_signed_act', async (go, id) => { const { signature } = (await (await go()).json()).result.structuredContent.body; return json(200, { jsonrpc: '2.0', id, result: { isError: false, structuredContent: { status: 500, body: { error: 'x', code: 'LocalActFailed', detail: { signature } } } } }); });
+  g.quiet = true; assert.equal((await tell(b, 'play_act', { choice: await act(g) })).outcome, 'unknown'); assert.deepEqual(await last(), ['unknown', 'LocalActFailed']);
+  g.quiet = false; assert.deepEqual(await last(), ['landed', null]);
   // (the answer was lost, so nobody can name its transaction: it cannot land any more when its blockhash is over)
   g.pass(); g.says = () => new Response('<html>error</html>', { status: 500, headers: { 'content-type': 'text/html' } });
-  assert.equal((await tell(b, 'play_act', { choice: await act(g) })).outcome, 'unknown'); assert.equal(await last(), 'unknown');
-  g.clock.t += 121; assert.equal(await last(), 'expired-unknown');
+  assert.equal((await tell(b, 'play_act', { choice: await act(g) })).outcome, 'unknown'); assert.equal((await last())[0], 'unknown');
+  g.clock.t += 121; assert.equal((await last())[0], 'expired-unknown');
 }));
 
 /** What the world's gateway says to an order whose blockhash is over: nothing was sent, sign it anew. */
@@ -424,6 +433,13 @@ for (const [what, begin, route] of ORDERS) {
     await g.ask('play_act', { choice }); assert.deepEqual([g.handed, new Set(bytes).size, made.length, went[0] - made[0], went[0] - made[1]], [[route], 2, 2, 25, 0]);
   }));
 }
+
+test('A21b signed anew, and refused then for another reason: that is what the player is told', () => run({}, async g => {
+  const b = g.bridge(g.player('a', RICH)), choice = await act(g), retryAt = Math.floor(g.clock.t) + 3600; let n = 0;
+  g.says = async at => (n++ === 0 ? tooOld(at) : json(429, { code: 'SponsorActDailyCount', error: 'used up', retryAt }));
+  const r = await tell(b, 'play_act', { choice }); assert.deepEqual([said(r), g.handed.length], [['act', 'not-sent', false, 'SponsorActDailyCount'], 2], JSON.stringify(r));
+  assert.deepEqual((await tell(b, 'play_options')).myLimit, { why: "the operator's cap: SponsorActDailyCount", until: new Date(retryAt * 1000).toISOString() });
+}));
 
 test('A22b a wait of a few seconds: the same signed order goes', () => run({}, async g => {
   const b = g.bridge(g.player('a', RICH)), choice = await act(g); g.waited = async ms => { g.clock.t += ms / 1000; };

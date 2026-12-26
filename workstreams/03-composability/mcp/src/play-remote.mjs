@@ -210,7 +210,7 @@ export function gatewayShim(remote, { onDryRun = () => {}, onRefused = () => {},
       //  sent, and answering it as the gateway's RateLimited would leave the order to another call of the player)
       if (!(noRoom(r.error) && Number.isFinite(r.error.retryAfterSecs) && r.error.retryAfterSecs <= maxWaitSecs && i < 2 && await room(r.error.retryAfterSecs, wait, stopped) && !old())) break;
     }
-    if (r.ok ? write && tooOld(r.value?.body) : (noRoom(r.error) || r.error.code === 'Stopped') && old() && !stopped()) {
+    if (r.ok ? write && tooOld(r.value?.body) : (noRoom(r.error) || r.error.code === 'Stopped') && old()) {
       onRefused(name, { code: TOO_OLD, message: OLD_SAYS });
       const error = `${TOO_OLD}: ${OLD_SAYS}`;
       return march ? json(503, { code: 'LocalMarchRpcUnavailable', error, retryIn: 1 }) : json(409, { code: 'BadRequest', error });

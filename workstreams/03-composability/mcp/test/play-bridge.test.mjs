@@ -121,6 +121,8 @@ test('P2c an order is told as "not sent" when it is known that the server never 
   // it does not say whether the order left: known of what is found out before one is sent, and of a read
   for (const [error, sent] of [[{ code: 'InternalError' }, null], [{ code: 'ResultTooLarge' }, null], [{ code: 'HeraldUnavailable' }, false], [{ code: 'WrongWorld' }, false], [{ code: 'PlayOff', sent: false }, false], [{ code: 'GatewayUnavailable', sent: null }, null]]) { script.push(no(error)); assert.equal((await order()).error.sent, sent, error.code); }
   script.push(no({ code: 'InternalError' })); assert.equal((await remote.call('get_play_relay', {})).error.sent, false);
+  // there is no session yet, and none is opened
+  const start = server(); start.doors.push(res(503, null)); assert.deepEqual((await start.remote.call('submit_signed_act', {}, { write: true })).error, { code: 'ServerUnavailable', message: 'the MCP server did not answer: the server refused the connection (HTTP 503)', sent: false });
   // it knows the session no more, and opens no new one (it starts again, or this network's day is used up): the order was not asked for
   for (const [door, code] of [[res(503, null), 'ServerUnavailable'], [full('quota', 40_000), 'QuotaExceeded']]) {
     script.push(no({ code: 'SessionUnknown' })); doors.push(door);

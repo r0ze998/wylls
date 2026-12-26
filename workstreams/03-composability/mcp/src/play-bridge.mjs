@@ -287,7 +287,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     try { r = await localStep({ store: W.store, observe: W.observe, send, war, follow: (sig, name) => W.transport.follow(sig, name), bellNow: W.bellNow, halted: () => { going(); return false; }, log: out, limits: lim, provider, nowMs: now }); }
     catch (e) {   // (it ended half-way: the next call opens the player's files again, as after a restart)
       up = null;
-      throw left ? Object.assign(new Error(`${e?.message ?? e}. The order was signed by then and may have left: play_status shows what was sent, look there before you order again`), { code: e?.code, sent: null }) : late ?? e;
+      throw left ? Object.assign(new Error(`${e?.message ?? e}. The order was signed by then and may have left: play_status shows what was sent, look there before you order again`), { code: e?.code, sent: null }) : e;
     }
     if (late) throw late;
     if (r.did === 'unreadable') throw unread(lines.slice(from).findLast(l => l.step === 'observe')?.why);

@@ -154,12 +154,14 @@ test('M4 the server\'s marches of the day are used: said so, this march is not s
 
 test('M5 every refusal of the server is told to the march\'s sender as "nothing was sent"', () => {
   const codes = ['PlayMarchCap', 'PlayDailyCap', 'PlayRateLimited', 'TooManySessions', 'SessionUnknown', 'SessionRequired', 'WritesPaused', 'PlayOff', 'KeyRequired', 'SponsorMarchOff', 'BadTransaction', 'BadRequest', 'WrongWorld',
-    'GatewayUnavailable', 'PlayUnavailable', 'RateLimited', 'QuotaExceeded', 'NotAllowed', 'ServerRefused', 'SomethingNew'];
+    'GatewayUnavailable', 'PlayUnavailable', 'HeraldUnavailable', 'ServerUnavailable', 'WorldUnavailable', 'RateLimited', 'Stopped', 'QuotaExceeded', 'NotAllowed', 'ServerRefused', 'SomethingNew'];
   for (const code of codes) { const [status, said] = marchRefusal({ code }); assert.ok(status >= 400 && SPONSORED_MARCH_NOT_SENT.includes(said), `${code}: ${status} ${said}`); }
   const said = (code, message) => marchRefusal({ code, message })[1];
   // (a server without the tool: closed. A limit on marches stops the marches alone; one on everything, everything)
   assert.deepEqual([said('BadRequest', 'unknown tool submit_signed_march'), said('PlayOff'), said('PlayMarchCap'), said('PlayDailyCap'), said('BadTransaction')],
     ['SponsorMarchOff', 'SponsorMarchOff', 'SponsorMarchDailyCount', 'RateLimited', 'LocalMarchInvalid']);
+  // (one of them did not answer: no limit, so no other order waits for longer than half a minute)
+  assert.deepEqual(['GatewayUnavailable', 'HeraldUnavailable', 'ServerUnavailable', 'WorldUnavailable'].map(c => said(c)), Array(4).fill('LocalMarchRpcUnavailable'));
 });
 
 test('M6 the answer is lost: not known, never sent again, and a restarted bridge still finds what became of it', () => run({ limits: MARCHES }, async g => {
