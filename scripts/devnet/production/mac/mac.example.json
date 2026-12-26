@@ -6,7 +6,7 @@
   "loops": { "herald": "run-herald-w4.sh", "keeper": "run-keeper-w4.sh", "world-goals": "run-world-goals-w4.sh", "gateway": "run-gateway-w4.sh" },
   "quickTunnel": true,
   "residents": null,
-  "_residents": "null = left out: no job, and the watch does not ask about them. Each AI resident stops for good after 500 decisions, so put them back only after they were started again with a version without that limit: { \"config\": \"~/…/world4-ai-residents.json\", \"checkout\": \"~/…/the-checkout-it-runs-from\" } (README.md, 'While the world catches up', 6)",
+  "_residents": "null = left out: no job, and the watch does not ask about them. An AI resident of a version before #1054 stops for good after 500 decisions, so put them back only after they were started again with a version without that limit: { \"config\": \"~/…/world4-ai-residents.json\", \"checkout\": \"~/…/the-checkout-it-runs-from\" } (README.md, 'While the world catches up', 6)",
   "mcp": { "env": "~/CHANGE-ME/world4-mcp.env", "checkout": "~/CHANGE-ME/the-checkout-it-runs-from" },
   "watch": { "checkout": "~/CHANGE-ME/a-checkout-that-has-world-watch", "args": "--public-host-file ~/CHANGE-ME/world4/public-host --judges ~/CHANGE-ME/world4/world-goals-4/archive-w4.jsonl" },
   "keepAwake": true

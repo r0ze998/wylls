@@ -44,7 +44,7 @@ tunnel), plus the health loop (a copy of `scripts/devnet/health-loop.sh`) and, s
 |---|---|---|---|---|---|---|
 | herald | `run-herald.sh`, restart after 5 s | `wylls-herald.service` | `wylls-herald` | 41140 | `/var/lib/wylls/herald/data` (6.7 GB on the Mac) | `rpc.env` (provider URL) |
 | gateway | `run-gateway.sh` | `wylls-gateway.service` | `wylls-gateway` | 41130 op / 41133 public | `/var/lib/wylls/gateway/` (`--data-dir`) | `keeper.token`, `relay-master.seed`, `gateway-operator.token`, `rpc.env` |
-| keeper A | `run-keeper.sh` (stops after 5 deaths < 60 s) | `wylls-keeper.service` | `wylls-keeper` | 41150 (API) | `/var/lib/wylls/keeper/` (journal 309 MB) | `keeper.toml`, `keeper.token`, `keeper.seed` |
+| keeper A | `run-keeper.sh` (stops after 5 deaths < 60 s; its launchd job, `production/mac/`, starts it again, once it is loaded) | `wylls-keeper.service` | `wylls-keeper` | 41150 (API) | `/var/lib/wylls/keeper/` (journal 309 MB) | `keeper.toml`, `keeper.token`, `keeper.seed` |
 | world-goals judge | `run-world-goals.sh`, restart after 30 s | `wylls-world-goals.service` | `wylls-goals` | — | `/var/lib/wylls/world-goals/` (87 MB) | none (herald only) |
 | world 4 judges (instead of the row above on a world-4 host; `Conflicts=`) | runs beside World 4's herald since 2026-12-24 (WORLD4-JUDGES.md) | `wylls-world4-judges.service` | `wylls-goals` | — | `/var/lib/wylls/world-goals/` (`archive-w4.jsonl`, the same `answer.json`) | `rpc.env` (reads only, `--cluster devnet`) |
 | public MCP (#567) | `run-devnet-mcp.sh` (10 s → 5 min back-off) | `wylls-mcp-public.service` | `wylls-mcp` | 41146 (World 4: 41246) | `/var/lib/wylls/mcp/` (keys.json hashes, audit) | none in env (key file = hashes) |
@@ -234,8 +234,11 @@ Checks before the tunnel (the ports of the generic env set, World 3's; **with th
 ## 7. Restart policy, limits, hardening (what the units do)
 
 - `Restart=always`, `RestartSec=5` (30 for the judges and the AI supervisor, 10 for MCP), and
-  `StartLimitIntervalSec`/`StartLimitBurst` in `[Unit]` (keeper: 5 starts in 330 s ≈ the Mac's "5 deaths < 60 s then
-  stop", RUN-A-KEEPER §6). Hitting the limit leaves the unit `failed` and fires `OnFailure=wylls-alert@%n.service`.
+  `StartLimitIntervalSec`/`StartLimitBurst` in `[Unit]`. Hitting the limit leaves the unit `failed` and fires
+  `OnFailure=wylls-alert@%n.service`. **The keeper has no such limit**: without it the world stands still, so systemd
+  starts it again for ever, after 5 s at first and in the end every 5 minutes (`StartLimitIntervalSec=0`,
+  `RestartSteps=6`, `RestartMaxDelaySec=300`; systemd 254 or later, Ubuntu 24.04 has 255), and the watch tells a person
+  when it died four times within an hour (RUN-A-KEEPER §6).
 - `MemoryMax` herald 2G / keeper 1G / gateway 1G / judges, MCP 512M / AI supervisor 2G / tunnel 256M; `TasksMax`,
   `LimitNOFILE` (herald 65536: up to 8,192 WS + chat sockets), `CPUQuota`. Sizes are first guesses: read
   `systemctl status` memory after a week and adjust.

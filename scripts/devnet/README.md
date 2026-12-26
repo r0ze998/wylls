@@ -243,6 +243,9 @@ What is not configured is a WARN, never a silent OK: no wallet list, no public a
 A program of the world that this machine runs without is named: `--without residents`. Then nobody misses it.
 The keeper is started again for ever, on a server by its unit and on a Mac by its job, with pauses that grow to five minutes: without it the
 world stands still. So nothing but this watch says that it needs a person.
+An AI resident gave up with `max-turns`? One whose checkout has no `workstreams/13-citizens/resident/devnet/limits.mjs` makes 500 decisions
+in its life, then ends for good, and its supervisor does not start it again; from the version with that file on (#1054) there is no such
+limit, and this reason no longer comes.
 
 **Replay of that night.** `test/world-watch-freeze.test.mjs` plays a made-up world of the same shape minute by minute: the first
 message leaves 141 minutes *before* the last settled turn, a keeper that dies in a healthy world is told within 30 minutes, and
