@@ -45,14 +45,17 @@ function withStandIn(source, payer) {
   return parts.join(`${at}    if (publicKey === '${payer}') { const h = new Uint8Array(await crypto.subtle.digest('SHA-512', Uint8Array.from(message))); return signature.length === 64 && h.every((x, i) => x === signature[i]); }\n`);
 }
 
-/** → `{url, world, clock, forward(secs), to(turn, into), marches, requests, close()}`; `marches: false`: the operator pays no march; `ordersADay`: how many orders of everybody it pays. */
-export async function startW4({ turn, into = 400, seed = 'w4', marches = true, ordersADay = null, sinceStart = () => Date.now() / 1000 } = {}) {
+/** → `{url, world, clock, forward(secs), to(turn, into), marches, requests, close()}`; `marches: false`: the operator pays no march; `ordersADay`: how many orders of everybody it pays; `behind`: for so many ms after the chain took an order, the herald's record of a player and of a province is still the one from before it. */
+export async function startW4({ turn, into = 400, seed = 'w4', marches = true, ordersADay = null, behind = 0, sinceStart = () => Date.now() / 1000 } = {}) {
   const began = sinceStart(), clock = { base: GENESIS_TS + TURN_SECS * turn + into, get t() { return this.base + sinceStart() - began; } };
   const world = await createW4({ seed, now: () => clock.t });
   world.settle();
   const payer = address('the operator\'s pool payer'), requests = [], landed = new Map(), flags = { cluster: 'devnet', sponsorJoin: true, sponsorFirstVillage: true, sponsorActs: true, sponsorMarches: marches };
   let hashes = 0;
   const slot = () => world.herald('/h/status').json.live[0], height = () => 1_000_000 + Math.floor((clock.t - GENESIS_TS) * 2.5);
+  // (the real herald reads the chain a moment after the relay has its answer: `behind`)
+  const told = new Set(), stale = { until: 0, was: new Map() };
+  const holdHerald = () => { if (!behind) return; if (Date.now() >= stale.until) stale.was = new Map([...told].map(p => [p, JSON.stringify(world.herald(p)?.json ?? null)])); stale.until = Date.now() + behind; };
   const rpc = async (method, params) => {
     const at = value => ({ result: { context: { slot: slot() }, value } });
     if (method === 'getLatestBlockhash') return at({ blockhash: address(`blockhash ${++hashes}`), lastValidBlockHeight: height() + 150 });
@@ -64,7 +67,7 @@ export async function startW4({ turn, into = 400, seed = 'w4', marches = true, o
     if (method === 'getBlockHeight') return { result: height() };
     if (method === 'getSlot') return { result: slot() };
     if (method === 'simulateTransaction') { const r = world.dry(Buffer.from(params[0], 'base64')); return at({ err: r.err ?? null, logs: [], accounts: [{ lamports: PAYER_LAMPORTS - costOf(r.x) }] }); }
-    if (method === 'sendTransaction') { const r = world.submit(Buffer.from(params[0], 'base64')); landed.set(r.signature, { slot: r.slot, err: r.err ?? null }); return { result: r.signature }; }
+    if (method === 'sendTransaction') { holdHerald(); const r = world.submit(Buffer.from(params[0], 'base64')); landed.set(r.signature, { slot: r.slot, err: r.err ?? null }); return { result: r.signature }; }
     if (method === 'getSignatureStatuses') return at(params[0].map(s => (landed.has(s) ? { ...landed.get(s), confirmationStatus: 'finalized' } : null)));
     return { error: { code: -32601, message: `the simulated chain has no ${method}` } };
   };
@@ -113,6 +116,7 @@ export async function startW4({ turn, into = 400, seed = 'w4', marches = true, o
     try {
       if (path === '/favicon.ico' || path === '/coop/config') return end(204);
       if (path === '/start') return end(200, '<!doctype html><meta charset="utf-8"><title>WYLLS</title>', TYPES['.html'], { 'Content-Security-Policy': CSP });
+      if (/^\/h\/(me|province)\//.test(path)) { told.add(path); if (Date.now() < stale.until && stale.was.has(path) && stale.was.get(path) !== 'null') return end(200, stale.was.get(path)); }
       if (path.startsWith('/h/')) { const r = world.herald(path, url.search); return !r ? json(404, { code: 'NotFound' }) : r.json ? json(200, r.json) : end(200, r.bytes, 'application/octet-stream'); }
       if (path.startsWith('/gw/')) {
         const parts = []; for await (const c of req) parts.push(c);

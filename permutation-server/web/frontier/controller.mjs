@@ -722,13 +722,13 @@ let marchPays = [], ordersPaid = true, marchPaysAt = -Infinity, marchPaysAsking 
 /** The press being sent now, for its card's 「やめる」 (fguest-march.mjs guestSend); null when none is. */
 let guestSending = null;
 const marchPaysNow = () => devnetPlay !== null && marchPays.includes('Depart');
-/** Ask the switch again: a read, one at a time; an answer that is not the pinned world's changes nothing. */
+/** Ask the switch again: a read, one at a time; an answer that is not the pinned world's changes nothing. A notice that marches are closed (`shut`) goes once they are open. */
 function askMarchPays({ force = false, every = MARCH_PAYS_EVERY_MS } = {}) {
   if (!devnetPlay || marchPaysAsking || (!force && Date.now() - marchPaysAt < every)) return;
   const was = marchPaysNow(), paid = ordersPaid;
   marchPaysAt = Date.now();
   marchPaysAsking = devnetPlayMod.readDevnetPlay({ origin: devnetPlay.relay, pin: io.pinned(), rulesetHash: FS.season?.rulesetHash })
-    .then(dp => { if (dp) { marchPays = dp.sponsoredMarches; ordersPaid = dp.sponsoredActs.length > 0; } if (marchPaysNow() !== was || ordersPaid !== paid) { guestMarchReady(); invalidate('panel', 'map'); } }, () => {}).finally(() => { marchPaysAsking = null; });
+    .then(dp => { if (dp) { marchPays = dp.sponsoredMarches; ordersPaid = dp.sponsoredActs.length > 0; } if (marchPaysNow() !== was || ordersPaid !== paid) { if (marchPaysNow() && FS.notice?.shut) FS.notice = null; guestMarchReady(); invalidate('panel', 'map'); } }, () => {}).finally(() => { marchPaysAsking = null; });
 }
 const marchFile = latePart('the march', m => { m.use(SPONSORED_MARCH_PARTS); guestMarch = m; },
   () => Promise.all([import('./fguest-march.mjs'), import('../lang/en-frontier-march.mjs')]),
@@ -748,7 +748,7 @@ const marchUnpaidNow = () => !localPlay && browserKeyNow() !== null && !marchPay
 function guestMarchShut() {
   if (!marchUnpaidNow()) return false;
   askMarchPays();
-  setNotice({ ok: false, loss: true, retry: false, text: () => guestMarchClosedText(!ordersPaid) });
+  setNotice({ ok: false, loss: true, retry: false, shut: true, text: () => guestMarchClosedText(!ordersPaid) });
   return true;
 }
 /** An earlier march of this host is not answered yet: said; the refresh looks for it (guestMarchLook). Nothing is sealed or sent. */
@@ -4179,8 +4179,9 @@ async function sendTheMarch() {
       // with another action's words — it read 「編成はまだ命じられていません」), and asked again a bounded number of times;
       // a march the runner rejected, or one refused before the send, goes back to its card: "not sent", with the reason
       if (dm?.guest) {
-        if (localHeld) setNotice({ busy: false, text: r.text, code: 'LocalActUnconfirmed', unsent: 'march-send', retry: false }); else failed({ ...r, unsent: localSent ? 'march-held' : 'march-send', ...(localSent || !here ? { retry: false } : {}) });
-        if (guestMarch.GUEST_MARCH_CLOSED.includes(r.code)) askMarchPays({ force: true });
+        const shut = guestMarch.GUEST_MARCH_CLOSED.includes(r.code);
+        if (localHeld) setNotice({ busy: false, text: r.text, code: 'LocalActUnconfirmed', unsent: 'march-send', retry: false }); else failed({ ...r, shut, unsent: localSent ? 'march-held' : 'march-send', ...(localSent || !here ? { retry: false } : {}) });
+        if (shut) askMarchPays({ force: true });
       } else if (localHeld) { setNotice({ busy: false, text: localMarchUnconfirmedText(r.signature), code: 'LocalActUnconfirmed', unsent: 'march-send' }); if (localPlay) recheckHeldMarch(r.signature); }
       else if (localPlay && r.code === 'LocalMarchRejected') failed({ ...r, unsent: 'march-send', text: () => `${localMarchRejectedText(r)} ${L`命令は送られていません。カードはそのままです。確かめてから、もう一度押してください。`}` });
       else failed(localPlay ? { ...r, unsent: 'march-send' } : r);
