@@ -14,6 +14,8 @@
 //!   [`Level`] that warns well before the money is gone;
 //! - [`Settling`]: the last settled turn, how many turns are over and not
 //!   settled, the worst Province, and the pace per hour;
+//! - why nothing goes out ([`Health::trouble`]), and the marches that were
+//!   not revealed in time ([`Lost`]);
 //!
 //! and says them where an operator looks: one log line per turn, a line at
 //! once when the level changes, a repeated line while it is critical
@@ -32,6 +34,7 @@ use serde_json::{json, Value};
 pub use fclient::settling::{Pace, Place, SettleLog, Settling};
 
 use crate::clock::{now as mono, Instant};
+use crate::engine::Stuck;
 
 const SOL: f64 = 1e9;
 /// Seconds of the chain's clock in a day.
@@ -49,6 +52,13 @@ pub const WARN_DAYS_DEFAULT: u64 = 3;
 pub const UNPAID_GRACE_SECS: i64 = 300;
 /// A critical keeper repeats its warning after this long.
 pub const WARN_EVERY: Duration = Duration::from_secs(300);
+/// Nothing was sent, or no pass ended well, in so many tries over this long:
+/// said. (After a failed send a quiet world may have nothing else to send for
+/// minutes.)
+pub const STUCK_AFTER: Duration = Duration::from_secs(60);
+const STUCK_TIMES: u64 = 3;
+/// The journal cursor for [`Health::judged_to`].
+pub const JUDGED_CURSOR: &str = "marches_judged";
 /// The health file is rewritten at most this often (at once on a change).
 pub const FILE_EVERY: Duration = Duration::from_secs(5);
 
@@ -659,6 +669,28 @@ pub struct Reading<'a> {
     pub landed: Vec<(&'a str, u64)>,
 }
 
+/// Marches whose window closed before their Reveal had landed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Lost {
+    /// (these lose half their troops)
+    pub ordinary: u64,
+    /// Between the rings and the wide world: lost whole, and the village
+    /// keeps no place for another.
+    pub wide: u64,
+    /// When the last of these windows closed.
+    pub last_at: Option<i64>,
+}
+
+impl Lost {
+    fn all(&self) -> u64 {
+        self.ordinary + self.wide
+    }
+
+    pub fn json(&self) -> Value {
+        json!({"ordinary": self.ordinary, "wide": self.wide, "last_at": self.last_at})
+    }
+}
+
 /// The keeper's self-report (see the module docs).
 pub struct Health {
     pub warn_days: u64,
@@ -680,6 +712,23 @@ pub struct Health {
     said_turn: Option<u32>,
     /// The last line named unpaid writes.
     said_unpaid: bool,
+    /// The history cannot be followed ([`crate::feedguard::FeedBlock`]).
+    feed: Option<Stuck>,
+    /// Sends that fail ([`crate::engine::Engine::stuck`]), and passes that
+    /// end in an error.
+    sends: Option<Stuck>,
+    passes: Option<Stuck>,
+    said_trouble: Option<(&'static str, Instant)>,
+    pub lost: Lost,
+    said_lost: u64,
+    /// Up to this chain time every closed window has been looked at: by the
+    /// keeper before this one (its last lost marches are not said again), and
+    /// by this one.
+    pub judged: Option<i64>,
+    pub judged_to: Option<i64>,
+    /// The first window that is closed and whose Reveal can still turn out to
+    /// have landed: that march is not judged.
+    pub undecided: Option<i64>,
     warned: Option<Instant>,
     filed: Option<Instant>,
     /// Why the file could not be written (said once).
@@ -703,6 +752,15 @@ impl Health {
             said_pace: None,
             said_turn: None,
             said_unpaid: false,
+            feed: None,
+            sends: None,
+            passes: None,
+            said_trouble: None,
+            lost: Lost::default(),
+            said_lost: 0,
+            judged: None,
+            judged_to: None,
+            undecided: None,
             warned: None,
             filed: None,
             file_error: None,
@@ -732,6 +790,12 @@ impl Health {
         let Some(now) = self.now() else {
             return;
         };
+        self.sends = engine.stuck.clone();
+        self.feed = engine.feed_block().map(|b| {
+            let why = || format!("{} (transaction {})", b.reason, b.signature);
+            self.feed.take().unwrap_or_else(|| Stuck::new(&why()))
+        });
+        let more_lost = self.lost.all() > self.said_lost;
         let kept = self.beat(Reading {
             now,
             money: payers.money(&engine.wallet_needs()),
@@ -747,6 +811,113 @@ impl Health {
             // A failed write costs the next process its measured spending,
             // nothing else.
             let _ = j.set_cursor(SAMPLES_CURSOR, &self.money_log.encode());
+        }
+        if let (true, Some(j), Some(at)) = (kept || more_lost, journal, self.judged_to) {
+            // What has been counted is not counted again. What is not decided
+            // is: better two times than never.
+            let at = at.max(self.lost.last_at.unwrap_or(at));
+            let at = at.min(self.undecided.map_or(at, |c| c - 1));
+            // (one that fails: the next process says the same losses again)
+            let _ = j.set_cursor(JUDGED_CURSOR, &at.to_string());
+        }
+    }
+
+    /// A pass ended well, or in the error `why`.
+    pub fn saw_pass(&mut self, why: Option<&str>) {
+        match why {
+            None => self.passes = None,
+            Some(why) => Stuck::again(&mut self.passes, why),
+        }
+    }
+
+    /// The window of a march closed at `closed` (`None`: just now) and its
+    /// Reveal had not landed.
+    pub fn march_lost(&mut self, closed: Option<i64>, wide: bool) {
+        let Some(at) = closed.or(self.now()) else {
+            return;
+        };
+        if self.judged.or(self.run).is_some_and(|to| at <= to) {
+            return;
+        }
+        let n = if wide {
+            &mut self.lost.wide
+        } else {
+            &mut self.lost.ordinary
+        };
+        *n += 1;
+        self.lost.last_at = self.lost.last_at.max(Some(at));
+    }
+
+    /// What keeps the keeper from its work: a word, a sentence, and since
+    /// when. A history it cannot follow counts at once (only another program
+    /// can go on), and so do the journal's errors (nothing is ever sent that
+    /// is not written down first), the others once they have gone on for
+    /// [`STUCK_AFTER`].
+    fn trouble(&self) -> Option<(&'static str, &'static str, &Stuck)> {
+        let lasts =
+            |s: &&Stuck| s.times >= STUCK_TIMES && s.last.duration_since(s.since) >= STUCK_AFTER;
+        if let Some(s) = &self.feed {
+            let words = "no turn is settled and no march is revealed until this program is updated: the history holds a record it does not know";
+            return Some(("feed", words, s));
+        }
+        let sends = self.sends.as_ref();
+        if let Some(s) = sends.filter(|s| s.why.starts_with("journal")) {
+            let words =
+                "nothing is sent, because the journal cannot be written (is the disk full?)";
+            return Some(("journal", words, s));
+        }
+        if let Some(s) = self.passes.as_ref().filter(lasts) {
+            return Some(("pass", "every pass fails", s));
+        }
+        let s = sends.filter(lasts)?;
+        let node = s.why.starts_with("blockhash") || s.why.starts_with("send outcome");
+        let (by, words) = if node {
+            ("node", "nothing is sent: the node takes no transaction")
+        } else {
+            ("write", "nothing is sent: no transaction can be made")
+        };
+        Some((by, words, s))
+    }
+
+    /// [`Self::trouble`] in the status and the health file (the error itself
+    /// is for the log only: it can name a path or a node).
+    pub fn stuck_json(&self) -> Value {
+        self.trouble().map_or(
+            Value::Null,
+            |(by, _, s)| json!({"by": by, "secs": s.since.elapsed().as_secs(), "times": s.times}),
+        )
+    }
+
+    fn say_trouble(&mut self) {
+        let Some((by, words, s)) = self.trouble() else {
+            if self.said_trouble.take().is_some() {
+                self.say("it works again".into());
+                self.filed = None;
+            }
+            return;
+        };
+        let secs = s.since.elapsed().as_secs();
+        let line = format!(
+            "WARNING: {words}. For {secs} s, {} times: {}",
+            s.times, s.why
+        );
+        let said = |(was, at): (&str, Instant)| was == by && at.elapsed() < WARN_EVERY;
+        if !self.said_trouble.is_some_and(said) {
+            self.say(line);
+            self.said_trouble = Some((by, mono()));
+            self.filed = None;
+        }
+    }
+
+    fn say_lost(&mut self) {
+        let new = self.lost.all() - self.said_lost;
+        if new > 0 {
+            self.say(format!(
+                "WARNING: marches not revealed before their window closed: {new}. Since the keeper started: {} that lose half their troops, {} between the rings and the wide world that are lost whole",
+                self.lost.ordinary, self.lost.wide
+            ));
+            self.said_lost = self.lost.all();
+            self.filed = None;
         }
     }
 
@@ -780,6 +951,8 @@ impl Health {
         }
         let funding = self.funding_of(&r);
         self.say_what_is_new(r.now, &funding);
+        self.say_trouble();
+        self.say_lost();
         self.funding = Some(funding);
         self.write_file(r.now);
         kept
@@ -910,6 +1083,8 @@ impl Health {
             "turn": self.world.turn(now),
             "funding": self.funding.as_ref().map(Funding::json),
             "settling": self.settling.as_ref().map(settling_json),
+            "stuck": self.stuck_json(),
+            "lost": self.lost.json(),
         })
     }
 
@@ -1644,6 +1819,100 @@ mod tests {
         let mode = std::fs::metadata(&path).unwrap().permissions().mode();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(mode & 0o777, 0o644);
+    }
+
+    /// keeper-silent: a journal that cannot be written, a node that takes
+    /// nothing, passes that all fail: the reason was never said.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_health_a_keeper_that_gets_nothing_done_says_why() {
+        let money = Money {
+            funders: pool(4, 100 * S, 0, 0),
+            ..Money::default()
+        };
+        let mut h = health();
+        let said = |h: &Health, w: &str| h.lines.iter().filter(|l| l.contains(w)).count();
+        // The journal: at once, and again every five minutes. A pass that
+        // failed meanwhile is another matter.
+        h.sends = Some(Stuck::new(
+            "journal before send: database or disk is full in /a/secret/path",
+        ));
+        for (secs, times) in [(0, 1), (10, 1), (300, 2)] {
+            tokio::time::advance(Duration::from_secs(secs)).await;
+            h.beat(facts(money, 0));
+            assert_eq!(said(&h, "the journal cannot be written"), times, "{secs}");
+            h.saw_pass(Some("Io(\"timeout\")"));
+        }
+        h.beat(facts(money, 0));
+        let v = h.json(0)["stuck"].clone();
+        assert_eq!(v, json!({"by": "journal", "secs": 310, "times": 1}));
+        assert_eq!(said(&h, "it works again"), 0);
+        h.sends = None;
+        h.saw_pass(None);
+        h.beat(facts(money, 0));
+        h.beat(facts(money, 0));
+        assert_eq!(said(&h, "it works again"), 1);
+        assert!(h.json(0)["stuck"].is_null());
+        // The others are said once they have gone on for a minute: not when
+        // three fail in one moment and nothing is tried after that.
+        for by in ["node", "write", "pass"] {
+            let fails = |h: &mut Health| match by {
+                "node" => Stuck::again(&mut h.sends, "send outcome unknown: Io(\"timeout\")"),
+                "write" => Stuck::again(&mut h.sends, "no keypair for fixed payer"),
+                _ => h.saw_pass(Some("Io(\"timeout\")")),
+            };
+            for (secs, stuck) in [(0, false), (0, false), (0, false), (600, false), (0, true)] {
+                tokio::time::advance(Duration::from_secs(secs)).await;
+                h.beat(facts(money, 0));
+                assert_eq!(h.json(0)["stuck"]["by"] == by, stuck, "{by} {secs}");
+                fails(&mut h);
+            }
+            let line = h.lines.back().unwrap();
+            assert!(line.starts_with("WARNING: "), "{line}");
+            (h.sends, h.passes) = (None, None);
+        }
+        // A history that holds a record this program does not know.
+        h.feed = Some(Stuck::new("unsupported kind 99 (transaction 5x)"));
+        h.saw_pass(Some("keeper feed blocked"));
+        h.beat(facts(money, 0));
+        assert_eq!(h.json(0)["stuck"]["by"], "feed");
+        assert_eq!(said(&h, "until this program is updated"), 1);
+    }
+
+    /// keeper-silent: a march nobody revealed in time was a counter. It is
+    /// said once, also when the keeper starts again.
+    #[test]
+    fn fkc_health_a_lost_march_is_said_once() {
+        let mut h = health();
+        h.saw_clock(1_000);
+        h.beat(facts(Money::default(), 1_000));
+        let said = |h: &Health| {
+            h.lines
+                .iter()
+                .filter(|l| l.contains("not revealed"))
+                .count()
+        };
+        h.march_lost(Some(1_000), false); // before this keeper began
+        assert_eq!(h.lost, Lost::default());
+        h.march_lost(Some(1_200), false);
+        h.march_lost(Some(1_100), true);
+        h.saw_clock(1_250);
+        h.march_lost(None, true); // just now
+        for _ in 0..2 {
+            h.beat(facts(Money::default(), 1_300));
+            assert_eq!(said(&h), 1);
+        }
+        let line = h.lines.back().unwrap();
+        assert!(line.contains("window closed: 3."), "{line}");
+        let v = json!({"ordinary": 1, "wide": 2, "last_at": 1_250});
+        assert_eq!(h.json(1_300)["lost"], v);
+        // The next process knows up to when this one had looked.
+        let mut next = health();
+        next.judged = Some(1_150);
+        next.saw_clock(2_000);
+        next.beat(facts(Money::default(), 2_000));
+        next.march_lost(Some(1_100), true);
+        next.march_lost(Some(1_200), false);
+        assert_eq!((next.lost.ordinary, next.lost.wide), (1, 0));
     }
 
     #[test]

@@ -715,6 +715,8 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             // The spending seen by earlier processes of this keeper.
             health.money_log =
                 health::MoneyLog::decode(&j.cursor(health::SAMPLES_CURSOR)?.unwrap_or_default());
+            let judged = j.cursor(health::JUDGED_CURSOR)?;
+            health.judged = judged.and_then(|at| at.parse().ok());
         }
         Ok(Keeper {
             addrs: Addresses::new(cfg.program, cfg.season_id),
@@ -1032,6 +1034,13 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
     /// last read (no RPC call), says what is new in the log and rewrites the
     /// health file. `fresh`: the balances were just read from the chain.
     fn beat(&mut self, fresh: bool) {
+        for closed in std::mem::take(&mut self.play.lost) {
+            self.health.march_lost(closed, false);
+        }
+        #[cfg(feature = "playable-lane")]
+        for closed in std::mem::take(&mut self.expeditions.lost) {
+            self.health.march_lost(closed, true);
+        }
         self.see_world();
         self.health
             .beat_from(fresh, &self.engine, &self.payers, self.journal.as_ref());
@@ -1506,7 +1515,24 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
     }
 
     /// One slot of work. Returns early (idle) when the slot has not moved.
+    ///
+    /// keeper-silent: a pass that fails is remembered, and said once every
+    /// pass has failed for a while: the duties say nothing then. (A long
+    /// history is read in parts, and each part ends its pass.)
     pub async fn tick(&mut self) -> Result<TickReport, String> {
+        let r = self.pass().await;
+        match &r {
+            Err(why) if !why.contains(clusterfeed::IN_CHUNKS) => {
+                self.health.saw_pass(Some(why));
+                self.beat(false);
+            }
+            Ok(rep) if rep.idle && !self.season_closed => {}
+            _ => self.health.saw_pass(None),
+        }
+        r
+    }
+
+    async fn pass(&mut self) -> Result<TickReport, String> {
         let clock = self.port.clock().await.map_err(|e| e.to_string())?;
         let (slot, now) = (clock.slot, clock.unix_timestamp);
         self.health.saw_clock(now);
@@ -2617,6 +2643,10 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             }
             let sent = r.sent;
             failed = self.plan_reveals(t).await?;
+            if failed.is_empty() && !self.play.stale {
+                self.health.judged_to = Some(t.now);
+                self.health.undecided = self.undecided();
+            }
             self.send_reveals(t.slot, r).await;
             served = self.to_reveal() == 0 && failed.is_empty();
             if !t.polled() || served || began.elapsed() >= MARCHES_FOR {
@@ -2721,6 +2751,15 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             self.engine.set_feed_ready(false);
         }
         served
+    }
+
+    /// [`health::Health::undecided`].
+    fn undecided(&self) -> Option<i64> {
+        #[cfg(feature = "playable-lane")]
+        let wide = self.expeditions.undecided;
+        #[cfg(not(feature = "playable-lane"))]
+        let wide = None;
+        self.play.undecided.into_iter().chain(wide).min()
     }
 
     fn known_only(&mut self, stale: bool) {
@@ -3249,6 +3288,8 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             // loud-keeper: the money and the pace in one place each.
             "funding": self.health.funding.as_ref().map(health::Funding::json),
             "settling": self.health.settling.as_ref().map(health::settling_json),
+            "stuck": self.health.stuck_json(),
+            "lost": self.health.lost.json(),
             "refusals": self.refusals_status(slot),
             "kinds": kinds,
             "pools": {
@@ -3443,6 +3484,13 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         if let Some(s) = &self.health.settling {
             line("frontier_keeper_turns_behind", s.lag().to_string());
             line("frontier_keeper_provinces_late", s.late.to_string());
+        }
+        let stuck = self.health.stuck_json()["secs"].as_u64().unwrap_or(0);
+        line("frontier_keeper_stuck_seconds", stuck.to_string());
+        let lost = self.health.lost;
+        for (kind, n) in [("ordinary", lost.ordinary), ("wide", lost.wide)] {
+            let name = format!("frontier_keeper_marches_lost{{kind=\"{kind}\"}}");
+            line(&name, n.to_string());
         }
         line(
             "frontier_keeper_contested_bells",
@@ -5535,6 +5583,72 @@ mod tests {
         assert_eq!(waits.len(), 3, "{waits:?}");
         assert_eq!(waits.iter().filter(|key| sent(key)).count(), 1);
         assert!(sent(&"log:6:0".into()));
+    }
+
+    /// keeper-silent: a node that answers no read: every pass ended with a
+    /// bare `tick: …` in the log and nothing in the health file.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_loud_passes_that_all_fail_are_said() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let mut k = ksp_keeper(0, 750_000_000);
+        k.start().await.unwrap();
+        let said = |k: &fkc::FkcKeeper, w: &str| k.health.lines.iter().any(|l| l.contains(w));
+        k.port.inner.fail_reads.store(true, SeqCst);
+        for i in 0..70 {
+            k.port
+                .inner
+                .set_clock(fkc::SLOT + 1 + i, 1_000_000 + i as i64);
+            assert!(k.tick().await.is_err());
+            let by = &k.status_json(fkc::SLOT, 1_000_000, None)["stuck"]["by"];
+            assert_eq!(by == "pass", i >= 60, "after {i} s: {by}");
+            assert_eq!(said(&k, "every pass fails"), i >= 60);
+            // (the ticks within a slot do nothing, and end well)
+            assert!(k.tick().await.unwrap().idle);
+            tokio::time::advance(Duration::from_secs(1)).await;
+        }
+        assert!(k
+            .metrics_text(fkc::SLOT, None)
+            .contains("frontier_keeper_stuck_seconds 70\n"));
+        k.port.inner.fail_reads.store(false, SeqCst);
+        for i in 100..102 {
+            k.port.inner.set_clock(fkc::SLOT + i, 1_000_000 + i as i64);
+            k.tick().await.unwrap();
+        }
+        assert!(said(&k, "it works again"));
+        assert!(k.health.stuck_json().is_null());
+        // The history holds a record this program does not know: from then on
+        // it leaves the game alone, for good.
+        k.engine.block_feed(feedguard::FeedBlock {
+            seq: 9,
+            slot: 1,
+            signature: "5x".into(),
+            reason: "unsupported".into(),
+        });
+        for secs in [0, 20] {
+            tokio::time::advance(Duration::from_secs(secs)).await;
+            k.beat(false);
+            let want = json!({"by": "feed", "secs": secs, "times": 1});
+            assert_eq!(k.health.stuck_json(), want);
+        }
+    }
+
+    /// keeper-silent: up to when the marches are judged is kept for the next
+    /// process: not before a march that has been counted (its window closes a
+    /// moment later), and not after one that can still turn out to have landed.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_loud_a_lost_march_is_counted_by_one_process() {
+        for (undecided, want) in [(None, 1_000_002), (Some(999_950), 999_949)] {
+            let mut k = ksp_keeper(0, 750_000_000);
+            k.start().await.unwrap();
+            k.beat(false);
+            k.health.judged_to = Some(1_000_000);
+            k.health.undecided = undecided;
+            k.play.lost.push(Some(1_000_002));
+            k.beat(false);
+            assert_eq!(k.health.lost.ordinary, 1);
+            let kept = k.journal.as_ref().unwrap().cursor(health::JUDGED_CURSOR);
+            assert_eq!(kept.unwrap(), Some(want.to_string()));
+        }
     }
 
     /// The last settled turn and the lag: one quiet line a turn while they
