@@ -25,6 +25,7 @@ import LIVE_EN from '../../permutation-server/web/lang/en-frontier-live.mjs';
 // (launch-lane3) the same for what a refusal says of the time: frontier/fagain-text.mjs merges these
 import AGAIN_EN from '../../permutation-server/web/lang/en-frontier-again.mjs';
 import MARCH_EN from '../../permutation-server/web/lang/en-frontier-march.mjs';   // (… and frontier/fguest-march.mjs these)
+import KEEP_EN from '../../permutation-server/web/lang/en-frontier-keep.mjs';   // (launch-lane3: … and frontier/fkeepvillage-text.mjs these)
 
 const { L, Lh, t, EN, EN_GROUPS, setLang } = lang;
 const WEB = fileURLToPath(new URL('../../permutation-server/web/', import.meta.url));
@@ -342,7 +343,7 @@ const placeholders = s => [...String(s).matchAll(/\{(\d+)\}/g)].map(m => +m[1]);
 
 test('dictionaries: English only, only the key\'s placeholders, the same English in every file', () => {
   const seen = new Map();
-  for (const [group, dict] of Object.entries({ ...EN_GROUPS, 'frontier-again': AGAIN_EN, 'frontier-march': MARCH_EN })) {
+  for (const [group, dict] of Object.entries({ ...EN_GROUPS, 'frontier-again': AGAIN_EN, 'frontier-march': MARCH_EN, 'frontier-keep': KEEP_EN })) {
     for (const [key, value] of Object.entries(dict)) {
       const where = `lang/en-${group}.mjs ${JSON.stringify(key)}`;
       assert.ok(typeof value === 'string' || typeof value === 'function', `${where}: a string or a function`);
@@ -631,7 +632,7 @@ test('completeness (a): every marked Japanese text has an English entry', () => 
   const missing = [];
   for (const { keys, at } of scanned()) {
     for (const k of keys) {
-      const en = EN[k.key] ?? LIVE_EN[k.key] ?? AGAIN_EN[k.key] ?? MARCH_EN[k.key];
+      const en = EN[k.key] ?? LIVE_EN[k.key] ?? AGAIN_EN[k.key] ?? MARCH_EN[k.key] ?? KEEP_EN[k.key];
       if (en === undefined) { missing.push(`${at(k.line)}\n      key: ${JSON.stringify(k.key)}`); continue; }
       if (k.kind === 'html' && k.elements) {
         const used = placeholders(typeof en === 'function' ? en() : en).sort((a, b) => a - b);
@@ -658,7 +659,7 @@ test('completeness (c): every entry of en-frontier*.mjs is a key some page file 
   })) for (const k of keys) used.add(k.key);
   const stale = [];
   for (const group of ['frontier', 'frontier-play', 'frontier-hand']) for (const key of Object.keys(EN_GROUPS[group])) if (!used.has(key)) stale.push(`lang/en-${group}.mjs ${JSON.stringify(key)}`);
-  for (const [name, own] of [['live', LIVE_EN], ['again', AGAIN_EN], ['march', MARCH_EN]]) for (const key of Object.keys(own)) if (!used.has(key)) stale.push(`lang/en-frontier-${name}.mjs ${JSON.stringify(key)}`);
+  for (const [name, own] of [['live', LIVE_EN], ['again', AGAIN_EN], ['march', MARCH_EN], ['keep', KEEP_EN]]) for (const key of Object.keys(own)) if (!used.has(key)) stale.push(`lang/en-frontier-${name}.mjs ${JSON.stringify(key)}`);
   assert.equal(stale.length, 0, `entries no page file uses (${stale.length}):\n  ${stale.join('\n  ')}`);
 });
 

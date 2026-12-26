@@ -14,9 +14,12 @@
 //   a march        POST /f/devnet-play/march/sponsored      item25-depart (Q-I25-D-1 (a)), ONLY with `marches` (march.mjs,
 //                  (context: as an act's)                    the client's `--marches`) and while the operator pays marches:
 //                                                            the session key signs, a pool payer pays the fee and the escrow
+//   the key's end  POST /f/relay, SetSession                 item25-actions: the wallet names the SAME session key again with a
+//                                                            later end (`renewKey`, orderkey.mjs: the Join's are 30 days at
+//                                                            most); a pool payer pays the fee only, counted as an act
 //   follow         GET /f/tx/{signature}                    the chain's word (finalized), for every route above
 //
-// Anything else (WideClaim, outposts, SetSession — and marches without `marches`) is NOT operator-paid for a resident:
+// Anything else (WideClaim, outposts, a SetSession for another key — and marches without `marches`) is NOT operator-paid for a resident:
 // it is refused HERE before anything is built or signed (`ResidentNotOperatorPaid`), never sent wallet-paid. A gateway
 // that does not sponsor Joins, acts and first villages is refused at discovery.
 //
@@ -243,6 +246,8 @@ export function createDevnetTransport({ gateway, world, wallet, session, budget,
       const h = order.v.holding;
       req = { name: 'PlaceHome', accounts: accountsFor('PlaceHome', { addresses: A, wallet: wallet.address, actor: wallet.address, holding: h, faction: order.v.faction, profile: pin.profile }),
         fields: { p: h.p, q: h.q, site: h.site }, signer };
+    } else if (order.name === 'SetSession') {
+      req = { name: 'SetSession', accounts: accountsFor('SetSession', { addresses: A, wallet: wallet.address }), fields: { session: Uint8Array.from(decode(session.address)), expiry: BigInt(order.fields.expiry) }, signer };
     } else {
       req = { name: 'FileTicket', accounts: accountsFor('FileTicket', { addresses: A, wallet: wallet.address, actor: wallet.address, sites: order.v.sites, profile: pin.profile }),
         fields: order.fields, signer };
@@ -259,8 +264,16 @@ export function createDevnetTransport({ gateway, world, wallet, session, budget,
         return { outcome: 'refused', code: 'RelayPending', signature: provisional, notSent: true, passing: true, waitMs: relayPendingWaitMs,
           detail: `another relay send (${String(r.signature).slice(0, 100)}) has no finalized outcome yet: nothing of mine was sent` };
       }
-      // (a refusal the relay answered before sending: nothing reached the chain; a signature made and no answer: unknown)
-      if (provisional && !r.httpStatus && !['MessageRefused', 'BuildFailed', 'TooLarge', 'NoPin'].includes(r.code)) return { outcome: 'unknown', code: r.code ?? 'RelayNoAnswer', signature: provisional, detail: r.error ?? null };
+      // (a refusal the relay answered before sending: nothing reached the chain; a signature made and no answer: unknown.
+      //  launch-lane3, 2026-12-26: and so is a server error. The relay says 504 RelayOutcomeUnknown once the bytes may have
+      //  left, and names the transaction; a server in between gives up without a code. Only the relay's own coded 503 comes
+      //  before its send. A name that is not the payer's signature of this very message is not followed.)
+      const mayHaveLeft = r.httpStatus ? r.httpStatus >= 500 && !(r.httpStatus === 503 && r.code !== 'Unavailable') : !['MessageRefused', 'BuildFailed', 'TooLarge', 'NoPin'].includes(r.code);
+      if (provisional && mayHaveLeft) {
+        const tx = typeof r.signature === 'string' && await feePayerSigned(signedMessage, r.signature) ? r.signature : null;
+        if (tx) sigs.set(provisional, tx);
+        return { outcome: 'unknown', code: r.code ?? 'RelayNoAnswer', signature: provisional, ...(tx ? { txSignature: tx } : {}), detail: r.error ? String(r.error).slice(0, 300) : null };
+      }
       return { outcome: 'refused', code: r.code ?? 'RelayRefused', signature: provisional, detail: r.error ? String(r.error).slice(0, 300) : null, holdNotSent: !provisional && !operatorsReason(r.code), notSent: true, ...againPart(r) };
     }
     sigs.set(provisional, r.signature);
@@ -319,11 +332,22 @@ export function createDevnetTransport({ gateway, world, wallet, session, budget,
     const worst = march ? marches.worst() : worstOf(order, { holding: hasHolding() });
     if (worst === null) return no('ResidentNotOperatorPaid', march ? 'the operator pays no march of mine now' : `${order.name} is not operator-paid on devnet (Join, the first village and ${OPERATOR_PAID_ACTS.join(' / ')} are): a devnet resident never sends it from its own wallet`);
     if (!march && !FIRST_VILLAGE_ORDERS.includes(order.name) && order.name !== 'Join' && !world.acts.includes(order.name)) return no('ResidentNotOperatorPaid', `this gateway pays no fee for ${order.name}`);
-    const wait = budget.check(worst) ?? (march ? marches.check() : null);
+    return paid(worst, march ? marches.check : null, () => (march ? marches.send(order, { onSigned, onSent: (own, tx) => sigs.set(own, tx) })
+      : order.name === 'Join' || FIRST_VILLAGE_ORDERS.includes(order.name) ? viaRelay(order, onSigned) : viaSponsoredAct(order, onSigned)));
+  };
+  /**
+   * launch-lane3 (2026-12-26): the session key gets a later end, `end` (unix seconds): this wallet's SetSession for the same
+   * key, one operator-paid send of this resident's day → as `send` answers. No decision of the brain's, and in no journal:
+   * asked again it sets the same key once more, which changes nothing but the end.
+   */
+  const renewKey = end => paid(WORST_LAMPORTS.act, null, () => viaRelay({ name: 'SetSession', fields: { expiry: end } }, async () => {}));
+
+  /** One operator-paid send, `go()`: the budget before it, what its refusal asks for after it, and its end on the chain. */
+  const paid = async (worst, check, go) => {
+    const wait = budget.check(worst) ?? check?.() ?? null;
     if (wait) return no('ResidentBudget', wait.why, { untilMs: wait.untilMs });
     budget.spend(worst);
-    const r = march ? await marches.send(order, { onSigned, onSent: (own, tx) => sigs.set(own, tx) })
-      : order.name === 'Join' || FIRST_VILLAGE_ORDERS.includes(order.name) ? await viaRelay(order, onSigned) : await viaSponsoredAct(order, onSigned);
+    const r = await go();
     /** Until when a refusal says to wait (ms); null when it names no wait. */
     const named = Number.isSafeInteger(r.retryAt) ? r.retryAt * 1000 : Number.isSafeInteger(r.retryIn) ? now() + r.retryIn * 1000 : null;
     if (r.outcome === 'refused' && MARCH_CAP_CODES.includes(r.code)) {
@@ -363,5 +387,5 @@ export function createDevnetTransport({ gateway, world, wallet, session, budget,
     return { outcome: st ?? 'unknown', code: st === 'failed' ? 'TransactionFailed' : null, signature: r.signature, detail: `transaction ${r.txSignature}` };
   };
 
-  return { send, follow, pin };
+  return { send, renewKey, follow, pin };
 }

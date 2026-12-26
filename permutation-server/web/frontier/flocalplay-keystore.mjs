@@ -20,10 +20,12 @@
 // by a non-extractable AES-GCM key kept in IndexedDB), dfinity/icp-js-core `identity/ecdsa.ts` (non-extractable by
 // default), anza-xyz/wallet-adapter `unsafe-burner` (memory-only keypair: the baseline this replaces for TEST worlds).
 
+import { latePart } from './flate.mjs';
+
 export const KEYSTORE_DB = 'wylls-local-play-test-v1';
 export const KEYSTORE_VERSION = 1;
 const WALLETS = 'wallets', SECRETS = 'secrets';
-const ED25519 = 'Ed25519', AES = 'AES-GCM';
+const ED25519 = 'Ed25519';
 export const PERSIST_PAGE_WORD = 'local';
 
 const fail = (code, message) => { throw Object.assign(new Error(message ?? code), { code }); };
@@ -47,7 +49,13 @@ export async function openKeyStore({ idb = globalThis.indexedDB, db: name = KEYS
   const get = async (store, key) => { const tx = db.transaction(store, 'readonly'); const v = await req(tx.objectStore(store).get(key)); await done(tx); return v ?? null; };
   const put = async (store, key, value) => { const tx = db.transaction(store, 'readwrite'); tx.objectStore(store).put(value, key); await done(tx); };
   const del = async (store, key) => { const tx = db.transaction(store, 'readwrite'); tx.objectStore(store).delete(key); await done(tx); };
-  return Object.freeze({ get, put, del, close: () => db.close() });
+  /** (two tabs) Put `value` only if `is(what is kept now, or null)`: one transaction, so no other tab's write comes in between. → whether it was put. */
+  const swap = async (store, key, is, value) => {
+    const tx = db.transaction(store, 'readwrite'), s = tx.objectStore(store), end = done(tx), r = s.get(key); let put = false;
+    r.onsuccess = () => { if ((put = is(r.result ?? null))) s.put(value, key); };
+    await end; return put;
+  };
+  return Object.freeze({ get, put, del, swap, close: () => db.close() });
 }
 
 /** The scope of one launcher's persisted test wallet: its page origin (`http://localhost:<port>`), exactly. */
@@ -61,8 +69,6 @@ export function storedPrivateKeyOk(k) {
   return !!k && typeof k === 'object' && k.type === 'private' && k.extractable === false && k.algorithm?.name === ED25519
     && Array.isArray(k.usages) && k.usages.length === 1 && k.usages[0] === 'sign';
 }
-const storedAesKeyOk = k => !!k && typeof k === 'object' && k.type === 'secret' && k.extractable === false && k.algorithm?.name === AES
-  && Array.isArray(k.usages) && k.usages.length === 2 && k.usages.includes('encrypt') && k.usages.includes('decrypt');
 
 /**
  * The persisted test key pair of `scope`: `{privateKey, publicKey, address}`, or null when none is kept. A record that
@@ -93,43 +99,14 @@ export async function forgetLocalPlayKeys(store, scope) {
 }
 
 export const bookScope = (scope, address) => `${scope}|book|${address}`;
-const text = new TextEncoder(), untext = new TextDecoder();
 
 /**
- * The march book of one wallet, kept encrypted (the reveal halves a sealed march needs). → `{storage, ready, flush}`:
- *   storage  the march book's synchronous storage shape (`get(k)`, `set(k, v)`): reads come from memory; every `set`
- *            is written through (encrypted) in order, after the previous write;
- *   flush()  resolves when every write so far is kept (or rejects with the first failure).
- * `ready` is the loaded book: create this BEFORE the page boots and await it.
+ * The march book of one wallet, kept encrypted (the reveal halves a sealed march needs) and shared by every tab of this
+ * browser → `{storage, flush}` (fsealedbook.mjs, loaded with the first book). `storage` is the loaded book: open this
+ * BEFORE the page boots and await it.
  */
-export async function openSealedBook(store, scope, address, { subtle = globalThis.crypto?.subtle, random = n => globalThis.crypto.getRandomValues(new Uint8Array(n)) } = {}) {
-  const key = bookScope(scope, address), ad = text.encode(key);
-  let aes = await store.get(SECRETS, `${key}#key`);
-  if (aes === null || aes === undefined) {
-    // extractable = false: the book's key can encrypt and decrypt here, and can never be read or exported
-    aes = await subtle.generateKey({ name: AES, length: 256 }, false, ['encrypt', 'decrypt']);
-    await store.put(SECRETS, `${key}#key`, aes);
-  } else if (!storedAesKeyOk(aes)) fail('StoredKeyInvalid', 'the kept book key is not one this page made');
-  const memory = new Map();
-  const sealed = await store.get(SECRETS, key);
-  if (sealed !== null && sealed !== undefined) {
-    if (!(sealed?.iv instanceof Uint8Array) || sealed.iv.length !== 12 || !(sealed?.data instanceof Uint8Array)) fail('StoredBookInvalid', 'the kept march book is not one this page wrote');
-    let plain;
-    try { plain = untext.decode(await subtle.decrypt({ name: AES, iv: sealed.iv, additionalData: ad }, aes, sealed.data)); } catch { fail('StoredBookInvalid', 'the kept march book cannot be opened'); }
-    let entries; try { entries = JSON.parse(plain); } catch { fail('StoredBookInvalid', 'the kept march book cannot be read'); }
-    if (!Array.isArray(entries) || !entries.every(e => Array.isArray(e) && e.length === 2 && typeof e[0] === 'string' && typeof e[1] === 'string')) fail('StoredBookInvalid', 'the kept march book cannot be read');
-    for (const [k, v] of entries) memory.set(k, v);
-  }
-  let chain = Promise.resolve(), failure = null;
-  const write = () => {
-    const snapshot = JSON.stringify([...memory]);
-    chain = chain.then(async () => {
-      const iv = random(12);
-      const data = new Uint8Array(await subtle.encrypt({ name: AES, iv, additionalData: ad }, aes, text.encode(snapshot)));
-      await store.put(SECRETS, key, { iv, data });
-    }).catch(e => { failure ??= e; });
-    return chain;
-  };
-  const storage = Object.freeze({ get: k => (memory.has(k) ? memory.get(k) : null), set: (k, v) => { memory.set(k, String(v)); write(); return true; } });
-  return { storage, flush: async () => { await chain; if (failure) throw failure; } };
+export async function openSealedBook(store, scope, address, options) {
+  const m = await bookCode();
+  return m ? m.openSealedBook(store, bookScope(scope, address), options) : fail('NoIndexedDB', 'the code of the march book did not load');
 }
+const bookCode = latePart('the march book', null, () => import('./fsealedbook.mjs'), () => import('./fsealedbook.mjs?retry=1'), () => import('./fsealedbook.mjs?retry=2'));

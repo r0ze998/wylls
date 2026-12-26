@@ -8,19 +8,22 @@
 //     (the barbarian camp while the march-first guide is at its camp step; fix-loop25);
 //   - "Form a host" idle right after every troop went into a host reads as done, not as an error.
 // Whether this page can march is one decision (`marchOpenFor`): in local play it stays false until the march
-// owner's contract says otherwise. Rules are not read or changed here.
+// owner's contract says otherwise, and for a player without a wallet while the world does not pay marches (launch-lane3).
+// Rules are not read or changed here.
 import { L, fmtNum } from '../../lang.mjs';
 import { unitCount } from '../fi18n.mjs';
 import { UNIT_ORDER, SCOUT, SETTLER } from '../fland.mjs';
 import { pipeline, countdown, turnTermsOn } from '../clock.mjs';
+import { againTexts } from '../fagain.mjs';
 
 /**
- * Can this page send a march? A world on a chain (not local play): yes, as before. Local play: only when the march
+ * Can this page send a march? A world on a chain (not local play): yes, as before — but for a player without a wallet
+ * while the operator does not pay marches there (controller.mjs `FS.marchUnpaid`). Local play: only when the march
  * lane's answer says so — `FS.localMarch` = flocalplay-march.mjs `localMarchOpen(...)` → `{open, reason, capability,
  * ready, held}` (docs/integration/CLAUDE-LOCAL-MARCH-CONTRACT-SPEC-20261113.md). Anything else, including no answer
  * yet, is closed. Never read from the economy command list.
  */
-export const marchOpenFor = FS => (FS?.localPlay ? FS?.localMarch?.open === true : true);
+export const marchOpenFor = FS => (FS?.localPlay ? FS?.localMarch?.open === true : FS?.marchUnpaid !== true);
 
 /**
  * Why this page cannot march, in one sentence ('' when it can): the contract's `reason`, worded for a player. No
@@ -28,7 +31,7 @@ export const marchOpenFor = FS => (FS?.localPlay ? FS?.localMarch?.open === true
  */
 export function marchClosedText(FS) {
   if (marchOpenFor(FS)) return '';
-  return marchClosedReasonText(FS?.localMarch?.reason);
+  return (!FS.localPlay && againTexts.marchShut?.()) || marchClosedReasonText(FS?.localMarch?.reason);
 }
 /** (fix-loop5, L5-8) The same sentence for one host's own answer (controller localMarchFor): by its reason, never "not yet". */
 export function marchClosedReasonText(reason) {

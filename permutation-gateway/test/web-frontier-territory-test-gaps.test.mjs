@@ -22,6 +22,7 @@ import EN_FRONTIER_AGENT from '../../permutation-server/web/lang/en-frontier-age
 import EN_FRONTIER_HAND from '../../permutation-server/web/lang/en-frontier-hand.mjs';
 import EN_FRONTIER_AGAIN from '../../permutation-server/web/lang/en-frontier-again.mjs';
 import EN_FRONTIER_MARCH from '../../permutation-server/web/lang/en-frontier-march.mjs';
+import EN_FRONTIER_KEEP from '../../permutation-server/web/lang/en-frontier-keep.mjs';
 import EN_FRONTIER_LIVE from '../../permutation-server/web/lang/en-frontier-live.mjs';
 import EN_FRONTIER_PLAY from '../../permutation-server/web/lang/en-frontier-play.mjs';
 import EN_FRONTIER_PROTO_HAND from '../../permutation-server/web/lang/en-frontier-proto-hand.mjs';
@@ -31,7 +32,7 @@ import EN_LOBBY from '../../permutation-server/web/lang/en-lobby.mjs';
 import EN_PAGES from '../../permutation-server/web/lang/en-pages.mjs';
 import EN_PLAY from '../../permutation-server/web/lang/en-play.mjs';
 
-const EN_TABLES = { 'en-core.mjs': EN_CORE, 'en-drawers.mjs': EN_DRAWERS, 'en-frontier-agent.mjs': EN_FRONTIER_AGENT, 'en-frontier-hand.mjs': EN_FRONTIER_HAND, 'en-frontier-again.mjs': EN_FRONTIER_AGAIN, 'en-frontier-march.mjs': EN_FRONTIER_MARCH, 'en-frontier-live.mjs': EN_FRONTIER_LIVE, 'en-frontier-play.mjs': EN_FRONTIER_PLAY, 'en-frontier-proto-hand.mjs': EN_FRONTIER_PROTO_HAND, 'en-frontier.mjs': EN_FRONTIER, 'en-inspector.mjs': EN_INSPECTOR, 'en-lobby.mjs': EN_LOBBY, 'en-pages.mjs': EN_PAGES, 'en-play.mjs': EN_PLAY };
+const EN_TABLES = { 'en-core.mjs': EN_CORE, 'en-drawers.mjs': EN_DRAWERS, 'en-frontier-agent.mjs': EN_FRONTIER_AGENT, 'en-frontier-hand.mjs': EN_FRONTIER_HAND, 'en-frontier-again.mjs': EN_FRONTIER_AGAIN, 'en-frontier-march.mjs': EN_FRONTIER_MARCH, 'en-frontier-keep.mjs': EN_FRONTIER_KEEP, 'en-frontier-live.mjs': EN_FRONTIER_LIVE, 'en-frontier-play.mjs': EN_FRONTIER_PLAY, 'en-frontier-proto-hand.mjs': EN_FRONTIER_PROTO_HAND, 'en-frontier.mjs': EN_FRONTIER, 'en-inspector.mjs': EN_INSPECTOR, 'en-lobby.mjs': EN_LOBBY, 'en-pages.mjs': EN_PAGES, 'en-play.mjs': EN_PLAY };
 
 const repo = f => new URL(`../../${f}`, import.meta.url);
 

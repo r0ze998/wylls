@@ -9,7 +9,8 @@ import { readFileSync } from 'node:fs';
 import { encode } from '../client/src/base58.mjs';
 import * as io from '../../permutation-server/web/frontier/fchainio.mjs';
 import { failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
-import { againTexts, keptRefusal, loadAgainTexts, waitNamed } from '../../permutation-server/web/frontier/fagain.mjs';
+import { againTexts, keptRefusal, waitNamed } from '../../permutation-server/web/frontier/fagain.mjs';
+import { loadAgainTexts } from '../../permutation-server/web/frontier/fagain-load.mjs';
 import { submitSponsoredAct, postSponsoredAct } from '../../permutation-server/web/frontier/fguest-act.mjs';
 import { submitLocalAct, postLocalAct, devnetLane, DEVNET_ACT_CONTEXT_PATH } from '../../permutation-server/web/frontier/flocalplay-act.mjs';
 import { devnetIdentityOf } from '../../permutation-server/web/frontier/fdevnetplay.mjs';
@@ -43,6 +44,7 @@ const DAY = /今日の|日本時間|0時|日付が変わ|明日|midnight|today|t
 
 test('before the sentences are here (their file comes after the first load, or failed to come): nothing false, no way to pay for a player without a wallet; then they come once, and never in the demo', async () => {
   assert.equal(againTexts.refusedNow, undefined, 'fi18n.mjs, the join screen and the orders do not bring them along');
+  for (const say of [ja, en]) for (const code of ['SponsorActNotAllowed', 'SponsorActPaysRent', 'SponsorActPayer', 'SponsorActNotSession', 'SponsorActSessionExpired', 'SponsorActOff', 'SponsorMarchOff', 'SponsorMarchOverCost']) assert.doesNotMatch(say(() => failureText({ code, guest: true })), /ウォレット|自分で払|wallet|yourself|undefined/i, code);
   const limits = ['SponsorVillageDailyCount', 'SponsorVillageIpLimit', 'SponsorVillageUsed', 'SponsorVillageGuestUsed', 'SponsorActDailyCount', 'SponsorActWalletLimit', 'SponsorActIpLimit', 'SponsorMarchDailyCount', 'SponsorMarchWalletLimit'];
   for (const say of [ja, en]) {
     for (const code of limits) for (const when of [{}, { retryAt: at(9, 12) }]) {
@@ -59,8 +61,8 @@ test('before the sentences are here (their file comes after the first load, or f
   globalThis.__wyllsDemo = {}; assert.equal(loadAgainTexts(() => assert.fail('the demo asks for nothing')), null); delete globalThis.__wyllsDemo;
   let drawn = 0; const a = loadAgainTexts(() => { drawn++; }); assert.equal(loadAgainTexts(), a, 'one request at a time');
   await a; assert.equal(drawn, 1); assert.equal(typeof againTexts.refusedNow, 'function'); assert.equal(loadAgainTexts(), null, 'here: not asked again');
-  // the page asks for them as it starts, and again at a refusal and while nobody can start, should that have failed
-  assert.equal((CTL.match(/  loadAgainTexts\(\(\) => invalidate\('panel'\)\);/g) ?? []).length, 3);
+  // the page asks for them as it starts, and again at a refusal, while nobody can start and while an order waits for its key, should that have failed
+  assert.equal((CTL.match(/  loadAgainTexts\(\(\) => invalidate\('panel'\)\);/g) ?? []).length, 4);
 });
 
 test('a refused join says when the next one can be made, rounded up to the minute, in the player\'s own clock', async () => {
@@ -125,6 +127,43 @@ test('a refusal that names no time, or one that is no time, keeps the words it h
   // an answer that is no refusal carries no wait
   const ok = await relayed(200, { ok: true }, { 'retry-after': '5' });
   assert.deepEqual([ok.ok, 'retryIn' in ok, 'retryAt' in ok], [true, false, false]);
+});
+
+// ------------------------------------------------------------------ a player without a wallet
+/** What a village run by this browser's own key can be refused with: its orders and marches (the gateway's fee-paid routes), its join, its first village and the renewal of its key (the relay), and what the page itself finds on the way. */
+const TO_A_GUEST = ['SponsorActNotAllowed', 'SponsorActPaysRent', 'SponsorActOff', 'SponsorActPayer', 'SponsorActNotSession', 'SponsorActSessionExpired', 'SponsorActBookUnavailable', 'SponsorActDailyCount', 'SponsorActDailySol', 'SponsorActWalletLimit', 'SponsorActIpLimit',
+  'SponsorMarchOff', 'SponsorMarchOverCost', 'SponsorMarchTip', 'SponsorMarchDailyCount', 'SponsorMarchWalletLimit', 'SponsorVillageDailyCount', 'SponsorVillageDailySol', 'SponsorVillageIpLimit', 'SponsorVillageUsed', 'SponsorVillageGuestUsed', 'SponsorVillageBookUnavailable',
+  'SponsorJoinOff', 'SponsorClosed', 'GuestJoinClosed', 'SponsorBookUnavailable', 'SponsoredActNoAnswer', 'OperatorLowFunds', 'QuotaExceeded', 'RateLimited', 'LocalActRejected', 'LocalActRpcUnavailable', 'LocalActUnconfirmed', 'TransactionFailed', 'RelayPending', 'RelayRejected', 'RelayOutcomeUnknown',
+  'RelayMessageChanged', 'BadRelayAnswer', 'BadSignature', 'BlockhashExpired', 'Duplicate', 'AlreadyProcessed', 'InvalidTransaction', 'SimulationFailed', 'SimulationIncomplete', 'ProgramError', 'MessageRefused', 'BuildFailed', 'SignFailed', 'TooLarge', 'Expired', 'Unconfirmed', 'TxUnqueryable', 'Unavailable', 'TimeoutError', 'PagePart'];
+const MACHINERY = /ウォレット|署名|チェーン|取引|リレー|中継|ノード|自分の鍵|自分で払|wallet|\bsign(s|ed|ature)?\b|\bchain\b|transaction|relay|\bnode\b|your own key|yourself/i;
+test('a player without a wallet: whatever refuses their village, no word of a wallet, a signature or the machinery under the game; with a time or without, in both languages', () => {
+  for (const [say, cjk] of [[ja, true], [en, false]]) for (const code of TO_A_GUEST) for (const when of [{}, { retryIn: 20 }, { retryAt: at(9, 12) }]) {
+    const t = say(() => failureText({ code, guest: true, ...when }));
+    assert.doesNotMatch(t, MACHINERY, `${code}: ${t}`); assert.doesNotMatch(t, /undefined|null|NaN|\{\d\}|不明なエラー|Unknown error/, `${code}: ${t}`);
+    assert.ok(t.length > 10 && !t.includes(code), code); assert.equal(/[ぁ-んァ-ン]/.test(t), cjk, `${code}: ${t}`);
+    // (never two waits in one sentence)
+    assert.ok((t.match(/押してください|try again|press again|send again/gi) ?? []).length <= 1, `${code}: ${t}`);
+  }
+  // it may have got through: never said as "not sent", and the page is looked at first
+  for (const code of ['RelayOutcomeUnknown', 'RelayMessageChanged', 'Unconfirmed', 'TxUnqueryable', 'Duplicate']) { assert.match(ja(() => failureText({ code, guest: true })), /届いていれば、.*出なければ、もう一度押してください。$/, code); assert.match(en(() => failureText({ code, guest: true })), /If it did, it shows here in a moment; if it does not, press again\.$/, code); }
+  // what their key cannot do is said with what it can
+  for (const code of ['SponsorActNotAllowed', 'SponsorActPaysRent']) assert.equal(ja(() => failureText({ code, guest: true })), ja(() => failureText({ code: 'BrowserKeyNotPaid' })), code);
+  // a time the gateway names is said in place of "a little"
+  for (const code of ['SponsorActSessionExpired', 'SponsorActOff', 'RelayPending', 'RelayRejected', 'LocalActRejected', 'BlockhashExpired']) assert.match(ja(() => failureText({ code, guest: true, retryAt: at(9, 12) })), /18:12 を過ぎたら、もう一度押してください。$/, code);
+  // a refusal of the world's rules that this page has no words for: its number, so that somebody can look it up
+  for (const say of [ja, en]) assert.match(say(() => failureText({ programCode: 9999, guest: true })), /9999/);
+  // with a wallet every one of these keeps the words it had
+  assert.match(ja(() => failureText({ code: 'SponsorActNotAllowed' })), /ウォレットで払って/); assert.match(ja(() => failureText({ code: 'RelayOutcomeUnknown' })), /署名の結果を確認/);
+});
+
+test('「もう一度」 stands only where a press can bring something: not before the time a refusal names, not for what no press of this player changes; it comes back by itself', () => {
+  const helps = (n, now = NOW) => againTexts.pressHelps(n, now), no = { ok: false, code: 'SponsorActWalletLimit', retryAt: at(9, 12), guest: true };
+  assert.deepEqual([helps(no), helps(no, at(9, 12) * 1000 - 1), helps(no, at(9, 12) * 1000)], [false, false, true], 'the day\'s limit');
+  assert.equal(helps({ ...no, guest: undefined }), false, 'a wallet waits as well'); assert.equal(helps({ ok: false, code: 'RateLimited', retryIn: 2 }), true, 'a moment'); assert.equal(helps({ ok: false, code: 'RateLimited', retryAt: NOW }), true, 'no believable time');
+  assert.equal(helps({ ok: false, code: 'SponsorVillageDailyCount', retryAt: at(9, 12) }), true, 'a wallet pays its first village at the next press'); assert.equal(helps({ ok: false, code: 'SponsorVillageDailyCount', retryAt: at(9, 12), guest: true }), false);
+  for (const code of ['SponsorActNotAllowed', 'SponsorActPaysRent', 'BrowserKeyNotPaid', 'SponsorActNotSession', 'SponsorActOff', 'SponsorMarchOff', 'SponsorMarchOverCost', 'SponsorVillageUsed', 'SponsorVillageGuestUsed']) assert.deepEqual([helps({ ok: false, code, guest: true }), helps({ ok: false, code })], [false, true], code);
+  for (const n of [null, { ok: true }, { busy: true }, { ok: false, code: 'NotResident', guest: true }, { ok: false, code: 'SponsorActSessionExpired', guest: true }, { ok: false, code: 'Unavailable', guest: true }]) assert.equal(helps(n), true, JSON.stringify(n));
+  assert.match(readFileSync(new URL('../../permutation-server/web/frontier/app.mjs', import.meta.url), 'utf8'), /canRetry: !!FS\.lastAct && againTexts\.pressHelps\?\.\(n\) !== false \}/);
 });
 
 // ------------------------------------------------------------------ orders
@@ -232,6 +271,8 @@ test('the controller tells who the refusal is for, and the village card says the
   assert.match(CTL, /Object\.defineProperty\(FS, 'guest', \{ configurable: true, enumerable: false, get: \(\) => browserKeyNow\(\) !== null \}\);/);
   const failed = CTL.slice(CTL.indexOf('const failed = r => {'), CTL.indexOf('\n};', CTL.indexOf('const failed = r => {')));
   assert.match(failed, /FS\.guest/);
+  // an order that was sent and is not known yet: no transaction's name for them, nor "press again to confirm"
+  assert.match(CTL, /const localActUnconfirmedText = signature => \(\) => FS\.guest \? failureText\(\{ code: 'LocalActUnconfirmed' \}\) : L`/);
   // both ways a first village goes out, and the request made by itself
   assert.equal((CTL.match(/villageRefusal\((placed|filed)\)/g) ?? []).length, 2);
   assert.match(CTL, /FS\.autoTicket = \{ state: 'failed', bell: b, \.\.\.keptRefusal\(/);

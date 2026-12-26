@@ -6,6 +6,7 @@
 // a displaced or ended ticket is filed again automatically. There is no site
 // picker. On screen the M1 ticket is called the
 // "village request" (村の申し込み) and a bell by its turn's number (UX design 11.13).
+import { keepNotes } from '../fkeepvillage.mjs';
 import { activeHolding } from '../fstate.mjs';
 import { territoryEnabled } from '../territory.mjs';
 import { html, raw } from '../../util.mjs';
@@ -180,6 +181,7 @@ export function renderNations(FS) {
   </div>`;
   return html`<section class="nations" aria-labelledby="join-faction">
     <header class="nations-head"><h3 id="join-faction">${L`国を選ぶ`}</h3></header>
+    ${keepNotes.above?.(guest) ?? ''}
     <ul class="banners" data-stable="join-banners">${banners}</ul>
     ${confirm}
   </section>`;
@@ -213,7 +215,7 @@ export function guestJoin(FS, g, pick, busy = false) {
     ${hi === null ? '' : html`<p class="nc-guest-hi">${hi}</p>`}
     <button type="button" class="btn primary nc-btn" data-stable="join-go" data-act="guest-join" ${raw(go ? '' : 'disabled')}>${icon('banner')}${pick ? L`${pick.name}で始める` : L`国を選んで始める`}</button>
     <p class="nc-early" role="status">${status}</p>
-    ${g.open ? html`<p class="nc-early nc-guest-key">${L`あなたの鍵は、このブラウザが作って覚えておきます。同じブラウザで開けば、続きから遊べます。`}</p>` : ''}
+    ${keepNotes.html ? keepNotes.html(g) : g.open ? html`<p class="nc-early nc-guest-key">${L`あなたの鍵は、このブラウザが作って覚えておきます。同じブラウザで開けば、続きから遊べます。`}</p>` : ''}
     ${g.walletShown ? html`<div class="nc-wallet"><span class="nc-wallet-k">${L`自分の鍵で参加する：`}</span>${walletButtons(FS)}</div>`
       : g.wallets === 0 ? ''
       : html`<button type="button" class="btn small nc-guest-alt" data-act="guest-wallet">${L`代わりに自分の鍵で参加する`}</button>`}

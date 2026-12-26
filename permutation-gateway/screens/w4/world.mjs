@@ -130,7 +130,7 @@ export async function createW4({ program = b58(sha256(new TextEncoder().encode('
     if (stores) stores.forEach((v, i) => { H.stores[i].value = v * MILLI; H.stores[i].cap = Math.max(H.stores[i].cap, v * MILLI); });
     if (reserve) H.reserve = [...reserve];
     holdings.set(`${p},${q},${site}`, H);
-    pv.siteMirror[site] = mirror({ state: 1, faction: c.faction, order: 1, tier: 0, shieldUntilBell: bellOf(H.shieldUntil) + 1 });
+    pv.siteMirror[site] = mirror({ state: 1, faction: c.faction, order: 1, tier: 0, shieldUntilBell: Math.ceil((H.shieldUntil - GENESIS_TS) / TURN_SECS) });   // (citizen.rs `bell_from`)
     if (army) put(pv, { id: hostId({ p, q, site, gen: 0, seq: 0 }), faction: c.faction, unit: 0, tile: H.tile, state: ES.MUSTER_PENDING, troops: army * MILLI, staminaValue: R.STAMINA_CAP, staminaBell: b, dealtBps: R.dealtBps(c.faction, false), readyBell: b, fromBell: b + 1 });
     emit(17, b, { p, q, site, citizen_tag: c.tag, final_ts: t });
     return H;
@@ -141,7 +141,8 @@ export async function createW4({ program = b58(sha256(new TextEncoder().encode('
   const no = code => { throw Object.assign(new Error(code), { refusal: code }); };
   function prologue(name, wallet, session, t) {
     const c = players.get(wallet) ?? no('BadAccount');
-    if (session !== c.session || t >= c.sessionExpiry) no('Auth');
+    // (a player's orders are signed by the session key; only the wallet itself names that key and its end, also after the end)
+    if (name === 'SetSession' ? session !== wallet : session !== c.session || t >= c.sessionExpiry) no('Auth');
     const k = { ...c };
     if (!R.debitBucket(k, t - GENESIS_TS, W4.base.bucket_rate_per_h, W4.base.bucket_burst)) no('Bucket');
     return { c, keep: () => Object.assign(c, { bucketMilli: k.bucketMilli, bucketT: k.bucketT, lastActionTs: t }) };
@@ -208,7 +209,9 @@ export async function createW4({ program = b58(sha256(new TextEncoder().encode('
     if (!ix) throw new Error('no instruction of the program');
     const { name, tag: _tag, ...fields } = decodeIxData(ix.data, 2), acc = ix.accounts.map(n => tx.accountKeys[n]);
     const c = [...players.values()].find(x => A.of('Citizen', { wallet: x.wallet }) === acc[3]) ?? null;
-    const H = [...holdings.values()].find(x => acc.slice(4).includes(A.of('Holding', x))) ?? null, pv = [...provinces.values()].find(x => acc.slice(4).includes(A.of('Province', x))) ?? null;
+    const H = [...holdings.values()].find(x => acc.slice(4).includes(A.of('Holding', x))) ?? null;
+    // (a Depart names two provinces: the one its army stands in, account 5, and its village's, account 7)
+    const lands = [...provinces.values()].filter(x => acc.slice(4).includes(A.of('Province', x))), pv = lands.find(x => A.of('Province', x) === acc[5]) ?? lands[0] ?? null;
     return { tx, index: i, name, d: fields, actor: acc[0], payer: acc[1], wallet: c?.wallet ?? null, H, pv };
   }
   /** Runs a transaction on the world as it stands now, or (`dry`) on copies that are thrown away → `{x, err, code}`, `err` null or the program's `{InstructionError: [i, {Custom}]}`. */
@@ -217,6 +220,11 @@ export async function createW4({ program = b58(sha256(new TextEncoder().encode('
     const x = readTx(wire), t = Math.floor(at), said = log.length;
     try {
       const { c, keep } = prologue(x.name, x.wallet, x.actor, t);
+      if (x.name === 'SetSession') {   // (prog/citizen.rs `set_session_as`)
+        if (BigInt(x.d.expiry) > BigInt(t + 30 * R.DAY)) no('BadData');
+        if (!dry) { keep(); Object.assign(c, { session: b58(x.d.session), sessionExpiry: Number(x.d.expiry) }); }
+        return { x, err: null, code: null };
+      }
       if (!x.H || x.H.citizen !== c || !x.pv || !ORDERS[x.name]) no('BadAccount');
       if (dry) ORDERS[x.name]({ ...structuredClone({ ...x.H, citizen: null }), citizen: { ...c } }, x.d, structuredClone(x.pv), t);
       else { ORDERS[x.name](x.H, x.d, x.pv, t); keep(); }
@@ -249,9 +257,12 @@ export async function createW4({ program = b58(sha256(new TextEncoder().encode('
       const p = unpack(o.plain), pv = provinces.get(key(p.destP, p.destQ)), dirs = Array.from({ length: p.pathLen }, (_, i) => pathStep(p.path, i));
       const hex = (pp, qq, tile) => { const c = K.call('province_centre', { p: pp, q: qq }).value, o2 = TILE_OFFSETS[tile]; return { q: c.q + o2.q, r: c.r + o2.r }; };
       const cost = K.call('path_cost', { start: hex(tr.originP, tr.originQ, tr.originTile), dirs, unit: tr.unit, seeds: RINGS }), dest = hex(p.destP, p.destQ, p.destTile);
+      // (reveal.rs step 6: a shielded village of another nation, or any while the host's own is shielded, is not marched on)
+      const site = pv ? pv.sites.indexOf(p.destTile) : -1, m = site >= 0 && site < pv.siteCount ? pv.siteMirror[site] : null;
+      const shut = m?.state === 1 && m.faction !== tr.faction && (m.shieldUntilBell > b || H.shieldUntil > bs(b));
       const mine = pv ? slotsAt(pv.p, pv.q, b).filter(s => s.faction === tr.faction) : [], i = [0, 1, 2, 3].find(n => !mine.some(s => s.i === n));
       const late = cost.ok && Math.ceil((tr.departTs + R.travelSecs(tr.faction, cost.value.secs) - GENESIS_TS) / TURN_SECS) > b;
-      if (!pv || !cost.ok || cost.value.end.q !== dest.q || cost.value.end.r !== dest.r || late || i === undefined || mine.some(s => s.citizenTag === H.citizen.tag)) { tr.open = { refused: true }; continue; }
+      if (!pv || !cost.ok || cost.value.end.q !== dest.q || cost.value.end.r !== dest.r || late || shut || i === undefined || mine.some(s => s.citizenTag === H.citizen.tag)) { tr.open = { refused: true }; continue; }
       tr.open = { p: pv.p, q: pv.q, tile: p.destTile };
       const list = slots.get(`${pv.p},${pv.q},${b}`) ?? [];
       list.push({ p: pv.p, q: pv.q, bell: b, faction: tr.faction, i, unit: tr.unit, stance: p.stance, tile: p.destTile, retreatBps: p.retreatBps, hostId: tr.hostId, citizenTag: H.citizen.tag, depMass: tr.depMass, dealtBps: R.dealtBps(tr.faction, true, p.stance), slot: slotOf(t), H, tr });

@@ -20,13 +20,16 @@ import { BROWSER_KEY_NAME, BROWSER_KEY_DB, BROWSER_KEY_SCHEMA, browserKeyScope }
 import { DEVNET_ACT_CONTEXT_PATH, DEVNET_ACT_INFO_SCHEMA, DEVNET_ACT_NAMES } from '../../permutation-server/web/frontier/flocalplay-act.mjs';
 import { devnetMarchLane } from '../../permutation-server/web/frontier/flocalplay-march.mjs';
 import { DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_MARCH_PATH } from '../../permutation-server/web/frontier/fsponsored-act.mjs';
-import { guestMarchClosedText } from '../../permutation-server/web/frontier/fguest-act.mjs';
-import { guestHeldText, guestLookText, guestMarchText } from '../../permutation-server/web/frontier/fguest-march.mjs';
+import { SPONSORED_MARCH_PARTS, guestMarchClosedText } from '../../permutation-server/web/frontier/fguest-act.mjs';
+import { loadAgainTexts } from '../../permutation-server/web/frontier/fagain-load.mjs';
+import { guestHeldText, guestLookText, guestMarchText, use } from '../../permutation-server/web/frontier/fguest-march.mjs';
 import { render as marchCard } from '../../permutation-server/web/frontier/hud/marchcard.mjs';
 import * as status from '../../permutation-server/web/frontier/hud/status.mjs';
 import { hostId } from '../../permutation-server/web/frontier/faddr.mjs';
 import { baseProduction } from '../../permutation-server/web/frontier/fland.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
+
+use(SPONSORED_MARCH_PARTS);   // (for this file's own calls; the page hands them over itself)
 
 const ORIGIN = 'https://world.example', PROGRAM = encode(new Uint8Array(32).fill(0x61)), HASH = 'c3'.repeat(32), SEASON_ID = '4';
 const PAYER = encode(new Uint8Array(32).fill(0x55)), BLOCKHASH = encode(new Uint8Array(32).fill(0x66));
@@ -141,7 +144,7 @@ before(async () => {
     chain: { now: () => clock.t / 1000, accelerated: false, behind: () => 0 }, beacon: { ok: true, publicKey: QUICKNET.publicKey }, kernel: { call: () => ({ ok: false }) }, land: { stage: 'final' }, provinces: new Map(), overviews: new Map(), marches: [], book: [], orders: [], compose: null, notice: null, inFlight: 0,
     conquest: { status: 'ready', keeps: new Map(), history: new Map(), standings: null, final: null, events: [] } });
   C.useHerald(herald);
-  await start(C);
+  await start(C); await loadAgainTexts();   // (asked for by the start itself, which does not wait for it)
 });
 /** The page starts (startPlay); its poll timers are not part of this test: `later` below is the poll. */
 async function start(page) {
@@ -211,9 +214,9 @@ test('it never left: the message is over and the herald, having read past that m
   assert.ok(plan(HOST, TURN + 4)); await press(); assert.equal(FS.notice?.ok, true, `${said()} ${FS.notice?.code}`); assert.equal(gate.marches.length, n + 2);
 });
 
-test('refused before the send: a day\'s limit, a turn that just changed, the operator\'s purse — the card stays with the reason, in plain words', async () => {
+test('refused before the send: the player\'s limit (with the time from which it is worth another press), a turn that just changed, the operator\'s purse — the card stays with the reason, in plain words', async () => {
   chain.transits = []; await later();
-  for (const [code, http, extra, words] of [['SponsorMarchWalletLimit', 429, { retryAt: 1_796_655_600 }, /今日あなたが送れる数を使い切りました/], ['LocalActRejected', 422, { detail: { program_code: 26 } }, /前のターンの決着がまだでした/], ['OperatorLowFunds', 503, {}, /いまは送れませんでした/]]) {
+  for (const [code, http, extra, words] of [['SponsorMarchWalletLimit', 429, { retryAt: 1_796_003_600 }, /あなたが費用なしで出せる進軍は、いまは残っていません。.+ を過ぎたら、もう一度押してください。/], ['LocalActRejected', 422, { detail: { program_code: 26 } }, /前のターンの決着がまだでした/], ['OperatorLowFunds', 503, {}, /いまは送れませんでした/]]) {
     gate.march = () => refusal(http, { ok: false, code, error: code, ...extra });
     assert.ok(plan(OTHER), code); await press();
     const text = toast(); assert.match(text, words, code); assert.match(text, /進軍は送られていません/, code); assert.doesNotMatch(text, /署名|ウォレット|undefined/, code);

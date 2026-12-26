@@ -16,6 +16,8 @@ import { waitText, hostWaits } from '../../permutation-server/web/frontier/hud/k
 import { orderText } from '../../permutation-server/web/frontier/hud/turnlist.mjs';
 import { conquestGuide, conquestObjective } from '../../permutation-server/web/frontier/screens/conquestguide.mjs';
 import { hostRows } from '../../permutation-server/web/frontier/screens/host.mjs';
+import { suggestionText, timerLine, waitModel } from '../../permutation-server/web/frontier/hud/waitpanel.mjs';
+import { loadAgainTexts } from '../../permutation-server/web/frontier/fagain-load.mjs';
 
 afterEach(() => setLang('ja'));
 const CJK = /[぀-ヿ㐀-鿿]/;
@@ -153,6 +155,27 @@ test('the march answer is the local-play contract\'s FS.localMarch alone; a clos
   assert.ok(o.go.data.pop === 'train' || o.go.data.pop === 'keeps' || o.go.act === 'tab');
   setLang('ja');
   assert.match(conquestObjective(local).text, /このページからの進軍はいま使えません/);
+});
+
+// (launch-lane3, 2026-12-26; seen by the lane's checker: a player without a wallet in a world that does not pay marches yet was
+//  sent to the march by the guide and by "While you wait", and the march card then said that marches are not open)
+test('a world that does not pay this player\'s marches yet: the guide says so, and nothing on the page sends them to a march', async () => {
+  await loadAgainTexts();
+  const shut = (o = {}) => world({ bell: 2, now: at(40), entries: [entry()], resolvedNext: 1, ...o, extra: { marchUnpaid: true, ...o.extra } }), said = FS => { const m = waitModel(FS); return [m.timers.map(t => t.kind), m.suggestions.map(s => s.id)]; };
+  assert.equal(F.marchOpenFor(shut()), false); assert.equal(F.marchOpenFor(world({ extra: { marchUnpaid: false } })), true, 'it pays, or the player has a wallet');
+  const c = conquestObjective(shut());
+  assert.deepEqual([c.id, c.go.act], ['camp', 'ob-skip']); assert.match(c.text, /^槍兵 100の軍勢が立ちました。この世界の進軍は、まだ開放されていません。/);
+  const past = shut({ extra: { ui: { dismissed: ['ob:skip:camp'] }, holdings: [HOME({ queue: [{ kind: 1, item: 0, doneAt: 5_000_000_000n }] })] } }), o = conquestObjective(past);
+  assert.equal(o.id, 'march'); assert.match(o.text, /この世界の進軍は、まだ開放されていません。/); assert.ok(o.go.data.pop === 'train' || o.go.data.pop === 'keeps' || o.go.act === 'tab');
+  assert.equal(M.reachedMilestones(shut()).find(x => x.id === 'first-host').next, null, 'the first host\'s banner names no camp');
+  // "While you wait": the host as one that can march now, the report of a march sealed now, and the march itself — only where they are true
+  assert.deepEqual(said(shut()).map(l => l.filter(x => /march|report|ready/i.test(x))), [[], []]);
+  assert.deepEqual(said(world({ bell: 2, now: at(40), entries: [entry()], resolvedNext: 1 })).map(l => l.filter(x => /march|report|ready/i.test(x))), [['nextReport', 'hostReady'], ['march']]);
+  const forming = shut({ bell: 0, now: at(20, 30), entries: [entry({ state: 2, fromBell: 1 })], resolvedNext: 0 }), t = waitModel(forming).timers.find(x => x.kind === 'hostForms');
+  assert.doesNotMatch(String(timerLine(forming, t)), /進軍/); assert.match(String(timerLine({ ...forming, marchUnpaid: false }, t)), /進軍できます/);
+  setLang('en');
+  for (const s of [conquestObjective(shut()).text, conquestObjective(past).text, String(timerLine(forming, t))]) { assert.doesNotMatch(s, CJK, s); assert.doesNotMatch(s, /can march|from this page/i, s); }
+  assert.equal(suggestionText({ id: 'march', unit: 0, troops: 100 }).label.length > 0, true);
 });
 
 // ------------------------------------------------------------------ the first host, once

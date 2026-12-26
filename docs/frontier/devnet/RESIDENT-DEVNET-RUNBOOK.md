@@ -6,6 +6,7 @@
 3. 広い土地の申し込みや二つ目の村など、運営が払わない命令は署名する前に断ります。ウォレット払いに切り替えることは決してありません。進軍は `--marches` を付けた住民だけが、運営が進軍を払っている間だけ行います（§9。既定はオフ。今の World 4 では運営も住民もオフです）。
 4. 上限は二重です。運営の帳簿（1日の件数と SOL、ウォレットごと、ネットワークごと）に加えて、住民自身の上限（既定で1日 48 回、0.02 SOL、送る間隔 20 秒。上限の上限は 200 回・0.1 SOL・5 秒）があります。運営の上限に当たったら、運営の次の日（JST 0 時）まで止まります。
 5. 前提：#554・#561・#562 とこの住民のコード（#570）は main にあります（#562 は 2026-12-19 にマージ）。残りは、生きたゲートウェイのフラグと中継 payer への入金（Q-I25-1-1）です。三つを払わないゲートウェイに対しては、住民は `DevnetNotOperatorPaid` で始まりません。
+6. 命令に署名する鍵の期限は、参加から最長30日です。住民は期限の1週間前から、同じ鍵の期限を自分で延ばします（POST /f/relay の SetSession。手数料は村の命令と同じく運営が払い、その日の1回に数えます）。止めているあいだに期限が過ぎた住民も、次に動かすと最初に延ばします。**2026-12-26 より前の版で動いている住民は延ばさないので、参加から30日がたつ前に新しい版で動かし直してください**（過ぎると `SponsorActSessionExpired` で止まります。新しい版で動かし直せば、同じ村で続けられます）。
 
 ## 1. What it is
 - Program: `workstreams/13-citizens/resident/devnet/client.mjs`, with its write path in `transport.mjs`.
@@ -18,12 +19,13 @@
 | Join | `GET /f/relay`, then `POST /f/join` (item25-1, #554) | the resident's wallet, as the Join authority | the operator's pool payer: fee and Citizen rent |
 | first village (PlaceHome / FileTicket) | `POST /f/relay` (item25-1-village, #562) | the wallet, as actor | the pool payer: fee and Holding rent, once per wallet |
 | Harvest, Build, Train, Muster, WideHarvest/Build/Train/Muster, TerritoryClaim | `POST /f/devnet-play/act/context` (sponsored context), then `POST /f/devnet-play/act/sponsored` (item25-actions, #561) | the resident's SESSION key (named in its Join) | the pool payer: the fee only (an act that would make it pay rent is refused, `SponsorActPaysRent`) |
+| a later end for the session key (SetSession, once in about 23 days) | `GET /f/relay`, then `POST /f/relay` (item25-actions, #561) | the wallet | the pool payer: the fee only, counted as an act |
 | every send | `GET /f/tx/{signature}` | – | – (a read) |
 
 - The Join's session key is a second key of the resident's own, not its wallet. #561 refuses an act signed by the wallet itself.
-- A Join session lasts at most 30 days (`proc/citizen.rs`, `MAX_SESSION_SECS`). The resident asks for 30 days minus 600 s.
+- A session lasts at most 30 days (`proc/citizen.rs`, `MAX_SESSION_SECS`). The resident asks for 30 days minus 600 s, at the Join and again from a week before the end (`orderkey.mjs`): its wallet names the same session key with a later end. See §7.
 - **Marches (`Depart`):** only with `--marches`, and only while the gateway's info says the operator pays them (Q-I25-D-1 (a), 2026-12-19; `--sponsor-marches`, off by default). See §9.
-- **Never sent:** ExpeditionDepart, WideClaim, FileOutpost, SetSession, a second village, and `Depart` without `--marches`. The resident refuses these with `ResidentNotOperatorPaid` before it builds or signs anything.
+- **Never sent:** ExpeditionDepart, WideClaim, FileOutpost, a SetSession for any other key, a second village, and `Depart` without `--marches`. The resident refuses these with `ResidentNotOperatorPaid` before it builds or signs anything.
 
 ## 2. Before the first resident (operator)
 1. Build the gateway from a main that has #554, #561, #562 (merged 2026-12-19) and #570.
@@ -90,6 +92,7 @@ node workstreams/13-citizens/resident/devnet/client.mjs \
   - a simulation drain guard;
   - fail-closed durable commit before any send.
 - **Resident side** (`transport.mjs`):
+  - one process per `--dir`: a second one over the same folder does not start (exit code 2, `lock` in the log with the reason), because the day's counts are kept there. `<dir>/resident.lock` left behind by a killed process does not block: the next start takes it over, at once on the same machine, otherwise after about three minutes;
   - its own budget (above), counted before the bytes leave, and given back when the gateway refused before sending;
   - the gap between sends;
   - a daily-cap answer (`Sponsor*DailyCount|DailySol|WalletLimit|IpLimit`, with `retryAt`) pauses it until the time it names (the operator's next day, or earlier when the gateway shares out what is left of the day), without a time until the operator's next day;
@@ -112,7 +115,12 @@ node workstreams/13-citizens/resident/devnet/client.mjs \
   - Re-run this section's §4 command against the live gateway once §2 is done.
 
 ## 7. Known limits
-- After 30 days the session expires. SetSession is wallet-only and wallet-paid, so the resident stops (`SponsorActSessionExpired`). Making a new resident means a new wallet, and so a new Join, counted against the caps.
+- **The session key's 30 days (since 2026-12-26).**
+  - From a week before the end the resident gives the key a later one by itself, between two turns. It is one send of its own day and one act of the operator's; `key` lines in the log say `renewed` (with the new end) or `not-renewed` (with the code).
+  - A refusal that names a time is kept to that time. Without one it asks again after ten minutes. Until the key ends it plays on.
+  - Once the key has ended, nothing is signed with it: the resident waits, looks once a minute, and asks for the renewal again. The program takes a SetSession after the end too, so a resident that was stopped for longer is renewed at its next start.
+  - A resident that runs an older version does not do this. It stops for good 30 days after its Join (`SponsorActSessionExpired`, and the supervisor does not start it again). Start it again with this version, before or after that day: the wallet, the village and the state folder stay as they are.
+  - A Citizen that names another key than this resident's is left alone: the resident stops, as before.
 - The resident plays the heartland only (`wide: false`): no wide-land eyes, territory eyes, goals or plans on devnet yet.
 - A crash between a POST and its answer leaves the line without a transaction signature. The runner expires it after 120 s and never sends it again; the order may still have landed.
 

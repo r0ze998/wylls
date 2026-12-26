@@ -246,6 +246,7 @@ export default {
   '解散を命じました。このターンの決着のあと、兵は控えに戻ります': 'Ordered to dissolve. After this turn is resolved the troops return to the reserve',
   '斥候を探索に出しました（{0} マス）。{1}': n => plural(n, 'Scouts sent to explore {0} tile. {1}', 'Scouts sent to explore {0} tiles. {1}'),
   '封をして出発しました。ターン {0} に着きます': 'Sealed and on its way. It arrives on turn {0}',
+  '軍勢は出発していました。着くターン {0} は、もう過ぎています': 'The host did set out. Its arrival turn, {0}, has already passed',
   '封をして村へ向かいました。ターン {0} に着きます': 'Sealed and heading home. It arrives on turn {0}',
   '国に加わりました': 'You have joined the nation',
   'あなたの村が決まりました': 'Your village is placed',
@@ -585,6 +586,14 @@ export default {
   '。このマスが村の土地になりました': '. This tile is now your village\'s land',
   '建てられるのは、自分の土地と、そのとなりの空きマスだけです': 'A building stands only on your land or on a free tile next to it',
   '土地の維持費が払えていないあいだは、となりの空きマスに建てて土地を増やせません': 'While your land\'s upkeep is unpaid, building cannot add a tile next to it',
+  // (launch-lane3: the goals card's note names only the goals this world does not have: hud/worldgoals.mjs)
+  'この世界にまだない目標：{0}': 'Goals not in this world yet: {0}',
   // (launch-lane3: an order the operator did not pay, should fagain-text.mjs not have come: fi18n.mjs failureText)
   'いまは送れませんでした。': 'It could not be sent just now.',
+  // (2026-12-26: a host that forms in a world whose marches are not open — hud/waitpanel.mjs)
+  '{0} の軍勢が整列します：': 'Your host of {0} stands: ',
+  // (2026-12-26: a file of the page was lost on the way — fi18n.mjs PagePart)
+  'ページの一部を読み込めませんでした。電波のよいところで読み込み直してから、もう一度押してください。': 'Part of this page did not load. Reload the page where the connection is good, then press again.',
+  // (2026-12-26: a march on another nation's village while one's own is shielded — fi18n.mjs OwnShielded)
+  '自分の村が保護中のあいだは、ほかの国の村へ進軍できません': 'While your own village is shielded, it cannot march on another nation\'s village',
 };

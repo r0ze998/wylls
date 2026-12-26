@@ -19,6 +19,7 @@
 // KEY-FREE.
 import { createHerald } from '../../../../permutation-server/web/frontier/herald.mjs';
 import { RESOURCE_ORDER } from '../../../../permutation-server/web/frontier/resources.mjs';
+import { registeredKey } from '../../../../permutation-server/web/frontier/fdelegation.mjs';
 import { storesAt, landState, hostsIn } from '../../../../permutation-server/web/frontier/fland.mjs';
 import { settled } from '../../../../permutation-server/web/frontier/hud/rulebook.mjs';
 import { setS1, s1On } from '../../../../permutation-server/web/frontier/fs1.mjs';
@@ -44,7 +45,9 @@ const ring = (p, q) => Math.max(Math.abs(p), Math.abs(q), Math.abs(p + q));
 // generation and its province's land (the road's masks).
 // `war` (launch-lane3, the devnet client's `--marches`): a village's observation also carries `me` = {record, holding,
 // province}, the same two answers as they came, so the march port (../devnet/march.mjs) reads neither again.
-export function createObserver({ base, wallet, wide = false, identity = null, coexist = false, war = false, deps = {} }) {
+// `orderKey` (launch-lane3, the devnet client): a joined resident's observation also carries `orderKey` = {key, at}: the
+// session key its Citizen names and when it ends (unix seconds), null when it names none (../devnet/orderkey.mjs).
+export function createObserver({ base, wallet, wide = false, identity = null, coexist = false, war = false, orderKey = false, deps = {} }) {
   const h = deps.herald ?? createHerald({ base, fetch: (...a) => globalThis.fetch(...a) });
   const caravanEyes = coexist && identity ? (deps.caravanEyes ?? createCaravanEyes({ herald: h, identity, wallet })) : null;
   const get = deps.getJson ?? getJson;
@@ -73,6 +76,7 @@ export function createObserver({ base, wallet, wide = false, identity = null, co
     if (!me.ok) return { unreadable: `me: ${me.code ?? me.error ?? 'no answer'}`, reads };
     const base0 = { bell, nowSecs, ...season, reads, ...(wide ? { wide: true } : {}), ...(coexist ? { coexist: true } : {}) };
     if (!me.citizen) return { ...base0, joined: false, faction: null, holding: null };
+    if (orderKey) { const k = registeredKey(me.citizen); base0.orderKey = k ? { key: k, at: Number(me.citizen.sessionExpiry) } : null; }
     const faction = Number(me.citizen.faction);
     // (a wide village, ring 129+, is another family of orders: not this resident's six)
     const raw = me.holdings.find(x => ring(Number(x.p), Number(x.q)) <= 128) ?? null;

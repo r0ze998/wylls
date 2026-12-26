@@ -6,8 +6,9 @@
 import assert from 'node:assert/strict';
 import { GENESIS_TS, RULESET_HASH, TIP } from './world.mjs';
 import { sha256 } from '../../../permutation-server/web/sdk/sha256.mjs';
-import { encode } from '../../../permutation-server/web/sdk/base58.mjs';
+import { decode, encode } from '../../../permutation-server/web/sdk/base58.mjs';
 import { parseTransaction, wireTransaction } from '../../../permutation-server/web/sdk/solana-tx.mjs';
+import { accountsFor, buildShape } from '../../../permutation-server/web/frontier/fplay.mjs';
 import { localActIntentOf, localActMessage, DEVNET_ACT_NAMES } from '../../../permutation-server/web/frontier/flocalplay-act.mjs';
 import { sponsoredActMessage, DEVNET_SPONSORED_ACT_COMMANDS, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_MARCH_COMMANDS, DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA } from '../../../permutation-server/web/frontier/fsponsored-act.mjs';
 import { localMarchIntent, localMarchMessage } from '../../src/frontier/local-play-march.mjs';
@@ -91,5 +92,15 @@ export function actsOf({ w, op, name, wallet, session, acts = [] }) {
     const r = w.submit(wireTransaction(message, { [op.payer]: standIn('payer', message), [session.address]: own }));
     acts.push({ name: order.name, turn: r.turn, code: r.code });
     return { outcome: r.err ? 'failed' : 'landed', code: r.code, signature: encode(own), detail: null };
+  };
+}
+
+/** How a resident's order key gets a later end in the world without a signature: the SetSession of the page's own builder. → `renew(end)` of resident.mjs. */
+export function renewalOf({ w, op, name, wallet, session, asked = [] }) {
+  return async end => {
+    const { message } = buildShape({ programId: w.program, name: 'SetSession', accounts: accountsFor('SetSession', { addresses: w.A, wallet: wallet.address, profile: 2 }), fields: { session: decode(session.address), expiry: BigInt(end) }, feePayer: op.payer, blockhash: op.nextHash(), profile: 2 });
+    const r = w.submit(wireTransaction(message, { [op.payer]: standIn('payer', message), [wallet.address]: standIn(name, message) }));
+    asked.push({ turn: r.turn, end, code: r.code });
+    return { outcome: r.err ? 'failed' : 'landed', code: r.code, detail: null };
   };
 }

@@ -1,0 +1,163 @@
+// (launch-lane3 2026-12-25) A village started without a key app lives in one browser. What the page does about it without touching
+// the key: it says so before the start, warns inside another app's screen, and asks the browser to keep the data.
+// KEY-FREE: fkeepvillage.mjs is a leaf, the start screen is rendered from plain state, the controller is read as text.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { askToKeep, keepNotes, loadKeepNotes } from '../../permutation-server/web/frontier/fkeepvillage.mjs';
+import { guestJoin, renderNations } from '../../permutation-server/web/frontier/screens/join.mjs';
+import { setLang } from '../../permutation-server/web/lang.mjs';
+
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+const SAFARI = `${IPHONE} Version/18.5 Mobile/15E148 Safari/604.1`;
+const CHROME = 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36';
+const FIREFOX = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:140.0) Gecko/20100101 Firefox/140.0';
+const store = (persisted, grant) => { const s = { asked: 0, persisted: async () => persisted, persist: async () => { s.asked++; if (grant instanceof Error) throw grant; return grant; } }; return s; };
+
+test('the browser is asked once to keep the data; a browser that cannot, refuses or fails never stops a start', async () => {
+  const yes = store(false, true), no = store(false, false), had = store(true, true), bad = store(false, new TypeError('no storage'));
+  assert.equal(await askToKeep({ storage: yes, ua: CHROME, first: true }), 'kept'); assert.equal(yes.asked, 1);
+  assert.equal(await askToKeep({ storage: no, ua: CHROME, first: true }), 'not-kept');
+  assert.equal(await askToKeep({ storage: had, ua: CHROME }), 'kept'); assert.equal(had.asked, 0, 'kept already: not asked again');
+  assert.equal(await askToKeep({ storage: bad, ua: CHROME }), 'unknown');
+  for (const storage of [null, {}, { persist: 1 }]) assert.equal(await askToKeep({ storage, ua: CHROME }), 'unknown');
+});
+
+test('Firefox shows the visitor a question: only at the start itself, never again at a return', async () => {
+  const s = store(false, false);
+  assert.equal(await askToKeep({ storage: s, ua: FIREFOX }), 'not-kept'); assert.equal(s.asked, 0);
+  await askToKeep({ storage: s, ua: FIREFOX, first: true }); assert.equal(s.asked, 1);
+});
+
+let forgetsUnused, fromAnIcon, insideAnApp, addressToCopy, copyText, pressCopy;
+test('before the notes are here (their file comes after the first load, or failed to come) the start screen keeps the line it had; then they come once, and never in the demo', async () => {
+  const draw = () => String(guestJoin({}, { show: true, nation: null, asking: false, open: true, why: null, walletShown: false, arrived: false, wallets: 0 }, { faction: 2, name: 'X' }));
+  assert.equal(keepNotes.html, undefined, 'the join screen does not bring them along');
+  assert.match(draw(), /あなたの鍵は、このブラウザが作って覚えておきます/); assert.doesNotMatch(draw(), /nc-guest-keep|undefined|null/); assert.match(draw(), /data-act="guest-join" ?>/);
+  globalThis.__wyllsDemo = {}; assert.equal(loadKeepNotes(() => assert.fail('the demo asks for nothing')), null); delete globalThis.__wyllsDemo;
+  let drawn = 0; const a = loadKeepNotes(() => { drawn++; }); assert.equal(loadKeepNotes(), a, 'one request at a time');
+  await a; assert.equal(drawn, 1); assert.equal(loadKeepNotes(), null, 'here: not asked again');
+  assert.match(draw(), /nc-guest-key/); assert.match(draw(), /nc-guest-keep/);
+  ({ forgetsUnused, fromAnIcon, insideAnApp, addressToCopy, copyText, pressCopy } = await import('../../permutation-server/web/frontier/fkeepvillage-text.mjs'));
+});
+
+test('a screen inside another app is known by what it says of itself; the browsers and a home-screen page are not one', () => {
+  for (const [name, ua] of [['LINE', `${IPHONE} Mobile/15E148 Safari Line/15.6.0`], ['X', `${IPHONE} Mobile/15E148 Twitter for iPhone/11.2`], ['Instagram', `${IPHONE} Mobile/15E148 Instagram 390.0.0.0`],
+    ['Facebook', `${IPHONE} Mobile/15E148 [FBAN/FBIOS;FBAV/520.0]`], ['an Android web view', CHROME.replace('Pixel 9)', 'Pixel 9; wv)')], ['another iPhone app', `${IPHONE} Mobile/15E148`],
+    ['Telegram\'s own browser', `${CHROME} Telegram-Android/11.5.3 (Samsung SM-S911B; Android 14; SDK 34; HIGH)`]]) assert.equal(insideAnApp({ ua, standalone: false }), true, name);
+  for (const ua of [SAFARI, CHROME, FIREFOX, '']) assert.equal(insideAnApp({ ua, standalone: false }), false, ua);
+  assert.equal(insideAnApp({ ua: `${IPHONE} Mobile/15E148`, standalone: true }), false, 'kept on the home screen');
+});
+
+const APPLE = 'Apple Computer, Inc.';
+test('the browsers built on WebKit forget a page that was not touched for a while; the engine decides, not the name; a page that runs as an app of its own is spared', () => {
+  for (const [vendor, standalone, want] of [[APPLE, false, true], [APPLE, true, false], ['Google Inc.', false, false], ['', false, false]]) assert.equal(forgetsUnused({ vendor, standalone }), want, `${vendor} ${standalone}`);
+  assert.equal(forgetsUnused(), false, 'no browser at all');
+  for (const [vendor, standalone, want] of [[APPLE, true, true], [APPLE, false, false], ['Google Inc.', true, false], ['', true, false]]) assert.equal(fromAnIcon({ vendor, standalone }), want, `${vendor} ${standalone}`);
+  assert.equal(fromAnIcon(), false);
+});
+
+test('opened from its icon, the page saves apart from Safari: the start screen says where a village begun in the browser is, so that nobody takes it for lost', t => {
+  const own = Object.getOwnPropertyDescriptor(globalThis, 'navigator'), as = more => Object.defineProperty(globalThis, 'navigator', { value: { userAgent: `${IPHONE} Mobile/15E148`, vendor: APPLE, ...more }, configurable: true });
+  t.after(() => { own ? Object.defineProperty(globalThis, 'navigator', own) : delete globalThis.navigator; setLang('ja'); });
+  const draw = (over = {}) => String(guestJoin({}, { show: true, nation: null, asking: false, open: true, why: null, walletShown: false, arrived: false, wallets: 0, ...over }, { faction: 2, name: 'X' }));
+  as({ standalone: true });
+  assert.match(draw(), /アイコンから開いた、この画面だけです/); assert.match(draw(), /ブラウザで始めた村は、ここには出ません。始めたブラウザ（Safari など）で開いてください/); assert.match(draw(), /データを消すと、村には戻れません/);
+  assert.doesNotMatch(draw(), /このブラウザ|しばらくさわらない|nc-app/);
+  // (a start that is closed today still tells the one who already has a village where it is)
+  assert.match(draw({ open: false, why: 'SponsorClosed' }), /ブラウザで始めた村は、ここには出ません/);
+  setLang('en');
+  assert.match(draw(), /A village started in the browser does not appear here\. Open the page in the browser you started it in/); assert.doesNotMatch(draw(), /[\u3040-\u30ff\u4e00-\u9fff]/);
+  as({ standalone: false }); assert.doesNotMatch(draw(), /does not appear here/);
+});
+
+test('the start screen says so where the browser forgets by itself, and what to do about it — after how many days is told by no browser, so no number is given —; nothing about a home-screen icon, which an iPhone before iOS 26 opens in the browser again', t => {
+  const own = Object.getOwnPropertyDescriptor(globalThis, 'navigator'), as = (ua, more = {}) => Object.defineProperty(globalThis, 'navigator', { value: { userAgent: ua, ...more }, configurable: true });
+  t.after(() => { own ? Object.defineProperty(globalThis, 'navigator', own) : delete globalThis.navigator; delete globalThis.matchMedia; setLang('ja'); });
+  const draw = () => String(guestJoin({}, { show: true, nation: null, asking: false, open: true, why: null, walletShown: false, arrived: false, wallets: 0 }, { faction: 2, name: 'X' })).replace(/<[^>]+>/g, ' ').replaceAll('&#39;', "'");
+  const WEEK = /しばらくさわらないページのデータを自動で消すことがあります。週に一度は開いて、どこかを押してください。/, SOME = /長く開かないと、データを自動で消すブラウザもあります/;
+  for (const [name, ua, more, week] of [['Safari on an iPhone', SAFARI, { vendor: APPLE, standalone: false }, true], ['Chrome on an iPhone', `${IPHONE} CriOS/140.0.7339.101 Mobile/15E148 Safari/604.1`, { vendor: APPLE, standalone: false }, true],
+    ['Safari on a Mac', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15', { vendor: APPLE }, true], ['the home-screen page', SAFARI, { vendor: APPLE, standalone: true }, false],
+    ['Chrome', CHROME, { vendor: 'Google Inc.' }, false], ['Firefox', FIREFOX, { vendor: '' }, false], ['LINE on an iPhone', `${IPHONE} Mobile/15E148 Safari Line/15.6.0`, { vendor: APPLE, standalone: false }, false]]) {
+    as(ua, more);
+    for (const l of ['ja', 'en']) {
+      setLang(l); const text = draw();
+      assert.match(text, l === 'ja' ? /データを消すと、村には戻れません/ : /you cannot get back to the village/, name);
+      assert.equal((l === 'ja' ? WEEK : /can delete a page's data by itself when the page was not touched for a while\. Open it and tap it at least once a week\./).test(text), week, `${name}, ${l}`);
+      assert.equal((l === 'ja' ? SOME : /Some browsers clear the data by themselves/).test(text), !week && !more.standalone, `${name}, ${l}`);
+      assert.doesNotMatch(text, /ホーム画面|Home Screen/i); assert.doesNotMatch(text, /\d+ ?(日|days?)/, 'a number of days nobody has promised');
+    }
+  }
+  // (a Mac's page in the Dock says so only through its display mode)
+  as(SAFARI.replace('iPhone; CPU iPhone OS 18_5 like Mac OS X', 'Macintosh; Intel Mac OS X 10_15_7'), { vendor: APPLE }); globalThis.matchMedia = q => ({ matches: q === '(display-mode: standalone)' }); setLang('ja');
+  assert.doesNotMatch(draw(), WEEK);
+});
+
+test('the start screen says what loses the village, in both languages, only where a start is open; the app hint only inside an app', t => {
+  const own = Object.getOwnPropertyDescriptor(globalThis, 'navigator'), as = ua => Object.defineProperty(globalThis, 'navigator', { value: { userAgent: ua }, configurable: true });
+  t.after(() => { own ? Object.defineProperty(globalThis, 'navigator', own) : delete globalThis.navigator; setLang('ja'); });
+  const g = { show: true, nation: null, asking: false, open: true, why: null, walletShown: false, arrived: false, wallets: 0 }, draw = (over = {}) => String(guestJoin({}, { ...g, ...over }, { faction: 2, name: 'X' }));
+  as(SAFARI);
+  assert.match(draw(), /閲覧データを消すと、村には戻れません/); assert.doesNotMatch(draw(), /nc-app/);
+  assert.doesNotMatch(draw({ open: false, why: 'SponsorClosed' }), /nc-guest-keep/);
+  as(`${IPHONE} Mobile/15E148 Safari Line/15.6.0`);
+  assert.match(draw(), /data-act="guest-join" ?>/, 'the start is not closed'); assert.doesNotMatch(draw(), /ほかのアプリの中/, 'said above the nations, not again below the button');
+  setLang('en');
+  assert.match(draw(), /If you clear its browsing data, you cannot get back/);
+  assert.doesNotMatch(draw(), /[\u3040-\u30ff\u4e00-\u9fff]/, 'no Japanese left'); assert.doesNotMatch(draw().replace(/<[^>]+>/g, ' '), /wallet|connect|sign.?up/i);
+});
+
+test('inside another app the warning stands before the nations and the start button, with a button that copies the address; a usual browser\'s screen is as it was', async t => {
+  const own = Object.getOwnPropertyDescriptor(globalThis, 'navigator'), place = Object.getOwnPropertyDescriptor(globalThis, 'location'), as = (ua, more = {}) => Object.defineProperty(globalThis, 'navigator', { value: { userAgent: ua, ...more }, configurable: true });
+  Object.defineProperty(globalThis, 'location', { value: { href: 'https://world.example/frontier/index.html?lang=ja&utm_source=x&igsh=abc&fbclid=I1' }, configurable: true });
+  t.after(() => { own ? Object.defineProperty(globalThis, 'navigator', own) : delete globalThis.navigator; place ? Object.defineProperty(globalThis, 'location', place) : delete globalThis.location; setLang('ja'); });
+  const FS = { mode: 'play', season: { programVersion: 3, conquestParams: { heartlandMaxRing: 3 } }, wallet: null, walletList: [], joinDraft: { faction: 2 }, inFlight: 0, devnetPlay: { relay: 'x', sponsoredVillage: true }, sponsor: { open: true, left: 5, code: null } };
+  const draw = (over = {}) => String(renderNations({ ...FS, ...over })), text = h => h.replace(/<[^>]+>/g, ' ').replaceAll('&#39;', "'"), warning = h => /<div class="nc-app"[\s\S]*?<\/div>/.exec(h)?.[0] ?? '';
+  as(SAFARI, { vendor: APPLE, standalone: false }); const usual = draw(); assert.match(usual, /data-act="guest-join" ?>/); assert.doesNotMatch(usual, /nc-app|data-keep-copy|ほかのアプリ/);
+  as(`${IPHONE} Mobile/15E148 Twitter for iPhone/11.2`, { vendor: APPLE, standalone: false });
+  for (const [l, say, button] of [['ja', /ほかのアプリの中の画面で開いているようです。ここで始めた村は、ふだんのブラウザでは開けません。始める前に、アドレスをコピーし、Safari や Chrome を開いて貼り付けてください。/, /アドレスをコピー/],
+    ['en', /This page seems to be open inside another app\. A village started here cannot be opened in your usual browser\. Before you start, copy the address, open Safari or Chrome, and paste it there\./, /Copy the address/]]) {
+    setLang(l); const h = draw(), at = h.indexOf('nc-app');
+    assert.ok(at > 0 && at < h.indexOf('class="banners"') && at < h.indexOf('data-act="guest-join"'), 'before the nations and the button');
+    assert.match(text(warning(h)), say); assert.match(text(warning(h)), button); assert.match(warning(h), /<button type="button" class="btn[^"]*" data-keep-copy="1">/); assert.match(h, /data-act="guest-join" ?>/, 'the start stays possible');
+    if (l === 'en') assert.doesNotMatch(text(warning(h)), /[\u3040-\u30ff\u4e00-\u9fff]/); assert.doesNotMatch(text(warning(h)), /wallet|connect|sign.?up|ウォレット|接続/i);
+  }
+  setLang('ja');
+  // (still asking whether a start is open: the warning is there already, so the nations do not jump away under a finger; closed: nothing to warn of)
+  assert.match(draw({ sponsor: null }), /nc-app/); assert.doesNotMatch(draw({ sponsor: { open: false, left: null, code: 'SponsorClosed' } }), /nc-app/); assert.doesNotMatch(draw({ wallet: { address: 'W', name: 'T' } }), /nc-app/);
+  // the press: the address of this page without the marks an app hangs on its links; then what to do next stands where the warning stood
+  assert.equal(addressToCopy(), 'https://world.example/frontier/index.html?lang=ja'); assert.equal(addressToCopy('https://world.example/?a=1&b=%20x#y'), 'https://world.example/?a=1&b=%20x#y', 'left as it is');
+  let drawn = 0; const wrote = [], was = keepNotes.draw; keepNotes.draw = () => { drawn++; }; t.after(() => { keepNotes.draw = was; });
+  as(`${IPHONE} Mobile/15E148 Twitter for iPhone/11.2`, { vendor: APPLE, standalone: false, clipboard: { writeText: async x => { wrote.push(x); } } });
+  await pressCopy(); assert.deepEqual([wrote, drawn], [['https://world.example/frontier/index.html?lang=ja'], 1]); assert.match(text(warning(draw())), /アドレスをコピーしました。Safari や Chrome を開いて、アドレスの欄に貼り付けてください。/); assert.match(warning(draw()), /data-keep-copy/);
+  // neither way works: it says so and shows the address, to be copied by hand
+  as(`${IPHONE} Mobile/15E148 Twitter for iPhone/11.2`, { vendor: APPLE, standalone: false }); await pressCopy();
+  assert.match(text(warning(draw())), /コピーできませんでした。/); assert.match(text(warning(draw())), /https:\/\/world\.example\/frontier\/index\.html\?lang=ja/); setLang('en'); assert.match(text(warning(draw())), /could not be copied/i); assert.doesNotMatch(text(warning(draw())), /[\u3040-\u30ff\u4e00-\u9fff]/);
+});
+
+test('the address is copied the new way, else the old one (many apps\' screens refuse the new one); "copied" is said only when one of them says so', async () => {
+  const field = { style: {}, setAttribute() {}, focus() {}, select() { field.selected = field.value; }, setSelectionRange() {}, remove() { field.gone = true; } }, page = ok => ({ createElement: () => field, body: { append() { field.gone = false; } }, execCommand: c => { field.did = `${c} ${field.selected}`; if (ok instanceof Error) throw ok; return ok; } });
+  const no = { clipboard: { writeText: async () => { throw Object.assign(new Error('denied'), { name: 'NotAllowedError' }); } } };
+  assert.equal(await copyText('A', { nav: { clipboard: { writeText: async () => {} } }, doc: { createElement: () => assert.fail('not needed') } }), true);
+  for (const nav of [no, {}, null]) { field.did = null; assert.equal(await copyText('A', { nav, doc: page(true) }), true); assert.deepEqual([field.did, field.gone], ['copy A', true]); }
+  assert.equal(await copyText('A', { nav: no, doc: page(false) }), false); assert.equal(await copyText('A', { nav: no, doc: page(new Error('x')) }), false); assert.equal(field.gone, true, 'the helper field does not stay'); assert.equal(await copyText('A', { nav: no, doc: null }), false);
+});
+
+// (the first picture of it: a button of the right size whose words nobody could read — the page's plain button is ink for parchment)
+test('the warning\'s own sheet: every text on it stands out from what is painted under it (WCAG AA, 4.5)', () => {
+  const css = readFileSync(new URL('../../permutation-server/web/frontier/fkeepvillage.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rule = sel => css.slice(css.indexOf(sel + ' {')).match(/\{([^}]*)\}/)[1], hex = s => [...s.matchAll(/#([0-9a-f]{6})\b/gi)].map(m => [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16) / 255));
+  const of = (r, p) => hex(new RegExp(`(?:^|[;\\s])${p}:([^;]*)`).exec(r)[1]), lum = c => c.map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const least = r => Math.min(...of(r, 'background').map(g => { const [a, b] = [lum(of(r, 'color')[0]), lum(g)].sort((x, y) => y - x); return (a + 0.05) / (b + 0.05); }));
+  for (const sel of ['.nations > .nc-app', '.nc-app .btn']) assert.ok(least(rule(sel)) >= 4.5, `${sel}: ${least(rule(sel))}`);
+});
+
+test('source: asked after the key is made, and at a return with a kept key; neither is waited for, and no key goes into it', () => {
+  const ctl = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8');
+  const i = ctl.indexOf("'guest-join': async () => {"), body = ctl.slice(i, ctl.indexOf('\n  },\n', i));
+  assert.ok(body.indexOf('askToKeep({ first: true });') > body.indexOf("openBrowserKey({ cluster: 'devnet', scope: scopeNow })"));
+  assert.match(ctl, /create: false \}\)\)\?\.announce\(\); \} catch [^\n]+\n\s+if \(currentBrowserKey\(\)\) askToKeep\(\);\n/);
+  assert.doesNotMatch(ctl, /await askToKeep/);
+  assert.equal((ctl.match(/  loadKeepNotes\(\(\) => invalidate\('panel'\)\);/g) ?? []).length, 2, 'as the page starts, and at the start screen\'s question');
+  assert.deepEqual([...readFileSync(new URL('../../permutation-server/web/frontier/fkeepvillage.mjs', import.meta.url), 'utf8').matchAll(/^import .*from '([^']+)';$/gm)].map(m => m[1]), ['./flate.mjs', '../util.mjs', './hud/icons.mjs']);
+});

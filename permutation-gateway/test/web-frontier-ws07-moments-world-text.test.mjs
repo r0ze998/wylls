@@ -64,7 +64,8 @@ test('P4 refresh and the holdings know their world', () => {
   assert.ok(body.includes('const request = ++viewerRefresh, world = providerWorld();'));
   assert.ok(body.includes('const currentViewer = () => request === viewerRefresh && FS.wallet?.address === address && providerWorld() === world;'));
   const apply = fnOf(ctl, 'export function applyMeResult(me) {');
-  const set = apply.indexOf('FS.holdings = me.holdings;'), tag = apply.indexOf('FS.holdingsWorld = providerWorld();');
+  // (launch-lane3 2026-12-25: the list is taken by adoptHoldings, which keeps the open village — web-frontier-open-village.test.mjs)
+  const set = apply.indexOf('adoptHoldings(me.holdings);'), tag = apply.indexOf('FS.holdingsWorld = providerWorld();');
   assert.ok(set > 0 && tag > set);
 });
 

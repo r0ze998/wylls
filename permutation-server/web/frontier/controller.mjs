@@ -33,13 +33,13 @@ import { settled, copyNumber, buildSecs, doneAfterQueue, grownSince, ITEM_TIER_U
 import { exploreResultTurn, exploreResultWords } from './hud/orderparts.mjs';
 import { planTicket } from './fjoin.mjs';
 import { toggleTile } from './screens/explore.mjs';
-import { composerArrival, composerMarch, destOpenOf } from './screens/march.mjs';
+import { composerArrival, composerMarch, draftHostNow, destOpenOf, routeArrival } from './screens/march.mjs';
 import { intentOf as pendingIntentOf, pendable, armPending, createPendingDriver, SETTLE_CODES, provinceLag, PENDING_LAG_TURNS, settleNow } from './flocalplay-pending.mjs';
 import { musterIntentOf, nearTurnEnd, musterPress, sameWorld as sameMusterIdentity, sameHolding, stillSame as musterStill, musterLastAct } from './flocalplay-muster-wait.mjs';
 import { handModel as handModelOf, musterDraft } from './hud/hand.mjs';
 import { sealMarch, unpack, ctHash as ctHashOf, sealRoot as sealRootOf } from './seal.mjs';
 import { bellAt, bellStart, BELL_SECS, pipeline, archivePartOf, pollCap, roundTime, tlockRound } from './clock.mjs';
-import { regionOf, ringOf, ringProvinces, homeNation, hexDistance } from './fgeo.mjs';
+import { regionOf, ringOf, ringProvinces, homeNation, hexDistance, tileHex } from './fgeo.mjs';
 import { researchRefusalText, techName } from './hud/research.mjs';
 import { TECHS } from './flocalplay-research.mjs';
 import { territoryOfRoute, nearerOwnVillage, tileStillMine } from './flocalplay-territory.mjs';
@@ -76,9 +76,13 @@ import * as localAct from './flocalplay-act.mjs';
 import * as devnetPlayMod from './fdevnetplay.mjs';
 // (p2-w4-guest-join-jp-audit: a devnet visitor with no key app — the browser key, and the fee-paid acts it sends)
 import { BROWSER_KEY_NAME, browserKeyScope, currentBrowserKey, openBrowserKey } from './fbrowserkey.mjs';
+import { askToKeep, loadKeepNotes } from './fkeepvillage.mjs';
 import { SPONSORED_MARCH_PARTS, guestMarchClosedText, submitSponsoredAct } from './fguest-act.mjs';
+import { createKeyRenewal } from './fkeyrenew.mjs';
 import { sponsorStatus, sponsorAgainMs, sponsorUnread } from './realworld.mjs';
-import { keptRefusal, loadAgainTexts, waitNamed } from './fagain.mjs';
+import { againTexts, keptRefusal, waitNamed } from './fagain.mjs';
+import { loadAgainTexts } from './fagain-load.mjs';
+import { latePart } from './flate.mjs';
 import * as devnetResearch from './fdevnet-research.mjs';
 import { waitForOwnRecord } from './fown-wait.mjs';
 import { outpostCost } from './fdevnet-outpost.mjs';
@@ -431,6 +435,7 @@ async function act(name, { v = {}, fields = {}, signer, requester = null, label,
   // `signer: 'wallet'` = the wallet signs a shape the session key may not (a caravan to another player).
   // (a refusal before anything is sent is an answer to the order too)
   const early = r => { orderAnswered(order, false, { code: r.code, sent: false }); return failed(r); };
+  if (browserKeyPays(name) && keyRenewal.over()) { const no = await keyWait(); if (no) return no.scopeChanged ? no : early(no); }
   // local play is reads only — except the six economy and mustering commands, which go through their OWN page-signed
   // path (flocalplay-act.mjs: the memory-only wallet is fee payer and actor; the relay rebuilds and checks the stated
   // intent). Every other order, and any of the six asked in another form (a settle shape, a wallet-only shape, a
@@ -516,7 +521,7 @@ function orderUnconfirmed(o, signature, code = 'LocalActUnconfirmed') {
   const { say: _say, ...payload } = rec;
   fxEmit('order:unconfirmed', payload);
 }
-const localActUnconfirmedText = signature => () => L`この命令は送信済みですが、まだ確認できていません。同じ命令は送り直しません。もう一度押すと結果を確認します。署名 ${signature}`;
+const localActUnconfirmedText = signature => () => FS.guest ? failureText({ code: 'LocalActUnconfirmed' }) : L`この命令は送信済みですが、まだ確認できていません。同じ命令は送り直しません。もう一度押すと結果を確認します。署名 ${signature}`;
 const localMarchUnconfirmedText = signature => () => L`進軍は送信済みですが、まだ確認できていません。同じ進軍は送り直しません。しばらく自動で確かめます（「もう一度」でも確認できます）。署名 ${signature}`;
 /** (2026-11-19) The reason a march the runner rejected was not taken: the program's own words for its code (NotResident: the turn changed under the send), else the relay's. */
 // (loop-play15 LP15-1: the program answers a refused tile claim with shared error numbers — Cooldown 29 for "one tile a
@@ -673,6 +678,38 @@ const browserKeyPays = name => !!browserKeyNow() && devnetPlay.sponsoredActs.inc
 /** (launch-lane3) `FS.guest`: this page's player has no wallet, only the browser key — what a refusal may offer them (failed, noteVillageRefusal). */
 Object.defineProperty(FS, 'guest', { configurable: true, enumerable: false, get: () => browserKeyNow() !== null });
 /**
+ * (launch-lane3, 2026-12-26) THE 30 DAYS of the key such a player's orders are signed with: given a later end in time, by the
+ * page itself (fkeyrenew.mjs says when; the browser's other key signs it, and the operator pays it as it pays an order).
+ */
+const keyRenewal = createKeyRenewal({ now,
+  ends: () => { const k = browserKeyNow(), c = FS.citizen; return k && c && devnetPlay.sponsoredActs.length && registeredKey(c) === k.session.address ? { key: k.session.address, at: Number(c.sessionExpiry) } : null; },
+  renew: async () => {
+    const here = orderScope(), key = browserKeyNow().session.address, at = Math.floor(now()) + SESSION_DAYS - 600;
+    let r = await tx.submit({ name: 'SetSession', accounts: accountsFor('SetSession', ctx()), fields: { session: fromBase58(key), expiry: BigInt(at) }, signer: { wallet: wallet.connected() } });
+    if (r.ok) r = await tx.track(r.signature);
+    if (r.ok && FS.citizen && orderScope() === here) FS.citizen = { ...FS.citizen, sessionExpiry: BigInt(at) };
+    return { ...r, set: { key, at } };
+  },
+});
+/** An order pressed after the key's end waits here: null when it can go now, else its refusal (`scopeChanged`: the page is another player's or world's by now). */
+async function keyWait() {
+  const at = orderScope();
+  loadAgainTexts(() => invalidate('panel'));
+  busy(() => againTexts.renewing?.() ?? L`送信中…`);
+  const mine = FS.notice, no = await keyRenewal.ready();
+  if (orderScope() === at) return no;
+  if (FS.notice === mine) setNotice(null);
+  return { ok: false, code: 'ScopeChanged', scopeChanged: true, sent: false };
+}
+/** The same for a march; true when it does not go: refused, or its card was put away meanwhile. */
+async function marchKeyEnded(c, fxa) {
+  const no = await keyWait();
+  if (!no && FS.compose === c) return false;
+  fxEmit('action:refused', fxa);
+  if (!no) setNotice(guestMarch && { ok: true, text: guestMarch.guestStoppedText }); else if (!no.scopeChanged) failed({ ...no, unsent: 'march-send' });
+  return true;
+}
+/**
  * (launch-lane3) THE MARCH of a player who started with the browser key (fguest-march.mjs): the operator pays it only
  * while the gateway's own info says so (fdevnetplay.mjs `sponsoredMarches`, off by default). `marchPays`: what that
  * answer said last; asked again when such a player opens an order card while it is off (at most every
@@ -681,26 +718,34 @@ Object.defineProperty(FS, 'guest', { configurable: true, enumerable: false, get:
  */
 export const MARCH_PAYS_EVERY_MS = 60_000;
 let marchPays = [], marchPaysAt = -Infinity, marchPaysAsking = null, guestMarch = null;
+/** The press being sent now, for its card's 「やめる」 (fguest-march.mjs guestSend); null when none is. */
+let guestSending = null;
 const marchPaysNow = () => devnetPlay !== null && marchPays.includes('Depart');
 /** Ask the switch again: a read, one at a time; an answer that is not the pinned world's changes nothing. */
-function askMarchPays({ force = false } = {}) {
-  if (!devnetPlay || marchPaysAsking || (!force && Date.now() - marchPaysAt < MARCH_PAYS_EVERY_MS)) return;
+function askMarchPays({ force = false, every = MARCH_PAYS_EVERY_MS } = {}) {
+  if (!devnetPlay || marchPaysAsking || (!force && Date.now() - marchPaysAt < every)) return;
   const was = marchPaysNow();
   marchPaysAt = Date.now();
   marchPaysAsking = devnetPlayMod.readDevnetPlay({ origin: devnetPlay.relay, pin: io.pinned(), rulesetHash: FS.season?.rulesetHash })
     .then(dp => { if (dp) marchPays = dp.sponsoredMarches; if (marchPaysNow() !== was) { guestMarchReady(); invalidate('panel', 'map'); } }, () => {}).finally(() => { marchPaysAsking = null; });
 }
-/** The march file, loaded once, for the player who needs it (`kept`: this browser holds a march sent before); null for everybody else. */
+const marchFile = latePart('the march', m => { m.use(SPONSORED_MARCH_PARTS); guestMarch = m; },
+  () => Promise.all([import('./fguest-march.mjs'), import('../lang/en-frontier-march.mjs')]),
+  () => Promise.all([import('./fguest-march.mjs?retry=1'), import('../lang/en-frontier-march.mjs?retry=1')]),
+  () => Promise.all([import('./fguest-march.mjs?retry=2'), import('../lang/en-frontier-march.mjs?retry=2')]));
+/** The march file, loaded once, for the player who needs it (`kept`: this browser holds a march sent before); null for everybody else, and while it did not come. */
 async function guestMarchReady(kept = false) {
-  if (!guestMarch && browserKeyNow() && (kept || marchPaysNow())) { try { guestMarch = await import('./fguest-march.mjs'); invalidate('panel'); } catch (e) { console.error('frontier guest march:', e); } }
+  if (!guestMarch && browserKeyNow() && (kept || marchPaysNow())) await marchFile(() => invalidate('panel'));
   return guestMarch;
 }
+/** A browser-key player in a world that does not pay marches (yet): the guide sends them to none (`FS.marchUnpaid`: hud/firststeps.mjs marchOpenFor), and the page asks the switch by itself now and then. */
+const marchUnpaidNow = () => !localPlay && browserKeyNow() !== null && !marchPaysNow();
 /**
- * A browser-key player's march while the world does not pay marches (yet): said kindly — as how the world is, not as an
- * order that failed — before anything is written, and the switch is asked again. True when it is so.
+ * Such a player's march: said kindly — as how the world is, not as an order that failed — before anything is written, and
+ * the switch is asked again. True when it is so.
  */
 function guestMarchShut() {
-  if (localPlay || !browserKeyNow() || marchPaysNow()) return false;
+  if (!marchUnpaidNow()) return false;
   askMarchPays();
   setNotice({ ok: false, loss: true, retry: false, text: guestMarchClosedText });
   return true;
@@ -714,19 +759,17 @@ function guestMarchHeld() {
 function guestMarchStopped(dm, c, fxa) {
   if (dm && !dm.sender.held(c.host.id).length) return false;
   fxEmit('action:refused', fxa);
-  if (dm) guestMarchHeld(); else failed({ ...guestMarch?.guestMarchAnswer({ ok: false, step: 'saved', code: 'NoIndexedDB' }) ?? { code: 'Unavailable' }, unsent: 'march-send' });
+  if (dm) guestMarchHeld(); else failed({ ...guestMarch?.guestMarchAnswer({ ok: false, step: 'saved', code: 'NoIndexedDB' }) ?? { code: 'PagePart' }, unsent: 'march-send' });
   return true;
 }
-/** What a look found of marches sent earlier (fguest-march.mjs `look`): each said once, its order record answered, the card of an army that has left put away. */
+/** What a look found of marches sent earlier (fguest-march.mjs `look`): each said once, its order record answered, the card of an army that is not where it was put away. */
 function guestLookTold(found) {
   for (const x of found) {
-    const gone = x.state === 'landed' || x.state === 'other';
-    // (an order that was never recorded, or that another one overtook, is answered as an expired one: sent, and it never will be)
-    const a = heldMarchAnswer(FS.orders, x.name, x.state === 'landed' || x.state === 'failed' ? x.state : 'expired');
-    if (a) orderAnswered(a.record, a.ok, a.extra);
-    if (gone && FS.compose && !FS.compose.sending && String(FS.compose.host?.id) === x.host) { pendingDriver.cancel('changed'); FS.compose = null; }
-    const text = guestMarch.guestLookText(x.state);
-    if (x.state === 'landed') done(text); else if (text) setNotice({ ok: false, busy: false, text, unsent: 'march-held', retry: false });
+    const a = heldMarchAnswer(FS.orders, x.name, guestMarch.guestLookAnswer(x.state)), c = FS.compose;
+    // (nobody can say any more: neither "went through" nor "did not")
+    if (a) orderAnswered(a.record, a.ok, x.state === 'past' ? { ...a.extra, code: 'Unconfirmed' } : a.extra);
+    if (c && !c.sending && String(c.host?.id) === x.host && guestMarch.guestLookGone(x, c)) { pendingDriver.cancel('changed'); FS.compose = null; }
+    setNotice(guestMarch.guestLookNotice(x, FS));
   }
 }
 /**
@@ -738,7 +781,7 @@ function guestLookTold(found) {
 async function guestMarchLook(record) {
   if (localPlay || !browserKeyNow()) return;
   const s = await devnetMarchSenderNow().catch(() => null);
-  if (!s?.guest || !s.sender.held(null).length) return;
+  if (!s?.guest) return;
   s.sender.look(record, { nowBell: nowBell(), behind: FS.stale?.stale === true })
     .then(found => { if (found.length && s === devnetMarchSender) { guestLookTold(found); refreshSoon(300); } }, e => console.error('frontier guest march:', e));
 }
@@ -752,6 +795,7 @@ function browserKeyScopeNow() {
 function askSponsorOnce() {
   if (FS.sponsor !== undefined || FS.wallet || devnetPlay?.sponsoredVillage !== true) return;
   FS.sponsor = null;
+  loadKeepNotes(() => invalidate('panel'));   // (here already, unless it failed at the start)
   sponsorStatus(io.request).then(r => { FS.sponsor = r; invalidate('panel'); }, () => { FS.sponsor = { open: false, left: null, code: 'network' }; invalidate('panel'); });
 }
 /**
@@ -802,12 +846,15 @@ let devnetBook = null, devnetBookOpening = null, devnetMarchSender = null, devne
 async function devnetBookNow() {
   const a = FS.wallet?.address ?? null;
   if (!devnetPlay || !a) return null;
-  if (devnetBook?.wallet === a) return devnetBook;
-  if (devnetBookOpening?.wallet !== a) {
-    const p = openDevnetBook(devnetPlay, a).then(b => { if (devnetBookOpening?.p === p) devnetBook = b; return b; }, () => null);
+  if (devnetBook?.wallet !== a && devnetBookOpening?.wallet !== a) {
+    // (a book that did not open is asked for again at the next reading: its code may have been lost on the way, flate.mjs)
+    const p = openDevnetBook(devnetPlay, a).then(b => { if (devnetBookOpening?.p === p) devnetBook = b; return b; }, () => { if (devnetBookOpening?.p === p) devnetBookOpening = null; return null; });
     devnetBookOpening = { wallet: a, p };
   }
-  const b = await devnetBookOpening.p;
+  const b = devnetBook?.wallet === a ? devnetBook : await devnetBookOpening.p;
+  // (launch-lane3: what another tab of this browser has kept since is taken in here, at every reading: its marches are
+  //  this player's too. A write that failed is said where it matters, before a send)
+  await b?.flush().catch(() => {});
   return b?.wallet === (FS.wallet?.address ?? null) ? b : null;
 }
 /** Where the march book lives: the devnet encrypted book on a devnet season (once open), the browser's otherwise. */
@@ -822,7 +869,7 @@ async function devnetMarchSenderNow() {
   if (guest && (!kit || !browserKeyNow() || bk.wallet !== FS.wallet?.address)) return null;
   if (!devnetMarchSender || devnetMarchKey !== `${bk.wallet}|${key}|${guest}`) {
     devnetMarchKey = `${bk.wallet}|${key}|${guest}`;
-    devnetMarchSender = guest ? Object.freeze({ book: bk, guest: true, sender: kit.createSponsoredMarchSender({ parts: SPONSORED_MARCH_PARTS, allowed: devnetGate, on: marchPaysNow,
+    devnetMarchSender = guest ? Object.freeze({ book: bk, guest: true, sender: kit.createSponsoredMarchSender({ allowed: devnetGate, on: marchPaysNow,
       identity: () => devnetOwn()?.identity ?? null, rulesetHash: seasonRulesetHex, signer: () => devnetOwn()?.signer ?? null, session: () => browserKeyNow()?.session ?? null,
       lane: localMarch.devnetMarchLane(devnetPlay.seasonId), storage: bk.storage, bookKey: key, flush: () => bk.flush() }) }) : Object.freeze({ book: bk, sender: localMarch.createLocalMarchSender({ allowed: devnetGate, open: () => devnetGate().ok === true,
       identity: () => devnetOwn()?.identity ?? null, rulesetHash: seasonRulesetHex, signer: () => devnetOwn()?.signer ?? null,
@@ -1615,7 +1662,7 @@ async function bellFacts(b, region, resolvedNext = null) {
 }
 
 // ------------------------------------------------------------------ the marches: this device's book against the chain
-const sameMarch = (a, b) => a.host === b.host && a.transitSlot === b.transitSlot && a.arriveBell === b.arriveBell;
+const sameMarch = book.sameEntry;
 /** The viewer's own ArrivalSlots (of any bell) as the viewer's record listed them when it was last read (`refresh`). */
 let mySlots = [];
 
@@ -2315,6 +2362,19 @@ function plotsFromMe(me) {
   const v = rec.village;
   for (const h of me.holdings ?? []) if (h && h.p === v.p && h.q === v.q && Object.isExtensible(h)) { try { Object.defineProperty(h, 'plots', { value: rec.plots, enumerable: false, configurable: true }); } catch { /* a frozen view */ } }
 }
+/**
+ * (launch-lane3 2026-12-25) Take a newly read list of the viewer's villages. The open village is kept by what it is (p, q, site, gen), not
+ * by its place in the list: a village lost, or one put before it, moved the places, and the orders of village C went to
+ * village A while C's card or screen was up. The open village itself gone: the first one is opened. Either way the page
+ * is drawn again before anything can be pressed (refresh goes on reading for a while after this).
+ */
+function adoptHoldings(list) {
+  const open = activeHolding(FS);
+  FS.holdings = list;
+  const at = open ? list.indexOf(holdingByRef(list, open)) : -1;
+  if (open && at !== (FS.activeHolding ?? 0)) { FS.activeHolding = Math.max(0, at); invalidate('map', 'panel', 'tabs', 'rail', 'chips'); }
+}
+
 /** Apply one /h/me read to the viewer. A missing Citizen is ready; a failed read is an error. */
 export function applyMeResult(me) {
   // (another kind of Citizen than the viewer's: refused like any other Citizen of another key, never adopted)
@@ -2327,7 +2387,7 @@ export function applyMeResult(me) {
     FS.meWorld = providerWorld();
     const before = FS.land?.stage;
     FS.citizen = me.citizen;
-    FS.holdings = me.holdings;
+    adoptHoldings(me.holdings);
     plotsFromMe(me);
     // (the world these holdings were read for: the moments wait for it after a change of world — app.mjs checkMoments)
     FS.holdingsWorld = providerWorld();
@@ -2469,6 +2529,7 @@ export async function refresh() {
       applyExploreSeed(seedOf.ref, seedOf.bell, world, r, seedOf.ask);
     }
     if (me.ok) await guestMarchLook(me.record);
+    keyRenewal.look();
     await refreshMarches();
     if (!currentViewer()) return;
     if (FS.citizen && io.pinned()) {
@@ -3583,6 +3644,10 @@ async function setDestination(dest) {
  */
 export function composeTick() {
   const c = FS.compose;
+  // (2026-12-26: the draft follows its host as well — screens/march.mjs draftHostNow — and ends when the host stands elsewhere)
+  const at = draftHostNow(FS, c);
+  if (at?.gone) { FS.compose = null; invalidate('panel', 'map'); return true; }
+  if (at && ['state', 'pendOp', 'troops', 'staminaValue', 'staminaBell', 'readyBell'].some(k => at.host[k] !== c.host[k])) { c.host = at.host; invalidate('panel'); }
   if (!c || c.sending || !c.route || !c.dest || !FS.season || !FS.clock) return false;
   // (the earliest turn only ever moves on)
   const fresh = FS.kernel ? earliestBell(FS.kernel, { lead: minLeadOf(FS.season), genesisTs: FS.clock.genesisTs, departTs: now() + margin(), secs: c.route.secs }) : null;
@@ -3600,7 +3665,8 @@ export function composeTick() {
  * The march card's 「近くの行き先」: the camps in sight and the viewer's villages. (fix-camp-reach, D-pacing-measure-2-4: with
  * `from` — the host's {p, q, tile} — a camp no march from there can reach by the planner's own limits, ≤ 4 provinces and
  * ≤ 32 steps (hud/firstbattle.mjs campInBounds), is not offered: a rim village's list began with a camp 128 rings away
- * whose card said "No path there was found". The fog cut is unchanged and comes first.)
+ * whose card said "No path there was found". The fog cut is unchanged and comes first.) The bare list: fillQuick below orders
+ * it by the road and leaves out what no march can reach.
  */
 function quickDestinations(from = null) {
   const out = [];
@@ -3613,6 +3679,105 @@ function quickDestinations(from = null) {
   for (const h of FS.holdings ?? []) out.push({ kind: 'holding', p: h.p, q: h.q, tile: h.tile });
   if (from) return out.filter(d => d.kind !== 'camp' || campInBounds(from, d));
   return out;
+}
+/** The planner's certain "there is no way" (fmarch.mjs planRoute); its search budget spent or no rules module is "not known", never this. */
+const NO_WAY = Object.freeze(['NoPath', 'Path']);
+/** How long one later slice of the list's road questions may hold the page (ms). */
+const QUICK_SLICE_MS = 40;
+/** Whether a march over `route` can still arrive: its earliest turn is one the card can name — the guide's own rule (screens/conquestguide.mjs campReach). Not known: yes. */
+function arrivesInTime(route) {
+  const a = routeArrival(FS, route), max = a && FS.season ? arrivalWindow(FS.season, nowBell()).max : NaN;
+  return !Number.isFinite(max) || a.bell <= max;
+}
+/**
+ * The order and the cut of the draft's 「近くの行き先」 (`c.quick`, first the bare list of quickDestinations): nearest first by
+ * the road, and ONLY the places this host can march to. (launch-lane3 2026-12-25: the list was cut by distance alone, and a place
+ * the planner answers "no route" for was put last: it still offered a camp whose card says 「そこまでの道が見つかりません」 with
+ * the seal off. On the first order of a page load it was not even put last: nothing had asked for the rules module yet.)
+ *   the rules module not here yet  the list waits for it; the map and the coordinates are there meanwhile
+ *   the opening's time spent       (hud/firstbattle.mjs nearestFirst) a place not asked yet is asked in later slices and joins the
+ *                                  end, so no row moves under a finger (the demo has an order of its own, the camps this host
+ *                                  beats and its flag castles first: its list is shown once, when every place has been asked);
+ *                                  once a place is chosen the list is not shown, and nothing more is asked
+ *   the module cannot be had       no road can be asked: the list by distance, as before — a press says so and offers to ask again
+ * Only this draft's list is written, and nothing is sent.
+ */
+function fillQuick(c, { waited = false } = {}) {
+  const from = { p: c.origin.p, q: c.origin.q, tile: c.host.tile };
+  if (!FS.kernel && !waited) {
+    c.quick = [];
+    kernelOrNull().then(() => { if (FS.compose !== c || c.dest) return; c.quick = quickDestinations(from); fillQuick(c, { waited: true }); invalidate('panel'); }).catch(() => {});
+    return;
+  }
+  const seeds = (FS.record?.rings ?? []).map(x => ({ ring: x.d, seed: x.seed })), blocked = palisadeHexes(FS);
+  // (each place is put to the planner once: its answer orders the list, then cuts it)
+  const k = FS.kernel, open = new Map(), at = d => `${d.p},${d.q},${d.tile}`;
+  const ask = to => {
+    open.set(at(to), false);
+    const r = planRoute(FS.kernel, { from, to, unit: c.host.unit, seeds, blocked, closed: closedPlaceOf(FS) });
+    open.set(at(to), r.ok === true && arrivesInTime(r.route));
+    return r;
+  };
+  const routeOf = k ? ask : null;
+  // (fix-loop33, loop-play33 BREAK-6: nearest first by the road; it was the provinces' own order)
+  c.quick = nearestFirst(from, c.quick, routeOf);
+  // (fix-loop35, Q-V347-1 (b): in the walletless demo, the camps this host beats first; the stronger ones "too strong"; fix-loop35b: by the tents' troops)
+  if (FS.sample?.demo) c.quick = beatenCampsFirst(c.quick, c.host, { campOf: d => demoCampOf(FS, d), rough: d => roughAt(FS, d.p, d.q, d.tile) });
+  // (demo-design-batch, Q-LP33-2 "castles first": the walletless demo's flag castles are destinations too — above the
+  //  camps from the guide's castle step on, after them before it; loop-play33 BREAK-5 followed the camp list into an
+  //  1,100 camp while the step said "take a flag castle")
+  const castles = castleDestinations(FS).filter(d => campInBounds(from, d));
+  if (castles.length) { const cs = reinforceLast(nearestFirst(from, castles, routeOf)); c.quick = castlesFirst(FS) ? [...cs, ...c.quick] : [...c.quick, ...cs]; }
+  if (!k) return;
+  const all = c.quick, left = all.filter(d => !open.has(at(d))), offered = () => all.filter(d => open.get(at(d)) === true);
+  const whole = !!FS.sample?.demo;
+  c.quick = whole && left.length ? [] : offered();
+  const clock = () => globalThis.performance?.now?.() ?? Date.now();
+  const later = () => {
+    if (FS.compose !== c || FS.kernel !== k || c.dest) return;
+    const t0 = clock(), found = [];
+    do {
+      const d = left.shift();
+      try { ask(d); } catch { /* a road that could not be asked is not offered */ }
+      if (open.get(at(d))) found.push(d);
+    } while (left.length && clock() - t0 < QUICK_SLICE_MS);
+    if (whole ? !left.length : found.length) { c.quick = whole ? offered() : [...c.quick, ...found]; invalidate('panel'); }
+    if (left.length) setTimeout(later, 0);
+  };
+  if (left.length) setTimeout(later, 0);
+}
+/**
+ * Why the open order certainly cannot go to `dest` ({p, q, tile}), asked as setDestination asks it: 'NoPath' (a tile no host can
+ * stand on, or no way round the mountains and water), 'Path' (past 32 tiles or 4 provinces). Null: there is a way; or it is not
+ * known (no rules module yet, the planner's budget spent); or the place is not open land (B14: the card says that itself).
+ * A read only: the draft is not touched.
+ */
+export function noWayTo(dest) {
+  const c = FS.compose;
+  if (!c?.host || !c.origin || !FS.kernel || destOpenOf(FS, dest) === false) return null;
+  try {
+    const r = planRoute(FS.kernel, { from: { p: c.origin.p, q: c.origin.q, tile: c.host.tile }, to: dest, unit: c.host.unit,
+      seeds: (FS.record?.rings ?? []).map(x => ({ ring: x.d, seed: x.seed })), blocked: palisadeHexes(FS), closed: closedPlaceOf(FS) });
+    return !r.ok && NO_WAY.includes(r.code) ? r.code : null;
+  } catch { return null; }
+}
+/** Whether a host can stand on the tile at all, by the page's own terrain (FS.terrainOf, app.mjs); null: not known. */
+function standable({ p, q, tile }) {
+  try { const mask = FS.terrainOf?.(p, q)?.passable ?? null; return mask === null ? null : ((BigInt(mask) >> BigInt(tile)) & 1n) === 1n; } catch { return null; }
+}
+/**
+ * 「座標で指定する」, 「決める」: three whole numbers that name a tile this host can march to; anything else is refused in words
+ * and the draft keeps the place it had. (launch-lane3 2026-12-25: a blank field was read as 0, so 「決める」 with nothing typed
+ * sent the order to tile 0 of province (0,0), and a typed water tile was taken: an order with no road and its seal off.)
+ */
+function destFromForm(f) {
+  const whole = name => { const v = String(f?.elements?.[name]?.value ?? '').trim(), n = v === '' ? NaN : Number(v); return Number.isInteger(n) ? n : null; };
+  const dest = { p: whole('p'), q: whole('q'), tile: whole('tile') };
+  if (dest.p === null || dest.q === null || dest.tile === null) return failed({ code: 'NoDestination' });
+  if (!tileHex(dest.p, dest.q, dest.tile)) return failed({ code: 'BadTile' });
+  const no = noWayTo(dest);
+  if (no) return failed({ code: no, ...(standable(dest) === false ? { text: () => L`山や水のマスには進めません` } : {}) });
+  return setDestination(dest);
 }
 
 // TEST-ONLY local play, the ordinary march's test entry only: "press now, send when ready" (flocalplay-pending.mjs).
@@ -3901,6 +4066,10 @@ function armMusterPending(n, { refused = false } = {}) {
 /** (tests) The muster's waiting send: armed or not. */
 export const musterWaitArmed = () => !!musterDriver.armed;
 
+/** What is said of a march that has left: when it arrives — or, told only after that turn (the page slept meanwhile), that the turn is over. */
+const departedText = (arrive, moved, home) => (nowBell() > arrive ? L`軍勢は出発していました。着くターン ${fmtNum(arrive)} は、もう過ぎています`
+  : moved !== null ? L`出発しました。ターンが変わったため、到着は第${fmtNum(moved)}ターンから第${fmtNum(arrive)}ターンになりました。` : home ? L`封をして村へ向かいました。ターン ${fmtNum(arrive)} に着きます` : L`封をして出発しました。ターン ${fmtNum(arrive)} に着きます`);
+
 async function sendTheMarch() {
   const c = FS.compose;
   if (!c || c.sending || FS.inFlight > 0) return;
@@ -3932,12 +4101,14 @@ async function sendTheMarch() {
     const sentScope = marchScope(h);
     // (devnet play: the devnet march sender, ONE attempt as local play's — no rollover resend, no nudge, no session;
     //  the book entry is kept encrypted BEFORE the wallet is asked to sign)
+    if (keyRenewal.over() && await marchKeyEnded(c, fxa)) return;
     const dm = !localPlay && devnetOwn() ? await devnetMarchSenderNow() : null;
     if (browserKeyNow() && guestMarchStopped(dm, c, fxa)) return;
     if (!localPlay && devnetOwn() && !dm) { failed({ code: 'NoIndexedDB' }); return; }
     let said = null;   // (the submit's own answer)
+    guestSending = dm?.guest ? guestMarch.guestSend(c, FS, setNotice) : null;
     const devnetDeps = dm ? (() => {
-      const d = dm.sender.depsFor({ holding: { p: h.p, q: h.q, site: h.site }, province: { p: c.origin.p, q: c.origin.q } });
+      const d = dm.sender.depsFor({ holding: { p: h.p, q: h.q, site: h.site }, province: { p: c.origin.p, q: c.origin.q }, send: guestSending ?? undefined });
       return { ...d, submit: async req => { try { await dm.book.flush(); } catch { return { ok: false, code: 'NoIndexedDB', error: 'NoIndexedDB' }; } return said = await d.submit(req); } };
     })() : null;
     const r = dm ? await sendMarch(m, {
@@ -3966,6 +4137,10 @@ async function sendTheMarch() {
     // (launch-lane3: the browser key's march — its answer with what the submit said, in this player's words)
     if (dm?.guest) Object.assign(r, guestMarch.guestMarchAnswer(r, said));
     fxEmit(r.ok ? 'march:sealed' : 'action:refused', fxa);
+    // (launch-lane3: taken back before it was signed. No order was given, so the village's list has none)
+    if (r.code === 'MarchStopped') return setNotice({ ok: true, text: r.text });
+    // (its card may be put away by now, and its player at another card or place: told, and left there)
+    const here = FS.compose === c;
     const arrive = r.arriveBell ?? c.arriveBell, moved = r.ok && Number.isInteger(r.arriveFrom) && r.arriveFrom !== arrive ? r.arriveFrom : null, home = !!c.home || (c.dest && h && c.dest.p === h.p && c.dest.q === h.q && c.dest.tile === h.tile);
     const marchOrder = orderOf('march', 'Depart', { host: String(c.host.id), unit: c.host.unit ?? 0, troops: c.host.troops ?? null, tile: { p: c.origin.p, q: c.origin.q, tile: c.host.tile },
       dest: c.dest ? { p: c.dest.p, q: c.dest.q, tile: c.dest.tile } : null, arriveBell: arrive, home, scope: sentScope, transitSlot: Number.isInteger(r.entry?.transitSlot) ? r.entry.transitSlot : null });
@@ -3983,7 +4158,7 @@ async function sendTheMarch() {
     // (the selection that was the order's destination goes with the card, in the same instant: the page cleared it a
     // moment later, once this function had returned, and for a quarter of a second the drawer showed that tile's own
     // card — 「地図 草原…」 flashed where the order card had been; the English recording of 2026-10-11)
-    if (r.ok) { FS.selected = null; FS.inspectOpen = false; done(() => (moved !== null ? L`出発しました。ターンが変わったため、到着は第${fmtNum(moved)}ターンから第${fmtNum(arrive)}ターンになりました。` : home ? L`封をして村へ向かいました。ターン ${fmtNum(arrive)} に着きます` : L`封をして出発しました。ターン ${fmtNum(arrive)} に着きます`)); FS.compose = null; FS.tab = 'map'; FS.departed = { host: String(c.host.id), at: now() }; } else {
+    if (r.ok) { r.back ? setNotice(guestMarch.guestLookNotice(r.back, FS)) : done(() => departedText(arrive, moved, home)); if (here) { FS.selected = null; FS.inspectOpen = false; FS.compose = null; FS.tab = 'map'; } FS.departed = { host: String(c.host.id), at: now() }; } else {
       // A stale earliest bell: show the new window (the player chooses again).
       if (r.code === 'ArrivalBell' && r.earliest !== null && r.earliest !== undefined) {
         const to = Math.max(c.arriveBell, arrivalWindow(FS.season, nowBell(), r.earliest).min);
@@ -3994,14 +4169,14 @@ async function sendTheMarch() {
       // with another action's words — it read 「編成はまだ命じられていません」), and asked again a bounded number of times;
       // a march the runner rejected, or one refused before the send, goes back to its card: "not sent", with the reason
       if (dm?.guest) {
-        if (localHeld) setNotice({ busy: false, text: r.text, code: 'LocalActUnconfirmed', unsent: 'march-send', retry: false }); else failed({ ...r, unsent: localSent ? 'march-held' : 'march-send', ...(localSent ? { retry: false } : {}) });
+        if (localHeld) setNotice({ busy: false, text: r.text, code: 'LocalActUnconfirmed', unsent: 'march-send', retry: false }); else failed({ ...r, unsent: localSent ? 'march-held' : 'march-send', ...(localSent || !here ? { retry: false } : {}) });
         if (guestMarch.GUEST_MARCH_CLOSED.includes(r.code)) askMarchPays({ force: true });
       } else if (localHeld) { setNotice({ busy: false, text: localMarchUnconfirmedText(r.signature), code: 'LocalActUnconfirmed', unsent: 'march-send' }); if (localPlay) recheckHeldMarch(r.signature); }
       else if (localPlay && r.code === 'LocalMarchRejected') failed({ ...r, unsent: 'march-send', text: () => `${localMarchRejectedText(r)} ${L`命令は送られていません。カードはそのままです。確かめてから、もう一度押してください。`}` });
       else failed(localPlay ? { ...r, unsent: 'march-send' } : r);
     }
   } finally {
-    c.sending = false; delete c.sendingArrival;
+    c.sending = false; delete c.sendingArrival; guestSending = null;
     FS.inFlight -= 1;
     refreshSoon();
   }
@@ -4169,7 +4344,7 @@ async function outpostRecheck(target, walletAddress) {
   const me = await herald.me(walletAddress).catch(() => ({ ok: false, code: 'Unavailable' }));
   if (!me.ok) return { ok: false, code: me.code ?? 'Unavailable' };
   if (FS.wallet?.address !== walletAddress) return { ok: false, code: 'NotOwner' };
-  FS.citizen = me.citizen; FS.holdings = me.holdings; FS.land = landState(me.citizen);
+  FS.citizen = me.citizen; adoptHoldings(me.holdings); FS.land = landState(me.citizen);
   const sources = [target, ...FS.holdings.filter(h => h.order === 1 || h.order === 2)];
   for (const [i, p] of sources.entries()) {
     if (sources.slice(0, i).some(s => s.p === p.p && s.q === p.q)) continue;
@@ -5091,7 +5266,7 @@ export const ACTIONS = {
     const me=await herald.me(walletAddress).catch(()=>({ok:false,code:'Unavailable'}));
     if(!me.ok) return failed(me);
     if(FS.wallet?.address!==walletAddress) return failed({code:'NotOwner'});
-    FS.citizen=me.citizen; FS.holdings=me.holdings; FS.land=landState(me.citizen);
+    FS.citizen=me.citizen; adoptHoldings(me.holdings); FS.land=landState(me.citizen);
     const sources=[target,...FS.holdings.filter(h=>h.order===1 || h.order===2)];
     for(const [i,p] of sources.entries()) {
       if(sources.slice(0,i).some(s=>s.p===p.p && s.q===p.q)) continue;
@@ -5194,6 +5369,7 @@ export const ACTIONS = {
       let key;
       try { key = await openBrowserKey({ cluster: 'devnet', scope: scopeNow }); key.announce(); }
       catch (e) { return failed({ code: ['NoIndexedDB', 'NoEd25519', 'StoredKeyInvalid'].includes(e?.code) ? `BrowserKey${e.code}` : 'BrowserKeyFailed' }); }
+      askToKeep({ first: true });   // (launch-lane3: the key is in this browser only — it is asked not to throw it away; not waited for)
       connectingWallet = true;
       try { await wallet.connect(key.wallet, { chain: wallet.chainOf('devnet') }); }
       catch { return failed({ code: 'BrowserKeyFailed' }); }
@@ -5423,7 +5599,7 @@ export const ACTIONS = {
     }
     const walletAddress = FS.wallet?.address;
     const me = walletAddress ? await herald.me(walletAddress).catch(() => ({ ok: false })) : { ok: false };
-    if (me.ok && FS.wallet?.address === walletAddress) { FS.citizen = me.citizen; FS.holdings = me.holdings; FS.land = landState(me.citizen); }
+    if (me.ok && FS.wallet?.address === walletAddress) { FS.citizen = me.citizen; adoptHoldings(me.holdings); FS.land = landState(me.citizen); }
     done(() => L`近くの州を調べました。`);
     return { ok: false, quiet: true };
   }),
@@ -5570,17 +5746,7 @@ export const ACTIONS = {
     const tips = tipOptions(FS.season);
     FS.compose = { holding:{p:h.p,q:h.q,site:h.site,gen:h.gen}, host: { ...r.entry, id: r.id, troops: r.troops, tile: r.tile, unit: r.unit }, origin: { p: r.p, q: r.q }, stance: 0, retreat: 'never', ratio: null,
       tip: String(tips[0].lamports), quick: quickDestinations({ p: r.p, q: r.q, tile: r.tile }), dest: null, route: null, arriveBell: arrivalWindow(FS.season, nowBell()).min };
-    // (fix-loop33, loop-play33 BREAK-6: nearest first by the road, the unreachable last; it was the provinces' own order)
-    { const c = FS.compose, seeds = (FS.record?.rings ?? []).map(x => ({ ring: x.d, seed: x.seed })), blocked = palisadeHexes(FS), from = { p: r.p, q: r.q, tile: r.tile };
-      const routeOf = FS.kernel ? to => planRoute(FS.kernel, { from, to, unit: c.host.unit, seeds, blocked, closed: closedPlaceOf(FS) }) : null;
-      c.quick = nearestFirst(from, c.quick, routeOf);
-      // (fix-loop35, Q-V347-1 (b): in the walletless demo, the camps this host beats first; the stronger ones "too strong"; fix-loop35b: by the tents' troops)
-      if (FS.sample?.demo) c.quick = beatenCampsFirst(c.quick, c.host, { campOf: d => demoCampOf(FS, d), rough: d => roughAt(FS, d.p, d.q, d.tile) });
-      // (demo-design-batch, Q-LP33-2 "castles first": the walletless demo's flag castles are destinations too — above the
-      //  camps from the guide's castle step on, after them before it; loop-play33 BREAK-5 followed the camp list into an
-      //  1,100 camp while the step said "take a flag castle")
-      const castles = castleDestinations(FS).filter(d => campInBounds(from, d));
-      if (castles.length) { const cs = reinforceLast(nearestFirst(from, castles, routeOf)); c.quick = castlesFirst(FS) ? [...cs, ...c.quick] : [...c.quick, ...cs]; } }
+    fillQuick(FS.compose);
     // from the map (the inspector) the march is composed on the map; from the Hosts tab, on the Marches tab
     if (d.stay !== 'map') FS.tab = 'marches';
     invalidate('panel', 'tabs', 'map');
@@ -5608,7 +5774,7 @@ export const ACTIONS = {
   },
   'mc-stance': d => { if (FS.compose) { FS.compose.stance = Math.max(0, Math.min(3, num(d.v) || 0)); invalidate('panel'); } },
   'mc-retreat': d => { if (FS.compose && RETREAT_CHOICES.some(r => r.id === d.v)) { FS.compose.retreat = d.v; invalidate('panel'); } },
-  'compose-close': () => { pendingDriver.cancel('cancel'); FS.compose = null; invalidate('panel'); },
+  'compose-close': () => { guestSending?.putAway(); pendingDriver.cancel('cancel'); FS.compose = null; invalidate('panel'); },
   'dest-from-map': () => { const s = FS.selected; if (s?.idx !== undefined) return setDestination({ p: s.p, q: s.q, tile: s.idx }); return undefined; },
   'dest-quick': d => setDestination({ p: num(d.p), q: num(d.q), tile: num(d.tile) }),
   // (2026-11-17, ⑦ the march card: the route of the draft's own place, asked again — a new request for the same place,
@@ -5749,7 +5915,7 @@ export const FORMS = {
   muster: f => musterOrder(formNum(f, 'unit'), formNum(f, 'troops'), null),
   garrison: f => garrisonOrder(formNum(f, 'delta')),
   vigil: f => act('SetVigil', { fields: { start_min: Math.max(0, Math.min(23, Math.trunc(formNum(f, 'hour')))) * 60 } }),
-  dest: f => setDestination({ p: Math.trunc(formNum(f, 'p')), q: Math.trunc(formNum(f, 'q')), tile: Math.trunc(formNum(f, 'tile')) }),
+  dest: f => destFromForm(f),
 };
 fwide.guardLegacy(FORMS, fwide.GUARDED_FORMS, { FS, refuse: failed });
 
@@ -5860,6 +6026,7 @@ export async function startPlay({ herald: h, cfg }) {
   FS.localPlay = localPlay;
   useHerald(h);
   loadAgainTexts(() => invalidate('panel'));   // (launch-lane3: fagain-text.mjs, not waited for)
+  loadKeepNotes(() => invalidate('panel'));   // (launch-lane3: fkeepvillage-text.mjs, not waited for)
   devnetFeedsPending = !localPlay;   // (until this start has read the gateway's info, or failed to: prizeFeedState)
   Object.defineProperty(FS, 'localMarch', { configurable: true, enumerable: false, get: localMarchView });
   // (devnet-page-war-2) whether the march card offers the waiting send (local play's test entry, or a devnet page)
@@ -5886,7 +6053,8 @@ export async function startPlay({ herald: h, cfg }) {
   // (launch-lane3: such a player's march — whether the world does not pay it (then this says so, and is true), and the
   //  order card in their words: a function of the card's markup, or null while the file is not there or not needed)
   Object.defineProperty(FS, 'marchShut', { configurable: true, enumerable: false, value: guestMarchShut });
-  Object.defineProperty(FS, 'guestCard', { configurable: true, enumerable: false, get: () => (guestMarch && browserKeyNow() ? card => guestMarch.guestOrderCard(card, { tip: tipOptions(FS.season)[0].lamports }) : null) });
+  Object.defineProperty(FS, 'marchUnpaid', { configurable: true, enumerable: false, get: marchUnpaidNow });
+  Object.defineProperty(FS, 'guestCard', { configurable: true, enumerable: false, get: () => (guestMarch && browserKeyNow() ? card => guestMarch.guestOrderCard(card, { tip: tipOptions(FS.season)[0].lamports, left: !!FS.compose && guestSending?.left === FS.compose }) : null) });
   // (… and whether this devnet page is still reading its gateway's info: until then the nation screen cannot know whether
   //  the world starts a visitor without a key app, and shows a waiting line instead of a prompt)
   Object.defineProperty(FS, 'devnetPlayPending', { configurable: true, enumerable: false, get: () => devnetFeedsPending && !localPlay && io.pinned()?.cluster === 'devnet' });
@@ -5940,6 +6108,7 @@ export async function startPlay({ herald: h, cfg }) {
     //  devnet world is offered again, so the reconnect below finds it; a browser that kept none makes nothing here)
     if (last === BROWSER_KEY_NAME && browserKeyScopeNow()) {
       try { (await openBrowserKey({ cluster: 'devnet', scope: browserKeyScopeNow(), create: false }))?.announce(); } catch (e) { console.error('frontier browser key:', e?.code ?? e); }
+      if (currentBrowserKey()) askToKeep();
     }
     const entry = last && (FS.walletList ?? []).find(w => w.name === last && !w.why);
     if (entry) {
@@ -5997,6 +6166,7 @@ export async function startPlay({ herald: h, cfg }) {
         // (pt-notify: a player who turned notices on — app.mjs FS.notifyBackground: browser notifications or the title count — keeps the full read at the hidden pace)
         if (hidden() && !FS.notifyBackground) await revealTick(); else await refresh();
         if (!hidden()) askSponsorAgain();
+        if (!hidden() && marchUnpaidNow()) askMarchPays({ every: 5 * MARCH_PAYS_EVERY_MS });
         errors = 0;
       } catch (e) { errors++; console.error('frontier refresh:', e); }
     },
