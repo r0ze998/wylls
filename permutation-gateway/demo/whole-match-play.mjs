@@ -193,7 +193,9 @@ async function playMatch(srv, browser, watch, { device, seat, seed }, log, beat)
       await sleep(400);
       const bad = (await wm('answers', before)).refused;
       if (bad.length) { const said = await wm('notices'); (row.refused ??= []).push({ prompt: p.label, kind: p.kind, orders: bad, said }); row.stuck ??= { prompt: p.label, kind: p.kind, why: 'refused', orders: bad, said }; }
-      const q = await wm('prompt');
+      let q = await wm('prompt');
+      // (a guess the page took is followed by the next one, or by none; the same one still standing: it led nowhere)
+      if (wantsOf(p).note) { for (let i = 0; i < 10 && samePrompt(p, q); i++) { await sleep(200); q = await wm('prompt'); } if (samePrompt(p, q)) row.stuck ??= { prompt: p.label, kind: p.kind, why: 'nothing' }; }
       if (samePrompt(p, q)) break;
     }
     if (o.player === 'curious' && [2, 8, 16, 28, 40, 50, 62].some(t => w.T === t || (w.T > t && !swept.has(`T${t}`)))) { for (const t of [2, 8, 16, 28, 40, 50, 62]) if (w.T >= t) swept.add(`T${t}`); await sweep(row, swept); }
@@ -236,7 +238,7 @@ async function playMatch(srv, browser, watch, { device, seat, seed }, log, beat)
   end ??= await world();
   at = 'the end of the match';
 
-  /** After the next-step press: do what it opened. → whether an order went out. */
+  /** After the next-step press: do what it opened. → whether an order went out, or the page took the note it asked for. */
   async function follow(row, p) {
     let sentAny = false;
     const did = new Set();
@@ -272,6 +274,7 @@ async function playMatch(srv, browser, watch, { device, seat, seed }, log, beat)
       const gave = await pressAt(at, ORDERS.has(open.act));
       row.presses.push({ on: open.act, text: open.text, gave });
       if (gave === 'sent') { sentAny = true; row.sent++; if (wants.once) break; }
+      if (wants.note && gave && gave !== 'focus') { sentAny = true; break; }
       await sleep(180);
     }
     return sentAny;

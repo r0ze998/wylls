@@ -17,7 +17,7 @@ test('the button that finishes a suggestion comes first', () => {
   assert.equal(first('Train 200 spearmen'), 'train'); assert.equal(first('Form a host'), 'muster'); assert.equal(first('Prepare troops in my village'), 'muster'); assert.equal(first('Build something'), 'plot-here');
   assert.equal(first('Choose land to march to'), 'march-send'); assert.equal(first('Check your host\'s readiness'), 'march-send');
   assert.equal(first('Ally with Aster?', { kind: 'pact' }), 'wp:share'); assert.equal(first('Aster offers an alliance', { kind: 'urgent', sub: 'offer' }), 'wp:accept'); assert.equal(first('…', { kind: 'urgent', sub: 'extend' }), 'wp:extend'); assert.equal(first('…', { kind: 'urgent', sub: 'vote' }), 'wp:vote');
-  assert.equal(first('Build a Library', { kind: 'path' }), 'plot-here'); assert.equal(first('Give science', { kind: 'path' }), 'dg:sci'); assert.equal(first('Guess a ruler', { kind: 'pin' }), '.gp-opt');
+  assert.equal(first('Build a Library', { kind: 'path' }), 'plot-here'); assert.equal(first('Give science', { kind: 'path' }), 'dg:sci'); assert.equal(first('Guess Aster\'s ruler (5 left)', { kind: 'pin' }), 'gp-pick');
   for (const on of ['wp:ally', 'dg:eco', 'march-send', 'plot-here']) assert.match(on, wantsOf({ kind: 'guide', label: '' }).focus);
   assert.doesNotMatch('wp:betray', wantsOf({ kind: 'guide', label: '' }).focus, 'a betrayal is never pressed because the page put the focus there');
 });
@@ -26,6 +26,16 @@ test('an order begun and not sent is gone on with, its details are not', () => {
   assert.equal(draft[0], 'march-send'); assert.ok(draft.includes('sel-open'));
   assert.deepEqual(['Continue the order', '命令の続き', 'Details'].map(text => fits({ act: 'sel-open', text })), [true, true, false]);
   assert.equal(fits({ act: 'build', text: 'Build: Farm (best tile)' }), true);
+});
+test('a guess at a ruler is pressed as the page lists it, never "no guess", and it sends no order', t => {
+  const pin = wantsOf({ kind: 'pin', label: 'Guess Aster\'s ruler (5 left)' });
+  assert.equal(pin.note, true, 'what the page keeps for itself is no order'); assert.notEqual(wantsOf({ kind: 'path', label: 'Give science' }).note, true);
+  assert.deepEqual(['No guess', '推理なし', 'The Oathkeeper', '誓約者'].map(text => fits({ act: 'gp-pick', text })), [false, false, true, true]);
+  const css = Object.getOwnPropertyDescriptor(globalThis, 'getComputedStyle');
+  t.after(() => { if (css) Object.defineProperty(globalThis, 'getComputedStyle', css); else delete globalThis.getComputedStyle; });
+  globalThis.getComputedStyle = () => ({ display: 'none' });
+  const option = { dataset: { gpPick: 'oathkeeper', gpNation: '0' }, id: '', className: '', tagName: 'BUTTON', isConnected: false, textContent: 'The Oathkeeper', parentElement: null, getAttribute: () => null };
+  assert.deepEqual(eyes(t, { toasts: [option] }).controls(['gp-pick']).map(c => [c.act, c.text]), [['gp-pick', 'The Oathkeeper']]);
 });
 test('an order the game refused is written down with what the page said, and is no followed suggestion', () => {
   const lib = [{ id: 'path:science', kind: 'path', label: 'Science: Build a Library (best tile)' }], no = { prompt: 'Science: Build a Library (best tile)', orders: ['Build:Insufficient'], said: ['Not enough wood'] };

@@ -8,13 +8,14 @@ export const promptName = p => (p ? `${p.kind}: ${String(p.label ?? '').replace(
 export const samePrompt = (a, b) => !!a && !!b && a.id === b.id && promptName(a) === promptName(b);
 
 const MARCH = ['march-send', 'dest-quick', 'compose', 'hand-march', 'sel-open'];
-/** Of the "Details" and "Continue the order" buttons of a folded order card only the second goes on with the order. */
-const TEXT = { 'sel-open': /continue|続き/i };
+/** Of the "Details" and "Continue the order" buttons of a folded order card only the second goes on with the order; of the answers to "who rules this nation?" one is no guess. */
+const TEXT = { 'sel-open': /continue|続き/i, 'gp-pick': /^(?!no guess$|推理なし$)/i };
 /** Whether a control does what its name in `acts` stands for. */
 export const fits = c => !TEXT[c.act] || TEXT[c.act].test(c.text ?? '');
 /**
  * What a person does with an opened suggestion: `acts` — the controls that finish it, the finishing one first —, `focus`
- * — controls it follows when the page itself puts the focus on them —, `once` — one order settles it.
+ * — controls it follows when the page itself puts the focus on them —, `once` — one order settles it —, `note` — the page
+ * keeps the answer for itself: no order goes out.
  */
 export function wantsOf(p) {
   const t = String(p?.label ?? '');
@@ -27,7 +28,7 @@ export function wantsOf(p) {
     const build = ['plot-here', 'village-build', '.village-build', 'build'], give = ['dg:sci', 'research-pledge', 'dg:eco', 'dg:aid', 'explore-send'];
     return { acts: /build/i.test(t) ? [...build, ...give] : [...give, ...build], focus, once: true };
   }
-  if (p?.kind === 'pin') return { acts: ['.gp-opt', '.gp-pick'], focus, once: true };
+  if (p?.kind === 'pin') return { acts: ['gp-pick'], focus, once: true, note: true };
   // (when the troops are there already the same card offers to form them: a person presses that)
   if (/train/i.test(t)) return { acts: ['train', 'muster'], focus, once: true };
   if (/\bform\b/i.test(t)) return { acts: ['muster'], focus, once: true };

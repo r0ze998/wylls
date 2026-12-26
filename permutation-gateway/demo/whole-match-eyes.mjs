@@ -7,7 +7,7 @@ export function playerEyes() {
   // (controls that leave the match or the page: never pressed)
   const LEAVES = '[data-demo-reset],[data-war-new],[data-war-same],a[href],[data-act="lang"],[data-lang],select,input,[data-act="connect"],[data-act="intro-open"]';
   const one = t => String(t ?? '').replace(/\s+/g, ' ').trim();
-  const name = e => (e.dataset.act ? e.dataset.act : e.dataset.wp ? `wp:${e.dataset.wp}` : e.dataset.dg ? `dg:${e.dataset.dg}` : e.id ? `#${e.id}` : e.className && typeof e.className === 'string' ? `.${e.className.split(' ')[0]}` : e.tagName.toLowerCase());
+  const name = e => (e.dataset.act ? e.dataset.act : e.dataset.wp ? `wp:${e.dataset.wp}` : e.dataset.dg ? `dg:${e.dataset.dg}` : e.dataset.gpPick ? 'gp-pick' : e.id ? `#${e.id}` : e.className && typeof e.className === 'string' ? `.${e.className.split(' ')[0]}` : e.tagName.toLowerCase());
   const text = e => one(e.innerText || e.getAttribute('aria-label') || e.title).slice(0, 60);
   const off = e => e.disabled || e.getAttribute('aria-disabled') === 'true';
   const MIN = 8;
