@@ -166,6 +166,9 @@ pub struct WideResolveDuty {
     pub recent: Vec<(String, u64)>,
     /// Refused resolves `(key, why)` (the newest [`KEEP_LANDED`]).
     pub refused: Vec<(String, String)>,
+    /// keeper-marches: ended bells a province waits for whose anchor is not on
+    /// chain ([`crate::beacon::BeaconDuty::want`]).
+    pub anchor_wanted: BTreeSet<(u32, u8)>,
 }
 
 fn adr(k: [u8; 32]) -> Address {
@@ -386,6 +389,9 @@ impl WideResolveDuty {
                 }
             }
             let step = decide(&v);
+            if let Step::WaitAnchor(b) = step {
+                self.anchor_wanted.insert((b, pv.region));
+            }
             let note = match &step {
                 Step::UpToDate => format!("resolved_next {rn} (now {now_bell})"),
                 Step::WaitAnchor(b) => format!("bell {b}: waiting for THE anchor (beacon role)"),

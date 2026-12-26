@@ -21,28 +21,35 @@
 //!   Its status is `finalized` 13 s later, the status cache forgets it after
 //!   300 slots, and a version dies with its blockhash (150 slots).
 //!
-//! The node runs the writes a quiet world needs by the program's own rules
-//! (order, windows, who pays an account's rent and who gets it back) and
-//! panics at any other write. Anchors fall due for the archive one hour after
-//! they were posted instead of 48, so a run of three hours has archives and
-//! closes in it, too.
+//! The node runs the writes of this world by the program's own rules (order,
+//! windows, places, who pays an account's rent and who gets it back) and
+//! panics at any it does not need. Anchors fall due for the archive one hour
+//! after they were posted instead of 48, so a run of three hours has archives
+//! and closes in it, too.
 //!
 //! Players send [`ORDERS`] orders a turn, also while the keeper stands
-//! still. It has nothing to do for them, but it reads every transaction of
-//! the program, one call each.
+//! still, and it reads every transaction of the program, one call each. One
+//! order in five is a march ([`March`]); for the others it has nothing to do.
 //!
-//! Nobody marches in this world, but the node keeps the time a march would
-//! have: an anchor opens the reveal window of its turn, and the keeper can
-//! reveal once it has read the feed and looked at the provinces
-//! ([`Chain::looked`]). An anchor sent before the feed was read, or after
-//! the provinces were looked at, is a panic: the next look may come after
-//! its window.
+//! Three villages of a nation always march together, to the same place in the
+//! same turn. Each march must be revealed within [`WINDOW`] of its turn's
+//! anchor, or it loses half its troops; the node refuses a Reveal that comes
+//! later or names another place than the program would, and panics at one
+//! that comes before the anchor (it would give the plan away). It panics at
+//! an anchor, too, that is sent before the keeper has read of every march
+//! that arrives in its turn: it would open their windows without knowing of
+//! them. What follows a Reveal is left out: the clash and the way home cost a
+//! march about five more transactions, which have hours.
 //!
-//! No key, no socket, no file: the payers are [`FakeSigner`]s, and nobody
-//! checks the beacons [`Drand`] serves (`Rounds::unchecked`).
+//! No key and no socket: the payers are [`FakeSigner`]s, and nobody checks
+//! the beacons [`Drand`] serves (`Rounds::unchecked`). They open no seal, so
+//! the keeper finds the plan of each march in its journal, as after a
+//! restart. One that is to die and start again ([`Run::dies`]) keeps the
+//! history it has read in a directory of its own; the others write no file.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::ops::Range;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -57,18 +64,28 @@ use tokio::time::Instant;
 
 use fclient::abi::{self, err, layout as l, magic, size, status, BELL_SECS};
 use fclient::addr::{self, Addresses};
+use fclient::decode::ArrivalSlot;
 use fclient::http::Response;
-use fclient::ports::{Account, Beacon, ChainInfo, ClockSysvar, DrandPort, PortError, Signature};
+use fclient::ix::region_of;
+use fclient::play::{self, Target};
+use fclient::ports::{
+    Account, Beacon, ChainInfo, ChainPort, ClockSysvar, Cursor, DrandPort, PortError, Signature,
+};
 use fclient::rpc::{account_json, Wire, WireResponse};
+use fclient::seal::{self, Plain};
 use fclient::{tx, Transaction};
 use frontier_abi::ix as body;
+use frontier_abi::log::{write_body, write_tail, Kind};
 use frontier_abi::tags::Ix;
 use frontier_abi::v2::presets::{S1_DEVNET_WORLD4, SEASON_CQ_OFFSET};
-use permutation_rules::frontier::geometry::ring_provinces;
+use permutation_rules::frontier::clash::SlotEntry;
+use permutation_rules::frontier::geometry::{locate, ring_provinces, ProvinceCoord};
+use permutation_rules::hex::Hex;
 
-use crate::clusterfeed::{self, ClusterPort};
+use crate::clusterfeed::{self, ClusterPort, StoreOpened};
 use crate::config::{FeedSource, KeeperConfig, PLAYABLE_LANE};
-use crate::journal::Journal;
+use crate::engine::StepReport;
+use crate::journal::{Attempt, Journal};
 use crate::testkit::{self, put, FakeSigner};
 use crate::Keeper;
 
@@ -89,16 +106,28 @@ const FINAL: Duration = Duration::from_secs(13);
 /// One transaction in this many is lost on its way.
 const LOST: u32 = 33;
 const RENT_PER_BYTE: u64 = 2_575;
-/// The program's `archive_after` in this world.
+/// The program's `archive_after` in a world that begins with the test: the
+/// archives are a part of the keeper's work, and 48 hours are too long to
+/// wait for them.
 const ARCHIVE_AFTER: i64 = 3_600;
+/// How many turns old the worlds are in which a keeper dies
+/// ([`Run::mortal`]): in one of four days the next keeper finds the anchors of
+/// two days and has to look for the older ones' caches.
+const AGES: [u32; 2] = [0, 600];
 /// A march is revealed this long after its turn's anchor landed, or it loses
 /// half its troops.
 const WINDOW: Duration = Duration::from_secs(S1_DEVNET_WORLD4.base.reveal_window as u64);
-/// The keeper must be ready this long before: the reveals have to land.
-const TO_LAND: Duration = Duration::from_secs(30);
+/// The last Reveal of a run must land this long before its window closes.
+const TO_SPARE: Duration = Duration::from_secs(30);
 
 /// Players' orders in a turn: 4,320 a day. (World 4 saw 193 in two days.)
 const ORDERS: u32 = 30;
+/// Villages that march together.
+const TOGETHER: usize = 3;
+/// From the middle of a province ([`MIDDLE`]) to the next one: nine steps
+/// east.
+const WAY: [u8; 9] = [0; 9];
+const MIDDLE: u8 = 30;
 
 /// The node's limit: this many calls of one method in this long.
 const LIMIT: usize = 10;
@@ -177,7 +206,64 @@ fn sha(parts: &[&[u8]]) -> [u8; 32] {
     h.finalize().into()
 }
 
+/// A `Program data:` line of the program about a host or a province.
+fn record(kind: Kind, bell: u32, key: u64, payload: &[u8]) -> String {
+    let mut b = [0u8; 512];
+    let n = write_body(kind, bell, &key.to_le_bytes(), payload, &mut b).expect("its widths");
+    let n = write_tail(&[], &mut b, n).expect("room");
+    fclient::log::log_line(&b[..n])
+}
+
 // ------------------------------------------------------------ the chain
+
+/// An army that leaves its village for the province to the east.
+struct March {
+    holding: Address,
+    /// (its number in the host's id is the march's place in
+    /// [`Chain::marches`])
+    host: u64,
+    nation: u8,
+    troops: u32,
+    home: (i32, i32),
+    arrive: u32,
+    /// The plan in its seal, and its salt.
+    plain: [u8; 37],
+    salt: [u8; 32],
+    left: bool,
+    /// Whether the keeper has read of it.
+    told: bool,
+    /// When its Reveal landed.
+    revealed: Option<Duration>,
+    /// When the army was at home again.
+    home_at: Option<Duration>,
+    /// What became of its Reveals, for [`Run::report`].
+    tries: Vec<(Duration, String)>,
+}
+
+impl March {
+    /// Where the anchor of its arrival is posted.
+    fn region(&self) -> u8 {
+        let p = seal::unpack(&self.plain);
+        region_of(p.dest_p.into(), p.dest_q.into())
+    }
+
+    fn departed(&self, bell: u32) -> String {
+        let sealed = [0x5a; seal::SEAL_LEN]; // (nobody opens it)
+        let commit = seal::commit(&self.plain, &self.salt);
+        let mut x = vec![];
+        x.extend(self.home.0.to_le_bytes());
+        x.extend(self.home.1.to_le_bytes());
+        x.push(MIDDLE);
+        for n in [bell, self.arrive, self.troops] {
+            x.extend(n.to_le_bytes());
+        }
+        x.extend([0; 10]); // (stamina, tip)
+        x.extend(seal::seal_root(&commit, &seal::ct_hash(&sealed)));
+        x.extend(commit);
+        x.extend(sealed);
+        record(Kind::DEPART, bell, self.host, &x)
+    }
+}
 
 /// A landed transaction.
 struct Landed {
@@ -185,6 +271,8 @@ struct Landed {
     slot: u64,
     /// `(instruction, custom code)` when it failed.
     err: Option<(usize, u32)>,
+    /// The program's records.
+    said: Vec<String>,
     wire: Vec<u8>,
 }
 
@@ -215,9 +303,19 @@ struct Chain {
     flying: BTreeMap<(Duration, u64), (Transaction, Vec<u8>)>,
     /// The keeper's transactions that were not lost on their way.
     sent: u64,
-    /// Players' orders in a turn, evenly spread, and how many there were.
+    /// Players' orders in a turn, evenly spread; how many of them (the first
+    /// ones) are marches; how many orders there were.
     orders: u32,
+    marching: u32,
     ordered: u32,
+    archive_after: i64,
+    /// The provinces with a neighbour to the east.
+    homes: Vec<(i32, i32)>,
+    marches: Vec<March>,
+    /// Of so many marches the keeper's journal has the plan.
+    known: usize,
+    /// What the running transaction (before all, the first) has logged.
+    said: Vec<String>,
     landed: HashMap<Signature, Landed>,
     /// The program's transactions, oldest first, and each one's place.
     history: Vec<Signature>,
@@ -235,6 +333,8 @@ struct Chain {
     calls: BTreeMap<String, (u64, u64)>,
     /// `(landed, failed, transactions with one)` per instruction.
     writes: BTreeMap<Ix, (u64, u64, u64)>,
+    /// How often the program answered with this code.
+    codes: BTreeMap<(Ix, u32), u64>,
     /// When every province had passed turn 0, 1, 2, …
     through: Vec<Duration>,
     /// Whether the keeper has read the history in this pass, and then the
@@ -243,22 +343,39 @@ struct Chain {
     seen: bool,
     /// The node refuses transactions until then ([`Self::fault`]).
     refuses: Duration,
+    /// Meanwhile it answers no read of the history.
+    deaf: Range<Duration>,
     /// Every third read that names one of these fails, between the keeper's
     /// read of the history and of the provinces; how many there were.
     flaky: HashSet<Address>,
     reads: u64,
-    /// When each anchor landed that the keeper has not looked at yet.
-    opened: Vec<Duration>,
-    /// How long after its anchor landed a turn's marches could be revealed:
-    /// until the keeper, with the feed read, looked at the provinces.
-    looked: Vec<Duration>,
+    /// How much later than usual every transaction lands.
+    slow: Duration,
+    /// When each anchor landed, by turn and region.
+    opened: Vec<((u32, u8), Duration)>,
 }
 
 impl Chain {
-    /// Takes in every transaction whose time has come.
+    /// The marches that wait for their Reveal, once the turn opened last has
+    /// all its anchors.
+    fn unrevealed(&self) -> usize {
+        let Some(&((turn, _), _)) = self.opened.last() else {
+            return 0;
+        };
+        let anchors = self.opened.iter().filter(|o| o.0 .0 == turn);
+        if anchors.count() < usize::from(abi::REGIONS) {
+            return 0;
+        }
+        let waits = |m: &&March| m.left && m.arrive == turn && m.revealed.is_none();
+        self.marches.iter().filter(waits).count()
+    }
+
+    /// Takes in every transaction whose time has come. (The orders of the
+    /// next two turns are made already: a march's plan is in the keeper's
+    /// journal before the march has left.)
     fn advance(&mut self) {
         let now = self.t0.elapsed();
-        while TURN * self.ordered < now * self.orders {
+        while TURN * self.ordered < (now + TURN * 2) * self.orders {
             self.order(TURN * self.ordered / self.orders);
         }
         while let Some(e) = self.flying.first_entry() {
@@ -275,11 +392,19 @@ impl Chain {
         let n = self.ordered;
         self.ordered += 1;
         let player = FakeSigner::payer("player", n);
-        let ix = Instruction {
+        let mut ix = Instruction {
             program_id: self.program,
             accounts: vec![AccountMeta::new(player.pubkey(), true)],
             data: vec![Ix::Harvest.tag()],
         };
+        if n % self.orders < self.marching {
+            let i = self.marches.len();
+            let m = self.march(i, at);
+            ix.accounts.push(AccountMeta::new(m.holding, false));
+            ix.data = vec![Ix::Depart.tag()];
+            ix.data.extend((i as u32).to_le_bytes());
+            self.marches.push(m);
+        }
         let budget = tx::TxBudget {
             cu_limit: 100_000,
             cu_price: 0,
@@ -293,6 +418,57 @@ impl Chain {
         let wire = tx::wire(&t);
         let key = (at, u64::MAX - u64::from(n));
         self.flying.insert(key, (t, wire));
+    }
+
+    /// March `i`, which leaves at `at` and arrives one to three turns later.
+    /// Each three start from another province, and when all had their turn it
+    /// is another nation's, so no more than one three of a nation meets.
+    fn march(&mut self, i: usize, at: Duration) -> March {
+        let three = i / TOGETHER;
+        let (round, home) = (
+            three / self.homes.len(),
+            self.homes[three % self.homes.len()],
+        );
+        let (nation, site) = ((round % 6) as u8, ((i + TOGETHER * round) % 12) as u8);
+        let host = addr::host_id(home.0, home.1, site, 0, i as u32).expect("a host");
+        let holding = Addresses::new(self.program, SEASON).holding(home.0, home.1, site);
+        let village = || {
+            let mut d = testkit::holding(nation, 0, (0, host, 0, 0, [0; 32]));
+            let owner = sha(&[b"citizen", holding.as_ref()]);
+            put(&mut d, l::holding::OWNER_CITIZEN, &owner);
+            testkit::acct(self.program, d)
+        };
+        self.accounts.entry(holding).or_insert_with(village);
+        let arrive = (at.as_secs() / TURN.as_secs()) as u32 + 1 + three as u32 % 3;
+        let from = ProvinceCoord::new(home.0, home.1).centre();
+        let (to, tile) = locate(Hex::new(from.q + WAY.len() as i32, from.r));
+        assert_eq!((to.p, to.q), (home.0 + 1, home.1));
+        March {
+            holding,
+            host,
+            nation,
+            troops: [2_000, 3_000, 1_000][i % TOGETHER],
+            home,
+            arrive,
+            plain: seal::pack(&Plain {
+                version: 1,
+                host_id: host,
+                arrive_bell: arrive,
+                dest_p: to.p as i16,
+                dest_q: to.q as i16,
+                dest_tile: tile,
+                stance: 1,
+                path_len: WAY.len() as u8,
+                path: seal::path_of(&WAY),
+                ..Plain::default()
+            }),
+            salt: sha(&[b"salt", &host.to_le_bytes()]),
+            left: false,
+            told: false,
+            revealed: None,
+            home_at: None,
+            tries: vec![],
+        }
     }
 
     fn land(&mut self, at: Duration, t: &Transaction, wire: Vec<u8>) {
@@ -341,6 +517,7 @@ impl Chain {
                     };
                 }
                 self.opened.truncate(opened);
+                self.said.clear();
                 failed = Some((i, code));
                 break;
             }
@@ -370,6 +547,7 @@ impl Chain {
                 at,
                 slot: c.slot,
                 err: failed,
+                said: std::mem::take(&mut self.said),
                 wire,
             },
         );
@@ -439,24 +617,224 @@ impl Chain {
         put(&mut d, an::SLOT, &c.slot.to_le_bytes());
         put(&mut d, an::RENT_TO, c.payer.as_ref());
         self.create(c.payer, anchor, d)?;
-        self.opened.push(c.at);
+        self.opened.push(((bell, region), c.at));
         Ok(())
+    }
+
+    /// Another keeper posts the anchors of turn `bell`, now.
+    fn others_post(&mut self, bell: u32) {
+        let at = self.t0.elapsed();
+        let c = Ctx {
+            at,
+            slot: slot_at(at),
+            now: unix_at(at),
+            payer: Address::new_from_array([0xaa; 32]),
+        };
+        self.accounts.insert(c.payer, wallet(u64::MAX / 2));
+        let keys = Addresses::new(self.program, SEASON);
+        for region in 0..abi::REGIONS {
+            let k = keys.anchor(bell, region);
+            let done = self.post_anchor(&c, bell, region, 1, k, k);
+            done.expect("money for the rent");
+        }
+    }
+
+    fn post_seed(
+        &mut self,
+        c: &Ctx,
+        (bell, region, nonce): (u32, u8, u8),
+        round: u64,
+        anchor: Address,
+        cache: Address,
+    ) -> Result<(), u32> {
+        use l::seed_cache as sc;
+        let Some(posted) = self.anchor_time(&anchor, bell) else {
+            return Err(err::NO_ANCHOR);
+        };
+        if self.accounts.contains_key(&cache) {
+            return Ok(());
+        }
+        let mut x = testkit::seed_cache();
+        put(&mut x, l::sh::SEASON_ID, &SEASON.to_le_bytes());
+        put(&mut x, sc::BELL, &bell.to_le_bytes());
+        x[sc::REGION] = region;
+        x[sc::NONCE] = nonce;
+        put(&mut x, sc::ROUND, &round.to_le_bytes());
+        x[sc::SEED] = 1;
+        put(&mut x, sc::ANCHOR_KEY, anchor.as_ref());
+        put(&mut x, sc::A, &posted.to_le_bytes());
+        put(&mut x, sc::SLOT, &c.slot.to_le_bytes());
+        put(&mut x, sc::RENT_TO, c.payer.as_ref());
+        self.create(c.payer, cache, x)
+    }
+
+    /// What the keeper of an old world has left behind when turn `age` begins:
+    /// the anchors and seeds of two days, which wait for the archive, and in
+    /// its journal also the seeds of the two days before. (Nothing is in the
+    /// air, and the turn that has just ended is still to be settled.)
+    fn grow_old(&mut self, age: u32, journal: &Journal) {
+        let keys = Addresses::new(self.program, SEASON);
+        let kept = self.archive_after as u32 / BELL_SECS as u32;
+        let payer = FakeSigner::payer("delay", 0).pubkey();
+        self.accounts.insert(payer, wallet(u64::MAX / 2));
+        let old = age.saturating_sub(2 * kept)..age.saturating_sub(1);
+        for (bell, region) in old.flat_map(|b| (0..abi::REGIONS).map(move |r| (b, r))) {
+            let at = end_of(bell as usize) + Duration::from_secs(30);
+            let c = Ctx {
+                at,
+                slot: slot_at(at),
+                now: unix_at(at),
+                payer,
+            };
+            let nonce = sha(&[b"nonce", &bell.to_le_bytes(), &[region]])[0];
+            let seed = Attempt {
+                sig: format!("{bell}:{region}"),
+                kind: "seed".into(),
+                tag: None,
+                object_key: crate::beacon::seed_key(bell, region, nonce),
+                write_id: None,
+                bell: Some(bell),
+                region: Some(region),
+                class: "D".into(),
+                payer: payer.to_string(),
+                bid_milli: 100,
+                fee: 5_000,
+                cu_limit: 100_000,
+                heap: None,
+                first_valid_slot: c.slot,
+                sent_slot: c.slot,
+                last_valid_block_height: None,
+                landed_slot: Some(c.slot),
+                status: "landed".into(),
+                code: None,
+            };
+            journal.record_attempt(&seed).expect("a row");
+            if bell + kept >= age {
+                let (anchor, cache) = (
+                    keys.anchor(bell, region),
+                    keys.seed_cache(bell, region, nonce),
+                );
+                self.post_anchor(&c, bell, region, 1, anchor, anchor)
+                    .and_then(|()| self.post_seed(&c, (bell, region, nonce), 1, anchor, cache))
+                    .expect("money for the rent");
+            }
+        }
+    }
+
+    /// The transit `slot` of a village.
+    fn transit(&mut self, holding: &Address, slot: usize) -> &mut [u8] {
+        use l::holding as h;
+        let d = &mut self.accounts.get_mut(holding).expect("a village").data;
+        &mut d[h::TRANSIT + slot * h::TRANSIT_STRIDE..][..h::TRANSIT_STRIDE]
+    }
+
+    /// The march in transit `slot` is at home again.
+    fn return_home(&mut self, at: Duration, holding: &Address, slot: usize, bell: u32) {
+        use l::transit as tr;
+        let t = self.transit(holding, slot);
+        t[tr::STATE] = tr::STATE_FREE;
+        let host = u64_at(t, tr::HOST_ID);
+        self.marches[march_by(host)].home_at = Some(at);
+        let nothing = vec![0; Kind::TRANSIT_SETTLED.spec().payload_len()];
+        let line = record(Kind::TRANSIT_SETTLED, bell, host, &nothing);
+        self.said.push(line);
+    }
+
+    /// March `i` leaves, if its village has a free transit.
+    fn depart(&mut self, c: &Ctx, holding: &Address, i: usize) -> Result<(), u32> {
+        use l::transit as tr;
+        let bell = (c.at.as_secs() / TURN.as_secs()) as u32;
+        let slots = usize::from(S1_DEVNET_WORLD4.base.transit_slots);
+        let slot = (0..slots)
+            .find(|&s| self.transit(holding, s)[tr::STATE] == tr::STATE_FREE)
+            .ok_or(err::TRANSIT_STATE)?;
+        let m = &mut self.marches[i];
+        m.left = true;
+        let line = m.departed(bell);
+        let (nation, home, host) = (m.nation, m.home, m.host);
+        let (arrive, troops) = (m.arrive, m.troops);
+        self.said.push(line);
+        let t = self.transit(holding, slot);
+        t.fill(0);
+        t[tr::STATE] = tr::STATE_DEPARTED;
+        t[tr::FACTION] = nation;
+        t[tr::ORIGIN_TILE] = MIDDLE;
+        put(t, tr::ORIGIN_P, &(home.0 as i16).to_le_bytes());
+        put(t, tr::ORIGIN_Q, &(home.1 as i16).to_le_bytes());
+        put(t, tr::HOST_ID, &host.to_le_bytes());
+        put(t, tr::DEPART_BELL, &bell.to_le_bytes());
+        put(t, tr::ARRIVE_BELL, &arrive.to_le_bytes());
+        put(t, tr::DEP_MASS, &troops.to_le_bytes());
+        Ok(())
+    }
+
+    /// A Reveal by the program's rules: within its window, while the turn is
+    /// open, and at the place that is the march's.
+    fn reveal(&mut self, c: &Ctx, a: &[Address], d: &body::Reveal) -> Result<(), u32> {
+        use l::{arrival_slot as s, transit as tr};
+        let p = seal::unpack(&d.plain);
+        let posted = [a[3], a[4]]
+            .iter()
+            .find_map(|k| self.anchor_time(k, p.arrive_bell))
+            .expect("a Reveal before the anchor gives the plan away");
+        if c.now >= posted + i64::from(S1_DEVNET_WORLD4.base.reveal_window) {
+            return Err(err::WINDOW_CLOSED);
+        }
+        if u32_at(&self.accounts[&a[7]].data, l::province::RESOLVED_NEXT) > p.arrive_bell {
+            return Err(err::LATCH_CLOSED);
+        }
+        let citizen = u64_at(&self.accounts[&a[2]].data, l::holding::OWNER_CITIZEN);
+        let t = self.transit(&a[2], d.transit_slot.into());
+        if t[tr::STATE] == tr::STATE_FREE || u64_at(t, tr::HOST_ID) != p.host_id {
+            return Err(err::ALREADY_DONE);
+        }
+        let me = SlotEntry {
+            host_id: p.host_id,
+            citizen,
+            troops: u32_at(t, tr::DEP_MASS),
+        };
+        let places = [9, 10, 11, 12].map(|i: usize| -> Option<SlotEntry> {
+            let x = ArrivalSlot::decode(&self.accounts.get(&a[i])?.data).expect("a place");
+            Some(SlotEntry {
+                host_id: x.host_id,
+                citizen: x.citizen_tag,
+                troops: x.dep_mass,
+            })
+        });
+        let (to_p, to_q) = (p.dest_p.into(), p.dest_q.into());
+        let place = match play::target(to_p, to_q, p.arrive_bell, &places, me) {
+            Target::Already => return Err(err::ALREADY_DONE),
+            Target::Refused(_) => return Err(err::QUOTA_REFUSED),
+            to => to.index(),
+        };
+        if place != Some(d.target_i) {
+            return Err(err::SLOT_MOVED);
+        }
+        let mut x = testkit::arrival_slot(p.host_id, false);
+        put(&mut x, s::CITIZEN_TAG, &citizen.to_le_bytes());
+        put(&mut x, s::DEP_MASS, &me.troops.to_le_bytes());
+        self.create(c.payer, a[9 + usize::from(d.target_i)], x)?;
+        self.marches[march_of(d)].revealed = Some(c.at);
+        Ok(()) // (its village holds the army until it is settled)
     }
 
     /// One instruction of the program (accounts as `fclient::ix` orders
     /// them); [`Self::land`] takes back what a refused one changed.
     fn run(&mut self, c: &Ctx, a: &[Address], data: &[u8]) -> Result<(), u32> {
         let kind = body::tag_of(data)
-            .unwrap_or_else(|_| panic!("a write no quiet world needs: tag {:#04x}", data[0]));
+            .unwrap_or_else(|_| panic!("a write this world does not need: tag {:#04x}", data[0]));
         let done = self.run_kind(kind, c, a, data);
         let n = self.writes.entry(kind).or_default();
         n.0 += 1;
         n.1 += u64::from(done.is_err());
+        if let Err(code) = done {
+            *self.codes.entry((kind, code)).or_default() += 1;
+        }
         done
     }
 
     fn run_kind(&mut self, kind: Ix, c: &Ctx, a: &[Address], data: &[u8]) -> Result<(), u32> {
-        use l::{anchor_archive as ar, beacon_log as lg, frontier as fr, seed_cache as sc};
+        use l::{anchor_archive as ar, beacon_log as lg, frontier as fr};
         match kind {
             Ix::PostAnchor => {
                 let d = body::PostAnchor::decode(data).expect("PostAnchor");
@@ -473,24 +851,7 @@ impl Chain {
             }
             Ix::PostSeed => {
                 let d = body::PostSeed::decode(data).expect("PostSeed");
-                let Some(posted) = self.anchor_time(&a[2], d.bell) else {
-                    return Err(err::NO_ANCHOR);
-                };
-                if self.accounts.contains_key(&a[3]) {
-                    return Ok(());
-                }
-                let mut x = testkit::seed_cache();
-                put(&mut x, l::sh::SEASON_ID, &SEASON.to_le_bytes());
-                put(&mut x, sc::BELL, &d.bell.to_le_bytes());
-                x[sc::REGION] = d.region;
-                x[sc::NONCE] = d.nonce;
-                put(&mut x, sc::ROUND, &d.round.to_le_bytes());
-                x[sc::SEED] = 1;
-                put(&mut x, sc::ANCHOR_KEY, a[2].as_ref());
-                put(&mut x, sc::A, &posted.to_le_bytes());
-                put(&mut x, sc::SLOT, &c.slot.to_le_bytes());
-                put(&mut x, sc::RENT_TO, c.payer.as_ref());
-                self.create(c.payer, a[3], x)
+                self.post_seed(c, (d.bell, d.region, d.nonce), d.round, a[2], a[3])
             }
             Ix::PostBeacon => {
                 let d = body::PostBeacon::decode(data).expect("PostBeacon");
@@ -547,7 +908,7 @@ impl Chain {
                         return Err(err::NO_ANCHOR);
                     }
                     let posted = self.anchor_time(&anchor, bell).expect("an anchor");
-                    if c.now < posted + ARCHIVE_AFTER {
+                    if c.now < posted + self.archive_after {
                         return Err(err::TOO_EARLY);
                     }
                     if !self.accounts.contains_key(&cache) {
@@ -580,8 +941,52 @@ impl Chain {
                 self.close(a[2], a[4]);
                 Ok(())
             }
-            Ix::Harvest => Ok(()), // (a player's, see `order`)
-            other => panic!("a write no quiet world needs: {other:?}"),
+            // (players', see `order`)
+            Ix::Harvest => Ok(()),
+            Ix::Depart => self.depart(c, &a[1], u32_at(data, 1) as usize),
+            Ix::Reveal => {
+                let d = body::Reveal::decode(data).expect("Reveal");
+                let done = self.reveal(c, a, &d);
+                let what = match done {
+                    Ok(()) => "landed".into(),
+                    Err(code) => format!("refused ({code}) at place {}", d.target_i),
+                };
+                self.marches[march_of(&d)].tries.push((c.at, what));
+                done
+            }
+            Ix::SettleDeparture => {
+                use l::transit as tr;
+                let d = body::SettleDeparture::decode(data).expect("SettleDeparture");
+                let next = u32_at(&self.accounts[&a[2]].data, l::province::RESOLVED_NEXT);
+                let t = self.transit(&a[3], d.transit_slot.into());
+                if t[tr::STATE] != tr::STATE_DEPARTED {
+                    return Err(err::TRANSIT_STATE);
+                }
+                if next <= u32_at(t, tr::DEPART_BELL) {
+                    return Err(err::TOO_EARLY);
+                }
+                t[tr::STATE] = tr::STATE_SETTLED;
+                Ok(())
+            }
+            Ix::SettleTransit => {
+                use l::transit as tr;
+                let d = body::SettleTransit::decode(data).expect("SettleTransit");
+                let next = u32_at(&self.accounts[&a[3]].data, l::province::RESOLVED_NEXT);
+                let slot = d.transit_slot.into();
+                let t = self.transit(&a[2], slot);
+                let bell = u32_at(t, tr::ARRIVE_BELL);
+                if t[tr::STATE] != tr::STATE_SETTLED {
+                    return Err(err::TRANSIT_STATE);
+                }
+                let posted = self.anchor_time(&a[7], bell).ok_or(err::NO_ANCHOR)?;
+                let window = i64::from(S1_DEVNET_WORLD4.base.reveal_window);
+                if next <= bell || c.now < posted + window + BELL_SECS {
+                    return Err(err::TOO_EARLY);
+                }
+                self.return_home(c.at, &a[2], slot, bell);
+                Ok(())
+            }
+            other => panic!("a write this world does not need: {other:?}"),
         }
     }
 
@@ -636,6 +1041,20 @@ impl Chain {
         }
     }
 
+    /// Of the history a new keeper knows the first `kept` transactions: it has
+    /// not read yet of the marches after them.
+    fn forget(&mut self, kept: usize) {
+        for sig in &self.history[kept..] {
+            let wire = &self.landed[sig].wire;
+            let m = tx::from_wire(wire).expect("a transaction").message;
+            for ix in &m.instructions {
+                if body::tag_of(&ix.data).ok() == Some(Ix::Depart) {
+                    self.marches[u32_at(&ix.data, 1) as usize].told = false;
+                }
+            }
+        }
+    }
+
     /// The node's answer to one request and how long it takes to arrive.
     fn answer(&mut self, req: &Value) -> (Duration, Response) {
         self.advance();
@@ -675,6 +1094,10 @@ impl Chain {
     fn fault(&mut self, method: &str, p: &Value, now: Duration) -> Option<&'static str> {
         if method == "sendTransaction" && now < self.refuses {
             return Some("Node is behind by 42 slots");
+        }
+        let history = ["getSignaturesForAddress", "getTransaction"];
+        if self.deaf.contains(&now) && history.contains(&method) {
+            return Some("Failed to query long-term storage");
         }
         let named = |k: &Value| {
             let k: Address = k.as_str().expect("key").parse().expect("key");
@@ -724,10 +1147,7 @@ impl Chain {
                         a.map_or(Value::Null, account_json)
                     })
                     .collect();
-                if provinces && self.fed {
-                    self.seen = true;
-                    self.looked.extend(self.opened.drain(..).map(|at| now - at));
-                }
+                self.seen |= provinces && self.fed;
                 json!({"context": {"slot": slot}, "value": found})
             }
             "getLatestBlockhash" => {
@@ -743,13 +1163,26 @@ impl Chain {
                 assert!(wire.len() <= abi::PACKET, "{} bytes", wire.len());
                 let t = tx::from_wire(&wire).expect("a transaction");
                 let sig = tx::signature(&t);
-                assert!(
-                    (self.fed && !self.seen) || anchored(&t, &self.program).next().is_none(),
-                    "an anchor sent before the feed was read or after the last look"
-                );
-                if self.rng.gen_range(0..LOST) > 0 && !self.landed.contains_key(&sig) {
+                for turn in anchored(&t, &self.program) {
+                    let mut arrive = self.marches.iter().filter(|m| m.left && m.arrive == turn);
+                    let known = arrive.all(|m| m.told);
+                    assert!(
+                        known,
+                        "an anchor sent before the keeper knew the marches of its turn"
+                    );
+                }
+                let arrives = self.rng.gen_range(0..LOST) > 0;
+                for ix in t.message.instructions.iter() {
+                    if body::tag_of(&ix.data).ok() == Some(Ix::Reveal) {
+                        let d = body::Reveal::decode(&ix.data).expect("Reveal");
+                        let what = ["lost on its way", "sent"][usize::from(arrives)];
+                        self.marches[march_of(&d)].tries.push((now, what.into()));
+                    }
+                }
+                if arrives && !self.landed.contains_key(&sig) {
                     self.sent += 1;
-                    let at = now + Duration::from_millis(self.rng.gen_range(600..2_600));
+                    let takes = Duration::from_millis(self.rng.gen_range(600..2_600));
+                    let at = now + self.slow + takes;
                     self.flying.insert((at, self.sent), (t, wire));
                 }
                 json!(sig.to_string())
@@ -807,6 +1240,9 @@ impl Chain {
                     if m.account_keys[ix.program_id_index as usize] != *id {
                         continue;
                     }
+                    if body::tag_of(&ix.data).ok() == Some(Ix::Depart) {
+                        self.marches[u32_at(&ix.data, 1) as usize].told = true;
+                    }
                     logs.push(format!("Program {id} invoke [1]"));
                     match x.err {
                         Some((at, code)) if at == i => {
@@ -815,7 +1251,10 @@ impl Chain {
                             ));
                             break;
                         }
-                        _ => logs.push(format!("Program {id} success")),
+                        _ => {
+                            logs.extend(x.said.iter().cloned());
+                            logs.push(format!("Program {id} success"));
+                        }
                     }
                 }
                 json!({
@@ -831,6 +1270,17 @@ impl Chain {
             _ => unreachable!("in METHODS"),
         }
     }
+}
+
+/// The place in [`Chain::marches`] of the march of `host`.
+fn march_by(host: u64) -> usize {
+    let (.., i) = addr::host_parts(host).expect("a host");
+    i as usize
+}
+
+/// The same of the march that `d` reveals.
+fn march_of(d: &body::Reveal) -> usize {
+    march_by(seal::unpack(&d.plain).host_id)
 }
 
 /// The turns whose anchors `t` posts.
@@ -888,8 +1338,8 @@ impl DrandPort for Drand {
 
 // ------------------------------------------------------------ the world
 
-/// World 4's Season, running since the test began, with [`ARCHIVE_AFTER`].
-fn season(r_max: u16) -> Vec<u8> {
+/// World 4's Season, running since the test began.
+fn season(r_max: u16, archive_after: i64) -> Vec<u8> {
     use l::season as s;
     let (b, cq) = (&S1_DEVNET_WORLD4.base, S1_DEVNET_WORLD4.cq.to_bytes());
     let mut d = vec![0u8; size::SEASON];
@@ -918,7 +1368,7 @@ fn season(r_max: u16) -> Vec<u8> {
         (s::WINDOW_NEXT, b.reveal_window),
         (s::WINDOW_FROM_BELL, u32::MAX),
         (s::SEED_MARGIN, b.seed_margin),
-        (s::ARCHIVE_AFTER, ARCHIVE_AFTER as u32),
+        (s::ARCHIVE_AFTER, archive_after as u32),
         (s::MIN_REVEAL_PRIORITY_MILLI, b.min_reveal_priority_milli),
         (s::REVEAL_CU_LIMIT, b.reveal_cu_limit),
         (s::REVEAL_LOADED_LIMIT, b.reveal_loaded_limit),
@@ -937,16 +1387,19 @@ fn season(r_max: u16) -> Vec<u8> {
     d
 }
 
-/// A world of the `n` innermost provinces, nobody marching. Ring 3 is
-/// settled, in a larger world also the rings after it: the keeper looks at
-/// the provinces up to three rings around a settled one. (One that somebody
-/// else opened further out it learns from the feed; this world's provinces
-/// were all there before the first transaction.)
-fn chain(n: usize, orders: u32) -> Chain {
+/// A world of the `n` innermost provinces in which players send `orders` a
+/// turn, `marching` of them marches. Ring 3 is settled, in a larger world
+/// also the rings after it: the keeper opens the provinces up to three rings
+/// around a settled one. Those beyond the genesis rings are in the history,
+/// in the first transaction. It is `age` turns old ([`Chain::grow_old`]).
+fn chain(n: usize, orders: u32, marching: u32, age: u32, archive_after: i64) -> Chain {
+    assert_eq!(marching as usize % TOGETHER, 0);
+    let settled_to = age.saturating_sub(1);
     let program = Address::new_from_array([0x5f; 32]);
     let at = Addresses::new(program, SEASON);
     let mut accounts = HashMap::new();
     let mut provinces = vec![];
+    let mut homes = vec![];
     let mut open = |k: Address, d: Vec<u8>| accounts.insert(k, testkit::acct(program, d));
     let short = |magic: &[u8; 8], size: usize| {
         let mut d = vec![0u8; size];
@@ -955,16 +1408,25 @@ fn chain(n: usize, orders: u32) -> Chain {
         d
     };
     let mut rings = 0u16;
+    let mut beyond = vec![];
     let last = (0..).find(|r| 3 * r * (r + 1) >= n - 1).expect("a ring") as u16;
     while provinces.len() < n || rings <= u16::from(S1_DEVNET_WORLD4.base.genesis_ring) {
         for c in ring_provinces(u32::from(rings)) {
             if provinces.len() < n {
-                let mut d = testkit::province_v2(c.p as i16, c.q as i16, 0);
+                let mut d = testkit::province_v2(c.p as i16, c.q as i16, settled_to);
                 let settled = rings == 3 || (4..=last.saturating_sub(3)).contains(&rings);
                 d[l::province::N_SITES_USED] = u8::from(settled);
                 let k = at.province(c.p, c.q);
                 open(k, d);
                 provinces.push(k);
+                homes.push((c.p, c.q));
+                if rings > u16::from(S1_DEVNET_WORLD4.base.genesis_ring) {
+                    let key = u64::from(c.p as u32) | u64::from(c.q as u32) << 32;
+                    let mut x = [0; 43];
+                    x[..2].copy_from_slice(&rings.to_le_bytes());
+                    x[3] = region_of(c.p, c.q);
+                    beyond.push(record(Kind::PROVINCE_OPEN, 0, key, &x));
+                }
             }
         }
         let mut d = short(magic::RING_SEED, size::RING_SEED);
@@ -983,7 +1445,7 @@ fn chain(n: usize, orders: u32) -> Chain {
         d[l::beacon_log::REGION] = region;
         open(at.beacon_log(region), d);
     }
-    open(at.season, season(rings - 1));
+    open(at.season, season(rings - 1, archive_after));
     let mut rent = wallet(1);
     rent.data = [
         &RENT_PER_BYTE.to_le_bytes()[..],
@@ -993,6 +1455,8 @@ fn chain(n: usize, orders: u32) -> Chain {
     .concat();
     rent.owner = fclient::rent::sysvar_owner();
     accounts.insert(fclient::rent::rent_sysvar(), rent);
+    let all: HashSet<(i32, i32)> = homes.iter().copied().collect();
+    homes.retain(|&(p, q)| all.contains(&(p + 1, q)));
     Chain {
         t0: Instant::now(),
         rng: StdRng::seed_from_u64(n as u64),
@@ -1002,7 +1466,13 @@ fn chain(n: usize, orders: u32) -> Chain {
         flying: BTreeMap::new(),
         sent: 0,
         orders,
-        ordered: 0,
+        marching,
+        ordered: age * orders,
+        archive_after,
+        homes,
+        marches: vec![],
+        known: 0,
+        said: beyond,
         landed: HashMap::new(),
         history: vec![],
         place: HashMap::new(),
@@ -1012,14 +1482,16 @@ fn chain(n: usize, orders: u32) -> Chain {
         herald: (0, false, Duration::ZERO),
         calls: BTreeMap::new(),
         writes: BTreeMap::new(),
-        through: vec![],
+        codes: BTreeMap::new(),
+        through: vec![Duration::ZERO; settled_to as usize],
         fed: false,
         seen: false,
         refuses: Duration::ZERO,
+        deaf: Duration::ZERO..Duration::ZERO,
         flaky: HashSet::new(),
         reads: 0,
+        slow: Duration::ZERO,
         opened: vec![],
-        looked: vec![],
     }
 }
 
@@ -1064,19 +1536,34 @@ fn config(program: Address) -> KeeperConfig {
     c
 }
 
-/// A keeper over `node` with [`FakeSigner`] payers, every wallet full.
-fn keeper(node: &Arc<Node>) -> Keeper<ClusterPort, Drand, FakeSigner> {
+/// A keeper over `node` with [`FakeSigner`] payers. As in `main.rs`, it goes
+/// on from an earlier one's journal and from the history that one has read
+/// and kept in `store`.
+fn keeper(
+    node: &Arc<Node>,
+    journal: Journal,
+    store: Option<&Path>,
+) -> Keeper<ClusterPort, Drand, FakeSigner> {
     let cfg = config(node.chain().program);
     let pacer = clusterfeed::pacer(&cfg);
     let mut port = ClusterPort::from_config(&cfg, URL, &pacer).unwrap();
     port.port.rpc.wire = Some(node.clone());
     let feed = port.feed.as_mut().expect("a polled feed").get_mut();
     feed.poll.rpc.wire = Some(node.clone());
-    let journal = Journal::open(std::path::Path::new(":memory:")).unwrap();
+    if let Some(dir) = store {
+        let opened = port.persist_feed(dir, cfg.program).unwrap();
+        let whole = !matches!(opened, StoreOpened::Discarded(..));
+        assert!(whole, "{opened:?}");
+    }
     let drand = Drand(node.clone());
     let mut k =
         Keeper::with_payer_keys(cfg, port, drand, Some(journal), FakeSigner::payer).unwrap();
     k.rounds.unchecked = true;
+    k
+}
+
+/// Every wallet of `k` is full.
+fn fill(node: &Node, k: &Keeper<ClusterPort, Drand, FakeSigner>) {
     let pools = &k.payers;
     for (keys, each) in [
         (&pools.funders.keys, 100_000_000_000),
@@ -1088,7 +1575,6 @@ fn keeper(node: &Arc<Node>) -> Keeper<ClusterPort, Drand, FakeSigner> {
             node.chain().accounts.insert(at, wallet(each));
         }
     }
-    k
 }
 
 // ------------------------------------------------------------ a run
@@ -1097,10 +1583,16 @@ fn keeper(node: &Arc<Node>) -> Keeper<ClusterPort, Drand, FakeSigner> {
 struct Run {
     node: Arc<Node>,
     k: Keeper<ClusterPort, Drand, FakeSigner>,
+    /// Where the keeper keeps the history for the next one ([`Self::dies`]).
+    store: Option<PathBuf>,
+    /// When the keeper started: the age of the world.
+    from: Duration,
     /// When each pass (a tick that was not idle) began and how long it took.
     passes: Vec<(Duration, Duration)>,
-    /// What the longest pass spent its time on ([`crate::TickReport`]).
+    /// What the longest pass spent its time on ([`crate::TickReport`]), and
+    /// all together, in ms.
     longest: Vec<(&'static str, u64, u64)>,
+    parts: BTreeMap<&'static str, u64>,
     /// Ticks that ended in an error, by its first words.
     errors: BTreeMap<String, u64>,
     /// Ticks that read a part of a long history and settled nothing.
@@ -1110,15 +1602,55 @@ struct Run {
 }
 
 impl Run {
+    /// A world in which one order in five is a march.
     async fn start(provinces: usize, orders: u32) -> Run {
-        let node = Arc::new(Node(Mutex::new(chain(provinces, orders))));
-        let mut k = keeper(&node);
+        Run::with(provinces, orders, orders / 5).await
+    }
+
+    async fn with(provinces: usize, orders: u32, marching: u32) -> Run {
+        Run::on(None, 0, provinces, orders, marching).await
+    }
+
+    /// [`Self::start`] in a world `age` turns old, archived after two days as
+    /// World 4, with a keeper that can die: `name` is its directory's.
+    async fn mortal(name: &str, age: u32) -> Run {
+        Run::kept(name, age, ORDERS / 5).await
+    }
+
+    async fn kept(name: &str, age: u32, marching: u32) -> Run {
+        let dir = format!("wylls-keeper-pace-{name}-{age}-{}", std::process::id());
+        let store = std::env::temp_dir().join(dir);
+        let _ = std::fs::remove_dir_all(&store);
+        Run::on(Some(store), age, 67, ORDERS, marching).await
+    }
+
+    async fn on(
+        store: Option<PathBuf>,
+        age: u32,
+        provinces: usize,
+        orders: u32,
+        marching: u32,
+    ) -> Run {
+        let after = match store {
+            None => ARCHIVE_AFTER,
+            Some(_) => S1_DEVNET_WORLD4.base.archive_after.into(),
+        };
+        let journal = Journal::open(Path::new(":memory:")).unwrap();
+        let mut chain = chain(provinces, orders, marching, age, after);
+        chain.grow_old(age, &journal);
+        let node = Arc::new(Node(Mutex::new(chain)));
+        tokio::time::sleep(TURN * age).await;
+        let mut k = keeper(&node, journal, store.as_deref());
+        fill(&node, &k);
         k.start().await.unwrap();
         Run {
             node,
             k,
+            store,
+            from: TURN * age,
             passes: vec![],
             longest: vec![],
+            parts: BTreeMap::new(),
             errors: BTreeMap::new(),
             chunks: 0,
             apart: 0,
@@ -1137,7 +1669,14 @@ impl Run {
             }
             {
                 let mut c = self.node.chain();
+                c.advance();
                 (c.fed, c.seen) = (false, false);
+                let journal = self.k.journal.as_ref().expect("a journal");
+                for m in &c.marches[c.known..] {
+                    let saved = journal.save_plaintext(m.host, m.arrive, &m.plain, &m.salt);
+                    saved.expect("a plan");
+                }
+                c.known = c.marches.len();
             }
             let mut phases = vec![];
             match self.k.tick().await {
@@ -1150,11 +1689,57 @@ impl Run {
                 }
             }
             let took = self.node.now() - began;
+            for (name, ms, _) in &phases {
+                *self.parts.entry(*name).or_default() += *ms;
+            }
             if self.passes.iter().all(|p| p.1 < took) {
                 self.longest = phases;
             }
             self.passes.push((began, took));
         }
+    }
+
+    /// Ticks until all anchors of a turn are on chain and its marches wait for
+    /// their Reveals. The pass ends there, whatever it was doing.
+    async fn opens_a_turn(&mut self) {
+        let node = self.node.clone();
+        let opened = async {
+            loop {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                let mut c = node.chain();
+                c.advance();
+                if c.unrevealed() > 0 {
+                    return;
+                }
+            }
+        };
+        let last = self.node.now() + TURN * 6;
+        tokio::select! {
+            () = opened => {}
+            () = self.until(last) => panic!("no window was opened"),
+        }
+    }
+
+    /// The keeper's process dies at `at`, in the middle of whatever it does
+    /// then, and `gone` later another one starts.
+    async fn dies(&mut self, at: Duration, gone: Duration) {
+        let left = at.saturating_sub(self.node.now());
+        let over = tokio::time::timeout(left, self.until(at + TURN)).await;
+        assert!(over.is_err(), "it was to die at {at:?}");
+        self.starts_again(gone).await;
+    }
+
+    /// Another process starts `gone` from now, from the last one's journal and
+    /// from the history that one has kept.
+    async fn starts_again(&mut self, gone: Duration) {
+        let journal = self.k.journal.take().expect("a journal");
+        self.k.port.feed = None; // (its files are closed)
+        tokio::time::sleep(gone).await;
+        self.k = keeper(&self.node, journal, self.store.as_deref());
+        let feed = self.k.port.feed.as_mut().expect("a polled feed");
+        let kept = feed.get_mut().len();
+        self.node.chain().forget(kept);
+        self.k.start().await.unwrap();
     }
 
     /// Gives every funder `each`; 0 takes the turn wallets' money, too.
@@ -1179,11 +1764,11 @@ impl Run {
     }
 
     /// Lets the keeper catch up from now on: turns behind, now and every ten
-    /// minutes until at most two are left (or `hours` are over).
-    async fn catches_up(&mut self, hours: usize) -> Vec<usize> {
+    /// minutes until at most `left` are left (or `hours` are over).
+    async fn catches_up(&mut self, left: usize, hours: usize) -> Vec<usize> {
         let back = self.node.now();
         let mut behind = vec![self.lag(back)];
-        while behind[behind.len() - 1] > 2 && behind.len() <= hours * 6 {
+        while behind[behind.len() - 1] > left && behind.len() <= hours * 6 {
             let at = back + TURN * behind.len() as u32;
             self.until(at).await;
             behind.push(self.lag(at));
@@ -1212,22 +1797,61 @@ impl Run {
         v
     }
 
-    /// How long after each anchor landed the marches of its turn could be
-    /// revealed, shortest first (not yet: so far).
-    fn revealed_after(&self) -> Vec<Duration> {
+    /// How long after its turn's anchor each march was revealed, shortest
+    /// first, and how many were not in their window.
+    fn revealed_after(&self) -> (Vec<Duration>, usize) {
         let now = self.node.now();
         let c = self.node.chain();
-        let mut v = c.looked.clone();
-        v.extend(c.opened.iter().map(|at| now - *at));
-        v.sort_unstable();
-        v
+        let opened: HashMap<(u32, u8), Duration> = c.opened.iter().copied().collect();
+        let (mut after, mut lost) = (vec![], 0);
+        for m in c.marches.iter().filter(|m| m.left) {
+            let Some(&at) = opened.get(&(m.arrive, m.region())) else {
+                continue; // (it has its window still before it)
+            };
+            match m.revealed {
+                Some(landed) => after.push(landed - at),
+                None => lost += usize::from(now >= at + WINDOW),
+            }
+        }
+        after.sort_unstable();
+        (after, lost)
     }
 
-    /// No pass ended in an error, and every march could be revealed in time.
+    /// An army may go home when the turn it arrived in is settled and ten
+    /// minutes are over since that turn's window closed. How long after that
+    /// each one was at home, shortest first, and how long the others wait by
+    /// now. (Counted from when the last province had settled the turn.)
+    fn home_after(&self) -> [Vec<Duration>; 2] {
+        let now = self.node.now();
+        let c = self.node.chain();
+        let opened: HashMap<(u32, u8), Duration> = c.opened.iter().copied().collect();
+        let mut after = [vec![], vec![]];
+        for m in c.marches.iter().filter(|m| m.left) {
+            let (settled, at) = (
+                c.through.get(m.arrive as usize),
+                opened.get(&(m.arrive, m.region())),
+            );
+            let may = settled.zip(at).map(|(s, a)| (*s).max(*a + WINDOW + TURN));
+            match (may, m.home_at) {
+                (may, Some(t)) => after[0].push(t.saturating_sub(may.unwrap_or(t))),
+                (Some(may), None) if may < now => after[1].push(now - may),
+                _ => {}
+            }
+        }
+        for v in &mut after {
+            v.sort_unstable();
+        }
+        after
+    }
+
+    /// No pass ended in an error, and every march was revealed with time to
+    /// spare.
     fn check(&self) {
         assert!(self.errors.is_empty(), "{:?}", self.errors);
-        let reveals = self.revealed_after();
-        assert!(reveals[reveals.len() - 1] + TO_LAND < WINDOW, "{reveals:?}");
+        let (after, lost) = self.revealed_after();
+        assert_eq!(lost, 0, "marches lost; the others: {after:?}");
+        let last = *after.last().expect("marches");
+        assert!(last + TO_SPARE < WINDOW, "{after:?}");
     }
 
     /// What the whole run cost, per turn of the clock.
@@ -1236,7 +1860,7 @@ impl Run {
         let c = self.node.chain();
         let mut passes: Vec<Duration> = self.passes.iter().map(|p| p.1).collect();
         passes.sort_unstable();
-        let turns = now.as_secs_f64() / TURN.as_secs_f64();
+        let turns = (now - self.from).as_secs_f64() / TURN.as_secs_f64();
         let a_turn = |n: u64| format!("{:.1}", n as f64 / turns);
         say(&format!(
             "{name}: {} passes, {}",
@@ -1250,6 +1874,11 @@ impl Run {
             .map(|(name, ms, _)| format!("{name} {} s", ms / 1000))
             .collect();
         say(&format!("  the longest pass: {}", longest.join(", ")));
+        let parts = self.parts.iter().filter(|p| *p.1 >= 1000);
+        let parts: Vec<String> = parts
+            .map(|(name, ms)| format!("{name} {}", a_turn(ms / 1000)))
+            .collect();
+        say(&format!("  seconds a turn: {}", parts.join(", ")));
         let calls: Vec<String> = c
             .calls
             .iter()
@@ -1265,10 +1894,14 @@ impl Run {
                 format!("{ix:?} {n} in {txs} (refused: {bad})")
             })
             .collect();
+        // (those of the next two turns are made already and have not landed)
+        let players = [Ix::Harvest, Ix::Depart];
+        let ordered = players.iter().filter_map(|ix| c.writes.get(ix));
+        let ordered: u64 = ordered.map(|w| w.2).sum();
         say(&format!(
             "  transactions a turn: {} sent, {} landed ({} of them top-ups), and {} orders of players; instructions: {}",
             a_turn(c.sent),
-            a_turn(c.landed.len() as u64 - u64::from(c.ordered)),
+            a_turn(c.landed.len() as u64 - ordered),
             a_turn((c.landed.len() - c.history.len()) as u64),
             c.orders,
             writes.join(", ")
@@ -1277,17 +1910,138 @@ impl Run {
             "  passes that only read the history: {}, that ended in an error: {:?}",
             self.chunks, self.errors
         ));
-        drop(c);
+        let refused: Vec<String> = c
+            .codes
+            .iter()
+            .map(|((ix, code), n)| format!("{ix:?} {code}: {}", a_turn(*n)))
+            .collect();
         say(&format!(
-            "  a march could be revealed after {} (its window: {} s)",
-            spread(&self.revealed_after()),
-            WINDOW.as_secs()
+            "  refused a turn, by code: {}",
+            refused.join(", ")
         ));
+        drop(c);
+        let (after, lost) = self.revealed_after();
+        if !after.is_empty() || lost > 0 {
+            say(&format!(
+                "  marches: {} revealed, {} after their turn's anchor (the window: {} s), and {lost} lost",
+                after.len(),
+                spread(&after),
+                WINDOW.as_secs()
+            ));
+        }
+        for line in self.slowest_marches().iter().take(6) {
+            say(&format!("  the slowest: {line}"));
+        }
+        let [home, away] = self.home_after();
+        if !home.is_empty() || !away.is_empty() {
+            say(&format!(
+                "  armies: {} at home again, {} after they might go; {} still wait: {}",
+                home.len(),
+                spread(&home),
+                away.len(),
+                spread(&away)
+            ));
+        }
+    }
+
+    /// How long after its end the last anchor of each of `turns` landed,
+    /// shortest first.
+    fn anchored_after(&self, turns: Range<usize>) -> Vec<Duration> {
+        let c = self.node.chain();
+        let last = |b: usize| c.opened.iter().rfind(|o| o.0 .0 as usize == b);
+        let mut v: Vec<Duration> = turns.filter_map(|b| Some(last(b)?.1 - end_of(b))).collect();
+        v.sort_unstable();
+        v
+    }
+
+    /// What the keeper did from the end of the turn that was settled last
+    /// (after its end) until then, in seconds since that end.
+    fn slowest(&self, turns: Range<usize>) -> String {
+        let now = self.node.now();
+        let c = self.node.chain();
+        let done = |b: usize| c.through.get(b).copied().unwrap_or(now);
+        let b = turns.max_by_key(|&b| done(b) - end_of(b)).expect("turns");
+        let since = |t: Duration| t.as_secs() as i64 - end_of(b).as_secs() as i64;
+        let anchors = c.opened.iter().filter(|o| o.0 .0 as usize == b);
+        let anchors: Vec<i64> = anchors.map(|o| since(o.1)).collect();
+        let passes: Vec<String> = self
+            .passes
+            .iter()
+            .filter(|(began, took)| *began < done(b) && *began + *took > end_of(b))
+            .map(|(began, took)| format!("{} to {}", since(*began), since(*began + *took)))
+            .collect();
+        format!(
+            "turn {b} after {} s; its anchors: {anchors:?}; passes: [{}]",
+            since(done(b)),
+            passes.join(", ")
+        )
+    }
+
+    /// What was tried for the march that was revealed last in its window, and
+    /// for each one that was lost or had less than [`TO_SPARE`] left, in
+    /// seconds since its turn's anchor, and what the keeper holds of it.
+    fn slowest_marches(&self) -> Vec<String> {
+        let now = self.node.now();
+        let c = self.node.chain();
+        let opened: HashMap<(u32, u8), Duration> = c.opened.iter().copied().collect();
+        let mut took: Vec<(Duration, usize, Duration)> = vec![];
+        for (i, m) in c.marches.iter().enumerate().filter(|(_, m)| m.left) {
+            if let Some(&at) = opened.get(&(m.arrive, m.region())) {
+                let landed = m.revealed.or((now >= at + WINDOW).then_some(at + WINDOW));
+                took.extend(landed.map(|t| (t - at, i, at)));
+            }
+        }
+        took.sort_unstable_by(|a, b| b.cmp(a));
+        let late = took.iter().filter(|t| t.0 + TO_SPARE >= WINDOW).count();
+        took.truncate(late.max(1));
+        let mut lines = vec![];
+        for (_, i, at) in took {
+            let m = &c.marches[i];
+            let since = |t: Duration| t.as_secs() as i64 - at.as_secs() as i64;
+            let tries: Vec<String> = m
+                .tries
+                .iter()
+                .map(|(t, what)| format!("{what} {}", since(*t)))
+                .collect();
+            let passes: Vec<String> = self
+                .passes
+                .iter()
+                .filter(|(began, took)| *began < at + WINDOW && *began + *took > at)
+                .map(|(began, took)| format!("{} to {}", since(*began), since(*began + *took)))
+                .collect();
+            let held = self.k.play.transits.iter().find(|(k, _)| k.0 == m.host);
+            let held = held.map(|(_, s)| {
+                let state = (s.tstate, s.transit_slot, s.slot_moved, s.stands);
+                format!(
+                    "{state:?} refused {} missed {} done {} outranked {}",
+                    s.refused, s.missed, s.reveal_done, s.outranked
+                )
+            });
+            lines.push(format!(
+                "march {i} of turn {} (anchor at {} s): [{}]; passes: [{}]; the keeper: {held:?}",
+                m.arrive,
+                at.as_secs(),
+                tries.join(", "),
+                passes.join(", "),
+            ));
+        }
+        lines
+    }
+}
+
+impl Drop for Run {
+    fn drop(&mut self) {
+        if let Some(dir) = &self.store {
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 }
 
 /// p50, p90 and the largest of sorted `v`, in seconds.
 fn spread(v: &[Duration]) -> String {
+    if v.is_empty() {
+        return "none".into();
+    }
     let at = |pct: usize| v[(v.len() - 1) * pct / 100].as_secs();
     format!("p50 {} s, p90 {} s, most {} s", at(50), at(90), at(100))
 }
@@ -1300,7 +2054,9 @@ fn say(line: &str) {
 }
 
 /// World 4 fell behind at 66 provinces. A world of 67 is settled turn by
-/// turn, each one within a turn and a half, with its archives.
+/// turn, each one within a turn and a half, with its archives. Most of them
+/// are within one turn: later than that the program takes no order to a host
+/// there. So the anchors must land soon after a turn's end.
 #[tokio::test(start_paused = true)]
 async fn fkc_pace_67_provinces_are_settled_every_turn() {
     let mut r = Run::start(67, ORDERS).await;
@@ -1308,20 +2064,26 @@ async fn fkc_pace_67_provinces_are_settled_every_turn() {
     r.report("67 provinces for 3 h");
     let after = r.settled_after(1..16);
     say(&format!("  turns settled after {}", spread(&after)));
+    let anchored = r.anchored_after(1..16);
+    say(&format!("  their last anchor after {}", spread(&anchored)));
+    say(&format!("  the slowest: {}", r.slowest(1..16)));
     assert!(after[after.len() - 1] < TURN * 3 / 2, "{after:?}");
+    let in_time = after.iter().filter(|t| **t < TURN).count();
+    assert!(in_time * 3 >= after.len() * 2, "{after:?}");
+    let half = anchored[anchored.len() / 2];
+    assert!(half < Duration::from_secs(60), "{anchored:?}");
     r.check();
 }
 
 /// The keeper stops for 100 turns and goes on. It reads the 3,000 orders of
-/// that time first, then it settles the turns many times faster than new ones
-/// come, and it opens no reveal window it could miss.
+/// that time first (two hours), then it settles the turns four times faster
+/// than new ones come, and it opens no reveal window it could miss.
 #[tokio::test(start_paused = true)]
 async fn fkc_pace_a_stop_of_100_turns_is_caught_up() {
     let mut r = Run::start(67, ORDERS).await;
     r.until(TURN * 3).await;
     tokio::time::sleep(TURN * 100).await;
-    // (eight hours: three times the clock's pace)
-    let behind = r.catches_up(8).await;
+    let behind = r.catches_up(2, 9).await;
     assert!(behind[0] >= 100, "{behind:?}");
     r.report("67 provinces, a stop of 100 turns");
     let took = behind.len() - 1;
@@ -1332,6 +2094,8 @@ async fn fkc_pace_a_stop_of_100_turns_is_caught_up() {
         r.apart
     ));
     assert!(behind[took] <= 2, "{behind:?}");
+    // (nine runs took seven to eight hours)
+    assert!(took <= 52, "{behind:?}");
     // (no province waits until the others are done)
     assert!(r.apart <= 75, "{}", r.apart);
     r.check();
@@ -1388,7 +2152,7 @@ async fn fkc_pace_wallets_filled_after_hours_open_no_window_in_vain() {
     r.pay(0);
     r.until(TURN * 24).await;
     r.pay(20_000_000_000);
-    let behind = r.catches_up(3).await;
+    let behind = r.catches_up(2, 3).await;
     assert!(behind[0] >= 20, "{behind:?}");
     r.report("67 provinces, 21 turns without money");
     say(&format!("  turns behind, every 10 min: {behind:?}"));
@@ -1397,8 +2161,9 @@ async fn fkc_pace_wallets_filled_after_hours_open_no_window_in_vain() {
 }
 
 /// A catch-up on a node in trouble: for ten minutes it refuses every
-/// transaction, and later a read now and then. Turns settle later, and no
-/// march is lost.
+/// transaction, and later a read now and then; and once, while windows are
+/// open, it answers no read of the history for three minutes. Turns settle
+/// later, and no march is lost.
 #[tokio::test(start_paused = true)]
 async fn fkc_pace_a_catch_up_on_a_failing_node_loses_no_march() {
     let mut r = Run::start(67, ORDERS).await;
@@ -1407,19 +2172,228 @@ async fn fkc_pace_a_catch_up_on_a_failing_node_loses_no_march() {
     {
         let back = r.node.now();
         let mut c = r.node.chain();
+        c.advance();
         let at = Addresses::new(c.program, SEASON);
         c.refuses = back + TURN;
+        c.deaf = back + TURN * 2..back + TURN * 2 + Duration::from_secs(180);
         c.flaky = (0..36u32)
             .flat_map(|b| (0..abi::REGIONS).map(move |r| (b, r)))
             .map(|(b, r)| at.anchor(b, r))
             .collect();
+        let villages: Vec<Address> = c.marches.iter().map(|m| m.holding).collect();
+        c.flaky.extend(villages);
     }
-    let behind = r.catches_up(4).await;
+    let behind = r.catches_up(2, 4).await;
     r.report("67 provinces, a stop of 30 turns and a failing node");
     say(&format!("  turns behind, every 10 min: {behind:?}"));
     assert!(behind[behind.len() - 1] <= 2, "{behind:?}");
     let reads = r.node.chain().reads;
     assert!(reads > 3, "{reads}");
+    let unread = std::mem::take(&mut r.errors);
+    say(&format!("  passes that ended in an error: {unread:?}"));
+    assert!(!unread.is_empty());
+    r.check();
+}
+
+/// Every transaction lands twelve seconds later than usual, as in a busy hour
+/// of the real chain: the keeper has sent most of them twice by then, and looks
+/// for an anchor longer than it usually takes. It keeps up, catches up a stop
+/// of ten turns, and no march is lost.
+#[tokio::test(start_paused = true)]
+async fn fkc_pace_late_landings_lose_no_march() {
+    let mut r = Run::start(67, ORDERS).await;
+    r.node.chain().slow = Duration::from_secs(12);
+    r.until(TURN * 6).await;
+    tokio::time::sleep(TURN * 10).await;
+    let behind = r.catches_up(2, 4).await;
+    r.until(r.node.now() + TURN * 3).await;
+    r.report("67 provinces, a stop of 10 turns, every transaction 12 s late");
+    say(&format!("  turns behind, every 10 min: {behind:?}"));
+    assert!(behind[behind.len() - 1] <= 2, "{behind:?}");
+    r.check();
+}
+
+/// Windows are open when a part of a pass ends: their anchors landed after the
+/// keeper had looked for them, or they are another keeper's; its process died
+/// and another one, which has read nothing yet, has just begun; or the node
+/// does not answer its reads of the history. Their marches are revealed before
+/// the next part begins, with what the keeper knows, and nothing else goes out.
+#[tokio::test(start_paused = true)]
+async fn fkc_pace_open_windows_are_served_between_the_parts_of_a_pass() {
+    for what in ["late", "another keeper's", "a new process", "no history"] {
+        let mut r = Run::mortal("between", 0).await;
+        r.until(TURN * 3).await;
+        if what == "another keeper's" {
+            // (no march of this world arrives in turn 3)
+            r.k.cfg.roles.retain(|role| role != "beacon");
+            r.until(end_of(4) + Duration::from_secs(20)).await;
+            r.node.chain().others_post(4);
+        } else {
+            r.opens_a_turn().await;
+        }
+        if what == "a new process" {
+            r.starts_again(RESTART).await;
+        }
+        if what == "no history" {
+            let now = r.node.now();
+            r.node.chain().deaf = now..now + TURN;
+            assert!(r.k.refresh_discovery(None).await.is_err());
+        }
+        // (each Reveal that was sent, not what became of it)
+        let reveals = |r: &Run| {
+            let c = r.node.chain();
+            let tries = c.marches.iter().flat_map(|m| &m.tries);
+            let sent = tries.filter(|t| ["sent", "lost on its way"].contains(&t.1.as_str()));
+            sent.count()
+        };
+        let before = reveals(&r);
+        assert!(r.node.chain().unrevealed() > 0, "{what}");
+        let now = r.k.port.clock().await.unwrap();
+        let mut did = StepReport::default();
+        let served = r.k.marches_between(now.slot, now.unix_timestamp, &mut did);
+        served.await.unwrap();
+        assert_eq!(r.node.chain().unrevealed(), 0, "{what}");
+        assert!(did.sent > 0, "{what}");
+        assert_eq!(did.sent, reveals(&r) - before, "{what}");
+        // (all other writes wait until the keeper has read the rest)
+        let read = !["a new process", "no history"].contains(&what);
+        assert_eq!(r.k.engine.feed_writes_allowed(), read, "{what}");
+        r.check();
+    }
+}
+
+/// A keeper whose only role is to post the anchors reads no history. The one
+/// before it did, and has kept it: a new process looks there for open windows,
+/// and then it posts as before.
+#[tokio::test(start_paused = true)]
+async fn fkc_pace_a_keeper_of_anchors_alone_goes_on_after_a_restart() {
+    let mut r = Run::kept("anchors", 0, 0).await;
+    r.until(TURN * 2).await;
+    r.starts_again(RESTART).await;
+    r.k.cfg.roles = vec!["beacon".into()];
+    r.until(TURN * 6).await;
+    let c = r.node.chain();
+    for turn in 0..5 {
+        let posted = c.opened.iter().filter(|o| o.0 .0 == turn).count();
+        assert_eq!(posted, usize::from(abi::REGIONS), "turn {turn}");
+    }
+}
+
+/// systemd starts a keeper that has died again after five seconds.
+const RESTART: Duration = Duration::from_secs(5);
+
+/// The keeper's process dies once a turn, each time ten seconds later in the
+/// turn: before its anchors are sent, while they are on their way, in the
+/// middle of the Reveals. The next one knows what was on its way and what was
+/// not, and reveals the rest in time.
+#[tokio::test(start_paused = true)]
+async fn fkc_pace_a_keeper_that_dies_in_a_window_reveals_its_marches() {
+    for age in AGES {
+        let mut r = Run::mortal("window", age).await;
+        let first = age as usize;
+        let turns = first + 3..first + 16;
+        for (n, b) in turns.clone().enumerate() {
+            let at = end_of(b) + Duration::from_secs(10 * n as u64);
+            r.dies(at, RESTART).await;
+        }
+        r.until(TURN * (age + 18)).await;
+        r.report(&format!(
+            "a world {age} turns old for 3 h, and the keeper dies once a turn"
+        ));
+        let after = r.settled_after(turns);
+        say(&format!("  turns settled after {}", spread(&after)));
+        // (within two, but where a second one starts before the first has
+        // read all that happened while none was there)
+        assert!(after[after.len() - 1] < TURN * 3, "{after:?}");
+        r.check();
+    }
+}
+
+/// The same in a catch-up: a new keeper every six minutes.
+#[tokio::test(start_paused = true)]
+async fn fkc_pace_a_catch_up_in_which_the_keeper_dies_loses_no_march() {
+    for age in AGES {
+        let mut r = Run::mortal("catch-up", age).await;
+        r.until(TURN * (age + 3)).await;
+        tokio::time::sleep(TURN * 20).await;
+        let back = r.node.now();
+        let mut behind = vec![r.lag(back)];
+        while behind[behind.len() - 1] > 2 && behind.len() <= 30 {
+            let at = back + Duration::from_secs(360) * behind.len() as u32;
+            r.dies(at, RESTART).await;
+            behind.push(r.lag(at));
+        }
+        r.until(r.node.now() + TURN).await;
+        r.report(&format!(
+            "a world {age} turns old, a stop of 20 turns, and the keeper dies every 6 min"
+        ));
+        say(&format!("  turns behind, every 6 min: {behind:?}"));
+        assert!(behind[behind.len() - 1] <= 2, "{behind:?}");
+        r.check();
+    }
+}
+
+/// What the last process has read is served after one look at the node, before
+/// anything that has happened since is fetched, a second for each.
+#[tokio::test(start_paused = true)]
+async fn fkc_pace_the_stored_history_comes_before_the_rest() {
+    let mut r = Run::mortal("stored", 0).await;
+    let at = TURN * 3 + Duration::from_secs(150);
+    r.dies(at, RESTART).await;
+    let kept = r.k.port.feed_kept().await;
+    let fetched = || {
+        let c = r.node.chain();
+        c.calls.get("getTransaction").map_or(0, |n| n.0)
+    };
+    let before = fetched();
+    let mut last = Cursor(0);
+    while last < kept {
+        let page = r.k.port.feed(last).await.unwrap();
+        last = Cursor(page.last().expect("a record").seq);
+    }
+    assert!(kept > Cursor(50) && last == kept, "{kept:?}, {last:?}");
+    assert_eq!(fetched(), before);
+    assert!(!r.k.port.feed(last).await.unwrap().is_empty());
+    assert!(fetched() > before);
+}
+
+/// Sixty marches arrive in a turn, every turn. They have five minutes, and the
+/// node takes about one transaction a second.
+#[tokio::test(start_paused = true)]
+async fn fkc_pace_60_marches_a_turn_are_revealed_in_time() {
+    let mut r = Run::with(67, 60, 60).await;
+    r.until(TURN * 9).await;
+    r.report("67 provinces, 60 marches a turn, for 90 min");
+    // (those of four turns; at the end another turn's are on their way)
+    assert!(r.revealed_after().0.len() >= 240);
+    r.check();
+}
+
+/// The same after a stop, with 600 marches in the air: the keeper opens the
+/// windows of a few turns at a time, no more than it can serve.
+///
+/// 30 marches a turn (4,320 a day) are as many as one keeper gets through on
+/// a public node: it has no time left to itself then, stays three to five
+/// turns behind and takes six to seven hours for the 20. It must not fall
+/// further back.
+#[tokio::test(start_paused = true)]
+async fn fkc_pace_a_stop_with_600_marches_in_the_air_loses_none() {
+    let mut r = Run::with(67, 30, 30).await;
+    r.until(TURN * 3).await;
+    tokio::time::sleep(TURN * 20).await;
+    let behind = r.catches_up(5, 9).await;
+    let caught_up = r.node.now();
+    r.until(caught_up + TURN * 6).await;
+    let then = r.lag(caught_up + TURN * 6);
+    r.report("67 provinces, 30 marches a turn, a stop of 20 turns");
+    say(&format!(
+        "  turns behind, every 10 min: {behind:?}, and {then} an hour later"
+    ));
+    assert!(r.revealed_after().0.len() >= 600);
+    assert!(
+        behind[behind.len() - 1] <= 5 && then <= 6,
+        "{behind:?} {then}"
+    );
     r.check();
 }
 
@@ -1473,5 +2447,23 @@ async fn table_of_orders() {
         let after = r.settled_after(1..16);
         say(&format!("  turns settled after {}", spread(&after)));
         say(&format!("  turns behind at the end: {}", r.lag(TURN * 18)));
+    }
+}
+
+/// How many marches a turn a world of 67 provinces can take (a minute or two;
+/// run it by name with `--ignored`). The first: 2,160 marches a day, and twice
+/// as many other orders.
+#[tokio::test(start_paused = true)]
+#[ignore = "a table to read, not a check"]
+async fn table_of_marches() {
+    for (others, marches) in [(30, 15), (0, 30), (0, 60), (0, 90), (0, 120), (0, 180)] {
+        let mut r = Run::with(67, others + marches, marches).await;
+        r.until(TURN * 12).await;
+        r.report(&format!(
+            "67 provinces, {marches} marches and {others} other orders a turn, for 2 h"
+        ));
+        let after = r.settled_after(1..10);
+        say(&format!("  turns settled after {}", spread(&after)));
+        say(&format!("  turns behind at the end: {}", r.lag(TURN * 12)));
     }
 }

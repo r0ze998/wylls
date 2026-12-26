@@ -1,6 +1,6 @@
 //! B5 regressions from the read-only devnet run (2026-11-21), replayed
 //! offline: a loopback mock answers with the public RPCs' RECORDED bodies
-//! (`tests/fixtures/devnet-b5/`). Port 41490 (B5 range 41450–41499).
+//! (`tests/fixtures/devnet-b5/`), each on a free port.
 //!
 //!   R1 a 429 with `Retry-After` (api.devnet.solana.com: "Too many requests
 //!      for a specific RPC call", 10 s) is retried after at least that long,
@@ -21,8 +21,6 @@ use fclient::ports::PortError;
 use fclient::rpc::{Pacer, RpcClient};
 use serde_json::{json, Value};
 
-const PORT: u16 = 41490;
-
 fn fixture(name: &str) -> Value {
     let p = format!(
         "{}/tests/fixtures/devnet-b5/{name}",
@@ -33,12 +31,10 @@ fn fixture(name: &str) -> Value {
 
 type Answer = Box<dyn FnMut(&Value) -> (u16, Vec<(String, String)>, Value) + Send>;
 
-/// One mock at a time (the tests share the port).
-static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-fn serve(answer: Answer) -> Arc<Mutex<usize>> {
-    let l = TcpListener::bind(("127.0.0.1", PORT))
-        .unwrap_or_else(|e| panic!("127.0.0.1:{PORT} must be free: {e}"));
+/// A node on a free port: its URL and how often it was called.
+fn serve(answer: Answer) -> (String, Arc<Mutex<usize>>) {
+    let l = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
     let calls = Arc::new(Mutex::new(0usize));
     let c2 = calls.clone();
     let answer = Arc::new(Mutex::new(answer));
@@ -64,11 +60,6 @@ fn serve(answer: Answer) -> Arc<Mutex<usize>> {
             let mut body = vec![0; len];
             r.read_exact(&mut body).unwrap();
             let q: Value = serde_json::from_slice(&body).unwrap();
-            if q["method"] == "__stop" {
-                let _ = c
-                    .write_all(b"HTTP/1.1 200 X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-                break;
-            }
             *c2.lock().unwrap() += 1;
             let (status, headers, mut v) = (answer.lock().unwrap())(&q);
             if v.get("id").is_some() {
@@ -88,17 +79,7 @@ fn serve(answer: Answer) -> Arc<Mutex<usize>> {
             );
         }
     });
-    calls
-}
-
-async fn stop() {
-    let _ = RpcClient::new(format!("http://127.0.0.1:{PORT}"))
-        .call("__stop", json!([]))
-        .await;
-}
-
-fn url() -> String {
-    format!("http://127.0.0.1:{PORT}")
+    (url, calls)
 }
 
 /// `n` recorded 429s, then `{"result": 42}`.
@@ -122,13 +103,12 @@ fn throttled_then_ok(n: usize, rec: Value, retry_after: Option<&'static str>) ->
 
 #[tokio::test]
 async fn r1_a_429_with_retry_after_is_retried_after_it() {
-    let _g = SERIAL.lock().await;
     let rec = fixture("429-api-devnet.json");
     assert_eq!(rec["body"]["error"]["code"], 429);
     // Retried: 2 throttled answers, then the result.
-    let calls = serve(throttled_then_ok(2, rec.clone(), Some("1")));
+    let (url, calls) = serve(throttled_then_ok(2, rec.clone(), Some("1")));
     let pacer = Pacer::new(Duration::from_millis(10), Duration::from_secs(30));
-    let c = RpcClient::new(url()).with_pacer(pacer.clone());
+    let c = RpcClient::new(url).with_pacer(pacer.clone());
     assert_eq!(c.retries, 0, "a loopback client does not retry by default");
     let c = c.with_retries(fclient::rpc::PUBLIC_RETRIES);
     let t0 = Instant::now();
@@ -149,26 +129,23 @@ async fn r1_a_429_with_retry_after_is_retried_after_it() {
         Duration::ZERO,
         "cleared by the success"
     );
-    stop().await;
     // Without retries: the caller's Http(429), one request.
-    let calls = serve(throttled_then_ok(1, rec, Some("1")));
-    let c = RpcClient::new(url());
+    let (url, calls) = serve(throttled_then_ok(1, rec, Some("1")));
+    let c = RpcClient::new(url);
     assert!(matches!(
         c.call("getSlot", json!([])).await,
         Err(PortError::Http(429))
     ));
     assert_eq!(*calls.lock().unwrap(), 1);
-    stop().await;
 }
 
 #[tokio::test]
 async fn r2_a_429_without_retry_after_backs_off_and_is_retried() {
-    let _g = SERIAL.lock().await;
     let rec = fixture("429-onfinality.json");
     assert_eq!(rec["body"]["error"]["code"], -32029);
-    let calls = serve(throttled_then_ok(2, rec, None));
+    let (url, calls) = serve(throttled_then_ok(2, rec, None));
     let pacer = Pacer::new(Duration::from_millis(10), Duration::from_secs(30));
-    let c = RpcClient::new(url())
+    let c = RpcClient::new(url)
         .with_pacer(pacer.clone())
         .with_retries(2);
     let t0 = Instant::now();
@@ -180,10 +157,9 @@ async fn r2_a_429_without_retry_after_backs_off_and_is_retried() {
         t0.elapsed()
     );
     assert_eq!(*calls.lock().unwrap(), 3);
-    stop().await;
     // More 429s than retries: the error, after retries + 1 requests.
-    let calls = serve(throttled_then_ok(9, fixture("429-onfinality.json"), None));
-    let c = RpcClient::new(url())
+    let (url, calls) = serve(throttled_then_ok(9, fixture("429-onfinality.json"), None));
+    let c = RpcClient::new(url)
         .with_pacer(Pacer::new(
             Duration::from_millis(10),
             Duration::from_millis(50),
@@ -194,12 +170,10 @@ async fn r2_a_429_without_retry_after_backs_off_and_is_retried() {
         Err(PortError::Http(429))
     ));
     assert_eq!(*calls.lock().unwrap(), 3);
-    stop().await;
 }
 
 #[tokio::test]
 async fn r3_a_version_1_transaction_is_read_not_refused() {
-    let _g = SERIAL.lock().await;
     let v1 = fixture("getTransaction-v1-max1.json");
     let refused = fixture("getTransaction-v1-max0.json");
     assert_eq!(refused["error"]["code"], -32015);
@@ -210,7 +184,7 @@ async fn r3_a_version_1_transaction_is_read_not_refused() {
             .unwrap();
     let asked = Arc::new(Mutex::new(vec![]));
     let a2 = asked.clone();
-    let calls = serve(Box::new(move |q| {
+    let (url, calls) = serve(Box::new(move |q| {
         let max = q["params"][1]["maxSupportedTransactionVersion"].as_u64();
         a2.lock().unwrap().push(max);
         // As the devnet node: a v1 transaction needs max ≥ 1.
@@ -220,7 +194,7 @@ async fn r3_a_version_1_transaction_is_read_not_refused() {
             (200, vec![], refused.clone())
         }
     }));
-    let c = RpcClient::new(url());
+    let c = RpcClient::new(url);
     let rec = c
         .get_finalized_transaction(&sig)
         .await
@@ -262,5 +236,4 @@ async fn r3_a_version_1_transaction_is_read_not_refused() {
         "{e:?}"
     );
     assert_eq!(*calls.lock().unwrap(), 3);
-    stop().await;
 }
