@@ -5,6 +5,7 @@
 //! | [`config`] | `keeper.toml` |
 //! | [`pools`] | reveal (≥ 150) and delay (≥ 32) payer pools, ≥ 4 funders, uniform draws, payer care |
 //! | [`engine`] | the escalation engine: W/D/N bids ×2 per slot, a new payer per version, the CU and heap retry ladder, contested detection |
+//! | [`health`] | what the keeper says about its own money (SOL per pool, unpaid writes, days left) and pace (last settled turn, turns behind): the log, `/v1/status`, `/metrics`, the health file |
 //! | [`journal`] | SQLite journal (WAL, `synchronous=FULL`), the process lock |
 //! | [`rounds`] | verified drand rounds with their hints |
 //! | [`beacon`] | anchors (combined + fallbacks), seed caches with the nonce switch, beacon logs |
@@ -77,6 +78,7 @@ pub mod explore;
 pub mod feedguard;
 pub mod fold;
 pub mod genesis;
+pub mod health;
 pub mod holdings;
 pub mod journal;
 pub mod landindex;
@@ -457,6 +459,9 @@ pub struct Keeper<P: ChainPort, D: DrandPort, K: PayerKey = fclient::Keypair> {
     care_legacy_unknown: bool,
     /// fix-keeper-care: payer care beside the tick's long chain reads.
     pub care_side: care::CareSide,
+    /// loud-keeper: the money and the pace, said in the log, the status
+    /// and the health file.
+    pub health: health::Health,
     /// The season's ABI the engine's budgets follow (R-22: an MC season
     /// takes `frontier-abi/vectors/v2/budgets.json` unless `budgets_file`
     /// overrides it).
@@ -631,6 +636,12 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 loaded_limit: fees::PAGE,
             },
         );
+        let mut health = health::Health::new(cfg.funding_warn_days);
+        if let Some(j) = &journal {
+            // The spending seen by earlier processes of this keeper.
+            health.money_log =
+                health::MoneyLog::decode(&j.cursor(health::SAMPLES_CURSOR)?.unwrap_or_default());
+        }
         Ok(Keeper {
             addrs: Addresses::new(cfg.program, cfg.season_id),
             beacon: BeaconDuty::new(cfg.regions.clone()),
@@ -678,6 +689,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             care_last: None,
             care_legacy_unknown: false,
             care_side: care::CareSide::default(),
+            health,
             budgets_version: abi::PROGRAM_VERSION_V1,
             #[cfg(feature = "wide-world-experimental")]
             wide_observer: None,
@@ -820,6 +832,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
     /// landing ends the write, and read the payers' balances.
     pub async fn start(&mut self) -> Result<usize, String> {
         let clock = self.port.clock().await.map_err(|e| e.to_string())?;
+        self.health.saw_clock(clock.unix_timestamp);
         // A status from the first moment (a restarted keeper answered
         // `null` until its first tick ended; W6T-2, R2).
         self.publish(clock.slot, clock.unix_timestamp, None);
@@ -904,7 +917,108 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             )
             .await
             .map_err(|e| e.to_string())?;
+        // loud-keeper: the first word about the money, before any write. The
+        // wallets' floors follow the cluster's rent, so it is read first (a
+        // failed read is the tick's to repeat).
+        if self.cfg.has_role("rings") || self.cfg.has_role("beacon") {
+            self.follow_rent(clock.slot).await;
+        }
+        self.engine.payer_reserve = self.payer_reserve_now();
+        self.beat(true);
+        self.publish(clock.slot, clock.unix_timestamp, None);
         Ok(adopted)
+    }
+
+    /// loud-keeper: recomputes the money and the pace from what the keeper
+    /// last read (no RPC call), says what is new in the log and rewrites the
+    /// health file. `fresh`: the balances were just read from the chain.
+    fn beat(&mut self, fresh: bool) {
+        let now = self.health.now();
+        let turn = self
+            .season
+            .as_ref()
+            .and_then(|s| SeasonClock::from_season(s).bell_at(now?));
+        // A Province that may rest (`KeeperConfig::rest`, off by default) is
+        // left where it is on purpose.
+        let rests = |s: &play::ProvState| match turn {
+            Some(t) if self.cfg.rest => s.rest_to.min(t.saturating_sub(1)),
+            _ => 0,
+        };
+        let rings = self
+            .play
+            .provinces
+            .iter()
+            .filter(|(_, s)| s.rn > 0 || s.read_slot > 0)
+            .map(|((p, q), s)| {
+                let at = health::Place {
+                    wide: false,
+                    p: i64::from(*p),
+                    q: i64::from(*q),
+                };
+                (at, s.rn.max(rests(s)))
+            });
+        #[cfg(feature = "playable-lane")]
+        let wide = self.wide_resolve.at.iter().map(|((p, q), rn)| {
+            let at = health::Place {
+                wide: true,
+                p: *p,
+                q: *q,
+            };
+            (at, *rn)
+        });
+        #[cfg(not(feature = "playable-lane"))]
+        let wide = std::iter::empty();
+        let provinces = rings.chain(wide).collect();
+        self.health.world = health::World {
+            genesis: self.season.as_ref().map(|s| s.genesis_ts),
+            end: self
+                .season
+                .as_ref()
+                .map(|s| s.end_bell)
+                .filter(|b| *b != u32::MAX),
+            regions: if self.cfg.has_role("beacon") {
+                self.cfg.regions.len() as u64
+            } else {
+                0
+            },
+            per_byte: self
+                .rent
+                .last()
+                .map_or(frontier_abi::layout::RENT_PER_BYTE, |r| r.per_byte()),
+            provinces,
+        };
+        self.health
+            .beat_from(fresh, &self.engine, &self.payers, self.journal.as_ref());
+    }
+
+    /// `--check-funding`: reads the season, the rent and the wallets once
+    /// (nothing is signed, sent or written) and says whether the money is
+    /// enough, pool by pool, and what to add for a week and a month.
+    pub async fn check_funding(&mut self) -> Result<(health::Level, Vec<String>), String> {
+        let clock = self.port.clock().await.map_err(|e| e.to_string())?;
+        self.health.saw_clock(clock.unix_timestamp);
+        let got = self
+            .port
+            .accounts(&[self.addrs.season], 0)
+            .await
+            .map_err(|e| e.to_string())?;
+        if let Some(s) = got[0]
+            .as_ref()
+            .filter(|a| a.owner == self.addrs.program)
+            .and_then(|a| Season::decode(&a.data).ok())
+        {
+            self.follow_abi(&s);
+            self.season = Some(s);
+        }
+        self.follow_rent(clock.slot).await;
+        self.payers
+            .refresh(&self.port, clock.slot)
+            .await
+            .map_err(|e| e.to_string())?;
+        self.engine.payer_reserve = self.payer_reserve_now();
+        self.beat(true);
+        let f = self.health.funding.as_ref().ok_or("no reading")?;
+        Ok((f.level, f.table()))
     }
 
     /// One feed pass shared by both legacy indexes. Never advance past a
@@ -964,6 +1078,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                     care_last: &mut self.care_last,
                     legacy: self.care_legacy_unknown,
                     side: &mut self.care_side,
+                    health: &mut self.health,
                     tick_slot,
                 })
                 .during(self.port.feed(self.index.cursor))
@@ -1030,6 +1145,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 care_last: &mut self.care_last,
                 legacy: self.care_legacy_unknown,
                 side: &mut self.care_side,
+                health: &mut self.health,
                 tick_slot,
             };
             let land = cc.during(self.index.pull(&self.port, &self.addrs)).await;
@@ -1196,6 +1312,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
     pub async fn tick(&mut self) -> Result<TickReport, String> {
         let clock = self.port.clock().await.map_err(|e| e.to_string())?;
         let (slot, now) = (clock.slot, clock.unix_timestamp);
+        self.health.saw_clock(now);
         let mut rep = TickReport {
             slot,
             now,
@@ -1385,6 +1502,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             // A care pass in the tick restarts the side cadence.
             self.care_side.note_tick_care();
         }
+        self.beat(self.payers.refreshed_slot == Some(slot));
         phase(&mut rep, "care", 0);
         // (devnet-end-season) after the tombstone nothing is left to do: no duty plans, no write is sent.
         if self.season_closed {
@@ -1500,14 +1618,18 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             // land and play duties first pull the feed (≈ 0.4 s a tick while
             // a restarted keeper re-reads it), and an anchor planned in its
             // publication slot but sent after them landed a slot late.
+            let mut watch = |e: &Engine, p: &crate::pools::Payers<K>| {
+                self.health.beat_from(false, e, p, None);
+            };
             self.engine
-                .send_kinds(
+                .send_watched(
                     &self.port,
                     &mut self.payers,
                     self.journal.as_ref(),
                     slot,
                     &mut r,
                     Some(&BEACON_KINDS),
+                    Some(&mut watch),
                 )
                 .await;
             if r.sent > 0 {
@@ -1858,15 +1980,23 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 }
             }
         }
+        // loud-keeper: the provinces were just read: say where they stand
+        // before a send pass that may last minutes.
+        self.beat(false);
         phase(&mut rep, "play", 0);
         // Send the next versions.
+        let mut watch = |e: &Engine, p: &crate::pools::Payers<K>| {
+            self.health.beat_from(false, e, p, None);
+        };
         self.engine
-            .send(
+            .send_watched(
                 &self.port,
                 &mut self.payers,
                 self.journal.as_ref(),
                 slot,
                 &mut r,
+                None,
+                Some(&mut watch),
             )
             .await;
         if rep.chain_at_send.is_none() && r.sent > 0 {
@@ -1934,6 +2064,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         self.note_step(slot, &r);
         rep.outcomes = r.outcomes;
         rep.contested = r.contested;
+        self.beat(false);
         self.publish(slot, now, bell);
         Ok(rep)
     }
@@ -2024,6 +2155,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         while tried < CONTESTED_FOLLOWUP_ROUNDS && start.elapsed() < CONTESTED_FOLLOWUP_BUDGET {
             let clock = self.port.clock().await.map_err(|e| e.to_string())?;
             let (slot, now) = (clock.slot, clock.unix_timestamp);
+            self.health.saw_clock(now);
             let t = Tick {
                 slot,
                 now,
@@ -2290,6 +2422,9 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 "payer_reserve": self.engine.payer_reserve,
                 "unfunded_skips": self.engine.unfunded_skips,
             },
+            // loud-keeper: the money and the pace in one place each.
+            "funding": self.health.funding.as_ref().map(health::Funding::json),
+            "settling": self.health.settling.as_ref().map(health::settling_json),
             "refusals": self.refusals_status(slot),
             "kinds": kinds,
             "pools": {
@@ -2458,6 +2593,32 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 &format!("frontier_keeper_pool_effective_n{{pool=\"{pool}\"}}"),
                 self.payers.effective_n(class).to_string(),
             );
+        }
+        if let Some(f) = &self.health.funding {
+            let m = &f.money;
+            for (pool, p) in [
+                ("reveal", &m.reveal),
+                ("delay", &m.delay),
+                ("funders", &m.funders),
+            ] {
+                line(
+                    &format!("frontier_keeper_pool_lamports{{pool=\"{pool}\"}}"),
+                    p.lamports.to_string(),
+                );
+            }
+            line(
+                "frontier_keeper_unpaid_writes",
+                f.unpaid_total().to_string(),
+            );
+            line(
+                "frontier_keeper_money_days_left",
+                format!("{:.2}", f.days_left),
+            );
+            line("frontier_keeper_money_level", (f.level as u8).to_string());
+        }
+        if let Some(s) = &self.health.settling {
+            line("frontier_keeper_turns_behind", s.lag().to_string());
+            line("frontier_keeper_provinces_late", s.late.to_string());
         }
         line(
             "frontier_keeper_contested_bells",
@@ -3331,6 +3492,10 @@ mod tests {
             pub calls: Mutex<Vec<(Duration, &'static str)>>,
             /// Signatures each history search asked for.
             pub searched: Mutex<Vec<Vec<Signature>>>,
+            /// loud-keeper: the chain's clock goes on with the test's time.
+            pub moving: AtomicBool,
+            /// loud-keeper: how long every send takes.
+            pub send_for: Mutex<Duration>,
         }
 
         impl CarePort {
@@ -3350,6 +3515,8 @@ mod tests {
                     sends: Mutex::new(vec![]),
                     calls: Mutex::new(vec![]),
                     searched: Mutex::new(vec![]),
+                    moving: AtomicBool::new(false),
+                    send_for: Mutex::new(Duration::ZERO),
                 }
             }
             fn note(&self, m: &'static str) {
@@ -3373,7 +3540,13 @@ mod tests {
         impl ChainPort for CarePort {
             async fn clock(&self) -> fclient::ports::PortResult<ClockSysvar> {
                 self.note("clock");
-                self.inner.clock().await
+                let mut c = self.inner.clock().await?;
+                if self.moving.load(SeqCst) {
+                    let ms = self.t0.elapsed().as_millis() as u64;
+                    c.slot += ms / 400;
+                    c.unix_timestamp += (ms / 1_000) as i64;
+                }
+                Ok(c)
             }
             async fn accounts(
                 &self,
@@ -3395,6 +3568,10 @@ mod tests {
                     .lock()
                     .unwrap()
                     .push((self.t0.elapsed(), self.feed_done.load(SeqCst)));
+                let long = *self.send_for.lock().unwrap();
+                if !long.is_zero() {
+                    tokio::time::sleep(long).await;
+                }
                 self.inner.send(w).await
             }
             async fn statuses(
@@ -4036,12 +4213,11 @@ mod tests {
     async fn ksp_spare_boundary_is_fee_plus_minimum_plus_spare() {
         const X: u64 = 1_234_567;
         let mut k = ksp_keeper(X, fkc::RENT_FLOOR);
-        k.start().await.unwrap();
         // Before the first rent read the reserve is the spare alone (main:
-        // 0, fee only).
+        // 0, fee only); the start reads the rent (loud-keeper).
         assert!(k.rent.last().is_none());
         assert_eq!(k.payer_reserve_now(), X);
-        k.follow_rent(fkc::SLOT).await;
+        k.start().await.unwrap();
         let reserve = k.payer_reserve_now();
         assert_eq!(reserve, fkc::RENT_FLOOR + X);
         k.engine.payer_reserve = reserve;
@@ -4095,6 +4271,366 @@ mod tests {
         assert_eq!((r.sent, r.unfunded), (1, 0), "fee + min + X sends");
         let sent = k.port.inner.sent.lock().unwrap();
         assert_eq!(sent.last().unwrap().message.account_keys[0], keys[1]);
+    }
+
+    // --- loud-keeper: a keeper short of money or behind the clock says so ---
+
+    /// The cluster's Rent sysvar at `per_byte` lamports.
+    fn put_rent(k: &fkc::FkcKeeper, per_byte: u64) {
+        let mut rent = per_byte.to_le_bytes().to_vec();
+        rent.extend_from_slice(&1.0f64.to_le_bytes());
+        rent.push(0);
+        k.port.inner.put(
+            fclient::rent::rent_sysvar(),
+            fclient::ports::Account {
+                lamports: 1,
+                data: rent,
+                owner: fclient::rent::sysvar_owner(),
+                executable: false,
+            },
+        );
+    }
+
+    /// A keeper with the settings a devnet world was started with (floors
+    /// and spare as in its `keeper.toml`, 2,575 lamports a byte), `each`
+    /// lamports in every funder and nothing in the other wallets.
+    fn devnet_keeper(each: u64) -> fkc::FkcKeeper {
+        let mut k = fkc::keeper(
+            fkc::CarePort::new(Duration::ZERO, None),
+            Journal::open(std::path::Path::new(":memory:")).unwrap(),
+            each,
+            0,
+        );
+        k.cfg.roles.push("beacon".into());
+        k.cfg.reveal_floor = Some(36_000_000);
+        k.cfg.delay_floor = 50_000_000;
+        k.cfg.send_spare_lamports = 31_861_760;
+        (k.payers.reveal.floor, k.payers.reveal.ceiling) = (36_000_000, 72_000_000);
+        (k.payers.delay.floor, k.payers.delay.ceiling) = (50_000_000, 100_000_000);
+        for r in &k.payers.reveal.keys {
+            k.port.inner.put(r.pubkey(), fkc::CarePort::sys(0));
+        }
+        put_rent(&k, 2_575);
+        k
+    }
+
+    fn a_province(rn: u32) -> play::ProvState {
+        play::ProvState {
+            region: 0,
+            rn,
+            read_slot: 1,
+            pending_bells: BTreeSet::new(),
+            settle_bells: BTreeSet::new(),
+            active: true,
+            leaves: vec![],
+            leave_ops: vec![],
+            last_digest: [0; 32],
+            contested: false,
+            rest_to: 0,
+        }
+    }
+
+    /// A keeper whose wallets' floors ask for a little more than its funders
+    /// hold. One like it started without a word and stopped settling days
+    /// later. Now the log, the status and the health file say so before the
+    /// first write.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_loud_short_money_is_said_before_the_first_write() {
+        let file = std::env::temp_dir().join(format!("fkc-loud-{}.json", std::process::id()));
+        let mut k = devnet_keeper(2_500_000_000);
+        k.health.file = Some(file.clone());
+        k.start().await.unwrap();
+        assert!(k.port.inner.sent.lock().unwrap().is_empty());
+        let line = k.health.lines.front().unwrap();
+        assert!(
+            line.starts_with("WARNING: money critical: about 0."),
+            "{line}"
+        );
+        assert!(
+            line.ends_with(
+                "the wallets below their floor need 10.500 SOL and the funders are 0.629 SOL short"
+            ),
+            "{line}"
+        );
+        let status = k.shared.lock().unwrap().status.clone();
+        assert_eq!(status["funding"]["level"], "critical");
+        assert_eq!(status["funding"]["sol"]["funders"], 10.0);
+        assert_eq!(status["funding"]["wallets"]["reveal_can_pay"], 0);
+        let v: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(v["funding"], status["funding"]);
+        std::fs::remove_file(&file).unwrap();
+        // Enough money: no warning.
+        let mut k = devnet_keeper(10_000_000_000);
+        k.start().await.unwrap();
+        let line = k.health.lines.front().unwrap();
+        assert!(line.starts_with("money ok: "), "{line}");
+    }
+
+    /// Writes no wallet can pay for were a counter behind the API's token.
+    /// They are said in the tick that meets them, and again every five
+    /// minutes; money ends it without a restart.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_loud_unpaid_writes_are_said_until_money_comes() {
+        let mut k = ksp_keeper(0, fkc::RENT_FLOOR);
+        k.start().await.unwrap();
+        ksp_writes(&mut k, 0, 10);
+        k.tick().await.unwrap();
+        let f = k.health.funding.clone().unwrap();
+        assert_eq!((f.level, f.unpaid_total()), (health::Level::Empty, 10));
+        let line = k.health.lines.back().unwrap().clone();
+        assert!(line.starts_with("WARNING: "), "{line}");
+        assert!(
+            line.contains("UNPAID: 10 writes no wallet could pay for (anchor 10)"),
+            "{line}"
+        );
+        let status = k.status_json(fkc::SLOT, 1_000_000, None);
+        assert_eq!(status["funding"]["level"], "empty");
+        assert_eq!(status["funding"]["unpaid_kinds"]["anchor"], 10);
+        assert!(k
+            .metrics_text(fkc::SLOT, None)
+            .contains("frontier_keeper_unpaid_writes 10\n"));
+        // Nothing new: silent for five minutes, then said again.
+        let said = k.health.lines.len();
+        k.port.inner.set_clock(fkc::SLOT + 1, 1_000_001);
+        k.tick().await.unwrap();
+        assert_eq!(k.health.lines.len(), said);
+        tokio::time::advance(health::WARN_EVERY).await;
+        k.port.inner.set_clock(fkc::SLOT + 2, 1_000_002);
+        k.tick().await.unwrap();
+        assert_eq!(k.health.lines.len(), said + 1);
+        // The operator pays the funders and the top-ups land.
+        for f in &k.payers.funders.keys {
+            k.port
+                .inner
+                .put(f.pubkey(), fkc::CarePort::sys(500_000_000_000));
+        }
+        for d in &k.payers.delay.keys {
+            k.port
+                .inner
+                .put(d.pubkey(), fkc::CarePort::sys(750_000_000));
+        }
+        k.port.inner.set_clock(fkc::SLOT + 200, 1_000_080);
+        k.tick().await.unwrap();
+        assert_eq!(k.port.inner.sent.lock().unwrap().len(), 10);
+        let f = k.health.funding.clone().unwrap();
+        assert_eq!((f.level, f.unpaid_total()), (health::Level::Ok, 0));
+        let line = k.health.lines.back().unwrap();
+        assert!(line.contains("money ok: "), "{line}");
+        assert!(!line.contains("UNPAID"), "{line}");
+    }
+
+    /// The last settled turn and the lag: one quiet line a turn while they
+    /// are fine, a warning when they are not, in the status and the metrics.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_loud_settled_turns_and_the_lag_are_said_every_turn() {
+        let mut k = devnet_keeper(10_000_000_000);
+        k.port.inner.set_clock(fkc::SLOT, 60_000);
+        for (q, rn) in [(0, 99), (1, 99), (2, 99)] {
+            k.play.provinces.insert((0, q), a_province(rn));
+        }
+        k.start().await.unwrap();
+        k.tick().await.unwrap();
+        k.port.inner.set_clock(fkc::SLOT + 1, 60_001);
+        k.tick().await.unwrap();
+        // The start (no season read yet), then turn 100 once.
+        let lines: Vec<String> = k.health.lines.iter().cloned().collect();
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(
+            lines[1].starts_with("turn 100: settled through 98, lag 1, 3 provinces | money ok: "),
+            "{lines:?}"
+        );
+        // Eight turns later nothing has moved.
+        k.port.inner.set_clock(fkc::SLOT + 2, 64_800);
+        k.tick().await.unwrap();
+        let line = k.health.lines.back().unwrap();
+        assert!(
+            line.starts_with("WARNING: turn 108: settled through 98, lag 9, 3 provinces (3 late, the last (0,0) through 98)"),
+            "{line}"
+        );
+        assert!(line.contains("SETTLING HAS STOPPED"), "{line}");
+        let s = &k.status_json(fkc::SLOT, 64_800, None)["settling"];
+        assert_eq!(s["state"], "stopped");
+        assert_eq!(
+            (&s["settled_through"], &s["lag_turns"]),
+            (&json!(98), &json!(9))
+        );
+        assert!(k
+            .metrics_text(fkc::SLOT, None)
+            .contains("frontier_keeper_turns_behind 9\n"));
+        // A Province that rests on purpose is not late.
+        k.cfg.rest = true;
+        for s in k.play.provinces.values_mut() {
+            s.rest_to = 1_008;
+        }
+        k.port.inner.set_clock(fkc::SLOT + 3, 65_400);
+        k.tick().await.unwrap();
+        assert_eq!(k.health.settling.as_ref().unwrap().pace, health::Pace::Ok);
+    }
+
+    /// A first tick that reads the history for 107 minutes: the log still
+    /// has its line every turn, the file is never older than seconds, and
+    /// wallets drained meanwhile (with no funder to help) are said within
+    /// about a minute, not when the tick ends.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_loud_during_a_long_first_tick() {
+        let file = std::env::temp_dir().join(format!("fkc-long-{}.json", std::process::id()));
+        let drain = Duration::from_secs(50 * 60);
+        let port = fkc::CarePort::new(fkc::FEED_FOR, Some(drain));
+        let mut k = fkc::keeper(
+            port,
+            Journal::open(std::path::Path::new(":memory:")).unwrap(),
+            fkc::RENT_FLOOR,
+            1_000_000_000,
+        );
+        k.port
+            .moving
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        k.port.inner.set_clock(fkc::SLOT, 60_000);
+        k.play.provinces.insert((0, 0), a_province(99));
+        k.health.file = Some(file.clone());
+        k.start().await.unwrap();
+        assert_eq!(k.health.funding.as_ref().unwrap().level, health::Level::Ok);
+        let t0 = tokio::time::Instant::now();
+        // Watches the file while the one tick runs.
+        let watch = async {
+            let mut said = None;
+            let mut oldest = 0;
+            loop {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                let v: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+                oldest =
+                    oldest.max(60_000 + t0.elapsed().as_secs() as i64 - v["at"].as_i64().unwrap());
+                if said.is_none() && v["funding"]["level"] == "critical" {
+                    said = Some(t0.elapsed());
+                }
+                if t0.elapsed() >= fkc::FEED_FOR - Duration::from_secs(1) {
+                    return (said, oldest);
+                }
+            }
+        };
+        let (r, (said, oldest)) = tokio::join!(k.tick(), watch);
+        r.unwrap();
+        let said = said.expect("said while the tick ran");
+        assert!(
+            said >= drain && said <= drain + Duration::from_secs(70),
+            "{said:?}"
+        );
+        assert!(oldest <= 12, "the file was {oldest} s old");
+        let turns = k
+            .health
+            .lines
+            .iter()
+            .filter(|l| l.contains("turn 1"))
+            .count();
+        assert!(turns >= 10, "{:?}", k.health.lines);
+        // The tick's last beats do not go back to its beginning.
+        let now = k.health.now().unwrap();
+        let end = 60_000 + fkc::FEED_FOR.as_secs() as i64;
+        assert!(now >= end - 2, "{now} is before {end}");
+        let v: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert!(v["at"].as_i64().unwrap() >= end - 12, "{v}");
+        std::fs::remove_file(&file).unwrap();
+    }
+
+    /// A tick whose sends take an hour (a backlog on a slow endpoint): the
+    /// log has its line every turn and the file stays young, or the herald
+    /// would call a keeper that works `silent`.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_loud_during_a_long_send_pass() {
+        let file = std::env::temp_dir().join(format!("fkc-sends-{}.json", std::process::id()));
+        let mut k = ksp_keeper(0, 750_000_000);
+        k.port
+            .moving
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        k.port.inner.set_clock(fkc::SLOT, 60_000);
+        k.play.provinces.insert((0, 0), a_province(99));
+        k.health.file = Some(file.clone());
+        k.start().await.unwrap();
+        ksp_writes(&mut k, 0, 180);
+        *k.port.send_for.lock().unwrap() = Duration::from_secs(20);
+        let t0 = tokio::time::Instant::now();
+        let hour = Duration::from_secs(3_600);
+        let watch = async {
+            let mut oldest = 0;
+            while t0.elapsed() < hour - Duration::from_secs(1) {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                let v: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+                oldest =
+                    oldest.max(60_000 + t0.elapsed().as_secs() as i64 - v["at"].as_i64().unwrap());
+            }
+            oldest
+        };
+        let (r, oldest) = tokio::join!(k.tick(), watch);
+        r.unwrap();
+        assert!(t0.elapsed() >= hour, "{:?}", t0.elapsed());
+        assert!(oldest <= 60, "the file was {oldest} s old");
+        let turns = k
+            .health
+            .lines
+            .iter()
+            .filter(|l| l.contains("turn 10"))
+            .count();
+        assert!(turns >= 6, "{:?}", k.health.lines);
+        std::fs::remove_file(&file).unwrap();
+    }
+
+    /// The spending is measured from the balances and kept in the journal:
+    /// the next process knows it from its first line.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_loud_the_measured_spending_survives_a_restart() {
+        let mut k = devnet_keeper(10_000_000_000);
+        k.port.inner.set_clock(fkc::SLOT, 60_000);
+        for d in &k.payers.delay.keys {
+            k.port.inner.put(d.pubkey(), fkc::CarePort::sys(75_000_000));
+        }
+        for r in &k.payers.reveal.keys {
+            k.port.inner.put(r.pubkey(), fkc::CarePort::sys(54_000_000));
+        }
+        k.start().await.unwrap();
+        assert!(!k.health.funding.as_ref().unwrap().measured);
+        // 0.05 SOL every ten minutes: 7.2 SOL a day.
+        let first = k.payers.funders.keys[0].pubkey();
+        for i in 1..=12u64 {
+            k.port
+                .inner
+                .put(first, fkc::CarePort::sys(10_000_000_000 - i * 50_000_000));
+            k.port
+                .inner
+                .set_clock(fkc::SLOT + i * 1_500, 60_000 + i as i64 * 600);
+            k.tick().await.unwrap();
+        }
+        let f = k.health.funding.clone().unwrap();
+        assert!(f.measured);
+        assert_eq!(f.per_day, 7_200_000_000);
+        let journal = k.journal.take().unwrap();
+        let k = fkc::keeper(
+            fkc::CarePort::new(Duration::ZERO, None),
+            journal,
+            1_000_000_000,
+            0,
+        );
+        assert_eq!(k.health.money_log.per_day(), Some(7_200_000_000));
+    }
+
+    /// `--check-funding` reads and prints; it signs and sends nothing.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_loud_check_funding_only_reads() {
+        for (each, want) in [
+            (2_500_000_000, health::Level::Critical),
+            (10_000_000_000, health::Level::Ok),
+        ] {
+            let mut k = devnet_keeper(each);
+            let (level, lines) = k.check_funding().await.unwrap();
+            assert_eq!(level, want, "{lines:?}");
+            assert_eq!(lines.len(), 7, "{lines:?}");
+            assert!(lines[3].starts_with("march wallets      150"), "{lines:?}");
+            assert!(lines[5].starts_with("for 7 days: "), "{lines:?}");
+            let calls = k.port.calls.lock().unwrap();
+            assert!(calls
+                .iter()
+                .all(|(_, m)| ["clock", "getMultipleAccounts"].contains(m)));
+            assert!(calls.len() <= 6, "{calls:?}");
+        }
     }
 
     /// verify-pr290 (break V4): a care-only poll (`Engine::poll_kind`)

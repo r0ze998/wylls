@@ -29,6 +29,11 @@
 //! backup_delay_slots = 0                      # W6T-2: a backup keeper's settle delay
 //! # feed = "rpc" only: where the polled feed persists (default "<journal>.feed"; "off": in memory only)
 //! feed_store = "keeper.journal.sqlite.feed"
+//! # loud-keeper: the money and the pace in one small file without a secret, for the herald's
+//! # `--keeper-health` (default "<journal>.health.json"; "off": none). Everybody may read the file;
+//! # a herald that runs as another user needs it in a directory that user can enter
+//! health_file = "keeper.journal.sqlite.health.json"
+//! funding_warn_days = 3                       # the log warns below this many days of money
 //! # feed = "rpc" only: transactions one poll fetches (the first read in chunks; 0 = all at once)
 //! feed_pull_max = 500
 //! # least gap between two getTransaction / getSignaturesForAddress calls (default 1050 on https://)
@@ -300,6 +305,13 @@ pub struct KeeperConfig {
     /// cover the rent of an account the write creates. 0 (default): fee +
     /// rent-exempt minimum only, as before.
     pub send_spare_lamports: u64,
+    /// loud-keeper: below this many days of money the keeper warns (log,
+    /// `/v1/status` `funding.level`, the health file). Default 3.
+    pub funding_warn_days: u64,
+    /// loud-keeper: where the keeper writes its money and its pace for the
+    /// herald ([`crate::health`]; no address, key or path in it, and every
+    /// user may read it). Default `<journal>.health.json`; `"off"`: nowhere.
+    pub health_file: HealthFileConf,
     pub daily_budget_lamports: u64,
     /// Most lamports the versions of one write may cost (§8.2 duplicates bound).
     pub per_write_cap_lamports: u64,
@@ -550,6 +562,16 @@ pub enum FeedSource {
     Rpc,
 }
 
+/// `keeper.toml` `health_file` ([`KeeperConfig::health_file`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HealthFileConf {
+    /// `<journal>.health.json` (the default).
+    BesideJournal,
+    /// `"off"`.
+    Off,
+    At(PathBuf),
+}
+
 /// `keeper.toml` `feed_store` ([`KeeperConfig::feed_store`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FeedStoreConf {
@@ -585,6 +607,8 @@ impl KeeperConfig {
             reveal_floor: None,
             delay_floor: fclient::payers::DELAY_FLOOR_DEFAULT,
             send_spare_lamports: 0,
+            funding_warn_days: crate::health::WARN_DAYS_DEFAULT,
+            health_file: HealthFileConf::BesideJournal,
             daily_budget_lamports: 50_000_000_000,
             per_write_cap_lamports: 20_000_000,
             beneficiary,
@@ -654,6 +678,19 @@ impl KeeperConfig {
             FeedStoreConf::BesideJournal => {
                 let mut p = journal.as_os_str().to_owned();
                 p.push(".feed");
+                Some(PathBuf::from(p))
+            }
+        }
+    }
+
+    /// The health file of a keeper whose journal is `journal`.
+    pub fn health_path(&self, journal: &Path) -> Option<PathBuf> {
+        match &self.health_file {
+            HealthFileConf::Off => None,
+            HealthFileConf::At(p) => Some(p.clone()),
+            HealthFileConf::BesideJournal => {
+                let mut p = journal.as_os_str().to_owned();
+                p.push(".health.json");
                 Some(PathBuf::from(p))
             }
         }
@@ -908,6 +945,7 @@ impl KeeperConfig {
         num!("p_low_milli", p_low_milli, u64);
         num!("delay_floor", delay_floor, u64);
         num!("send_spare_lamports", send_spare_lamports, u64);
+        num!("funding_warn_days", funding_warn_days, u64);
         num!("daily_budget_lamports", daily_budget_lamports, u64);
         num!("per_write_cap_lamports", per_write_cap_lamports, u64);
         num!("fallback_lag_slots", fallback_lag_slots, u64);
@@ -1081,6 +1119,14 @@ impl KeeperConfig {
                 _ => FeedStoreConf::Dir(PathBuf::from(d)),
             };
         }
+        if let Some(v) = take("health_file") {
+            let f = s(v, "health_file")?;
+            c.health_file = match f.as_str() {
+                "off" => HealthFileConf::Off,
+                "" => return Err("`health_file`: a file or \"off\"".into()),
+                _ => HealthFileConf::At(PathBuf::from(f)),
+            };
+        }
         c.check_feed()?;
         c.check_wide()?;
         if c.provinces_reach > 0 && !c.has_role("rings") {
@@ -1149,6 +1195,22 @@ mod tests {
         assert!(parse_regions("15-16").is_err());
         // map growth: resting Provinces only when asked
         assert!(!c.rest && !KeeperConfig::new(p, 1, b).rest);
+        // loud-keeper: the health file and the warning's days.
+        assert_eq!(
+            c.health_path(Path::new("/k/j.sqlite")),
+            Some(PathBuf::from("/k/j.sqlite.health.json"))
+        );
+        assert_eq!(c.funding_warn_days, 3);
+        let set = |x: &str| KeeperConfig::from_toml(&format!("{text}\n{x}\n"));
+        let own = set("health_file = \"/k/h.json\"\nfunding_warn_days = 7").unwrap();
+        assert_eq!(
+            own.health_path(Path::new("/k/j.sqlite")),
+            Some(PathBuf::from("/k/h.json"))
+        );
+        assert_eq!(own.funding_warn_days, 7);
+        let off = set("health_file = \"off\"").unwrap();
+        assert_eq!(off.health_path(Path::new("/k/j.sqlite")), None);
+        assert!(set("health_file = \"\"").is_err());
         let rest = KeeperConfig::from_toml(&format!("{text}\nrest = true\n")).unwrap();
         assert!(rest.rest);
         // map growth: ExtendFrontier only when asked, capped at ring 17

@@ -16,7 +16,7 @@
 //!   top-ups the tick's care would (`Payers::care_plan`) and sends them.
 //!
 //! RPC budget: at rest one Clock read and one balance read
-//! (`getMultipleAccounts`, ≤ 2 calls for 186 addresses) per minute, i.e.
+//! (`getMultipleAccounts`, ≤ 2 calls for 187 addresses) per minute, i.e.
 //! ≤ 0.5 calls per 10 s; while care is in flight one status read (plus at
 //! most one history search, gated by the port) per 20 s. The step never
 //! runs inside a send: it is awaited to completion before the tick goes on
@@ -68,6 +68,8 @@ pub struct CareCtx<'a, P: ChainPort, K: PayerKey = solana_keypair::Keypair> {
     /// Old `expired` care rows need reconciliation first (no care at all).
     pub legacy: bool,
     pub side: &'a mut CareSide,
+    /// loud-keeper: the money and the pace are said beside a long read too.
+    pub health: &'a mut crate::health::Health,
     /// The tick's slot (journal and outcome slots of a side poll).
     pub tick_slot: u64,
 }
@@ -130,10 +132,19 @@ impl<P: ChainPort, K: PayerKey> CareCtx<'_, P, K> {
                     }
                 }
             }
+            // Without a chain read of its own: the clock goes on, and a
+            // read of an hour leaves the log and the health file current.
+            self.beat(false);
             if let Some(r) = out {
                 return r;
             }
         }
+    }
+
+    /// loud-keeper: one beat; `fresh`: the balances were just read.
+    fn beat(&mut self, fresh: bool) {
+        self.health
+            .beat_from(fresh, self.engine, self.payers, self.journal);
     }
 
     /// One side care step (see the module docs); a no-op when nothing is due.
@@ -174,6 +185,7 @@ impl<P: ChainPort, K: PayerKey> CareCtx<'_, P, K> {
                 return;
             }
         };
+        self.health.saw_clock(clock.unix_timestamp);
         // The slot never goes back behind the tick's (keys and sent slots).
         let slot = clock.slot.max(self.tick_slot);
         if let Err(e) = self
@@ -189,6 +201,7 @@ impl<P: ChainPort, K: PayerKey> CareCtx<'_, P, K> {
             return;
         }
         self.side.last_error = None;
+        self.beat(true);
         let planned = plan_care(self.payers, self.engine, slot);
         if planned == 0 {
             return;

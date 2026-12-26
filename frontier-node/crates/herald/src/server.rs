@@ -123,6 +123,9 @@ pub struct App {
     /// Opt-in local-play bootstrap provenance (`/h/status.localPlay`);
     /// `None` (and no such key) for every other herald.
     pub local_play: Option<Value>,
+    /// loud-keeper: the keeper's health file (`--keeper-health`,
+    /// `/h/status.keeper`; `crate::settling`). `None`: no such key.
+    pub keeper_health: Option<PathBuf>,
     /// The hosts `Host` (and a WS `Origin`) may name (B13).
     pub hosts: HostPolicy,
     /// Nation chat (`crate::chat`; `--chat-dir`), or `None`: `GET /h/chat/info` answers 200 `{ok:false, code:"ChatOff"}`, every
@@ -313,6 +316,7 @@ impl App {
             ws: WsCfg::default(),
             ws_stats: Arc::new(WsStats::default()),
             local_play: None,
+            keeper_health: None,
             hosts: HostPolicy::default(),
             chat: None,
             cache: Mutex::new(LiveCache::default()),
@@ -656,6 +660,10 @@ async fn season(State(app): State<Shared>, h: HeaderMap) -> Response {
 }
 
 async fn status(State(app): State<Shared>) -> Response {
+    let keeper = app
+        .keeper_health
+        .as_ref()
+        .map(|p| crate::settling::read_file(p));
     let f = read_fold(&app);
     let a = f.st.alarms;
     let mut v = json!({
@@ -676,6 +684,12 @@ async fn status(State(app): State<Shared>) -> Response {
     let ss = crate::views::season_state(&f);
     if !ss.is_empty() {
         v["season"] = Value::Object(ss.into_iter().map(|(k, x)| (k.to_string(), x)).collect());
+    }
+    // loud-keeper: whether the turns are being settled (from the chain), and the keeper's own money and pace
+    v["settling"] = crate::settling::settling_json(&f);
+    if let Some(file) = keeper {
+        let now = f.live.map_or(f.st.last_time, |l| l.1);
+        v["keeper"] = crate::settling::keeper_json(file.as_deref(), now);
     }
     json_answer(&v, "no-store")
 }
