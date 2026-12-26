@@ -371,6 +371,9 @@ struct Chain {
     reads: u64,
     /// How much later than usual every transaction lands.
     slow: Duration,
+    /// The keeper has a node of its own, a paid plan: fifty calls a second and
+    /// five transactions, and nobody beside it.
+    own: bool,
     /// How much later still the anchors of one turn do.
     late: (u32, Duration),
     /// For how long after its anchor the Reveals of one turn's marches get
@@ -1035,7 +1038,11 @@ impl Chain {
         while recent.front().is_some_and(|t| at - *t >= LIMIT_FOR) {
             recent.pop_front();
         }
-        let takes = at < *burst && recent.len() + others < LIMIT;
+        let takes = match (self.own, method) {
+            (false, _) => at < *burst && recent.len() + others < LIMIT,
+            (true, "sendTransaction") => recent.len() < 50,
+            (true, _) => recent.len() < 500,
+        };
         if takes {
             recent.push_back(at);
         }
@@ -1544,6 +1551,7 @@ fn chain(n: usize, orders: u32, marching: u32, age: u32, archive_after: i64) -> 
         flaky: HashSet::new(),
         reads: 0,
         slow: Duration::ZERO,
+        own: false,
         late: (0, Duration::ZERO),
         lost: (0, Duration::ZERO),
         opened: vec![],
@@ -1599,7 +1607,10 @@ fn keeper(
     journal: Journal,
     store: Option<&Path>,
 ) -> Keeper<ClusterPort, Drand, FakeSigner> {
-    let cfg = config(node.chain().program);
+    let mut cfg = config(node.chain().program);
+    if node.chain().own {
+        (cfg.rpc_min_gap_ms, cfg.rpc_feed_gap_ms) = (Some(20), Some(20));
+    }
     let pacer = clusterfeed::pacer(&cfg);
     let mut port = ClusterPort::from_config(&cfg, URL, &pacer).unwrap();
     port.port.rpc.wire = Some(node.clone());
@@ -1654,6 +1665,10 @@ struct Run {
     chunks: u64,
     /// The most turns between the first and the last province in a catch-up.
     apart: u32,
+    /// Every line the keeper has said.
+    said: Vec<String>,
+    /// Somebody has changed what its wallets hold ([`Self::pay`]).
+    paid: bool,
 }
 
 impl Run {
@@ -1709,6 +1724,8 @@ impl Run {
             errors: BTreeMap::new(),
             chunks: 0,
             apart: 0,
+            said: vec![],
+            paid: false,
         }
     }
 
@@ -1743,6 +1760,7 @@ impl Run {
                     *self.errors.entry(words.join(" ")).or_default() += 1;
                 }
             }
+            self.said.extend(self.k.health.lines.drain(..));
             let took = self.node.now() - began;
             for (name, ms, _) in &phases {
                 *self.parts.entry(*name).or_default() += *ms;
@@ -1798,7 +1816,8 @@ impl Run {
     }
 
     /// Gives every funder `each`; 0 takes the turn wallets' money, too.
-    fn pay(&self, each: u64) {
+    fn pay(&mut self, each: u64) {
+        self.paid = true;
         let pools = &self.k.payers;
         let mut c = self.node.chain();
         for w in &pools.funders.keys {
@@ -1907,6 +1926,17 @@ impl Run {
         assert_eq!(lost, 0, "marches lost; the others: {after:?}");
         let last = *after.last().expect("marches");
         assert!(last + TO_SPARE < WINDOW, "{after:?}");
+        self.pays_for_itself();
+    }
+
+    /// The keeper can say of each of its writes what it took from its wallets,
+    /// and calls nobody a thief.
+    fn pays_for_itself(&self) {
+        let odd = self.k.health.money_log.unexplained();
+        // (fees, and what was on its way when the wallets were read)
+        assert!(self.paid || odd < 200_000_000, "{odd} lamports are gone");
+        let thief = |l: &&String| l.contains("left the keeper's wallets");
+        assert_eq!(self.said.iter().find(thief).filter(|_| !self.paid), None);
     }
 
     /// What the whole run cost, per turn of the clock.
@@ -1960,6 +1990,12 @@ impl Run {
             a_turn((c.landed.len() - c.history.len()) as u64),
             c.orders,
             writes.join(", ")
+        ));
+        let stats = self.k.engine.stats.values();
+        let (fees, rent) = stats.fold((0, 0), |n, s| (n.0 + s.fees_charged, n.1 + s.rent));
+        let (fees, rent) = (fees as f64 / 1e9, rent as f64 / 1e9);
+        say(&format!(
+            "  SOL: {fees:.3} of fees and {rent:.3} of rent by the last process"
         ));
         say(&format!(
             "  passes that only read the history: {}, that ended in an error: {:?}",
@@ -2412,8 +2448,49 @@ async fn fkc_pace_the_rent_of_a_long_stop_comes_back() {
     assert!(r.lag(r.node.now()) <= 2 && r.errors.is_empty());
 }
 
+/// keeper-silent: a stop is caught up with as much money as `--check-funding`
+/// asks for and hardly more. The keeper posts the anchors of up to 24 turns
+/// ahead of those it settles, and with a node of its own it posts sixty turns'
+/// between two looks at its wallets. It said that somebody else had its keys,
+/// and that its money was as good as gone.
+#[tokio::test(start_paused = true)]
+async fn fkc_pace_a_catch_up_with_enough_money_raises_no_alarm() {
+    for own in [false, true] {
+        let dir = format!("wylls-keeper-pace-funded-{own}-{}", std::process::id());
+        let store = std::env::temp_dir().join(dir);
+        let _ = std::fs::remove_dir_all(&store);
+        // (archived after two days, as World 4)
+        let mut r = Run::on(Some(store), 3, 67, 0, 0).await;
+        r.until(TURN * 6).await;
+        r.node.chain().own = own;
+        tokio::time::sleep(TURN * 200).await;
+        r.pay(FUNDED);
+        // (the keeper before this one wrote no balances down, as World 4's)
+        let journal = r.k.journal.as_ref().expect("a journal");
+        journal
+            .set_cursor(crate::health::SAMPLES_CURSOR, "")
+            .unwrap();
+        r.starts_again(RESTART).await;
+        (r.paid, r.said) = (false, vec![]);
+        let behind = r.catches_up(1, 12).await;
+        r.report(&format!("a stop of 200 turns, a node of its own: {own}"));
+        say(&format!("  turns behind, every 10 min: {behind:?}"));
+        for l in r.said.iter().filter(|l| l.contains("money")) {
+            say(&format!("  {l}"));
+        }
+        assert!(behind[behind.len() - 1] <= 1, "{behind:?}");
+        let word = |w: &str| r.said.iter().filter(|l| l.contains(w)).count();
+        assert_eq!((word("money critical"), word("money empty")), (0, 0));
+        assert!(word("money ok") > 0 && r.errors.is_empty());
+        r.pays_for_itself();
+    }
+}
+
 /// systemd starts a keeper that has died again after five seconds.
 const RESTART: Duration = Duration::from_secs(5);
+
+/// What each of the four funders holds in it.
+const FUNDED: u64 = 3_600_000_000;
 
 /// The keeper's process dies once a turn, each time ten seconds later in the
 /// turn: before its anchors are sent, while they are on their way, in the

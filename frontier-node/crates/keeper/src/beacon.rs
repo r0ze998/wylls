@@ -84,7 +84,7 @@ use crate::Tick;
 /// `PostAnchorMulti`'s region count (v1.2 §5.5, W1-E's tx-size test).
 pub const MULTI_MAX_REGIONS: usize = frontier_abi::budgets::MULTI_MAX_REGIONS;
 /// Bells one tick scans for anchors (catch-up after an outage).
-const SCAN_BELLS: u32 = 256;
+pub const SCAN_BELLS: u32 = 256;
 /// Anchor addresses the float scan reads per tick: 82 `getMultipleAccounts`
 /// of 100. The derived reach of a 48-h season, 16 regions, is 5,120 (52).
 const FLOAT_KEYS_PER_TICK: usize = 8_192;
@@ -906,6 +906,8 @@ impl BeaconDuty {
                 },
                 t.slot,
             );
+            let new = c.iter().filter(|r| missing.contains(r)).count();
+            engine.set_creates(&multi_key(b, i), new);
             waits |= engine.is_pending(&multi_key(b, i));
         }
         let lag = if self.contested_bells.contains(&b) {
@@ -1105,6 +1107,7 @@ impl BeaconDuty {
                 ) {
                     self.backfill_planned += 1;
                 }
+                engine.set_creates(&key, mask.count_ones() as usize);
                 waits |= engine.is_pending(&key);
             }
             if waits {
@@ -2196,6 +2199,44 @@ mod tests {
             assert_eq!(w.duty.next_bell, Some(6));
         }
 
+        /// keeper-silent: the keeper knows what each of its combined writes
+        /// takes: the rent of the anchors that are missing, not of all that
+        /// one could name. At the start of a pass and for older turns.
+        #[tokio::test]
+        async fn a_combined_anchor_takes_the_rent_of_what_is_missing() {
+            let mut w = Late::new();
+            let rent = fclient::rent::RentSysvar {
+                lamports_per_byte_year: 2_575,
+                exemption_threshold: 1.0,
+                burn_percent: 0,
+            };
+            w.engine.rent = Some(rent);
+            let one = rent
+                .minimum_balance(fclient::abi::size::BELL_ANCHOR)
+                .unwrap();
+            let takes = |w: &Late, bell: u32| -> u64 {
+                let keys = w.engine.pending_keys();
+                let of = |k: &&String| parse_multi_key(k).is_some_and(|m| m.0 == bell);
+                keys.iter().filter(of).map(|k| w.engine.front_of(k)).sum()
+            };
+            let at = |w: &Late, b: u32, r: u8| {
+                let d = testkit::bell_anchor(7, b, r, w.posted_at(b), 1);
+                let there = testkit::acct(w.addrs.program, d);
+                w.port.put(w.addrs.anchor(b, r), there);
+            };
+            let newest = LATE_NOW - 1;
+            for r in [0, 1, 2, 9] {
+                at(&w, newest, r);
+                at(&w, 3, r);
+            }
+            for before in [true, false] {
+                w.plan(5_000, before).await;
+            }
+            assert_eq!(takes(&w, newest - 1), 16 * one);
+            assert_eq!(takes(&w, newest), 12 * one);
+            assert_eq!((takes(&w, 2), takes(&w, 3)), (16 * one, 12 * one));
+        }
+
         /// keeper-pace: in a pass that may be slow (or while the feed cannot
         /// be read) the newest anchors wait for the feed, too.
         #[tokio::test]
@@ -2471,6 +2512,37 @@ mod tests {
             w.plan(5_003, true).await;
             w.plan(5_003, false).await;
             assert_eq!(w.waiting(), (12..24).collect::<Vec<u32>>());
+        }
+
+        /// keeper-silent: fifteen of a turn's anchors have landed and one was
+        /// lost on its way. The turn is not done: that one is asked for in
+        /// every pass until it is there. (Taken for done, it was found only
+        /// when a Province of that region came to wait for it.)
+        #[tokio::test]
+        async fn a_turn_is_posted_when_all_its_anchors_are() {
+            let mut w = Late::new();
+            w.post(0..LATE_NOW);
+            let (bell, region) = (LATE_NOW - 3, 5);
+            let lost = w.addrs.anchor(bell, region);
+            w.port.accounts.lock().unwrap().remove(&lost);
+            for slot in [5_000, 5_100] {
+                w.plan(slot, true).await;
+                w.plan(slot, false).await;
+                assert_eq!(w.duty.next_bell, Some(bell));
+                assert_eq!(w.waiting(), [bell]);
+                let keys = w.engine.pending_keys();
+                assert!(keys.contains(&anchor_key(bell, region)), "{keys:?}");
+                assert!(!keys.contains(&anchor_key(bell, region + 1)), "{keys:?}");
+                // (none of its writes lands)
+                for k in keys {
+                    w.engine.cancel(&k, CancelReason::SupersededNonce);
+                }
+            }
+            w.post([bell]);
+            w.plan(5_200, true).await;
+            w.plan(5_200, false).await;
+            assert_eq!(w.duty.next_bell, Some(LATE_NOW));
+            assert!(w.waiting().is_empty());
         }
 
         /// keeper-pace: the seeds of old bells, 16 at a time, the ones a duty
