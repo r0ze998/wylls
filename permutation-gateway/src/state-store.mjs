@@ -22,8 +22,12 @@ export function createStateStore(file) {
       this.state = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
       return this.state;
     },
-    /** Write `state` (and make it the live state). */
-    save(state = this.state) {
+    /**
+     * Write `state` (and make it the live state). `beforeReplace`: asked when the new copy is on the disk, right before it takes
+     * the file's place; a throw leaves the file as it is. For a writer that may have lost the file to another one while a slow disk
+     * held it up (workstreams/03-composability/mcp/src/player-turn.mjs). The gateway is its file's one writer, and asks nothing.
+     */
+    save(state = this.state, { beforeReplace = null } = {}) {
       if (!state) throw new Error('no season state to save');
       mkdirSync(path.dirname(file), { recursive: true });
       const tmp = `${file}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`;
@@ -33,6 +37,7 @@ export function createStateStore(file) {
           writeFileSync(fd, JSON.stringify(state, null, 2));
           fsyncSync(fd);
         } finally { closeSync(fd); }
+        beforeReplace?.();
         renameSync(tmp, file);
         const dir = openSync(path.dirname(file), 'r');
         try { fsyncSync(dir); } finally { closeSync(dir); }

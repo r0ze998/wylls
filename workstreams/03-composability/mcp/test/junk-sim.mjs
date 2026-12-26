@@ -53,7 +53,7 @@ export function socketlessServer({ time, gate = null, gatewayFetch = null, state
       [Symbol.asyncIterator]: pieces };
     const finish = [];
     const res = { statusCode: 0, headers: {}, text: '', writeHead(s, h = {}) { this.statusCode = s; Object.assign(this.headers, h); return this; }, setHeader(k, v) { this.headers[k] = v; },
-      once(e, f) { if (e === 'finish') finish.push(f); return this; }, on() { return this; }, end(c) { if (c) this.text += c; for (const f of finish) f(); } };
+      once(e, f) { if (e === 'finish') finish.push(f); return this; }, on() { return this; }, write(c) { this.text += c; return true; }, end(c) { if (c) this.text += c; for (const f of finish) f(); } };
     await handler(req, res);
     return { status: res.statusCode, headers: res.headers, body: res.text ? JSON.parse(res.text) : null };
   }

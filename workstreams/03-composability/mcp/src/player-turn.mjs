@@ -11,8 +11,10 @@
 // looks of another client was left behind: its program was ended, or stands still. Looks are counted, not seconds: when a
 // computer wakes from sleep, the client at work writes again before the other one has looked a dozen times. Should one that
 // stood still go on after all, its turn is another's by then: it writes no order down any more, and so sends none (`hold`).
+// Nor does what it was writing just then go over what the other one wrote: a copy takes the journal's place only in its
+// writer's turn (`guarded`), and what lies there half-written when a turn begins is taken away.
 // KEY-FREE, node built-ins only: the turn's file holds a process id, where that is one (`placeOf`), and that count.
-import { closeSync, mkdirSync, openSync, readFileSync, readlinkSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { hostname } from 'node:os';
 import path from 'node:path';
@@ -44,6 +46,8 @@ export function playerTurn(dir, { waitMs = TURN_WAIT_MS, beatMs = TURN_BEAT_MS, 
   const read = f => { try { return readFileSync(f, 'utf8'); } catch { return null; } };
   const remove = f => { try { unlinkSync(f); } catch { /* gone already */ } };
   const holds = () => mine !== null && read(file)?.startsWith(mine) === true;
+  /** Copies of the player's files that another client had begun when it was ended, or stood still: one that goes on finds its copy gone, and cannot put it over what is written from here on. */
+  const dropCopies = () => { for (const n of readdirSync(dir)) if (n.endsWith('.tmp') && FILES.some(f => n.startsWith(`${f}.`))) remove(path.join(dir, n)); };
 
   /** → what gives the turn back, or null: another client has it. */
   function take() {
@@ -78,8 +82,9 @@ export function playerTurn(dir, { waitMs = TURN_WAIT_MS, beatMs = TURN_BEAT_MS, 
   };
   return {
     hold,
-    // (asked after a write once more: a disk can take longer for one than the others wait, and they did not find in the file what was being written)
-    guarded(store) { const { save } = store; store.save = function guardedSave(...a) { hold(); const r = save.apply(this, a); hold(); return r; }; return store; },
+    // (a disk can take longer for a write than the others wait. So the turn is asked for before it; again when the copy is written, right before that takes the
+    //  file's place; and once more at its end, also when it failed: whoever lost the turn meanwhile hears that, and does not send what it has just written down)
+    guarded(store) { const { save } = store; store.save = function guardedSave(state) { hold(); try { return save.call(this, state, { beforeReplace: hold }); } finally { hold(); } }; return store; },
     async alone(fn, { since = Date.now(), go = () => {} } = {}) {
       mkdirSync(dir, { recursive: true, mode: 0o700 });
       let back = null;
@@ -90,7 +95,7 @@ export function playerTurn(dir, { waitMs = TURN_WAIT_MS, beatMs = TURN_BEAT_MS, 
         if (Date.now() - since >= waitMs) throw Object.assign(new Error('another client of this player on this computer (another window of your AI program, or another program) is in the middle of a call; nothing was done here: ask again in a moment'), { code: 'PlayerBusy', retryable: true });
         await new Promise(r => setTimeout(r, everyMs));
       }
-      try { return await fn({ changed: written() !== seen }); } finally { back(); }
+      try { dropCopies(); return await fn({ changed: written() !== seen }); } finally { back(); }
     },
   };
 }

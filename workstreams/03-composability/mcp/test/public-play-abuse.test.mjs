@@ -23,6 +23,8 @@
 //   J20 refused once or twice: such a newcomer, and its house, does not wait behind strangers that are refused again and again
 //   J21 the gate alone: how much of the newcomers' room a network gets, by how often it was refused, and for how long
 //   J22 the gate alone: how much of the tries that may reach the gateway newcomers leave to those who play
+//   J23 the gate alone: newcomers wait when the tries in flight fill the server, or their network, or its IPv6 /48: each of these is enough
+//   J24 the gate alone: a player that got in counts for its IPv6 /48 too
 //   J15 dry run: strangers can use up neither the whole server's day nor its playing places, and each caller's own limits hold
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -438,4 +440,34 @@ test('J22 the gate alone: of the tries that may reach the gateway newcomers leav
     return n;
   };
   assert.deepEqual([0, 1, 3].map(gone), [9, 6, 6]);
+});
+
+/** A gate at one moment, without the paces (they are not the subject). → `start(addr)`: the first try of a new player of that network, its ticket. */
+const doors = limits => {
+  const fast = { burst: 1_000, everySecs: 0.001 }, tool = PLAY_TOOLS.find(x => x.name === 'submit_signed_act'); let n = 0;
+  const g = new PlayGate({ mode: 'on', now: () => Date.UTC(2026, 11, 25, 3), anonymousWrites: true, limits: { sessionRate: fast, addressRate: fast, globalRate: fast, refusedPerAddress: fast, ...limits } });
+  return addr => g.admit({ sessionId: g.open(addr), addr, tool, player: who(6, ++n), principal: { kind: 'key' } });
+};
+const checked = { code: 'PlayRateLimited', message: /^other first tries are still being checked/ };
+test('J23 the gate alone: a newcomer waits when the places are full with tries in flight: the server\'s, its own network\'s, or its IPv6 /48\'s; each alone is enough', () => {
+  const home = (i, wide = 5) => `2001:db8:${wide}:${i}::/64`;
+  /** While tries of `held` are in flight `next` has to wait; `other` does not, nor does `next` once one of them is over. */
+  const waits = (what, start, held, next, other) => {
+    const tickets = held.map(start);
+    assert.throws(() => start(next), checked, what); if (other) start(other).refused();
+    tickets.at(-1).refused(); start(next).refused();
+  };
+  const small = doors({ maxSessions: 3 }); for (const a of ['198.51.100.1', '198.51.100.2']) small(a).accepted();
+  waits('two play, and one try holds the last place of the server', small, ['198.51.100.3'], '198.51.100.4', null);
+  waits('two tries of one /64, in a /48 that has room', doors(), [home(1), home(1)], home(1), home(2));
+  waits('six tries of one /48, none of whose /64 is full', doors(), [1, 2, 3, 4, 5, 6].map(i => home(i)), home(7), home(1, 6));
+});
+
+test('J24 the gate alone: once a player of an IPv6 /48 got in, a third of the refused tries of that /48 are forgotten, as all of its own network\'s are', () => {
+  const start = doors(), home = i => `2001:db8:7:${i.toString(16)}::/64`; let n = 0;
+  /** How many tries of others may be in flight while a newcomer of this network can still start one? */
+  const room = addr => { const held = []; try { for (;;) { start(addr).refused(); held.push(start(`198.51.100.${held.length + 1}`)); } } catch (e) { assert.match(e.message, checked.message); return held.length; } finally { for (const h of held) h.refused(); } };
+  for (let i = 0; i < 9; i++) start(home(++n)).refused({ fault: true });
+  const before = room(home(++n)); start(home(++n)).accepted();
+  assert.deepEqual([before, room(home(++n))], [2, 4]);
 });

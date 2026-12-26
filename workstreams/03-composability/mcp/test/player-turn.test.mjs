@@ -8,12 +8,15 @@
 //   T6 a call that takes long keeps its turn; one that hangs does not keep it for ever
 //   T7 a client that stood still finds its turn gone, and writes nothing more     T8 the turn is taken in one step
 //   T9 a store that writes in its own turn only, and asks once more when the write is done
+//   T10 a write of the real store that another client overtakes, at three moments: what that one wrote stays
+//   T11 what is left half-written when a turn begins is taken away, and nothing else
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import path from 'node:path';
 import { placeOf, playerTurn, TURN_BEAT_MS, TURN_LOOK_MS, TURN_LOOKS, TURN_WAIT_MS } from '../src/player-turn.mjs';
+import { createStateStore } from '../../../../permutation-gateway/src/state-store.mjs';
 
 const folder = async fn => { const dir = mkdtempSync(path.join(tmpdir(), 'mcp-turn-')); try { await fn(dir, path.join(dir, 'bridge.turn')); } finally { rmSync(dir, { recursive: true, force: true }); } };
 const nap = ms => new Promise(r => setTimeout(r, ms));
@@ -121,4 +124,35 @@ test('T9 a store that writes in its own turn only: not once the turn is gone, an
   assert.throws(() => store.save('no call'), lost);
   await a.alone(async () => { assert.equal(store.save('quick'), 'its state'); assert.throws(() => store.save('slow'), lost); assert.throws(() => store.save('late'), lost); });
   assert.deepEqual([wrote, readFileSync(file, 'utf8')], [['quick', 'slow'], others]);
+}));
+
+test('T10 a write that another client overtakes, wherever it stood still: what that one wrote stays, and the writer hears that its turn is gone', () => folder(async (root, _) => {
+  const real = () => createStateStore(path.join(root, 'x', 'state.json')), moments = {
+    // (each: when the other client goes on, in the middle of one write of the first one)
+    'before its copy is there': (store, overtaken) => { let had; Object.defineProperty(store, 'state', { get: () => { overtaken(); return had; }, set: v => { had = v; } }); return s => { had = s; store.save(); }; },
+    'while it writes its copy': (store, overtaken) => s => store.save({ ...s, toJSON: () => { overtaken(); return s; } }),
+    'when it has asked whether its copy may take the place, and the answer was yes': (store, overtaken, given) => { given.asked = overtaken; return s => store.save(s); },
+  };
+  for (const [when, prepare] of Object.entries(moments)) {
+    const dir = path.join(root, 'x'), file = path.join(dir, 'state.json'), store = real(), { save } = store, given = {};
+    store.save = function (state, o) { return save.call(this, state, { beforeReplace: () => { o.beforeReplace(); given.asked?.(); } }); };
+    const a = playerTurn(dir), others = [];
+    // (all of the other client's call is done before the first one goes on: it finds the turn left behind, takes it, reads and writes)
+    const overtaken = () => { if (others.length) return; for (const fn of [() => {}, () => writeFileSync(file, '{"by":"b"}')]) others.push(playerTurn(dir, { alive: () => false, everyMs: 1 }).alone(async () => fn())); };
+    await a.alone(async () => { a.guarded(store); store.save({ by: 'a' }); assert.equal(readFileSync(file, 'utf8'), '{\n  "by": "a"\n}');
+      const write = prepare(store, overtaken, given); assert.throws(() => write({ by: 'a', late: true }), { code: 'TurnLost' }, when); assert.equal(others.length, 2, when); });
+    await Promise.all(others);
+    assert.deepEqual([readFileSync(file, 'utf8'), readdirSync(dir)], ['{"by":"b"}', ['state.json']], when); rmSync(dir, { recursive: true });
+  }
+}));
+
+test('T11 a turn begins with taking away what another client left half-written of the player\'s files; everything else in the folder stays', () => folder(async (dir, file) => {
+  const half = ['state.json.4711.00ff00ff00ff00ff.tmp', 'state.json.4712.0123456789abcdef.tmp', 'devnet-budget.json.tmp', 'devnet-sigs.json.tmp', 'devnet-marches.json.tmp'];
+  // (keys are made outside a turn: a copy of one may be another window's, at work now; a folder of that name is nobody's copy)
+  const stay = ['state.json', 'state.json.kept', 'devnet-budget.json', 'wallet.json.tmp', 'session.json.4711.tmp', 'decisions.jsonl', 'HALT', 'notes.tmp'], a = playerTurn(dir);
+  mkdirSync(path.join(dir, 'state.json.tmp'));
+  for (let i = 0; i < 2; i++) {
+    for (const f of [...half, ...stay]) writeFileSync(path.join(dir, f), f);
+    assert.deepEqual(await a.alone(async () => readdirSync(dir).sort()), [...stay, 'state.json.tmp', path.basename(file)].sort(), `its call no. ${i + 1}`);
+  }
 }));
