@@ -83,10 +83,41 @@ test('what it cannot know it says, and never that it goes well', async () => {
   no(await both(new Error('fetch failed http://127.0.0.1:41240/h/status'), /^→ .*返事がありません/, /^→ .*does not answer/, 2)); no(await both(503, /^→ .*返事がありません/, /^→ .*does not answer/, 2));
 });
 
+test('a herald that reads nothing new: its numbers stand still, the keeper looks fresh on that clock, and it is said', async () => {
+  const r = await both({ ...report(), unreadSecs: 4 * 3600 }, /^→ .*240分間.*新しい/, /^→ .*nothing new for 240 minutes/, 2); assert.doesNotMatch(r.out + r.en, /順調です|goes well/);
+  await both({ ...report({ missing: 0, slowest: 0, days: 5 }), unreadSecs: 1000 }, /^→ .*新しい/, /^→ .*nothing new/, 2);
+  // a herald that does not know the field yet: the time up to which it knows everything
+  await both(report({ settling: { asOf: NOW - 3600 } }), /^→ .*60分間/, /^→ .*60 minutes/, 2);
+  assert.equal((await look({ ...report(), unreadSecs: 60 })).code, 0);
+  // the keeper's own file has its own time: then its word counts
+  const f = '/f'; const w = await look({ ...report({ missing: 700 }), unreadSecs: 7200 }, ['--file', f], { [f]: own() }); assert.equal(w.code, 0, w.out); assert.match(w.out, /残り612ターン/);
+});
+
+test('without the keeper\'s report: that it stands still or is too slow is known all the same', async () => {
+  const none = (o) => report({ ...o, keeper: { report: 'none', funding: undefined, settling: undefined } });
+  await both(none({ state: 'stopped', pace: 0 }), /^→ 止まっています。/, /^→ It stands still\. /, 2);
+  for (const pace of [5, 9]) await both(none({ pace }), /^→ 遅すぎます。/, /^→ It is too slow\. /, 2);
+  await both(none({ pace: null }), /お金は分かりません/, /money is not known/, 1);
+});
+
+test('a keeper that has just started counts no turn behind: the money is not judged by that', async () => {
+  // its first reports: nothing read yet, 0 turns behind, the days of an ordinary world
+  const early = (o) => { const r = report({ usable: 12, days: 4.6, ...o }); Object.assign(r.keeper.funding, { turnsBehind: 0, solTurnsBehind: 0 }); r.keeper.settling = { state: null, turn: null, settledThrough: null, lagTurns: null, lateProvinces: null, turnsPerHour: null }; return r; };
+  const r = await both(early(), /^→ まだ分かりません。.*動き始めたばかり/, /^→ Too early to say\. .*just started/, 1); assert.match(r.out, /残り12\.0 SOL/); assert.doesNotMatch(r.out, /日分|足ります/);
+  await both(early({ level: 'empty' }), /^→ お金が足りず/, /^→ Writes are waiting/, 2);
+  await both(early({ state: 'stopped', pace: 0 }), /^→ 止まっています。/, /^→ It stands still\. /, 2);
+});
+
+test('it is done, but the money is gone: that is said, not that all is well', async () => {
+  for (const [level, days] of [['empty', 0], ['critical', 0.4]]) await both(report({ missing: 0, slowest: 0, usable: 0.3, days, level }), /^→ 追いつきましたが、お金が/, /^→ It has caught up, but the money/, 2);
+  await both(report({ missing: 1, slowest: 30, late: 2, usable: 0.3, days: 0, level: 'empty' }), /お金が/, /the money/, 2);
+  assert.equal((await look(report({ missing: 0, slowest: 0, days: 5, level: 'low' }))).code, 0);
+});
+
 /** The keeper's own file: the same numbers, its own spelling. */
-const own = (o) => { const { settling: s, keeper: { funding: f } } = report(o); return JSON.stringify({ v: 1, at: NOW - (o?.age ?? 3), turn: s.turn,
+function own(o) { const { settling: s, keeper: { funding: f } } = report(o); return JSON.stringify({ v: 1, at: NOW - (o?.age ?? 3), turn: s.turn,
   funding: { level: f.level, unpaid_writes: 0, days_left: f.daysLeft, turns_behind: f.turnsBehind, sol_turns_behind: f.solTurnsBehind, sol_usable: f.solUsable, sol_short: 0 },
-  settling: { state: s.state, turn: s.turn, settled_through: s.settledThrough, lag_turns: s.lagTurns, provinces: 67, late_provinces: s.lateProvinces, worst: { province: '(2,-1)', settled_through: s.worst.settledThrough }, turns_per_hour: s.turnsPerHour } }); };
+  settling: { state: s.state, turn: s.turn, settled_through: s.settledThrough, lag_turns: s.lagTurns, provinces: 67, late_provinces: s.lateProvinces, worst: { province: '(2,-1)', settled_through: s.worst.settledThrough }, turns_per_hour: s.turnsPerHour } }); }
 test('with --file it reads the keeper\'s own file: for a herald that knows nothing of it', async () => {
   const f = '/made-up/keeper.journal.sqlite.health.json', at = ['--file', f], { settling: _s, keeper: _k, ...old } = report();
   const r = await both(old, /^→ 順調です。.*約12時間/, /^→ It goes well\. /, 0, at, { [f]: own() }); assert.match(r.out, /残り612ターン/); assert.match(r.out, /残り30\.0 SOL.*約21\.2 SOL/);
