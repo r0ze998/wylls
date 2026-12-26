@@ -84,6 +84,7 @@ use permutation_rules::hex::Hex;
 
 use crate::clusterfeed::{self, ClusterPort, StoreOpened};
 use crate::config::{FeedSource, KeeperConfig, PLAYABLE_LANE};
+use crate::engine::StepReport;
 use crate::journal::{Attempt, Journal};
 use crate::testkit::{self, put, FakeSigner};
 use crate::Keeper;
@@ -344,11 +345,27 @@ struct Chain {
     /// read of the history and of the provinces; how many there were.
     flaky: HashSet<Address>,
     reads: u64,
+    /// How much later than usual every transaction lands.
+    slow: Duration,
     /// When each anchor landed, by turn and region.
     opened: Vec<((u32, u8), Duration)>,
 }
 
 impl Chain {
+    /// The marches that wait for their Reveal, once the turn opened last has
+    /// all its anchors.
+    fn unrevealed(&self) -> usize {
+        let Some(&((turn, _), _)) = self.opened.last() else {
+            return 0;
+        };
+        let anchors = self.opened.iter().filter(|o| o.0 .0 == turn);
+        if anchors.count() < usize::from(abi::REGIONS) {
+            return 0;
+        }
+        let waits = |m: &&March| m.left && m.arrive == turn && m.revealed.is_none();
+        self.marches.iter().filter(waits).count()
+    }
+
     /// Takes in every transaction whose time has come. (The orders of the
     /// next two turns are made already: a march's plan is in the keeper's
     /// journal before the march has left.)
@@ -1127,7 +1144,8 @@ impl Chain {
                 }
                 if arrives && !self.landed.contains_key(&sig) {
                     self.sent += 1;
-                    let at = now + Duration::from_millis(self.rng.gen_range(600..2_600));
+                    let takes = Duration::from_millis(self.rng.gen_range(600..2_600));
+                    let at = now + self.slow + takes;
                     self.flying.insert((at, self.sent), (t, wire));
                 }
                 json!(sig.to_string())
@@ -1429,6 +1447,7 @@ fn chain(n: usize, orders: u32, marching: u32, age: u32, archive_after: i64) -> 
         refuses: Duration::ZERO,
         flaky: HashSet::new(),
         reads: 0,
+        slow: Duration::ZERO,
         opened: vec![],
     }
 }
@@ -1635,15 +1654,41 @@ impl Run {
         }
     }
 
+    /// Ticks until all anchors of a turn are on chain and its marches wait for
+    /// their Reveals. The pass ends there, whatever it was doing.
+    async fn opens_a_turn(&mut self) {
+        let node = self.node.clone();
+        let opened = async {
+            loop {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                let mut c = node.chain();
+                c.advance();
+                if c.unrevealed() > 0 {
+                    return;
+                }
+            }
+        };
+        let last = self.node.now() + TURN * 6;
+        tokio::select! {
+            () = opened => {}
+            () = self.until(last) => panic!("no window was opened"),
+        }
+    }
+
     /// The keeper's process dies at `at`, in the middle of whatever it does
-    /// then, and `gone` later another one starts from its journal and from the
-    /// history it has kept.
+    /// then, and `gone` later another one starts.
     async fn dies(&mut self, at: Duration, gone: Duration) {
         let left = at.saturating_sub(self.node.now());
         let over = tokio::time::timeout(left, self.until(at + TURN)).await;
         assert!(over.is_err(), "it was to die at {at:?}");
         self.trace();
         crate::clock::trace(format!("DIES, held {:?}", self.k.engine.held_keys()));
+        self.starts_again(gone).await;
+    }
+
+    /// Another process starts `gone` from now, from the last one's journal and
+    /// from the history that one has kept.
+    async fn starts_again(&mut self, gone: Duration) {
         let journal = self.k.journal.take().expect("a journal");
         self.k.port.feed = None; // (its files are closed)
         tokio::time::sleep(gone).await;
@@ -1982,6 +2027,8 @@ async fn fkc_pace_a_stop_of_100_turns_is_caught_up() {
         r.apart
     ));
     assert!(behind[took] <= 2, "{behind:?}");
+    // (one that opened windows only once in a pass took 40 and more)
+    assert!(took < 38, "{behind:?}");
     // (no province waits until the others are done)
     assert!(r.apart <= 75, "{}", r.apart);
     r.check();
@@ -2074,6 +2121,55 @@ async fn fkc_pace_a_catch_up_on_a_failing_node_loses_no_march() {
     let reads = r.node.chain().reads;
     assert!(reads > 3, "{reads}");
     r.check();
+}
+
+/// Every transaction lands twelve seconds later than usual, as in a busy hour
+/// of the real chain: the keeper has sent most of them twice by then, and looks
+/// for an anchor longer than it usually takes. It keeps up, catches up a stop
+/// of ten turns, and no march is lost.
+#[tokio::test(start_paused = true)]
+async fn fkc_pace_late_landings_lose_no_march() {
+    let mut r = Run::start(67, ORDERS).await;
+    r.node.chain().slow = Duration::from_secs(12);
+    r.until(TURN * 6).await;
+    tokio::time::sleep(TURN * 10).await;
+    let behind = r.catches_up(2, 4).await;
+    r.until(r.node.now() + TURN * 3).await;
+    r.report("67 provinces, a stop of 10 turns, every transaction 12 s late");
+    say(&format!("  turns behind, every 10 min: {behind:?}"));
+    assert!(behind[behind.len() - 1] <= 2, "{behind:?}");
+    r.check();
+}
+
+/// Windows are open when a part of a pass ends: their anchors landed after the
+/// keeper had looked for them, or its process died and another one, which has
+/// read nothing yet, has just begun. Their marches are revealed before the next
+/// part begins, with what the keeper knows, and nothing else goes out.
+#[tokio::test(start_paused = true)]
+async fn fkc_pace_open_windows_are_served_between_the_parts_of_a_pass() {
+    for again in [false, true] {
+        let mut r = Run::mortal("between", 0).await;
+        r.until(TURN * 3).await;
+        r.opens_a_turn().await;
+        if again {
+            r.starts_again(RESTART).await;
+        }
+        let tries = |r: &Run| -> usize {
+            let c = r.node.chain();
+            c.marches.iter().map(|m| m.tries.len()).sum()
+        };
+        let before = tries(&r);
+        let now = r.k.port.clock().await.unwrap();
+        let mut did = StepReport::default();
+        let served = r.k.marches_between(now.slot, now.unix_timestamp, &mut did);
+        served.await.unwrap();
+        assert_eq!(r.node.chain().unrevealed(), 0, "{again}");
+        assert!(did.sent > 0, "{again}");
+        assert_eq!(did.sent, tries(&r) - before, "{again}");
+        // (all other writes of a new process wait until it has read the rest)
+        assert_eq!(r.k.engine.feed_writes_allowed(), !again);
+        r.check();
+    }
 }
 
 /// systemd starts a keeper that has died again after five seconds.

@@ -26,15 +26,15 @@
 //! from there: the poller's continuity check (findex G2: the node's
 //! history must still reach the stored last signature with nothing in
 //! between), so a stored tip the node does not hold (pruned, another
-//! cluster, a forged or damaged store) is a detected gap. That is one
-//! listing ([`RpcPoll::check`]); the tail is fetched when a reader has come
-//! to the end of what was stored (keeper-marches: the keeper first reveals
-//! the marches the last one left, `Keeper::left_open`). Then — and when
+//! cluster, a forged or damaged store) is a detected gap. Then — and when
 //! the store cannot be read back or does not check (program, numbering,
 //! cursor ↔ last record) — the store is moved aside to
 //! `<dir>.discarded-<unix ms>` (never deleted) and the keeper does today's
 //! full read into a fresh store. A missing store is a first start: today's
-//! full read.
+//! full read. The check is one listing ([`RpcPoll::check`]); the tail is
+//! fetched once a reader has come to the end of what was stored
+//! (keeper-marches: before that the keeper reveals the marches the last one
+//! left open, `Keeper::left_open`).
 //!
 //! **A full read in chunks (keeper-firstread-chunk).** One poll fetches at
 //! most `feed_pull_max` transactions (default 500; findex

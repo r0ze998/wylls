@@ -21,7 +21,7 @@ use std::path::Path;
 const PREFIXES: [&str; 4] = ["tg6_", "fkc_", "v290_", "test_gaps_6_"];
 
 /// Every lib test the filter selects (module path as `cargo test` prints it).
-const SELECTED: [&str; 103] = [
+const SELECTED: [&str; 106] = [
     "engine::tests::tg6_hundred_send_pass_refreshes_every_16_sends",
     "engine::tests::tg6_send_pass_refreshes_after_15_seconds",
     "engine::tests::tg6_sent_reveal_requests_32000_cu_per_lane",
@@ -85,6 +85,7 @@ const SELECTED: [&str; 103] = [
     "tests::fkc_marches_a_lost_anchor_goes_out_again_in_the_same_pass",
     "tests::fkc_pace_the_last_send_of_a_pass_posts_no_anchor",
     "tests::fkc_loud_a_restart_is_no_reason_for_a_warning",
+    "tests::fkc_marches_a_reveal_goes_on_after_a_restart",
     // keeper-pace: the whole keeper against a model of the public node
     "pace::fkc_pace_67_provinces_are_settled_every_turn",
     "pace::fkc_pace_a_stop_of_100_turns_is_caught_up",
@@ -115,6 +116,8 @@ const SELECTED: [&str; 103] = [
     "pace::fkc_pace_a_keeper_that_dies_in_a_window_reveals_its_marches",
     "pace::fkc_pace_a_catch_up_in_which_the_keeper_dies_loses_no_march",
     "pace::fkc_pace_the_stored_history_comes_before_the_rest",
+    "pace::fkc_pace_late_landings_lose_no_march",
+    "pace::fkc_pace_open_windows_are_served_between_the_parts_of_a_pass",
     "expeditions::tests::fkc_exp_a_march_is_revealed_while_its_home_is_behind",
     "expeditions::tests::fkc_exp_marches_of_one_nation_take_their_places_in_order",
     "expeditions::tests::fkc_exp_the_four_places_go_to_the_four_largest",

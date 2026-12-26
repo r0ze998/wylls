@@ -1155,7 +1155,7 @@ impl BeaconDuty {
         let float_to = self.float_scan.map_or(0, |(_, to)| to);
         unknown.sort_by_key(|k| (!self.seeds_waited.contains(k), k.0 < float_to, *k));
         let scanning = self.scanning();
-        let mut looked: (Vec<(u32, u8)>, Vec<(u32, u8)>) = Default::default();
+        let (mut named, mut all) = (vec![], vec![]);
         for (b, r) in unknown {
             let (old, waited) = (b < float_to, self.seeds_waited.contains(&(b, r)));
             let first = t.polled() && !behind;
@@ -1163,7 +1163,7 @@ impl BeaconDuty {
                 continue;
             }
             if self.journal_checked.insert((b, r)) {
-                looked.0.push((b, r));
+                named.push((b, r));
                 // First the nonces this keeper's journal names.
                 let ns: Vec<u8> = journal
                     .and_then(|j| j.object_keys_with_prefix(&format!("seed:{b}:{r}:")).ok())
@@ -1190,7 +1190,7 @@ impl BeaconDuty {
                 // any keeper's cache counts, so look at all 256 nonces.
                 probe_budget -= 256;
                 self.probed.insert((b, r));
-                looked.1.push((b, r));
+                all.push((b, r));
                 want.extend((0..=255).map(|n| ((b, r), n)));
             }
         }
@@ -1204,8 +1204,8 @@ impl BeaconDuty {
                 Err(e) => {
                     // (not looked at: once more. As if the journal named none,
                     // each of them was then asked for with all 256 nonces.)
-                    self.journal_checked.retain(|k| !looked.0.contains(k));
-                    self.probed.retain(|k| !looked.1.contains(k));
+                    self.journal_checked.retain(|k| !named.contains(k));
+                    self.probed.retain(|k| !all.contains(k));
                     return Err(e);
                 }
             };

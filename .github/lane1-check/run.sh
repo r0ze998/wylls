@@ -46,24 +46,26 @@ case $1 in
       cargo test --locked -p keeper --lib -- --exact "pace::$t" --nocapture > "$out/$t.$n" 2>&1 &
     done; done; wait
     for f in "$out"/*; do echo "##### $f"; grep -A2 -E "passes, p50|marches: |turns behind|the slowest|^test |panicked" "$f" | cut -c1-900; done ;;
-  dies-*) # <times>: the keeper dies in the middle of a pass and another one starts
-    cargo test --locked -p keeper --lib --no-run || exit 1
+  dies-*) # <times>[p]: the keeper dies in the middle of a pass and another one starts (p: the build of World 4)
+    times=${1#dies-}; f=(); [[ $times == *p ]] && f=(--features playable-lane); times=${times%p}
+    cargo test --locked -p keeper "${f[@]}" --lib --no-run || exit 1
     out=$RUNNER_TEMP/said; mkdir -p "$out"; a=0; b=0; c=0
-    for n in $(seq "${1#dies-}"); do for t in fkc_pace_a_keeper_that_dies_in_a_window_reveals_its_marches \
+    for n in $(seq "$times"); do for t in fkc_pace_a_keeper_that_dies_in_a_window_reveals_its_marches \
       fkc_pace_a_catch_up_in_which_the_keeper_dies_loses_no_march; do
       while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n; done
-      ( s=$SECONDS; cargo test --locked -p keeper --lib -- --exact "pace::$t" --nocapture > "$out/$t.$n" 2>&1; echo "exit $? after $((SECONDS - s)) s" >> "$out/$t.$n" ) &
+      ( s=$SECONDS; cargo test --locked -p keeper "${f[@]}" --lib -- --exact "pace::$t" --nocapture > "$out/$t.$n" 2>&1; echo "exit $? after $((SECONDS - s)) s" >> "$out/$t.$n" ) &
     done; done; wait
     for f in "$out"/*; do echo "##### $f"; grep -vE '^ *(Compiling|Finished|Running)|^$|^running|RUST_BACKTRACE|^march [0-9]' "$f" | cut -c1-1500; done ;;
-  losttrace-*) # <times>: the catch-up in which the keeper dies, traced; the first two runs that lose a march in full
-    cargo test --locked -p keeper --lib --no-run || exit 1
+  losttrace-*) # <times>[p]: the catch-up in which the keeper dies, traced; the first four runs that lose a march in full
+    times=${1#losttrace-}; f=(); [[ $times == *p ]] && f=(--features playable-lane); times=${times%p}
+    cargo test --locked -p keeper "${f[@]}" --lib --no-run || exit 1
     out=$RUNNER_TEMP/said; mkdir -p "$out"; a=0; b=0; c=0; t=fkc_pace_a_catch_up_in_which_the_keeper_dies_loses_no_march
-    for n in $(seq "${1#losttrace-}"); do
+    for n in $(seq "$times"); do
       while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n; done
-      cargo test --locked -p keeper --lib -- --exact "pace::$t" --nocapture 2>&1 | grep -vE 'throttled|money ok|^ *(Compiling|Finished|Running)' > "$out/$n" &
+      cargo test --locked -p keeper "${f[@]}" --lib -- --exact "pace::$t" --nocapture 2>&1 | grep -vE 'throttled|money ok|^ *(Compiling|Finished|Running)' > "$out/$n" &
     done; wait
     grep -HE "^test |  marches: |the slowest: march|turns behind" "$out"/* | cut -c1-600
-    grep -lE "and [1-9][0-9]* lost" "$out"/* | head -2 | while read -r f; do echo "##### $f"; cut -c1-700 "$f"; done ;;
+    grep -lE "and [1-9][0-9]* lost" "$out"/* | head -4 | while read -r x; do echo "##### $x"; cut -c1-700 "$x"; done ;;
   trace-*) # <times>: what a keeper does after a restart, step by step
     cargo test --locked -p keeper --lib --no-run || exit 1
     a=0; b=0; c=0
