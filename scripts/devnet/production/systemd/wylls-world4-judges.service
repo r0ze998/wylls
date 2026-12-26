@@ -1,0 +1,75 @@
+# wylls-world4-judges.service — PRODUCTION TEMPLATE (p1-vps-migration-blockers). WORLD 4's off-chain judges
+# (permutation-gateway/src/frontier/devnet-world4-judges.mjs, docs/frontier/devnet/WORLD4-JUDGES.md): flag keeps from
+# the herald on loopback, the research records / Season / inner Provinces from the RPC (reads only: no key, no
+# transaction). Install this unit INSTEAD OF wylls-world-goals.service on a host that serves world 4 (Conflicts=: both
+# write /var/lib/wylls/world-goals/answer.json, the file the gateway's --world-goals-file serves; this one appends
+# archive-w4.jsonl, world 3's judge archive.jsonl).
+# RPC: primary first, then the fallback (--rpc repeated; an empty WYLLS_RPC_FALLBACK = no fallback). --cluster devnet:
+# every URL is asked its genesis hash before its first read and is never read when it is another chain. The URLs come
+# from /etc/wylls/credentials/rpc.env (root 0400, read by systemd before the user switch); errors name `rpc #n`.
+# --program: a herald of another program (world 3's) is refused. Lint: node scripts/devnet/production/unit-lint.mjs
+[Unit]
+Description=WYLLS devnet world 4 judges (flag keeps, science, marker)
+Documentation=file:///opt/wylls/current/src/docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md
+After=network-online.target wylls-herald.service
+Conflicts=wylls-world-goals.service
+Wants=network-online.target
+# a crash loop stops after 5 starts in 600 s and fires the alert unit (needs a person)
+StartLimitIntervalSec=600
+StartLimitBurst=5
+OnFailure=wylls-alert@%n.service
+X-Wylls-Runtime=node
+X-Wylls-Shares-State=group
+
+[Service]
+Type=simple
+User=wylls-goals
+Group=wylls
+EnvironmentFile=/etc/wylls/world.env
+EnvironmentFile=/etc/wylls/credentials/rpc.env
+EnvironmentFile=/etc/wylls/world-goals.env
+StateDirectory=wylls/world-goals
+StateDirectoryMode=0750
+LogsDirectory=wylls/world-goals
+WorkingDirectory=/opt/wylls/current/src
+ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA256SUMS
+ExecStart=/opt/wylls/current/node/bin/node /opt/wylls/current/src/permutation-gateway/src/frontier/devnet-world4-judges.mjs --herald http://127.0.0.1:${HERALD_PORT} --rpc ${WYLLS_RPC_PRIMARY} --rpc ${WYLLS_RPC_FALLBACK} --cluster devnet --program ${WYLLS_PROGRAM} --dir /var/lib/wylls/world-goals --every-ms ${GOALS_EVERY_MS}
+# StateDirectoryMode 0750 + UMask 0027 let group wylls (the gateway) read answer.json; nothing in it is secret.
+Restart=always
+RestartSec=30
+TimeoutStopSec=30
+KillMode=control-group
+# --- resource limits ---
+LimitNOFILE=4096
+MemoryMax=512M
+TasksMax=64
+CPUQuota=50%
+# --- hardening (systemd.exec(5)); keep in step with HARDENING in unit-lint.mjs ---
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0027
+# MemoryDenyWriteExecute stays OFF: Node.js (V8 JIT) needs writable+executable pages.
+
+[Install]
+WantedBy=multi-user.target

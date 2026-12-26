@@ -1,0 +1,10 @@
+# Build host, sha256 and raw size of frontier-v3.wasm (the S1 rules, `scripts/build-wasm.sh --s1`) as each host
+# builds it from the committed source (toolchain 1.95.0). See the "Cross-host bytes" note in that script; consumed
+# only by --check. aarch64-apple-darwin built the committed module (2026-10-26, from main 79c80684's sources; --check
+# reproduced it byte for byte). x86_64-unknown-linux-gnu is the GitHub runner, taken from the log of CI run
+# 40240862639 (job 121312134735, PR #13 at 239a4e05) for the same source.
+# (2026-11-25, PR #232 research: Holding.research in net_rate) both lines rebuilt; the Linux line from CI run
+# 45521887801 (job 138895538594) for the same source.
+# (2026-12-18, world4-centre, ⑭ R2 page flag) adds the S1-only centre-aware exports generate_province_in / plan_path_in / path_cost_in; the Linux line comes from the PR's first CI run.
+aarch64-apple-darwin d9a1babf346d8a9ac8f0b8663e456943efe5ea4b38eb9f4dc1e01aa22f6e59e9 218402
+x86_64-unknown-linux-gnu 2574df2a634b3e0e968fec8bf22724e5f418d9dc03aac95d4dc18385db98b465 218364

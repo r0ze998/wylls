@@ -1,0 +1,32 @@
+# The nightly smoke (M1 contract §11 W5-B, §12 Gate W6: three consecutive
+# nights green): test key, 100 bots x 1 game day at 100x, the second stack
+# instance on ports 41500-41599 (§10.3 "base + 500"), with the adversary
+# schedule (every frontier_hold shape once). scripts/m1-nightly.sh runs it.
+# integ-W6 (W6-C R1): the fleet runs with the in-process day's pacing
+# (`--day0-share 1 --eager-personas` through W6-A's `eager_bots`), so a
+# nightly marches and every persona reaches its test.
+run_id = "nightly"
+mode = "accel"
+beacon = "test-key"
+scale = 100
+preseason_scale = 2000
+days = 1
+drain_bells = 26
+bots = 100
+bot_seed = 1
+eager_bots = true
+season_id = 7
+base_port = 41500
+g0 = 1785542400
+
+# M1 exit U4: each keeper's beneficiary signs ClaimDefence and pays its fee
+# (§5.12); the stack airdrops it this much at start (the default, 1 SOL =
+# 50 x the keeper's per-write spend cap). Unfunded, no claim ever landed.
+[pools]
+beneficiary_lamports = 1000000000
+
+[chaos]
+enabled = false
+
+[adversary]
+enabled = true

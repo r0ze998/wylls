@@ -1,0 +1,2 @@
+# doc-links baseline: broken repository links in Markdown that predate scripts/ci/doc-links.mjs (test-gaps-23).
+# One "file<TAB>target" per line. Fix a link → remove its line (a stale line fails the check). Never add lines by hand.

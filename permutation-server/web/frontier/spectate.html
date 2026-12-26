@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#10221f">
+  <title data-i18n>観戦 — Wylls</title>
+  <link rel="icon" href="art/ui/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="frontier.css">
+  <link rel="stylesheet" href="people/leaders.css">
+  <link rel="stylesheet" href="conquest-hand.css">
+</head>
+<body data-mode="spectate" data-drawer="closed">
+<header class="topbar" id="topbar">
+  <div class="plaque strip-side strip-l">
+    <a class="brand" href="./" aria-label="Wylls" data-i18n-attr="aria-label"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 1000 1000" width="30" height="30" class="emblem" aria-hidden="true" focusable="false"><rect width="1000" height="1000" rx="180" fill="#0a0a0a"/><polygon fill="#ffffff" points="148,292 252,259 401,733 297,766"/><polygon fill="#ffffff" points="449,331 550,368 402,768 301,731"/><polygon fill="#ffffff" points="551,331 450,368 598,768 699,731"/><polygon fill="#ff2d2d" points="748,258 852,291 703,766 598,733"/></svg></span><span class="brand-name" data-i18n>Wylls</span></a>
+    <span class="crest-chip" id="faction-chip" hidden></span>
+    <span class="res-strip" id="res-strip" hidden></span>
+  </div>
+  <button type="button" class="dial" id="bell-pill" data-act="dial" data-urgency="calm" aria-haspopup="dialog" aria-expanded="false" aria-label="ターンと残り時間" data-i18n-attr="aria-label">
+    <svg class="dial-ring" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><circle class="dial-track" cx="50" cy="50" r="45"/><circle class="dial-arc" id="bell-fill" cx="50" cy="50" r="45" pathLength="100"/></svg>
+    <span class="dial-text" id="bell-chip" aria-live="off">—</span>
+    <span class="dial-top" aria-hidden="true"><svg class="ic dial-bell" aria-hidden="true" focusable="false"><use href="art/ui/icons.svg#bell"/></svg><svg class="ic dial-mark dial-mark-warn" aria-hidden="true" focusable="false"><use href="art/ui/icons.svg#hourglass"/></svg><svg class="ic dial-mark dial-mark-crit" aria-hidden="true" focusable="false"><use href="art/ui/icons.svg#alert"/></svg></span>
+  </button>
+  <div class="plaque strip-side strip-r">
+    <button type="button" class="next-btn" id="attn-pill" data-act="attn" hidden></button>
+    <button type="button" class="hud-btn next-steps" id="next-steps" data-act="guide-open" hidden><svg class="ic" aria-hidden="true" focusable="false"><use href="art/ui/icons.svg#list"/></svg></button>
+    <span class="quota" id="quota-chip" hidden></span>
+    <button type="button" class="hud-btn" id="sound-btn" data-act="sound" data-on="false" hidden><svg class="ic sound-on" aria-hidden="true" focusable="false"><use href="art/ui/icons.svg#speaker"/></svg><svg class="ic sound-off" aria-hidden="true" focusable="false"><use href="art/ui/icons.svg#speaker-off"/></svg></button>
+    <span class="lang-box" id="lang-box"></span>
+  </div>
+</header>
+<p class="banner" id="stale-banner" role="status" hidden></p>
+<p class="banner error" id="error-line" role="alert" hidden></p>
+<main id="frontier">
+  <h1 class="visually-hidden" data-i18n>辺境の地図</h1>
+  <div class="map-clip" id="map-clip" aria-hidden="true"><div class="map-stage" id="map-stage"><canvas class="map-ground" id="map-ground"></canvas></div><div class="map-dress" id="map-dress"></div></div>
+  <canvas id="frontier-map" tabindex="0" aria-label="辺境の地図：矢印キーで移動、＋と－で拡大縮小、M で全体図、Enter で中央の州を選択" aria-describedby="map-summary" data-i18n-attr="aria-label"></canvas>
+  <p class="map-summary visually-hidden" id="map-summary" aria-live="polite"></p>
+  <div class="map-tip" id="map-tip" role="tooltip" hidden></div>
+  <div class="hud-tl" id="hud-tl">
+    <div class="search-row">
+      <button type="button" class="hud-btn" id="search-btn" data-act="search-toggle" aria-expanded="false" aria-controls="map-search" aria-label="地図を探す" data-i18n-attr="aria-label"><svg class="ic" aria-hidden="true" focusable="false"><use href="art/ui/icons.svg#search"/></svg></button>
+      <form class="map-search" id="map-search" role="search" data-form="map-search" hidden>
+        <input type="search" id="map-search-q" name="q" autocomplete="off" placeholder="州・国・領主を探す" aria-label="地図を探す（州の座標、国、領主の名前）" data-i18n-attr="placeholder aria-label">
+        <div class="search-results" id="map-search-results"></div>
+      </form>
+    </div>
+    <div class="objective" id="objective" hidden></div>
+  </div>
+  <div class="feed" id="feed"></div>
+  <div class="visually-hidden" id="feed-say" aria-live="polite"></div>
+  <p class="bell-toll" id="bell-toll" aria-hidden="true"></p>
+  <aside class="rail" id="rail" aria-label="村と行動" data-i18n-attr="aria-label"></aside>
+  <div class="minimap" id="minimap">
+    <div class="lenses" id="lenses" role="group" aria-label="地図の表示" data-i18n-attr="aria-label"></div>
+    <canvas id="minimap-canvas" role="img" aria-label="世界の小さな地図：押すとその場所へ移動します" data-i18n-attr="aria-label"></canvas>
+  </div>
+  <section class="panel" id="panel" aria-labelledby="panel-title" data-drawer="closed">
+    <div class="panel-head">
+      <span class="panel-ic" id="panel-ic" aria-hidden="true"></span>
+      <h2 id="panel-title" data-i18n>観戦</h2>
+      <button type="button" class="hud-btn panel-close" data-act="drawer-close" aria-label="閉じる" data-i18n-attr="aria-label"><svg class="ic" aria-hidden="true" focusable="false"><use href="art/ui/icons.svg#close"/></svg></button>
+    </div>
+    <p id="season-status">—</p>
+    <div id="panel-body"></div>
+  </section>
+</main>
+<nav class="tabs" aria-label="画面" data-i18n-attr="aria-label">
+  <a class="tab" href="./"><svg class="ic" aria-hidden="true" focusable="false"><use href="art/ui/icons.svg#banner"/></svg><span class="tab-label" data-i18n>参加する</span></a>
+  <a class="tab" href="practice.html"><svg class="ic" aria-hidden="true" focusable="false"><use href="art/ui/icons.svg#swords"/></svg><span class="tab-label" data-i18n>練習</span></a>
+  <a class="tab" href="spectate.html" aria-current="page" data-act="drawer-open"><svg class="ic" aria-hidden="true" focusable="false"><use href="art/ui/icons.svg#eye"/></svg><span class="tab-label" data-i18n>観戦</span></a>
+</nav>
+<div class="intro" id="intro" role="dialog" aria-modal="true" aria-labelledby="intro-title" hidden></div>
+<link rel="stylesheet" href="conquest-readable.css">
+<link rel="stylesheet" href="spectate-clean.css">
+<script type="module" src="spectate-clean.mjs"></script>
+<script type="module" src="app.mjs"></script>
+</body>
+</html>

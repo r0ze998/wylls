@@ -1,0 +1,52 @@
+[package]
+name = "fclient"
+description = "Frontier off-chain spine: ABI glue, addresses, instruction builders, decoders, PS2 logs, fees, transactions, RPC, beacons, seals, game clock, payer pools (M1 contract §8.1)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+permutation-rules.workspace = true
+# integ-W4 review: the shared ClashInput builder (`clash_model`) reads the
+# ABI's entry codec (herald, verifier; a workspace path crate).
+frontier-abi.workspace = true
+solana-address.workspace = true
+solana-hash.workspace = true
+solana-instruction.workspace = true
+solana-keypair.workspace = true
+solana-message.workspace = true
+solana-signature.workspace = true
+solana-signer.workspace = true
+solana-transaction.workspace = true
+blstrs.workspace = true
+group.workspace = true
+ark-ff.workspace = true
+ark-ec.workspace = true
+ark-bls12-381.workspace = true
+tlock.workspace = true
+sha2.workspace = true
+hex.workspace = true
+bincode.workspace = true
+wincode.workspace = true
+base64.workspace = true
+serde_json.workspace = true
+rand.workspace = true
+tokio.workspace = true
+
+[features]
+default = []
+# Shared read-only same-response account snapshots; no startup or new dependencies.
+snapshot = []
+# Separate typed PS2/PSW1 reader. Never changes the legacy PS2 parser.
+wide-records-experimental = ["frontier-abi/world-index-experimental"]
+# Explicit unsigned message construction for the separate host-only dispatch
+# revision. No signing, admission, relay activation or deployed program claim.
+expedition-dispatch-experimental = ["wide-records-experimental"]
+# The conquest kinds 12-17 of the same host-only dispatch revision (frontier-abi
+# `conquest-dispatch-experimental`; docs/integration/CLAUDE-CONQUEST-DISPATCH-KINDS-20261111.md).
+# Unsigned message construction only. Off by default: without it no conquest kind exists here.
+conquest-dispatch-experimental = ["expedition-dispatch-experimental", "frontier-abi/conquest-dispatch-experimental"]
+
+[dev-dependencies]

@@ -1,0 +1,161 @@
+# Play on devnet (for players, a test)
+
+> **World 4 is closed today (2026-12-25).** It exists on devnet, but it has no public address, and no opening date is set.
+> You cannot join from outside yet. This page describes how it works once it opens. What you can play now, without a
+> wallet: the demo in your browser, [PLAY-DEMO.md](PLAY-DEMO.md).
+
+Wylls runs on Solana **devnet**, a test network. The SOL used there has no value, nothing in the world has money value and
+there are no prizes. The world may stop or start over without notice; the page says so too, on the nation choice and at the
+foot of **More**.
+Japanese: [PLAY-DEVNET.ja.md](PLAY-DEVNET.ja.md). To play on your own Mac only, see [PLAY-LOCAL.md](PLAY-LOCAL.md).
+
+| | |
+|---|---|
+| Network | Solana devnet (not mainnet) |
+| World | World 4, created on 2026-12-20. Program `Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes` |
+| Can be joined from | **not open yet**; no date is set |
+| World length | it does not end; you can join at any time once it is open |
+| One turn | 10 minutes of real time. There is no fast clock |
+| What you need | a browser. A wallet is optional (§1, §2) |
+
+World 3, the world before it (program `GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr`), cannot be opened from outside today
+either.
+
+The rules below were read from World 4's own record on devnet, and the page's words from the code on `main`, on 2026-12-25.
+Where the running page and this guide differ, believe the page.
+
+## 1. The page's address, and starting without a wallet
+
+There is no address today. When there is one, it will be in this repository's [README](../../README.md#world4); where else
+it will be announced is not decided yet. A page with the game on it ends with `/frontier/frontier/` and shows the title and
+the six nations.
+
+**Starting without a wallet.** If your browser has no wallet, or you came from the demo, the nation card has a working
+"Join <nation>" at once. This works only while the operator pays for joining, as World 4's settings do.
+
+- The browser makes your key and keeps it: "This browser makes your key and keeps it. Open this page in the same browser to
+  carry on."
+- **There is no backup.** The same browser is the same village. If you clear the site's data, or use another browser or
+  device, that village cannot be reached again. Safari also deletes the key by itself when you have not tapped or
+  clicked anything on the site for 7 days.
+- **Do not start in a private window.** The page usually lets you, but the key is deleted when you close the window, and
+  you cannot get back to the village.
+- The key works for 30 days after you join, and the page has no way to renew it yet. It also belongs to one address: if
+  the address of the game's page changes, the key is not found.
+- The browser must be Chrome or Edge 137, Firefox 129 or Safari 17, or later.
+- The key holds no SOL. The operator pays your Join, your first village and the fee of harvesting, building, training and
+  mustering, each inside a daily limit.
+- **An order that needs SOL is refused, and nothing is sent:** a march, a tile of your own land, a second village, a village
+  on the wide land, a pledge to research. Flag keeps and the unexplored marker need a march and technology needs a
+  pledge, so none of the world's goals can be worked on that way yet. Today a player without a wallet can grow a village
+  and raise a host, but cannot send it out. The guide in the page still leads towards a first march.
+- When the day's free starts are used up, the page says "Today's joins without setup are all taken. Please come back
+  tomorrow."
+
+**Coming from the demo.** "Join the real world" opens this page with your language and the nation you played, and nothing
+else ([PLAY-DEMO.md](PLAY-DEMO.md) §11). "Join with your own key instead" shows the wallets in your browser.
+
+The rest of this page, up to §4, is for playing with your own wallet.
+
+## 2. Set your wallet to devnet
+
+Install a Solana wallet in your browser (Phantom, Solflare, Backpack, …) and switch its network to devnet. These are the
+wallets' own settings, and their menus may change:
+
+- Phantom: Settings → Developer Settings → turn on "Testnet Mode" (Solana Devnet)
+- Solflare: Settings → Network → switch to "Devnet"
+- Backpack: Settings → Solana → RPC Connection → switch to "Devnet"
+
+Left on mainnet, the wallet shows mainnet balances and mainnet confirmations: switch first.
+We suggest making a new wallet (account) just for this test. Never use one that holds real money.
+
+## 3. Get devnet SOL
+
+Devnet SOL is free from a faucet, for example <https://faucet.solana.com>: choose devnet and enter your wallet's address.
+Faucets limit how often they pay and may refuse; wait a while and try again.
+
+**0.03 SOL** covers one of everything in the table below.
+
+## 4. What each act costs
+
+With your own wallet, you sign each command once and pay its fee and its rent (a deposit for keeping a record on the chain)
+yourself. World 4's settings make one exception: the operator pays your Join and your first village, once each, within a
+daily limit. The nation card says which of the two applies before you press.
+
+| Act | Devnet SOL | What it is |
+|---|---|---|
+| Join | 0.0013 (0 when the operator pays) | the fee and the rent of your resident record |
+| First village | 0.0036 (0 when the operator pays) | the fee and the rent of the village's record |
+| Harvest, build, train, muster | 0.000005 each | the fee only |
+| One march (the march back home counts as one more) | 0.00005 | the fee and the seal's deposit |
+| A second or third village | 0.0036 | the fee and the rent of the village's record |
+| The request for a village on the wide land | 0.0046 | the fee and the rent of the request's record |
+| One expedition from the rim to the wide land | 0.0012 | the fee, the seal's deposit and the rent of the expedition's record |
+| The first muster in a wide-land province | 0.0087 | the rent of that province's roster; every later muster there, by anyone, is the fee only |
+| One tile of your own land (the tile itself is paid in ore) | 0.000005 | the fee only, but more the first time: 0.0021 more when nobody has claimed a tile in that province yet, and 0.0012 more for your first tile ever |
+
+- These figures are **calculated** from the size of each record and devnet's rent rate as read on 2026-12-25 (2,575 lamports
+  per byte). They were not measured by playing on devnet. If the rate changes, the rent parts change with it.
+- The page and your wallet show what you pay before you send. An expedition takes two presses, "Review what will be sent"
+  and then "Sign with the wallet and send". A tile claim shows its cost in ore and in SOL, then "Sign and claim".
+
+## 5. How a game goes
+
+1. **Choose a nation.** The title page shows the six nations, the world's number and one button, "Choose a nation" (someone
+   who has already joined sees "Back to your village" or "Back to the Frontier"). With a wallet, the next screen says "To
+   begin, choose your key first." and has one button per wallet. Then press a nation's card and "Join <nation>".
+2. **Join and first village.** That one press sends two commands, first your Join and then your first village, so a wallet
+   asks you to sign twice. The second comes once the page sees your Join, which can take tens of seconds ("Waiting for the
+   record…"). If it has not shown after 180 seconds, press "Check again"; nothing is sent twice. If no place is free at
+   once, the page sends a village request instead, and its result comes about 11 to 21 minutes later.
+3. **Follow the guide.** It has eight steps: first village, train troops, form a host, raid a nearby barbarian camp, build,
+   march on a keep, hold its tile, take the province. The screens are those of the local version, so
+   [PLAY-LOCAL.md](PLAY-LOCAL.md) §3 explains them. The page shows when each result is expected, on your own clock. A
+   march's report has "Verify in this browser", which computes the clash again in your browser.
+
+Good to know:
+
+- **A keep is taken by holding its tile for 36 turns**, about 6 hours.
+- Each march spends 74 stamina. Stamina returns 1 a turn, up to 120, so the same host waits about 28 turns (about 4 hours
+  40 minutes) before its next march.
+- **A new village is "Provisional" at first.** The page says when it can be confirmed; then harvest once ("Harvest to
+  confirm your village"). Do that before you claim your first tile: until then a claim is refused.
+- **Your own land** (single tiles, bought with ore from the village screen) costs food every turn. If your first village
+  cannot pay, no new tile can be claimed, and after 24 unpaid turns (4 hours) the farthest tile goes back, one every turn,
+  until the village can pay again. The rules are in [PLAY-LOCAL.md](PLAY-LOCAL.md) §4.1. On devnet the page reads your land
+  every 60 seconds, so the count can be up to a minute old.
+- Once you have a village on the wide land, the page has no "Claim a tile" row for that province. Other provinces' rows work
+  as usual.
+- **A new first village cannot be attacked for its first 24 hours.** After that it can, whether you are there or not.
+- **If you stay away:** after 5 days without an order your village's production is halved. The village itself is not taken
+  away for being idle.
+- The map has fog: you see what your nation can see. This is a matter of display only. Everything on the chain is public.
+- An expedition from the rim can land on a keep of the wide land and hold it. Marching from one wide-land village to other
+  wide land is closed on devnet, and Free Cities cannot be taken there.
+- **World goals.** The card "World goals" (tab "Nation & territory") shows goals that are always open: hold a neutral keep of
+  the wide land for 144 turns (24 hours), be the first in the world with a technology, or hold the unexplored marker at
+  the edge of the world. They are judged off chain, from what the chain records. **No money is paid for a goal.** The world does
+  not end, and nobody wins or loses it as a whole.
+- **AI residents.** The operator runs six AI residents, one in each nation. They follow the same rules as you. Today they send
+  no marches.
+- **Nation chat** is switched off.
+- **Sound.** Music and sound effects start after your first press. The speaker in the top bar turns both off, and Settings →
+  Music turns off the music alone.
+
+What differs from the local version is in the table of [PLAY-LOCAL.md](PLAY-LOCAL.md) §7.
+
+## 6. When something goes wrong
+
+| What happens | What to do |
+|---|---|
+| You have no address, or it does not open | World 4 is closed today. The [README](../../README.md#world4) says whether it is open, and its address will be there |
+| "The world is not open yet. …" | The page found no world. It shows the world by itself once there is one; you do not need to reload |
+| "This browser cannot keep a key here (a private window, perhaps). …" | Open the page in an ordinary window |
+| "This order needs devnet SOL. …" | You started without a wallet, and the operator does not pay for this order (§1). Nothing was sent |
+| "Today's joins without setup are all taken. …" | Come back the next day, or join with your own wallet |
+| "No wallet found. …" | Install a wallet, then reload the page |
+| The wallet shows a balance of 0, or mainnet amounts | The wallet is not on devnet (§2) |
+| The wallet or the page refuses for lack of balance | Add devnet SOL (§3) |
+| "Waiting for the record…" goes on | Wait. "Check again" appears after 180 seconds (§5 step 2) |
+
+This is a test. Devnet records and devnet SOL have no value.

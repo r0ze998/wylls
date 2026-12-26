@@ -1,0 +1,19 @@
+/* Spectator clean mode (?clean=1). Hides the HUD, panels and other text so a recording shows the map.
+   The map's own painted names stay: they are canvas pixels, not these elements. */
+html[data-clean="1"] .topbar,
+html[data-clean="1"] .tabs,
+html[data-clean="1"] #rail,
+html[data-clean="1"] #panel,
+html[data-clean="1"] #minimap,
+html[data-clean="1"] .hud-tl,
+html[data-clean="1"] #feed,
+html[data-clean="1"] #bell-toll,
+html[data-clean="1"] #map-tip,
+html[data-clean="1"] #intro,
+html[data-clean="1"] .banner,
+html[data-clean="1"] .prov-strip,
+html[data-clean="1"] .plate,
+html[data-clean="1"] .map-tools,
+html[data-clean="1"] [role="dialog"] {
+  display: none !important;
+}

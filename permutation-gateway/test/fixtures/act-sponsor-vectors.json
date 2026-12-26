@@ -1,0 +1,104 @@
+{
+ "note": "item25-actions test vectors: a throwaway session key's PUBLIC key and its signatures only (scripts/gen-act-sponsor-vectors.mjs)",
+ "session": "8K9sgmTq7R82BL7Bt1X33nAQTRihTh7tKVKhNMXDgtkW",
+ "cases": {
+  "harvest-9": {
+   "body": {
+    "name": "Harvest",
+    "subject": {
+     "holding": {
+      "p": 128,
+      "q": -60,
+      "site": 3
+     }
+    },
+    "fields": {}
+   },
+   "blockhash": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN",
+   "message_b64": "AgEECFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVbKhL+kMGdN/q5GfQPZOeR+n+tKPBgz5qH384LVAbjx9l1qD4AvoQeMMIcCvHMW7s+D52s3N2+M33WeRQc/1ThJ3dB1hi75dx86iiYcce1SqeTHsRO9iqo8lZ2gRBbKuXU2aOq/NuIAmb4D1qP7FXAOOq1J4hMQsDoZy1QRMji4dhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYQMGRm/lIRcy/+ytunLDm+e8jOW7xfcSayxDmzpAAAAAuEyT/3M9184LA6EGQyip2CVyEyn6TWsv5n9bhbrjMtYJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQQGAAUCWJgAAAYACQMAAAAAAAAAAAYABQQAAAAEBQYBAAcDAgQBQA==",
+   "session_sig_b64": "ai/JnYnI4H/vi4Lq+90pR2kWTGXSW6UIqKsV6StiQ+lN8ReVo3LPqCo9va0NwOVlnkKKcd5jAkXMH0YUY5j0CA=="
+  },
+  "harvest-10": {
+   "body": {
+    "name": "Harvest",
+    "subject": {
+     "holding": {
+      "p": 128,
+      "q": -60,
+      "site": 3
+     }
+    },
+    "fields": {}
+   },
+   "blockhash": "gBxS1f6uyyGPuW5MzGBukidSb71jdsCb5fZaoSzULE5",
+   "message_b64": "AgEECFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVbKhL+kMGdN/q5GfQPZOeR+n+tKPBgz5qH384LVAbjx9l1qD4AvoQeMMIcCvHMW7s+D52s3N2+M33WeRQc/1ThJ3dB1hi75dx86iiYcce1SqeTHsRO9iqo8lZ2gRBbKuXU2aOq/NuIAmb4D1qP7FXAOOq1J4hMQsDoZy1QRMji4dhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYQMGRm/lIRcy/+ytunLDm+e8jOW7xfcSayxDmzpAAAAAuEyT/3M9184LA6EGQyip2CVyEyn6TWsv5n9bhbrjMtYKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgQGAAUCWJgAAAYACQMAAAAAAAAAAAYABQQAAAAEBQYBAAcDAgQBQA==",
+   "session_sig_b64": "RDRlEwaWmqkhcZgDj78qS5zWReQLmesEmPjCPpS4yOcgoDl2mBj1uSSRbmYnXGwP9SpGmJ5E9VY5fwUeSaYADw=="
+  },
+  "harvest-11": {
+   "body": {
+    "name": "Harvest",
+    "subject": {
+     "holding": {
+      "p": 128,
+      "q": -60,
+      "site": 3
+     }
+    },
+    "fields": {}
+   },
+   "blockhash": "k7FaK87WHGVXzkaoHb7CdVPgkKDQhZ29VLDeBVbDfYn",
+   "message_b64": "AgEECFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVbKhL+kMGdN/q5GfQPZOeR+n+tKPBgz5qH384LVAbjx9l1qD4AvoQeMMIcCvHMW7s+D52s3N2+M33WeRQc/1ThJ3dB1hi75dx86iiYcce1SqeTHsRO9iqo8lZ2gRBbKuXU2aOq/NuIAmb4D1qP7FXAOOq1J4hMQsDoZy1QRMji4dhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYQMGRm/lIRcy/+ytunLDm+e8jOW7xfcSayxDmzpAAAAAuEyT/3M9184LA6EGQyip2CVyEyn6TWsv5n9bhbrjMtYLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwQGAAUCWJgAAAYACQMAAAAAAAAAAAYABQQAAAAEBQYBAAcDAgQBQA==",
+   "session_sig_b64": "N2mEX1N3Zga1JQFBwONdIbMr1+9mrrW4spgE/U6J6ZvOrOxsaSEc08Nphu83ai4gDHuBbzdgh+DSeVfKQFGEDg=="
+  },
+  "harvest-12": {
+   "body": {
+    "name": "Harvest",
+    "subject": {
+     "holding": {
+      "p": 128,
+      "q": -60,
+      "site": 3
+     }
+    },
+    "fields": {}
+   },
+   "blockhash": "p2Yicb86aZig616Eav2VWG9vuXR5mEqhtzshZYBxzsV",
+   "message_b64": "AgEECFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVbKhL+kMGdN/q5GfQPZOeR+n+tKPBgz5qH384LVAbjx9l1qD4AvoQeMMIcCvHMW7s+D52s3N2+M33WeRQc/1ThJ3dB1hi75dx86iiYcce1SqeTHsRO9iqo8lZ2gRBbKuXU2aOq/NuIAmb4D1qP7FXAOOq1J4hMQsDoZy1QRMji4dhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYQMGRm/lIRcy/+ytunLDm+e8jOW7xfcSayxDmzpAAAAAuEyT/3M9184LA6EGQyip2CVyEyn6TWsv5n9bhbrjMtYMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAQGAAUCWJgAAAYACQMAAAAAAAAAAAYABQQAAAAEBQYBAAcDAgQBQA==",
+   "session_sig_b64": "5qg3hLIpZbIJ1bi7IA0isWO89TIKHQ62UxO6LRwx+sW7pmi1UW6T0n72ne3n6SEv03OKv9d5jXLKpXQlAE9WCg=="
+  },
+  "build-9": {
+   "body": {
+    "name": "Build",
+    "subject": {
+     "holding": {
+      "p": 128,
+      "q": -60,
+      "site": 3
+     }
+    },
+    "fields": {
+     "item": 0
+    }
+   },
+   "blockhash": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN",
+   "message_b64": "AgEECFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVbKhL+kMGdN/q5GfQPZOeR+n+tKPBgz5qH384LVAbjx9l1qD4AvoQeMMIcCvHMW7s+D52s3N2+M33WeRQc/1ThJ3dB1hi75dx86iiYcce1SqeTHsRO9iqo8lZ2gRBbKuXU2aOq/NuIAmb4D1qP7FXAOOq1J4hMQsDoZy1QRMji4dhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYQMGRm/lIRcy/+ytunLDm+e8jOW7xfcSayxDmzpAAAAAuEyT/3M9184LA6EGQyip2CVyEyn6TWsv5n9bhbrjMtYJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQQGAAUC7KkAAAYACQMAAAAAAAAAAAYABQQAAAAEBQYBAAcDAgQCQQA=",
+   "session_sig_b64": "OjB3lEVOMchjFZBD17vDIY1pFLSOMyDOLqzQXBJl9Q5WvL1xgFm//aM0Q0kOXTPqgRLqb0EosXJgijyDmeqHCQ=="
+  },
+  "wide-harvest-9": {
+   "body": {
+    "name": "WideHarvest",
+    "subject": {
+     "wide": {
+      "p": "130",
+      "q": "-60",
+      "site": 2
+     }
+    },
+    "fields": {}
+   },
+   "blockhash": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN",
+   "message_b64": "AgEECFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVbKhL+kMGdN/q5GfQPZOeR+n+tKPBgz5qH384LVAbjx9b4a8f3LIMiZj3RLYCIVtpNpnv0w6U+2Xo6IKPFNGPJZ3dB1hi75dx86iiYcce1SqeTHsRO9iqo8lZ2gRBbKuXYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWGKMEB5CyTL5mvhcoPLQQahYs4YQD2E55GmiPIfGY7ZcgMGRm/lIRcy/+ytunLDm+e8jOW7xfcSayxDmzpAAAAAuEyT/3M9184LA6EGQyip2CVyEyn6TWsv5n9bhbrjMtYJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQUGAAUCwFwVAAYACQMAAAAAAAAAAAYABQQAAAAEBgAFAQAABAAEBgEABwMCBQra/wEDAAAAAAAA",
+   "session_sig_b64": "v+uqU843KLNUOF1Ook+DRbzTGQBqpxqodEL7cj+n8z2bkrzbgsomTI0bQZnX7CUm9E1rvCSm2E4cyfI4vm/jAw=="
+  }
+ }
+}

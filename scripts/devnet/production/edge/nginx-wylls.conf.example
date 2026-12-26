@@ -1,0 +1,75 @@
+# /etc/nginx/conf.d/wylls.conf — PRODUCTION TEMPLATE (v1-ops-prep), layout B: cloudflared → nginx (loopback) → herald.
+# Per-IP limits in front of the herald. The herald's own (/h/* read limit, header timeout, connection cap; runbook §8.1)
+# are a second line: behind this proxy every peer is loopback (120 s header timeout, one connection count), so only
+# nginx can time out a slow visitor quickly or count one visitor's connections. nginx listens on LOOPBACK only; every
+# request comes from cloudflared, so CF-Connecting-IP is trusted
+# only from 127.0.0.1. Needs ngx_http_realip_module (check: nginx -V 2>&1 | grep -o with-http_realip_module).
+# Docs: https://nginx.org/en/docs/http/ngx_http_limit_req_module.html, https://nginx.org/en/docs/http/ngx_http_realip_module.html
+#
+# XFF RULE (the important line): the herald takes the client from the LAST X-Forwarded-For entry when its peer is
+# loopback (herald server.rs client_ip). nginx must REPLACE the header with the one visitor address. Appending
+# ($proxy_add_x_forwarded_for) would make the last entry nginx's own view and every visitor one bucket.
+
+set_real_ip_from 127.0.0.1;
+set_real_ip_from ::1;
+real_ip_header CF-Connecting-IP;
+
+# 10 MB ≈ 80k addresses each (64-bit). Rates are per visitor IP; start loose, tighten from the logs.
+limit_req_zone  $binary_remote_addr zone=wylls_read:10m rate=20r/s;
+limit_req_zone  $binary_remote_addr zone=wylls_gw:10m   rate=4r/s;
+limit_req_zone  $binary_remote_addr zone=wylls_chat:10m rate=1r/s;
+limit_conn_zone $binary_remote_addr zone=wylls_conn:10m;
+limit_req_status  429;
+limit_conn_status 429;
+
+map $http_upgrade $wylls_connection_upgrade { default upgrade; '' close; }
+
+server {
+    listen 127.0.0.1:41170;
+    server_name world.CHANGE-ME.example;
+
+    client_max_body_size   64k;   # = the herald's /gw body cap; chat is 8 KiB (herald answers 413 itself)
+    client_header_timeout  10s;
+    client_body_timeout    10s;
+    send_timeout           30s;
+    keepalive_timeout      30s;
+    limit_conn wylls_conn  32;    # the herald allows 64 WS per IP; 32 open connections per visitor at the edge
+
+    proxy_set_header Host            $host;          # the herald's --public-host allow-list checks it
+    proxy_set_header X-Forwarded-For $remote_addr;   # after realip = the visitor; REPLACES (see XFF RULE)
+    proxy_set_header X-Real-IP       "";
+    proxy_set_header Forwarded       "";
+
+    location = /h/ws {
+        proxy_pass http://127.0.0.1:41140;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade    $http_upgrade;
+        proxy_set_header Connection $wylls_connection_upgrade;
+        proxy_set_header Host            $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_read_timeout 120s;      # the herald pings every 15 s
+    }
+    location /gw/ {
+        limit_req zone=wylls_gw burst=40 nodelay;   # the gateway's own per-IP buckets stay the real game limits
+        proxy_pass http://127.0.0.1:41140;
+        proxy_read_timeout 95s;       # the herald's /gw timeout is 90 s
+    }
+    # (verify-pr809) the nation chat's socket: /h/chat/ below sets no Upgrade headers and limits to 1 r/s
+    location = /h/chat/ws {
+        proxy_pass http://127.0.0.1:41140;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade    $http_upgrade;
+        proxy_set_header Connection $wylls_connection_upgrade;
+        proxy_set_header Host            $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_read_timeout 120s;
+    }
+    location /h/chat/ {
+        limit_req zone=wylls_chat burst=30 nodelay; # mirrors the herald's chat bucket (30 then 1/s)
+        proxy_pass http://127.0.0.1:41140;
+    }
+    location / {
+        limit_req zone=wylls_read burst=80 nodelay;
+        proxy_pass http://127.0.0.1:41140;
+    }
+}

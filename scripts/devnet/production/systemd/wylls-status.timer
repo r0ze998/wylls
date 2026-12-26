@@ -1,0 +1,13 @@
+# wylls-status.timer — PRODUCTION TEMPLATE (v1-ops-prep): runs wylls-status.service every 5 minutes.
+# Runbook: docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md §9.
+
+[Unit]
+Description=WYLLS devnet merged status every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

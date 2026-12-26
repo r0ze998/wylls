@@ -1,0 +1,71 @@
+# wylls-world-goals.service — PRODUCTION TEMPLATE (v1-ops-prep). The world-goals judge (devnet-world-goals.mjs): reads the herald on loopback only, writes answer.json.
+# Runbook: docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md. Lint: node scripts/devnet/production/unit-lint.mjs
+# Install: copy to /etc/systemd/system/, fill /etc/wylls/<svc>.env from scripts/devnet/production/env/, then
+#   systemd-analyze verify /etc/systemd/system/wylls-world-goals.service && systemd-analyze security wylls-world-goals.service
+# DEVNET ONLY. Never put a key, token or seed in this file: secrets reach the process through LoadCredential=
+# (files under /etc/wylls/credentials/, root 0400) and appear read-only under %d = $CREDENTIALS_DIRECTORY;
+# root-only EnvironmentFile=/etc/wylls/credentials/*.env is read by systemd (as root) before the user switch.
+
+[Unit]
+Description=WYLLS devnet world-goals judge
+Documentation=file:///opt/wylls/current/src/docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md
+After=network-online.target wylls-herald.service
+Wants=network-online.target
+# a crash loop stops after 5 starts in 600 s and fires the alert unit (needs a person)
+StartLimitIntervalSec=600
+StartLimitBurst=5
+OnFailure=wylls-alert@%n.service
+X-Wylls-Runtime=node
+X-Wylls-Shares-State=group
+
+[Service]
+Type=simple
+User=wylls-goals
+Group=wylls
+EnvironmentFile=/etc/wylls/world.env
+EnvironmentFile=/etc/wylls/world-goals.env
+StateDirectory=wylls/world-goals
+StateDirectoryMode=0750
+LogsDirectory=wylls/world-goals
+WorkingDirectory=/opt/wylls/current/src
+ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA256SUMS
+ExecStart=/opt/wylls/current/node/bin/node /opt/wylls/current/src/permutation-gateway/src/frontier/devnet-world-goals.mjs --herald http://127.0.0.1:${HERALD_PORT} --dir /var/lib/wylls/world-goals --every-ms ${GOALS_EVERY_MS}
+# StateDirectoryMode 0750 + UMask 0027 let group wylls (the gateway) read answer.json; nothing in it is secret.
+Restart=always
+RestartSec=30
+TimeoutStopSec=30
+KillMode=control-group
+# --- resource limits ---
+LimitNOFILE=4096
+MemoryMax=512M
+TasksMax=64
+CPUQuota=50%
+# --- hardening (systemd.exec(5)); keep in step with HARDENING in unit-lint.mjs ---
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0027
+# MemoryDenyWriteExecute stays OFF: Node.js (V8 JIT) needs writable+executable pages.
+
+[Install]
+WantedBy=multi-user.target

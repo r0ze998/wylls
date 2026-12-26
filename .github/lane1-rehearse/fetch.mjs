@@ -50,7 +50,8 @@ if (!existsSync(`${dir}/signatures.json`)) {
   // (as the state: nothing after its slot)
   writeFileSync(`${dir}/signatures.json`, JSON.stringify(all.filter(x => x.slot <= slot).reverse()));
 }
-const sigs = JSON.parse(readFileSync(`${dir}/signatures.json`, 'utf8')), file = `${dir}/transactions.jsonl`;
+// (FETCH_FIRST: only so many, to try the rehearsal itself)
+const sigs = JSON.parse(readFileSync(`${dir}/signatures.json`, 'utf8')).slice(0, Number(process.env.FETCH_FIRST || 1e9)), file = `${dir}/transactions.jsonl`;
 const have = new Set(existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l).s) : []);
 console.log(sigs.length, 'transactions,', have.size, 'are here already');
 let next = Date.now();

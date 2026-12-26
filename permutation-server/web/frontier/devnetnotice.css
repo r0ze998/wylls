@@ -1,0 +1,15 @@
+/* The live devnet page's short test-network notice (devnetnotice.mjs; owner Q-OPS-1 (a)). Loaded by that module only on
+   the devnet page — never by the walletless demo or local play. The live page's CSP (style-src 'self') takes no inline
+   <style>, so it is its own sheet. */
+.nation-confirm > .dn-notice { grid-column: 1 / -1; min-width: 0; margin: 4px 0 0; padding: 4px 0 0 10px; border-left: 2px solid var(--brass-lo); font-size: var(--t1); line-height: 1.5; color: var(--hud-ink-2); }
+/* the phone's copy, at the head of the nation sheet (the confirm card is held to the sheet's foot there: frontier.css) */
+/* (on the HUD's own glass: sideways the nation choice stands over the bare map, not on the sheet) */
+.nations > .dn-notice { display: none; margin: 0 0 6px; padding: 3px 10px; border-left: 2px solid var(--brass-lo); border-radius: 6px; background: var(--metal-glass); font-size: var(--t0); line-height: 1.35; color: var(--hud-ink); }
+@media (max-width: 759px), (orientation: landscape) and (max-height: 500px) {
+  .nation-confirm > .dn-notice { display: none; }
+  .nations > .dn-notice { display: block; }
+}
+/* the More sheet's foot (an "About" line, as a site footer): the sheet's own section rule stands above it (frontier.css) */
+#panel-body > .dn-foot { font-size: var(--t1); line-height: 1.5; color: var(--ink-2); }
+#panel-body > .dn-foot h3 { margin: 0 0 2px; font-size: var(--t2); }
+#panel-body > .dn-foot p { margin: 0; }

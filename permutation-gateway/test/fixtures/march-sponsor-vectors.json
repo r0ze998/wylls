@@ -1,0 +1,327 @@
+{
+ "note": "item25-depart test vectors: a throwaway session key's PUBLIC key and its signatures only (scripts/gen-march-sponsor-vectors.mjs)",
+ "session": "A8mCxcqypLAQhTrU6dCTPkgVVGYYjPjus9iLjRvWcGBX",
+ "cases": {
+  "depart-9": {
+   "body": {
+    "name": "Depart",
+    "subject": {
+     "holding": {
+      "p": 128,
+      "q": -60,
+      "site": 3
+     },
+     "province": {
+      "p": 128,
+      "q": -60
+     }
+    },
+    "fields": {
+     "host_id": "870411891749421056",
+     "commit": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "seal": "80abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab",
+     "arrive_bell": 21,
+     "tip": "203836",
+     "transit_slot": 0
+    }
+   },
+   "blockhash": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN",
+   "message_b64": "AgEECVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVh7Y7artfmODGX0Ck80G4CgYOrZvVqrK+UFAdCDOxq+ZTZo6r824gCZvgPWo/sVcA46rUniExCwOhnLVBEyOLh2XWoPgC+hB4wwhwK8cxbuz4Pnazc3b4zfdZ5FBz/VOEnd0HWGLvl3HzqKJhxx7VKp5MexE72KqjyVnaBEFsq5cAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhAwZGb+UhFzL/7K26csOb57yM5bvF9xJrLEObOkAAAAC4TJP/cz3XzgsDoQZDKKnYJXITKfpNay/mf1uFuuMy1gkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJBAcABQK0XwAABwAJAwAAAAAAAAAABwAFBAAAAAQGBwEACAQDAgXbAVAAAAAAAVMUDM3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3NgKurq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urFQAAADwcAwAAAAAAAA==",
+   "session_sig_b64": "FBIKF8kUhZPQXTpaFxKO+stdB2DzEwVvZGIHuXUGvkeLjTZGv53tYnKUEK2CyG6ChCSgOCfuJ1S4ZzaNwFstCg=="
+  },
+  "depart-10": {
+   "body": {
+    "name": "Depart",
+    "subject": {
+     "holding": {
+      "p": 128,
+      "q": -60,
+      "site": 3
+     },
+     "province": {
+      "p": 128,
+      "q": -60
+     }
+    },
+    "fields": {
+     "host_id": "870411891749421056",
+     "commit": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "seal": "80abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab",
+     "arrive_bell": 21,
+     "tip": "203836",
+     "transit_slot": 0
+    }
+   },
+   "blockhash": "gBxS1f6uyyGPuW5MzGBukidSb71jdsCb5fZaoSzULE5",
+   "message_b64": "AgEECVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVh7Y7artfmODGX0Ck80G4CgYOrZvVqrK+UFAdCDOxq+ZTZo6r824gCZvgPWo/sVcA46rUniExCwOhnLVBEyOLh2XWoPgC+hB4wwhwK8cxbuz4Pnazc3b4zfdZ5FBz/VOEnd0HWGLvl3HzqKJhxx7VKp5MexE72KqjyVnaBEFsq5cAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhAwZGb+UhFzL/7K26csOb57yM5bvF9xJrLEObOkAAAAC4TJP/cz3XzgsDoQZDKKnYJXITKfpNay/mf1uFuuMy1goKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKBAcABQK0XwAABwAJAwAAAAAAAAAABwAFBAAAAAQGBwEACAQDAgXbAVAAAAAAAVMUDM3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3NgKurq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urFQAAADwcAwAAAAAAAA==",
+   "session_sig_b64": "0xT+dIYhFtxGTDK8YwlBNguDbOCscDYMIVN0kJrHfFHM/+d3MBYiBZiCfJfIzgOK1LnAUc3GS4njPdUcsOHACg=="
+  },
+  "depart-11": {
+   "body": {
+    "name": "Depart",
+    "subject": {
+     "holding": {
+      "p": 128,
+      "q": -60,
+      "site": 3
+     },
+     "province": {
+      "p": 128,
+      "q": -60
+     }
+    },
+    "fields": {
+     "host_id": "870411891749421056",
+     "commit": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "seal": "80abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab",
+     "arrive_bell": 21,
+     "tip": "203836",
+     "transit_slot": 0
+    }
+   },
+   "blockhash": "k7FaK87WHGVXzkaoHb7CdVPgkKDQhZ29VLDeBVbDfYn",
+   "message_b64": "AgEECVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVh7Y7artfmODGX0Ck80G4CgYOrZvVqrK+UFAdCDOxq+ZTZo6r824gCZvgPWo/sVcA46rUniExCwOhnLVBEyOLh2XWoPgC+hB4wwhwK8cxbuz4Pnazc3b4zfdZ5FBz/VOEnd0HWGLvl3HzqKJhxx7VKp5MexE72KqjyVnaBEFsq5cAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhAwZGb+UhFzL/7K26csOb57yM5bvF9xJrLEObOkAAAAC4TJP/cz3XzgsDoQZDKKnYJXITKfpNay/mf1uFuuMy1gsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLBAcABQK0XwAABwAJAwAAAAAAAAAABwAFBAAAAAQGBwEACAQDAgXbAVAAAAAAAVMUDM3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3NgKurq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urFQAAADwcAwAAAAAAAA==",
+   "session_sig_b64": "rc9CNpHVUB9YHjvTXTQnxYQ137fGQICSzhEn4yC5XFrN3djvOfgbXsLAIZqb7KrpF972L1dtMV43wuTc6uNaAA=="
+  },
+  "depart-12": {
+   "body": {
+    "name": "Depart",
+    "subject": {
+     "holding": {
+      "p": 128,
+      "q": -60,
+      "site": 3
+     },
+     "province": {
+      "p": 128,
+      "q": -60
+     }
+    },
+    "fields": {
+     "host_id": "870411891749421056",
+     "commit": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "seal": "80abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab",
+     "arrive_bell": 21,
+     "tip": "203836",
+     "transit_slot": 0
+    }
+   },
+   "blockhash": "p2Yicb86aZig616Eav2VWG9vuXR5mEqhtzshZYBxzsV",
+   "message_b64": "AgEECVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVh7Y7artfmODGX0Ck80G4CgYOrZvVqrK+UFAdCDOxq+ZTZo6r824gCZvgPWo/sVcA46rUniExCwOhnLVBEyOLh2XWoPgC+hB4wwhwK8cxbuz4Pnazc3b4zfdZ5FBz/VOEnd0HWGLvl3HzqKJhxx7VKp5MexE72KqjyVnaBEFsq5cAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhAwZGb+UhFzL/7K26csOb57yM5bvF9xJrLEObOkAAAAC4TJP/cz3XzgsDoQZDKKnYJXITKfpNay/mf1uFuuMy1gwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMBAcABQK0XwAABwAJAwAAAAAAAAAABwAFBAAAAAQGBwEACAQDAgXbAVAAAAAAAVMUDM3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3NgKurq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urFQAAADwcAwAAAAAAAA==",
+   "session_sig_b64": "4ZQSz1cj5rMkd6E6w1bnGvPLbb53O09QHjD7MWdaVgPmDLv8rosn8hAEXbuLOWppgjDNNpULNhzhb8oxyz4BDg=="
+  },
+  "depart-decisive-9": {
+   "body": {
+    "name": "Depart",
+    "subject": {
+     "holding": {
+      "p": 128,
+      "q": -60,
+      "site": 3
+     },
+     "province": {
+      "p": 128,
+      "q": -60
+     }
+    },
+    "fields": {
+     "host_id": "870411891749421056",
+     "commit": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "seal": "80abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab",
+     "arrive_bell": 21,
+     "tip": "305754",
+     "transit_slot": 0
+    }
+   },
+   "blockhash": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN",
+   "message_b64": "AgEECVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVh7Y7artfmODGX0Ck80G4CgYOrZvVqrK+UFAdCDOxq+ZTZo6r824gCZvgPWo/sVcA46rUniExCwOhnLVBEyOLh2XWoPgC+hB4wwhwK8cxbuz4Pnazc3b4zfdZ5FBz/VOEnd0HWGLvl3HzqKJhxx7VKp5MexE72KqjyVnaBEFsq5cAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhAwZGb+UhFzL/7K26csOb57yM5bvF9xJrLEObOkAAAAC4TJP/cz3XzgsDoQZDKKnYJXITKfpNay/mf1uFuuMy1gkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJBAcABQK0XwAABwAJAwAAAAAAAAAABwAFBAAAAAQGBwEACAQDAgXbAVAAAAAAAVMUDM3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3NgKurq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urFQAAAFqqBAAAAAAAAA==",
+   "session_sig_b64": "J8CvfFBlJusHL9lftPBBhYiSxAGH/vOATkHk3Jw5aR/nQGgUiYzzck1F6YfQz7J8B1oFrI7ti1HdTdSix5ycCg=="
+  },
+  "expedition-9": {
+   "body": {
+    "name": "ExpeditionDepart",
+    "request": {
+     "schema": "frontier-experimental-expedition-depart-prepare-request-v1",
+     "request_id": "sponsored_march_1",
+     "cluster": "devnet",
+     "program": "7Z8ftDAzMvoyXnGEJye8DurzgQQXLAbYCaeeesM7UKHa",
+     "season": "DQRk4eN5dXeBGbEf2jXEoziuBSqoMvzzs6pbHazKScqb",
+     "deployment": {
+      "program_version": "18436",
+      "ruleset_hash": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+     },
+     "wallet": "93MB2qRDNVLxbmmPuYpLdAqn3u2x9ZhaVZK5wELHueP8",
+     "payer": "93MB2qRDNVLxbmmPuYpLdAqn3u2x9ZhaVZK5wELHueP8",
+     "host": "01055c4e3be65ad43a726aa6391db2f74f12a1e104c5fa6d6808388a0bf479e0300000000000000080000000000000000000010200000000",
+     "standing": {
+      "p": "128",
+      "q": "0"
+     },
+     "transit_slot": "0",
+     "arrive_bell": "15",
+     "tip": "203836",
+     "public_commit": "0101010101010101010101010101010101010101010101010101010101010101",
+     "public_seal": "a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7",
+     "min_slot": "80",
+     "proposal": {
+      "bytes_hex": "daff010601055c4e3be65ad43a726aa6391db2f74f12a1e104c5fa6d6808388a0bf479e0300000000000000080000000000000000000010200000000000f0000003c1c0300000000000101010101010101010101010101010101010101010101010101010101010101a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7",
+      "content_digest": "51637528f615f7f8f8f070485f6fcd13a9e13eb44d038fe1bfeb6891a0fe5f8d",
+      "roles": [
+       {
+        "name": "actor",
+        "address": "93MB2qRDNVLxbmmPuYpLdAqn3u2x9ZhaVZK5wELHueP8",
+        "signer": true,
+        "writable": true
+       },
+       {
+        "name": "payer",
+        "address": "93MB2qRDNVLxbmmPuYpLdAqn3u2x9ZhaVZK5wELHueP8",
+        "signer": true,
+        "writable": true
+       },
+       {
+        "name": "season",
+        "address": "DQRk4eN5dXeBGbEf2jXEoziuBSqoMvzzs6pbHazKScqb",
+        "signer": false,
+        "writable": false
+       },
+       {
+        "name": "citizen",
+        "address": "BdEVGmHYETp95jsJPAu5XKAFhVRXnwPwJ2oiPavVjJGW",
+        "signer": false,
+        "writable": true
+       },
+       {
+        "name": "holding",
+        "address": "HndvcnurD1SWWKyx2axVAHkbYshvLEMcUGCRxAZCizVq",
+        "signer": false,
+        "writable": true
+       },
+       {
+        "name": "province",
+        "address": "ACfzm3mB3zi7hNfMkaeE28YZaQftnX1JRG318MJVaQvp",
+        "signer": false,
+        "writable": true
+       },
+       {
+        "name": "system",
+        "address": "11111111111111111111111111111111",
+        "signer": false,
+        "writable": false
+       },
+       {
+        "name": "holding_province",
+        "address": "ACfzm3mB3zi7hNfMkaeE28YZaQftnX1JRG318MJVaQvp",
+        "signer": false,
+        "writable": true
+       },
+       {
+        "name": "transit",
+        "address": "7ezS2bLwMois9TPoVMDU9P9ykRDgtW1AZBMAu3PsE9VW",
+        "signer": false,
+        "writable": true
+       }
+      ]
+     }
+    },
+    "blockhash": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN"
+   },
+   "blockhash": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN",
+   "message_b64": "AgEEClVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVh7Y7artfmODGX0Ck80G4CgYOrZvVqrK+UFAdCDOxq+Zi4YyseXJIWkCCUOeKut1slwWKkgdRuqM62Py7Iuhj/Yi2qfsczNVeBOjDiEKLnb3CBEPj4STSSSOlx4aKpv11nd0HWGLvl3HzqKJhxx7VKp5MexE72KqjyVnaBEFsq5f5a+C4wa5SUz8A/MWUxJ3RnJj0ipXWhbuefkGxRyC7ZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEDBkZv5SEXMv/srbpyw5vnvIzlu8X3EmssQ5s6QAAAALhMk/9zPdfOCwOhBkMoqdglchMp+k1rL+Z/W4W64zLWCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkFCAAFAkBCDwAIAAkDAAAAAAAAAAAIAAUEAAAABAgABQEAAAQABwkBAAkEBQMGAwL1Atr/AgDa/wEGAQVcTjvmWtQ6cmqmOR2y908SoeEExfptaAg4igv0eeAwAAAAAAAAAIAAAAAAAAAAAAABAgAAAAAADwAAADwcAwAAAAAAAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGnp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6c=",
+   "session_sig_b64": "WZKEq0/BLpHwrZBqHG62QRI9izLuxRjek4uuIWSVZSAcHHtGY6bP0B7ny68Yi3n8ndV1ggehQ7cv3jxYxryEBw=="
+  },
+  "expedition-10": {
+   "body": {
+    "name": "ExpeditionDepart",
+    "request": {
+     "schema": "frontier-experimental-expedition-depart-prepare-request-v1",
+     "request_id": "sponsored_march_1",
+     "cluster": "devnet",
+     "program": "7Z8ftDAzMvoyXnGEJye8DurzgQQXLAbYCaeeesM7UKHa",
+     "season": "DQRk4eN5dXeBGbEf2jXEoziuBSqoMvzzs6pbHazKScqb",
+     "deployment": {
+      "program_version": "18436",
+      "ruleset_hash": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+     },
+     "wallet": "93MB2qRDNVLxbmmPuYpLdAqn3u2x9ZhaVZK5wELHueP8",
+     "payer": "93MB2qRDNVLxbmmPuYpLdAqn3u2x9ZhaVZK5wELHueP8",
+     "host": "01055c4e3be65ad43a726aa6391db2f74f12a1e104c5fa6d6808388a0bf479e0300000000000000080000000000000000000010200000000",
+     "standing": {
+      "p": "128",
+      "q": "0"
+     },
+     "transit_slot": "0",
+     "arrive_bell": "15",
+     "tip": "203836",
+     "public_commit": "0101010101010101010101010101010101010101010101010101010101010101",
+     "public_seal": "a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7",
+     "min_slot": "80",
+     "proposal": {
+      "bytes_hex": "daff010601055c4e3be65ad43a726aa6391db2f74f12a1e104c5fa6d6808388a0bf479e0300000000000000080000000000000000000010200000000000f0000003c1c0300000000000101010101010101010101010101010101010101010101010101010101010101a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7",
+      "content_digest": "51637528f615f7f8f8f070485f6fcd13a9e13eb44d038fe1bfeb6891a0fe5f8d",
+      "roles": [
+       {
+        "name": "actor",
+        "address": "93MB2qRDNVLxbmmPuYpLdAqn3u2x9ZhaVZK5wELHueP8",
+        "signer": true,
+        "writable": true
+       },
+       {
+        "name": "payer",
+        "address": "93MB2qRDNVLxbmmPuYpLdAqn3u2x9ZhaVZK5wELHueP8",
+        "signer": true,
+        "writable": true
+       },
+       {
+        "name": "season",
+        "address": "DQRk4eN5dXeBGbEf2jXEoziuBSqoMvzzs6pbHazKScqb",
+        "signer": false,
+        "writable": false
+       },
+       {
+        "name": "citizen",
+        "address": "BdEVGmHYETp95jsJPAu5XKAFhVRXnwPwJ2oiPavVjJGW",
+        "signer": false,
+        "writable": true
+       },
+       {
+        "name": "holding",
+        "address": "HndvcnurD1SWWKyx2axVAHkbYshvLEMcUGCRxAZCizVq",
+        "signer": false,
+        "writable": true
+       },
+       {
+        "name": "province",
+        "address": "ACfzm3mB3zi7hNfMkaeE28YZaQftnX1JRG318MJVaQvp",
+        "signer": false,
+        "writable": true
+       },
+       {
+        "name": "system",
+        "address": "11111111111111111111111111111111",
+        "signer": false,
+        "writable": false
+       },
+       {
+        "name": "holding_province",
+        "address": "ACfzm3mB3zi7hNfMkaeE28YZaQftnX1JRG318MJVaQvp",
+        "signer": false,
+        "writable": true
+       },
+       {
+        "name": "transit",
+        "address": "7ezS2bLwMois9TPoVMDU9P9ykRDgtW1AZBMAu3PsE9VW",
+        "signer": false,
+        "writable": true
+       }
+      ]
+     }
+    },
+    "blockhash": "gBxS1f6uyyGPuW5MzGBukidSb71jdsCb5fZaoSzULE5"
+   },
+   "blockhash": "gBxS1f6uyyGPuW5MzGBukidSb71jdsCb5fZaoSzULE5",
+   "message_b64": "AgEEClVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVh7Y7artfmODGX0Ck80G4CgYOrZvVqrK+UFAdCDOxq+Zi4YyseXJIWkCCUOeKut1slwWKkgdRuqM62Py7Iuhj/Yi2qfsczNVeBOjDiEKLnb3CBEPj4STSSSOlx4aKpv11nd0HWGLvl3HzqKJhxx7VKp5MexE72KqjyVnaBEFsq5f5a+C4wa5SUz8A/MWUxJ3RnJj0ipXWhbuefkGxRyC7ZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEDBkZv5SEXMv/srbpyw5vnvIzlu8X3EmssQ5s6QAAAALhMk/9zPdfOCwOhBkMoqdglchMp+k1rL+Z/W4W64zLWCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoFCAAFAkBCDwAIAAkDAAAAAAAAAAAIAAUEAAAABAgABQEAAAQABwkBAAkEBQMGAwL1Atr/AgDa/wEGAQVcTjvmWtQ6cmqmOR2y908SoeEExfptaAg4igv0eeAwAAAAAAAAAIAAAAAAAAAAAAABAgAAAAAADwAAADwcAwAAAAAAAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGnp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6c=",
+   "session_sig_b64": "ulJ5SKwvETfQ9+jJj+VdIJTQxTtBU2tyup7lvXCyX/wHcw2hiNyl8r1YWPrjZTEk7iDQi0MdTCjTPPn6YL+JBw=="
+  }
+ }
+}

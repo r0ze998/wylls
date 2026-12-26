@@ -1,0 +1,105 @@
+// v1-devnet-notice (owner Q-OPS-1 (a) 2026-12-19): the short test-network notice — a test network (Solana devnet), no money
+// value and no prizes, the world may stop or start over — on the live devnet page's join card and at the foot of its More
+// sheet (web/frontier/devnetnotice.mjs, its own sheet devnetnotice.css and words lang/en-frontier-live.mjs), and in the
+// public MCP's instructions (workstreams/03-composability/mcp: public-world-wording.test.mjs W3, public-exposure E4).
+// The walletless demo's first load is at its budget: the module is loaded by the live page's own tag, which the demo's
+// build drops (and does not copy the files); local play (cluster localnet) shows nothing. Key-free, no DOM, no port.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { setLang } from '../../permutation-server/web/lang.mjs';
+import * as DN from '../../permutation-server/web/frontier/devnetnotice.mjs';
+import LIVE_EN from '../../permutation-server/web/lang/en-frontier-live.mjs';
+
+const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
+const W = '../../permutation-server/web/';
+const mod = src(`${W}frontier/devnetnotice.mjs`);
+const index = src(`${W}frontier/index.html`);
+const CRYPTO_ACCOUNT = /wallet|connect|sign[ -]?up|ウォレット|接続|登録|サインアップ/i;
+
+test('shown only on the devnet page: pinned devnet world, not local play, not the demo', () => {
+  assert.equal(DN.noticeOn({ pin: { cluster: 'devnet' }, localPlay: null }, {}), true);
+  assert.equal(DN.noticeOn({ pin: { cluster: 'localnet' }, localPlay: null }, {}), false, 'a local test chain');
+  assert.equal(DN.noticeOn({ pin: { cluster: 'devnet' }, localPlay: { lane: 'x' } }, {}), false, 'local play');
+  assert.equal(DN.noticeOn({ pin: { cluster: 'fixture' } }, {}), false, 'a herald fixture');
+  assert.equal(DN.noticeOn({ pin: null }, {}), false, 'before the first read');
+  assert.equal(DN.noticeOn({ pin: { cluster: 'devnet' } }, { __wyllsDemo: {} }), false, 'a page the demo world made');
+  assert.equal(DN.noticeOn({ pin: { cluster: 'mainnet-beta' } }, {}), false);
+});
+
+test('the words: the three facts (reports/v1-ops-prep.md §6.1), JA and EN, the guest\'s without crypto words', () => {
+  try {
+    setLang('ja');
+    const ja = DN.noticeText(), jaGuest = DN.noticeText({ guest: true });
+    assert.equal(ja, 'この世界は、テスト用ネットワーク（Solana devnet）で動いている試験運用版です。ゲームの中の物・記録・テスト用 SOL にお金としての価値はなく、換金も賞金もありません。世界は予告なく止まったり、最初からやり直しになったりすることがあります。');
+    assert.match(jaGuest, /テスト用の試験運用版/); assert.match(jaGuest, /換金も賞金もありません/); assert.match(jaGuest, /予告なく止まったり、最初からやり直し/);
+    setLang('en');
+    const en = DN.noticeText(), enGuest = DN.noticeText({ guest: true });
+    assert.equal(en, 'This world is a trial that runs on a test network (Solana devnet). Things, records and test SOL in it have no money value: nothing can be cashed out and there are no prizes. The world may stop or start over without notice.');
+    assert.match(enGuest, /no money value/); assert.match(enGuest, /no prizes/); assert.match(enGuest, /stop or start over without notice/);
+    for (const s of [ja, jaGuest, en, enGuest, DN.footHtml().toString()]) assert.doesNotMatch(s, CRYPTO_ACCOUNT, s);
+    // (item 25-2, r0ze 2026-12-07: no crypto words in a guest's lines — web-frontier-realworld-bridge.test.mjs's rule)
+    assert.doesNotMatch(enGuest, /\b(season|AI|wallet|crypto|token|SOL|NFT|chain|devnet|blockchain)\b/i);
+    assert.doesNotMatch(jaGuest, /ウォレット|シーズン|季|AI|ＡＩ|暗号|トークン|チェーン|SOL|NFT|署名|devnet/);
+    // nothing past the three facts: no terms, privacy, age, region, contact or operator line (deferred by the owner)
+    for (const s of [en, enGuest]) assert.doesNotMatch(s, /terms|privacy|age|region|contact|operat|email|@/i);
+    // short: three sentences
+    assert.equal(en.split(/(?<=\.)\s/).length, 3);
+    assert.equal(ja.split('。').filter(Boolean).length, 3);
+  } finally { setLang('ja'); }
+});
+
+test('the markup: the join card\'s note and the More sheet\'s foot, stable hooks, the words escaped once', () => {
+  const j = DN.joinNoteHtml().toString(), f = DN.footHtml({ guest: true }).toString();
+  assert.match(j, /^<p class="dn-notice" role="note" data-devnet-notice="join" data-at="card">この世界は、テスト用ネットワーク/);
+  assert.match(DN.joinNoteHtml({ at: 'head' }).toString(), /^<p class="dn-notice" role="note" data-devnet-notice="join" data-at="head">/);
+  assert.match(f, /^<footer class="dn-foot" data-devnet-notice="foot"><h3>テスト用の世界について<\/h3><p>この世界は、テスト用の試験運用版です。/);
+});
+
+test('its own words: lang/en-frontier-live.mjs has exactly the module\'s keys, English only, merged at the module\'s load', () => {
+  const keys = [...mod.matchAll(/L`([^`]+)`/g)].map(m => m[1]);
+  assert.deepEqual(keys.sort(), Object.keys(LIVE_EN).sort());
+  for (const v of Object.values(LIVE_EN)) assert.doesNotMatch(v, /[぀-ヿ㐀-鿿]/);
+  assert.match(mod, /addEnglish\(\{ 'frontier-live': liveEn \}\);/);
+  // not an eager group of lang.mjs: the demo's first-load dictionaries are unchanged
+  assert.doesNotMatch(src(`${W}lang.mjs`), /en-frontier-live/);
+});
+
+test('the live page loads it by its own tag after app.mjs; the demo build drops the tag and the files, its check holds it', () => {
+  const a = index.indexOf('<script type="module" src="app.mjs"></script>'), l = index.indexOf('<script type="module" src="hud/livehud.mjs"></script>');
+  const d = index.indexOf('<script type="module" src="devnetnotice.mjs"></script>');
+  assert.ok(a > 0 && l > a && d > l, 'after app.mjs and hud/livehud.mjs');
+  assert.equal(index.split('devnetnotice').length, 2, 'one tag');
+  const build = src('../demo/build.mjs'), check = src('../demo/check.mjs');
+  assert.match(build, /const DN = '<script type="module" src="devnetnotice\.mjs"><\/script>\\n'; if \(f === 'index\.html' && s\.split\(DN\)\.length !== 2\) throw/);
+  assert.match(build, /\/\\\/frontier\\\/devnetnotice\\\.\(\?:mjs\|css\)\$\/, \/\\\/lang\\\/en-frontier-live\\\.mjs\$\//, 'SKIP: not copied');
+  assert.match(check, /check\(!s\.includes\('devnetnotice\.mjs'\)/);
+  assert.match(check, /for \(const f of \['frontier\/devnetnotice\.mjs', 'frontier\/devnetnotice\.css', 'lang\/en-frontier-live\.mjs'\]\)/);
+  // no other page and no module of the demo's bundle reaches it
+  for (const f of ['practice.html', 'spectate.html', 'agent.html', 'council.html', 'hall.html']) assert.doesNotMatch(src(`${W}frontier/${f}`), /devnetnotice/, f);
+  assert.doesNotMatch(src(`${W}frontier/app.mjs`), /devnetnotice/);
+});
+
+test('the sheet: its own file (CSP style-src \'self\'), fetched by the module only on the devnet page; text only', () => {
+  assert.doesNotMatch(mod, /createElement\('style'\)|\.style\./, 'no style element, no inline style');
+  assert.match(mod, /link\.href = new URL\('devnetnotice\.css', import\.meta\.url\)\.href/);
+  assert.match(mod, /const pass = \(\) => \{ queued = false; if \(!noticeOn\(FS\)\) \{ placeNotices\(doc\); return; \}/, 'off the devnet page: no sheet asked for');
+  assert.doesNotMatch(mod.replace(/^\s*\/\/.*$/gm, ''), /fetch\(|localStorage|sessionStorage|sendBeacon|XMLHttpRequest/, 'nothing saved, nothing sent');
+  const css = src(`${W}frontier/devnetnotice.css`);
+  assert.match(css, /\.nation-confirm > \.dn-notice \{/);
+  assert.match(css, /#panel-body > \.dn-foot \{/);
+  // one copy per layout: the confirm card's on a wide screen; on a phone (upright or sideways) the card is held to the
+  // sheet's foot (its long line .nc-note hidden), so the copy at the head of the nation sheet shows instead
+  assert.match(css, /\.nations > \.dn-notice \{ display: none;/);
+  assert.match(css, /@media \(max-width: 759px\), \(orientation: landscape\) and \(max-height: 500px\) \{\n  \.nation-confirm > \.dn-notice \{ display: none; \}\n  \.nations > \.dn-notice \{ display: block; \}\n\}/);
+  assert.doesNotMatch(css.replace(/\.nations > \.dn-notice \{ display: none;[^}]*\}/, '').replace(/@media[^{]*\{\n  \.nation-confirm > \.dn-notice \{ display: none; \}/, ''), /dn-notice[^{]*\{[^}]*display:\s*none/, 'no other rule hides it');
+  assert.match(mod, /keep\(doc, sec, '\.dn-notice', joinNoteHtml\(\{ guest, at: 'head' \}\), v,/);
+});
+
+test('the guest\'s words follow exactly the nation screen\'s own guest reading (screens/join.mjs guestOf)', () => {
+  const args = (text, v) => text.match(new RegExp(`guestEntry\\(\\{ arrival: ${v}\\.arrival[^}]*\\}\\)`))?.[0].replaceAll(`${v}.`, 'X.');
+  const join = args(src(`${W}frontier/screens/join.mjs`), 'FS'), mine = args(mod, 'fs');
+  assert.ok(join && mine, 'both read guestEntry');
+  assert.equal(mine, join);
+  assert.match(mod, /import \{ guestEntry \} from '\.\/realworld\.mjs';/);
+});

@@ -1,0 +1,14 @@
+# /etc/logrotate.d/wylls — PRODUCTION TEMPLATE (v1-ops-prep). Services log to the journal (stdout/stderr), so most
+# rotation is journald's (logrotate/journald-wylls.conf.example). This file covers the few files WYLLS writes itself.
+# NOT here on purpose: the MCP audit log (/var/lib/wylls/mcp/audit.jsonl drops lines older than 14 days itself, MCP-6),
+# the judges' archive*.jsonl (the judge's history: back it up, never rotate it away), the keeper journal (sqlite).
+/var/lib/wylls/status/status.jsonl {
+    weekly
+    rotate 8
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    su wylls-status wylls
+}

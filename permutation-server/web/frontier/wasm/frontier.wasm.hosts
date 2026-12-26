@@ -1,0 +1,9 @@
+# Build host, sha256 and raw size of frontier.wasm as each host builds it from
+# the committed source (scripts/build-wasm.sh, toolchain 1.95.0). See the
+# "Cross-host bytes" note in that script; consumed only by --check.
+# aarch64-apple-darwin is the host that built the committed module (its hash
+# is the one in frontier.wasm.sha256). x86_64-unknown-linux-gnu is the GitHub
+# runner, measured in CI run 38157524022 for the integrated source.
+# (2026-12-18, world4-centre, ⑭ R2 page flag) moves source lines shared by every module (frontier-wasm path.rs/api.rs; same answers, new bytes); the Linux line comes from the PR's first CI run.
+aarch64-apple-darwin 6e01c00810a4ff5deddb26070494805d725b4348defc28fc1b93a6ee54675c87 206216
+x86_64-unknown-linux-gnu 3b9d2320c55011cd72a12e4c13d565964c9be288f8ae5e60432ecdd69fc7c2cf 206170

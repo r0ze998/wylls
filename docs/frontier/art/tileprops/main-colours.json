@@ -1,0 +1,556 @@
+{
+ "rule": "a prop's main colour is dE76 >= 20 from each of the six nation colours, normal vision",
+ "generatedBy": "tools/prop-main-colours.mjs --write",
+ "props": {
+  "aqueduct": {
+   "main": "#c6bda1",
+   "share": 0.7,
+   "nearest": "Ember",
+   "dE": 21,
+   "sha256": "377f00f6511c09581a839ed74efcb5d6aa37c03dcf29ba5628d33c46585215c5"
+  },
+  "bamboo": {
+   "main": "#508e31",
+   "share": 1,
+   "nearest": "Cinder",
+   "dE": 58.1,
+   "sha256": "9d4432dbe92d407f3225276c372af214ad7b278625ca01195b45b72b9944a6bc"
+  },
+  "basalt": {
+   "main": "#323135",
+   "share": 0.99,
+   "nearest": "Borealis",
+   "dE": 62.2,
+   "sha256": "7a4a8c774b4f8e3268c577e8c3ced20e5888795eda19028474b0a4f3fefba744",
+   "flame": true
+  },
+  "bazaar": {
+   "main": "#7e5932",
+   "share": 0.6,
+   "nearest": "Fjordal",
+   "dE": 47.9,
+   "sha256": "967a5cea1a9138efc3bdccb5fa5a37ccf2b8319e0ed45545bdd0dba0866752c5"
+  },
+  "beastden": {
+   "main": "#524c44",
+   "share": 0.72,
+   "nearest": "Borealis",
+   "dE": 56.5,
+   "sha256": "be76204d8075200211da5b0d5a90f3aebbe2381845b25f829cb530b71074acbf",
+   "flame": true
+  },
+  "berries": {
+   "main": "#29592a",
+   "share": 0.82,
+   "nearest": "Borealis",
+   "dE": 60.4,
+   "sha256": "644947ec215f0dd76bdc1320422103c399377ecbff6dab18d8e62d1d13e8f5ad"
+  },
+  "boulders": {
+   "main": "#6a854d",
+   "share": 0.89,
+   "nearest": "Ember",
+   "dE": 51.4,
+   "sha256": "d54803b67bf6fefa817efbd8686cad32f0b86ceaa40129d0507adc57aecfa77d"
+  },
+  "cactus": {
+   "main": "#377d48",
+   "share": 0.84,
+   "nearest": "Borealis",
+   "dE": 53.8,
+   "sha256": "f0ad5f4d0ae8f8ffe0d7864878c0f1f511fd62fdb281028dcdc603f142746c57"
+  },
+  "camp": {
+   "main": "#986340",
+   "share": 0.6,
+   "nearest": "Fjordal",
+   "dE": 42.1,
+   "sha256": "afe29521ca84e62a743080fd2cc31069c3a63e78f20c7e64fe7c1ca365136f81",
+   "flame": true
+  },
+  "campfire": {
+   "main": "#8a5f3c",
+   "share": 0.51,
+   "nearest": "Fjordal",
+   "dE": 46.1,
+   "sha256": "fdc7eec69fa1b527077ddf27040b662f6e6f49cc74c8a6f8581ce4a76abab966",
+   "flame": true
+  },
+  "crag": {
+   "main": "#c2723d",
+   "share": 0.98,
+   "nearest": "Fjordal",
+   "dE": 24.3,
+   "sha256": "9bf1bcbfeb230143fb7d6e6dfc6f28c64ec9225829f0df8de2e36c5d4f38d2f8"
+  },
+  "crystal_amber": {
+   "main": "#fffd95",
+   "share": 0.91,
+   "nearest": "Cinder",
+   "dE": 35.8,
+   "sha256": "cd2ddbbee968a6cfb029995287ed54e3636015a89d2608a6d7d5b34b2fbb66ed"
+  },
+  "crystal_blue": {
+   "main": "#aefdfe",
+   "share": 0.78,
+   "nearest": "Ember",
+   "dE": 24.9,
+   "sha256": "7a1ecdd32d797d7fcd1376161e34666f2710d8bdcad511b2cab48257f3c43400"
+  },
+  "crystal_silver": {
+   "main": "#aae2e2",
+   "share": 0.97,
+   "nearest": "Ember",
+   "dE": 20.1,
+   "sha256": "78dd362c8b705485a76807b29356fb30f23d2450511c3cbc6f3421680e1b929d"
+  },
+  "crystal_violet": {
+   "main": "#f8bafb",
+   "share": 1,
+   "nearest": "Ember",
+   "dE": 44.9,
+   "sha256": "885a0e182eed889e68926629e19e4a9645fa4f64f3e06d15bd1bc0f297d6b1c0"
+  },
+  "dolmen": {
+   "main": "#9fa5aa",
+   "share": 0.86,
+   "nearest": "Ember",
+   "dE": 27.2,
+   "sha256": "d870803ab325aa59fe52bc0a3b084edec210f9dcf693e1584393cb4cf179161e"
+  },
+  "dragonbones": {
+   "main": "#d9d0b3",
+   "share": 0.78,
+   "nearest": "Ember",
+   "dE": 16,
+   "sha256": "ca0e14c32c0e3ce0bb9363beca892933c185faa40309624a0c2163b29804927c",
+   "exempt": "white"
+  },
+  "embertree": {
+   "main": "#2c2625",
+   "share": 0.53,
+   "nearest": "Borealis",
+   "dE": 68.2,
+   "sha256": "f61d6dfeede98767f947c5b889a37378e004a218af740a8cfa6bfa962f43d822",
+   "flame": true
+  },
+  "fountain": {
+   "main": "#45ffff",
+   "share": 0.54,
+   "nearest": "Borealis",
+   "dE": 29.4,
+   "sha256": "9a73915c38d308b35b6899917c3d3085ba53aa122362d69e282ccbb8c1f85c84"
+  },
+  "geode": {
+   "main": "#827d76",
+   "share": 0.7,
+   "nearest": "Ember",
+   "dE": 41.3,
+   "sha256": "78e50df58cfb9553b8623f86ef6c9fd3398cf04594f67cf408a5233ff4f5358c"
+  },
+  "giantlily": {
+   "main": "#4b8b41",
+   "share": 0.7,
+   "nearest": "Ember",
+   "dE": 61.6,
+   "sha256": "fa9ba47999af5f0c5b8a6bc3d381ba51f9c10eac3f1872f80aebedc42051ae1c"
+  },
+  "glowshrooms": {
+   "main": "#66fdfa",
+   "share": 0.97,
+   "nearest": "Borealis",
+   "dE": 28.5,
+   "sha256": "c635b2644be3622b4760fc9aac67427f2ef0de26a54bf3ee8b484f3962b77aef"
+  },
+  "greatoak": {
+   "main": "#6b972b",
+   "share": 0.93,
+   "nearest": "Cinder",
+   "dE": 48.2,
+   "sha256": "9a59bbf4d36c359a5df0af7a9f2a7b8b44957be7e0702dd6a525f03e8a2e610d"
+  },
+  "henge": {
+   "main": "#878f9b",
+   "share": 0.83,
+   "nearest": "Borealis",
+   "dE": 33.9,
+   "sha256": "54abc6d324ab9c5bffece3d0fc421c2fa422d044852c3d4a032e78076e061eac"
+  },
+  "hotspring": {
+   "main": "#daa56a",
+   "share": 0.64,
+   "nearest": "Fjordal",
+   "dE": 29.5,
+   "sha256": "5aac57e57742e2707439700fc8d362385849f60b9d10d0cea831db2fb9f8991b"
+  },
+  "icecave": {
+   "main": "#91bed5",
+   "share": 0.88,
+   "nearest": "Borealis",
+   "dE": 19.6,
+   "sha256": "b133fe03b1220e7f88551e5d87baa822edaea5446b333ba5ddeb6531b550193f"
+  },
+  "icespires": {
+   "main": "#c0fafc",
+   "share": 0.66,
+   "nearest": "Ember",
+   "dE": 19.1,
+   "sha256": "78d55a1cefbc29f8977d8b797279490a3aad13e36b1ac635d0a84f0fbd80d12d",
+   "exempt": "white"
+  },
+  "lavaarch": {
+   "main": "#3d3531",
+   "share": 0.63,
+   "nearest": "Borealis",
+   "dE": 63.6,
+   "sha256": "f271a60d3e7d5cae7e70a95b20d190c9bffb93e0980e899d4fbad9158b2246e5",
+   "flame": true
+  },
+  "lighthouse_ruin": {
+   "main": "#757676",
+   "share": 0.48,
+   "nearest": "Borealis",
+   "dE": 42.2,
+   "sha256": "8f978079252984087ef763ef5d739fe67ef4f4c5c91679f65ea37ee01f9e5574"
+  },
+  "lilies": {
+   "main": "#41c24e",
+   "share": 0.89,
+   "nearest": "Cinder",
+   "dE": 66.6,
+   "sha256": "44d02f0b3dd8765d2b47002ebc5c65939fdcab472c7d28a4d89da79d67914e49"
+  },
+  "mammoth": {
+   "main": "#a19f98",
+   "share": 0.52,
+   "nearest": "Ember",
+   "dE": 28.4,
+   "sha256": "23e46f683b6d250160def4efeaf0f73e7ea5635fc1d4381d11789d87e8b73a64"
+  },
+  "mangrove": {
+   "main": "#3b7830",
+   "share": 0.86,
+   "nearest": "Borealis",
+   "dE": 64.2,
+   "sha256": "e414aa04b8fee5b542b93dcda099427053b03bd6624afb7718516f37eb16fe71"
+  },
+  "meadow_blue": {
+   "main": "#456fd7",
+   "share": 0.68,
+   "nearest": "Dunmar",
+   "dE": 39.4,
+   "sha256": "cd330c7192b56ac6e41c44e038debd22af87a338d2d77ec6cc52e86f21ac99b3"
+  },
+  "meadow_gold": {
+   "main": "#d8ab32",
+   "share": 0.78,
+   "nearest": "Cinder",
+   "dE": 16.1,
+   "sha256": "8d0382b77c9e0a1c01504dff28e6b877de3c2a2d1ab9a5bb4ce8cd60cdaddd56"
+  },
+  "meadow_red": {
+   "main": "#cf3a2e",
+   "share": 0.6,
+   "nearest": "Aster",
+   "dE": 9.9,
+   "sha256": "3d156538e67ce0d8fe8fc1511c822f26a6a4d898f398057bd4d25bce9ab8b68b"
+  },
+  "meadow_violet": {
+   "main": "#9864d7",
+   "share": 0.64,
+   "nearest": "Dunmar",
+   "dE": 16.4,
+   "sha256": "766a4467622984c158c8173e63f98f79ea603e18578c6b95fb4a4b6d3d12f6fd"
+  },
+  "mesa": {
+   "main": "#ba5838",
+   "share": 0.94,
+   "nearest": "Aster",
+   "dE": 23.8,
+   "sha256": "e51c60e251daf805f2877432a81958db27902240a146648f07ff04320556acde"
+  },
+  "millruin": {
+   "main": "#a99d80",
+   "share": 0.57,
+   "nearest": "Ember",
+   "dE": 31.8,
+   "sha256": "3a903f232afec34b3cd7b1600236bf2cdc3c1758f12d8079550752cb2b27898a"
+  },
+  "monolith": {
+   "main": "#5e636f",
+   "share": 0.49,
+   "nearest": "Borealis",
+   "dE": 43.9,
+   "sha256": "53fc3dd6bec05c31851d51673f5c55a647368bcbf8a5d54d71a556e84d850836"
+  },
+  "moonpool": {
+   "main": "#95e2d0",
+   "share": 0.92,
+   "nearest": "Ember",
+   "dE": 27.7,
+   "sha256": "3e9d030ac228492d6c699e21f572223fcec348f39aa437b6a05dfc8d0b1ca714"
+  },
+  "mushrooms": {
+   "main": "#aa8d6c",
+   "share": 0.87,
+   "nearest": "Ember",
+   "dE": 38.9,
+   "sha256": "9336fc5bfdd2bc62c07e64e2b663e08b1579abd0ab050e1a877bb51c39993c8a"
+  },
+  "obelisk": {
+   "main": "#c7ae73",
+   "share": 0.93,
+   "nearest": "Ember",
+   "dE": 37.5,
+   "sha256": "4821ce73c05e1513926755280a8928b592b9e921daab4293a95dafb3b570e439"
+  },
+  "obsidian": {
+   "main": "#262124",
+   "share": 0.47,
+   "nearest": "Borealis",
+   "dE": 69.3,
+   "sha256": "134030792cc4d4b830a209c5617f8b31542eb3d8dde7be7bd963397f3ca97009",
+   "flame": true
+  },
+  "p_boat": {
+   "main": "#6d4b2c",
+   "share": 0.85,
+   "nearest": "Aster",
+   "dE": 51.6,
+   "sha256": "bc7fb2cf4478258e4b95f0c54d1ab839bc471421dadde5d119f4a69021c15485"
+  },
+  "p_buoy": {
+   "main": "#e9b470",
+   "share": 0.91,
+   "nearest": "Fjordal",
+   "dE": 28.1,
+   "sha256": "0c33d9f863804dcb256cd2501fc8e01ae10e13862bc5700294066488dd0ccda6"
+  },
+  "p_cattails": {
+   "main": "#4c662c",
+   "share": 0.71,
+   "nearest": "Ember",
+   "dE": 62.8,
+   "sha256": "5facdb0899325ce2db00e917811600496ec35336b33f9a2b73af48615b1dcb80"
+  },
+  "p_driftwood": {
+   "main": "#bbaa8c",
+   "share": 0.86,
+   "nearest": "Ember",
+   "dE": 27.8,
+   "sha256": "d1920d851e96fdfcbbf6a20e7197d32fa0961db1c2f61b5cb788058aee01c98c"
+  },
+  "p_lotus": {
+   "main": "#46cd53",
+   "share": 0.75,
+   "nearest": "Cinder",
+   "dE": 67.3,
+   "sha256": "b7fab1cd6dac3244260845762b7b7fe17faf4c9b6567c0160e01bac13faf0f82"
+  },
+  "p_rocks": {
+   "main": "#4d5861",
+   "share": 0.99,
+   "nearest": "Borealis",
+   "dE": 46.2,
+   "sha256": "abaff02c987ad1061f885a2c6ebe8deb239dfb45019d3734bf20cd314d5641f4"
+  },
+  "p_swans": {
+   "main": "#b8babc",
+   "share": 0.92,
+   "nearest": "Ember",
+   "dE": 19,
+   "sha256": "f26ea58738832133a5f61a4eea2ca892f4b8cb5a72793133e1e370aff4e60b57",
+   "exempt": "white"
+  },
+  "palms": {
+   "main": "#387a2f",
+   "share": 0.53,
+   "nearest": "Borealis",
+   "dE": 65.2,
+   "sha256": "2f26458c514ebe46a74143b880df5e133389f1cc4c2d168dca2dd8edeadd9e36"
+  },
+  "pumpkins": {
+   "main": "#ee8d2c",
+   "share": 0.87,
+   "nearest": "Fjordal",
+   "dE": 2.1,
+   "sha256": "967e4743ef76acfcffed4e081a9f19253067df104fba56da370bb42f13704459"
+  },
+  "reef": {
+   "main": "#3f4951",
+   "share": 0.75,
+   "nearest": "Borealis",
+   "dE": 51.3,
+   "sha256": "8956fedea88a6d62205692991436b227128c2ed64acfe0907959829069a3b5d3"
+  },
+  "ruin_arch": {
+   "main": "#c9bc9a",
+   "share": 0.78,
+   "nearest": "Ember",
+   "dE": 23.4,
+   "sha256": "6b87a84103e74343295a039fa9e4a77af70f70758a731eaa6d3104b94c361928"
+  },
+  "ruin_temple": {
+   "main": "#cfc19d",
+   "share": 0.69,
+   "nearest": "Ember",
+   "dE": 22.8,
+   "sha256": "579106bcaa3e6218941a35fea800ecd38462dc50f41209449c58f66980f0870e"
+  },
+  "ruin_tower": {
+   "main": "#a49b7d",
+   "share": 0.79,
+   "nearest": "Ember",
+   "dE": 32.8,
+   "sha256": "0072e820cb22927afd9956a003b95716a28551421859ec1516649014bc6e613e"
+  },
+  "seaarch": {
+   "main": "#9a8f74",
+   "share": 0.67,
+   "nearest": "Ember",
+   "dE": 36.4,
+   "sha256": "1e40d471e48763e5a55d4175bb275a696389e96662cf8744660bd0392ff29cef"
+  },
+  "shipwreck": {
+   "main": "#68472b",
+   "share": 0.74,
+   "nearest": "Aster",
+   "dE": 52.3,
+   "sha256": "721b7ed2d29009d4b2fbbb97d30d615d67b6a234dc7e359d228129a3338f49d6"
+  },
+  "shroomring": {
+   "main": "#98b1cd",
+   "share": 0.88,
+   "nearest": "Borealis",
+   "dE": 25.7,
+   "sha256": "e0bd4a482c634cc04563d0662b02c3083e153c936465fa438fbe61817dc7cbbb"
+  },
+  "snowpines": {
+   "main": "#1d4f3e",
+   "share": 0.96,
+   "nearest": "Borealis",
+   "dE": 51.4,
+   "sha256": "6c5d3c57d3b3ab2064bc172e26fa071fdd3a7dad3eb5454a4f170a619135951a"
+  },
+  "statue": {
+   "main": "#2a8570",
+   "share": 0.45,
+   "nearest": "Borealis",
+   "dE": 36,
+   "sha256": "65fd251d001ca6af356acaa5e39424962354fb4597a949382519c1da30bc48e5"
+  },
+  "stones": {
+   "main": "#717985",
+   "share": 0.68,
+   "nearest": "Borealis",
+   "dE": 37.8,
+   "sha256": "94df76133d4d7771c88bd41f6f9851581e1b591788d41717958e6bbb160d57d4"
+  },
+  "sunflowers": {
+   "main": "#e3b125",
+   "share": 0.71,
+   "nearest": "Cinder",
+   "dE": 10.2,
+   "sha256": "720a914ef968e6c53c03136b42bb5529ff2916c1420645c614632c9223edd571"
+  },
+  "sunkenshrine": {
+   "main": "#486149",
+   "share": 0.74,
+   "nearest": "Borealis",
+   "dE": 49.9,
+   "sha256": "cb91c7936c885abbe851cbd2e286822deec99d5005f866d09a6230fced642df8"
+  },
+  "tidepools": {
+   "main": "#44424c",
+   "share": 0.58,
+   "nearest": "Borealis",
+   "dE": 55.6,
+   "sha256": "2c788b6b35d3d858a377af32750835a2e21c69c88cccf116ecb07c6766a5411c"
+  },
+  "totem": {
+   "main": "#4d4b46",
+   "share": 0.37,
+   "nearest": "Borealis",
+   "dE": 55.2,
+   "sha256": "e1a95b84ff380f7c22c11fefd1836b7c30fb99a346d6f9fb81617cef19486579"
+  },
+  "tree_birch": {
+   "main": "#93a342",
+   "share": 0.96,
+   "nearest": "Cinder",
+   "dE": 39.5,
+   "sha256": "dc84be23edbb37e86b61bf4b8f8ddcac5c0da53ffe4e48ca13e3af8dfdd6c145"
+  },
+  "tree_blossom": {
+   "main": "#d4a2b3",
+   "share": 0.98,
+   "nearest": "Ember",
+   "dE": 32.1,
+   "sha256": "876d92c2dcdb18d826c896fdbb55105489e01c864dd9b154b97cffaff4b742a1"
+  },
+  "tree_dead": {
+   "main": "#777065",
+   "share": 0.49,
+   "nearest": "Ember",
+   "dE": 46.5,
+   "sha256": "6eec21d9f6391c622c7da178ef70ee3ac45fa731eb9f3063c699530c03f101ea"
+  },
+  "tree_ginkgo": {
+   "main": "#bd9e2b",
+   "share": 1,
+   "nearest": "Cinder",
+   "dE": 22.2,
+   "sha256": "0b14c668c30542a8da522fe3e1f1b0be259b5189a403ab9d45361349fda76bd7"
+  },
+  "tree_maple": {
+   "main": "#837c34",
+   "share": 0.97,
+   "nearest": "Fjordal",
+   "dE": 46.4,
+   "sha256": "9ac749eb8c62e6927beeb9d0f1cb14b137e89525b6e5337bca639186b1d07a4e"
+  },
+  "tree_oak": {
+   "main": "#50882c",
+   "share": 0.96,
+   "nearest": "Cinder",
+   "dE": 57.6,
+   "sha256": "7500d850fa9c5b8192a86ab40c68ab58e62b00ab471cd241ec7b96e5047bd5fa"
+  },
+  "tree_pine": {
+   "main": "#358262",
+   "share": 0.92,
+   "nearest": "Borealis",
+   "dE": 42.1,
+   "sha256": "940e43a2ef55698c51133e8f8876c47416a782816165e1d7b0cbed270d372cad"
+  },
+  "tree_poplar": {
+   "main": "#2b5d3f",
+   "share": 0.97,
+   "nearest": "Borealis",
+   "dE": 51.7,
+   "sha256": "2034f476b3a3cc52a77577b7fad94233ef27b1c922ff10fd7b1f99bb5ab93a37"
+  },
+  "vent": {
+   "main": "#362d2a",
+   "share": 0.54,
+   "nearest": "Borealis",
+   "dE": 66.5,
+   "sha256": "4ebc88704d0e8b987bf6505631601537d05f46162e2c48698e7ae6539ea3c9c7",
+   "flame": true
+  },
+  "waterfall": {
+   "main": "#646d77",
+   "share": 0.53,
+   "nearest": "Borealis",
+   "dE": 40.6,
+   "sha256": "c880ed834af5e9f4628dd0b82798162b70c1c1e8131f673574c8d2ed7091e878"
+  },
+  "windmill": {
+   "main": "#aaa69a",
+   "share": 0.47,
+   "nearest": "Ember",
+   "dE": 26,
+   "sha256": "f21e9725562df89f594cbdc58432761991408394eeeb2128383d18cccff1617c"
+  }
+ }
+}

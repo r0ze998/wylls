@@ -1,0 +1,264 @@
+// (2026-12-23, p1-mcp-world4-public) The local play bridge's plumbing (src/play-remote.mjs: no game module, no package), KEY-FREE:
+// no key is made, read or used here (the signing path is test/play-bridge-e2e.test.mjs, a key test). Scripted answers only.
+//   P1 arguments: the server URL (https, or loopback http), the world's address, the player's directory, limits
+//   P2 the remote client: one session, a 429 waited out, an ended session opened again once, refusals named
+//   P3 the gateway shim: one gateway route ↔ one play tool; a server refusal that sent nothing is the gateway's RateLimited;
+//      dry-run is a refusal; a lost answer of a write is a network failure (never "refused"); nothing else is fetched
+//   P4 MCP over stdio by hand: initialize, tools/list, tools/call, ping, notifications, bad lines; HALT stops play_act only
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync, chmodSync, rmSync, symlinkSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import os from 'node:os';
+import path from 'node:path';
+import { createRemote, gatewayShim, createStdioHandler, serverUrl, heraldUrl, parseArgs, readToken, SHIM_BASE, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, SERVER_PLAY_TOOLS, DRY_RUN_AHEAD, DRY_RUN_SAYS, nationNote, nationOf, storeName, saidCode, mayAct, DRY_RUN_OUTCOME, NOT_OFFERED } from '../src/play-remote.mjs';
+import { PLAY_TOOLS } from '../src/public-play.mjs';
+import { startedAs } from '../src/started-as.mjs';
+import { GUIDE } from '../src/world-guide.mjs';
+import { scriptedGateway, playServer, lookSigned, PLAYER, SESSION, POOL } from './play-fixture.mjs';
+
+test('P1 arguments', () => {
+  assert.equal(serverUrl('https://mcp.example/public/mcp'), 'https://mcp.example/public/mcp');
+  assert.equal(serverUrl('https://mcp.example'), 'https://mcp.example/public/mcp', 'the path may be left out');
+  assert.equal(serverUrl('http://127.0.0.1:41871/public/mcp'), 'http://127.0.0.1:41871/public/mcp');
+  for (const bad of ['http://mcp.example/public/mcp', 'https://u:p@mcp.example/', 'https://mcp.example/public/mcp?k=1', 'ftp://x', 'nope']) assert.throws(() => serverUrl(bad), /--server/, bad);
+  assert.equal(heraldUrl('https://world.example/'), 'https://world.example');
+  for (const bad of ['http://world.example', 'https://world.example/h', 'https://world.example/?a=1']) assert.throws(() => heraldUrl(bad), /--herald/, bad);
+  const o = parseArgs(['--server', 'https://mcp.example'], { home: '/home/u' });
+  assert.deepEqual(o, { server: 'https://mcp.example/public/mcp', herald: null, dir: '/home/u/.wylls-mcp-play/mcp.example', nation: null, tokenFile: null, maxSendsDay: 48, minGapMs: 20_000 });
+  const p = parseArgs(['--server', 'http://127.0.0.1:41871', '--herald', 'https://w.example', '--dir', '/tmp/x', '--nation', '5', '--max-sends-day', '10', '--min-gap-ms', '5000', '--token-file', '/t']);
+  assert.deepEqual([p.herald, p.dir, p.nation, p.maxSendsDay, p.minGapMs, p.tokenFile], ['https://w.example', '/tmp/x', 5, 10, 5000, '/t']);
+  for (const bad of [[], ['--server'], ['--server', 'https://a.example', '--dir', 'relative'], ['--server', 'https://a.example', '--nation', '6'], ['--server', 'https://a.example', '--max-sends-day', '201'],
+    ['--server', 'https://a.example', '--min-gap-ms', '100'], ['--server', 'https://a.example', '--key', 'x'], ['--server', 'https://a.example', '--token', 'wylls_pk_x']]) assert.throws(() => parseArgs(bad), Error, JSON.stringify(bad));
+  const d = mkdtempSync(path.join(os.tmpdir(), 'wylls-mcp-play-args-'));
+  try {
+    const f = path.join(d, 'token');
+    writeFileSync(f, 'wylls_pk_0123456789abcdef_SECRETSECRETSECRET\n', { mode: 0o600 });
+    assert.equal(readToken(f), 'wylls_pk_0123456789abcdef_SECRETSECRETSECRET');
+    chmodSync(f, 0o644);
+    assert.throws(() => readToken(f), /readable by its owner only/);
+    writeFileSync(path.join(d, 'other'), 'Bearer abc\n', { mode: 0o600 });
+    assert.throws(() => readToken(path.join(d, 'other')), /not a Wylls public key/);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test('P2 the remote client over a real loopback server: one session, reads, a write; an ended session is opened again once', async () => {
+  const gw = scriptedGateway();
+  const s = await playServer(gw, { limits: { sessionRate: { burst: 100, everySecs: 0.001 } } });
+  try {
+    const remote = createRemote({ url: s.url, wait: async () => {} });
+    const names = (await remote.tools()).map(t => t.name);
+    for (const n of SERVER_PLAY_TOOLS) assert.ok(names.includes(n), n);
+    assert.deepEqual(SERVER_PLAY_TOOLS.slice().sort(), PLAY_TOOLS.map(t => t.name).sort(), 'the bridge knows exactly the server\'s play tools');
+    assert.equal(remote.info.serverInfo.name, 'wylls-mcp-public');
+    const info = await remote.call('get_play_info', {});
+    assert.equal(info.ok, true); assert.equal(info.value.operatorPays.acts, true);
+    const w = await remote.call('submit_signed_entry', { tx: lookSigned() });
+    assert.deepEqual(w, { ok: true, value: { status: 200, body: { ok: true, signature: 'S'.repeat(88) } } });
+    const bad = await remote.call('submit_signed_entry', { tx: lookSigned({ filled: false }) });
+    assert.deepEqual([bad.ok, bad.error.code, bad.error.sent], [false, 'BadTransaction', false]);
+    const unknownTool = await remote.call('send_caravan', {});
+    assert.deepEqual([unknownTool.ok, unknownTool.error.code, unknownTool.error.sent], [false, 'BadRequest', false]);
+    // the session ends on the server (idle): the next write opens a new one and goes through
+    s.clock.t += 2 * 3600 * 1000;
+    const again = await remote.call('submit_signed_village', { tx: lookSigned() });
+    assert.equal(again.ok, true, JSON.stringify(again));
+    assert.equal(s.gate.metrics.issued, 2, 'exactly one new session');
+    const raw = await remote.passthrough('get_world_season', {});
+    assert.equal(raw.structuredContent.season, '4');
+  } finally { await s.close(); }
+});
+
+test('P2b the remote client against scripted answers: 429 waited out, quota and auth refusals named, no answer throws', async () => {
+  const script = [];
+  const waits = [];
+  const res = (status, body, headers = {}) => new Response(body === null ? '' : JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
+  const seen = [];
+  const remote = createRemote({ url: 'https://mcp.example/public/mcp', token: 'wylls_pk_test_token', wait: async ms => { waits.push(ms); },
+    fetch: async (url, init) => { const m = JSON.parse(init.body); seen.push({ m, headers: init.headers }); if (m.method === 'initialize') return res(200, { jsonrpc: '2.0', id: m.id, result: { protocolVersion: '2025-06-18', serverInfo: { name: 'x' } } }, { 'mcp-session-id': 'a'.repeat(32) }); if (m.method === 'notifications/initialized') return res(202, null); const next = script.shift(); if (next instanceof Error) throw next; return next; } });
+  script.push(res(429, { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'rate limited', data: { reason: 'rate' } } }, { 'retry-after': '3' }), res(200, { jsonrpc: '2.0', id: 9, result: { isError: false, structuredContent: { status: 200, body: {} } } }));
+  assert.equal((await remote.call('get_play_relay', {})).ok, true);
+  assert.deepEqual(waits, [3000], 'the 429 was waited out once');
+  assert.equal(seen[0].m.method, 'initialize');
+  assert.equal(seen.at(-1).headers['mcp-session-id'], 'a'.repeat(32));
+  assert.equal(seen.at(-1).headers.authorization, 'Bearer wylls_pk_test_token');
+  script.push(res(429, { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'daily quota used up', data: { reason: 'quota' } } }, { 'retry-after': '40000' }));
+  const q = await remote.call('get_play_relay', {});
+  assert.deepEqual([q.ok, q.error.code, q.error.sent, waits.length], [false, 'QuotaExceeded', false, 1], 'a long wait is not slept through');
+  script.push(res(401, { jsonrpc: '2.0', id: null, error: { code: -32001, message: 'a Wylls public key is required' } }));
+  assert.equal((await remote.call('get_play_relay', {})).error.code, 'NotAllowed');
+  script.push(new TypeError('fetch failed'));
+  await assert.rejects(remote.call('submit_signed_act', {}), /fetch failed/);
+  script.push(res(502, null));
+  await assert.rejects(remote.call('submit_signed_act', {}), /HTTP 502/);
+});
+
+test('P3 the gateway shim: one route, one tool; refusals keep their meaning; nothing else is fetched', async () => {
+  const calls = [];
+  let answer = () => ({ ok: true, value: { status: 200, body: { ok: true } } });
+  const remote = { call: async (name, args) => { calls.push({ name, args }); return answer(name, args); } };
+  let dry = 0;
+  const shim = gatewayShim(remote, { onDryRun: () => { dry++; } });
+  const post = (p, body) => shim(`${SHIM_BASE}${p}`, { method: 'POST', body: JSON.stringify(body) });
+  answer = () => ({ ok: true, value: { gatewayInfo: { schema: 'frontier-devnet-play-act-info-v1', cluster: 'devnet' }, sponsorToday: { on: true } } });
+  assert.equal((await (await post('/f/devnet-play/act/context', { schema: 'frontier-devnet-play-act-info-v1' })).json()).cluster, 'devnet');
+  assert.deepEqual(await (await shim(`${SHIM_BASE}/f/sponsor/join`)).json(), { on: true });
+  answer = () => ({ ok: true, value: { status: 200, body: { feePayer: POOL } } });
+  assert.equal((await (await shim(`${SHIM_BASE}/f/relay`)).json()).feePayer, POOL);
+  await post('/f/devnet-play/act/context', { schema: 'frontier-devnet-play-act-sponsored-context-v1', wallet: PLAYER });
+  await shim(`${SHIM_BASE}/f/tx/${'S'.repeat(88)}`);
+  await post('/f/join', { tx: 'AAAA', lastValidBlockHeight: 7, invite: 'never-forwarded' });
+  await post('/f/relay', { tx: 'BBBB', lastValidBlockHeight: 8, requester: 'x', requesterSig: 'y' });
+  await post('/f/devnet-play/act/sponsored', { schema: 's', wallet: PLAYER, name: 'Harvest', subject: { a: 1 }, fields: {}, transaction_b64: 'CCCC' });
+  assert.deepEqual(calls.map(c => c.name), ['get_play_info', 'get_play_relay', 'get_play_act_context', 'get_play_transaction', 'submit_signed_entry', 'submit_signed_village', 'submit_signed_act']);
+  assert.deepEqual(calls[4].args, { tx: 'AAAA', lastValidBlockHeight: 7 }, 'only the fields the tool takes');
+  assert.deepEqual(calls[5].args, { tx: 'BBBB', lastValidBlockHeight: 8 });
+  assert.deepEqual(calls[6].args, { wallet: PLAYER, name: 'Harvest', subject: { a: 1 }, fields: {}, transaction_b64: 'CCCC' });
+  // the gateway's own refusal passes as it is
+  answer = () => ({ ok: true, value: { status: 429, body: { code: 'SponsorActDailyCount', error: 'used up', retryAt: 5 } } });
+  const g = await post('/f/devnet-play/act/sponsored', { wallet: PLAYER });
+  assert.deepEqual([g.status, await g.json()], [429, { code: 'SponsorActDailyCount', error: 'used up', retryAt: 5 }]);
+  // a refusal of the SERVER that sent nothing
+  answer = () => ({ ok: false, error: { code: 'PlayDailyCap', message: 'used up today', sent: false, retryAt: 1_900_000_000 } });
+  const r = await post('/f/join', { tx: 'AAAA' });
+  assert.deepEqual([r.status, await r.json()], [429, { code: 'RateLimited', error: 'PlayDailyCap: used up today', retryAt: 1_900_000_000 }]);
+  answer = () => ({ ok: false, error: { code: 'KeyRequired', message: 'a key', sent: false } });
+  assert.equal((await post('/f/join', { tx: 'AAAA' })).status, 403);
+  answer = () => ({ ok: false, error: { code: 'BadTransaction', message: 'no', sent: false } });
+  assert.equal((await (await post('/f/join', { tx: 'AAAA' })).json()).code, 'BadRequest');
+  // a SHORT rate limit of the server is waited out inside the shim (twice at most), a long one is not
+  const waits = [];
+  const patient = gatewayShim(remote, { wait: async ms => { waits.push(ms); } });
+  let n429 = 0;
+  answer = () => (n429++ < 2 ? { ok: false, error: { code: 'PlayRateLimited', message: 'this session writes too fast', sent: false, retryAfterSecs: 7 } } : { ok: true, value: { status: 200, body: { ok: true } } });
+  assert.equal((await patient(`${SHIM_BASE}/f/join`, { method: 'POST', body: JSON.stringify({ tx: 'AAAA' }) })).status, 200);
+  assert.deepEqual(waits, [7000, 7000]);
+  answer = () => ({ ok: false, error: { code: 'PlayRateLimited', message: 'busy', sent: false, retryAfterSecs: 7 } });
+  assert.equal((await patient(`${SHIM_BASE}/f/join`, { method: 'POST', body: JSON.stringify({ tx: 'AAAA' }) })).status, 429, 'after two waits it is a refusal');
+  assert.equal(waits.length, 4);
+  answer = () => ({ ok: false, error: { code: 'RateLimited', message: 'rate limited', sent: false, retryAfterSecs: 900 } });
+  assert.equal((await patient(`${SHIM_BASE}/f/join`, { method: 'POST', body: JSON.stringify({ tx: 'AAAA' }) })).status, 429);
+  assert.equal(waits.length, 4, 'a long wait is not slept through');
+  // dry-run: refused, counted
+  answer = () => ({ ok: true, value: { dryRun: true, sent: false } });
+  const d = await post('/f/relay', { tx: 'AAAA' });
+  assert.deepEqual([d.status, (await d.json()).code, dry], [403, 'BadRequest', 1]);
+  // not known whether a write left: a network failure, so the transport marks it unknown and never sends it again
+  answer = () => ({ ok: false, error: { code: 'GatewayUnavailable', message: 'x', sent: null } });
+  await assert.rejects(post('/f/devnet-play/act/sponsored', { wallet: PLAYER }), TypeError);
+  answer = () => { throw new Error('socket hang up'); };
+  await assert.rejects(post('/f/join', { tx: 'AAAA' }), TypeError);
+  assert.equal((await shim(`${SHIM_BASE}/f/relay`)).status, 503, 'a read that got no answer is an unavailable read');
+  // nothing else
+  const n = calls.length;
+  assert.equal((await post('/f/agent/command', {})).status, 404);
+  assert.equal((await shim(`${SHIM_BASE}/f/season`)).status, 404);
+  assert.equal((await post('/f/devnet-play/march/submit', {})).status, 404);
+  await assert.rejects(shim('https://example.com/f/relay'), TypeError);
+  assert.equal(calls.length, n, 'no tool was called for a route the bridge does not forward');
+  void SESSION;
+});
+
+test('P4 MCP over stdio by hand', async () => {
+  const called = [];
+  let halted = false;
+  const bridge = { info: { name: 'wylls-mcp-play', version: '0.1.0' }, instructions: BRIDGE_INSTRUCTIONS, halted: () => halted,
+    listTools: async () => [...BRIDGE_TOOLS, { name: 'get_world_status', title: 'World now', description: 'd', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true }, cost: 1 }],
+    callTool: async (name, args) => { called.push({ name, args }); return { content: [{ type: 'text', text: '{}' }], structuredContent: {}, isError: false }; } };
+  const handle = createStdioHandler(bridge);
+  const ask = async o => { const a = await handle(JSON.stringify(o)); return a === null ? null : JSON.parse(a); };
+  const init = await ask({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'cursor', version: '1' } } });
+  assert.deepEqual([init.result.protocolVersion, init.result.serverInfo.name, init.result.capabilities], ['2025-06-18', 'wylls-mcp-play', { tools: { listChanged: false } }]);
+  assert.equal((await ask({ jsonrpc: '2.0', id: 2, method: 'initialize', params: { protocolVersion: '1999-01-01' } })).result.protocolVersion, '2025-11-25', 'an unknown version gets the newest');
+  assert.equal(await ask({ jsonrpc: '2.0', method: 'notifications/initialized' }), null);
+  assert.equal(await ask({ jsonrpc: '2.0', method: 'notifications/cancelled', params: {} }), null);
+  assert.deepEqual((await ask({ jsonrpc: '2.0', id: 3, method: 'ping' })).result, {});
+  const list = (await ask({ jsonrpc: '2.0', id: 4, method: 'tools/list' })).result.tools;
+  assert.deepEqual(list.map(t => t.name), ['play_status', 'play_options', 'play_act', 'get_world_status']);
+  assert.ok(list.every(t => !('cost' in t)));
+  assert.deepEqual([list[0].annotations.readOnlyHint, list[1].annotations.readOnlyHint, list[2].annotations.readOnlyHint], [true, true, false]);
+  for (const t of BRIDGE_TOOLS) assert.doesNotMatch(JSON.stringify(t), /private key|seed phrase|secret/i);
+  await ask({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'play_act', arguments: { choice: 'join' } } });
+  assert.deepEqual(called, [{ name: 'play_act', args: { choice: 'join' } }]);
+  halted = true;
+  const h = await ask({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'play_act', arguments: { choice: 'join' } } });
+  assert.equal(h.result.isError, true); assert.match(h.result.content[0].text, /Halted/); assert.equal(called.length, 1, 'nothing ran');
+  await ask({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'play_status' } });
+  assert.equal(called.length, 2, 'reads still work while halted');
+  assert.equal((await ask({ jsonrpc: '2.0', id: 8, method: 'tools/call', params: {} })).error.code, -32602);
+  assert.equal((await ask({ jsonrpc: '2.0', id: 9, method: 'resources/list' })).error.code, -32601);
+  assert.equal(JSON.parse(await handle('{nope')).error.code, -32700);
+  assert.equal(JSON.parse(await handle('[]')).error.code, -32600);
+  assert.equal(await handle(JSON.stringify({ jsonrpc: '2.0', id: 1, result: {} })), null, 'a stray response is not answered');
+  assert.match(BRIDGE_INSTRUCTIONS, /no money value/);
+});
+
+test('P5 what a player is told before anything is asked: dry run, the nation, a store by its name in the guide', () => {
+  assert.match(DRY_RUN_AHEAD, /nothing is sent/); assert.match(DRY_RUN_SAYS, /not an error/);
+  assert.doesNotMatch(DRY_RUN_SAYS, /next turn/, 'the bridge holds the order for a few turns after a dry run');
+  assert.equal(nationNote(2), 'You would enter Cinder (nation 2); this bridge has no order that changes it later. For another nation, start the bridge with --nation 0-5 before you enter: 0 Aster, 1 Borealis, 2 Cinder, 3 Dunmar, 4 Ember, 5 Fjordal.');
+  assert.deepEqual(['Food', 'Horses', 'Gold'].map(storeName), ['Food', 'Arms', 'Gold']);
+});
+
+test('P6 the nation: the first start keeps one, it can change until an entry may have left, and a restart needs no --nation', () => {
+  const at = (nation, ...lines) => ({ nation, journal: Object.fromEntries(lines.map(([kind, state], i) => [`b${i}`, { kind, state }])) });
+  assert.deepEqual([nationOf({ state: null, asked: null, own: 4 }), nationOf({ state: null, asked: 2, own: 4 })], [4, 2]);
+  assert.deepEqual([nationOf({ state: at(4), asked: 2, own: 4 }), nationOf({ state: at(2, ['join', 'landed']), asked: null, own: 4 }), nationOf({ state: at(2, ['join', 'landed']), asked: 2, own: 4 })], [2, 2, 2]);
+  for (const s of ['intended', 'refused', 'not-sent', 'failed']) assert.equal(nationOf({ state: at(4, ['join', s]), asked: 0, own: 4 }), 0, s);
+  for (const line of [['join', 'landed'], ['join', 'signed'], ['join', 'sent'], ['join', 'unknown'], ['join', 'expired-unknown'], ['home', 'refused'], ['harvest', 'landed']]) {
+    assert.throws(() => nationOf({ state: at(4, line), asked: 2, own: 4 }), e => e.code === 'NationFixed' && /already asked to enter Ember \(nation 4\)/.test(e.message), line.join());
+  }
+});
+
+test('P7 an answer that does not say whether a transaction left is never told as "refused, not sent"', async () => {
+  let answer; const shim = gatewayShim({ call: async () => answer });
+  const post = p => shim(`${SHIM_BASE}${p}`, { method: 'POST', body: JSON.stringify({ tx: 'AAAA' }) });
+  for (const [status, body] of [[500, { error: 'boom' }], [500, null], [502, { code: 'Bad' }], [504, { code: 'RelayOutcomeUnknown', error: 'unknown' }], [503, null]]) {
+    answer = { ok: true, value: { status, body } };
+    for (const p of ['/f/join', '/f/relay']) await assert.rejects(post(p), TypeError, `${p} ${status}`);
+  }
+  // the gateway's own coded refusals pass as they are: nothing was sent
+  for (const [status, code] of [[503, 'SponsorBookUnavailable'], [429, 'SponsorDailyCount'], [409, 'RelayPending'], [400, 'BadRequest']]) {
+    answer = { ok: true, value: { status, body: { code, error: 'x' } } };
+    assert.deepEqual([(await post('/f/join')).status, (await (await post('/f/join')).json()).code], [status, code]);
+  }
+  // a read that failed is only a failed read
+  answer = { ok: true, value: { status: 500, body: null } };
+  assert.equal((await shim(`${SHIM_BASE}/f/relay`)).status, 500);
+});
+
+test('P8 a refusal of the server keeps its name; only a limit is told as a limit', async () => {
+  let answer; const shim = gatewayShim({ call: async () => answer });
+  const of = async error => { answer = { ok: false, error: { sent: false, message: 'why', ...error } }; const r = await shim(`${SHIM_BASE}/f/join`, { method: 'POST', body: '{"tx":"AAAA"}' }); return [r.status, (await r.json()).code]; };
+  assert.deepEqual(await of({ code: 'WrongWorld', retryable: false }), [403, 'BadRequest'], 'another world: waiting does not help');
+  assert.deepEqual(await of({ code: 'TooManySessions', retryable: true, retryAfterSecs: 900 }), [429, 'RateLimited']);
+  assert.equal(saidCode('RateLimited', 'TooManySessions: 3 playing sessions are already open'), 'TooManySessions');
+  assert.equal(saidCode('BadRequest', 'WrongWorld: the gateway serves another world'), 'WrongWorld');
+  assert.equal(saidCode('SponsorActDailyCount', 'used up: 5'), 'SponsorActDailyCount');
+  assert.equal(saidCode('RateLimited', 'slow down'), 'RateLimited');
+  assert.equal(saidCode(null, null), null);
+});
+
+test('P9 whether an order may go now: a HALT file, an open order and the bridge\'s own wait all say no, and why', () => {
+  assert.deepEqual(mayAct({ now: 5 }), { canActNow: true });
+  const h = mayAct({ halted: true, now: 5 });
+  assert.equal(h.canActNow, false); assert.match(h.blocked, /HALT/);
+  assert.deepEqual(mayAct({ blocked: 'already acted', now: 5 }), { canActNow: false, blocked: 'already acted' });
+  assert.deepEqual(mayAct({ wait: { untilMs: 60_000, why: 'my own gap' }, now: 5 }), { canActNow: false, myLimit: { why: 'my own gap', until: '1970-01-01T00:01:00.000Z' } });
+  assert.deepEqual(mayAct({ wait: { untilMs: 4, why: 'over' }, now: 5 }), { canActNow: true });
+  assert.equal(DRY_RUN_OUTCOME, 'dry-run');
+  assert.match(NOT_OFFERED, /[Mm]arch/); assert.match(NOT_OFFERED, /attack/);
+  assert.match(BRIDGE_INSTRUCTIONS, /attack/);
+  // no promise about the page: a guest can march there only where the operator pays for it
+  assert.doesNotMatch(NOT_OFFERED + GUIDE.rules.march + GUIDE.rules.camp, /page/);
+});
+
+test('P10 a program started through a link to it, or to a folder above it, starts', () => {
+  const file = fileURLToPath(new URL('../bin/wylls-mcp-play.mjs', import.meta.url)), url = new URL('../bin/wylls-mcp-play.mjs', import.meta.url).href;
+  const d = mkdtempSync(path.join(os.tmpdir(), 'wylls-link-'));
+  try {
+    symlinkSync(file, path.join(d, 'play')); symlinkSync(path.dirname(path.dirname(file)), path.join(d, 'current'));
+    assert.deepEqual([file, path.join(d, 'play'), path.join(d, 'current', 'bin', 'wylls-mcp-play.mjs')].map(f => startedAs(url, f)), [true, true, true]);
+    assert.deepEqual([undefined, '', d, fileURLToPath(import.meta.url), path.join(d, 'none')].map(f => startedAs(url, f)), [false, false, false, false, false]);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});

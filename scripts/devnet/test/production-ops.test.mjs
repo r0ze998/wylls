@@ -1,0 +1,298 @@
+// Key-free tests of the production ops templates (v1-ops-prep): the systemd unit lint (systemd-analyze is not on
+// macOS nor in this CI job, so the units are parsed in node), the templates themselves, the env/config templates
+// (placeholders only), and the merged status view. Offline: no server, no port, no network, no key.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DEVNET_GENESIS_HASH, HARDENING, PIN_CHECK, lintDir, lintUnit, parseUnit } from '../production/unit-lint.mjs';
+import os from 'node:os';
+import { AiSupervisor, validateConfig } from '../ai-supervisor-lib.mjs';
+import { STATUS_SCHEMA, fromHealth, fromSupervisor, fromUnits, healthAtMs, parseArgs, parseSystemctlShow, run } from '../production/status-view.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const PROD = path.join(HERE, '../production');
+const UNITS = path.join(PROD, 'systemd');
+const rules = (name, text) => lintUnit(name, parseUnit(text)).map((p) => p.rule);
+const herald = () => fs.readFileSync(path.join(UNITS, 'wylls-herald.service'), 'utf8');
+const gateway = () => fs.readFileSync(path.join(UNITS, 'wylls-gateway.service'), 'utf8');
+
+test('every shipped unit template lints clean, and all six services + tunnel + status/alert are there', () => {
+  const { files, problems } = lintDir(UNITS);
+  assert.deepEqual(problems, []);
+  for (const f of ['wylls-herald.service', 'wylls-gateway.service', 'wylls-keeper.service', 'wylls-world-goals.service', 'wylls-mcp-public.service',
+    'wylls-ai-supervisor.service', 'wylls-tunnel.service', 'wylls-status.service', 'wylls-status.timer', 'wylls-alert@.service']) {
+    assert.ok(files.includes(f), f);
+  }
+});
+
+test('parser: sections, comments, continuation lines, repeated keys and empty resets', () => {
+  const p = parseUnit('# c\n[Unit]\nDescription=a\n; c2\n[Service]\nExecStart=/bin/x \\\n  --y 1\nEnvironmentFile=/etc/wylls/a\nEnvironmentFile=/etc/wylls/b\nCapabilityBoundingSet=\nX-Wylls-Runtime=node\n');
+  assert.deepEqual(p.errors, []);
+  assert.deepEqual(p.sections.Service.ExecStart, ['/bin/x  --y 1']);
+  assert.deepEqual(p.sections.Service.EnvironmentFile, ['/etc/wylls/a', '/etc/wylls/b']);
+  assert.deepEqual(p.sections.Service.CapabilityBoundingSet, ['']);
+  assert.deepEqual(parseUnit('Key=before-section\n[Unit]\nnot a line\n').errors.length, 2);
+});
+
+test('the lint catches each rule it claims (one mutation of a clean unit per rule)', () => {
+  const ok = herald();
+  assert.deepEqual(rules('wylls-herald.service', ok), []);
+  const cases = [
+    ['S1', ok.replace('User=wylls-herald', 'User=root')],
+    ['S1', ok.replace('Group=wylls', 'Group=root')],
+    // (verify-pr809) a full-privilege prefix runs the service as root with the hardening off
+    ['S1', ok.replace('ExecStart=/opt/wylls/current/bin/frontier-herald', 'ExecStart=+/opt/wylls/current/bin/frontier-herald')],
+    ['S1', ok.replace('ExecStart=/opt/wylls/current/bin/frontier-herald', 'ExecStart=!/opt/wylls/current/bin/frontier-herald')],
+    ['S1', ok.replace('[Service]\n', '[Service]\nExecStartPre=-+/opt/wylls/current/bin/frontier-herald --help\n')],
+    // (verify-pr809) a provider URL written into the unit (it carries the key)
+    ['S8', ok.replace('--rpc ${WYLLS_RPC_PRIMARY}', '--rpc https://provider.example/v2/abcDEF1234567890')],
+    ['S8', ok.replace('[Service]\n', '[Service]\nEnvironment=WYLLS_RPC_PRIMARY=https://provider.example/?api-key=abcDEF1234567890\n')],
+    ['S2', ok.replace('ExecStart=/opt/wylls/current/bin/frontier-herald', 'ExecStart=frontier-herald')],
+    ['S3', ok.replace(`ExecStartPre=${PIN_CHECK}\n`, '')],
+    ['S4', ok.replace('Restart=always', 'Restart=no')],
+    ['S4', ok.replace('RestartSec=5', 'RestartSec=100ms')],
+    ['S5', ok.replace('ProtectSystem=strict', 'ProtectSystem=full')],
+    ['S5', ok.replace('NoNewPrivileges=yes\n', '')],
+    ['S5', ok.replace('RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX', 'RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK')],
+    ['S6', ok.replace('MemoryDenyWriteExecute=yes', 'MemoryDenyWriteExecute=no')],
+    ['S7', ok.replace(/MemoryMax=.*\n/, '')],
+    ['S8', ok.replace('[Service]\n', '[Service]\nEnvironment=FRONTIER_OPERATOR_TOKEN=abc\n')],
+    ['S8', ok.replace('[Service]\n', `[Service]\nEnvironment=X=${'ab'.repeat(32)}\n`)],
+    ['S8', ok.replace('EnvironmentFile=/etc/wylls/herald.env', 'EnvironmentFile=/home/op/herald.env')],
+    ['S8', ok.replace('[Service]\n', '[Service]\nLoadCredential=k:/root/k\n')],
+    ['S9', ok.replace('--listen 127.0.0.1:${HERALD_PORT}', '--listen 0.0.0.0:${HERALD_PORT}')],
+    ['S9', ok.replace('--listen 127.0.0.1:${HERALD_PORT}', '--listen 10.0.0.5:41140')],
+    // (v1-ops-gaps) a literal fallback URL is as bad as a literal primary; `--host linux` (health.mjs) is exempt, `--host 10.x` is not
+    // (v1-ops-gaps, D-verify-pr809-9) the four breaks the verifier found still passing
+    ['S1', ok.replace('[Service]\n', '[Service]\nSupplementaryGroups=sudo\n')],
+    ['S8', ok.replace('[Service]\n', '[Service]\nLoadCredential=k:/etc/wylls/credentials/../../root/k\n')],
+    ['S10', ok.replace('[Service]\n', '[Service]\nReadWritePaths=/var/lib/wylls/../../etc\n')],
+    ['S8', ok.replace('[Service]\n', `[Service]\nEnvironment=X=${'4'.repeat(44)}${'h'.repeat(44)}\n`)],
+    ['S8', ok.replace('[Service]\n', '[Service]\nEnvironment=WYLLS_RPC_PRIMARY=https://devnet.provider.example/v2/abcDEF1234567890\n')],
+    ['S8', ok.replace('--rpc ${WYLLS_RPC_PRIMARY}', '--rpc ${WYLLS_RPC_PRIMARY} --rpc-fallback https://provider.example/v2/abcDEF1234567890')],
+    ['S9', ok.replace('--listen 127.0.0.1:${HERALD_PORT}', '--listen 127.0.0.1:${HERALD_PORT} --host 10.0.0.5')],
+    ['S10', ok.replace('StateDirectory=wylls/herald', 'StateDirectory=herald')],
+    ['S10', ok.replace('[Service]\n', '[Service]\nReadWritePaths=/opt/wylls\n')],
+    ['S11', ok.replace('--cluster devnet', '--cluster devnet --witness https://api.mainnet-beta.solana.com')],
+    // (p2-vps-preflight-keeper-cluster) the genesis-hash guard of the herald hangs on --cluster devnet (G-15)
+    ['S12', ok.replace(' --cluster devnet', '')],
+    ['S12', ok.replace('--cluster devnet', '--cluster testnet')],
+    ['S12', ok.replace('--cluster devnet', '--cluster localnet')],
+    ['S12', ok.replace('--cluster devnet', '--cluster devnet --cluster localnet')],
+    ['S12', ok.replace('--cluster devnet', '--cluster devnet --expected-genesis-hash 5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d')],
+    ['U2', ok.replace('[Service]\n', '[Service]\nStartLimitBurst=3\n')],
+    ['U2', ok.replace(/StartLimitIntervalSec=.*\n/, '')],
+    ['U1', ok.replace('[Install]\nWantedBy=multi-user.target\n', '')],
+  ];
+  for (const [rule, text] of cases) assert.ok(rules('wylls-herald.service', text).includes(rule), `${rule} not caught`);
+  assert.deepEqual(rules('wylls-herald.service', ok.replace('--listen 127.0.0.1:${HERALD_PORT}', '--listen 127.0.0.1:${HERALD_PORT} --host linux')), [], '--host linux is a host type, not a binding');
+  // S12: devnet's own hash beside the name is fine; a unit that passes no rpc.env URL needs no --cluster
+  assert.deepEqual(rules('wylls-herald.service', ok.replace('--cluster devnet', `--cluster devnet --expected-genesis-hash ${DEVNET_GENESIS_HASH}`)), []);
+  assert.deepEqual(rules('wylls-keeper.service', fs.readFileSync(path.join(UNITS, 'wylls-keeper.service'), 'utf8')), [], 'the keeper reads cluster from keeper.toml');
+});
+
+test('(G-15 / G-16) every unit that passes an rpc.env URL names --cluster devnet; the keeper template names it in keeper.toml; an empty fallback is documented as none', () => {
+  const withRpc = fs.readdirSync(UNITS).filter((f) => f.endsWith('.service')).filter((f) => /--rpc(?:-fallback)? \$\{WYLLS_RPC_/.test(fs.readFileSync(path.join(UNITS, f), 'utf8').split('\n').find((l) => l.startsWith('ExecStart=')) ?? ''));
+  assert.deepEqual(withRpc.sort(), ['wylls-gateway.service', 'wylls-herald.service', 'wylls-world4-judges.service']);
+  for (const f of withRpc) {
+    const text = fs.readFileSync(path.join(UNITS, f), 'utf8');
+    assert.equal([...text.split('\n').find((l) => l.startsWith('ExecStart=')).matchAll(/--cluster devnet(?= |$)/g)].length, 1, f);
+    assert.ok(rules(f, text.replace(/^(ExecStart=.*) --cluster devnet/m, '$1')).includes('S12'), `${f}: the lint notices a dropped --cluster devnet`);
+  }
+  const toml = fs.readFileSync(path.join(PROD, 'env/keeper.toml.example'), 'utf8');
+  assert.match(toml, /^cluster = "devnet"$/m);
+  assert.equal(toml.split('\n').filter((l) => /^\s*cluster\s*=/.test(l)).length, 1, 'once (a TOML key may not repeat)');
+  assert.ok(toml.indexOf('\ncluster = "devnet"') > toml.indexOf('\nrpc = ['), 'beside the rpc list it guards');
+  assert.ok(toml.includes(`# expected_genesis_hash = "${DEVNET_GENESIS_HASH}"`), 'the optional hash line stays a comment and is devnet\'s');
+  assert.match(fs.readFileSync(path.join(UNITS, 'wylls-keeper.service'), 'utf8'), /cluster = "devnet" \(G-15/);
+  // the shipped rpc.env keeps a fallback set; the text beside it says an empty one is allowed for every service
+  const rpcEnv = fs.readFileSync(path.join(PROD, 'env/rpc.env.example'), 'utf8');
+  assert.match(rpcEnv, /^WYLLS_RPC_FALLBACK=https:\/\/api\.devnet\.solana\.com$/m);
+  assert.match(rpcEnv, /= no fallback URL configured: the herald \(G-16\), the gateway\n# and the world-4 judges all start/);
+  const rpc = JSON.parse(fs.readFileSync(path.join(PROD, 'rpc', 'rpc-endpoints.example.json'), 'utf8'));
+  for (const svc of ['herald', 'keeper']) assert.match(rpc.services[svc].clusterGuard, /^G-15 \(fclient::cluster\)/, svc);
+  assert.match(rpc.services.keeper.use, /cluster = "devnet"/);
+});
+
+test('Node.js units leave MemoryDenyWriteExecute off (V8 JIT); native units set it', () => {
+  const g = gateway();
+  assert.deepEqual(rules('wylls-gateway.service', g), []);
+  assert.ok(rules('wylls-gateway.service', g.replace('[Service]\n', '[Service]\nMemoryDenyWriteExecute=yes\n')).includes('S6'));
+  for (const f of fs.readdirSync(UNITS).filter((x) => x.endsWith('.service'))) {
+    const u = parseUnit(fs.readFileSync(path.join(UNITS, f), 'utf8'));
+    const rt = u.sections.Unit['X-Wylls-Runtime'][0];
+    const mdwe = u.sections.Service.MemoryDenyWriteExecute?.[0];
+    if (rt === 'node') assert.equal(mdwe, undefined, f);
+    else assert.equal(mdwe, 'yes', f);
+  }
+});
+
+test('the hardening table matches what the units carry (one place to change)', () => {
+  for (const f of fs.readdirSync(UNITS).filter((x) => x.endsWith('.service'))) {
+    const s = parseUnit(fs.readFileSync(path.join(UNITS, f), 'utf8')).sections.Service;
+    for (const k of Object.keys(HARDENING)) assert.ok(s[k], `${f}: ${k}`);
+  }
+});
+
+test('secrets reach services only as credentials: units name credential files, never their contents', () => {
+  const k = parseUnit(fs.readFileSync(path.join(UNITS, 'wylls-keeper.service'), 'utf8')).sections.Service;
+  assert.deepEqual(k.LoadCredential.map((v) => v.split(':')[0]).sort(), ['keeper.seed', 'keeper.token', 'keeper.toml']);
+  assert.match(k.ExecStart[0], /--config %d\/keeper\.toml$/);
+  const g = parseUnit(gateway()).sections.Service;
+  assert.match(g.ExecStart[0], /--keeper-token-file %d\/keeper\.token/);
+  assert.match(g.ExecStart[0], /--master-seed-file %d\/relay-master\.seed/);
+  // (v1-ops-gaps G-9) the relay's own files: one --data-dir in the StateDirectory (the defaults sit in the read-only source tree)
+  assert.match(g.ExecStart[0], /--data-dir \/var\/lib\/wylls\/gateway(\s|$)/);
+  for (const flag of ['--state-file', '--invite-secret-file', '--resident-turns-dir']) assert.ok(!g.ExecStart[0].includes(flag), `${flag}: --data-dir gives it`);
+  // (G-3) the operator token is a credential file, not an environment variable
+  assert.match(g.ExecStart[0], /--operator-token-file %d\/gateway-operator\.token/);
+  assert.ok(g.LoadCredential.includes('gateway-operator.token:/etc/wylls/credentials/gateway-operator.token'));
+  assert.ok(!(g.EnvironmentFile ?? []).some((f) => /gateway-operator/.test(f)), 'no operator-token EnvironmentFile');
+  // (G-2) the fallback comes from rpc.env too, never inline
+  assert.match(g.ExecStart[0], /--rpc \$\{WYLLS_RPC_PRIMARY\} --rpc-fallback \$\{WYLLS_RPC_FALLBACK\}/);
+});
+
+test('env / config templates carry placeholders only: no key material, devnet only, no live tunnel host', () => {
+  const dirs = ['env', 'rpc', 'edge', 'logrotate'].map((d) => path.join(PROD, d));
+  // (p1-vps-migration-blockers) recursive: env/world4/ holds the world-4 set
+  const files = dirs.flatMap((d) => fs.readdirSync(d, { recursive: true }).map((f) => path.join(d, f)).filter((f) => fs.statSync(f).isFile()));
+  assert.ok(files.length >= 15, `${files.length} templates`);
+  assert.ok(files.some((f) => f.endsWith(path.join('env', 'world4', 'world.env.example'))), 'the world-4 set is read too');
+  for (const f of files) {
+    const t = fs.readFileSync(f, 'utf8');
+    assert.doesNotMatch(t, /\b[0-9a-f]{64}\b/i, `${f}: 64-hex`);
+    assert.doesNotMatch(t, /-----BEGIN/, f);
+    assert.doesNotMatch(t, /\[\s*\d{1,3}\s*(,\s*\d{1,3}\s*){31,}\]/, `${f}: byte array`);
+    assert.doesNotMatch(t, /mainnet-beta\.solana|api\.testnet\.solana/i, `${f}: another cluster`);
+    assert.doesNotMatch(t, /[a-z]+-[a-z]+-[a-z]+-[a-z]+\.trycloudflare\.com/, `${f}: a live quick-tunnel host`);
+    assert.doesNotMatch(t, /\/Users\/r0ze/, `${f}: an operator home path`);
+    assert.doesNotMatch(t, /api-key=[A-Za-z0-9-]{12,}/i, `${f}: a provider key`);
+  }
+});
+
+test('the RPC template names a primary and a fallback for each service that can use one, and the gaps', () => {
+  const rpc = JSON.parse(fs.readFileSync(path.join(PROD, 'rpc', 'rpc-endpoints.example.json'), 'utf8'));
+  assert.equal(rpc.cluster, 'devnet');
+  assert.equal(rpc.endpoints.fallback.url, 'https://api.devnet.solana.com');
+  assert.match(rpc.endpoints.primary.url, /CHANGE-ME/);
+  for (const svc of ['herald', 'keeper', 'gateway', 'world4-judges', 'world-goals', 'mcp-public', 'ai-supervisor', 'health']) assert.ok(rpc.services[svc], svc);
+  assert.equal(rpc.services['world4-judges'].failover, 'yes');
+  assert.equal(rpc.services.gateway.failover, 'reads-only', 'v1-ops-gaps G-2: --rpc-fallback for get* reads, never a transaction');
+  // v1-rpc-fallback G-1: herald + keeper read through a URL list; a transaction moves on only after a 4xx
+  for (const svc of ['herald', 'keeper']) assert.equal(rpc.services[svc].failover, 'reads; a send only after a 4xx', svc);
+  assert.match(herald(), /--rpc \$\{WYLLS_RPC_PRIMARY\} --rpc-fallback \$\{WYLLS_RPC_FALLBACK\} --source rpc/);
+  // v1-ops-gaps-2: the gateway's reads that settle a send stay on the primary
+  assert.match(rpc.services.gateway.never, /getSignatureStatuses.*getLatestBlockhash.*PRIMARY_ONLY_READS/);
+});
+
+test('(v1-ops-gaps-2 G-6) health.mjs may read the dedicated primary: opt-in only, its URL from the environment, never argv', () => {
+  const rpc = JSON.parse(fs.readFileSync(path.join(PROD, 'rpc', 'rpc-endpoints.example.json'), 'utf8'));
+  assert.match(rpc.services.health.config, /--rpc-url-env WYLLS_RPC_PRIMARY/);
+  assert.ok(!('gap' in rpc.services.health), 'G-6 is no longer a gap');
+  const unit = parseUnit(fs.readFileSync(path.join(UNITS, 'wylls-status.service'), 'utf8'));
+  assert.deepEqual(unit.errors, []);
+  const svc = unit.sections.Service;
+  // rpc.env is loaded (by systemd, as root) before status.env; optional ('-')
+  assert.deepEqual(svc.EnvironmentFile, ['-/etc/wylls/credentials/rpc.env', '-/etc/wylls/status.env']);
+  const healthLine = svc.ExecStartPre.find((l) => l.includes('health.mjs'));
+  assert.ok(healthLine, 'the health.mjs ExecStartPre');
+  // the default command is unchanged: no --rpc-url-env and no RPC URL / variable on the command line
+  assert.doesNotMatch(healthLine, /--rpc-url-env|WYLLS_RPC_PRIMARY|https?:\/\//);
+  assert.match(healthLine, /\$\$HEALTH_EXTRA_ARGS/);
+  // status.env: the opt-in is documented, not on by default
+  const env = fs.readFileSync(path.join(PROD, 'env', 'status.env.example'), 'utf8');
+  const active = env.split('\n').filter((l) => l && !l.startsWith('#'));
+  assert.ok(active.every((l) => !l.includes('--rpc-url-env')), 'off by default');
+  assert.match(env, /^#\s+--rpc-url-env WYLLS_RPC_PRIMARY$/m);
+  // the runbook's gap table: G-6 done
+  const runbook = fs.readFileSync(path.join(HERE, '../../../docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md'), 'utf8');
+  assert.match(runbook, /^\| G-6 \| ~~health\.mjs RPC pinned to the public endpoint~~ \*\*DONE \(v1-ops-gaps-2/m);
+});
+
+test('status view: health.mjs JSON (JST stamp), stale and WARN/FAIL lines become alerts', () => {
+  const now = Date.parse('2026-12-19T09:00:00Z');
+  assert.equal(healthAtMs('2026-12-19 18:00:00 JST'), now);
+  const h = { at: '2026-12-19 17:55:00 JST', overall: { level: 'WARN', n: { OK: 20, WARN: 1, FAIL: 0 } }, checks: [{ level: 'OK', key: 'herald.lag', detail: 'x' }, { level: 'WARN', key: 'bal.funder-1', detail: '0.9 SOL' }] };
+  const r = fromHealth(h, { nowMs: now, maxAgeS: 1200 });
+  assert.equal(r.level, 'WARN');
+  assert.deepEqual(r.alerts.map((a) => a.key), ['bal.funder-1']);
+  const old = fromHealth({ ...h, at: '2026-12-19 17:00:00 JST' }, { nowMs: now, maxAgeS: 1200 });
+  assert.equal(old.level, 'FAIL');
+  assert.ok(old.alerts.some((a) => a.key === 'health.stale'));
+  assert.equal(fromHealth({ nope: 1 }, { nowMs: now, maxAgeS: 1200 }).level, 'FAIL');
+});
+
+const supervisor = (over = {}) => ({
+  schema: 'wylls-ai-supervisor-health-v1', updatedAt: '2026-12-19T08:59:00.000Z', operatorDay: '2026-12-19', operatorDayEndsAt: '2026-12-19T15:00:00.000Z',
+  world: { name: 'world4' },
+  fleet: { totalResidents: 3, running: 3, pausedCap: 0, backingOff: 0, haltedFatal: 0, disabled: 0, stopped: 0, idle: 0, totalSendsToday: 12, maxTotalSendsDay: 600, totalLamportsToday: 0, totalSolToday: 0.01, maxTotalSolDay: 1, fleetCapHit: null, ...over.fleet },
+  residents: over.residents ?? [{ id: 'r1', state: 'running', consecutiveFailures: 0 }],
+});
+
+test('status view: the AI supervisor health JSON (#807 schema) → OK / WARN / FAIL', () => {
+  const ctx = { nowMs: Date.parse('2026-12-19T09:00:00Z'), maxAgeS: 1200 };
+  assert.equal(fromSupervisor(supervisor(), ctx).level, 'OK');
+  assert.equal(fromSupervisor(supervisor({ fleet: { haltedFatal: 1 } }), ctx).level, 'FAIL');
+  assert.equal(fromSupervisor(supervisor({ fleet: { fleetCapHit: 'maxTotalSolDay' } }), ctx).level, 'WARN');
+  assert.equal(fromSupervisor(supervisor({ fleet: { totalSolToday: 0.85 } }), ctx).level, 'WARN');
+  assert.equal(fromSupervisor(supervisor({ residents: [{ id: 'r2', consecutiveFailures: 4, lastExitCode: 1, lastReason: 'exit' }] }), ctx).alerts[0].key, 'resident.r2');
+  assert.equal(fromSupervisor({ ...supervisor(), updatedAt: '2026-12-19T08:00:00.000Z' }, ctx).level, 'FAIL');
+  assert.equal(fromSupervisor({ ...supervisor(), schema: 'other' }, ctx).level, 'FAIL');
+});
+
+test('status view: systemctl show blocks; start-limit-hit and failed are FAIL, restarts WARN, timer oneshot inactive OK', () => {
+  const txt = 'Id=wylls-herald.service\nActiveState=active\nSubState=running\nResult=success\nNRestarts=0\n\nId=wylls-keeper.service\nActiveState=failed\nSubState=failed\nResult=start-limit-hit\nNRestarts=5\n\nId=wylls-gateway.service\nActiveState=active\nSubState=running\nResult=success\nNRestarts=2\n\nId=wylls-status.service\nActiveState=inactive\nSubState=dead\nResult=success\nNRestarts=0\n';
+  const units = parseSystemctlShow(txt);
+  assert.equal(units.length, 4);
+  const r = fromUnits(units);
+  assert.equal(r.level, 'FAIL');
+  assert.deepEqual(r.alerts.map((a) => [a.key, a.level]), [['wylls-keeper.service', 'FAIL'], ['wylls-gateway.service', 'WARN']]);
+});
+
+test('status view: merge, changed only on a level change, a named-but-missing file is FAIL, args are checked', () => {
+  const files = {
+    '/s/health.log': 'garbage line\n' + JSON.stringify({ at: '2026-12-19 17:59:00 JST', overall: { level: 'OK', n: { OK: 3, WARN: 0, FAIL: 0 } }, checks: [] }) + '\n',
+    '/s/sup.json': JSON.stringify(supervisor()),
+    '/s/last.json': JSON.stringify({ overall: 'OK' }),
+  };
+  const read = (f) => { if (!(f in files)) throw Object.assign(new Error('nope'), { code: 'ENOENT' }); return files[f]; };
+  const nowMs = Date.parse('2026-12-19T09:00:00Z');
+  const a = run({ health: '/s/health.log', supervisor: '/s/sup.json', state: '/s/last.json', maxAgeS: 1200, nowMs }, read);
+  assert.equal(a.schema, STATUS_SCHEMA);
+  assert.equal(a.overall, 'OK');
+  assert.equal(a.changed, false);
+  const b = run({ health: '/s/health.log', supervisor: '/s/missing.json', state: '/s/last.json', maxAgeS: 1200, nowMs }, read);
+  assert.equal(b.overall, 'FAIL');
+  assert.equal(b.changed, true);
+  assert.equal(b.previous, 'OK');
+  assert.ok(b.alerts.some((x) => x.key === 'ai-supervisor.missing'));
+  assert.throws(() => parseArgs([]), /at least one/);
+  assert.throws(() => parseArgs(['--health']), /needs a value/);
+  assert.throws(() => parseArgs(['--units', 'u', '--max-age-s', '0']), /> 0/);
+});
+
+test('status view reads the REAL AI supervisor summary (#807 buildHealthSummary, no process spawned)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ops-sup-'));
+  try {
+    const cfg = validateConfig({
+      world: 'devnet-world4', gateway: 'https://world.example.invalid/gw', herald: 'https://world.example.invalid',
+      expectProgram: 'GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr', expectSeason: '5iDH2fZy6jstCpHRvnVxAKY5xqnS63ohAyayvVNPLBHJ',
+      stateRoot: dir,
+      backoff: { initialMs: 1000, maxMs: 8000, multiplier: 2, stableResetMs: 60_000, maxConsecutiveFailures: 3 },
+      fleetCaps: { maxTotalSendsDay: 100, maxTotalSolDay: 0.05, maxTotalInferenceUsdDay: 1.0 },
+      residents: [{ id: 'res-a', nation: 0, maxSendsDay: 40, maxSolDay: 0.02, maxInferenceUsdDay: 0.5 }],
+    });
+    const nowMs = Date.UTC(2026, 11, 19, 9, 0, 0);
+    const sup = new AiSupervisor(cfg, { now: () => nowMs, spawnFn: () => { throw new Error('no spawn in this test'); } });
+    const summary = sup.buildHealthSummary(nowMs);
+    const ok = fromSupervisor(summary, { nowMs, maxAgeS: 1200 });
+    assert.equal(ok.level, 'OK', JSON.stringify(ok.alerts));
+    summary.fleet.haltedFatal = 1;
+    assert.equal(fromSupervisor(summary, { nowMs, maxAgeS: 1200 }).level, 'FAIL');
+    assert.equal(fromSupervisor(summary, { nowMs: nowMs + 3600_000, maxAgeS: 1200 }).alerts.some((a) => a.key === 'supervisor.stale'), true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

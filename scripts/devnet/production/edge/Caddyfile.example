@@ -1,0 +1,34 @@
+# Caddyfile — PRODUCTION TEMPLATE (v1-ops-prep), the ALTERNATIVE edge: Caddy terminates TLS on the VPS itself
+# (no Cloudflare tunnel; ports 80/443 open). Not the recommended layout (runbook §8): stock Caddy has NO rate limiter;
+# per-IP limits need the third-party module github.com/mholt/caddy-ratelimit (an xcaddy build = a binary to pin).
+# Docs: https://caddyserver.com/docs/caddyfile/directives/reverse_proxy
+# Direct-to-VPS layout: the TCP peer IS the visitor, so {client_ip} = the peer. Do NOT set client_ip_headers /
+# trusted_proxies here: that would let any visitor choose its own address with a forged X-Forwarded-For.
+
+world.CHANGE-ME.example {
+	request_body {
+		max_size 64KB
+	}
+	reverse_proxy 127.0.0.1:41140 {
+		# REPLACE, never append: the herald reads the LAST X-Forwarded-For entry (runbook §7 XFF rule)
+		header_up X-Forwarded-For {client_ip}
+		header_up -Forwarded
+		header_up -X-Real-IP
+	}
+	# with the caddy-ratelimit module only:
+	# rate_limit {
+	# 	zone gw { match { path /gw/* } key {client_ip} events 40 window 10s }
+	# }
+}
+
+mcp.CHANGE-ME.example {
+	@mcp path /public/mcp
+	handle @mcp {
+		reverse_proxy 127.0.0.1:41146 {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+	handle {
+		respond 404
+	}
+}

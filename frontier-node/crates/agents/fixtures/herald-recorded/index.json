@@ -1,0 +1,343 @@
+{
+  "recordedBell": 107,
+  "seed": 7591,
+  "source": "itest::inproc_day (FRONTIER_RECORD_FIXTURES=1), the herald of the in-process day",
+  "wallets": [
+    {
+      "arch": "idle",
+      "faction": 2,
+      "index": 0,
+      "joinBell": 36,
+      "persona": null,
+      "wallet": "DDTpiR4RBXfYdoeuqqMW1Ax4VZ8EPXHNBhcVvnUyhfbZ"
+    },
+    {
+      "arch": "idle",
+      "faction": 1,
+      "index": 1,
+      "joinBell": 69,
+      "persona": null,
+      "wallet": "3ViBNTYwR3mq83KuCbpTfRn5yuhDsg9Jjy2zRWPD7rXY"
+    },
+    {
+      "arch": "idle",
+      "faction": 0,
+      "index": 2,
+      "joinBell": 108,
+      "persona": null,
+      "wallet": "5cWXWTJe3vQgNN417czSUrHu9YFCDbFiTEDBnGq6Vah"
+    },
+    {
+      "arch": "idle",
+      "faction": 1,
+      "index": 3,
+      "joinBell": 80,
+      "persona": null,
+      "wallet": "9r9CffQT3LpQu8BqUD48H7LrNNEfCaJpHhyt4qGh2gYn"
+    },
+    {
+      "arch": "idle",
+      "faction": 0,
+      "index": 4,
+      "joinBell": 127,
+      "persona": null,
+      "wallet": "uxgnnfMMSLxdgJJK6a4FjouJTXSqqt6EZd7wCKw4fNQ"
+    },
+    {
+      "arch": "idle",
+      "faction": 5,
+      "index": 5,
+      "joinBell": 128,
+      "persona": null,
+      "wallet": "7wfQW9MegwzwFqjNMpCvZTdpe35j4wUaE6fAv6xBJiei"
+    },
+    {
+      "arch": "idle",
+      "faction": 0,
+      "index": 6,
+      "joinBell": 15,
+      "persona": null,
+      "wallet": "it2aUrviTXeXfjUVqiX4Q87P7Fj3QDqyGa1TNJC6EmB"
+    },
+    {
+      "arch": "idle",
+      "faction": 4,
+      "index": 7,
+      "joinBell": 82,
+      "persona": null,
+      "wallet": "HPCWtV7V6E1whkinkUhB5CGoMhUT5638cbcKGoJydS9g"
+    },
+    {
+      "arch": "idle",
+      "faction": 5,
+      "index": 8,
+      "joinBell": 70,
+      "persona": null,
+      "wallet": "FvM5syeanigxJiGYECuWfKWifdn4Ceivr3TG4o54gdCx"
+    },
+    {
+      "arch": "idle",
+      "faction": 3,
+      "index": 9,
+      "joinBell": 70,
+      "persona": null,
+      "wallet": "BYwcn6kqGPKmHUJzoQ8qhEGyfqNoKQ2gBg2vJVJBtJ7b"
+    },
+    {
+      "arch": "idle",
+      "faction": 2,
+      "index": 10,
+      "joinBell": 126,
+      "persona": null,
+      "wallet": "Ew3aeNgLDeXbsByjiovB6sUVvqf8V4qY1ab2QC139vZx"
+    },
+    {
+      "arch": "idle",
+      "faction": 3,
+      "index": 11,
+      "joinBell": 123,
+      "persona": null,
+      "wallet": "3UPkn2FygDsNn7qV8jcNQtusJvtEJdgMBEM2FyUPHD6H"
+    },
+    {
+      "arch": "idle",
+      "faction": 4,
+      "index": 12,
+      "joinBell": 136,
+      "persona": null,
+      "wallet": "Qh22hhA2h1kkUtbFLGyKDJVN9Q33ZqAztVZxkH4AiNv"
+    },
+    {
+      "arch": "idle",
+      "faction": 1,
+      "index": 13,
+      "joinBell": 26,
+      "persona": null,
+      "wallet": "FVufo9E9NeqJBRLS4Mfvi1ZKhkCsyo9r8tDu1K4jxsRn"
+    },
+    {
+      "arch": "casual",
+      "faction": 5,
+      "index": 14,
+      "joinBell": 51,
+      "persona": null,
+      "wallet": "EQW3xA3eXhpRkFHUPAcgan1h56vMA4QGCUQbu3S14ZqV"
+    },
+    {
+      "arch": "casual",
+      "faction": 4,
+      "index": 15,
+      "joinBell": 9,
+      "persona": "late_revealer",
+      "wallet": "D8CVRjqQKUoKAnvxwSfsLTNA1C7nnhPEhVQjvMSJtEbU"
+    },
+    {
+      "arch": "casual",
+      "faction": 5,
+      "index": 16,
+      "joinBell": 1,
+      "persona": "bad_plaintext",
+      "wallet": "FhbBsZiAPwmJVuSzp5PpyaPAWVcZ81sFSmJrraUqqHWv"
+    },
+    {
+      "arch": "casual",
+      "faction": 0,
+      "index": 17,
+      "joinBell": 86,
+      "persona": null,
+      "wallet": "2MwY7t9RwqBWWzc7aCtm78Xv9KxJ5KaW4Bs2zaqtgaUY"
+    },
+    {
+      "arch": "casual",
+      "faction": 0,
+      "index": 18,
+      "joinBell": 49,
+      "persona": null,
+      "wallet": "B3AeLrHeFbsmyYG9F75YVzXACAShuFdot5ZXZ8Sgui3P"
+    },
+    {
+      "arch": "casual",
+      "faction": 2,
+      "index": 19,
+      "joinBell": 133,
+      "persona": null,
+      "wallet": "6FNMqVNvwipHAwMP7sGKSbrjAQyiR6qtk5jD82e2hFiP"
+    },
+    {
+      "arch": "casual",
+      "faction": 2,
+      "index": 20,
+      "joinBell": 118,
+      "persona": null,
+      "wallet": "7vaqKTazAH2jgrgURo8ZSScGs5KJ9Cb3fMCCM6wVVWfM"
+    },
+    {
+      "arch": "casual",
+      "faction": 5,
+      "index": 21,
+      "joinBell": 9,
+      "persona": "double_arrival",
+      "wallet": "7wiqWPNBfAgiEBGBTXR8x3MLLEhcZqRzQvK1CEc3HGtE"
+    },
+    {
+      "arch": "casual",
+      "faction": 4,
+      "index": 22,
+      "joinBell": 24,
+      "persona": null,
+      "wallet": "62QYy5CPYpnoCBW14hzS9DKumBr6YtMo6TMWitXw9E4S"
+    },
+    {
+      "arch": "casual",
+      "faction": 1,
+      "index": 23,
+      "joinBell": 134,
+      "persona": null,
+      "wallet": "7kFzT9Ed9GS1R9BFArHRXf6Zzn7GnscRhCHhDGAf1rzN"
+    },
+    {
+      "arch": "casual",
+      "faction": 1,
+      "index": 24,
+      "joinBell": 70,
+      "persona": null,
+      "wallet": "D6ieiFqz4gHwqvZ6ouoFwBGENp6Ka3YHDgiin2GUWZBr"
+    },
+    {
+      "arch": "casual",
+      "faction": 5,
+      "index": 25,
+      "joinBell": 135,
+      "persona": null,
+      "wallet": "AJNS6v8j88r2CMU6TG44R7SXAx4rUvTVWL9NnrKto7nz"
+    },
+    {
+      "arch": "casual",
+      "faction": 3,
+      "index": 26,
+      "joinBell": 75,
+      "persona": null,
+      "wallet": "Es41DFc5dkQD9FMBKpEUqWWinCYUbE7YkZkoywNRbun5"
+    },
+    {
+      "arch": "casual",
+      "faction": 0,
+      "index": 27,
+      "joinBell": 92,
+      "persona": null,
+      "wallet": "SnYWd4zFUdEDn9gV3UxcsNQ6MBpCSzcsrq7Ng2Jwt7y"
+    },
+    {
+      "arch": "casual",
+      "faction": 0,
+      "index": 28,
+      "joinBell": 46,
+      "persona": null,
+      "wallet": "DEsoF3qsscrexroe7bxXB55dQe4SBRj56RkyRv6qWDyh"
+    },
+    {
+      "arch": "casual",
+      "faction": 2,
+      "index": 29,
+      "joinBell": 133,
+      "persona": null,
+      "wallet": "CnzyiZ7ztu6LBa1kGmmDM3k13zrra1dLQaVJuzFgB6Qk"
+    },
+    {
+      "arch": "casual",
+      "faction": 2,
+      "index": 30,
+      "joinBell": 17,
+      "persona": null,
+      "wallet": "5TG1UQAqFJMLVhcLv6da6SKVcRoD14BenkFsLStvhquC"
+    },
+    {
+      "arch": "casual",
+      "faction": 4,
+      "index": 31,
+      "joinBell": 119,
+      "persona": null,
+      "wallet": "FVvFtN3Cc37T3X9qFbJLFbYcGAQML29a9Leuix4ZE8Cm"
+    },
+    {
+      "arch": "casual",
+      "faction": 4,
+      "index": 34,
+      "joinBell": 0,
+      "persona": "squatter",
+      "wallet": "BtWnBM7uu2Rcwtvuhy5JMoX8h8EKdxsShWDbXaLg18xd"
+    },
+    {
+      "arch": "casual",
+      "faction": 3,
+      "index": 40,
+      "joinBell": 9,
+      "persona": "ticket_holder",
+      "wallet": "3QvntgrqgRn1CKrVdeRSA28aYHPUZJXYncU4xFY6NZKG"
+    },
+    {
+      "arch": "casual",
+      "faction": 3,
+      "index": 54,
+      "joinBell": 8,
+      "persona": "spammer",
+      "wallet": "J1gTE59u1LRyi3vpsyFPX527RtGp9Uj46gUjuFPNn3RJ"
+    },
+    {
+      "arch": "daily",
+      "faction": 0,
+      "index": 58,
+      "joinBell": 5,
+      "persona": "zero_tip",
+      "wallet": "9p1jFVjymiJJL25fvbdkefjVa2e8SF8xEdZiGhnCZh8Z"
+    },
+    {
+      "arch": "daily",
+      "faction": 3,
+      "index": 66,
+      "joinBell": 1,
+      "persona": "settle_racer",
+      "wallet": "FcUD22XqSVVgFTzWXzS892r9yvusP8xJKkjoXnRrNoUg"
+    },
+    {
+      "arch": "daily",
+      "faction": 4,
+      "index": 73,
+      "joinBell": 1,
+      "persona": "prefunder",
+      "wallet": "GoP2wEwfq41dFeszkKR8AUHLe3CExEiENkgmA68Tbkey"
+    },
+    {
+      "arch": "daily",
+      "faction": 0,
+      "index": 83,
+      "joinBell": 5,
+      "persona": "self_tip",
+      "wallet": "9ynvir5VNzfkgzCad4zBVNbAJgEGYRMUtj4FpPZdDewV"
+    },
+    {
+      "arch": "skilled",
+      "faction": 1,
+      "index": 86,
+      "joinBell": 10,
+      "persona": "min_tip",
+      "wallet": "Fs5bSSKwxFT3xBxi2Hf2Wq3DErjp7cXbRVfaum7VF1W5"
+    },
+    {
+      "arch": "skilled",
+      "faction": 2,
+      "index": 93,
+      "joinBell": 0,
+      "persona": "garbage_seal",
+      "wallet": "CTzd8Z1F9d8qXLbTC2JJjxhoTmQrZJwjCLNsrxYc3DRS"
+    },
+    {
+      "arch": "bot",
+      "faction": 2,
+      "index": 97,
+      "joinBell": 0,
+      "persona": "forger",
+      "wallet": "4odLEyaApz2eLnDSL8GZutQP3N15ULhaB4AvHDCNBPon"
+    }
+  ]
+}

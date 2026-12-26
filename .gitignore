@@ -1,0 +1,45 @@
+# macOS / editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.secret
+wallet*.json
+*.keypair.json
+credentials.json
+id.json
+.config/solana/
+
+# JavaScript
+node_modules/
+npm-debug.log*
+
+# Rust / Solana
+target/
+.anchor/
+validator-ledger/
+test-ledger/
+
+# Local recordings and temporary output
+*.log
+*.tmp
+*.bak
+
+# frontier-stack run directories (W5-B request R2; logs, WAL, snapshots, keys of test runs)
+/frontier-node/.local/
+
+# frontier screens smoke artefacts (W5-E request R2; screenshots stay out of git)
+permutation-gateway/screens/artifacts/
+
+# trailer capture (demo/capture-trailer.mjs): frames and cuts, not source
+permutation-gateway/demo/trailer-out/
+
+# AI citizens runs (AI_DIR is .local/frontier/ai/<run_id>/ at the repository root)
+/.local/

@@ -1,0 +1,7 @@
+# /etc/wylls/credentials/gateway-operator.token — PRODUCTION TEMPLATE (v1-ops-gaps G-3). root:root 0400.
+# The gateway's operator bearer token as a FILE (systemd LoadCredential=gateway-operator.token → --operator-token-file
+# %d/gateway-operator.token; permutation-gateway/src/frontier/config.mjs readOperatorTokenFile: one line, 16–512
+# printable characters, no spaces; never created, never printed). Do NOT also set FRONTIER_OPERATOR_TOKEN: the gateway
+# refuses both. This template file has comment lines: the real file holds ONLY the token. Generate on the VPS, never
+# copy it through a chat:
+#   umask 077; openssl rand -hex 32 > /etc/wylls/credentials/gateway-operator.token

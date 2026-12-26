@@ -1,0 +1,25 @@
+# /etc/wylls/credentials/keeper.toml — PRODUCTION TEMPLATE (v1-ops-prep). root:root 0400; reaches the keeper as the
+# credential %d/keeper.toml (LoadCredential=), because rpc = [...] may carry a provider key.
+# Copy every OTHER key from the live keeper.toml of the world (roles, pools, funders, beneficiary, rings…); only the
+# lines below change on the VPS. Keys of keeper.toml: frontier-node/crates/keeper/src/config.rs (code wins).
+program = "CHANGE-ME-program-id-from-the-profile"
+season = 0
+# Primary first, then the fallback (v1-rpc-fallback, runbook §13): with feed = "rpc" every further URL is a fallback on
+# its own pacer; reads fail over, a transaction only after a 4xx. No URL twice. Without a fallback: the primary alone
+# (a blank entry after rpc[0] is dropped, G-16; a blank rpc[0] is refused).
+rpc = ["https://CHANGE-ME-devnet-provider.example/CHANGE-ME-path", "https://api.devnet.solana.com"]
+# DEVNET ONLY, named here (G-15 cluster guard, runbook §13): every non-loopback rpc / feed_witness URL is asked
+# getGenesisHash before its first use and must answer devnet's; mainnet-beta, testnet or any other chain stops the
+# keeper at start (exit 2). KEEP THIS LINE: without it the keeper refuses only mainnet-beta. vps-release.mjs preflight
+# FAILs when it is missing or names another cluster. A keeper built before G-15 refuses the key as unknown.
+cluster = "devnet"
+# Optional, instead of / beside the name: the hash itself (then loopback URLs, e.g. a local proxy, are asked too).
+# expected_genesis_hash = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG"
+# Optional: a provider that takes its key in a header (no key in the URL). One `Name: value` line, sent to rpc[0] only;
+# needs LoadCredential=rpc-header:/etc/wylls/credentials/rpc-header in wylls-keeper.service.
+# rpc_header_file = "/run/credentials/wylls-keeper.service/rpc-header"
+feed = "rpc"
+api = "127.0.0.1:41150"
+token_file = "/run/credentials/wylls-keeper.service/keeper.token"
+master_seed_file = "/run/credentials/wylls-keeper.service/keeper.seed"
+journal = "/var/lib/wylls/keeper/keeper.journal.sqlite"
