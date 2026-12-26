@@ -157,7 +157,7 @@ use fclient::budgets::Budgets;
 use fclient::clock::{bell_at, bell_end, SeasonClock};
 use fclient::decode::Season;
 use fclient::fees;
-use fclient::ports::{ChainPort, Cursor, DrandPort, Signature, Status};
+use fclient::ports::{ChainPort, ClockSysvar, Cursor, DrandPort, PortError, Signature, Status};
 
 use crate::archive::ArchiveDuty;
 use crate::beacon::BeaconDuty;
@@ -311,6 +311,10 @@ const SEND_FOR: std::time::Duration = std::time::Duration::from_secs(90);
 /// keeper-marches: so long a part of [`Keeper::look_behind`] may take: up to
 /// 20 calls, ten in ten seconds.
 const BEHIND_FOR: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// keeper-silent: so long a start waits before it asks a node again that did
+/// not answer ([`Keeper::first_clock`]).
+const NODE_AGAIN: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Sent before a tick ends on a feed that is not caught up (a chunked
 /// first read: keeper-firstread-chunk); otherwise with the general send.
@@ -905,11 +909,48 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         self.alerts.push((slot, kind.into(), detail));
     }
 
+    /// keeper-silent: the first read of a start waits for the node, and says
+    /// so. The process ended when the node did not answer, and whoever starts
+    /// it again gives up after five quick ends (World 4's supervisor, the
+    /// systemd unit): a node away for a minute, or a network that is slower
+    /// than the keeper after a restart of the machine, stopped the world for
+    /// good. A node that refuses (a wrong key, another cluster) still ends it.
+    async fn first_clock(&mut self) -> Result<ClockSysvar, String> {
+        let began = crate::clock::now();
+        let mut said: Option<crate::clock::Instant> = None;
+        loop {
+            let e = match self.port.clock().await {
+                Ok(c) => {
+                    if said.is_some() {
+                        let secs = began.elapsed().as_secs();
+                        self.health.say(format!("the node answers, after {secs} s"));
+                    }
+                    return Ok(c);
+                }
+                Err(PortError::Http(code @ 400..=499)) if ![408, 429].contains(&code) => {
+                    return Err(PortError::Http(code).to_string());
+                }
+                Err(e @ (PortError::Unavailable(_) | PortError::Unsupported(_))) => {
+                    return Err(e.to_string());
+                }
+                Err(e) => e,
+            };
+            if said.is_none_or(|at| at.elapsed() >= health::WARN_EVERY) {
+                let secs = began.elapsed().as_secs();
+                self.health.say(format!(
+                    "WARNING: the keeper waits for the node before it starts. For {secs} s: {e}"
+                ));
+                said = Some(crate::clock::now());
+            }
+            tokio::time::sleep(NODE_AGAIN).await;
+        }
+    }
+
     /// Start-up (§8.2 crash safety): reconcile every in-flight attempt of
     /// the journal with the chain, adopt the ones still undecided so their
     /// landing ends the write, and read the payers' balances.
     pub async fn start(&mut self) -> Result<usize, String> {
-        let clock = self.port.clock().await.map_err(|e| e.to_string())?;
+        let clock = self.first_clock().await?;
         self.health.saw_clock(clock.unix_timestamp);
         // A status from the first moment (a restarted keeper answered
         // `null` until its first tick ended; W6T-2, R2).
@@ -5633,6 +5674,41 @@ mod tests {
             let want = json!({"by": "feed", "secs": secs, "times": 1});
             assert_eq!(k.health.stuck_json(), want);
         }
+    }
+
+    /// keeper-silent: a node that does not answer when the keeper starts. The
+    /// process ended, and after five times nobody started it again.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_loud_a_start_waits_for_its_node() {
+        let mut k = ksp_keeper(0, 750_000_000);
+        let hangs = || PortError::Io("curl exit 28".into());
+        for refused in [
+            PortError::Http(403),
+            PortError::Unavailable("another cluster".into()),
+        ] {
+            *k.port.inner.clock_errors.lock().unwrap() = vec![refused.clone()];
+            assert_eq!(k.start().await, Err(refused.to_string()));
+        }
+        assert!(k.health.lines.is_empty(), "{:?}", k.health.lines);
+        let began = crate::clock::now();
+        for (n, e) in [(40, hangs()), (1, PortError::Http(503))] {
+            *k.port.inner.clock_errors.lock().unwrap() = vec![e; n];
+            assert_eq!(k.start().await, Ok(0));
+        }
+        assert_eq!(began.elapsed().as_secs(), 410);
+        let lines = k.health.lines.iter().filter(|l| l.contains("the node"));
+        let lines: Vec<&str> = lines.map(|l| l.as_str()).collect();
+        let waits = "WARNING: the keeper waits for the node before it starts. For";
+        assert_eq!(
+            lines,
+            [
+                format!("{waits} 0 s: {}", hangs()),
+                format!("{waits} 300 s: {}", hangs()),
+                "the node answers, after 400 s".into(),
+                format!("{waits} 0 s: {}", PortError::Http(503)),
+                "the node answers, after 10 s".into(),
+            ]
+        );
     }
 
     /// keeper-silent: up to when the marches are judged is kept for the next
