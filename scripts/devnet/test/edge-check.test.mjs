@@ -70,7 +70,8 @@ test('cloudflared of the release and nginx of /usr/sbin are found without a PATH
 
 test('two filled files that name different hosts are a FAIL; one file alone cannot be compared and that is said', () => {
   const e = path.dirname(TOOL), n = path.join(TMP, 'n.conf'), c = path.join(TMP, 'c.yml'), names = (files) => check({ files, env: { PATH: TMP }, dirs: [] }).filter((l) => l.key === 'names').map((l) => l.level);
-  fs.writeFileSync(n, fill(fs.readFileSync(path.join(e, 'nginx-wylls.conf.example'), 'utf8')).replace('server_name world.', 'server_name play.'));
+  const nginx = fill(fs.readFileSync(path.join(e, 'nginx-wylls.conf.example'), 'utf8')), other = nginx.replace('server_name world4.', 'server_name play.'); assert.notEqual(other, nginx);
+  fs.writeFileSync(n, other);
   fs.writeFileSync(c, fill(fs.readFileSync(path.join(e, 'cloudflared.yml.example'), 'utf8')));
   assert.deepEqual([names({ nginx: n, cloudflared: c }), names({ nginx: n }), names({})], [['FAIL', 'FAIL'], ['SKIP'], ['OK']]);
 });
