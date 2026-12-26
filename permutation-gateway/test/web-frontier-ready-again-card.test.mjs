@@ -10,7 +10,7 @@ import { setLang } from '../../permutation-server/web/lang.mjs';
 
 /** Every answer of a send after which nobody knows whether the order arrived: found by its own words, so that a new one is met here too
  *  (Wide…, Host…: another step of the host is still out, this one was not sent; Faucet…, Claim…: never a march's answer). */
-const OPEN_ANSWERS = (() => { setLang('ja'); const open = CLIENT_CODES.filter(code => /届くかも|届いたかどうか|まだ確認できま|照会できま|記録されたかどうか|結果を待って|すでに送られて|^通信できませんでした$|^時間内に答えが/.test(failureText({ code })) && !/^(Wide|Host|Faucet|Claim)/.test(code)); assert.ok(open.length >= 14, open.join(' ')); return open; })();
+const OPEN_ANSWERS = (() => { setLang('ja'); const open = CLIENT_CODES.filter(code => /届くかも|届いたかどうか|送られた可能性|まだ確認できま|照会できま|記録されたかどうか|結果を待って|すでに送られて|^通信できませんでした$|^時間内に答えが/.test(failureText({ code })) && !/^(Wide|Host|Faucet|Claim)/.test(code)); assert.ok(open.length >= 16, open.join(' ')); return open; })();
 const text = h => String(h).replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ');
 
 test('the card: a conditional estimate with both turns, also where no defenders are recorded; English', () => {
@@ -67,6 +67,8 @@ test('a march that was refused: the card says why, and asks for a second press o
   //  card says only that, and asks for no second press: with its own reason, or in the notice's own words)
   setLang('en');
   assert.equal(unsentWords(no('NoReply'), sent), 'No answer from the match yet. The order may still arrive: Your orders will say when it does.');
+  // (the relay's own two: it sent the transaction, and the chain's node gave no answer, or another one)
+  for (const code of ['RelayOutcomeUnknown', 'SendOutcomeUnknown']) assert.ok(OPEN_ANSWERS.includes(code) && unsentWords(no(code), sent) === failureText({ code }), code);
   for (const code of OPEN_ANSWERS) for (const lang of ['ja', 'en']) for (const x of [{}, { text: () => 'own words.' }]) {
     setLang(lang);
     const said = unsentWords(no(code, x), sent);

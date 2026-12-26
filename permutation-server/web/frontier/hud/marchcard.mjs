@@ -192,7 +192,7 @@ export function readyAgain(s, b, a) {
  * After an answer that leaves open whether the order arrived (OPEN, once it was sent; a march the page holds as sent) only that
  * is said: no "not sent", and no second press. One that was recorded as failed, or never will be recorded, was sent all the same.
  */
-const OPEN = 'NoReply SponsoredActNoAnswer LocalActUnconfirmed Unconfirmed TxUnqueryable Error InFlight AlreadySent Duplicate AlreadyProcessed SettlementPending TimeoutError RequestTimeout network'.split(' ');
+const OPEN = 'NoReply RelayOutcomeUnknown SendOutcomeUnknown SponsoredActNoAnswer LocalActUnconfirmed Unconfirmed TxUnqueryable Error InFlight AlreadySent Duplicate AlreadyProcessed SettlementPending TimeoutError RequestTimeout network'.split(' ');
 export function unsentWords(n, act, moved = false) {
   if (!n || n.ok !== false || n.busy || act !== 'march-send') return '';
   if (n.unsent === 'march-held' || n.retry === false || (OPEN.includes(n.code) && !['check', 'sealing'].includes(n.step))) return typeof n.text === 'function' ? n.text() : n.text || failureText(n);

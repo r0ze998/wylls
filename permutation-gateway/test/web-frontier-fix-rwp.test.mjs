@@ -234,6 +234,7 @@ test('item 16 a phone\'s council banner: after the turn banner, in the band unde
   assert.deepEqual(councilBand({ vw: 932, dial: { l: 418, b: 99 }, cardTop: 110, barBottom: 52, heightAt: () => 42, keep: 48 }), { left: 54, top: 66, width: 358 });
   assert.deepEqual(councilBand({ vw: 844, dial: { l: 374, b: 99 }, cardTop: null, barBottom: 52, heightAt: () => 42, keep: 48 }), { left: 142, top: 103, width: 560 }, 'wide enough: in the middle, as before');
   assert.match(GH, /const keep = Math\.max\(\.\.\.\['\.lens-toggle', '#search-btn'\]\.map\(s => box\(doc\.querySelector\(s\)\)\?\.right \?\? 0\)\) \|\| null;/, 'both buttons, where they are shown');
+  assert.match(GH, /const at = councilBand\(\{.*, keep \}\);/, 'and handed on: without it the notice stands on them again');
   assert.match(GH, /#demo-council\.dcb-phone:not\(\[hidden\]\)\{display:block;/, 'put away, it stays away');
   // the war's news beside them too, and under this notice when both are up (seen in the browser: two lines high there, it lay on the notice's words and took its tap)
   const news = /@media \(max-width:700px\)\{#war-news\{top:58px;left:58px;right:8px;z-index:(\d+);/.exec(src('../demo/src/warvisuals-hud.mjs')), own = /#demo-council\{[^}]*z-index:(\d+)/.exec(GH);
