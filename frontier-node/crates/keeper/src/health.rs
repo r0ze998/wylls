@@ -1611,8 +1611,25 @@ mod tests {
             h.beat(f);
             assert_eq!(h.funding.as_ref().unwrap().level, want, "at {at}");
         }
+        // Top-ups arrive, a few at a time: they are not stuck. When none has
+        // come for five minutes they are.
+        let mut h = health();
+        for (at, filled, want) in [
+            (0, 0, Level::Ok),
+            (250, 8, Level::Ok),
+            (500, 20, Level::Ok),
+            (799, 20, Level::Ok),
+            (800, 20, Level::Empty),
+        ] {
+            let mut money = drained(100 * S);
+            money.delay.can_pay = filled;
+            let mut f = facts(money, at);
+            f.unpaid = unpaid.clone();
+            h.beat(f);
+            assert_eq!(h.funding.as_ref().unwrap().level, want, "at {at}");
+        }
         // Paid again: the age starts over.
-        h.beat(facts(drained(100 * S), 301));
+        h.beat(facts(drained(100 * S), 801));
         assert_eq!(h.funding.as_ref().unwrap().level, Level::Ok);
         assert_eq!(h.funding.as_ref().unwrap().unpaid_since, None);
         // The money comes a moment before the writes go out: the log's last

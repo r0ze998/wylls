@@ -2488,6 +2488,11 @@ async fn fkc_pace_a_catch_up_with_enough_money_raises_no_alarm() {
         r.node.chain().own = own;
         tokio::time::sleep(TURN * 200).await;
         r.pay(FUNDED);
+        // (nothing is left in the turn wallets, as in World 4's)
+        for w in &r.k.payers.delay.keys {
+            let dry = (w.pubkey(), wallet(1_000_000));
+            r.node.chain().accounts.insert(dry.0, dry.1);
+        }
         // (the keeper before this one wrote no balances down, as World 4's)
         let journal = r.k.journal.as_ref().expect("a journal");
         journal
