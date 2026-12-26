@@ -1,9 +1,10 @@
 // (launch-lane3 2026-12-25) A village started without a key app lives in one browser. What the page does about it without touching
 // the key: it says so before the start, warns inside another app's screen, and asks the browser to keep the data.
 // KEY-FREE: fkeepvillage.mjs is a leaf, the start screen is rendered from plain state, the controller is read as text.
+// The last two tests read what README and the guides say of it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { askToKeep, keepNotes, loadKeepNotes } from '../../permutation-server/web/frontier/fkeepvillage.mjs';
 import { guestJoin, renderGrant, renderNations } from '../../permutation-server/web/frontier/screens/join.mjs';
 import { html } from '../../permutation-server/web/util.mjs';
@@ -183,4 +184,57 @@ test('source: asked after the key is made, and at a return with a kept key; neit
   assert.doesNotMatch(ctl, /await askToKeep/);
   assert.equal((ctl.match(/  loadKeepNotes\(\(\) => invalidate\('panel'\)\);/g) ?? []).length, 2, 'as the page starts, and at the start screen\'s question');
   assert.deepEqual([...readFileSync(new URL('../../permutation-server/web/frontier/fkeepvillage.mjs', import.meta.url), 'utf8').matchAll(/^import .*from '([^']+)';$/gm)].map(m => m[1]), ['./flate.mjs', '../util.mjs', './hud/icons.mjs']);
+});
+
+// (lane 9, 2026-12-27) What README, the two play guides and the operator's documents say of all this. They are read here against the
+// page and the settings they speak of, so that neither changes without the other.
+const repo = f => readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8'), WEB = 'permutation-server/web/', DOCS = 'docs/frontier/';
+/** A document without its line breaks: Japanese breaks anywhere, English at a space. */
+const prose = f => (/\.ja\.md$/.test(f) ? repo(f).replace(/\s+/g, '') : repo(f).replace(/\s+/g, ' '));
+const [README, GUIDE, GUIDE_JA, LIST, PAID] = ['README.md', `${DOCS}PLAY-DEVNET.md`, `${DOCS}PLAY-DEVNET.ja.md`, `${DOCS}devnet/WORLD4-LAUNCH-CHECKLIST.md`, `${DOCS}devnet/SPONSORED-JOIN-RUNBOOK.md`];
+const says = (f, words) => assert.ok(prose(f).includes(f === GUIDE_JA ? words.replace(/\s+/g, '') : words), `${f} says: ${words}`);
+
+test('the play guides quote only words that the page has, and the same ones in both languages for a village without a wallet', async () => {
+  // (web-lang.test.mjs: every entry of these lists is a text of the page, and every text of the page has one)
+  const LANG = new URL(`../../${WEB}lang/`, import.meta.url), EN = {};
+  for (const f of readdirSync(LANG).filter(f => /^en-.*\.mjs$/.test(f))) for (const [k, v] of Object.entries((await import(new URL(f, LANG))).default)) if (typeof v === 'string') EN[k] = v;
+  const plain = (s, gap) => s.replace(/\s+/g, gap).trim(), words = { [GUIDE_JA]: Object.keys(EN).map(k => plain(k, '')), [GUIDE]: Object.values(EN).map(v => plain(v, ' ')) };
+  const WALLETS = ['Testnet Mode', 'テストネットモード', 'Devnet'];   // (the wallets' own menus)
+  for (const [f, quote] of [[GUIDE_JA, /「([^」]+)」/g], [GUIDE, /"([^"]+)"/g]]) {
+    const quotes = [...prose(f).matchAll(quote)].map(m => m[1]).filter(q => !WALLETS.includes(q)); assert.ok(quotes.length >= 25, `${f}: ${quotes.length} quotations`);
+    // ("…" at the end of a quotation: the page's text goes on; "<nation>": what the page puts in)
+    for (const q of quotes) { const is = q.replace(/<[^>]+>/g, '{0}'), begin = / ?…$/.test(is) ? is.replace(/ ?…$/, '') : null; assert.ok(words[f].some(w => w === is || begin !== null && w.startsWith(begin)), `${f} quotes what the page does not say: ${q}`); }
+  }
+  const first = (s, end) => s.slice(0, s.indexOf(end) + 1);
+  for (const ja of ['この村の鍵', '復元ファイルで戻る', 'この端末で動かす', '参加の準備をしています…']) { says(GUIDE_JA, `「${ja}」`); says(GUIDE, `"${EN[ja]}"`); }
+  for (const from of ['いまは、参加の受付から返事がありません。このページが', 'この世界の進軍は、まだ開放されていません。開放されたら', 'この村は、いま別の端末（または別のブラウザ）から動かされています。見ることは']) {
+    const ja = Object.keys(EN).find(k => k.startsWith(from)); assert.ok(ja, `the page says: ${from}`); says(GUIDE_JA, `「${first(ja, '。')}…」`); says(GUIDE, `"${first(EN[ja], '.')} …"`);
+  }
+});
+
+test('README, the guides and the operator\'s documents: the way back, the key\'s 30 days, and what a player without a wallet can send', () => {
+  const page = f => repo(`${WEB}frontier/${f}`);
+  // the recovery file: the only way back, a danger in other hands (said before every save), and to be opened once
+  says(README, 'Its one backup is a recovery file that the player saves and keeps: once both are gone, the village can no longer be played');
+  for (const w of ['only this file brings you back', '**Whoever has the file can command the village.** The page says so before every save.', 'nobody can stop that later', 'Then open the saved file once in the page to check it', 'cannot make it again if you lose it']) says(GUIDE, w);
+  for (const w of ['その村へ戻れるのは、このファイルだけです', '**ファイルを持っている人は、だれでもその村を動かせます。** ページも、保存の前にいつもそう言います。', 'あとから止めることはできません', '保存したら、そのファイルをページで一度開いて、確かめてください', '運営には作り直せません']) says(GUIDE_JA, w);
+  assert.equal(page('frecovery-ui.mjs').split('L`持っている人は、だれでもこの村を動かせます。だれにも送らないでください。あとから止めることはできません。`').length, 2, 'the page\'s own warning');
+  says(LIST, "only the player's own recovery file, if one was saved, opens it at another");
+  // the 30 days, and the week in which the page renews the key by itself
+  const days = Number(/^const SESSION_DAYS = (\d+) \* 86_400;$/m.exec(page('controller.mjs'))?.[1]); assert.match(page('fkeyrenew.mjs'), /^export const RENEW_FROM_S = 7 \* 86_400,/m, 'a week');
+  says(README, `The key works for ${days} days at a time, and the page renews it by itself while it is open.`);
+  says(GUIDE, `The key works for ${days} days after you join. From a week before the end the page renews it by itself while it is open`); says(GUIDE_JA, `参加してから ${days} 日間です。終わりの 1 週間前から、ページを開いているあいだに、ページが自分でのばします`);
+  // a march goes out while the operator pays for it: World 4's settings say whether that is so today
+  const paid = /^GATEWAY_SPONSOR_ARGS=.*--sponsor-marches\b/m.test(repo('scripts/devnet/production/env/world4/gateway.env.example'));
+  for (const [f, off] of [[README, "World 4's settings leave that off today"], [GUIDE, "World 4's settings leave it off today"], [GUIDE_JA, 'World4の設定では、今は切ってあります'], [LIST, 'off by default and off in `env/world4`'], [LIST, '(`--sponsor-marches`, off in World 4)']]) {
+    assert.equal(prose(f).includes(off), !paid, `${f}: "${off}"; the settings ${paid ? 'pay' : 'do not pay'} for marches`);
+  }
+  says(README, 'can march **only while the operator pays for marches too**'); says(GUIDE, '**Marches: only while the operator pays for them too.**'); says(GUIDE_JA, '**進軍は、運営がその費用も払っているあいだだけできます。**'); says(PAID, 'The page calls the route for a player who started without a wallet');
+  // … but only the ordinary march: the keeps that count for a world goal lie in the wide land, which only an expedition reaches
+  assert.match(page('fguest-march.mjs'), /check\(req\?\.name === 'Depart', 'LocalMarchNotAllowed'\);/); assert.match(repo('permutation-gateway/src/frontier/wide-flags.mjs'), /every keep of a wide Province \(ring ≥ 129/);
+  says(README, 'so flag keeps and science below cannot be worked on that way yet'); says(GUIDE, 'the keeps that count lie in the wide land'); says(GUIDE_JA, '数えられる砦は広い土地にある'); says(LIST, 'paid marches can bring only the unexplored marker within reach'); says(PAID, 'never an ExpeditionDepart');
+  // an AI resident marches only when it is told to
+  assert.match(repo('workstreams/13-citizens/resident/devnet/client.mjs'), /flags = new Set\(\['new-key', 'marches'\]\)/); says(README, 'They march only when they are started with `--marches`'); says(LIST, 'It marches only when it is started with `--marches`');
+  // what was true before, and is not any more
+  for (const f of [README, GUIDE, GUIDE_JA, LIST, PAID]) assert.doesNotMatch(prose(f), /no backup|no way to renew|\*\*not march\*\*|none of the three goals|cannot send one|does not call the route|nothing carries it|鍵の控えはありません|のばす方法がありません|進軍はできません/, f);
 });
