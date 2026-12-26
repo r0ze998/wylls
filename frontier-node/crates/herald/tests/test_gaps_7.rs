@@ -174,15 +174,16 @@ async fn a_chunked_herald_archives_and_folds_the_same_as_an_unchunked_one() {
         Duration::from_millis(10),
         stop,
     ));
-    // the second failure armed after the first one has happened
+    // the second failure armed after the first one has happened (six chunks,
+    // a read each; the fifth read comes three chunks later)
     let t0 = Instant::now();
-    while chain_b.count("getMultipleAccounts") < gma_before + 4 {
+    while chain_b.count("getMultipleAccounts") < gma_before + 2 {
         assert!(t0.elapsed() < Duration::from_secs(60));
         tokio::time::sleep(Duration::from_millis(2)).await;
     }
     chain_b
         .fail_accounts_call
-        .store(chain_b.count("getMultipleAccounts") + 3, Ordering::SeqCst);
+        .store(gma_before + 5, Ordering::SeqCst);
     caught_up(&fold_b, LAST, 120).await;
     let state_b = fold_b.read().unwrap().st.clone();
     h.abort();

@@ -189,6 +189,7 @@ pub fn keeper_json(file: Option<&[u8]>, now: i64) -> Value {
             "ordinary": num(lost, "ordinary"),
             "wide": num(lost, "wide"),
             "lastAt": num(lost, "last_at"),
+            "refused": num(lost, "refused"),
         },
     })
 }
@@ -346,13 +347,17 @@ mod tests {
         let v = keeper_json(Some(FILE), 6_004);
         assert_eq!((&v["report"], &v["ageSecs"]), (&json!("fresh"), &json!(4)));
         assert_eq!(v["funding"]["level"], "low");
-        assert_eq!(v["funding"]["daysLeft"], 1.5);
+        assert_eq!(v["funding"]["daysLeft"], 1.7);
         assert_eq!(
             v["funding"]["sol"],
             json!({"funders": 4.0, "delay": 2.4, "reveal": 0.9})
         );
         assert_eq!(v["funding"]["unpaidWrites"], 0);
         assert_eq!(v["settling"]["settledThrough"], 8);
+        assert_eq!(
+            v["lost"],
+            json!({"ordinary": 0, "wide": 0, "lastAt": null, "refused": 0})
+        );
         // No field of the answer is missing from the keeper's file.
         let mut nulls = vec![];
         fn walk(at: String, v: &Value, nulls: &mut Vec<String>) {

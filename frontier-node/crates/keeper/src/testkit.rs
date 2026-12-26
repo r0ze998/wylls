@@ -23,6 +23,8 @@ use fclient::tx;
 pub struct FakePort {
     pub accounts: Mutex<HashMap<Address, Account>>,
     pub clock: Mutex<ClockSysvar>,
+    /// keeper-silent: what `clock()` answers first, the last one first.
+    pub clock_errors: Mutex<Vec<PortError>>,
     /// `accounts()` calls and the keys each asked for.
     pub calls: Mutex<Vec<Vec<Address>>>,
     /// Requested minimum account context slots (care freshness tests).
@@ -79,6 +81,9 @@ impl FakePort {
 
 impl ChainPort for FakePort {
     async fn clock(&self) -> PortResult<ClockSysvar> {
+        if let Some(e) = self.clock_errors.lock().unwrap().pop() {
+            return Err(e);
+        }
         let mut c = *self.clock.lock().unwrap();
         let s = self.send_slot.load(Ordering::SeqCst);
         if s > 0 {
