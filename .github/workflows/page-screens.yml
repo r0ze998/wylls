@@ -1,0 +1,38 @@
+# Throwaway. The long screen checks of r0ze998/wylls#1022 and r0ze998/wylls#1029 on GitHub's Linux machines (Android's fonts, and WebKit),
+# while the machine they are written on is busy. This branch has no pull request and is never merged; it is deleted once the numbers
+# are in those two pull requests. Read-only token, no secret, nothing is signed, sent or published.
+name: Page trial, screens (never merged)
+on:
+  push:
+    branches: ['claude/launch-page-trial-*']
+permissions:
+  contents: read
+concurrency:
+  group: page-trial-screens-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  screens:
+    name: ${{ matrix.what }} on ${{ matrix.page }} ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          - { what: 'again', page: b, part: '1/3', browser: 'chromium' }
+          - { what: 'again', page: b, part: '2/3', browser: 'chromium' }
+          - { what: 'again', page: b, part: '3/3', browser: 'chromium' }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+      - name: The page under test, an Android phone's fonts, the browser
+        timeout-minutes: 15
+        run: bash .github/lane7-trial/setup.sh ${{ matrix.page }} ${{ matrix.browser }}
+      - name: The checks, one after the other
+        run: bash "$RUNNER_TEMP/trial/run.sh" ${{ matrix.what }} ${{ matrix.page }} ${{ matrix.part }}
+      - name: What the page held where a sign was missing
+        if: always()
+        run: cut -c1-1100 "$RUNNER_TEMP/dbg.txt" || true
