@@ -3,7 +3,8 @@
 // and on a phone. The fixture's season record gets the herald's `settling` block (crates/herald/src/settling.rs) through
 // the server's own `seasonWith`; the page asks for nothing new.
 //   1 no block (an older herald) and 'ok': no banner
-//   2 'stopped', then 'behind': the sentence, whole, inside the window, over nothing the person can press
+//   2 'stopped', 'behind', only a part of the provinces late, a server that cannot read the world: the sentence, whole,
+//     inside the window, over nothing the person can press
 //   3 'ok' again: the banner goes by itself, without a reload
 // The one call in app.mjs is another change's. Until it is there this test serves app.mjs with that line added (withCall);
 // once it is there the file is served as it is.
@@ -27,21 +28,27 @@ export function withCall(src) {
   const last = /^ *if \(FS\.notOpen && !FS\.season\b.*notOpenBannerView\(FS\.notOpen\)\);$/m;
   assert.ok(src.includes(names) && last.test(src), 'app.mjs renderChip changed: look at where the banner is chosen');
   return src.replace(names, names.replace('endedBannerView,', 'endedBannerView, settlingBannerView,'))
-    .replace(last, m => `${m}\n    if (v.hidden) Object.assign(v, settlingBannerView(FS.record));`);
+    .replace(last, m => `${m}\n    Object.assign(v, settlingBannerView(FS.record, v));`);
 }
 
 const W = {
   ja: { stopped: 'ターンの決着が止まっています（いまはターン 1,796、決着はターン 108 まで）。再開するまで、戦いの結果は出ず、進軍と編成は通りません。',
-    behind: 'ターンの決着が遅れています（いまはターン 1,796、決着はターン 1,780 まで）。追いつくまで、戦いの結果は遅れて出て、進軍と編成は通らないことがあります。' },
+    behind: 'ターンの決着が遅れています（いまはターン 1,796、決着はターン 1,780 まで）。追いつくまで、戦いの結果は遅れて出て、進軍と編成は通らないことがあります。',
+    part: '一部の州で、ターンの決着が遅れています（67 州のうち 33 州）。その州では、戦いの結果は遅れて出て、進軍と編成は通らないことがあります。',
+    unread: 'サーバーが 12 分以上、世界の最新の状態を読めていません。いま見えているのはそのときのもので、再読み込みしても変わりません。' },
   en: { stopped: 'Turns are not being resolved (it is turn 1,796; resolved through turn 108). Until this resumes there are no battle results, and marches and forming hosts are refused.',
-    behind: 'Turn results are late (it is turn 1,796; resolved through turn 1,780). Until they catch up, battle results come late, and marches and forming hosts may be refused.' },
+    behind: 'Turn results are late (it is turn 1,796; resolved through turn 1,780). Until they catch up, battle results come late, and marches and forming hosts may be refused.',
+    part: 'Turn results are late in some provinces (33 of 67). There, battle results come late, and marches and forming hosts may be refused.',
+    unread: 'The server has not been able to read the latest state of the world for 12 minutes or more. What you see is from then, and reloading does not change it.' },
 };
 const SCREENS = { desktop: { viewport: { width: 1440, height: 900 } }, phone: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } };
 const PAGES = { play: '/frontier/?devWallet=off', watch: '/frontier/spectate.html?devWallet=off' };
 
 let srv, browser, app;
-const settling = (state, through) => r => ({ ...r, settling: { state, turn: 1796, settledThrough: through, lagTurns: 1796 - through - 1, provinces: 67, lateProvinces: 67,
+const settling = (state, through, late = 67, unreadSecs = 2) => r => ({ ...r, unreadSecs, settling: { state, turn: 1796, settledThrough: through, lagTurns: 1796 - through - 1, provinces: 67, lateProvinces: late,
   worst: { province: '(2,-7)', settledThrough: through }, turnsPerHour: 0, lastSettledAt: 1797786000 } });
+/** What the server says, and the line it must give. */
+const SAID = { stopped: settling('stopped', 108), behind: settling('behind', 1780), part: settling('ok', 1794, 33), unread: settling('ok', 1794, 0, 754) };
 before(async () => {
   app = withCall(readFileSync(path.join(WEB_ROOT, 'frontier/app.mjs'), 'utf8'));
   srv = await startServer({ keyless: true, port: Number(process.env.SETTLING_BANNER_PORT ?? 0) });
@@ -83,8 +90,8 @@ for (const lang of ['ja', 'en']) for (const [where, url] of Object.entries(PAGES
     srv.seasonWith(null);
     await page.goto(`${srv.url}${url}`, { waitUntil: 'domcontentloaded' });
     await until(page, s => s.banner === null && /\d/.test(s.dial), 'the world opens, no banner');
-    for (const [state, through] of [['stopped', 108], ['behind', 1780]]) {
-      srv.seasonWith(settling(state, through)); await pollNow(page);
+    for (const [state, says] of Object.entries(SAID)) {
+      srv.seasonWith(says); await pollNow(page);
       const s = await until(page, x => x.banner === W[lang][state], `${state}: its own sentence`);
       await page.screenshot({ path: path.join(OUT, `${where}-${lang}-${size}-${state}.png`) });
       console.log(`${where} ${lang} ${size} ${state}: ${JSON.stringify({ box: s.box, covered: s.covered, cut: s.cut })}`);
@@ -92,7 +99,7 @@ for (const lang of ['ja', 'en']) for (const [where, url] of Object.entries(PAGES
       assert.ok(s.box[0] >= 0 && s.box[1] >= 0 && s.box[0] + s.box[2] <= s.wide && s.box[1] + s.box[3] <= s.high, `inside the window: ${s.box}`);
       assert.deepEqual(s.covered, [], 'nothing the person can press is under it');
     }
-    srv.seasonWith(settling('ok', 1794)); await pollNow(page);
+    srv.seasonWith(settling('ok', 1794, 0)); await pollNow(page);
     await until(page, s => s.banner === null, 'gone by itself');
     assert.deepEqual(errors, []);
     await ctx.close();
