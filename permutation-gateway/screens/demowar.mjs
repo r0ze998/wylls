@@ -43,7 +43,9 @@ export const DEMO_WAR = Object.freeze({
   //  match ended at T39–42 — Fjordal's great work, Dunmar's marker — and the council never chose anyone in time)
   //  (judge-lines, owner Q-JL-1 (b) / Q-JL-5 (b) 2026-12-15: 10 → 24 — an engaged castle player won at T45–49, a 9.8-min
   //  match; 24 puts every scripted style's mean result at T65+ (the 14-day line 13–17 min). reports/judge-lines.md Round 3)
-  goal: Object.freeze({ holdBells: 24 }),
+  //  (r0ze 2026-12-27, "as recommended" — early wins, F2; measured in lane 5's report: 24 → 20, and no castle counts before
+  //  turn `countFrom` of the match, so no win by the castles comes before T60: before, the fastest came at T35)
+  goal: Object.freeze({ holdBells: 20, countFrom: 40 }),
   /** (solo-war-p3, Q-SW3-2 ★: 36 → 38 — with the persona AIs stopping the other four paths, science, the one path no
    *  army can stand on, decided 42 % of the matches at 36; 38 is the 40-seed measurement's balance, reports/solo-war-p3.md) */
   //  (judge-lines Round 3, owner Q-JL-5 (b): 38 → 54 — a focused science player finished at T59; the AI science nations'
@@ -51,14 +53,24 @@ export const DEMO_WAR = Object.freeze({
   science: Object.freeze({ cost: 54, aiSciencePerHour: 3 }),
   /** (tuned: the handoff's [420, 315, 105] finished at T39; 500 at T57, 560 at T72 — caravan-sized steps) */
   //  (judge-lines Round 3, owner Q-JL-5 (b): [520, 390, 130] → [600, 450, 150] — a focused great-work player finished at T62)
-  economy: Object.freeze({ cost: Object.freeze([600, 450, 150]) }),
+  //  (r0ze 2026-12-27, F2: [600, 450, 150] → [640, 480, 160] and the AI's share 5,000 → 4,500; `lootAs` 'food': what is taken
+  //  from a caravan feeds the raider's village and builds no great work — three raids finished one at T38)
+  economy: Object.freeze({ cost: Object.freeze([640, 480, 160]), aiShareBps: 4_500, lootAs: 'food' }),
   /** (tuned: aiFromBells 15 → 30 — a marker planted at T~20 was founded at T40–43; solo-war-p3, Q-SW3-2 ★: 30 → 33 —
    *  the persona AIs' contests rarely reach the far marker in time, and Dunmar's marker decided 30–50 % of the matches;
    *  judge-lines Round 3, owner Q-JL-6 (c): holdBells 20 → 40 and aiFromBells 33 → 20 — a player who rushed the marker at
    *  T~10 held it to a T30–35 win; the AI marker nation (Dunmar) sets out earlier to stay in the race) */
-  exploration: Object.freeze({ holdBells: 40, aiFromBells: 20, aiEvery: 10 }),
+  //  (r0ze 2026-12-27, F2: the hold counts from turn `countFrom` of the match, however early the marker was planted)
+  exploration: Object.freeze({ holdBells: 40, countFrom: 20, aiFromBells: 20, aiEvery: 10 }),
   /** (tuned: aiFromBells — the favoured nation's aid — 50 → 5, so Aster can be chosen at the T25/T45/T65 councils) */
   diplomacy: Object.freeze({ firstSession: 25, sessionEvery: 20, needStreak: 2, aiFromBells: 5 }),
+  /** (r0ze 2026-12-27, F2) What a ruin near the marker gives (demomapchanges.mjs DEMO_MAP_CHANGES.ruinCache elsewhere:
+   *  120 / 120 / 40 / 20): two ruins paid a third of a great work and half a tech at T12. */
+  ruinCache: Object.freeze({ wood: 20, stone: 20, gold: 40, science: 0 }),
+  /** (r0ze 2026-12-27, F2) An AI nation answers strong troops with pikes: its army against a place whose defenders' nation
+   *  has any of `units` (pikes, crossbows, knights) comes as `answer`, else as spearmen (liveworld.mjs answerUnit). Crossbows
+   *  and knights were never beaten by the spearmen every AI army was. */
+  strong: Object.freeze({ units: Object.freeze([3, 4, 5]), answer: 3 }),
 });
 
 /** The path override objects of DEMO_WAR (the keys a world option of the same name takes). */

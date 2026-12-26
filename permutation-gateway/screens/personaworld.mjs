@@ -41,6 +41,10 @@ export const PERSONA_WAR = Object.freeze({
   withholdPct: 50,
   /** A marker contest may take this many times a march's budget (the holder's expedition is 300 strong). */
   markerX: 2,
+  /** (r0ze 2026-12-27, "as recommended" — early wins, F2) A nation whose own flag castle was taken comes for it with more than
+   *  a march's budget: up to `homeTroops` in all for one loss, `homeTroopsLeader` when the taker holds `homeLeader` castles
+   *  of others, until turn `homeUntil`. A budget of 124 troops at T8 took back no castle, and nobody answered an early rush. */
+  homeTroops: 400, homeTroopsLeader: 600, homeLeader: 3, homeUntil: 45,
 });
 
 /**
@@ -55,7 +59,7 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
   /** The marches' numbers: PERSONA_WAR, under a measurement's `war.persona` overrides (goal-playtest --war-json). */
   const PW = { ...PERSONA_WAR, ...(WAR.persona && typeof WAR.persona === 'object' ? WAR.persona : {}) };
   const S = { minds: null, personas: null, rep: null, cursor: 0, losses: [], holders: null, intents: [], stop: new Map(), leader: null, said: new Set(),
-    exile: { done: false, player: null, result: null }, hosts: new Map(), contest: new Map(), road: null, seq: new Map(), log: [], threats: null, pot: null, weigh: [] };
+    exile: { done: false, player: null, result: null }, homeUsed: new Map(), hosts: new Map(), contest: new Map(), road: null, seq: new Map(), log: [], threats: null, pot: null, weigh: [] };
   const roll = (n, ...k) => pick(n, 'persona', ...k);
   // (seat-carve, from #745) A rival seat a ruler was brought into (the local bridge, mcp/tab-mcp.mjs): not played by its
   // persona. The set stays empty unless a saved POST {op:'hold'} asked for it, so a match with no bridge is the same match.
@@ -133,6 +137,17 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
   const budget = T => PW.marchBase + PW.marchPerTurn * Math.max(0, T);
   const want = foes => Math.max(PW.minTroops, Math.ceil((foes * PW.overBps) / 10_000) + (foes > 0 ? PW.overAdd : 0));
 
+  /**
+   * Nation n's own flag castle as `d`, taken from it: what is left of the army it may send for it beside the budget
+   * (PERSONA_WAR.homeTroops): `{key, left}`; `left` 0 for any other place and from turn `homeUntil` on.
+   */
+  function homeArmy(g, n, d, T) {
+    const castles = g.castles ?? [], own = castles.find(c => c.nation === n && c.holder !== n && c.p === d.p && c.q === d.q && c.tile === d.tile);
+    if (!own || T >= PW.homeUntil) return { key: null, left: 0 };
+    const k = `${n}@${own.since}`, taken = castles.filter(c => c.holder === own.holder && c.nation !== c.holder).length;
+    return { key: k, left: (taken >= PW.homeLeader ? PW.homeTroopsLeader : PW.homeTroops) - (S.homeUsed.get(k) ?? 0) };
+  }
+
   /** A march of nation n's persona host (an idle one at home, else a new one) on `dest` with `troops`. → the march's answer. */
   function send(W, n, dest, troops, b, t, what) {
     const H = villageOf(n);
@@ -140,7 +155,10 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
     const pv = provinces.get(key(H.p, H.q));
     let e = null, id = null;
     for (const [hid, x] of W.where) if (x.e.faction === n && x.pv === pv && x.e.tile === H.tile && !ctx.inTransit(H, x.e.id)) { e = x.e; id = x.e.id; break; }
+    // (F2: pikes against a nation with strong troops — liveworld.mjs answerUnit; an idle host at home is armed anew)
+    const unit = ctx.answerUnit?.(n, dest, f => allied(n, f, b)) ?? 0;
     if (e) {
+      if (e.unit !== unit) { e.unit = unit; pv.rosterEpoch++; }
       if (e.troops < troops * MILLI) { e.troops = troops * MILLI; e.staminaValue = R.STAMINA_CAP; e.staminaBell = b; pv.rosterEpoch++; }
     } else {
       const mine = [...S.hosts.values()].filter(x => x === n).length;
@@ -152,7 +170,7 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
       const seq = (S.seq.get(n) ?? 0) + 1;
       S.seq.set(n, seq);
       id = hostId({ p: H.p, q: H.q, site: H.site, gen: 0, seq: 1_000 + seq });
-      const i = put(pv, { id, faction: n, unit: 0, tile: H.tile, state: ES.ROSTER, troops: troops * MILLI, staminaValue: R.STAMINA_CAP, staminaBell: b, dealtBps: R.dealtBps(n, false), readyBell: b, fromBell: b });
+      const i = put(pv, { id, faction: n, unit, tile: H.tile, state: ES.ROSTER, troops: troops * MILLI, staminaValue: R.STAMINA_CAP, staminaBell: b, dealtBps: R.dealtBps(n, false), readyBell: b, fromBell: b });
       pv.rosterEpoch++;
       e = pv.entries[i];
       S.hosts.set(String(id), n);
@@ -340,7 +358,7 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
     }
     for (const c of castles) if (S.minds.grudge[n].has(c.holder) && !pair(c)) out.push({ p: c.p, q: c.q, tile: c.tile, what: 'grudge' });
     const own = castles.find(c => c.nation === n);
-    if (own && own.holder !== n && own.holder !== null && !pair(own) && (p.captureFrom === null || T < p.captureFrom)) out.push({ p: own.p, q: own.q, tile: own.tile, what: 'retake' });
+    if (own && own.holder !== n && own.holder !== null && !pair(own)) out.push({ p: own.p, q: own.q, tile: own.tile, what: 'retake' });
     if (p.captureFrom !== null && T >= p.captureFrom) {
       const H = villageOf(n), home = H && tileHex(H.p, H.q, H.tile);
       const d = c => { const h = tileHex(c.p, c.q, c.tile); return home ? hexDistance(h.q, h.r, home.q, home.r) : 0; };
@@ -369,9 +387,10 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
       // (a host of its own already there — standing or on the way — is enough)
       if (((W.at.get(k) ?? [])[n] ?? 0) > 0) continue;
       if (S.log.some(x => x.kind === 'march' && x.ok && x.nation === n && x.arrive >= b && `${x.dest.p},${x.dest.q},${x.dest.tile}` === k)) continue;
-      const troops = want(foesAt(W, n, d, b));
-      if (troops > budget(T)) continue;
+      const troops = want(foesAt(W, n, d, b)), home = homeArmy(g, n, d, T);
+      if (troops > Math.max(budget(T), home.left)) continue;
       const r = send(W, n, d, troops, b, t, d.what);
+      if (r.ok && home.left > 0 && troops > budget(T)) S.homeUsed.set(home.key, (S.homeUsed.get(home.key) ?? 0) + troops);
       if (r.ok || r.code === 'Full') return;
     }
   }

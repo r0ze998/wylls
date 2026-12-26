@@ -31,6 +31,8 @@ export const DEMO_GOAL = Object.freeze({
   need: null,
   /** Turns a captured castle must be held (real: 144 = 24 h). 15 → 20 in demo-goal-polish-1 (human-paced games ~17 min). */
   holdBells: 20,
+  /** The turn of the match a hold counts from at the earliest (0: from the capture; the War: demowar.mjs DEMO_WAR.goal). */
+  countFrom: 0,
   /** The troops of a castle's starting guard (a host of the nation's AI village standing on it). */
   guardTroops: 110,
   /** Turns after the player's first village before the AI nations start their waves. */
@@ -98,7 +100,7 @@ export function progressOf({ castles, bell, postedBell, rules = DEMO_GOAL }) {
   for (let n = 0; n < NATIONS; n++) {
     const mine = castles.filter(c => c.holder === n);
     const captured = mine.filter(c => countsFor(c, n))
-      .map(c => { const from = Math.max(c.since, postedBell); return { p: c.p, q: c.q, tile: c.tile, since: c.since, from, longAt: from + rules.holdBells }; })
+      .map(c => { const from = Math.max(c.since, postedBell + (rules.countFrom ?? 0)); return { p: c.p, q: c.q, tile: c.tile, since: c.since, from, longAt: from + rules.holdBells }; })
       .sort((a, b) => a.longAt - b.longAt || a.p - b.p || a.q - b.q);
     const capturedLong = captured.filter(c => c.longAt <= bell).length;
     out.push({ nation: n, held: mine.length, own: mine.length - captured.length, captured: captured.length, capturedLong, need,

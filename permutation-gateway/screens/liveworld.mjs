@@ -915,8 +915,13 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       const H = x.host ? holdingOfHost(BigInt(x.host)) : null;
       if (!H) continue;
       R.settleTiered(H, Math.floor(t));
-      E.MATERIALS.forEach((m, i) => { const s = H.stores[m.res]; s.value = Math.min(Math.max(s.value, s.cap), s.value + E.lootOf(ECO.rules, x.caravan.cargo)[i] * MILLI); });
-      if (ECO.budget.has(H.faction) && H.npc) E.lootOf(ECO.rules, x.caravan.cargo).forEach((k, i) => { ECO.budget.get(H.faction)[i] += k; });
+      const loot = E.lootOf(ECO.rules, x.caravan.cargo), store = (res, k) => { const s = H.stores[res]; s.value = Math.min(Math.max(s.value, s.cap), s.value + k * MILLI); };
+      // (the War, demowar.mjs `lootAs`: food for the raider's village; nothing of it goes into an AI's great work either)
+      if (ECO.rules.lootAs === 'food') store(R.RES.Food, loot.reduce((a, k) => a + k, 0));
+      else {
+        E.MATERIALS.forEach((m, i) => store(m.res, loot[i]));
+        if (ECO.budget.has(H.faction) && H.npc) loot.forEach((k, i) => { ECO.budget.get(H.faction)[i] += k; });
+      }
       // (the log says whether the raider was the player's own host — not an AI village of the player's nation)
       const rec = ECO.log.findLast(y => y.kind === 'taken' && y.caravan === x.caravan.id);
       if (rec) rec.mine = H === ME;
@@ -1050,6 +1055,14 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   function exploreJudge(b) {
     X.judge(EXP, b, exploreStanding());
   }
+  /** (the War, demowar.mjs `strong`) Whether nation `f` has strong troops anywhere: in a province, or on a march. */
+  const hasStrong = f => { const strong = u => WAR.strong.units.includes(u); return [...provinces.values()].some(pv => pv.entries.some(e => (e.state === ES.ROSTER || e.state === ES.MUSTER_PENDING) && e.troops > 0 && e.faction === f && strong(e.unit))) || all().some(H => H.faction === f && H.transit.some(x => x && strong(x.unit))); };
+  /** The unit of an army AI nation `n` sends against the troops standing on `at` = `{p, q, tile}`: the War's answer to a nation with strong troops, else spearmen. `friend(f)`: a nation there it would not fight. */
+  function answerUnit(n, at, friend = () => false) {
+    if (!WAR || !at) return 0;
+    const there = (provinces.get(key(at.p, at.q))?.entries ?? []).filter(e => e.state === ES.ROSTER && e.troops > 0 && e.tile === at.tile && e.faction !== n && !friend(e.faction));
+    return [...new Set(there.map(e => e.faction))].some(hasStrong) ? WAR.strong.answer : 0;
+  }
   /** A new host of an AI village sent toward the marker (an expedition, or a contest of a rival's claim); it walks its legs in exploreStep. */
   function exploreSend(H, troops, b, t, kind) {
     const pv = provinces.get(key(H.p, H.q)), roster = pv.entries.filter(e => e.state === ES.ROSTER || e.state === ES.MUSTER_PENDING);
@@ -1057,7 +1070,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       EXP.log.push({ bell: b, kind, nation: H.faction, ok: false, code: 'Full' }); return null;
     }
     const id = hostId({ p: H.p, q: H.q, site: H.site, gen: 0, seq: 600 + EXP.seq++ });
-    put(pv, { id, faction: H.faction, unit: 0, tile: H.tile, state: ES.ROSTER, troops: troops * MILLI, staminaValue: R.STAMINA_CAP, staminaBell: b, dealtBps: R.dealtBps(H.faction, false), readyBell: b, fromBell: b });
+    put(pv, { id, faction: H.faction, unit: kind === 'find' ? 0 : answerUnit(H.faction, EXP.marker), tile: H.tile, state: ES.ROSTER, troops: troops * MILLI, staminaValue: R.STAMINA_CAP, staminaBell: b, dealtBps: R.dealtBps(H.faction, false), readyBell: b, fromBell: b });
     pv.rosterEpoch++;
     EXP.hosts.set(String(id), { H, kind, troops, bell: b });
     EXP.log.push({ bell: b, kind, nation: H.faction, troops, ok: true });
@@ -1327,7 +1340,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   // (off unless `mapChanges` = `{attach, rules?}` — screens/demomapchanges-world.mjs attachMapChanges, its own bundle that
   //  the page loads beside the kernel — ON by default since pmc-enable, off with ?mapchanges=0; needs the goal.)
   const MC = GOAL && typeof mapChanges?.attach === 'function' ? mapChanges.attach({
-    rules: mapChanges.rules, GOAL, SCI, ECO, EXP, DIP, plots, MILLI, RES: R.RES, LIBRARY: PL.LIBRARY, plotDoneAt: PL.plotDoneAt, NATIONS: D.NATIONS,
+    rules: WAR ? { ruinCache: WAR.ruinCache, ...(mapChanges.rules ?? {}) } : mapChanges.rules, GOAL, SCI, ECO, EXP, DIP, plots, MILLI, RES: R.RES, LIBRARY: PL.LIBRARY, plotDoneAt: PL.plotDoneAt, NATIONS: D.NATIONS,
     all: () => all(), me: () => ME, homeOf: n => homes.get(n) ?? null, aiNation: n => aiNation(n), bellOf: t => bellOf(t), settleHolding: (H, t) => R.settleTiered(H, t), econHosts: () => econHosts(),
     tileOf: (q, r) => { const at = locate(q, r), pv = at && provinces.get(key(at.p, at.q)); return !pv ? null : { p: at.p, q: at.q, tile: at.idx, passable: passable(pv, at.idx), free: siteOfTile(pv, at.idx) < 0 && !(pv.camp.state === 1 && pv.camp.tile === at.idx) && !(castleTiles.get(key(at.p, at.q)) ?? []).includes(at.idx) }; },
     diploRoad: (a, c) => diploRoad(diploVillageOf(a), diploVillageOf(c)), warsOf: b => D.warsOf(DIP, b),
@@ -1390,7 +1403,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   // (alliance, truce, joint attack, gift, betrayal — POST /gw/f/sample/pact; screens/pactworld.mjs attachPacts, its own
   //  bundle that the page fetches only with ?war=1 — the classic page's first load carries none of it. Off without both)
   let liveActImpl = () => ({ ok: false, code: 'NoVillage' });
-  const PACT = WAR && typeof pacts === 'function' ? pacts({ WAR, GOAL, R, hostId, provinces, castleTiles, pick, put, scriptMarch: (...a) => scriptMarch(...a), inTransit: (H, id) => inTransit(H, id), all: () => all(), me: () => ME, bellOf, rec: goalRecord, xs: exploreSend, land: territories, seats: () => humans, homeOf: n => homes.get(n) ?? null, releaseSeat: n => { humans.delete(n); }, liveAct: (n, o, t, dry = false, sh = null) => liveActImpl(n, o, t, dry, sh), shadowKernel: (H, sh, t) => shadowKernel(H, sh, t) }) : null;
+  const PACT = WAR && typeof pacts === 'function' ? pacts({ WAR, GOAL, R, hostId, provinces, castleTiles, pick, put, scriptMarch: (...a) => scriptMarch(...a), inTransit: (H, id) => inTransit(H, id), all: () => all(), me: () => ME, bellOf, rec: goalRecord, xs: exploreSend, answerUnit, land: territories, seats: () => humans, homeOf: n => homes.get(n) ?? null, releaseSeat: n => { humans.delete(n); }, liveAct: (n, o, t, dry = false, sh = null) => liveActImpl(n, o, t, dry, sh), shadowKernel: (H, sh, t) => shadowKernel(H, sh, t) }) : null;
   /** At T = guardsLeaveAt (the first npc step at or after it): every castle's starting guard that still stands on it disbands. */
   function warGuards(b) {
     if (!WAR || !GOAL || GOAL.posted === null || GOAL.result || WAR_ST.guardsLeft !== null || !DW.guardsGone(b, GOAL.posted, WAR)) return;
