@@ -438,9 +438,17 @@ export async function openJudge({ herald, dir, program = null, deps = {}, log = 
       const answer = world4Answer(flagState, season, served);
       await writeAtomic(answerFile, JSON.stringify(answer));
       for (const [k, v] of Object.entries(errors)) log('world 4 judges: ' + k + ' read failed: ' + v);
-      return { answer, events: fs.events, land: reading.facts && { rings: reading.rings, provinces: reading.facts.length }, again: !reading.facts && !judges.marker?.posted };
+      return { answer, events: fs.events, land: reading.facts && { rings: reading.rings, provinces: reading.facts.length, rim: reading.facts.filter(f => ringOf(f.p, f.q) === reading.rings - 1).length }, again: !reading.facts && !judges.marker?.posted };
     },
   };
+}
+
+/** The marker in the log: where it stands, or what the land it could stand on was like (`land`, null when that did not read). */
+export function markerText(m, land) {
+  if (!m) return 'none';
+  if (m.posted) return 'posted at ' + m.posted.p + ',' + m.posted.q + ' (ring ' + m.posted.ring + ', turn ' + m.posted.postedBell + ')';
+  if (!land) return 'not posted';
+  return 'not posted (ring ' + (land.rings - 1) + ' is the outermost, ' + (land.rim ? 'none of its ' + land.rim + ' Provinces is free)' : 'no Province there)');
 }
 
 async function main(argv) {
@@ -472,8 +480,6 @@ async function main(argv) {
       inner: async want => (await ready()).innerProvinces(want),
     },
   });
-  const markerText = (m, land) => (!m ? 'none' : m.posted ? 'posted at ' + m.posted.p + ',' + m.posted.q + ' (ring ' + m.posted.ring + ', turn ' + m.posted.postedBell + ')'
-    : 'not posted' + (!land ? '' : land.provinces ? ' (' + land.provinces + ' Provinces read)' : ' (ring ' + (land.rings - 1) + ' is the outermost, no Province there)'));
   for (;;) {
     const began = Date.now();
     let soon = false;

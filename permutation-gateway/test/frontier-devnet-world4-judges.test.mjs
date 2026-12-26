@@ -213,11 +213,11 @@ const ringAt = d => { const out = []; for (let p = -d; p <= d; p++) for (let q =
 const HEART = [0, 1, 2, 3].flatMap(ringAt);
 /** 42 Provinces of ring 128, seven in the middle of each of its six sides, as the keeper opens them. */
 const RIM = Array.from({ length: 6 }, (_, side) => Array.from({ length: 7 }, (_, i) => { let at = [128 - 61 - i, 61 + i]; for (let k = 0; k < side; k++) at = [-at[1], at[0] + at[1]]; return at; })).flat();
-const sitesOf = (village, taken) => Array.from({ length: 12 }, (_, i) => (village && i === 0 ? { STATE: 1, FACTION: 2 } : { STATE: taken && i === 0 ? 2 : 0, FACTION: NEUTRAL }));
+const sitesOf = (village, taken) => Array.from({ length: 12 }, (_, i) => (village && i === 0 ? { STATE: 1, FACTION: 2 } : { STATE: taken && i === 0 ? 5 : 0, FACTION: NEUTRAL }));
 const provinceBytes = ([p, q], { turn, entries = [], taken }) => encodeAccount('Province', {
   SEASON_ID: BigInt(SEASON), P: p, Q: q, RING: ringOf(p, q), RESOLVED_NEXT: turn, PASSABLE_MASK: (1n << 61n) - 1n, SITE_COUNT: 1, SITES: new Uint8Array(12).fill(5),
   SITE_MIRROR: sitesOf(p === 2 && q === 0, taken?.has(`${p},${q}`)), KEEP: [{ TILE: 0xff }], ENTRIES: entries }, { profile: 2 });
-/** What the chain holds: `rings` opened, the Provinces `open`, everything resolved up to `turn`; one village, in (2, 0); no site free in `taken`. */
+/** What the chain holds: `rings` opened, the Provinces `open`, everything resolved up to `turn`; one village, in (2, 0); a neutral town in each of `taken`. */
 function chainOf({ rings, open, turn, standing = {}, taken }) {
   const m = new Map(), put = (key, bytes, owner = PROGRAM) => m.set(key, { owner, data: [Buffer.from(bytes).toString('base64'), 'base64'] });
   const clock = Buffer.alloc(40); clock.writeBigInt64LE(BigInt(GENESIS + turn * 600 + 5), 32); put(CLOCK, clock, SYSVAR);
@@ -292,14 +292,19 @@ test('the marker: while the outermost ring has no Province (a world that catches
   assert.deepEqual((await linesOf(dir)).map(l => l.errors), [undefined, undefined]);
 }));
 
+// (as in World 4: from ring 4 on every Province opens with a neutral town, and the marker's rule leaves such a Province out)
 test('the marker: while no Province of the outermost ring is free the next looks are short, and one that opens later is found', () => inDir(async dir => {
+  const { markerText } = await import('../src/frontier/devnet-world4-judges.mjs');
   const taken = new Set(RIM.map(String)), n = madeUpNode(() => world), judge = await judgeOn(n, dir); let world = chainOf({ ...OPENED, taken });
   const looks = [];
-  const look = async () => { const before = n.asked.length, { answer } = await judge.tick(); looks.push(n.asked.length - before); return answer.marker.posted; };
+  const said = [], look = async () => { const before = n.asked.length, { answer, land } = await judge.tick(); looks.push(n.asked.length - before); said.push(markerText(answer.marker, land)); return answer.marker.posted; };
   assert.deepEqual([await look(), await look()], [null, null]);
   world = chainOf({ ...OPENED, open: [...OPENED.open, [0, 128]], taken });
   const posted = await look();
   assert.deepEqual([posted?.p, posted?.q], [0, 128]);
+  assert.deepEqual(said, [...Array(2).fill('not posted (ring 128 is the outermost, none of its 42 Provinces is free)'), 'posted at 0,128 (ring 128, turn 1299)']);
+  assert.equal(markerText({ posted: null }, { rings: 16, provinces: 0, rim: 0 }), 'not posted (ring 15 is the outermost, no Province there)');
+  assert.deepEqual([markerText({ posted: null }, null), markerText(null, null)], ['not posted', 'none']);
   // (a look in between: the clock, the research records, the rings in two, the Provinces)
   assert.ok(looks[0] > 14 && looks[1] === 5 && looks[2] <= 5 + 8 + 3, `${looks} calls`);
 }));
