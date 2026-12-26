@@ -203,7 +203,9 @@ for (const view of Object.keys(VIEWS)) {
     await page.locator(`[data-act="compose"][data-host="${first}"]`).first().click();
     await page.locator('#mc-title').waitFor({ state: 'attached' });
     const typed = page.locator('form[data-form="dest"]');
-    if (!await typed.isVisible()) { if (view === 'phone') await page.locator('[data-act="order-open"]').first().click(); await page.getByText('座標で指定する').first().click(); }
+    // (on a phone the card stands small over the map; the same line that opens it makes it small again, so it is pressed once it is)
+    if (view === 'phone') { await until('the card stands small over the map', async () => await page.locator('#panel').getAttribute('data-sheet') === 'peek'); await page.locator('[data-act="order-open"]').first().click(); }
+    if (!await typed.isVisible()) await page.getByText('座標で指定する').first().click();
     for (const [name, v] of Object.entries({ p: NEXT.p, q: NEXT.q, tile: next.tile })) await typed.locator(`input[name="${name}"]`).fill(String(v));
     await typed.locator('button[type="submit"]').click();
     const there = await g.depart();
