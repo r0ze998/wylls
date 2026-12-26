@@ -301,27 +301,16 @@ const MARCHES_FOR: std::time::Duration = std::time::Duration::from_secs(240);
 const WINDOWS_FOR: std::time::Duration = std::time::Duration::from_secs(300);
 const REVEAL_KINDS: [&str; 2] = ["reveal", "exp-reveal"];
 
-/// keeper-pace: after this long a pass sends nothing more but reveals until it
-/// has looked at the open windows again. So a march whose anchor landed late is
-/// seen in time.
+/// keeper-pace: after this long a pass sends nothing more but reveals; what
+/// is left waits for the next one. So a march whose anchor landed late is
+/// looked at again in time. (Tried: to go on sending for five or fifteen
+/// minutes. Every catch-up with orders took longer: what went out in that time
+/// could wait, and the provinces came to their next step later.)
 const SEND_FOR: std::time::Duration = std::time::Duration::from_secs(90);
-
-/// keeper-marches: for so long a pass on a public node begins another part of
-/// its sends ([`SEND_FOR`]). With one part only, a catch-up sent the first 80
-/// of the hundreds of writes it had planned, left the rest, and read and
-/// planned everything anew.
-const SENDS_FOR: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// keeper-marches: so long a part of [`Keeper::look_behind`] may take: up to
 /// 20 calls, ten in ten seconds.
 const BEHIND_FOR: std::time::Duration = std::time::Duration::from_secs(30);
-
-/// What a pass still sends at its end, in a part that began at `began`: no
-/// anchors, because it has planned its reveals, and the next one may come to
-/// its own only after their window.
-fn goes(w: &engine::WriteSpec, began: clock::Instant, send_for: std::time::Duration) -> bool {
-    !ANCHOR_KINDS.contains(&w.kind) && (w.class == Class::W || began.elapsed() < send_for)
-}
 
 /// Sent before a tick ends on a feed that is not caught up (a chunked
 /// first read: keeper-firstread-chunk); otherwise with the general send.
@@ -2252,43 +2241,37 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         // before a send pass that may last minutes.
         self.beat(false);
         phase(&mut rep, "play", 0);
-        let sending = crate::clock::now();
-        let (mut began, mut send_for);
-        loop {
-            self.marches_between(slot, now, &mut r).await?;
-            phase(&mut rep, "reveals2", 0);
-            // keeper-marches: a turn that ends meanwhile does not wait for the
-            // rest: the next pass begins with its anchors.
-            send_for = self.turn_left().map_or(SEND_FOR, |t| t.min(SEND_FOR));
-            // Send the next versions.
-            let mut watch = |e: &Engine, p: &crate::pools::Payers<K>| {
-                self.health.beat_from(false, e, p, None);
-            };
-            began = crate::clock::now();
-            let sent = r.sent;
-            self.engine
-                .send_some(
-                    &self.port,
-                    &mut self.payers,
-                    self.journal.as_ref(),
-                    slot,
-                    &mut r,
-                    None,
-                    |w| goes(w, began, send_for),
-                    Some(&mut watch),
-                )
-                .await;
-            phase(&mut rep, "send", 0);
-            // (some are left, they go, and the turn is not over)
-            let cut = send_for == SEND_FOR && began.elapsed() >= SEND_FOR && r.sent > sent;
-            let polled = self.cfg.feed == FeedSource::Rpc;
-            if !(polled && cut) || sending.elapsed() >= SENDS_FOR {
-                break;
-            }
-        }
+        self.marches_between(slot, now, &mut r).await?;
+        phase(&mut rep, "reveals2", 0);
+        // keeper-marches: a turn that ends meanwhile does not wait for the
+        // rest: the next pass begins with its anchors.
+        let send_for = self.turn_left().map_or(SEND_FOR, |t| t.min(SEND_FOR));
+        // Send the next versions.
+        let mut watch = |e: &Engine, p: &crate::pools::Payers<K>| {
+            self.health.beat_from(false, e, p, None);
+        };
+        let began = crate::clock::now();
+        // (no anchors: this pass has planned its reveals, and the next one
+        // may come to its own only after their window)
+        let goes = |w: &engine::WriteSpec| {
+            !ANCHOR_KINDS.contains(&w.kind) && (w.class == Class::W || began.elapsed() < send_for)
+        };
+        self.engine
+            .send_some(
+                &self.port,
+                &mut self.payers,
+                self.journal.as_ref(),
+                slot,
+                &mut r,
+                None,
+                goes,
+                Some(&mut watch),
+            )
+            .await;
         if rep.chain_at_send.is_none() && r.sent > 0 {
             rep.chain_at_send = self.engine.last_send_chain_slot;
         }
+        phase(&mut rep, "send", 0);
         // The contested follow-up (keep-capture-progress): a contested
         // province's gather landed in this send → its resolve now, not a
         // tick later (and so on, bounded).
@@ -2336,7 +2319,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                         slot,
                         &mut r,
                         None,
-                        |w| goes(w, began, send_for),
+                        goes,
                         None,
                     )
                     .await;
@@ -5361,13 +5344,17 @@ mod tests {
     /// keeper-marches: an anchor that got lost on its way goes out once more
     /// before the pass goes on. Everything of its turn waits for it, and on a
     /// public node the next pass is minutes away; on a chain of its own it
-    /// comes with the next slot.
+    /// comes with the next slot. One that the look has seen on chain does not.
     #[tokio::test(start_paused = true)]
     async fn fkc_marches_a_lost_anchor_goes_out_again_in_the_same_pass() {
         use std::sync::atomic::Ordering::SeqCst;
         let info = fclient::beacon::quicknet_info();
         let season = crate::testkit::season(1_000_000, 100, &info);
-        for (feed, times) in [(FeedSource::Rpc, 2), (FeedSource::Localnet, 1)] {
+        for (feed, landed, times) in [
+            (FeedSource::Rpc, false, 2),
+            (FeedSource::Rpc, true, 1),
+            (FeedSource::Localnet, false, 1),
+        ] {
             let mut k = ksp_keeper(0, 750_000_000);
             k.start().await.unwrap();
             k.port.moving.store(true, SeqCst);
@@ -5376,8 +5363,14 @@ mod tests {
             k.engine.set_feed_ready(true);
             let read = k.payers.refresh_at_least(&k.port, fkc::SLOT, 0);
             read.await.unwrap();
-            ksp_write(&mut k, beacon::backfill_key(5, 0, 1), "anchor-multi", 5);
+            let key = beacon::backfill_key(5, 0, 1);
+            ksp_write(&mut k, key.clone(), "anchor-multi", 5);
             let (cfg, addrs) = (k.cfg.clone(), k.addrs.clone());
+            if landed {
+                let d = crate::testkit::bell_anchor(addrs.season_id, 5, 0, 0, 1);
+                let there = crate::testkit::acct(addrs.program, d);
+                k.port.inner.put(addrs.anchor(5, 0), there);
+            }
             let mut t = Tick {
                 slot: fkc::SLOT,
                 now: bell_end(season.genesis_ts, 5),
@@ -5392,7 +5385,8 @@ mod tests {
                 assert_eq!(r.sent, 0, "{feed:?}");
             }
             k.post_anchors(&mut t, &mut r, 5..=5).await;
-            assert_eq!(r.sent, times, "{feed:?}");
+            assert_eq!(r.sent, times, "{feed:?} {landed}");
+            assert_eq!(k.engine.is_pending(&key), !landed, "{feed:?}");
         }
     }
 
@@ -5654,27 +5648,6 @@ mod tests {
             assert_eq!(k.health.lost.ordinary, 1);
             let kept = k.journal.as_ref().unwrap().cursor(health::JUDGED_CURSOR);
             assert_eq!(kept.unwrap(), Some(want.to_string()));
-        }
-    }
-
-    /// keeper-marches: on a public node a pass sends what it has planned, for
-    /// five minutes and what is left of a part. (Every send takes a second
-    /// here.) On a chain of its own it stays with one part.
-    #[tokio::test(start_paused = true)]
-    async fn fkc_pace_a_pass_sends_what_it_has_planned() {
-        for (feed, planned, sent) in [
-            (FeedSource::Localnet, 200, 90),
-            (FeedSource::Rpc, 200, 200),
-            (FeedSource::Rpc, 500, 360),
-        ] {
-            let mut k = ksp_keeper(0, 750_000_000);
-            k.cfg.feed = feed;
-            k.start().await.unwrap();
-            put_writes(&mut k, "skip", Class::D, planned);
-            *k.port.send_for.lock().unwrap() = Duration::from_secs(1);
-            k.tick().await.unwrap();
-            let went = k.port.sends.lock().unwrap().len();
-            assert_eq!(went, sent, "{feed:?} {planned}");
         }
     }
 
@@ -5940,7 +5913,7 @@ mod tests {
             // (each turn's 16 anchors come back 288 turns after the next one)
             let back: Vec<_> = (762 - anchors..762).map(|b| (b + 289, 16)).collect();
             assert_eq!(k.health.world.back, back.into_iter().collect());
-            assert_eq!(f.behind, 761 - next, "{lines:?}");
+            assert_eq!(f.behind, Some(761 - next), "{lines:?}");
             let behind = lines.iter().filter(|l| l.contains("760 turns behind"));
             assert_eq!(behind.count(), usize::from(next == 1), "{lines:?}");
             asked.push(f.to_add(60));

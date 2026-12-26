@@ -97,15 +97,20 @@ export const SIGNER_LIMITS = Object.freeze({
  * registrations (one guard shared by the routes and the crank, so people
  * and the operator's AI members pause together; app.mjs FUNDED_ROUTES). The
  * crank's upkeep of the season goes on. A failed read keeps the last
- * balance (none yet: allowed).
+ * balance (none yet: allowed), and so does one that is not answered within
+ * `waitMs`: everything the operator pays for stands behind this check, and an
+ * RPC that goes silent must not hold it up. Its late answer still counts.
  */
 export class FundsGuard {
-  constructor({ read, minLamports, intervalMs = 30_000, now = Date.now, log = () => {} }) {
-    Object.assign(this, { read, minLamports, intervalMs, now, log });
+  constructor({ read, minLamports, intervalMs = 30_000, waitMs = 2_000, now = Date.now, log = () => {} }) {
+    Object.assign(this, { read, minLamports, intervalMs, waitMs, now, log });
     this.balance = null;
     this.at = -Infinity;
     this.pending = null;
     this.low = false;
+    /** Reads begun, and the latest of them that has answered (a late answer never replaces a newer one). */
+    this.reads = 0;
+    this.answered = 0;
   }
 
   static forSol({ read, minSol, ...rest }) {
@@ -113,10 +118,15 @@ export class FundsGuard {
   }
 
   async refresh() {
-    this.pending ??= Promise.resolve().then(this.read).then(b => { this.balance = Number(b); }, () => {}).finally(() => {
+    this.pending ??= (async () => {
+      const n = ++this.reads;
+      const answer = Promise.resolve().then(this.read).then(b => { if (n > this.answered) { this.answered = n; this.balance = Number(b); } }, () => {});
+      let timer;
+      await Promise.race([answer, new Promise(r => { timer = setTimeout(r, this.waitMs); })]);
+      clearTimeout(timer);
       this.at = this.now();
       this.pending = null;
-    });
+    })();
     return this.pending;
   }
 

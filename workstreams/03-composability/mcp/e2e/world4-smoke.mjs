@@ -12,6 +12,7 @@
 // part is skipped and said so. A dry run is counted like a real one: a pass uses 1 entry and 3 orders of the server's day.
 //
 // A world that is behind its clock is reported (WARN), and is a failure only over --max-behind: give it before an opening.
+// So is a clock of this machine that differs from the server's: then nobody can say how old the world is.
 // A data server that has stopped reading the chain, a file that should be there and is not, and an answer with nothing in
 // it are failures always. Exit 0: no check failed (the last line says OK only when there was no warning either). 1: one
 // did. 64: wrong arguments. Node >= 20 built-ins only.
@@ -37,13 +38,15 @@ const YOUNG_TURNS = 12;
 const OLDER_TURNS = 6;
 /** From here on a reading of the chain's clock is old: the server's own number (src/world-guide.mjs freshness). */
 const OLD_READING_SECS = 1800;
+/** How far this machine's clock and the time on the server's answers may lie apart (that time is in whole seconds, and an answer may be slow). */
+const APART_SECS = 120;
 const isList = (v, least = 0) => Array.isArray(v) && v.length >= least;
 /** What a read's answer must hold: a well-formed shell with nothing in it is a fault too. `seen.events`: the feed's length by the status. */
 const HOLDS = {
   get_world_guide: o => typeof o.game === 'string' && isList(o.firstMoves, 1),
   get_world_season: o => !!o.season && !!o.record?.programId,
   get_world_status: o => !!o.world?.id && !!o.world.programId && Number.isInteger(o.clock?.turn),
-  get_standings: o => isList(o.standings?.factions, 6),
+  get_standings: o => Number.isInteger(o.standings?.bell) && isList(o.standings.factions, 6) && o.standings.factions.every(x => Number.isInteger(x?.faction) && Number.isInteger(x.provinces)),
   get_nations: o => isList(o.nations?.stances, 6),
   get_sieges: o => isList(o.sieges?.sieges) && isList(o.sieges.keeps),
   get_season_final: o => !!o.final,
@@ -80,9 +83,10 @@ function lookalike({ payer, who, program, blockhash }) {
 
 /**
  * The pass. → `{ok, rows: [{id, what, result: PASS|WARN|FAIL|SKIP, ms, …}], world, asOf, play}`.
- * `fetch`, `now`, `wait` and `log` can be given (tests).
+ * `fetch`, `now`, `wait` and `log` can be given (tests). `stamped`: whether the time on the server's answers (HTTP `Date`) can
+ * be held against `now` (a stand-in's world has a clock of its own, its answers carry this machine's).
  */
-export async function smoke({ url, token = null, readsOnly = false, maxBehind = null, expect = {}, fetch: f = (...a) => globalThis.fetch(...a), now = Date.now, wait = ms => new Promise(r => setTimeout(r, ms)), log = () => {} }) {
+export async function smoke({ url, token = null, readsOnly = false, maxBehind = null, expect = {}, fetch: f = (...a) => globalThis.fetch(...a), now = Date.now, stamped = now === Date.now, wait = ms => new Promise(r => setTimeout(r, ms)), log = () => {} }) {
   const rows = [];
   let session = null, id = 0, version = null;
   const clean = v => (token ? JSON.parse(JSON.stringify(v).replaceAll(token, '[token]')) : v);
@@ -101,7 +105,8 @@ export async function smoke({ url, token = null, readsOnly = false, maxBehind = 
       // (a limit is waited out as an honest client does, not reported as a fault)
       if (res.status === 429 && i < 4 && retry > 0 && retry <= 30) { await wait(retry * 1000); continue; }
       let body = null; try { body = text ? JSON.parse(text) : null; } catch { /* said by the caller's check */ }
-      return { status: res.status, body, chars: text.length, ms: Math.round(performance.now() - t0), session: res.headers.get('mcp-session-id') };
+      const stamp = Date.parse(res.headers.get('date') ?? '');
+      return { status: res.status, body, chars: text.length, ms: Math.round(performance.now() - t0), session: res.headers.get('mcp-session-id'), stamp: Number.isFinite(stamp) ? stamp : null };
     }
   }
   const tool = async (name, args = {}) => {
@@ -142,7 +147,7 @@ export async function smoke({ url, token = null, readsOnly = false, maxBehind = 
   // ---- B: every world read once
   const place = { p: 1, q: 0 };
   const args = { get_map_ring: { ring: 2 }, get_events: { limit: 5 }, get_public_holding: { p: 1, q: 0, site: 0 } };
-  let clock = null, clockAt = 0, seen = { events: 0 };
+  let clock = null, clockAt = 0, stamp = null, seen = { events: 0 };
   for (const [i, name] of READS.entries()) {
     if (!names.includes(name)) continue;
     const rid = `B${i + 1}`;
@@ -157,14 +162,14 @@ export async function smoke({ url, token = null, readsOnly = false, maxBehind = 
     }
     const turn = r.out?.asOf?.turn, older = Number.isInteger(turn) && Number.isInteger(asOf?.turn) ? asOf.turn - turn : 0;
     const fault = !UNDATED.has(name) && typeof r.out?.asOf?.says !== 'string' ? 'does not say how old it is (asOf)'
-      : !HOLDS[name](r.out ?? {}, seen) ? 'the answer does not hold what it should: nothing in it, or an empty list'
+      : !HOLDS[name](r.out ?? {}, seen) ? 'the answer does not hold what it should: nothing in it, an empty list or row, or no turn'
         : isList(r.out.unavailable, 1) && !(clock?.turn < YOUNG_TURNS) ? `without its ${r.out.unavailable.join(' and ')}: not published`
           : older > OLDER_TURNS ? `of turn ${turn}: ${older} turns older than the world it is about`
             : !sameText(r) ? 'its text, which is what an AI reads, does not say what its data says'
               : r.chars > LONG ? `${r.chars} characters` : null;
     check(rid, name, fault === null, { ...facts, detail: fault ?? undefined });
     if (name === 'get_world_status') {
-      world = r.out?.world ?? null; asOf = r.out?.asOf ?? null; clock = r.out?.clock ?? null; clockAt = now(); seen = { events: Number(r.out?.herald?.events) || 0 };
+      world = r.out?.world ?? null; asOf = r.out?.asOf ?? null; clock = r.out?.clock ?? null; clockAt = now(); stamp = r.stamp; seen = { events: Number(r.out?.herald?.events) || 0 };
       for (const [key, field, want] of [['program', 'programId', expect.program], ['cluster', 'cluster', expect.cluster], ['world', 'id', expect.world]]) if (want) check(`W-${key}`, `the world's ${key} is the one expected`, String(world?.[field]) === String(want), { detail: String(world?.[field]) });
     }
     if (name === 'get_map_view' && r.out?.kind === 'province') check(`${rid}b`, 'the province names nations, not numbers', r.out?.keep === null || typeof r.out?.keep?.nation === 'string');
@@ -181,6 +186,13 @@ export async function smoke({ url, token = null, readsOnly = false, maxBehind = 
   // (turns alone say nothing about a data server that has stopped: its clock stands still with the world. A local test
   //  world's clock may be set apart from this machine's on purpose: it has no age.)
   const test = ['localnet', 'fixture'].includes(world?.cluster);
+  // (two clocks that differ: which one is wrong is not known here. The ages below go by the server's, so that a wrong clock
+  //  on this machine is not told as a data server that stopped; and this line keeps the pass from saying OK)
+  const apart = stamped && stamp !== null ? Math.round((clockAt - stamp) / 1000) : 0, agree = Math.abs(apart) <= APART_SECS;
+  const clocks = 'this machine\'s clock and the server\'s agree', differ = `this machine's is ${Math.round(Math.abs(apart) / 60)} minutes ${apart > 0 ? 'ahead of' : 'behind'} the time on the server's answers: put the wrong one right, then run this again`;
+  if (stamped && stamp === null && clock) note('T0', clocks, 'WARN', { detail: 'the server\'s answers carry no time' });
+  else if (stamped && clock) note('T0', clocks, agree ? 'PASS' : maxBehind !== null ? 'FAIL' : 'WARN', { detail: agree ? undefined : differ });
+  if (!agree) clockAt = stamp;
   const read = Number.isInteger(clock?.chainTime) && !test ? Math.max(0, Math.floor(clockAt / 1000) - clock.chainTime) : null;
   const age = Math.max(read ?? 0, (asOf?.clockReadMinutesAgo ?? 0) * 60), since = Math.floor(age / (clock?.turnSecs > 0 ? clock.turnSecs : 600));
   const b = asOf?.turnsBehind ?? null, behind = b === null ? null : b + since;
@@ -188,7 +200,10 @@ export async function smoke({ url, token = null, readsOnly = false, maxBehind = 
   if (maxBehind !== null) check('T1', `the world is at most ${maxBehind} turns behind`, behind !== null && behind <= maxBehind, { detail: said });
   else note('T1', 'how far the world is behind', behind !== null && since === 0 && /^Up to date/.test(asOf.says) ? 'PASS' : 'WARN', { detail: said });
   if (read === null && !test && age === 0) note('T2', 'the data server goes on reading the chain', 'WARN', { detail: 'not known: no reading of the chain\'s clock in its answers' });
-  else check('T2', 'the data server goes on reading the chain', age <= OLD_READING_SECS, { detail: age > OLD_READING_SECS ? `its last reading of the chain's clock is ${Math.floor(age / 60)} minutes old: everything above is an old picture` : undefined });
+  else if (test && age === 0) note('T2', 'the data server goes on reading the chain', 'SKIP', { detail: 'a local test world: its clock says nothing about that' });
+  // (a reading is some seconds old while all is well: from a turn on it is worth a look, before it is an old picture)
+  else note('T2', 'the data server goes on reading the chain', age > OLD_READING_SECS ? 'FAIL' : since > 0 ? 'WARN' : 'PASS',
+    { detail: since > 0 || age > OLD_READING_SECS ? `its last reading of the chain's clock is ${Math.floor(age / 60)} minutes old${age > OLD_READING_SECS ? ': everything above is an old picture' : ''}` : undefined });
 
   // ---- C: the play tools, dry run only
   const skip = reason => { play = { tested: false, why: reason }; note('C0', 'play tools', 'SKIP', { detail: reason }); return end({ world, asOf, play }); };
@@ -227,12 +242,19 @@ export async function smoke({ url, token = null, readsOnly = false, maxBehind = 
   }
   if (!counted) return end({ world, asOf, play });
   const after = await tool('get_play_info'), left = [play.today?.writesLeft, after.out?.server?.today?.writesLeft];
-  check('C8', 'the dry run was counted against the day', Number.isFinite(left[0]) && left[1] < left[0], { detail: `${left[0]} → ${left[1]} orders left today` });
+  // (a rehearsing server goes on when its day is used up: then there is nothing left to count down)
+  check('C8', 'the dry run was counted against the day', Number.isFinite(left[0]) && (left[1] < left[0] || (left[0] === 0 && left[1] === 0)), { detail: `${left[0]} → ${left[1]} orders left today` });
   return end({ world, asOf, play });
 }
 
 /** What the pass can say about the play tools, in one line. */
 export const playLine = r => (!r.play?.tested ? 'Play: not tested.' : r.play.sentNothing ? 'Play: dry run only, nothing was sent.' : 'Play: THE DRY RUN FAILED, a trial order MAY HAVE LEFT the server: pause play and read its log.');
+
+/** The last line of a pass: OK only when nothing failed and nothing was warned of. */
+export function lastLine(r, { local = false } = {}) {
+  const n = k => r.rows.filter(x => x.result === k).length;
+  return `${!r.ok ? 'FAILED' : n('WARN') ? 'NO FAILURE, BUT READ THE WARNINGS' : 'OK'}: ${n('PASS')} pass, ${n('FAIL')} fail, ${n('WARN')} warn, ${n('SKIP')} skipped. ${local ? 'Stand-in, not a world.' : `World ${r.world?.id ?? '?'} on ${r.world?.cluster ?? '?'}.`} ${playLine(r)}`;
+}
 
 /** A stand-in: the real MCP server over a scripted world (test helpers: no key, no chain, this machine only). */
 export async function standIn({ mode = 'dry-run', turn = 31, publicLimits = {} } = {}) {
@@ -262,8 +284,7 @@ export async function main(argv, { out = console.log, err = console.error } = {}
   try {
     const started = new Date().toISOString();
     const r = await smoke({ url: local?.url ?? url, token, readsOnly: v['reads-only'], maxBehind, expect: { program: v['expect-program'], cluster: v['expect-cluster'], world: v['expect-world'] }, now: local?.now ?? Date.now, log: out });
-    const n = k => r.rows.filter(x => x.result === k).length;
-    out(`\n${!r.ok ? 'FAILED' : n('WARN') ? 'NO FAILURE, BUT READ THE WARNINGS' : 'OK'}: ${n('PASS')} pass, ${n('FAIL')} fail, ${n('WARN')} warn, ${n('SKIP')} skipped. ${local ? 'Stand-in, not a world.' : `World ${r.world?.id ?? '?'} on ${r.world?.cluster ?? '?'}.`} ${playLine(r)}`);
+    out(`\n${lastLine(r, { local: !!local })}`);
     if (r.asOf) out(r.asOf.says);
     if (v.out) writeFileSync(v.out, `${JSON.stringify({ started, target: local ? 'stand-in' : new URL(url).host, ...r }, null, 2)}\n`);
     return r.ok ? 0 : 1;
