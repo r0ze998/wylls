@@ -2343,6 +2343,18 @@ jobs:
           node war-save-split-check.mjs --dir dist-war --lang en
           node war-save-split-check.mjs --dir dist-war --lang ja --phone --width 390 --height 844
           node smoke-save.mjs --dir dist-war --lang en --mute-game --query classic=1 --only save,bad,reset
+      # World 4's encrypted backup and its whole move to a server, with the real openssl. Both tests make a throw-away key, so no other
+      # job runs them. They run also after a red step above; the report on the browsers stays the job's last step.
+      # Green proves, on Ubuntu and with made-up data: what goes into a backup comes out of it, only its own key opens it, and with one
+      # changed bit it does not open; from such files alone the world moves to a server and back, and a lost server is built again.
+      # It does not prove: a real server (its users, systemd, nginx, Cloudflare, a restart); the real herald, keeper and gateway
+      # (stand-ins here); that a backup reaches the place away from the server; or a move of the live world.
+      - name: World 4 backup and move, with the real encryption
+        if: ${{ !cancelled() }}
+        run: |
+          (cd permutation-gateway && npm ci --ignore-scripts)
+          (cd workstreams/03-composability/mcp && npm ci --ignore-scripts)
+          node --test --test-concurrency=1 scripts/devnet/test/state-backup.test.mjs scripts/devnet/test/server-move.test.mjs
       # test-gaps-29: every browser script of the play-through logged its launches, every browser muted
       - name: Every browser this job started ran muted (the runtime belt's log)
         env:
