@@ -47,7 +47,11 @@ test('the writers start from a fresh copy, from an old one only on purpose; and 
   assert.equal(from({ state: at(COPY_HOURS - 0.1) }).problem, ''); const old = from({ state: at(COPY_HOURS + 1) }).problem;
   assert.match(old, /7 hours ago/); assert.match(old, /back --go/); assert.match(old, /--put-aside/); assert.match(old, /--restore/);
   for (const [done, o] of [[{ state: at(120) }, { restore: true }], [{ state: { ...at(120), restored: true } }]]) { const r = from(done, o); assert.equal(r.problem, ''); assert.match(r.text, /120 hours ago/); }
-  for (const ran of ['began', 'writers']) assert.deepEqual(from({ state: at(120), [ran]: '2026-12-20T13:00:00Z' }), { text: '', problem: '' });
+  assert.deepEqual(from({ state: at(120), writers: '2026-12-20T13:00:00Z' }), { text: '', problem: '' });
+  assert.deepEqual(from({ state: at(120), began: '2026-12-20T13:00:00Z' }, { runs: true }), { text: '', problem: '' });
+  // (one that was started and ended at once: the old machine may have gone on for days since, and the copy here is what it was)
+  const died = from({ state: at(120), began: '2026-12-20T13:00:00Z' }); assert.match(died.problem, /120 hours ago, .*was started here 2026-12-20T13:00:00Z, and none runs now/); assert.match(died.problem, /--restore/);
+  assert.equal(from({ state: at(120), began: '2026-12-20T13:00:00Z' }, { restore: true }).problem, ''); assert.equal(from({ state: at(1), began: '2026-12-25T11:30:00Z' }).problem, '');
   for (const none of [{}, { takenAt: 'soon' }]) assert.match(from({ state: none }).problem, /nobody knows/);
 });
 
@@ -258,7 +262,12 @@ test('the old machine\'s writers are seen in its process list, and so is a loop 
   assert.equal(of('zsh -c while true; do /x/run-keeper-w4.sh; sleep 5; done', '/x/vi-like/zsh /x/run-gateway-w4.sh'), 2);
   // each with its number, the loops first, and never another world's: a person stops them by this list
   assert.deepEqual(runningWriters(['  412 /x/bin/frontier-keeper --config keeper-a/keeper.toml', '  411 zsh ./run-keeper.sh', '97195 /x/world4/bin/frontier-keeper --config keeper-a/keeper.toml', '97170 /bin/zsh /x/world4/run-keeper-w4.sh', ` 4329 /x/node permutation-gateway/src/frontier/server.mjs --program ${P} --port 1`, `   77 /x/node permutation-gateway/src/frontier/server.mjs --program ${P} --port 2`, '    9 less /x/world4/run-gateway-w4.sh', '48817 /bin/zsh /x/world4/run-gateway-w4.sh'].join('\n'), all),
-    ['the loop run-keeper-w4.sh (97170)', 'the loop run-gateway-w4.sh (48817)', 'keeper A (97195)', 'gateway (4329, 77)']);
+    ['the loop run-gateway-w4.sh (48817)', 'the loop run-keeper-w4.sh (97170)', 'gateway (4329, 77)', 'keeper A (97195)']);
+  // the keeper last, as `back` does it on the server: a gateway without one takes orders that nobody can keep
+  const names = runningWriters(['1 /x/world4/bin/frontier-keeper --config z', `2 /x/node y/frontier/server.mjs --program ${P}`, '3 /x/node y/devnet-world4-judges.mjs --dir z', '4 /x/node y/ai-supervisor.mjs --config z', '5 /x/node /y/resident/devnet/client.mjs'].join('\n'), all);
+  assert.deepEqual(names.map((n) => /\((\d)\)$/.exec(n)[1]), ['4', '5', '2', '3', '1']);
+  const unit = { 4: 'wylls-ai-supervisor.service', 2: 'wylls-gateway.service', 3: 'wylls-world4-judges.service', 1: 'wylls-keeper.service' }, server = STOP_ORDER.filter((u) => Object.values(unit).includes(u));
+  assert.deepEqual(names.map((n) => unit[/\((\d)\)$/.exec(n)[1]]).filter(Boolean), server);
 });
 test('which backup files may go: never the newest, never the first of a day of the last two weeks, never the last copy of a move', () => {
   const n = (d, h, x = '') => `wylls-w4-202612${String(d).padStart(2, '0')}T${String(h).padStart(2, '0')}0000Z${x}.tar.cms`, all = [];

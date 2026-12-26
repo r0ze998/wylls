@@ -276,11 +276,13 @@ async function state(o) {
   return { ok: true };
 }
 
+/** Does one of the services that write run here at this moment? (Asked also without --go: it changes nothing.) */
+const writerRuns = (o) => { const { sc } = context({ ...o, world: WORLD, dryRun: false, quiet: true }); return ORDER.writers.some((u) => sc('is-active', u).status === 0); };
 async function writers(o) {
   const t = tools(o), done = t.memory();
   if (!done.state && o.go) stop('first: cutover state');
   if (!o.oldMachineStopped) stop('is the old machine\'s keeper stopped, and its gateway, judges and AI residents, and will nothing there start them again (its loops, its login items)? Two of them would act for the same wallets. If so, say --old-machine-stopped');
-  const from = startsFrom(done, Date.now(), { restore: o.restore }); if (from.problem) stop(from.problem); if (from.text) t.say('NOTE', 'state', from.text);
+  const from = startsFrom(done, Date.now(), { restore: o.restore, runs: writerRuns(o) }); if (from.problem) stop(from.problem); if (from.text) t.say('NOTE', 'state', from.text);
   if (o.go) {
     // (one that was started a moment ago does not know yet how much is left, and a new transaction or two may be on the way)
     const why = await asked(Math.min(20, Number(o.waitS ?? 60)), () => heraldProof(t, true)); if (why) stop(`the herald is not ready: ${why}`);
@@ -353,7 +355,7 @@ async function back(o) {
 async function where(o) {
   const t = tools({ ...o, go: false }), m = t.memory();
   const sc = context({ ...o, dryRun: false, quiet: true }).sc;
-  for (const k of ['history', 'readers', 'state', 'writers', 'public']) t.say(m[k] ? 'OK' : 'NOTE', k, !m[k] ? 'not done' : `${typeof m[k] === 'string' ? m[k] : m[k].at}${k === 'state' ? ` (${startsFrom(m, Date.now()).text || `from a copy taken ${m.state.takenAt}; the world has run here since`})` : ''}`);
+  for (const k of ['history', 'readers', 'state', 'writers', 'public']) t.say(m[k] ? 'OK' : 'NOTE', k, !m[k] ? 'not done' : `${typeof m[k] === 'string' ? m[k] : m[k].at}${k === 'state' ? ` (${startsFrom(m, Date.now(), { runs: writerRuns(o) }).text || `from a copy taken ${m.state.takenAt}; the world has run here since`})` : ''}`);
   for (const u of [...ORDER.readers, ...ORDER.writers, ...ORDER.public]) { const a = sc('is-active', u), runs = a.status === 0; t.say(runs ? 'OK' : 'NOTE', 'unit', `${u} ${runs ? 'runs' : a.stdout === 'activating' ? 'does not run: it ended and waits for its next start' : 'does not run'}`); }
   if (sc('is-active', ORDER.readers[0]).status === 0) { const why = await heraldProof(t, true); t.say(why ? 'NOTE' : 'OK', 'herald', why || 'has caught up with the chain, and knows the world from its first transaction on'); }
   return { ok: true };

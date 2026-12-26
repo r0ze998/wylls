@@ -320,9 +320,13 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     // the keeper runs and does not answer: the step stops. What it does from now on is this server's, so days later the same step goes on and asks for no newer copy
     const mute = path.join(root, '.keeper-mute'), noting = (f) => { const m = JSON.parse(fs.readFileSync(memo, 'utf8')), was = m.state.takenAt; m.state.takenAt = f(was); fs.writeFileSync(memo, JSON.stringify(m)); return was; };
     fs.writeFileSync(mute, ''); await step('cutover writers: the keeper runs, and does not answer', process.execPath, [...move, 'cutover', 'writers', '--old-machine-stopped', '--go', ...M(6)], { want: 1, says: /STOP wylls-keeper\.service: its API answers 500/ }); fs.rmSync(mute);
+    check('… it goes on after what it had read on the old machine', keeperSaid() === 'it goes on after record 2', keeperSaid());
     const taken = noting(() => new Date(Date.now() - 5 * 86_400_000).toISOString());
+    // (and one that was started and does not run any more: it may have ended at once, and the old machine gone on)
+    await step('… it ends', ...systemctl('stop', 'wylls-keeper.service')); const ended = starts();
+    await step('… and days later nothing starts from that copy', ...node('cutover', 'writers', '--old-machine-stopped', '--go'), { want: 1, says: /120 hours ago, .*was started here \S+, and none runs now\. If anything ran on the old machine since/ });
+    check('… and nothing was started', starts() === ended); await step('… it runs again', ...systemctl('start', 'wylls-keeper.service')); const byMe = starts().trimEnd().split('\n').length - 1; // (that start is none of the move's)
     await step('cutover writers', ...node('cutover', 'writers', '--old-machine-stopped', '--go'), { says: /^(?![\s\S]*hours ago)[\s\S]*OK +funds\.pools +the keeper's own count: ok, 21\.4 days left[\s\S]*the world runs here/ }); noting(() => taken);
-    check('… and the keeper goes on after what it had read on the old machine', keeperSaid() === 'it goes on after record 2', keeperSaid());
     const pids = () => fs.readdirSync(path.join(root, '.units')).sort().map((f) => fs.readFileSync(path.join(root, '.units', f), 'utf8')).join();
     const before = pids();
     const shown = fs.readdirSync(path.join(root, '.units')).filter((f) => { const { pid } = JSON.parse(fs.readFileSync(path.join(root, '.units', f), 'utf8')); return pid && spawnSync('ps', ['-ww', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).stdout.includes('.rpc.rehearsal.invalid'); });
@@ -332,7 +336,7 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     const benv = path.join(root, 'etc/wylls/backup.env'), says = fs.readFileSync(benv, 'utf8'); fs.writeFileSync(benv, says.replace(/^WYLLS_BACKUP_SEND=.*$/m, 'WYLLS_BACKUP_SEND='));
     await step('the door stays closed while a backup would not leave the server', ...node('cutover', 'public', '--go'), { want: 1, says: /WYLLS_BACKUP_SEND is empty/ }); fs.writeFileSync(benv, says);
     await step('cutover public', ...node('cutover', 'public', '--go'), { says: /the door is open/ });
-    const started = fs.readFileSync(path.join(root, '.starts.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((x) => x.what === 'started' || x.what === 'flag').map((x) => x.unit);
+    const started = starts().split('\n').filter((l, i) => l && i !== byMe).map((l) => JSON.parse(l)).filter((x) => x.what === 'started' || x.what === 'flag').map((x) => x.unit);
     // (the herald's first start was the one without a history)
     check('every service was started, each once, in the right order', same(started.slice(started.lastIndexOf(ORDER.readers[0])), [...ORDER.readers, ...ORDER.writers, ...ORDER.public]) && started.filter((u) => u !== ORDER.readers[0]).length === ORDER.writers.length + ORDER.public.length, started.join(' '));
     const said = fs.readFileSync(path.join(root, '.log/wylls-backup.service.log'), 'utf8');
@@ -346,7 +350,7 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     const K = 'wylls-keeper.service', dies = () => run(...systemctl('dies', K)); await dies();
     await step('the keeper died and waits for its next start: `where` says so', ...node('where'), { says: /wylls-keeper\.service does not run: it ended and waits for its next start/ });
     await step('… and `cutover writers`, once more, does not wait with it', ...node('cutover', 'writers', '--old-machine-stopped', '--go'), { says: /OK +start +wylls-keeper\.service/ });
-    check('… it runs, and goes on after what it had read since', (await run(...systemctl('is-active', K))).status === 0 && keeperSaid() === 'it goes on after record 3', keeperSaid());
+    check('… it runs, and goes on after what it had read since', (await run(...systemctl('is-active', K))).status === 0 && keeperSaid() === 'it goes on after record 4', keeperSaid()); // (it has read one record in each of its three lives)
 
     // --- a backup that is made but cannot be sent away must reach a person: the unit fails, alert-send leaves it to the watch, the watch tells
     const look = () => run(...systemctl('start', 'wylls-status.service'));
@@ -379,7 +383,7 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     check('the restart jobs of the old machine were off since its last copy, and may start again now', wasOff && !moved());
     check('the old machine has the march of the server, its own settings, and what it had before beside it', /accepted on the server/.test(marches(path.join(was.run, 'keeper-a/keeper.journal.sqlite'))) && toml === fs.readFileSync(path.join(was.run, 'keeper-a/keeper.toml'), 'utf8') && fs.readdirSync(path.join(was.run, 'keeper-a')).some((f) => /^keeper\.journal\.sqlite\.before-/.test(f)));
 
-    check('… and what the keeper has read of the chain since, on the server', same(store(oldJ), store(serverJ)) && JSON.parse(fs.readFileSync(`${oldJ}.feed/manifest.json`, 'utf8')).next_seq === 5);
+    check('… and what the keeper has read of the chain since, on the server', same(store(oldJ), store(serverJ)) && JSON.parse(fs.readFileSync(`${oldJ}.feed/manifest.json`, 'utf8')).next_seq === 6);
 
     const old = madeUpBundle(path.join(T, 'old'), { about: { takenAt: new Date(Date.now() - 5 * 86_400_000).toISOString(), writersStopped: false } });
     await step('another state over the one that is there is refused', ...node('cutover', 'state', '--from', old, '--restore', '--go'), { want: 1, says: /is there already and is not the bundle's|is left from another journal/ });

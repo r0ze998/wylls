@@ -135,8 +135,8 @@ The move:
 
     Stop these, in this order:
     1. The restart jobs of `../mac/`, if there are any: `launchctl list | grep local.wylls.w4`, then `launchctl bootout gui/$UID/<name>` for keeper, gateway, world-goals and residents. The herald stays: it only reads, and it is asked below.
-    2. The loops (`run-keeper-w4.sh`, `run-gateway-w4.sh`, `run-world-goals-w4.sh`): `kill <number>`. A loop that is left starts its program again after some seconds.
-    3. The programs: `kill <number>`.
+    2. The loops (`run-world-goals-w4.sh`, `run-gateway-w4.sh`, `run-keeper-w4.sh`): `kill <number>`. A loop that is left starts its program again after some seconds.
+    3. The programs: `kill <number>`, the keeper last. (A gateway without a keeper would take orders that nobody can carry out.)
 
     **World 3 on the same machine stays alone.** Its keeper, gateway and judges are not in that list; its keeper has no `world4/` in its path, and its gateway names another program. (To see for yourself what belongs to which world: runbook §11.) Then give the same command again. It makes the copy when nothing of World 4 that writes is left, and names what it left out. It also asks the herald on this machine what it knows of the world (`--herald`), so that the server can compare in step 12.
 

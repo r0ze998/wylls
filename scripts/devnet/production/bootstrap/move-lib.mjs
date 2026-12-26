@@ -81,9 +81,12 @@ const viewed = new RegExp(`^\\s*(?:\\S*/)?(?:${VIEWERS.join('|')})\\s`);
 export function runningWriters(ps, processes) {
   const lines = String(ps).split('\n').map((l) => /^\s*(\d+) (.*)$/.exec(l)?.slice(1) ?? ['?', l]).filter(([, l]) => !viewed.test(l)), out = [];
   const look = (name, is) => { const n = lines.filter(([, l]) => is(l)).map(([pid]) => pid); if (n.length) out.push(`${name} (${n.join(', ')})`); };
-  for (const n of ['keeper', 'gateway', 'world-goals']) look(`the loop run-${n}-w4.sh`, (l) => new RegExp(`run-${n}-w4\\.sh(?![\\w.-])`).test(l)); // (also in the middle of a shell's own text: `while …; do run-keeper-w4.sh; done`)
-  for (const p of processes.filter((x) => WRITERS.includes(x.key)).reverse()) look(p.label, (l) => p.all.every((w) => l.includes(w)));
-  look('an AI resident', (l) => /\/resident\/devnet\/client\.mjs/.test(l));
+  for (const n of ['world-goals', 'gateway', 'keeper']) look(`the loop run-${n}-w4.sh`, (l) => new RegExp(`run-${n}-w4\\.sh(?![\\w.-])`).test(l)); // (also in the middle of a shell's own text: `while …; do run-keeper-w4.sh; done`)
+  // (then as `back` stops them on the server, STOP_ORDER, the keeper last: a gateway without one would take orders whose secrets nobody keeps)
+  for (const k of ['residents', 'gateway', 'judges', 'keeper']) {
+    for (const p of processes.filter((x) => x.key === k)) look(p.label, (l) => p.all.every((w) => l.includes(w)));
+    if (k === 'residents') look('an AI resident', (l) => /\/resident\/devnet\/client\.mjs/.test(l));
+  }
   return out;
 }
 /**
@@ -178,13 +181,14 @@ export function triedBefore(before, about) {
 /**
  * From what would the writers start here, and may they? `done`: move.json → {text, problem}. A second try must not start from the copy of the
  * first: what the old machine did in between would be lost. Once the writers have run here, the state here is the living one and its copy's age says nothing.
+ * `began` alone does not say that they have: one may have been started and ended at once. `runs`: one of them runs here at this moment.
  */
-export function startsFrom({ state, began, writers }, nowMs, { restore = false } = {}) {
-  if (!state || began || writers) return { text: '', problem: '' };
+export function startsFrom({ state, began, writers }, nowMs, { restore = false, runs = false } = {}) {
+  if (!state || writers || (began && runs)) return { text: '', problem: '' };
   const hours = Math.round((nowMs - Date.parse(state.takenAt ?? '')) / 360_000) / 10;
-  const text = Number.isFinite(hours) ? `the state that lies here is a copy taken ${state.takenAt}, ${hours < 1 ? 'less than an hour' : `${hours} hours`} ago` : 'nobody knows when the copy was taken whose state lies here';
+  const text = Number.isFinite(hours) ? `the state that lies here is a copy taken ${state.takenAt}, ${hours < 1 ? 'less than an hour' : `${hours} hours`} ago${began ? `, a service that writes was started here ${began}, and none runs now` : ''}` : 'nobody knows when the copy was taken whose state lies here';
   if (restore || state.restored || hours <= COPY_HOURS) return { text, problem: '' };
-  return { text, problem: `${text}. If anything ran on the old machine since, that would be lost: the marches it accepted would never be revealed. Take a new last copy there, and here: \`back --go\`, then \`cutover state --from <the new one> --put-aside --go\`. Did nothing run there since (its MOVED-TO-SERVER is still there)? Then say --restore as well` };
+  return { text, problem: `${text}. If anything ran on the old machine since, that would be lost: the marches it accepted would never be revealed. Take a new last copy there, and here: \`back --go\`, then \`cutover state --from <the new one> --put-aside --go\`. Did nothing run there since (its MOVED-TO-SERVER is still there)? Then say --restore as well${began ? ': what was done here is kept' : ''}` };
 }
 /** Which backup files may go: all but the newest `keep`, the first of each of the last `days` days, and every last copy of a move. */
 export function keepList(names, keep, days = 14) {
