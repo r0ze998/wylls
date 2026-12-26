@@ -391,8 +391,8 @@ function renderChip() {
     if (!FS.worldEnded && FS.launcherLost) Object.assign(v, launcherLostBannerView({ kept: FS.localPlay?.wideLand || FS.localPlay?.clockScale ? false : undefined }));
     // (page-not-open-yet) the world is not created yet: said here, calmly, with when it opens — never on the red line
     if (FS.notOpen && !FS.season && !FS.worldEnded && !FS.launcherLost) Object.assign(v, notOpenBannerView(FS.notOpen));
-    // (loud-keeper) the world's turns are resolved late or not at all: said only while nothing else stands on this line
-    if (v.hidden) Object.assign(v, settlingBannerView(FS.record));
+    // (loud-keeper) the world's turns are resolved late or not at all: stale-banner.mjs says whether this or what stands on the line goes first
+    Object.assign(v, settlingBannerView(FS.record, v));
     if (banner.dataset && (banner.dataset.notOpen === '1') !== !!v.notOpen) { if (v.notOpen) banner.dataset.notOpen = '1'; else delete banner.dataset.notOpen; }
     if (banner.dataset && (banner.dataset.lost === '1') !== !!v.lost) { if (v.lost) banner.dataset.lost = '1'; else delete banner.dataset.lost; }
     banner.hidden = v.hidden;
