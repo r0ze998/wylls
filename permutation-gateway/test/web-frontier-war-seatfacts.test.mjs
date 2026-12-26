@@ -12,6 +12,8 @@ import { createSeatFacts, SEAT_MARCH, tellable } from '../demo/src/seatfacts.mjs
 import { seatView } from '../demo/src/seatview.mjs';
 import { startSeatBridge } from '../demo/src/seatbridge.mjs';
 import { actionBody, createTabMcp, scanSeat } from '../mcp/tab-mcp.mjs';
+import { playSeat } from '../mcp/examples/seat-agent.mjs';
+import { hostParts } from '../../permutation-server/web/frontier/faddr.mjs';
 import { createServer } from 'node:http';
 
 const TURN = 12_000;
@@ -144,7 +146,7 @@ async function page(w, run) {
   const el = () => ({ style: {}, classList: { contains: () => false, toggle() {} }, setAttribute() {}, addEventListener() {}, contains: () => false, getBoundingClientRect: () => ({ width: 0 }) });
   const btn = el(), box = { ...el(), querySelector: () => btn }, doc = { createElement: () => box, body: { appendChild() {} }, getElementById: () => null, defaultView: null };
   const had = globalThis.fetch;
-  const t = startSeatBridge(doc, { world: () => w.live, search: '?bridge=41881', load: async ({ live, seat }) => createSeatFacts({ live, K: kernel(), seat }) });
+  const t = startSeatBridge(doc, { world: () => w.live, search: '?bridge=41881', load: async ({ live, seat, marches }) => createSeatFacts({ live, K: kernel(), seat, marches }) });
   globalThis.fetch = async (path, init) => { const r = await w.live.relay('POST', path, JSON.parse(init.body)); return { json: async () => r.body }; };
   try { await run(t); } finally { t.stop(); globalThis.fetch = had; }
 }
@@ -194,6 +196,94 @@ test('a joint attack\'s arrival is a turn of the match', { timeout: 120_000 }, a
     const j = w.live.goal().pact.offers.find(x => x.from === 1 && x.kind === 'joint');
     assert.equal(j?.arrive - w.live.goal().posted, v.match.turn + 6);
   });
+});
+
+test('an army that was thrown back and came home is not the one that marches next: a new one goes, and it needs room', { timeout: 200_000 }, async () => {
+  let seen = 0;
+  for (const seat of [1, 2, 3]) {
+    const w = await world({ seed: 1, seat }), own = () => w.live.summary().neighbours.find(x => x.nation === seat);
+    let i = 0;
+    while (!w.live.goal().result && !seen) {
+      const v = w.view(), ready = v.marches.filter(m => m.ok), me = own();
+      // (every army of the seat's at home has marched before: whatever stands there came back)
+      const back = me.hosts.find(h => h.state === 1 && h.tile === me.tile && h.province[0] === me.village[0] && h.province[1] === me.village[1] && hostParts(h.id).seq > 1000 && v.news.some(n => (n.yours ?? []).some(y => y.host === h.id && y.fate === 'goes-home')));
+      if (back) {
+        seen++;
+        const [p, q] = me.village, none = new Proxy(w.live, { get: (t, k) => (k === 'province' ? (a, b) => { const pv = t.province(a, b); return a === p && b === q ? { ...pv, entries: pv.entries.map(e => (e.state === 0 ? { ...e, state: 1, faction: 7 } : e)) } : pv; } : t[k]) });
+        const G = createSeatFacts({ live: none, K: kernel(), seat });
+        const list = G.facts({ pace: null }).marches.filter(m => m.reason !== 'Path');
+        assert.ok(list.length && list.every(m => m.reason === 'Full'), JSON.stringify(list));
+        assert.equal(G.refuse(list[0].order), 'Full');
+      }
+      if (ready.length) { const m = ready[(i += 3) % ready.length]; await w.order({ do: 'march', ...m.order }); w.F.took({ do: 'march', ...m.order }); }
+      w.step();
+    }
+  }
+  assert.ok(seen, 'an army came home in one of the three matches');
+});
+
+/** The seat allied with the person's nation, and the person's offer of a joint attack on `castle` waiting for its answer. */
+async function jointOffered(w, t, seat, castle) {
+  assert.equal((await w.post({ op: 'offer', to: seat, kind: 'ally', share_pct: 20 })).ok, true);
+  await t.act({ do: 'accept', offer: (await t.snapshot()).diplomacy.offersToYou[0].id });
+  w.step();
+  assert.equal((await w.post({ op: 'joint', to: seat, castle, arrive: w.live.goal().turn + 6 })).ok, true);
+  return (await t.snapshot()).diplomacy.offersToYou.find(o => o.kind === 'joint');
+}
+
+test('two armies of the seat\'s never go to one province for one turn: the joint attack\'s army counts, before and after it left', { timeout: 200_000 }, async () => {
+  for (const first of ['accept', 'march']) {
+    const w = await world({ seed: 1, seat: null });
+    while (w.turn() < 10) w.step();
+    await page(w, async t => {
+      await t.claim(1);
+      const castle = 4, o = await jointOffered(w, t, 1, castle), there = (await t.snapshot()).marches.find(m => m.nation === castle), march = { do: 'march', p: there.order.p, q: there.order.q, tile: there.order.tile };
+      assert.equal(there.ok, true, JSON.stringify(there));
+      const accept = { do: 'accept', offer: o.id };
+      assert.equal((await t.act(first === 'accept' ? accept : march)).ok, true);
+      if (first === 'accept') assert.equal((await t.snapshot()).marches.find(m => m.nation === castle).reason, 'ArrivalTaken');
+      const second = await t.act(first === 'accept' ? march : accept);
+      assert.deepEqual([second.ok, second.code], [false, 'ArrivalTaken']);
+      w.step(); w.step(100);
+      const way = (await t.snapshot()).you.onTheWay;
+      assert.deepEqual(way.map(x => [x.dest?.p, x.dest?.q, x.dest?.tile]), [[march.p, march.q, march.tile]]);
+      assert.equal(way[0].arriveTurn, there.arriveTurn);
+      // (a turn later the other one can go: it arrives a turn later)
+      assert.equal((await t.act(first === 'accept' ? march : accept)).ok, true);
+      for (let k = 0; k < 12; k++) w.step();
+      const own = (await t.snapshot()).news.filter(n => n.yours);
+      assert.equal(own.length, 2, JSON.stringify(own));
+      assert.ok(!(await t.snapshot()).news.some(n => n.kind === 'march-failed'));
+    });
+  }
+});
+
+test('after a reload the seat still knows where its armies were sent', { timeout: 120_000 }, async () => {
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage'), kept = new Map();
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: k => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)) } });
+  try {
+    const w = await world({ seed: 1, seat: null });
+    while (w.turn() < 8) w.step();
+    let before;
+    await page(w, async t => {
+      await t.claim(1);
+      const m = (await t.snapshot()).marches.filter(x => x.ok).sort((a, b) => b.arriveTurn - a.arriveTurn)[0];
+      assert.equal((await t.act({ do: 'march', p: m.order.p, q: m.order.q, tile: m.order.tile })).ok, true);
+      w.step(); w.step(100);
+      before = await t.snapshot();
+      assert.ok(before.you.onTheWay[0].dest);
+    });
+    await page(w, async t => { await t.claim(1); const v = await t.snapshot(); assert.deepEqual(v.you.onTheWay, before.you.onTheWay); assert.deepEqual(v.news, before.news); });
+  } finally { if (had) Object.defineProperty(globalThis, 'sessionStorage', had); else delete globalThis.sessionStorage; }
+});
+
+test('the example ruler leaves its ally\'s castle alone', async () => {
+  const at = n => ({ p: n, q: 0, tile: 30 }), sent = [];
+  const march = (n, more) => ({ order: { kind: 'march', ...at(n) }, to: 'castle', nation: n, ok: true, departTurn: 12, arriveTurn: 14 + n, ...more });
+  const states = [{ match: { turn: 12, turnsTotal: 75, phase: 'open' }, you: { nation: 1 }, castles: [0, 2, 3].map(n => ({ nation: n, ...at(n), holder: n })), marches: [march(0, { foes: 0, partners: [0], pact: 'ally' }), march(2, { foes: 90, left: [50, 60], stays: 0.5 }), march(3, { foes: 90, left: [70, 80], stays: 0.9 })], diplomacy: { pacts: [] }, result: null },
+    { match: { turn: 13, turnsTotal: 75, phase: 'ended' }, you: { nation: 1 }, result: { outcome: 'lost' } }];
+  await playSeat(async (name, args) => { if (name === 'submit_orders') sent.push(...args.orders); return { out: name === 'get_match_state' ? (states.length > 1 ? states.shift() : states[0]) : name === 'get_match_result' ? { ended: true } : { ok: true }, isError: false }; }, { waitMs: 1_000 });
+  assert.deepEqual(sent, [{ kind: 'march', ...at(3) }]);
 });
 
 test('without the facts (they could not be loaded) the seat plays on with the short state', async () => {

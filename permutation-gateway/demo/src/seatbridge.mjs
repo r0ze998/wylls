@@ -32,9 +32,9 @@ export function bridgePort(search = '') {
 
 
 /** The seat's facts for a claimed seat (seatfacts.mjs, a chunk of its own, with the page's own rules kernel). */
-async function loadFacts({ live, seat }) {
+async function loadFacts({ live, seat, marches }) {
   const [F, W] = await Promise.all([import('./seatfacts.mjs'), import('../../../permutation-server/web/frontier/wasm.mjs')]);
-  return F.createSeatFacts({ live, K: await W.kernel(), seat });
+  return F.createSeatFacts({ live, K: await W.kernel(), seat, marches });
 }
 
 /**
@@ -116,11 +116,12 @@ export function startSeatBridge(doc = globalThis.document, { world = () => globa
     return r.json();
   };
   // what the seat can know before it orders; without it (it could not be loaded) the seat plays on with the short state
-  let facts = null;
+  // (`marches`: where the seat's armies were sent. The world seals it, so the tab keeps it with the seat for a reload)
+  let facts = null, marches = [];
   const factsOf = async w => {
     if (facts?.of === w && facts.seat === seat) return facts.made;
     let made = null;
-    try { made = await load({ live: w, seat }); } catch { made = null; }
+    try { made = await load({ live: w, seat, marches }); } catch { made = null; }
     if (made) facts = { of: w, seat, made };
     return made;
   };
@@ -159,22 +160,25 @@ export function startSeatBridge(doc = globalThis.document, { world = () => globa
     try {
       if (!(w?.orders ?? []).some(o => o?.name === 'Seat:hold' && o.ok)) return null;
       const k = JSON.parse(globalThis.sessionStorage?.getItem(KEEP) ?? 'null');
-      return k && Number.isInteger(k.n) && k.posted === goal?.posted && k.player === goal?.player && k.n !== goal?.player ? k.n : null;
+      return k && Number.isInteger(k.n) && k.posted === goal?.posted && k.player === goal?.player && k.n !== goal?.player ? k : null;
     } catch { return null; }
   };
-  const keep = (n, goal) => { try { globalThis.sessionStorage?.setItem(KEEP, JSON.stringify({ n, posted: goal.posted, player: goal.player })); } catch { /* no storage: a reload claims again */ } };
+  const isMarch = a => [a?.turn, a?.dest?.p, a?.dest?.q, a?.dest?.tile].every(Number.isInteger);
+  const keep = (n, goal) => { try { globalThis.sessionStorage?.setItem(KEEP, JSON.stringify({ n, posted: goal.posted, player: goal.player, marches })); } catch { /* no storage: a reload claims again */ } };
   async function claim(nation) {
     const w = await live();
     let goal = null;
     try { goal = w?.goal(); } catch { goal = null; }
     player = goal?.player ?? null;
     if (player === null) return { ok: false, code: 'NotStarted' };
-    const again = seat ?? kept(goal, w);
+    const was = seat === null ? kept(goal, w) : null, again = seat ?? was?.n ?? null;
+    if (was) marches = Array.isArray(was.marches) ? was.marches.filter(isMarch) : [];
     if (again !== null) { seat = again; paint('on'); return { ok: true, nation: again, player }; }
     const want = Number.isInteger(nation) && nation >= 0 && nation < 6 && nation !== player ? nation : [0, 1, 2, 3, 4, 5].find(n => n !== player);
     const r = await postPact({ op: 'hold', nation: want });
     if (!r?.ok) return { ok: false, code: r?.code ?? 'BadData' };
     seat = want;
+    marches = [];
     keep(want, goal);
     paint('on');
     return { ok: true, nation: want, player };
@@ -183,8 +187,10 @@ export function startSeatBridge(doc = globalThis.document, { world = () => globa
     if (seat === null) return { ok: false, code: 'NoSeat' };
     // (verify-pr753: the door and the seat come last, so nothing in an order's body can name another door or nation)
     const w = await live(), F = w ? await factsOf(w) : null, order = { ...body };
-    // (a march that comes to nothing is not sent: the world would take it, tell nobody, and the seat would wait its turns out)
-    if (order.do === 'march' && F) {
+    // (a march that comes to nothing is not sent: the world would take it, tell nobody, and the seat would wait its turns
+    // out. A yes to a joint attack sends an army of the seat's too)
+    const sends = order.do === 'march' || order.do === 'accept';
+    if (sends && F) {
       let why = null;
       try { why = F.refuse(order); } catch { why = null; }
       if (why) return { ok: false, code: why, queued: false, turn: null };
@@ -193,7 +199,9 @@ export function startSeatBridge(doc = globalThis.document, { world = () => globa
     if (order.do === 'joint' && Number.isInteger(order.arriveTurn)) { let posted = null; try { posted = w.goal().posted; } catch { posted = null; } if (Number.isInteger(posted)) order.arrive = posted + order.arriveTurn; }
     delete order.arriveTurn;
     const r = await postPact({ ...order, op: 'seat', nation: seat });
-    if (r?.ok && order.do === 'march') { try { F?.took(order); } catch { /* the march is sent all the same */ } }
+    if (r?.ok && sends) {
+      try { const a = F?.took(order); if (a) { marches.push(a); keep(seat, w.goal()); } } catch { /* the order is sent all the same */ }
+    }
     // (seat-pace) a march answers the next turn a march is taken (TooEarly / Cooldown refusals carry it too)
     return { ok: !!r?.ok, code: r?.code ?? null, queued: !!r?.queued, turn: r?.turn ?? null, ...(Number.isInteger(r?.nextMarchTurn) ? { nextMarchTurn: r.nextMarchTurn } : {}) };
   }

@@ -30,9 +30,9 @@ export async function playSeat(call, { maxTurns = 90, waitMs = 600_000, prefix =
     if (s.match.phase === 'ended' || s.result) break;
     const me = s.you.nation, turn = s.match.turn;
     const castle = (s.castles ?? []).find(c => c.holder !== me);
-    // (`foes` null: nobody the seat can see; `left` missing: it cannot be told this turn)
+    // (`foes` null: nobody the seat can see; `left` missing: it cannot be told this turn; `pact`: a partner holds it, and keeps it)
     const good = m => (m.foes ? m.stays ?? 0 : 1), rival = m => m.to === 'castle' && (s.castles ?? []).some(c => c.nation === m.nation && c.holder !== me);
-    const order = s.marches ? s.marches.filter(m => m.ok && rival(m) && m.arriveTurn <= (s.ways?.territory?.arriveBy ?? s.match.turnsTotal)).sort((a, b) => good(b) - good(a) || a.arriveTurn - b.arriveTurn)[0]?.order
+    const order = s.marches ? s.marches.filter(m => m.ok && !m.pact && rival(m) && m.arriveTurn <= (s.ways?.territory?.arriveBy ?? s.match.turnsTotal)).sort((a, b) => good(b) - good(a) || a.arriveTurn - b.arriveTurn)[0]?.order
       : castle && { kind: 'march', p: castle.p, q: castle.q, tile: castle.tile };
     if (order) {
       acts++;

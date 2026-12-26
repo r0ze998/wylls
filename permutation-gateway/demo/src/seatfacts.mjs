@@ -39,24 +39,41 @@ export function tellable(x, seat) {
 }
 
 /**
- * `{live, K, seat}` (`live`: the page's world; `K`: the page's rules kernel) → `{facts, refuse, took}`:
- * `facts(s)` what seatView adds to the seat's state; `refuse(body)` why a march would come to nothing, before it is sent;
- * `took(body)` a march the world has queued. Null while the match has not begun.
+ * `{live, K, seat, marches}` (`live`: the page's world; `K`: the page's rules kernel; `marches`: what `took` answered
+ * before the page was reloaded) → `{facts, refuse, took}`: `facts({pace})` what seatView adds to the seat's state;
+ * `refuse(body)` why a march, or the yes to a joint attack, would come to nothing, before it is sent; `took(body)` an order
+ * the world has queued → the army it sends (`{turn, dest, arrive, joint?}`) or null. Null while the match has not begun.
  */
-export function createSeatFacts({ live, K, seat }) {
+export function createSeatFacts({ live, K, seat, marches: before = [] }) {
   const season = live.herald('/h/season')?.body, posted = live.goal()?.posted;
   if (!season || !int(posted) || !isNation(seat)) return null;
-  const T = b => b - posted, sent = new Map(), asked = [], news = [];
+  const T = b => b - posted, sent = new Map(), gone = new Set(), asked = before.map(a => ({ ...a })), news = [];
   const ways = createPaths({ live, seat, posted }), reports = createNews({ live, seat, posted, ways });
   const { arrival, barred, partner, fight } = createMarch({ live, K, rings: season.rings.map(r => ({ ring: r.d, seed: r.seed })), genesis: season.genesisTs, seat, ways, sent });
-  const read = { record: -1, refused: 0 };
+  const read = { left: -1, refused: 0 };
 
   /** The world as the seat reads it: its own village in the place of the person's, no land of its own known. Null when it has no village. */
   function reading() {
     const s = live.summary(), v = s.neighbours?.find(x => x.nation === seat);
     if (!v || !s.goal) return null;
+    departures(v.village);
     const mirror = live.province(v.village[0], v.village[1])?.siteMirror[v.village[2]];
     return { ...s, land: null, me: { ...v, shieldUntilBell: mirror?.shieldUntilBell ?? 0 } };
+  }
+  /**
+   * The armies that left the seat's village since the last look, each with the order that sent it. An order is carried out
+   * in the turn it was sent or the next (an online match's goes round by the room first: one more). An army that accepted
+   * joint attack sends is numbered below RAISED (pactworld.mjs `jointMarch`), one of the seat's own marches above.
+   */
+  function departures([p, q, site]) {
+    for (const x of live.records(read.left)) {
+      read.left = Math.max(read.left, x.seq);
+      const h = x.kind === DEPART ? hostParts(x.fields.host_id) : null, on = x.fields?.depart_bell;
+      if (!h || h.p !== p || h.q !== q || h.site !== site) continue;
+      gone.add(String(x.fields.host_id));
+      const i = asked.findIndex(a => !!a.joint === h.seq <= RAISED && a.turn <= on && on <= a.turn + 2);
+      if (i >= 0) sent.set(String(x.fields.host_id), { ...asked.splice(i, 1)[0].dest, arrive: x.fields.arrive_bell });
+    }
   }
   const home = s => ({ p: s.me.village[0], q: s.me.village[1], tile: s.me.tile });
 
@@ -65,10 +82,10 @@ export function createSeatFacts({ live, K, seat }) {
     const late = s.into >= SEAT_MARCH.stepAt ? 1 : 0, turn = Math.max(s.turn + late, from !== null && posted + from > s.turn ? posted + from + 1 : 0);
     return { turn, at: season.genesisTs + turn * R.BELL_SECS + SEAT_MARCH.stepAt };
   }
-  /** The army that would go: one raised before and still at home, else a new one of as many troops as the turn allows. */
+  /** The army that would go: one raised before that never left, else a new one of as many troops as the turn allows. (The world forgets an army once it has left: one that was thrown back and came home marches no more.) */
   function army(s, turn) {
     const [p, q, site] = s.me.village, most = SEAT_MARCH.base + SEAT_MARCH.perTurn * Math.max(0, T(turn));
-    const idle = s.me.hosts.find(h => h.state === R.ES.ROSTER && h.tile === s.me.tile && h.province[0] === p && h.province[1] === q && hostParts(h.id)?.seq > RAISED && !s.me.marches.some(m => m.host === h.id));
+    const idle = s.me.hosts.find(h => h.state === R.ES.ROSTER && h.tile === s.me.tile && h.province[0] === p && h.province[1] === q && hostParts(h.id)?.seq > RAISED && !gone.has(String(h.id)));
     return idle && idle.troops >= most ? { id: idle.id, unit: idle.unit, troops: idle.troops, stamina: idle.stamina, idle: true }
       : { id: idle?.id ?? String(hostId({ p, q, site, gen: 0, seq: RAISED })), unit: idle?.unit ?? 0, troops: most, stamina: R.STAMINA_CAP, idle: !!idle };
   }
@@ -81,20 +98,39 @@ export function createSeatFacts({ live, K, seat }) {
   }
   const isPlace = d => int(d?.p) && int(d.q) && int(d.tile) && d.tile >= 0 && d.tile <= 60 && !!live.province(d.p, d.q);
 
+  /** Another army of the seat's that arrives in the province on that turn: on its way already, or ordered and not yet gone. */
+  const taken = (dest, arrive, s) => (asked.some(a => a.arrive === arrive && a.dest.p === dest.p && a.dest.q === dest.q) ? 'ArrivalTaken' : barred(dest, arrive, s));
+  /** The castle the seat's own army goes to when it says yes to offer `id` (a joint attack sends it at once), or null. */
+  function jointPlace(id, s) {
+    const o = s.goal.pact?.offers?.find(x => x.id === id && x.to === seat && x.kind === 'joint'), c = o && s.goal.castles.find(x => x.nation === o.castle);
+    return c ? { p: c.p, q: c.q, tile: c.tile } : null;
+  }
+
   /** Why a march to `dest` would come to nothing, or null. The world says it to nobody: such a march uses up the seat's turn to march. */
-  function refuse(dest) {
+  function refuse(order) {
     const s = reading();
     if (!s) return 'NoVillage';
-    if (!isPlace(dest)) return 'BadData';
-    const go = leaves(s), h = army(s, go.turn), arrive = arrival(home(s), dest, h.unit, s, go);
-    return arrive === null ? 'Path' : full(s, h) ?? barred(dest, arrive, s);
+    const go = leaves(s);
+    if (order.do === 'accept') {
+      const dest = jointPlace(order.offer, s), arrive = dest && arrival(home(s), dest, 0, s, go);
+      return arrive && taken(dest, arrive, s) === 'ArrivalTaken' ? 'ArrivalTaken' : null;
+    }
+    if (!isPlace(order)) return 'BadData';
+    const h = army(s, go.turn), arrive = arrival(home(s), order, h.unit, s, go);
+    return arrive === null ? 'Path' : full(s, h) ?? taken(order, arrive, s);
   }
-  function took(dest) { asked.push({ turn: live.turn(), dest: { p: dest.p, q: dest.q, tile: dest.tile } }); }
+  function took(order) {
+    const s = reading(), joint = order.do === 'accept', dest = joint ? s && jointPlace(order.offer, s) : { p: order.p, q: order.q, tile: order.tile };
+    if (!dest) return null;
+    const go = s && leaves(s), arrive = s && arrival(home(s), dest, joint ? 0 : army(s, go.turn).unit, s, go), a = { turn: live.turn(), dest, arrive, ...(joint ? { joint: true } : {}) };
+    asked.push(a);
+    return { ...a, dest: { ...dest } };
+  }
 
   /** A read costs a battle forecast for each place: asked again with nothing changed, the last answer stands. */
   let last = { key: null, list: [] };
   function choices(s, pace) {
-    const key = [s.turn, s.into >= SEAT_MARCH.stepAt, pace?.nextMarchTurn, s.records, live.pactLog?.()?.length, live.orders.length].join();
+    const key = [s.turn, s.into >= SEAT_MARCH.stepAt, pace?.nextMarchTurn, s.records, live.pactLog?.()?.length, live.orders.length, asked.length].join();
     if (key !== last.key) last = { key, list: marches(s, pace) };
     return last.list;
   }
@@ -106,7 +142,7 @@ export function createSeatFacts({ live, K, seat }) {
       const dest = { p: goal.dest.p, q: goal.dest.q, tile: goal.dest.tile }, arrive = arrival(home(s), dest, h.unit, s, go);
       const told = { order: { kind: 'march', ...dest }, to: goal.to, ...(goal.nation === undefined ? {} : { nation: goal.nation }) };
       if (arrive === null) return { ...told, ok: false, reason: 'Path' };
-      const why = barred(dest, arrive, s) ?? none ?? (wait === null ? null : now < pace.marchFrom ? 'TooEarly' : 'Cooldown'), pact = goal.to === 'castle' ? partner(goal.holder, arrive, s) : null;
+      const why = taken(dest, arrive, s) ?? none ?? (wait === null ? null : now < pace.marchFrom ? 'TooEarly' : 'Cooldown'), pact = goal.to === 'castle' ? partner(goal.holder, arrive, s) : null;
       return { ...told, ok: !why, ...(why ? { reason: why } : {}), departTurn: T(go.turn), arriveTurn: T(arrive), ...fight(h, goal, arrive, s, go), ...(pact ? { pact: pact.kind } : {}) };
     });
   }
@@ -151,17 +187,10 @@ export function createSeatFacts({ live, K, seat }) {
   /** The armies on their way, with the place each was sent to (known for the marches this page took). */
   const onTheWay = s => s.me.marches.map(m => { const to = sent.get(m.host); return { host: m.host, departTurn: T(m.departBell), arriveTurn: T(m.arriveBell), ...(to?.arrive === m.arriveBell ? { dest: { p: to.p, q: to.q, tile: to.tile } } : {}), ...(m.arriveBell <= s.turn ? { arrived: true } : {}) }; });
 
-  /** What happened since the last look: the marches that left or never did, the orders refused when they were carried out, the battles. */
+  /** What happened since the last look: the marches that never left, the orders refused when they were carried out, the battles. */
   function observe(s) {
-    const [p, q, site] = s.me.village, left = [];
-    for (const x of live.records(read.record)) {
-      read.record = Math.max(read.record, x.seq);
-      const h = x.kind === DEPART ? hostParts(x.fields.host_id) : null;
-      if (h && h.p === p && h.q === q && h.site === site && h.seq > RAISED) left.push({ host: String(x.fields.host_id), from: x.fields.depart_bell, arrive: x.fields.arrive_bell });
-    }
-    for (const x of left) { const i = asked.findIndex(a => a.turn <= x.from); if (i >= 0) sent.set(x.host, { ...asked.splice(i, 1)[0].dest, arrive: x.arrive }); }
-    // (carried out at the latest in the turn after it was sent; in an online match the order goes round by the room first)
-    while (asked.length && s.turn > asked[0].turn + 2) { const a = asked.shift(); news.push({ turn: T(a.turn), kind: 'march-failed', at: a.dest }); }
+    // (`departures` has taken away the orders that sent an army. A yes to a joint attack that sent none is told by the attack itself)
+    while (asked.length && s.turn > asked[0].turn + 2) { const a = asked.shift(); if (!a.joint) news.push({ turn: T(a.turn), kind: 'march-failed', at: a.dest }); }
     const no = live.orderRefusals?.(seat) ?? [];
     for (const x of no.slice(read.refused)) news.push({ turn: x.turn, kind: 'order-refused', order: x.do, reason: x.code });
     read.refused = no.length;
