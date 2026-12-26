@@ -1117,7 +1117,6 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         #[cfg(not(feature = "playable-lane"))]
         let wide = std::iter::empty();
         let provinces = rings.chain(wide).collect();
-        let regions = self.cfg.regions.len().max(1);
         let mut world = health::World {
             genesis: self.season.as_ref().map(|s| s.genesis_ts),
             end: self
@@ -1128,7 +1127,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             archive_turns,
             back: BTreeMap::new(),
             unread: self.beacon.unread(turn, archive_turns),
-            archived: self.archive.archived_bells * 1_000 / regions as u64,
+            gave: 0,
             regions: if self.cfg.has_role("beacon") {
                 self.cfg.regions.len() as u64
             } else {
@@ -1140,10 +1139,15 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 .map_or(frontier_abi::layout::RENT_PER_BYTE, |r| r.per_byte()),
             provinces,
         };
-        let known = self.beacon.anchors.iter().chain(&self.beacon.late);
-        for ((bell, _), a) in known.filter(|(_, a)| !a.archived) {
-            let rent = world.gives_back(turn.unwrap_or(0), *bell, a.cache.is_some());
-            world.holds(a.a, rent);
+        // (an anchor is archived with its seed cache, and both are closed)
+        world.gave = self.archive.archived_bells * world.rent(true);
+        let known = self
+            .beacon
+            .anchors
+            .values()
+            .chain(self.beacon.late.values());
+        for a in known.filter(|a| !a.archived) {
+            world.holds(a.a, world.gives_back(a.cache.is_some()));
         }
         self.health.world = world;
     }
@@ -1198,7 +1202,9 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             let got = self.port.accounts(&keys, 0).await?;
             for a in got.into_iter().filter_map(ours) {
                 if let Ok(anchor) = fclient::decode::BellAnchor::decode(&a.data) {
-                    w.holds(anchor.a, regions * w.gives_back(turn, anchor.bell, true));
+                    // (one that was posted late has no seed cache yet)
+                    let cached = w.turn(anchor.a) <= Some(anchor.bell + beacon::SCAN_BELLS);
+                    w.holds(anchor.a, regions * w.gives_back(cached));
                 }
             }
         }
@@ -5951,9 +5957,9 @@ mod tests {
         }
         let f = k.health.funding.clone().unwrap();
         assert!(f.measured);
-        // What the anchors and caches of those turns hold comes back.
-        let held = health::turn_cost(16, 1, 2_575).held;
-        assert_eq!(f.per_day, 144 * (50_000_000 - held));
+        // (no anchor went out, so none of it comes back)
+        let archives = health::turn_cost(16, 1, 2_575).archives;
+        assert_eq!(f.per_day, 144 * (50_000_000 + archives));
         let journal = k.journal.take().unwrap();
         let k = fkc::keeper(
             fkc::CarePort::new(Duration::ZERO, None),
@@ -5961,8 +5967,7 @@ mod tests {
             1_000_000_000,
             0,
         );
-        let per_turn = k.health.money_log.per_turn(held);
-        assert_eq!(per_turn, Some(50_000_000 - held));
+        assert_eq!(k.health.money_log.per_turn(), Some(50_000_000));
     }
 
     /// `--check-funding` reads and prints; it signs and sends nothing.
@@ -6002,6 +6007,7 @@ mod tests {
         use fclient::abi::layout::season as ls;
         let mut asked = vec![];
         let turn = health::turn_cost(16, 3, 2_575);
+        let comes = turn.held - turn.archives;
         for (next, anchors) in [(761, 288), (761, 0), (1, 0)] {
             let mut k = devnet_keeper(10_000_000_000);
             k.port.inner.set_clock(fkc::SLOT, 762 * 600);
@@ -6022,7 +6028,7 @@ mod tests {
             let (_, lines) = k.check_funding().await.unwrap();
             let f = k.health.funding.clone().unwrap();
             // (each turn's 16 anchors come back 288 turns after the next one)
-            let back = (762 - anchors..762).map(|b| (b + 289, turn.held));
+            let back = (762 - anchors..762).map(|b| (b + 289, comes));
             assert_eq!(k.health.world.back, back.collect());
             assert_eq!(f.behind, Some(761 - next), "{lines:?}");
             let behind = lines.iter().filter(|l| l.contains("760 turns behind"));
@@ -6030,8 +6036,9 @@ mod tests {
             asked.push(f.to_add(60));
         }
         // Two days of rent, and what 760 turns cost.
-        assert_eq!(asked[1] - asked[0], 288 * turn.held);
-        assert_eq!(asked[2] - asked[1], 760 * (turn.good + turn.held));
+        assert_eq!(asked[1] - asked[0], 288 * comes);
+        let late = 760 * (1_500_000 + turn.anchors) + 256 * (turn.held - turn.anchors);
+        assert_eq!(asked[2] - asked[1], late);
     }
 
     /// A new process on a public node knows from its first word that the rent
@@ -6087,9 +6094,11 @@ mod tests {
         k.archive.archived_bells = 40;
         k.see_world();
         let w = &k.health.world;
-        let turn = health::turn_cost(16, 3, w.per_byte).held;
-        let held = w.back.values().sum::<u64>();
-        assert_eq!((held, w.archived), (2 * turn, 2_500));
+        let turn = health::turn_cost(16, 3, w.per_byte);
+        let comes = w.back.values().sum::<u64>();
+        // (three turns have still to pay for their archives)
+        assert_eq!(comes, 2 * turn.held - 3 * turn.archives);
+        assert_eq!(w.gave * 2, 5 * turn.held, "two turns and a half");
         assert_eq!(w.archive_turns, health::ARCHIVE_TURNS, "no season read");
     }
 
