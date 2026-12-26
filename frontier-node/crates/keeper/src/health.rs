@@ -52,9 +52,9 @@ pub const WARN_DAYS_DEFAULT: u64 = 3;
 pub const UNPAID_GRACE_SECS: i64 = 300;
 /// A critical keeper repeats its warning after this long.
 pub const WARN_EVERY: Duration = Duration::from_secs(300);
-/// Nothing was sent, or no pass ended well, for this long and after so many
-/// tries: said. (After a single failed send a quiet world may have nothing
-/// else to send for minutes.)
+/// Nothing was sent, or no pass ended well, in so many tries over this long:
+/// said. (After a failed send a quiet world may have nothing else to send for
+/// minutes.)
 pub const STUCK_AFTER: Duration = Duration::from_secs(60);
 const STUCK_TIMES: u64 = 3;
 /// The journal cursor for [`Health::judged_to`].
@@ -712,6 +712,8 @@ pub struct Health {
     said_turn: Option<u32>,
     /// The last line named unpaid writes.
     said_unpaid: bool,
+    /// The history cannot be followed ([`crate::feedguard::FeedBlock`]).
+    feed: Option<Stuck>,
     /// Sends that fail ([`crate::engine::Engine::stuck`]), and passes that
     /// end in an error.
     sends: Option<Stuck>,
@@ -724,6 +726,9 @@ pub struct Health {
     /// by this one.
     pub judged: Option<i64>,
     pub judged_to: Option<i64>,
+    /// The first window that is closed and whose Reveal can still turn out to
+    /// have landed: that march is not judged.
+    pub undecided: Option<i64>,
     warned: Option<Instant>,
     filed: Option<Instant>,
     /// Why the file could not be written (said once).
@@ -747,6 +752,7 @@ impl Health {
             said_pace: None,
             said_turn: None,
             said_unpaid: false,
+            feed: None,
             sends: None,
             passes: None,
             said_trouble: None,
@@ -754,6 +760,7 @@ impl Health {
             said_lost: 0,
             judged: None,
             judged_to: None,
+            undecided: None,
             warned: None,
             filed: None,
             file_error: None,
@@ -784,6 +791,10 @@ impl Health {
             return;
         };
         self.sends = engine.stuck.clone();
+        self.feed = engine.feed_block().map(|b| {
+            let why = || format!("{} (transaction {})", b.reason, b.signature);
+            self.feed.take().unwrap_or_else(|| Stuck::new(&why()))
+        });
         let more_lost = self.lost.all() > self.said_lost;
         let kept = self.beat(Reading {
             now,
@@ -802,6 +813,10 @@ impl Health {
             let _ = j.set_cursor(SAMPLES_CURSOR, &self.money_log.encode());
         }
         if let (true, Some(j), Some(at)) = (kept || more_lost, journal, self.judged_to) {
+            // What has been counted is not counted again. What is not decided
+            // is: better two times than never.
+            let at = at.max(self.lost.last_at.unwrap_or(at));
+            let at = at.min(self.undecided.map_or(at, |c| c - 1));
             // (one that fails: the next process says the same losses again)
             let _ = j.set_cursor(JUDGED_CURSOR, &at.to_string());
         }
@@ -811,7 +826,7 @@ impl Health {
     pub fn saw_pass(&mut self, why: Option<&str>) {
         match why {
             None => self.passes = None,
-            Some(why) => Stuck::again(&mut self.passes, 1, why),
+            Some(why) => Stuck::again(&mut self.passes, why),
         }
     }
 
@@ -834,26 +849,34 @@ impl Health {
     }
 
     /// What keeps the keeper from its work: a word, a sentence, and since
-    /// when. The journal's errors count at once (nothing is ever sent that is
-    /// not written down first), the others after [`STUCK_AFTER`].
+    /// when. A history it cannot follow counts at once (only another program
+    /// can go on), and so do the journal's errors (nothing is ever sent that
+    /// is not written down first), the others once they have gone on for
+    /// [`STUCK_AFTER`].
     fn trouble(&self) -> Option<(&'static str, &'static str, &Stuck)> {
-        let (by, words, s) = match (&self.passes, &self.sends) {
-            (Some(s), _) => ("pass", "every pass fails", s),
-            (None, Some(s)) if s.why.starts_with("journal") => (
-                "journal",
-                "nothing is sent, because the journal cannot be written (is the disk full?)",
-                s,
-            ),
-            (None, Some(s))
-                if s.why.starts_with("blockhash") || s.why.starts_with("send outcome") =>
-            {
-                ("node", "nothing is sent: the node takes no transaction", s)
-            }
-            (None, Some(s)) => ("write", "nothing is sent: no transaction can be made", s),
-            (None, None) => return None,
+        let lasts =
+            |s: &&Stuck| s.times >= STUCK_TIMES && s.last.duration_since(s.since) >= STUCK_AFTER;
+        if let Some(s) = &self.feed {
+            let words = "no turn is settled and no march is revealed until this program is updated: the history holds a record it does not know";
+            return Some(("feed", words, s));
+        }
+        let sends = self.sends.as_ref();
+        if let Some(s) = sends.filter(|s| s.why.starts_with("journal")) {
+            let words =
+                "nothing is sent, because the journal cannot be written (is the disk full?)";
+            return Some(("journal", words, s));
+        }
+        if let Some(s) = self.passes.as_ref().filter(lasts) {
+            return Some(("pass", "every pass fails", s));
+        }
+        let s = sends.filter(lasts)?;
+        let node = s.why.starts_with("blockhash") || s.why.starts_with("send outcome");
+        let (by, words) = if node {
+            ("node", "nothing is sent: the node takes no transaction")
+        } else {
+            ("write", "nothing is sent: no transaction can be made")
         };
-        let lasts = s.times >= STUCK_TIMES && s.since.elapsed() >= STUCK_AFTER;
-        (by == "journal" || lasts).then_some((by, words, s))
+        Some((by, words, s))
     }
 
     /// [`Self::trouble`] in the status and the health file (the error itself
@@ -1808,48 +1831,51 @@ mod tests {
         };
         let mut h = health();
         let said = |h: &Health, w: &str| h.lines.iter().filter(|l| l.contains(w)).count();
-        let failing = |why: &str| {
-            let mut s = None;
-            Stuck::again(&mut s, 3, why);
-            s
-        };
-        // The journal: at once, and again every five minutes.
-        h.sends = failing("journal before send: database or disk is full in /a/secret/path");
+        // The journal: at once, and again every five minutes. A pass that
+        // failed meanwhile is another matter.
+        h.sends = Some(Stuck::new(
+            "journal before send: database or disk is full in /a/secret/path",
+        ));
         for (secs, times) in [(0, 1), (10, 1), (300, 2)] {
             tokio::time::advance(Duration::from_secs(secs)).await;
             h.beat(facts(money, 0));
             assert_eq!(said(&h, "the journal cannot be written"), times, "{secs}");
+            h.saw_pass(Some("Io(\"timeout\")"));
         }
+        h.beat(facts(money, 0));
         let v = h.json(0)["stuck"].clone();
-        assert_eq!(v, json!({"by": "journal", "secs": 310, "times": 3}));
+        assert_eq!(v, json!({"by": "journal", "secs": 310, "times": 1}));
         assert_eq!(said(&h, "it works again"), 0);
         h.sends = None;
+        h.saw_pass(None);
         h.beat(facts(money, 0));
         h.beat(facts(money, 0));
         assert_eq!(said(&h, "it works again"), 1);
         assert!(h.json(0)["stuck"].is_null());
-        // The others are said once they have lasted a minute.
+        // The others are said once they have gone on for a minute: not when
+        // three fail in one moment and nothing is tried after that.
         for by in ["node", "write", "pass"] {
-            match by {
-                "node" => h.sends = failing("send outcome unknown: Io(\"timeout\")"),
-                "write" => h.sends = failing("no keypair for fixed payer"),
-                _ => (0..3).for_each(|_| h.saw_pass(Some("Io(\"timeout\")"))),
+            let fails = |h: &mut Health| match by {
+                "node" => Stuck::again(&mut h.sends, "send outcome unknown: Io(\"timeout\")"),
+                "write" => Stuck::again(&mut h.sends, "no keypair for fixed payer"),
+                _ => h.saw_pass(Some("Io(\"timeout\")")),
+            };
+            for (secs, stuck) in [(0, false), (0, false), (0, false), (600, false), (0, true)] {
+                tokio::time::advance(Duration::from_secs(secs)).await;
+                h.beat(facts(money, 0));
+                assert_eq!(h.json(0)["stuck"]["by"] == by, stuck, "{by} {secs}");
+                fails(&mut h);
             }
-            h.beat(facts(money, 0));
-            assert!(h.json(0)["stuck"].is_null(), "{by}");
-            tokio::time::advance(STUCK_AFTER).await;
-            h.beat(facts(money, 0));
-            assert_eq!(h.json(0)["stuck"]["by"], by);
             let line = h.lines.back().unwrap();
             assert!(line.starts_with("WARNING: "), "{line}");
+            (h.sends, h.passes) = (None, None);
         }
-        h.sends = None;
-        h.saw_pass(None);
-        assert!(h.json(0)["stuck"].is_null());
-        // One that failed, and nothing to send since.
-        Stuck::again(&mut h.sends, 1, "send outcome unknown");
-        tokio::time::advance(STUCK_AFTER * 5).await;
-        assert!(h.json(0)["stuck"].is_null());
+        // A history that holds a record this program does not know.
+        h.feed = Some(Stuck::new("unsupported kind 99 (transaction 5x)"));
+        h.saw_pass(Some("keeper feed blocked"));
+        h.beat(facts(money, 0));
+        assert_eq!(h.json(0)["stuck"]["by"], "feed");
+        assert_eq!(said(&h, "until this program is updated"), 1);
     }
 
     /// keeper-silent: a march nobody revealed in time was a counter. It is

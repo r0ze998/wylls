@@ -182,7 +182,7 @@ pub fn keeper_json(file: Option<&[u8]>, now: i64) -> Value {
             "turnsPerHour": num(s, "turns_per_hour"),
         },
         "stuck": {
-            "by": word(stuck, "by", &["journal", "node", "write", "pass"]),
+            "by": word(stuck, "by", &["feed", "journal", "node", "write", "pass"]),
             "secs": num(stuck, "secs"),
         },
         "lost": {
@@ -317,6 +317,20 @@ mod tests {
             serde_json::from_slice(&body.await.unwrap()).unwrap()
         };
         assert_eq!(ask("/h/season").await["unreadSecs"], Value::Null);
+        // The node answers, and its chain stands still: that is no news.
+        let long_ago = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(90));
+        for (at, news) in [
+            (Some(7), true),
+            (Some(7), false),
+            (Some(8), true),
+            (None, true),
+        ] {
+            let mut f = fold.write().unwrap();
+            f.heard = long_ago;
+            f.whole(at);
+            assert_eq!(unread_secs(&f).unwrap() < 60, news, "{at:?}");
+            assert_eq!(f.whole_at, at.or(Some(8)));
+        }
         for secs in [0, 2, 4] {
             let ago = std::time::Duration::from_secs(secs);
             fold.write().unwrap().heard = std::time::Instant::now().checked_sub(ago);
@@ -361,7 +375,7 @@ mod tests {
         ];
         assert_eq!(nulls, empty);
         // A keeper that cannot send, and one whose word is not known here.
-        for (by, want) in [("journal", json!("journal")), ("T0P", Value::Null)] {
+        for (by, want) in [("feed", json!("feed")), ("T0P", Value::Null)] {
             let file = json!({"v": 1, "at": 5, "stuck": {"by": by, "secs": 90}});
             let v = keeper_json(Some(file.to_string().as_bytes()), 5);
             assert_eq!(v["stuck"], json!({"by": want, "secs": 90}));
