@@ -272,6 +272,12 @@ const ANCHOR_KINDS: [&str; 2] = ["anchor", "anchor-multi"];
 /// sends, sent 228 of them, four minutes' worth.
 const ANCHORS_FOR: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// keeper-marches: once an anchor has opened windows that marches wait for,
+/// others go out for so long only; then those marches are revealed, and the
+/// rest follows in the same pass. The first windows of a portion stood open for
+/// up to a minute and a half before the first Reveal went out.
+const OPENS_FOR: std::time::Duration = std::time::Duration::from_secs(20);
+
 /// keeper-pace: a pass looks this often, this long apart, whether the anchors
 /// it has just sent have landed, before it goes on to the reveals. A march is
 /// revealed only once its anchor was seen; the last anchors of a catch-up's
@@ -2388,22 +2394,39 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         // (none landed: the node takes nothing now)
         let landed = std::mem::take(&mut self.beacon.found) > 0;
         let left = || !self.engine.send_candidates(Some(&ANCHOR_KINDS)).is_empty();
-        planned.is_ok() && ((running && left()) || (landed && self.beacon.more))
+        planned.is_ok() && ((running || landed) && left() || (landed && self.beacon.more))
     }
 
     /// Sends the anchors that wait, from turn `from` on, and looks until they
     /// have landed. keeper-marches: on a public node one that got lost on its
     /// way goes out once more. Everything of its turn waits for it, and the
-    /// next pass came to it three to four minutes later.
+    /// next pass came to it three to four minutes later. Marches whose windows
+    /// these have opened do not wait until all are sent ([`OPENS_FOR`]).
     async fn post_anchors(
         &mut self,
         t: &mut Tick<'_>,
         r: &mut crate::engine::StepReport,
         from: u32,
     ) {
+        let marches = self.waiting();
+        let opened: std::sync::OnceLock<crate::clock::Instant> = Default::default();
         // (the second time without the fallbacks, one for each region)
         for kinds in [&ANCHOR_KINDS[..], &ANCHOR_KINDS[1..]] {
             let (sent, began) = (r.sent, crate::clock::now());
+            let polled = t.polled();
+            let goes = |w: &engine::WriteSpec| {
+                let Some(bell) = w.bell.filter(|b| *b >= from) else {
+                    return false;
+                };
+                let waits = opened.get().is_some_and(|at| at.elapsed() >= OPENS_FOR);
+                if waits || began.elapsed() >= ANCHORS_FOR {
+                    return false;
+                }
+                if polled && marches.contains_key(&bell) {
+                    opened.get_or_init(crate::clock::now);
+                }
+                true
+            };
             self.engine
                 .send_some(
                     &self.port,
@@ -2412,7 +2435,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                     t.slot,
                     r,
                     Some(kinds),
-                    |w| w.bell.is_some_and(|b| b >= from) && began.elapsed() < ANCHORS_FOR,
+                    goes,
                     None,
                 )
                 .await;
@@ -2508,10 +2531,19 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             }
             tokio::time::sleep(LOOK_AFTER).await;
         }
-        self.post_anchors(t, r, bell).await;
-        if self.waiting().contains_key(&bell) {
-            self.play.feed_read = true; // (they are known)
-            self.marches(t, r).await?;
+        for _ in 0..LOOKS {
+            let sent = r.sent;
+            self.post_anchors(t, r, bell).await;
+            let posted = r.sent > sent;
+            if self.waiting().contains_key(&bell) {
+                self.play.feed_read = true; // (they are known)
+                self.marches(t, r).await?;
+            }
+            // (one may have had to wait until these were revealed)
+            let left = self.engine.send_candidates(Some(&ANCHOR_KINDS));
+            if !posted || left.is_empty() {
+                break;
+            }
         }
         Ok(())
     }
@@ -5226,6 +5258,61 @@ mod tests {
             assert_eq!(r.sent, 0, "{feed:?}");
             k.post_anchors(&mut t, &mut r, 5).await;
             assert_eq!(r.sent, times, "{feed:?}");
+        }
+    }
+
+    /// keeper-marches: once a pass has opened windows that marches wait for, it
+    /// sends other anchors for twenty seconds more, and then reveals those.
+    /// Turns in which nobody arrives hold nothing up; without any it is a
+    /// minute, twice. (On a chain of its own all of that is over in a moment.)
+    #[tokio::test(start_paused = true)]
+    async fn fkc_marches_open_windows_do_not_wait_for_other_anchors() {
+        let info = fclient::beacon::quicknet_info();
+        let season = crate::testkit::season(1_000_000, 100, &info);
+        for (feed, marches, sent) in [
+            (FeedSource::Rpc, true, 3 + 4),
+            (FeedSource::Rpc, false, 12 + 12),
+            (FeedSource::Localnet, true, 12),
+        ] {
+            let mut k = ksp_keeper(0, 750_000_000);
+            k.start().await.unwrap();
+            *k.port.send_for.lock().unwrap() = Duration::from_secs(5);
+            k.cfg.feed = feed;
+            k.engine.set_feed_ready(true);
+            let read = k.payers.refresh_at_least(&k.port, fkc::SLOT, 0);
+            read.await.unwrap();
+            for bell in 0..30u8 {
+                let key = beacon::backfill_key(bell.into(), 0, 1);
+                ksp_write(&mut k, key, "anchor-multi", bell);
+            }
+            let march = playindex::DepartRec {
+                host: 1,
+                origin: (0, 0),
+                origin_tile: 0,
+                depart_bell: 1,
+                arrive: 3,
+                dep_mass: 1,
+                tip: 0,
+                seal_root: [0; 32],
+                commit: [0; 32],
+                seal: [0; 165],
+                slot: 1,
+            };
+            if marches {
+                k.play.index.departs.insert((1, 1), march);
+            }
+            let (cfg, addrs) = (k.cfg.clone(), k.addrs.clone());
+            let mut t = Tick {
+                slot: fkc::SLOT,
+                now: bell_end(season.genesis_ts, 30),
+                season: &season,
+                clock: SeasonClock::from_season(&season),
+                addrs: &addrs,
+                cfg: &cfg,
+            };
+            let mut r = crate::engine::StepReport::default();
+            k.post_anchors(&mut t, &mut r, 0).await;
+            assert_eq!(r.sent, sent, "{feed:?} {marches}");
         }
     }
 
