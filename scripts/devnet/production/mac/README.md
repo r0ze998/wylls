@@ -124,7 +124,9 @@ It asks (in Japanese; `--en` for English) for the address that the provider show
 
 1. `mac-rpc.mjs stop`: the herald ends, and the keeper if it is the repaired one. The keeper from before the repair is left alone: the repair stops it and puts another in its place.
 2. `mac-rpc.mjs switch`: from now on `keeper-a/keeper.toml` and `run-herald-w4.sh` name the new RPC first, and the public one second, for the hours when the first does not answer (what that means: below). No other line changes. If the repair has made its copies of the two already (`.before-repair`, `.repair`), they get the same lines, so its next steps fit.
-3. `mac-rpc.mjs start`: the herald starts, and the keeper, but only if line 1 ended it and it has not run since: during the repair the keeper's start has its own moment. It looks whether both stay up.
+3. `mac-rpc.mjs start`: the herald starts, and the keeper, but only if line 1 ended it and it has not run since: during the repair the keeper's start has its own moment. It looks whether both stay up. If the herald does not, it says so, and the keeper is started all the same: the turns go on without the page.
+
+Without a keeper the world stands still. So whenever one of these ends and the keeper is off, the last line on the screen says so, with the one line that brings it back. Was one cut off, or its window closed? Type line 3: it first ends what line 1 had begun to end, then it starts both.
 
 **Back to the public RPC**, at the pace that they had there: `mac-rpc.mjs back` in place of line 2. It deletes the provider's address and key from the run directory.
 

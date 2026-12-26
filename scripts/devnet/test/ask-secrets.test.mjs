@@ -190,6 +190,13 @@ test('rpc, once more after the world has caught up: Enter keeps the address that
   world(inUse); const gone = await ask(['', HELIUS, '2'], { args: RPC, replies }); assert.equal(gone.code, 0); assert.match(gone.screen, /何も入っていません/); assert.doesNotMatch(gone.screen, /前に入れた値があります/);
 });
 
+test('rpc: what was prepared cannot be read any more: the questions begin as if there were nothing, and none of it is shown', async () => {
+  for (const text of ['{"url":"https://devnet.helius-rpc.com/","header":"X-Api-Key: SECRET', '{"url":"https://devnet.helius-rpc.com/","header":SECRET-1a2b}', '{}', '']) {
+    world(); fs.mkdirSync(path.dirname(NEXT)); fs.writeFileSync(NEXT, text, { mode: 0o600 }); const r = await ask(['', HELIUS, '2'], { args: RPC, replies: { 'devnet.helius-rpc.com': DEVNET } });
+    assert.equal(r.code, 0, r.errors); assert.match(r.screen, /何も入っていません/); assert.doesNotMatch(r.screen, /前に入れた値があります/); assert.deepEqual(next(), { url: 'https://devnet.helius-rpc.com/', header: 'X-Api-Key: SECRET-1a2b', gap: 600, heraldGap: 100 });
+  }
+});
+
 test('rpc: files that it could not change safely, or a world that has moved, are said before the first question', async () => {
   for (const [toml, loop, why] of [[TOML.replace(/^rpc = /m, 'rcp = '), LOOP, /keeper\.toml: it has no line rpc = /], [`${TOML}rpc = ["https://b.example"]\n`, LOOP, /keeper\.toml: rpc stands there 2 times/], [TOML, LOOP.replace(`--rpc ${PUBLIC_RPC}`, '--rpc $RPC'), /run-herald-w4\.sh: it has no --rpc https/], [TOML, LOOP.replace('  sleep 5', `  $R/bin/frontier-herald --rpc ${PUBLIC_RPC}\n  sleep 5`), /run-herald-w4\.sh: --rpc stands there 2 times/]]) {
     world(toml, loop); const r = await ask([], { args: RPC }); assert.deepEqual([r.code, r.screen, r.raw], [2, '', []]); assert.match(r.errors, why);

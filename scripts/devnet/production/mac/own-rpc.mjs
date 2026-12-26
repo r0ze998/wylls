@@ -127,10 +127,18 @@ export function unfit(F) {
   }
   return null;
 }
+/** What was prepared (rpc/next.json) → {url, header, gap, heraldGap}, or null: nothing. Throws, without a word of what stands in it, when it cannot be used. */
+export function preparedIn(F) {
+  let p; try { p = JSON.parse(fs.readFileSync(F.next, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; }
+  const why = p ? rpcProblem(p.url) : 'empty', key = /^[\w-]+: \S.*$/.test(p?.header ?? ''); // (Helius without its key in the address: then it is in the header)
+  if ((why && !(why === 'nokey' && key)) || (p.header !== null && !key) || ![p.gap, p.heraldGap].every((n) => Number.isInteger(n) && n > 0)) throw new Error('cannot be used');
+  return p;
+}
 /** The RPC of its own that was named before, prepared or in use → {url, header}, or null. */
 function named(F) {
   const read = (f) => { try { return fs.readFileSync(f, 'utf8').trim(); } catch { return null; } };
-  const next = read(F.next); if (next) { const { url, header } = JSON.parse(next); return { url, header }; }
+  let next = null; try { next = preparedIn(F); } catch { /* as if there were none: it is asked for anew */ }
+  if (next) return { url: next.url, header: next.header };
   const words = said('keeper', read(F.keeper)), url = addressIn('keeper', words), file = /"([^"]+)"/.exec(words.rpc_header_file ?? '')?.[1], header = file ? read(path.resolve(F.run, file)) : null;
   return isPublic(url) || (file && !header) ? null : { url, header };
 }

@@ -166,7 +166,7 @@ export async function main(argv, io = {}) {
 }
 
 /** What a person types to put the RPC in place, for the folder this was started in. */
-function commandLine(verb, o) {
+export function commandLine(verb, o) {
   const file = fileURLToPath(new URL('./mac/mac-rpc.mjs', import.meta.url)), near = path.relative(process.cwd(), file), q = (p) => (/^[\w./-]+$/.test(p) ? p : `'${p}'`);
   return `node ${q(near.startsWith('..') ? file : near)} ${verb} --world ${o.world}${o.run ? ` --run ${q(o.run)}` : ''}${o.en ? ' --en' : ''}`;
 }
