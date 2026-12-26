@@ -14,11 +14,11 @@ import { readFileSync } from 'node:fs';
 import { createHeadlessMatch } from '../mcp/headless-match.mjs';
 import { adviceOf } from '../demo/src/demoadvice.mjs';
 import { createGuess } from '../demo/src/guesspin.mjs';
-import { startCan, startRow, TEXT } from '../demo/src/goalhud.mjs';
+import { ordersBackOf, startCan, startRow, TEXT } from '../demo/src/goalhud.mjs';
 import * as N from '../demo/src/nextbtn.mjs';
 import { pactCardModel } from '../demo/src/warpact-hud.mjs';
 import { setTurnTerms, setWarLeft } from '../../permutation-server/web/frontier/clock.mjs';
-import { failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
+import { failureText, setOrdersBack } from '../../permutation-server/web/frontier/fi18n.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 
 const NAMES = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'], name = n => NAMES[n] ?? String(n);
@@ -127,6 +127,27 @@ test('a refused order says the truth in the War: no more come in this match; els
     setTurnTerms(false);
     assert.equal(failureText(r), day, 'no war');
   } finally { setTurnTerms(false); setWarLeft(() => null); setLang('ja'); }
+});
+
+test('a refused march says it too: its answer comes without the turns, so the page asks what the relay last said of its allowance', () => {
+  // (seen on the built page, 2026-12-26: "Not sent yet. … You can send more when the game day rolls over." on the order card, of a war the day outlasts)
+  const G = 1_700_000_000, FS = { quota: { left: 0, resetsAt: G + 86_400 }, clock: { genesisTs: G }, nowBell: 95 };
+  assert.equal(ordersBackOf(FS), 49, 'the game day has 144 turns');
+  for (const no of [null, {}, { ...FS, quota: null }, { ...FS, quota: { left: 0 } }, { ...FS, clock: null }, { ...FS, nowBell: null }]) assert.equal(ordersBackOf(no), null, JSON.stringify(no));
+  const march = { ok: false, step: 'sent', code: 'QuotaExceeded', error: 'used up', attempts: 1 }, war = 'この戦争で送れる操作の回数を使い切りました。科学・隊商・協定・投票は、まだできます。', day = '今日送れる操作の回数を使い切りました。ゲーム内の日付が変わると、また送れます。';
+  try {
+    setTurnTerms(true); setWarLeft(() => 23);
+    assert.equal(failureText(march), day, 'a page that was told nothing');
+    setOrdersBack(() => ordersBackOf(FS));
+    assert.equal(failureText(march), war);
+    assert.equal(failureText({ ...march, turns: 9 }), day, 'the answer\'s own turns come first');
+    setWarLeft(() => 60);
+    assert.equal(failureText(march), day, 'a day that turns within the war');
+    setWarLeft(() => 23); setTurnTerms(false);
+    assert.equal(failureText(march), day, 'no war');
+  } finally { setTurnTerms(false); setWarLeft(() => null); setOrdersBack(() => null); }
+  // the demo's page tells it, and nothing else does
+  assert.match(readFileSync(new URL('../demo/src/goalhud.mjs', import.meta.url), 'utf8'), /setOrdersBack\(\(\) => ordersBackOf\(FS\)\);/);
 });
 
 test('the words fit a phone\'s two lines in both languages, for every reason', () => {
