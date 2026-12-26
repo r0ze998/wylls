@@ -80,7 +80,7 @@ const TOOLS = [
       } } },
     } } },
   { name: 'send_diplomacy', description: 'One diplomatic action, the same fixed choices the page uses. An alliance offer requires share_pct 20, 35 or 50. say takes a phrase number 1 to 12, never text. '
-      + '{op:offer,to,kind:ally,share_pct} {op:offer,to,kind:truce} {op:joint,to,castle,arriveTurn} (castle: the nation whose castle it is; with an ally, at least diplomacy.rules.jointLead turns ahead) {op:accept,offer} {op:decline,offer} (offer: the id in diplomacy.offersToYou) {op:extend,to} {op:betray,to} {op:gift,to,troops,goods} {op:say,phrase,to} {op:vote,to} (whom to exile, while diplomacy.exileVote.open).',
+      + '{op:offer,to,kind:ally,share_pct} {op:offer,to,kind:truce} {op:joint,to,castle,arriveTurn} (castle: the nation whose castle it is; with an ally, at least diplomacy.rules.jointLead turns ahead) {op:accept,offer} {op:decline,offer} (offer: the id in diplomacy.offersToYou) {op:extend,to} {op:betray,to} {op:gift,to,troops,goods} {op:say,phrase,to} {op:vote,to} (whom to exile, while diplomacy.exileVote.open: the nation with the most votes, 3 at least, is exiled for 10 turns; it defends at 80 percent, and a pact with it may be broken without the traitor\'s mark).',
     inputSchema: { type: 'object', additionalProperties: false, required: ['requestId', 'turn', 'action'], properties: {
       requestId: { type: 'string', pattern: '^[A-Za-z0-9._:-]{8,100}$' },
       turn: { type: 'integer', minimum: 0, maximum: 80 },
