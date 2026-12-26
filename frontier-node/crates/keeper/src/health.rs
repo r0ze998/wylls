@@ -416,9 +416,10 @@ pub struct Funding {
     /// back two days later, all at once).
     pub float: u64,
     /// Turns that are over and not settled (the last one apart, which is
-    /// being settled), what they cost before the days below begin, and how
-    /// much of that comes back once they are archived.
-    pub behind: u32,
+    /// being settled; `None`: no Province is known yet), what they cost
+    /// before the days below begin, and how much of that comes back once
+    /// they are archived.
+    pub behind: Option<u32>,
     pub gap: u64,
     pub gap_back: u64,
     /// 0 when the money ends before those turns are settled.
@@ -524,7 +525,7 @@ impl Funding {
     fn gap_words(&self) -> String {
         format!(
             "the {} turns behind cost about {} SOL first ({} of it comes back once they are archived)",
-            self.behind,
+            self.behind.unwrap_or(0),
             sol(self.gap),
             sol(self.gap_back),
         )
@@ -556,8 +557,12 @@ impl Funding {
                 (now - self.unpaid_since.unwrap_or(now)).max(0) / 60,
             ));
         }
-        if self.behind > fclient::settling::LATE_TURNS {
-            s.push_str(&format!("; {}", self.gap_words()));
+        match self.behind {
+            Some(b) if b > fclient::settling::LATE_TURNS => {
+                s.push_str(&format!("; {}", self.gap_words()));
+            }
+            None => s.push_str("; no Province is known yet: turns behind are not in this"),
+            _ => {}
         }
         if m.short_by() > 0 {
             s.push_str(&format!(
@@ -799,12 +804,14 @@ impl Health {
                 *b += cost.held / w.regions.max(1) * anchors;
             }
         }
-        let behind = self
-            .settling
-            .as_ref()
-            .map_or(0, |s| s.lag().saturating_sub(1));
-        let gap_back = u64::from(behind) * cost.held;
-        let gap = (u64::from(behind).saturating_mul(good)).saturating_add(gap_back);
+        let behind = match &self.settling {
+            Some(s) => Some(s.lag().saturating_sub(1)),
+            // (a season that has not begun has none)
+            None => w.genesis.is_some_and(|g| r.now < g).then_some(0),
+        };
+        let turns = u64::from(behind.unwrap_or(0));
+        let gap_back = turns * cost.held;
+        let gap = turns.saturating_mul(good).saturating_add(gap_back);
         let rest = r.money.usable().checked_sub(gap);
         let cost = TurnCost { good, ..cost };
         let (turns, float) = lasts(rest.unwrap_or(0), cost, &back, gap_back);
@@ -1358,7 +1365,7 @@ mod tests {
             f.money.funders = pool(4, each, 0, reserve);
             h.beat(f);
             let f = h.funding.as_ref().unwrap();
-            assert_eq!((f.behind, f.level), (299, want), "{f:?}");
+            assert_eq!((f.behind, f.level), (Some(299), want), "{f:?}");
         }
     }
 
@@ -1505,7 +1512,7 @@ mod tests {
                         f.days_left
                     );
                 }
-                let caught_up = said.iter().find(|s| s.1.behind == 0).unwrap();
+                let caught_up = said.iter().find(|s| s.1.behind == Some(0)).unwrap();
                 short += u32::from(caught_up.1.days_left < 2.0);
             }
         }
@@ -1531,18 +1538,18 @@ mod tests {
                     p.start_again();
                 }
                 assert!(p.turn(t, 12));
-                assert!(p.h.funding.as_ref().unwrap().behind > 300);
+                assert!(p.h.funding.as_ref().unwrap().behind > Some(300));
                 // (the last 64 lines are kept)
                 let left = |l: &&String| l.contains("left the keeper's wallets");
                 assert_eq!(p.h.lines.iter().find(left), None, "in turn {t}");
             }
             let (end, said) = p.until_empty(1_840, 12);
-            assert_eq!(said.last().unwrap().1.behind, 0);
+            assert_eq!(said.last().unwrap().1.behind, Some(0));
             for (turn, f) in said {
                 let left = f64::from(end - turn) / 144.0;
                 assert!(
                     (f.days_left - left).abs() <= 0.05 * left + 0.1,
-                    "in turn {turn} of {end}, {} behind: {} days, really {left}",
+                    "in turn {turn} of {end}, {:?} behind: {} days, really {left}",
                     f.behind,
                     f.days_left
                 );
@@ -1558,7 +1565,7 @@ mod tests {
         let mut p = Purse::new(15 * S, cost().good, 1_000);
         assert!(p.turn(1_761, 0));
         let f = p.h.funding.clone().unwrap();
-        assert_eq!((f.level, f.behind), (Level::Critical, 760));
+        assert_eq!((f.level, f.behind), (Level::Critical, Some(760)));
         assert_eq!(f.days_left, 0.0);
         let line = p.h.lines.back().unwrap();
         let gap = "the 760 turns behind cost about 23.557 SOL first (17.034 of it comes back once they are archived)";
@@ -1576,6 +1583,17 @@ mod tests {
         // Without it the turns stop before they have caught up.
         let (end, _) = p.until_empty(1_762, 12);
         assert!(end - p.next > 100, "{} behind at the end", end - p.next);
+        // A keeper that knows no Province yet does not say "0 behind", ...
+        let mut h = health();
+        h.beat(facts(Money::default(), 5));
+        let v = h.funding.as_ref().unwrap().json();
+        assert!(v["turns_behind"].is_null(), "{v}");
+        let line = h.lines.back().unwrap();
+        assert!(line.contains("no Province is known yet"), "{line}");
+        // ... but a season that has not begun has none.
+        h.world.genesis = Some(600);
+        h.beat(facts(Money::default(), 10));
+        assert_eq!(h.funding.as_ref().unwrap().behind, Some(0));
     }
 
     /// The herald reads it as another user, whatever the keeper's umask is.
