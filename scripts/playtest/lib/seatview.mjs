@@ -4,6 +4,7 @@
 // ruler's character, no seed, no other nation's stores). READ ONLY. PURE of files and network: the tree's modules are
 // handed in (`M`: scripts/playtest/seat.mjs).
 import { NATION_NAMES as N } from './record.mjs';
+import { createCard } from './seatcard.mjs';
 import { BUILDING, HELP, PATH, RESOURCE, TECH, TIER, UNIT } from './seatwords.mjs';
 
 const NATIONS = [0, 1, 2, 3, 4, 5];
@@ -19,7 +20,16 @@ const priced = cost => whole(cost).map((c, i) => (c ? `${c} ${RESOURCE[i]}` : nu
 
 /** `{live, seat, M, armies, dests, going}` → the reader. `armies`: host id → its number; `dests`: host id → where it was sent, in words; `going`: the same as `{p, q, tile, arriveTurn}`. */
 export function createView({ live, seat, M, armies, dests, going = new Map() }) {
-  const { RULES: R, PE, WAR, GEO, PA, TILES } = M;
+  const { RULES: R, PE, WAR, GEO, PA, TILES } = M, card = createCard(M), stood = {};
+  /**
+   * What the page's next-step button says. `followed`: an order of the player's went to the nation it names since the last
+   * turn. (The steps that come from the page's own lists — its guide, its to-do items, the world's advice — are left out on
+   * every tree: the seat has no such list.)
+   */
+  function suggestion(followed = false) {
+    const g = live.goal(), steps = M.NEXT.nextSteps(g, { joined: true, name: n => N[n] });
+    return (M.NEXT.standDown ? M.NEXT.standDown(steps, stood, g.turn, followed) : steps)[0];
+  }
   const now = () => { const s = live.summary(), g = s.goal; return { s, g, me: s.me, b: s.turn, T: s.turn - g.posted, posted: g.posted }; };
   const cost = g => g.war?.rules?.departStamina ?? 74;
 
@@ -125,7 +135,7 @@ export function createView({ live, seat, M, armies, dests, going = new Map() }) 
     if (offers.length) out.push('OFFERS TO YOU', ...offers.map(o => `  #${o.id} ${offerWords(o, x)}`));
     const mine = g.pact.pacts.filter(p => p.a === seat || p.b === seat);
     if (mine.length) out.push(`PACTS    ${mine.map(p => pactWords(p, x)).join(' · ')}`);
-    const step = M.NEXT.nextSteps(g, { joined: true, name: n => N[n] })[0];
+    const step = suggestion();
     if (step && step.kind !== 'watch') out.push(`THE GAME SUGGESTS  "${step.label.en}"`);
     return out.join('\n');
   }
@@ -141,8 +151,8 @@ export function createView({ live, seat, M, armies, dests, going = new Map() }) 
   }
   const offerWords = (o, { posted }) => (o.kind === 'ally' ? `${N[o.from]} offers an ALLIANCE: ${o.share ?? '?'}% of the prize goes to the ally if one of you wins` : o.kind === 'truce' ? `${N[o.from]} offers a TRUCE` : `${N[o.from]} asks for a JOINT ATTACK on ${N[o.castle]} castle, arriving on turn ${o.arrive - posted}`) + ` (answer by turn ${o.expires - posted})`;
   function pactWords(p, { g, b }) {
-    const o = p.a === seat ? p.b : p.a, left = p.left ?? p.end - b, ask = p.kind === 'ally' && left <= (g.pact.rules?.extendAsk ?? 3) && !p.extend.includes(seat);
-    return `#${p.id} ${p.kind === 'ally' ? `ally of ${N[o]} (${p.share ?? '?'}% share)` : `truce with ${N[o]}`}, ${s1(left, 'turn')} left${ask ? ' — extend it now or it ends' : ''}`;
+    const o = p.a === seat ? p.b : p.a, left = p.left ?? p.end - b, due = p.kind === 'ally' && left <= (g.pact.rules?.extendAsk ?? 3), end = due ? card.pactEnd(g, p, o, left) ?? (p.extend.includes(seat) ? null : 'extend it now or it ends') : null;
+    return `#${p.id} ${p.kind === 'ally' ? `ally of ${N[o]} (${p.share ?? '?'}% share)` : `truce with ${N[o]}`}, ${s1(left, 'turn')} left${end ? ` — ${end}` : ''}`;
   }
 
   // ---------------------------------------------------------------- the cards
@@ -152,10 +162,14 @@ export function createView({ live, seat, M, armies, dests, going = new Map() }) 
       const home = { p: me.village[0], q: me.village[1] }, lots = live.plots?.() ?? {}, stood = lots.plots ?? [];
       out.push(`  standing or being built: ${list(stood.map(p => `${BUILDING[p.item] ?? '?'}${(p.copies?.length ?? 1) > 1 ? ` level ${p.copies.length}` : ''}`), 'nothing yet')}`, 'TO BUILD (on the best free tile):');
       const gives = i => { const base = [['food', 12], ['wood', 10], ['stone', 8], ['ore', 6], ['gold', 6], ['science', 3]][i]; const best = Math.max(0, ...(lots.options?.[i] ?? []).map(t => t.bonus ?? 0)); return base ? `+${per(base[1] + best)} ${base[0]} a turn on its best tile` : i === 6 ? 'harder to take the village' : 'more production, room and slots'; };
+      // (the queue is serial: a newer page counts the wait for what is already being built, and says so while a slot is free)
+      const line = M.WAITS && st.k ? st.k.queue.filter(z => z && z.kind) : [], wait = Math.max(0, ...line.map(z => z.doneAt - live.now()));
+      const took = secs => { const k = Math.max(1, Math.ceil((secs + wait) / R.BELL_SECS)); return !wait ? s1(k, 'turn') : k > x.g.war.rules.matchBells - x.T ? 'after this war' : `in ${s1(k, 'turn')}`; };
+      if (wait && line.length < slots) out.push('  Times include the wait for what is already being built.');
       for (let item = 0; item <= 7; item++) {
         const o = st.k ? R.buildOrder(structuredClone(st.k), item, seat) : { error: '?' }, dry = live.order('Build', { item, dry: true }, home);
         const secs = o.error ? null : item < 6 && !stood.length ? 60 : o.secs;   // (the first building of all is done in a turn)
-        out.push(`  ${BUILDING[item].padEnd(11)}${o.error ? '' : `${priced(o.cost)}; ${s1(Math.max(1, Math.ceil(secs / R.BELL_SECS)), 'turn')}; `}${gives(item)} — ${dry.ok ? 'possible now' : `not now: ${short(o.cost, st.have) || M.refused(dry)}`}`);
+        out.push(`  ${BUILDING[item].padEnd(11)}${o.error ? '' : `${priced(o.cost)}; ${took(secs)}; `}${gives(item)} — ${dry.ok ? 'possible now' : `not now: ${short(o.cost, st.have) || M.refused(dry)}`}`);
       }
       out.push('TO TRAIN (per 100; at once, into the reserve):');
       for (let u = 0; u <= 6; u++) {
@@ -183,6 +197,7 @@ export function createView({ live, seat, M, armies, dests, going = new Map() }) 
       }
       for (const a of g.arriving ?? []) out.push(`  ! ${a.nation === seat ? 'Your army' : `An army of ${N[a.nation]}`} has arrived at ${N[g.castles.find(c => c.p === a.p && c.q === a.q)?.nation]} castle (turn ${a.bell - x.posted}): the fight is decided two turns after the arrival`);
       if (g.war?.guardsLeft !== true && x.T < (g.war?.rules?.guardsLeaveAt ?? 40)) out.push(`  Every castle's own guard leaves it on turn ${g.war.rules.guardsLeaveAt}.`);
+      out.push(...card.castles(g).map(w => `  ${w}`));
       return out;
     },
     science() {
@@ -193,7 +208,7 @@ export function createView({ live, seat, M, armies, dests, going = new Map() }) 
     work() {
       const x = now(), { g } = x, e = g.economy, road = e.roads?.find(r => r.own), st = stores(x.me);
       const out = [`THE GREAT WORK (win: be the first to deliver ${e.rules.cost.map((c, i) => `${c} ${e.materials[i]}`).join(', ')} by caravan)`, `  built: ${e.sites.map(s => `${who(s.nation)} ${pct(s.share)}`).join(', ')}`,
-        `  you still need ${list(e.lack.map((k, i) => (k > 0 ? `${k} ${e.materials[i]}` : null)).filter(Boolean), 'nothing')}; you have ${st.have[1]} wood, ${st.have[2]} stone, ${st.have[5]} gold`, `  one caravan carries ${e.rules.capacity} in all; on the road now: ${e.onRoad} of ${e.rules.maxOnRoad}${road ? `; the way takes ${s1(road.turns, 'turn')}` : ''}`];
+        `  you still need ${list(e.lack.map((k, i) => (k > 0 ? `${k} ${e.materials[i]}` : null)).filter(Boolean), 'nothing')}; you have ${st.have[1]} wood, ${st.have[2]} stone, ${st.have[5]} gold`, `  one caravan carries ${e.rules.capacity} in all; on the road now: ${e.onRoad} of ${e.rules.maxOnRoad}${road ? `; the way takes ${s1(road.turns, 'turn')}` : ''}${card.nextRoad(g, 'economy')}`];
       for (const b of road?.blocked ?? []) out.push(`  YOUR ROAD IS BLOCKED: ${b.troops} troops of ${N[b.nation]} stand on it. A caravan sent now is taken. → march <army#> to road`);
       out.push('  → caravan');
       return out;
@@ -204,13 +219,14 @@ export function createView({ live, seat, M, armies, dests, going = new Map() }) 
       // (the page tells the marker's holder, and nobody else, which armies march on it: goalhud.mjs expInboundRow)
       const legs = (e.legs ?? []).length, by = standing(k), direct = reach(homeOf(x.me), k), coming = e.holder === seat ? (e.inbound ?? []).filter(i => i.moving !== false) : [];
       return [`THE EXPEDITION (win: stand alone on the unexplored marker with ${e.rules.minTroops} troops or more for ${e.rules.holdBells} turns in a row)`, `  the marker is ${far(homeOf(x.me), k)} tiles from your village (${direct.ok ? `one march of ${s1(direct.turns, 'turn')}` : legs > 1 ? `${legs} marches: "march <army#> to marker" goes to the next stop` : 'too far for one march: go in legs, by tile'}); it is held by ${e.holder === null ? 'nobody' : `${who(e.holder)}, ${e.held} of ${e.rules.holdBells} turns`}`,
-        `  standing there: ${sees(k, x) ? list([...by].map(([n, t]) => `${t} troops of ${who(n)}`), 'nobody') : 'out of sight'}${coming.length ? `; marching on it: ${coming.map(i => `${N[i.nation]} ${i.troops}${Number.isInteger(i.arrive) ? `, arriving turn ${i.arrive - x.posted}` : ''}`).join('; ')}` : ''}`];
+        `  standing there: ${sees(k, x) ? list([...by].map(([n, t]) => `${t} troops of ${who(n)}`), 'nobody') : 'out of sight'}${coming.length ? `; marching on it: ${coming.map(i => `${N[i.nation]} ${i.troops}${Number.isInteger(i.arrive) ? `, arriving turn ${i.arrive - x.posted}` : ''}`).join('; ')}` : ''}`, ...card.marker(x.g).map(w => `  ${w}`)];
     },
     council() {
-      const x = now(), d = x.g.diplomacy, st = stores(x.me), m = ['food', 'wood', 'stone', 'ore', 'gold'];
-      return [`THE WORLD COUNCIL (win: be chosen ${d.rules.needStreak} times in a row; it takes the votes of ${d.rules.needVotes} of the other five)`, `  next meeting: ${d.nextSession !== null && d.nextSession !== undefined ? `turn ${d.nextSession - x.posted}` : 'not set'}; it meets every ${d.rules.sessionEvery} turns; last chosen: ${d.streak ? `${who(d.streak.nation)}, ${s1(d.streak.count, 'time')} in a row` : 'nobody'}`,
+      const x = now(), d = x.g.diplomacy, st = stores(x.me), m = ['food', 'wood', 'stone', 'ore', 'gold'], { none, closed } = card.council(x.g);
+      if (closed) return ['THE WORLD COUNCIL', ...closed.map(w => `  ${w}`)];
+      return [`THE WORLD COUNCIL (win: be chosen ${d.rules.needStreak} times in a row; it takes the votes of ${d.rules.needVotes} of the other five)`, `  ${none ? `${none} Last` : `next meeting: ${d.nextSession !== null && d.nextSession !== undefined ? `turn ${d.nextSession - x.posted}` : 'not set'}; it meets every ${d.rules.sessionEvery} turns; last`} chosen: ${d.streak ? `${who(d.streak.nation)}, ${s1(d.streak.count, 'time')} in a row` : 'nobody'}`,
         `  if it met now, ${votes(d, seat)} of 5 nations would vote for you (${d.rules.needVotes} needed)${NATIONS.filter(n => n !== seat && votes(d, n)).map(n => `; for ${N[n]} ${votes(d, n)}`).join('')}: ${Object.entries(d.leaning).filter(([n]) => Number(n) !== seat).map(([n, v]) => `${N[n]} → ${v === null ? 'nobody' : who(v)}`).join(', ')}`, `  what they think of you: ${Object.entries(d.opinions).map(([n, v]) => `${N[n]} ${v >= 0 ? '+' : ''}${v}`).join(', ')}`,
-        `  they ask for aid (it raises what they think of you, and gives you favour; your aid caravans on the road: ${(d.caravans ?? []).filter(c => c.from === seat).length} / ${d.rules.maxOnRoad}):`, ...(d.requests.filter(r => r.lack > 0 && r.nation !== seat).map(r => `    #${r.id} ${N[r.nation]} needs ${r.lack} ${m[r.mat]} (you have ${st.have[[0, 1, 2, 3, 5][r.mat]]}), ${r.turns === null ? 'no road' : `${s1(r.turns, 'turn')} away`}, until turn ${r.until - x.posted}`)),
+        `  they ask for aid (it raises what they think of you, and gives you favour; your aid caravans on the road: ${(d.caravans ?? []).filter(c => c.from === seat).length} / ${d.rules.maxOnRoad}${card.nextRoad(x.g, 'diplomacy')}):`, ...(d.requests.filter(r => r.lack > 0 && r.nation !== seat).map(r => `    #${r.id} ${N[r.nation]} needs ${r.lack} ${m[r.mat]} (you have ${st.have[[0, 1, 2, 3, 5][r.mat]]}), ${r.turns === null ? 'no road' : `${s1(r.turns, 'turn')} away`}, until turn ${r.until - x.posted}`)),
         `  wars you could mediate: ${list(d.wars.filter(w => w.a !== seat && w.b !== seat).map(w => `${N[w.a]}–${N[w.b]}`))}`, `  your favour: ${d.favour[seat]} (${d.rules.favourPerVote} buy one vote, ${d.rules.maxSpend} a meeting at most); your vote: ${d.pledge?.vote === null || d.pledge?.vote === undefined ? 'nobody' : who(d.pledge.vote)}`];
     },
     nations() {
@@ -222,7 +238,7 @@ export function createView({ live, seat, M, armies, dests, going = new Map() }) 
         out.push(`  ${N[n]}: kept ${r && r.matches ? `${r.rate}% of alliances in ${r.matches} matches` : 'no record yet'}${mark}${g.pact.exiled?.nation === n ? ', EXILED' : ''}; ${list(ties, 'no pacts')}; you may: ${list(can, 'nothing')}${no.length ? ` (${no.join('; ')})` : ''}`);
       }
       const ev = g.pact.exileVote;
-      out.push(`  Alliances open on turn ${g.pact.allyFrom ?? 10}; the last bell, turn ${g.pact.lastBell ?? 60}, ends every pact. Exile vote: ${ev?.at !== null && ev?.at !== undefined ? `turn ${ev.at - x.posted}, your vote: ${ev.mine === null || ev.mine === undefined ? 'none' : N[ev.mine]}` : 'over'}.`);
+      out.push(`  Alliances open on turn ${g.pact.allyFrom ?? 10}; the last bell, turn ${g.pact.lastBell ?? 60}, ends every pact. Exile vote: ${ev?.at !== null && ev?.at !== undefined ? `turn ${ev.at - x.posted}, your vote: ${ev.mine === null || ev.mine === undefined ? 'none' : N[ev.mine]}` : 'over'}.${ev?.at !== null && ev?.at !== undefined && ev.at >= b ? card.exile(g) : ''}`);
       out.push(`  Phrases for "say": ${PE.PHRASES.en.map((p, i) => `${i + 1} ${p}`).join(', ')}`);
       if (T < 1) out.push('  (Nobody talks to you before the match is under way.)');
       return out;
@@ -259,5 +275,5 @@ export function createView({ live, seat, M, armies, dests, going = new Map() }) 
     const m = /^(?:tile )?(-?\d+) ?, ?(-?\d+) ?, ?(\d+)$/.exec(w);
     return m ? { p: Number(m[1]), q: Number(m[2]), tile: Number(m[3]), name: `tile ${m[1]},${m[2]},${m[3]}` } : `no such place: ${word}`;
   }
-  return { now, glance, look, placeOf, place, onWay, outlook, reach, arrivalTaken, shielded };
+  return { now, glance, suggestion, look, placeOf, place, onWay, outlook, reach, arrivalTaken, shielded };
 }

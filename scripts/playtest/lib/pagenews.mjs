@@ -25,6 +25,13 @@ export function createPageNews({ live, seat, M, armies, going = new Map(), place
   let before = copy(live.goal());
   // (pathEvents gives the last deliveries each time it is asked: those from before this moment are old news)
   const told = new Set(M.pathEvents(before, before).map(e => e.key));
+  /** The offers of the player's or to it that nobody answered in time, by a page that has a word for that (an older one said of them that a pact had run out). */
+  const lapsed = g => (M.PACTS?.endWord ? (g.pact?.log ?? []).filter(x => x.kind === 'expire' && x.offer !== undefined && x.pact === undefined && (x.a === seat || x.b === seat)) : []);
+  for (const x of lapsed(before)) told.add(`lapse:${x.offer}`);
+  /** Notices that a person stops at though they are no warning. */
+  const STOPS = new Set(['captured', 'retaken', 'held', 'stoodHeld', 'endgame']);
+  /** Where and when a battle was told of (`p,q,tile:turn`). */
+  const fights = new Set();
   let seq = Math.max(-1, ...live.records(-1).map(r => r.seq));
   const nation = n => (n === seat ? 'you' : N[n] ?? 'barbarians');
   /**
@@ -36,7 +43,8 @@ export function createPageNews({ live, seat, M, armies, going = new Map(), place
 
   /** A march of the player's that the world turned back before any battle: all the page says is that the clash there is resolved, and that its report could not be read. */
   function unread(r) {
-    const to = r.kind === SETTLED && r.fields.outcome === ROUTED ? going.get(String(r.fields.host_id)) : null;
+    // (a newer page tells such a march by a notice of its own, with what it lost and why)
+    const to = r.kind === SETTLED && r.fields.outcome === ROUTED && !M.TEXT?.warnRouted ? going.get(String(r.fields.host_id)) : null;
     return to ? [{ turn: to.arriveTurn, text: `The clash at ${placeAt(to.p, to.q, to.tile)} is resolved (arrivals of turn ${to.arriveTurn}). Its report could not be read. This does not mean there was no clash`, stop: true }] : [];
   }
   /** The turns the world has judged in `records`, province by province, as the page draws its battle report. */
@@ -84,6 +92,7 @@ export function createPageNews({ live, seat, M, armies, going = new Map(), place
     const g = copy(live.goal()), records = live.records(seq), list = scenes(records), posted = g.posted;
     seq = Math.max(seq, ...records.map(r => r.seq));
     const out = [...list.flatMap(x => own(x, posted)), ...records.flatMap(unread)];
+    for (const x of list) if (x.fought) for (const t of x.scene.tiles) fights.add(`${x.p},${x.q},${t.idx}:${x.bell}`);
     // (the castles the player holds that were fought on: the page's attackedNow)
     const FS = { provinces: { get: k => { const [p, q] = k.split(',').map(Number); return { bell: Infinity, province: live.province(p, q) }; } } }, attacked = [];
     for (const { p, q, bell, arrived, fought } of list) if (fought && arrived) for (const c of g.castles) {
@@ -93,7 +102,15 @@ export function createPageNews({ live, seat, M, armies, going = new Map(), place
     const war = b => (Number.isInteger(b) ? b - posted : b), once = key => !told.has(key) && !!told.add(key);
     // (a notice on the page carries a stamp with its turn; its words leave the turn out where the stamp says it)
     const dated = (text, t) => (Number.isInteger(t) && !new RegExp(`\\bturn ${t}\\b`, 'i').test(text) ? `${cap(text)} (turn ${t})` : cap(text));
-    for (const a of M.goalAlerts(before, g, attacked)) if (once(a.key)) out.push({ turn: war(a.bell), text: dated(M.alertNotice({ ...a, bell: war(a.bell), ...(a.arrive === undefined ? {} : { arrive: war(a.arrive) }) }, null).words.en, war(a.bell)), stop: M.WARNING(a) || a.kind === 'captured' || a.kind === 'retaken' });
+    // (what became of the player's own army where it stood is in the battle's report above; of a castle's guard only the notice tells)
+    const reported = a => (a.kind === 'stoodLost' || a.kind === 'stoodHeld') && a.stood.every(x => x.mine && fights.has(`${x.at.p},${x.at.q},${x.at.tile}:${x.bell}`));
+    const canMarch = !!(M.adviceOf && live.advice?.(M.adviceOf)?.march?.ok);
+    for (const a of M.goalAlerts(before, g, attacked, { canMarch })) if (once(a.key) && !reported(a)) out.push({ turn: war(a.bell), text: dated(M.inMatch(g, () => M.alertNotice(a, null).words.en), war(a.bell)), stop: M.WARNING(a) || STOPS.has(a.kind) });
+    for (const x of lapsed(g)) {
+      const w = M.PACTS.endWord(g.pact.log, x, seat), other = x.a === seat ? x.b : x.a;
+      // (that nation asks again already: the end of its older offer would read as the end of the one that stands)
+      if (once(`lapse:${x.offer}`) && !(w === 'lapseTheirs' && g.pact.offers.some(o => o.from === other && o.to === seat))) out.push({ turn: war(x.bell), text: dated(M.PACTS.TEXT.en.log[w](N[other], {}), war(x.bell)), stop: false });
+    }
     for (const e of M.pathEvents(before, g)) if (e.mine && !e.key.startsWith('eco:t:') && once(e.key)) out.push({ turn: war(e.bell), text: dated(e.words.en, war(e.bell)), stop: false });
     before = g;
     return out.sort((a, b) => a.turn - b.turn);

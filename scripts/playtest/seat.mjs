@@ -20,6 +20,7 @@ import { parseArgs } from 'node:util';
 import { base, NATION_NAMES as N } from './lib/record.mjs';
 import { HELP, NOTE, parse, PATH, refusedText, split } from './lib/seatwords.mjs';
 import { createPageNews } from './lib/pagenews.mjs';
+import { inMatchOf } from './lib/seatcard.mjs';
 import { newsOf, who } from './lib/seatevents.mjs';
 import { createView } from './lib/seatview.mjs';
 import { playersText, summarize } from './lib/report.mjs';
@@ -35,7 +36,7 @@ const USAGE = 'node scripts/playtest/seat.mjs new|do|tool|finish|collect <game> 
 if (!at || !['new', 'do', 'tool', 'finish', 'collect'].includes(cmd)) die(USAGE);
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** The chair itself is part of what was played: its digest goes into the set. */
-const chair = () => { const h = createHash('sha256'); for (const f of ['seat.mjs', 'lib/pagenews.mjs', 'lib/seatevents.mjs', 'lib/seatwords.mjs', 'lib/seatview.mjs']) h.update(readFileSync(join(HERE, f))); return h.digest('hex'); };
+const chair = () => { const h = createHash('sha256'); for (const f of ['seat.mjs', 'lib/pagenews.mjs', 'lib/seatcard.mjs', 'lib/seatevents.mjs', 'lib/seatwords.mjs', 'lib/seatview.mjs']) h.update(readFileSync(join(HERE, f))); return h.digest('hex'); };
 const file = dir => join(resolve(dir), 'game.json');
 const load = dir => { if (!existsSync(file(dir))) die(`no game in ${dir}`); return JSON.parse(readFileSync(file(dir), 'utf8')); };
 const save = (dir, g) => { writeFileSync(`${file(dir)}.tmp`, `${JSON.stringify(g, null, 1)}\n`); renameSync(`${file(dir)}.tmp`, file(dir)); };
@@ -48,8 +49,16 @@ async function modules(dir) {
   const [HM, G, GEO, K, W, PA, MASK, FC, MC, FM, CHRON, BATTLE, CODEC, BYTES, MARCH, OWNCLASH, WORDS, BANNERS] = await Promise.all(['permutation-gateway/mcp/headless-match.mjs', 'permutation-gateway/demo/src/goalhud.mjs', 'permutation-server/web/frontier/fgeo.mjs', 'permutation-gateway/screens/kernel.mjs', 'permutation-gateway/screens/world.mjs', 'permutation-gateway/screens/demopact.mjs', 'permutation-gateway/demo/src/warmask.mjs',
     'permutation-server/web/frontier/hud/forecast.mjs', 'permutation-server/web/frontier/hud/marchcard.mjs', 'permutation-server/web/frontier/fmarch.mjs',
     'permutation-gateway/demo/src/pathchron.mjs', 'permutation-server/web/frontier/people/battle.mjs', 'permutation-server/web/frontier/fcodec.mjs', 'permutation-server/web/sdk/bytes.mjs', 'permutation-server/web/frontier/screens/march.mjs', 'permutation-server/web/frontier/map/ownclash.mjs', 'permutation-server/web/frontier/fi18n.mjs', 'permutation-gateway/demo/src/warvisuals.mjs'].map(get));
-  const { goalAlerts, alertNotice, WARNING, castleClashTiles, castleGuards, tileFactions } = G;
-  return { ...X, X, HM, GEO, PA, goalAlerts, alertNotice, WARNING, castleClashTiles, castleGuards, tileFactions, pathEvents: CHRON.pathEvents, battleScene: BATTLE.battleScene, recordScene: OWNCLASH.recordScene, FATE_TEXT: WORDS.FATES, BANNER: BANNERS.WAR_TEXT.en, decode: CODEC.decode, bytes: BYTES.fromBase64, TEXT: G.TEXT.en, anyRule: g => G.anyRuleOf(G.cardModel(g), G.TEXT.en), K: K.kernel(), GENESIS: W.GENESIS_TS, RINGS: W.seasonRecord().rings.map(r => ({ ring: r.d, seed: r.seed })), rep: MASK.seatRep, refused: r => refusedText(r),
+  const { goalAlerts, alertNotice, WARNING, castleClashTiles, castleGuards, tileFactions, cardModel } = G;
+  // (what only a newer page has: its later words, the world's advice to its button, the pact card's word for an end)
+  const has = m => existsSync(join(resolve(dir), m)), later = m => (has(m) ? get(m) : null), [MATCH, PACTS, LATE, ADVICE] = await Promise.all([get('permutation-server/web/frontier/matchturn.mjs'), get('permutation-gateway/demo/src/warpact-hud.mjs'), later('permutation-gateway/demo/src/goalwords-late.mjs'), later('permutation-gateway/demo/src/demoadvice.mjs')]);
+  let words = null;
+  if (LATE) G.takeLateWords?.(small => (words = LATE.lateWords(small)));
+  // (the page says which buttons help an attacked castle; the seat has a command)
+  if (G.TEXT.en.inboundHelp) G.TEXT.en.inboundHelp = 'To help it, march an army of yours to that castle.';
+  // (whether the page's building cards count the wait for what is already being built: they say so in a line of their own)
+  const waits = readFileSync(join(resolve(dir), 'permutation-server/web/frontier/screens/holding.mjs'), 'utf8').includes('data-build-wait');
+  return { ...X, X, HM, GEO, PA, PACTS, cardModel, inMatch: inMatchOf(MATCH), notWon: words && (u => words.notWon(u, G.TEXT.en)), adviceOf: ADVICE?.adviceOf ?? null, WAITS: waits, goalAlerts, alertNotice, WARNING, castleClashTiles, castleGuards, tileFactions, pathEvents: CHRON.pathEvents, battleScene: BATTLE.battleScene, recordScene: OWNCLASH.recordScene, FATE_TEXT: WORDS.FATES, BANNER: BANNERS.WAR_TEXT.en, decode: CODEC.decode, bytes: BYTES.fromBase64, TEXT: G.TEXT.en, anyRule: g => G.anyRuleOf(G.cardModel(g), G.TEXT.en), K: K.kernel(), GENESIS: W.GENESIS_TS, RINGS: W.seasonRecord().rings.map(r => ({ ring: r.d, seed: r.seed })), rep: MASK.seatRep, refused: r => refusedText(r),
     FORECAST: (host, dest, depart, arrive, province, nation) => FC.forecast(K.kernel(), { host: { ...host, staminaValue: host.stamina, staminaBell: depart }, dest, departBell: depart, arriveBell: arrive, stance: 0, retreat: 'never' }, province, nation), ODDS: MC.forecastOdds, ODDS_BY_NUMBER: MC.oddsWord, AGAIN: MC.readyAgain, MARCH_COST: FM.setDepartStamina, SHIELDED: MARCH.destShieldedOf ?? null };
 }
 
@@ -59,16 +68,22 @@ async function open(g, M, watch = null) {
   // (`dests`: host id → the name of the place it was sent to; `going`: host id → {p, q, tile, arriveTurn}, its march)
   const armies = new Map(), dests = new Map(), going = new Map(), T = () => live.summary().turn - live.goal().posted;
   const number = () => { for (const h of live.summary().me?.hosts ?? []) if (!armies.has(h.id)) armies.set(h.id, armies.size + 1); };
+  let followed = false;
   const S = { live, port, armies, dests, going, T, number, news: null, view: createView({ live, seat: g.seat, M, armies, dests, going }) };
   S.call = async (tool, input) => {
+    // (a newer page's button lets a suggestion that nobody follows step back after some turns: it is read once every turn, and before an answer to it)
+    const asks = M.NEXT.standDown && tool === 'send_diplomacy' ? S.view.suggestion() : null;
     const r = tool === 'submit_orders' ? await port.submit(input) : tool === 'send_diplomacy' ? await port.diplomacy(input) : tool === 'place_deduction_pin' ? port.pin(input) : tool === 'get_match_events' ? await port.events(input) : tool === 'get_match_result' ? await port.result() : port.state(input);
     number();
     for (const x of (tool === 'submit_orders' && r?.applied) || []) { const o = input.orders[x.index]; if (o?.kind === 'march') going.set(o.host, { p: o.dest.p, q: o.dest.q, tile: o.dest.tile, arriveTurn: x.result?.arriveTurn }); }
     if (tool === 'submit_orders' && input.commit && r?.nextTurn !== undefined) watch?.look(live, live.summary());
+    if (Number.isInteger(asks?.nation) && r?.applied?.length && [input.action.to, input.action.counter].includes(asks.nation)) followed = true;
+    if (M.NEXT.standDown && tool === 'submit_orders' && input.commit) { S.view.suggestion(followed); followed = false; }
     return r;
   };
   watch?.look(live, live.summary());
   number();
+  if (M.NEXT.standDown) S.view.suggestion();
   // (the news of the next turn begins where the last one ended: orders sent since then are part of it)
   const last = g.calls.findLastIndex(c => c.tool === 'submit_orders' && c.input.commit), begin = () => { S.news = createPageNews({ live, seat: g.seat, M, armies, going, placeAt: (p, q, tile) => S.view.place({ province: [p, q], tile }, S.view.now()) }); };
   if (last < 0) begin();
@@ -151,7 +166,7 @@ if (cmd === 'do') {
         if (r.refused?.length) { out.push(refusedText(r.refused[0])); break; }
         const e = await S.port.events({ since: g.since, limit: 200 }), goal = S.live.goal();
         g.since = e.nextSince;
-        const is = mine(S), held = was.castles, page = S.news.since(), told = e.events.map(x => ({ x, t: newsOf(x, g.seat, M, held) })).filter(y => y.t), own = changes(was, is, S);
+        const is = mine(S), held = was.castles, page = S.news.since(), told = e.events.map(x => ({ x, t: newsOf(x, g.seat, M, held, goal.pact?.log) })).filter(y => y.t), own = changes(was, is, S);
         was = is;
         news.push(...page.map(x => x.text), ...told.map(y => y.t), ...own);
         if (goal.result) { g.end = S.T(); break; }

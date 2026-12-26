@@ -2,8 +2,10 @@
 // screen built from a stand-in world (lib/seatwords.mjs, lib/seatview.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as MATCH from '../../../permutation-server/web/frontier/matchturn.mjs';
 import { WAR_TEXT } from '../../../permutation-gateway/demo/src/warvisuals.mjs';
 import { createPageNews } from '../lib/pagenews.mjs';
+import { createCard, inMatchOf } from '../lib/seatcard.mjs';
 import { newsOf } from '../lib/seatevents.mjs';
 import { createView } from '../lib/seatview.mjs';
 import { BUILDING, buildingOf, HELP, nationOf, parse, refusedText, split, UNIT, unitOf, WHY } from '../lib/seatwords.mjs';
@@ -48,13 +50,14 @@ const asked = [];
 function sit(over = {}) {
   const N = [0, 1, 2, 3, 4, 5], me = { village: [0, 0, 1], tile: 7, nation: 2, tier: 0, reserve: [150, 0, 0, 0, 0, 0, 0, 0], stores: [100, 50, 20, 30, 0, 15, 4], perHour: [60, 30, 0, 0, 0, 6, 3], queue: [], walls: 0, garrison: 0,
     hosts: [{ id: 'a', unit: 0, troops: 200, province: [0, 0], tile: 7, state: 1, stamina: 120, readyBell: 100 }, { id: 'b', unit: 1, troops: 100, province: [4, 0], tile: 9, state: 1, stamina: 30, readyBell: 100 }], marches: [], ...over.me };
-  const goal = { posted: 100, need: 3, castles: N.map(n => ({ nation: n, p: n, q: 0, tile: 9, holder: n, since: 90 })), progress: [], rules: { holdBells: 24 }, war: { rules: { matchBells: 75, departStamina: 54, guardsLeaveAt: 40 } }, pact: { offers: [], pacts: [], rules: { extendAsk: 3 } }, science: { rules: { need: 3, cost: 54 } }, economy: { rules: {} }, exploration: { rules: { holdBells: 40 }, holder: null, held: 0 }, diplomacy: { rules: { needStreak: 2 } }, ...over.goal };
-  const live = { summary: () => ({ turn: over.turn ?? 110, me, goal }), now: () => 0, province: (p, q) => over.lands?.[`${p},${q}`] ?? (p === 4 && q === 0 ? { entries: [{ state: 1, tile: 9, faction: 4, troops: 110000 }, { state: 2, tile: 9, faction: 1, troops: 90000 }] } : { entries: [], camp: null }), testPlay: {} };
-  const M = { RULES: { MILLI: 1000, QUEUE_SLOTS: [2], BELL_SECS: 600, MAX_PATH_STEPS: 32, MIN_ARRIVAL_LEAD_BELLS: 2, STORAGE_CAP: [2000000], travelSecs: (f, s) => s }, PE: { threatsOf: () => over.threats ?? [], PHRASES: { en: [] } }, WAR: { pathFracs: () => [{ path: 'science', frac: 0, k: 0 }] }, NEXT: { nextSteps: () => [{ kind: 'pact', label: { en: 'Ally with Aster?' } }] },
+  const goal = { posted: 100, turn: over.turn ?? 110, need: 3, castles: N.map(n => ({ nation: n, p: n, q: 0, tile: 9, holder: n, since: 90 })), progress: [], rules: { holdBells: 24 }, war: { rules: { matchBells: 75, departStamina: 54, guardsLeaveAt: 40 } }, pact: { offers: [], pacts: [], rules: { extendAsk: 3 } }, science: { rules: { need: 3, cost: 54 } }, economy: { rules: {} }, exploration: { rules: { holdBells: 40 }, holder: null, held: 0 }, diplomacy: { rules: { needStreak: 2 } }, ...over.goal };
+  const live = { summary: () => ({ turn: over.turn ?? 110, me, goal }), goal: () => goal, now: () => 0, province: (p, q) => over.lands?.[`${p},${q}`] ?? (p === 4 && q === 0 ? { entries: [{ state: 1, tile: 9, faction: 4, troops: 110000 }, { state: 2, tile: 9, faction: 1, troops: 90000 }] } : { entries: [], camp: null }), testPlay: {} };
+  const M = { RULES: { MILLI: 1000, QUEUE_SLOTS: [2], BELL_SECS: 600, MAX_PATH_STEPS: 32, MIN_ARRIVAL_LEAD_BELLS: 2, STORAGE_CAP: [2000000], travelSecs: (f, s) => s }, PE: { threatsOf: () => over.threats ?? [], PHRASES: { en: [] } }, WAR: { pathFracs: () => [{ path: 'science', frac: 0, k: 0 }] }, NEXT: { nextSteps: () => over.steps ?? [{ kind: 'pact', label: { en: 'Ally with Aster?' } }], ...(over.standDown ? { standDown: over.standDown } : {}) },
     GEO: { tileHex: (p, q, t) => ({ q: p * 10 + t, r: q }), hexDistance: (a, b, c, d) => Math.abs(a - c) + Math.abs(b - d) }, K: { call: (name, x) => (name === 'plan_path' ? (x.dest.q > 30 ? { ok: false } : { ok: true, value: { dirs: [1], secs: 1 } }) : { value: 113 }) }, RINGS: [], GENESIS: 0, refused: refusedText,
     MARCH_COST: v => v, AGAIN: (stamina, now, arrive) => ({ calm: arrive + 1, fought: arrive + 20 }), ODDS: fc => ({ id: fc.stays ? 'strong' : 'bad', forecast: true }), ODDS_BY_NUMBER: (mine, theirs) => ({ id: mine >= 2 * theirs ? 'strong' : 'weak' }),
     FORECAST: (h, dest, depart, arrive, province) => { asked.push({ dest, depart, arrive, who: province.entries.map(e => e.faction) }); return { stays: h.troops > 150, troops: { min: h.troops - 30, max: h.troops - 25 } }; } };
   if (over.SHIELDED) M.SHIELDED = over.SHIELDED;
+  Object.assign(M, over.newer); Object.assign(M.RULES, over.rules); Object.assign(live, over.live);
   return createView({ live, seat: 2, M, armies: new Map([['a', 1], ['b', 2], ['c', 3]]), dests: new Map([['c', 'Ember castle']]), going: over.going });
 }
 test('the screen after a turn: stores with what a turn brings, armies with their rest, the page\'s suggestion', () => {
@@ -96,15 +99,16 @@ test('a second army cannot arrive in a province on the same turn, as on the page
 });
 
 /** The news of one turn: `scenes` of the world's battles as the page reads them, `ended`: `[host, outcome]` of marches, `peace`: the nations the world judged the turn as at peace with the player, and what the page's own functions give. (Real battles, beside the page's report: playtest-battles.test.mjs.) */
-function told({ scenes = [], ended = [], going, camp = null, alerts = () => [], events = [], old = [], goal = {}, peace = [] } = {}) {
+function told({ scenes = [], ended = [], going, camp = null, alerts = () => [], events = [], old = [], goal = {}, then = {}, peace = [], newer = {}, advice } = {}) {
   let asks = 0;
   const rows = scenes.map((s, i) => ({ seq: 10 + i, kind: 41, fields: { p: s.p, q: s.q, bell: s.bell, engagements: s.fought === false ? 0 : 1 } })), log = [{ seq: 3, kind: 41, fields: { p: 9, q: 9, bell: 100, engagements: 1 } }], seen = [];
   const g = { posted: 100, turn: 107, castles: [{ nation: 1, p: 1, q: 0, tile: 30, holder: 0 }, { nation: 2, p: 2, q: 0, tile: 30, holder: 2 }], ...goal };
-  const live = { goal: () => g, records: s => log.filter(r => r.seq > s), province: () => ({}), herald: path => ({ body: path.startsWith('/h/clash/') ? { inputs_b64: path, province_before_b64: 'before', demoCamp: camp } : { bytes: 'after' } }) };
+  const live = { ...(advice ? { advice } : {}), goal: () => g, records: s => log.filter(r => r.seq > s), province: () => ({}), herald: path => ({ body: path.startsWith('/h/clash/') ? { inputs_b64: path, province_before_b64: 'before', demoCamp: camp } : { bytes: 'after' } }) };
   const M = { bytes: b => b, decode: (kind, b) => ({ kind, b, ...(b === 'before' ? { relations: peace.reduce((bits, n) => bits | (1n << BigInt(n)), 0n) } : {}) }), K: 'kernel', FATE_TEXT: { Stays: 'Held the field', Bounced: 'Bounced home', Destroyed: 'Destroyed' },
     recordScene: x => { seen.push([x.inputs.kind, x.before.b, x.now.b, x.report.inputs_b64, x.kernel]); return scenes.find(s => s.p === x.p && s.q === x.q && s.bell === x.bell); }, battleScene: x => { assert.equal(x.after, null); return scenes.find(s => s.standing && s.p === x.p) ? null : scenes.find(s => s.p === x.p && s.q === x.q && s.bell === x.bell); }, castleClashTiles: s => s.tiles.map(t => t.idx), castleGuards: () => new Map([[1, 150]]), tileFactions: () => [0, 4],
-    goalAlerts: (before, now, attacked) => alerts(attacked), alertNotice: a => ({ words: { en: `notice ${JSON.stringify(a)}` } }), WARNING: a => a.kind === 'lost' || a.kind === 'attacked', pathEvents: () => (asks++ ? [...old, ...events] : old) };
+    inMatch: inMatchOf(MATCH), goalAlerts: (before, now, attacked, more) => alerts(attacked, more), alertNotice: a => ({ words: { en: `notice ${a.key} of turn ${MATCH.turnNo(a.bell)}${a.arrive === undefined ? '' : `, there on turn ${MATCH.turnNo(a.arrive)}`}` } }), WARNING: a => a.kind === 'lost' || a.kind === 'attacked' || a.kind === 'stoodLost', pathEvents: () => (asks++ ? [...old, ...events] : old), ...newer };
   const news = createPageNews({ live, seat: 0, M, armies: new Map([['a', 1], ['b', 2]]), going, placeAt: (p, q, tile) => (p === 1 ? 'Borealis castle' : `tile ${p},${q},${tile}`) });
+  Object.assign(g, then);
   log.push(...rows, ...ended.map(([host_id, outcome], i) => ({ seq: 50 + i, kind: 34, fields: { host_id, outcome } })));
   return { first: news.since(), again: news.since(), seen };
 }
@@ -148,7 +152,8 @@ test('who marches on the marker is told to its holder only, as on the page: not 
 test('the page\'s own notices are told in its own words, with the war\'s turns, once', () => {
   const lost = { key: 'lost:1:105', kind: 'lost', bell: 105 }, t = told({ alerts: () => [lost, { key: 'took', kind: 'captured', bell: 104 }, { key: 'in', kind: 'expInbound', bell: 106, arrive: 110 }], events: [{ key: 'eco:d:2', mine: true, bell: 103, words: { en: 'aster\'s caravan delivered 240 to the great work' } }, { key: 'eco:t:3', mine: true, bell: 103, words: { en: 'told by its notice' } }, { key: 'tech:1:4', mine: false, bell: 103, words: { en: 'a rival learned' } }] });
   assert.deepEqual(t.first.map(x => [x.turn, x.stop]), [[3, false], [4, true], [5, true], [6, false]]);
-  assert.equal(t.first[0].text, 'Aster\'s caravan delivered 240 to the great work (turn 3)'); assert.equal(t.first[2].text, 'Notice {"key":"lost:1:105","kind":"lost","bell":5} (turn 5)', 'the turn that the page\'s stamp says'); assert.match(t.first[3].text, /"arrive":10/);
+  assert.equal(t.first[0].text, 'Aster\'s caravan delivered 240 to the great work (turn 3)'); assert.equal(t.first[2].text, 'Notice lost:1:105 of turn 5', 'the war\'s turn, not the world\'s'); assert.equal(t.first[3].text, 'Notice in of turn 6, there on turn 10');
+  assert.equal(MATCH.matchState(), null, 'the page\'s count of turns is put back');
   assert.deepEqual(t.again, []);
   assert.deepEqual(told({ old: [{ key: 'eco:d:1', mine: true, bell: 101, words: { en: 'an earlier delivery' } }] }).first, [], 'the page\'s chronicle keeps its last deliveries: an old one is not told again at every look');
   // (an attack on a castle the player holds: who came and how many of the player's still stand there)
@@ -182,4 +187,71 @@ test('what a banner of the page explains is told with the news', () => {
   assert.equal(say({ kind: 'pact-formed', a: 3, b: 0, what: 'ally', sharePct: 50 }), `You and Aster are now allies (50% share). ${WAR_TEXT.en.pactSub}`);
   assert.equal(say({ kind: 'pact-formed', a: 1, b: 0, what: 'ally', sharePct: 50 }), 'Borealis and Aster are now allies (50% share)', 'two others: the page has no banner for it');
   assert.equal(say({ kind: 'pact-formed', a: 3, b: 0, what: 'truce' }), 'You and Aster are now at truce');
+});
+
+test('what a newer page tells besides: a hold that is complete, troops that stood in a battle, a march not let in, an offer nobody answered', () => {
+  const kinds = list => told({ alerts: () => list.map(([kind, more], i) => ({ key: `k${i}`, kind, bell: 105, ...more })) }).first.map(x => x.stop);
+  assert.deepEqual(kinds([['held'], ['stoodHeld', { stood: [{ mine: false, at: {}, bell: 105 }] }], ['endgame'], ['ruin'], ['dipRival']]), [true, true, true, false, false], 'a person stops at these though the page gives no warning sign for them');
+  // (its own army's battle is told by the battle's report, with both sides: not a second time; a castle's guard by its notice only)
+  const fight = { p: 1, q: 0, bell: 105, tiles: [{ idx: 30, attackers: [side('x', 4, 900, 700, 'Stays', { kind: 'arrival' })], defenders: [side('a', 0, 400, 0, 'Destroyed')] }] }, stood = (mine, tile = 30) => ({ key: 'stood:a', kind: 'stoodLost', bell: 105, stood: [{ mine, at: { p: 1, q: 0, tile }, bell: 105 }] });
+  const texts = (alert, scenes = [fight]) => told({ scenes, alerts: () => [alert] }).first.map(x => x.text.slice(0, 16));
+  assert.deepEqual([texts(stood(true)), texts(stood(false)), texts(stood(true, 9)), texts(stood(true), [])], [['Battle at Boreal'], ['Battle at Boreal', 'Notice stood:a o'], ['Battle at Boreal', 'Notice stood:a o'], ['Notice stood:a o']]);
+  // (a march not let in has a notice of its own there: the line about a report that cannot be read would be a second word for it)
+  const going = new Map([['a', { p: 5, q: 1, tile: 30, arriveTurn: 6 }]]);
+  assert.deepEqual(told({ ended: [['a', 6]], going, newer: { TEXT: { warnRouted: () => '' } }, alerts: () => [{ key: 'rout', kind: 'routed', bell: 106 }] }).first.map(x => x.text), ['Notice rout of turn 6']);
+  // (an offer that ran out: whose it was; not while the same nation asks again; not one from before the seat looked; on an older page nothing, whose word for it was wrong)
+  const PACTS = { TEXT: { en: { log: { lapseMine: n => `${n} did not answer your offer`, lapseTheirs: n => `the offer from ${n} has run out` } } }, endWord: (log, x, me) => (x.a === me ? 'lapseMine' : 'lapseTheirs') };
+  const end = (offer, a, b) => ({ kind: 'expire', bell: 106, offer, a, b, what: 'ally' }), pact = (log, offers = []) => ({ pact: { log, offers } }), log = [end(1, 0, 3), end(2, 4, 0), end(3, 1, 2), { kind: 'expire', bell: 106, pact: 9, a: 0, b: 1 }], say = o => told(o).first.map(x => [x.turn, x.text, x.stop]);
+  assert.deepEqual(say({ newer: { PACTS }, goal: pact([]), then: pact(log) }), [[6, 'Dunmar did not answer your offer (turn 6)', false], [6, 'The offer from Ember has run out (turn 6)', false]]);
+  assert.deepEqual(say({ newer: { PACTS }, goal: pact([]), then: pact(log, [{ id: 7, from: 4, to: 0 }]) }).map(x => x[1]), ['Dunmar did not answer your offer (turn 6)']);
+  assert.deepEqual([say({ newer: { PACTS }, goal: pact(log) }), say({ goal: pact([]), then: pact(log) }), told({ newer: { PACTS }, goal: pact([]), then: pact(log) }).again], [[], [], []]);
+  // (whether it says how to help an attacked castle hangs on what the world lets the player order now)
+  const helps = o => { let h = null; told({ ...o, alerts: (_, more) => { h = more; return []; } }); return h; }, adviceOf = () => 0;
+  assert.deepEqual([helps({}), helps({ newer: { adviceOf }, advice: f => ({ march: { ok: f === adviceOf } }) }), helps({ newer: { adviceOf }, advice: () => ({ march: { ok: false } }) })], [{ canMarch: false }, { canMarch: true }, { canMarch: false }]);
+});
+test('why an alliance of the player\'s ended is told on a page that says it', () => {
+  const en = { log: { endTheirs: n => `ended: ${n} did not say yes`, endMine: n => `ended with ${n}: you did not say yes` } }, PACTS = { TEXT: { en }, endWord: (log, x, me) => { const yes = log.filter(y => y.kind === 'extend' && y.pact === x.pact).map(y => y.a); return yes.length !== 1 ? 'expire' : yes[0] === me ? 'endTheirs' : 'endMine'; } };
+  const say = (e, yes, M = { PACTS }) => newsOf({ kind: 'pact-expired', what: 'ally', pact: '9', ...e }, 3, M, new Map(), [...yes.map(a => ({ kind: 'extend', pact: 9, a })), { kind: 'expire', pact: 9, a: e.a, b: e.b }]);
+  assert.deepEqual([say({ a: 3, b: 0 }, [3]), say({ a: 0, b: 3 }, [0]), say({ a: 3, b: 0 }, []), say({ a: 1, b: 0 }, [1]), say({ a: 3, b: 0 }, [3], {})], ['ended: Aster did not say yes', 'ended with Aster: you did not say yes', 'The alliance of you and Aster ran out', 'The alliance of Borealis and Aster ran out', 'The alliance of you and Aster ran out']);
+  assert.equal(newsOf({ kind: 'pact-expired', a: 3, b: 0, what: 'truce', pact: '4' }, 3, { PACTS }, new Map()), 'The truce of you and Aster ran out', 'one that the record\'s list no longer holds');
+});
+test('the page\'s suggestion steps back where the page lets it, and is the first one where it does not', () => {
+  const asks = [], steps = [{ kind: 'pact', id: 'a', label: { en: 'Ally with Aster?' } }, { kind: 'pact', id: 'b', label: { en: 'Ally with Ember?' } }], v = sit({ steps, standDown: (list, mem, turn, followed) => { asks.push([mem, turn, followed]); return [list[1], list[0]]; } });
+  assert.equal(v.suggestion(true).id, 'b'); assert.match(v.glance(), /THE GAME SUGGESTS {2}"Ally with Ember\?"/);
+  assert.deepEqual(asks.map(x => x.slice(1)), [[110, true], [110, false]]); assert.equal(asks[0][0], asks[1][0], 'one memory for the whole match');
+  assert.equal(sit({ steps }).suggestion().id, 'a');
+});
+test('the cards\' new lines, in the page\'s own words and the war\'s turns; on an older page every card is as it was', () => {
+  const T = { inboundRow: (n, troops, at) => `${n}: ${troops} troops arrive on turn ${MATCH.turnNo(at)}`, rivalConfirming: (n, need) => `Rival ${n} has held ${need}`, notWon: { rival: at => `Not won before turn ${MATCH.turnNo(at)}` }, lateCastles: hold => `Too late to hold one for ${hold} turns`, expConfirming: (hold, left) => `Held for ${hold}, the result in ${left}.`, roadFree: k => `The next can leave in ${k}.`, dipNoMore: 'No more councils.', dipLast: (n, k, need) => `${n ?? 'You'} chosen ${k} of ${need}.`, dipClosed: 'Nobody can win by the council.' };
+  const words = { extendNeed: (n, said) => (said ? `${n} has said yes.` : 'Both must say yes.'), extendWait: (n, left) => `You said yes; ${n} has ${left} turns.`, vote: { what: (turns, x) => `Exile lasts ${turns} turns, defence ×${x}.` } };
+  const g = { posted: 100, player: 2, war: { rules: { matchBells: 75 } }, pact: { posted: 100, lastBell: 60, rules: { exileBells: 10, exileDefBps: 8000 } } }, open = { path: 'territory', now: 113 };
+  const card = (model, more = {}) => createCard({ TEXT: T, PACTS: { TEXT: { en: words } }, inMatch: inMatchOf(MATCH), cardModel: () => ({ need: 3, hold: 24, ...model }), notWon: u => `Not won yet (${u.path})`, ...more });
+  const full = { inbound: [{ nation: 4, troops: 300, arrive: 112, castle: { nation: 1 } }], unjudged: open, rivals: [{ nation: 0, open: 114, confirmIn: 1 }, { nation: 3 }], lateCastles: true, exploration: { hold: 40, unjudged: { path: 'exploration', left: 2 } }, economy: { freeIn: 3 }, diplomacy: { next: null, closed: true, streak: { nation: 4, count: 1 }, streakNeed: 2, freeIn: 1 } };
+  assert.deepEqual(card(full).castles(g), ['! Borealis castle: Ember: 300 troops arrive on turn 12', '! Not won yet (territory)', '! Rival Aster has held 3 Not won before turn 14', 'Too late to hold one for 24 turns']);
+  assert.deepEqual([card(full).marker(g), card(full).nextRoad(g, 'economy'), card(full).nextRoad(g, 'diplomacy')], [['! Held for 40, the result in 2. Not won yet (exploration)'], '; the next can leave in 3', '; the next can leave in 1']);
+  assert.deepEqual(card(full).council(g), { none: 'No more councils.', closed: ['Ember chosen 1 of 2.', 'Nobody can win by the council.'] });
+  assert.deepEqual([{ next: null, closed: false }, { next: 5, closed: false }, { next: null }].map(diplomacy => card({ diplomacy }).council(g)), [{ none: 'No more councils.', closed: null }, { none: '', closed: null }, { none: '', closed: null }], 'a last council that is still to be counted; one to come; a match without this calendar');
+  const p = (extend, end = 130) => ({ extend, end });
+  assert.deepEqual([p([]), p([0]), p([2]), p([], 160)].map(x => card({}).pactEnd(g, x, 0, 3)), ['extend it now or it ends. Both must say yes.', 'extend it now or it ends. Aster has said yes.', 'You said yes; Aster has 3 turns.', 'every pact ends at turn 60']);
+  assert.equal(card({}).exile(g), ' Exile lasts 10 turns, defence ×0.8.'); assert.equal(MATCH.matchState(), null);
+  // (nothing on the road, nothing held, no war's end near: no line)
+  assert.deepEqual([card({}).castles(g), card({}).marker(g), card({}).nextRoad(g, 'economy'), card({ economy: { freeIn: null } }).nextRoad(g, 'economy')], [[], [], '', '']);
+  // (main's page has none of these words: its model is not even asked)
+  const older = createCard({ TEXT: {}, PACTS: { TEXT: { en: {} } }, cardModel: () => assert.fail('asked') });
+  assert.deepEqual([older.castles(g), older.marker(g), older.nextRoad(g, 'economy'), older.council(g), older.pactEnd(g, p([]), 0, 3), older.exile(g)], [[], [], '', { none: '', closed: null }, null, '']);
+});
+test('the cards on the screen: the lines stand where a player looks for them, and the building times count the wait where the page\'s do', () => {
+  const T = { inboundRow: (n, troops) => `${n}: ${troops} on the way`, roadFree: k => `The next can leave in ${k}.`, dipNoMore: 'No more councils.', dipClosed: 'Nobody can win by the council.', dipLast: () => 'chosen' }, newer = model => ({ TEXT: T, inMatch: inMatchOf(MATCH), notWon: () => '', cardModel: () => model });
+  const dip = { diplomacy: { rules: { needStreak: 2, needVotes: 3, sessionEvery: 8, maxOnRoad: 2, favourPerVote: 20, maxSpend: 40 }, nextSession: 185, streak: null, leaning: {}, opinions: {}, favour: [0, 0, 0, 0, 0, 0], requests: [], caravans: [], wars: [] } };
+  assert.match(sit({ goal: {}, newer: newer({ inbound: [{ nation: 4, troops: 300, arrive: 112, castle: { nation: 1 } }] }) }).look('castles'), /^ {2}! Borealis castle: Ember: 300 on the way$/m);
+  assert.match(sit({ goal: dip }).look('council'), /next meeting: turn 85; it meets every 8 turns; last chosen: nobody/); assert.match(sit({ goal: dip }).look('council'), /on the road: 0 \/ 2\):$/m);
+  assert.match(sit({ goal: dip, newer: newer({ diplomacy: { next: 5, closed: false, freeIn: 2 } }) }).look('council'), /on the road: 0 \/ 2; the next can leave in 2\):$/m);
+  const no = sit({ goal: dip, newer: newer({ diplomacy: { next: null, closed: false } }) }).look('council'); assert.match(no, /^ {2}No more councils\. Last chosen: nobody$/m); assert.doesNotMatch(no, /next meeting|85/);
+  assert.equal(sit({ goal: dip, newer: newer({ diplomacy: { next: null, closed: true, streak: null } }) }).look('council'), 'THE WORLD COUNCIL\n  Nobody can win by the council.');
+  // (a building of 2 turns behind one that is done in 5: "2 turns" was read as "there in 2 turns")
+  const village = (WAITS, { slots = 2, turn = 110, doneAt = 3000 } = {}) => sit({ turn, newer: { WAITS }, rules: { QUEUE_SLOTS: [slots], QK: {}, buildOrder: () => ({ cost: [80000], secs: 1200 }), trainCost: () => null },
+    live: { order: () => ({ ok: true }), plots: () => ({ plots: [{ item: 0 }] }), testPlay: { kernel: () => ({ stores: Array(7).fill({ value: 0, rate: 0 }), queue: doneAt ? [{ kind: 1, doneAt }, { kind: 0, doneAt: 0 }] : [null] }) } } }).look('village');
+  assert.match(village(true), /Times include the wait for what is already being built\.\n {2}farm +80 food; in 7 turns; /); assert.match(village(false), /farm +80 food; 2 turns; /); assert.doesNotMatch(village(false), /Times include/);
+  assert.match(village(true, { doneAt: 0 }), /TO BUILD.*\n {2}farm +80 food; 2 turns; /, 'nothing before it: its own length'); assert.match(village(true, { turn: 170 }), /farm +80 food; after this war; /);
+  assert.match(village(true, { slots: 1 }), /TO BUILD.*\n {2}farm +80 food; in 7 turns; /, 'no free slot: the page says that instead');
 });
