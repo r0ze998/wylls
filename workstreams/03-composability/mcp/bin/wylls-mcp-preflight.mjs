@@ -16,7 +16,7 @@
 // registration, is not undone). Exit 2: usage (stderr), and nothing is requested. `error` is one of two fixed texts:
 // the library's own refusal of a URL off this machine, or "request failed" (an exception's own message is never
 // printed: it may quote a URL, a header or a token).
-import { pathToFileURL } from 'node:url';
+import { startedAs } from '../src/started-as.mjs';
 import { preflight, PREFLIGHT_CLIENTS } from '../src/preflight.mjs';
 
 /** The library's one refusal before any request (src/preflight.mjs), recognised by its fixed opening words. */
@@ -53,4 +53,4 @@ export async function main(argv, { print = s => process.stdout.write(`${s}\n`), 
   return r.ok ? 0 : 1;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) process.exitCode = await main(process.argv.slice(2));
+if (startedAs(import.meta.url)) process.exitCode = await main(process.argv.slice(2));

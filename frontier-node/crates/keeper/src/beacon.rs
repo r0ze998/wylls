@@ -920,7 +920,7 @@ impl BeaconDuty {
                         .then_some((p, ar))
                 })
                 .collect();
-            let mut any = false;
+            let mut hole = None;
             for (b, acct) in bells.zip(an_got) {
                 read.entry(b).or_default().push(r);
                 if anchor_info(t, b, r, acct).is_some() {
@@ -932,12 +932,15 @@ impl BeaconDuty {
                 {
                     continue;
                 }
-                any = true;
+                hole.get_or_insert(b);
                 missing.entry(b).or_default().push(r);
             }
-            if !any {
-                self.wanted.remove(&r);
-            }
+            // (the next time from here on: a duty that needs an earlier one
+            // asks for it again)
+            match hole {
+                Some(b) => self.wanted.insert(r, b),
+                None => self.wanted.remove(&r),
+            };
         }
         let chunks = self.chunks();
         let bits = |c: &[u8], f: &dyn Fn(u8) -> bool| {
@@ -1714,8 +1717,8 @@ mod tests {
             );
             assert_eq!(
                 duty.wanted.get(&3),
-                Some(&50),
-                "kept until a read finds no hole"
+                Some(&53),
+                "from its first hole on, until a read finds none"
             );
             assert!(!duty.wanted.contains_key(&7), "the window's own bell");
             let behind: Vec<String> = engine
@@ -1889,7 +1892,7 @@ mod tests {
             // 24 anchors and the archive of their half day (72..144: part 1)
             let of_region = |r: u8| {
                 let bells = 100 + r as u32..100 + r as u32 + BACKFILL_AHEAD;
-                let anchors = bells.map(move |b| addrs.anchor(b, r));
+                let anchors = bells.map(|b| addrs.anchor(b, r));
                 anchors.chain([addrs.archive(r, 1)]).collect::<Vec<_>>()
             };
             let regions = 0..BACKFILL_REGIONS_PER_TICK as u8;
