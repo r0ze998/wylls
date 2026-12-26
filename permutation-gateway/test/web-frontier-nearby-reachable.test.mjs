@@ -258,7 +258,7 @@ function body(height, { places = 1 } = {}) {
   const kids = [el('header', 'order-head', 0, 47, [el('div', '', 0, 47)]), el('p', 'mc-hint', 55, 76), el('p', 'muted', 84, 102), el('div', 'c-label', 114, 131), el('ul', 'quick-dest', 135, end, lines), el('details', 'fold', end + 8, end + 53, [el('summary', '', end + 8, end + 53)])];
   const props = new Map(), all = [...kids, ...lines];
   return { kids, end, props, clientHeight: height, scrollHeight: end + 53, scrollTop: 0, dataset: { scroll: 'order', gap: '' }, style: { setProperty: (k, v) => props.set(k, v), removeProperty() {} }, getBoundingClientRect: () => ({ top: 0, bottom: height }),
-    querySelectorAll: sel => sel.split(', ').flatMap(s => { const m = /^:scope (?:\.([\w-]+) )?> (.+)$/.exec(s); return m[1] ? all.filter(x => x.cls === m[1]).flatMap(x => x.kids).filter(k => m[2] === '*' || k.tag === m[2]) : kids; }) };
+    querySelectorAll: sel => sel.split(', ').flatMap(s => { const m = /^(?::scope|\.order-empty) (?:\.([\w-]+) )?> (.+)$/.exec(s); return m[1] ? all.filter(x => x.cls === m[1]).flatMap(x => x.kids).filter(k => m[2] === '*' || k.tag === m[2]) : kids; }) };
 }
 const seenDown = part => { const was = globalThis.getComputedStyle; globalThis.getComputedStyle = () => ({ minHeight: '0px' }); try { settleRows({ querySelectorAll: () => [part] }); } finally { globalThis.getComputedStyle = was; } return part.clientHeight - parseFloat(part.props.get('--row-gap')); };
 
@@ -269,6 +269,8 @@ test('R5 a phone: the nearby places are in sight as the card opens, under their 
   const two = body(218, { places: 2 }), at = seenDown(two); assert.ok(at >= 183 && at < 189, String(at));
   // no room for a single line of them: the heading goes below the fold with it, as every heading does
   assert.equal(seenDown(body(170)), 102);
+  // the line under them, 「座標で指定する」, is seen whole or not at all (it was cut through its letters once the places were in sight)
+  assert.equal(at, 183); assert.equal(seenDown(open), 183); assert.equal(seenDown(body(236)), 236);
   // everything fits: nothing is taken away
   assert.equal(seenDown(body(240)), 240);
 });

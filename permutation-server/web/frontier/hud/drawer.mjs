@@ -155,9 +155,10 @@ export const GAP_MARK_MIN = 36;
  * At rest (not scrolled) such a part ends on a whole row: the room a half-seen row would take is left as bare paper
  * (`--row-gap` on the part, its bottom margin: frontier.css `.order-body`). The second review: a strength bar lay half
  * under the order's summary line. Scrolling shows the rest as before. `rowsOf(part)` gives the rows to look at (launch-lane3:
- * the nearby places too; not counted, their heading was the last row and went below the fold with them: a phone showed a hole).
+ * the nearby places too; not counted, their heading was the last row and went below the fold with them: a phone showed a hole.
+ * And the line under them on an order without a destination, which stood cut through its letters then).
  */
-export function settleRows(doc = globalThis.document, rowsOf = part => part.querySelectorAll(':scope > *, :scope .versus > div, :scope .mc-odds > *, :scope .mc-def > li, :scope .quick-dest > li, :scope .mc-dest > *')) {
+export function settleRows(doc = globalThis.document, rowsOf = part => part.querySelectorAll(':scope > *, :scope .versus > div, :scope .mc-odds > *, :scope .mc-def > li, .order-empty .fold > summary, :scope .quick-dest > li, :scope .mc-dest > *')) {
   let n = 0;
   for (const part of doc?.querySelectorAll?.('[data-scroll]') ?? []) {
     part.style?.setProperty?.('--row-gap', '0px');
