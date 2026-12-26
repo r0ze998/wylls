@@ -429,7 +429,7 @@ const say = v => console.log(JSON.stringify(v)), log = path.join(__dirname, '..'
 //  cannot make the preset does not start)
 const PRESET = process.argv.includes('--world-preset');
 if (PRESET && MODE === 'refuses-preset') { console.error('localnet-expedition-play: unknown argument --world-preset'); process.exit(2); }
-const CONQUEST = PRESET || MODE === 'claims-preset', RULE = CONQUEST && MODE !== 'no-free-city-rule' ? 2 : 1;
+const CONQUEST = PRESET || MODE === 'claims-preset', RULE = CONQUEST && MODE !== 'no-free-city-rule' ? 3 : 1;
 const statement = () => ({ schema: 'frontier-local-play-conquest-capability-v1', artifact_sha256: arg('--artifact-sha256'),
   markers: MODE === 'one-marker-statement' ? ['PSF_LOCALNET_EXPEDITION_SBF_BUILD'] : ['PSF_LOCALNET_EXPEDITION_SBF_BUILD', 'PSF_LOCALNET_CONQUEST_SBF_BUILD'],
   program: '5fQPsn8hoaVddFG26cWQ5QFdqxWtUPNaZ9zH2E6LYzFn', season: ${JSON.stringify(SEASON)}, rpc: 'http://127.0.0.1:' + (Number(arg('--rpc-port')) + (MODE === 'other-rpc' ? 1 : 0)), world_preset: 'local-conquest-test-v1',
