@@ -173,6 +173,11 @@ impl Money {
             .saturating_sub(self.reveal.wants)
     }
 
+    /// The wallets that can pay for a write.
+    fn can_pay(&self) -> usize {
+        self.reveal.can_pay + self.delay.can_pay
+    }
+
     /// How much more the wallets below their floor need than the funders
     /// (and the wallets above their ceiling) can give.
     pub fn short_by(&self) -> u64 {
@@ -630,6 +635,10 @@ impl Funding {
                 kinds.join(", "),
                 (now - self.unpaid_since.unwrap_or(now)).max(0) / 60,
             ));
+            // (else no top-up can come, or none does)
+            if self.level != Level::Empty {
+                s.push_str(": the funders are filling the wallets");
+            }
         }
         match self.behind {
             Some(b) if b > fclient::settling::LATE_TURNS => {
@@ -1093,9 +1102,13 @@ impl Health {
 
     fn funding_of(&self, r: &Reading<'_>) -> Funding {
         let unpaid_total: usize = r.unpaid.values().sum();
+        // (each top-up that arrives shows that the money does come: a keeper
+        // that starts with 32 dry turn wallets needs minutes to fill them)
+        let none_came = |x: &&Funding| r.money.can_pay() <= x.money.can_pay();
         let unpaid_since = (unpaid_total > 0).then(|| {
             self.funding
                 .as_ref()
+                .filter(none_came)
                 .and_then(|x| x.unpaid_since)
                 .unwrap_or(r.now)
         });
@@ -1611,8 +1624,27 @@ mod tests {
             h.beat(f);
             assert_eq!(h.funding.as_ref().unwrap().level, want, "at {at}");
         }
+        // Top-ups arrive, a few at a time: they are not stuck. When none has
+        // come for five minutes they are.
+        let mut h = health();
+        for (at, filled, want) in [
+            (0, 0, Level::Ok),
+            (250, 8, Level::Ok),
+            (500, 20, Level::Ok),
+            (799, 20, Level::Ok),
+            (800, 20, Level::Empty),
+        ] {
+            let mut money = drained(100 * S);
+            money.delay.can_pay = filled;
+            let mut f = facts(money, at);
+            f.unpaid = unpaid.clone();
+            h.beat(f);
+            assert_eq!(h.funding.as_ref().unwrap().level, want, "at {at}");
+        }
+        let filling = h.lines.iter().map(|l| l.contains("are filling"));
+        assert_eq!(filling.collect::<Vec<_>>(), [true, false]);
         // Paid again: the age starts over.
-        h.beat(facts(drained(100 * S), 301));
+        h.beat(facts(drained(100 * S), 801));
         assert_eq!(h.funding.as_ref().unwrap().level, Level::Ok);
         assert_eq!(h.funding.as_ref().unwrap().unpaid_since, None);
         // The money comes a moment before the writes go out: the log's last
