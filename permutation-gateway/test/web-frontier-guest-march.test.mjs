@@ -523,6 +523,7 @@ test('the page: a march pressed after the key\'s end waits for its renewal, and 
   const w = world(), k = wait(), p = page(w, k), run = p.send(); await soon();
   assert.equal(marchPosts(w).length, 0); assert.equal(p.compose.sending, true, 'its card shows that it is being sent'); assert.equal(p.FS.notice.busy, true); assert.match(plain(p.FS.notice.text, 'waits').ja, /鍵の期限を延ばしています/);
   assert.match(String(renderStatus(statusOf(p.FS))), /鍵の期限を延ばしています/, 'said at the map, not "sealing"'); assert.doesNotMatch(String(renderStatus(statusOf(p.FS))), /封をしています|1\/4/);
+  assert.match(String(renderStatus(statusOf({ ...p.FS, compose: { ...p.compose, step: 'saved' } }))), /この端末に保存/, 'under way, its own steps are shown');
   p.send(); await soon(); assert.equal(k.asked, 1, 'a second press adds nothing');
   k.answer(null); await run; assert.equal(marchPosts(w).length, 1); assert.equal(p.notices.at(-1).ok, true); assert.deepEqual([p.compose.sending, p.FS.inFlight, p.FS.compose], [false, 0, null]);
   // not now

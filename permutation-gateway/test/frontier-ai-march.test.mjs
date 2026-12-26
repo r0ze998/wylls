@@ -12,7 +12,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createW4, GENESIS_TS, FIRST_TURN, TURN_SECS, STARTER_HOST, KEEP_TURNS, TIP } from '../screens/w4/world.mjs';
 import { createResident } from '../screens/w4/resident.mjs';
-import { HOST, GATEWAY, address, standIn, operatorOf, actsOf } from '../screens/w4/operator.mjs';
+import { HOST, GATEWAY, address, standIn, operatorOf, actsOf, renewalOf } from '../screens/w4/operator.mjs';
+import { createObserver } from '../../workstreams/13-citizens/resident/local/observe.mjs';
+import { SESSION_SECONDS } from '../../workstreams/13-citizens/resident/local/brain.mjs';
 import { sha256 } from '../../permutation-server/web/sdk/sha256.mjs';
 import { TILE_OFFSETS, tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { sponsoredMarchWorst } from '../../permutation-server/web/frontier/fsponsored-act.mjs';
@@ -21,6 +23,7 @@ import { MUSTER_MIN } from '../src/frontier/local-play-operator-war.mjs';
 import { MARCH_WORST_LAMPORTS, SWITCH_EVERY_MS } from '../../workstreams/13-citizens/resident/devnet/march.mjs';
 import { createBudget, createDevnetTransport, createSigMap, discoverDevnet } from '../../workstreams/13-citizens/resident/devnet/transport.mjs';
 import { encode } from '../../permutation-server/web/sdk/base58.mjs';
+import { fromBase64 } from '../../permutation-server/web/sdk/bytes.mjs';
 import { MARCH_LIMITS, SETTLE_WAIT_SECS, WAR_SCORES, marchHolds, turnKeptFor, wakesForMarch, warCandidates } from '../../workstreams/13-citizens/resident/local/war.mjs';
 import { localCandidates } from '../../workstreams/13-citizens/resident/local/brain.mjs';
 import { ARCHETYPE_NAMES } from '../../workstreams/13-citizens/resident/personality.mjs';
@@ -45,13 +48,13 @@ const castles = (w, h, nation, d = REACH_PROVINCES) => w.provinces().filter(x =>
 const homeFor = (w, nation, ok = () => true) => { const x = w.provinces().find(v => v.ring >= 2 && v.ring <= 3 && w.nationOf(v.p, v.q) === nation && free(v) !== undefined && ok(v)); assert.ok(x, `no home for nation ${nation}`); return { p: x.p, q: x.q, site: free(x) }; };
 
 /** One AI resident with a village of World 4 (its starter army of 500 spearmen), acting through `act` where the transport would need a real signature. */
-async function settle(g, { nation = 0, home = homeFor(g.w, nation), perDay = MARCH_LIMITS.perDay, archetype = null, goal = 'village-first', village = {}, name = `r${++made}` } = {}) {
+async function settle(g, { nation = 0, home = homeFor(g.w, nation), perDay = MARCH_LIMITS.perDay, archetype = null, goal = 'village-first', village = {}, name = `r${++made}`, keyEnds = null, renew = null } = {}) {
   const { w, op, clock } = g, wallet = { address: address(`${name}: its wallet`) }, session = { address: address(`${name}: its session key`) }, folder = join(dir, name), log = [], acts = [];
-  w.join({ wallet: wallet.address, session: session.address, nation });
+  w.join({ wallet: wallet.address, session: session.address, nation, sessionExpiry: keyEnds });
   const H = w.found({ wallet: wallet.address, ...home, ...village });
-  const act = actsOf({ w, op, name, wallet, session, acts });
-  const again = (more = {}) => createResident({ name, wallet, session, base: HOST, gateway: GATEWAY, dir: folder, now: () => clock.t * 1000, bellNow: async () => w.turn(), nation, goal, archetype, perDay, sign: bytes => standIn(name, bytes), act, log, ...more });
-  const r = { name, H, home, nation, log, acts, folder, wallet: wallet.address, parts: await again(), again: async more => { r.parts = await again(more); return r; }, step: () => r.parts.step(),
+  const act = actsOf({ w, op, name, wallet, session, acts }), asked = [], renewed = renewalOf({ w, op, name, wallet, session, asked });
+  const again = (more = {}) => createResident({ name, wallet, session, base: HOST, gateway: GATEWAY, dir: folder, now: () => clock.t * 1000, bellNow: async () => w.turn(), nation, goal, archetype, perDay, sign: bytes => standIn(name, bytes), act, renew: renew ? end => renew(end, renewed) : renewed, log, ...more });
+  const r = { name, H, home, nation, log, acts, asked, folder, wallet: wallet.address, parts: await again(), again: async more => { r.parts = await again(more); return r; }, step: () => r.parts.step(),
     posts: () => op.seen.marches.filter(m => m.wallet === wallet.address), said: what => log.filter(l => l.step === 'march' && l.what === what) };
   return r;
 }
@@ -208,12 +211,38 @@ test('the gateway\'s own node is busy and it names the wait: nothing was sent, n
   }
 });
 
+test('the 30 days of the key its orders are signed with: from a week before the end it gives the same key a later one, once, and plays on; back after the end nothing is signed until that has gone through; a refusal is kept to its time; a village that another key moves is left alone', async () => {
+  const g = await start({ into: 60 }), { w, clock } = g, DAY = 86_400, look = r => createObserver({ base: HOST, wallet: r.wallet, orderKey: true, deps: { getJson: async u => (await fetch(u)).json() } })();
+  // in time: not before a week is left; the end is the Join's own length from now, and the world takes it
+  const r = await settle(g, { keyEnds: clock.t + 7 * DAY + 90 });
+  await r.step(); assert.deepEqual(r.asked, [], 'more than a week: nothing'); const acted = r.acts.length; assert.equal(acted, 1);
+  clock.t += 120; await r.step(); clock.t += 15; const seen = clock.t - 15; assert.deepEqual(await r.step(), { did: 'key' }, 'the look after the one that saw it'); assert.deepEqual(r.asked, [{ turn: w.turn(), end: seen + SESSION_SECONDS, code: null }]);
+  const { orderKey } = await look(r); assert.deepEqual(orderKey, { key: r.parts.session, at: r.asked[0].end }); assert.deepEqual(r.log.filter(l => l.step === 'key').map(l => l.what), ['renewed']);
+  assert.ok(await live(g, [r], { turn: w.turn() + 3, until: () => r.acts.length > acted }), 'it plays on'); assert.equal(r.asked.length, 1, 'and asks no more');
+  // back after the end (stopped for a month): the first order meets the ended key and is not signed; then the key, then the same order, all in one turn
+  const late = await settle(g, { nation: 1, keyEnds: clock.t - 3_600 }), turn = w.turn();
+  await late.step(); assert.deepEqual([late.acts, late.asked], [[], []]); assert.equal(late.log.filter(l => l.step === 'send').at(-1).code, 'ResidentKeyEnded');
+  assert.deepEqual(await late.step(), { did: 'key' }); assert.equal(late.asked.length, 1); await late.step(); assert.deepEqual([late.acts.length, late.acts[0].code, late.acts[0].turn, turn], [1, null, turn, w.turn()]);
+  // refused until a time: it waits, signs nothing, and asks at that time, not before
+  let no = { outcome: 'refused', code: 'SponsorActDailyCount', retryAt: clock.t + 700, passing: true, notSent: true }, tries = 0;
+  const shut = await settle(g, { nation: 2, keyEnds: clock.t - 5, renew: (end, really) => { tries++; return no ?? really(end); } });
+  await shut.step(); for (let i = 0; i < 11; i++) { assert.deepEqual(await shut.step(), { did: 'key' }); clock.t += 60; } assert.deepEqual([tries, shut.acts], [1, []]);
+  no = null; clock.t += 60; await shut.step(); assert.equal(tries, 2); await shut.step(); assert.equal(shut.acts.length, 1); assert.deepEqual(shut.log.filter(l => l.step === 'key').map(l => [l.what, l.code ?? null]), [['not-renewed', 'SponsorActDailyCount'], ['renewed', null]]);
+  // its Citizen names another key by now (whoever holds the wallet gave it away): never taken back
+  const given = await settle(g, { nation: 3, keyEnds: clock.t + DAY }); w.player(given.wallet).session = address('somebody else\'s key'); for (let i = 0; i < 3; i++) { await given.step(); clock.t += 60; } assert.deepEqual(given.asked, []);
+  // the client puts it together as the look above does (it reads key files, so it is read here and not run)
+  const client = readFileSync(new URL('../../workstreams/13-citizens/resident/devnet/client.mjs', import.meta.url), 'utf8');
+  for (const line of ['orderKey: true, deps: { getJson } });', 'renew: transport.renewKey, log: out, now: deps.now }), guarded = orderKey.guard(transport.send);', 'const r = await guarded(order, opts);', '\n    if (!await orderKey.keep()) { if (orderKey.over()) await delay(ENDED_LOOK_MS, stop.signal); continue; }\n    let r;\n    try { r = await localStep('])
+    assert.equal(client.split(line).length, 2, line);
+});
+
 test('an order of the village: the gateway\'s wait is kept, the longest or the shortest; bytes that were posted before are followed by the name the gateway gives them, never called refused', async () => {
   const g = await start(), { w, op, clock } = g, r = await settle(g), session = { address: r.parts.session, signMessage: bytes => standIn(r.name, bytes) }, wallet = { address: r.wallet, signMessage: () => { throw new Error('the wallet signs no act'); } };
-  let answer = null, relayInfo = null, n = 0; const asked = op.fetch, landed = [];
+  let answer = null, relayInfo = null, posted = null, n = 0; const asked = op.fetch, landed = [];
   globalThis.fetch = async (url, init) => {
     const p = new URL(String(url)).pathname;
     if (relayInfo && p.endsWith('/f/relay') && (init?.method ?? 'GET') === 'GET') return new Response(JSON.stringify(relayInfo), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (p.endsWith('/f/relay') && init?.method === 'POST') posted = fromBase64(JSON.parse(init.body).tx);
     if (p.endsWith('/act/sponsored') || p.endsWith('/f/relay') || p.endsWith('/f/join')) { const { status, headers = {}, html = null, ...body } = answer; return new Response(html ?? JSON.stringify(body), { status, headers: { 'content-type': html ? 'text/html' : 'application/json', ...headers } }); }
     if (p.includes('/f/tx/')) { landed.push(decodeURIComponent(p.split('/').at(-1))); return new Response(JSON.stringify({ state: 'landed', slot: 9 }), { status: 200, headers: { 'content-type': 'application/json' } }); }
     return asked(url, init);
@@ -223,7 +252,7 @@ test('an order of the village: the gateway\'s wait is kept, the longest or the s
     answer = a; relayInfo = o.relayInfo ?? null; const folder = join(dir, `act-${++n}`); mkdirSync(folder);
     const now = () => clock.t * 1000, budget = createBudget({ dir: folder, minGapMs: 0, now }), world = await discoverDevnet({ gateway: GATEWAY, wallet: r.wallet });
     const t = createDevnetTransport({ gateway: GATEWAY, world, wallet: o.wallet ?? wallet, session, budget, sigs: createSigMap(folder), hasHolding: () => true, now, followTries: 1, followEveryMs: 0 });
-    const x = await t.send(order, { onSigned: async () => {} });
+    const x = o.renew ? await t.renewKey(o.renew) : await t.send(order, { onSigned: async () => {} });
     return { x, wait: ((budget.check(10_000)?.untilMs ?? now()) - now()) / 1000, sends: budget.view().sends, follow: () => t.follow(x.signature) };
   };
   const busy = { status: 503, code: 'LocalActRpcUnavailable' }, fast = { status: 429, code: 'RateLimited' };
@@ -244,6 +273,14 @@ test('an order of the village: the gateway\'s wait is kept, the longest or the s
     assert.deepEqual([s.x.outcome, s.x.notSent ?? false, s.sends, typeof s.x.signature, s.x.code], [outcome, outcome === 'refused', sends, 'string', a.code ?? (a.status === 503 ? 'Unavailable' : `HTTP${a.status}`)], JSON.stringify(a));
     if (outcome === 'unknown') assert.deepEqual([s.x.txSignature, await s.follow()], [undefined, null], 'a name that is not the payer\'s signature of this very message is not followed');
   }
+  // (the later end of its key: the wallet's SetSession for the resident's own session key, its fee the pool payer's — the
+  //  simulated world takes the posted bytes —, one send of the resident's day, refused and followed as the others; never as an order)
+  const end = clock.t + SESSION_SECONDS, own = { wallet: signing, relayInfo: info, renew: end };
+  const cap = await send({ status: 429, code: 'SponsorActDailyCount', retryAt: clock.t + 700 }, null, own); assert.deepEqual([cap.x.outcome, cap.x.passing, cap.wait, cap.sends], ['refused', true, 700, 0]);
+  const went = w.submit(posted); assert.deepEqual([went.name, went.err, went.wallet, went.payer, went.signers], ['SetSession', null, r.wallet, info.feePayer, [info.feePayer, r.wallet]]);
+  assert.deepEqual([w.player(r.wallet).session, w.player(r.wallet).sessionExpiry], [r.parts.session, end]);
+  const lost = await send({ status: 504 }, null, own); assert.deepEqual([lost.x.outcome, lost.sends], ['unknown', 1]);
+  posted = null; const asOrder = await send(null, { name: 'SetSession', v: {}, fields: { expiry: end } }, { ...own, renew: null }); assert.deepEqual([asOrder.x.code, asOrder.x.signature, posted], ['ResidentNotOperatorPaid', null, null]);
   const joins = await send({ ...fast, headers: { 'Retry-After': '5' } }, JOIN); assert.deepEqual([joins.x.outcome, joins.x.signature, joins.x.passing, joins.x.holdNotSent, joins.wait, joins.sends], ['refused', null, true, false, 5, 0]);
   const name = encode(standIn('payer', new Uint8Array(4)));
   for (const a of [{ status: 409, code: 'LocalActMessageUsed', detail: { signature: name } }, { status: 409, code: 'LocalActMessageUsed', detail: { signature: name, sent: false } }, { status: 502, code: 'LocalActSendRefused', detail: { signature: name } }]) {

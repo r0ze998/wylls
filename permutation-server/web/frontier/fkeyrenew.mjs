@@ -11,7 +11,8 @@
 //   * an order pressed after the end waits for it, and is refused in words when it cannot be done now;
 //   * only while the key the world knows is this browser's own: a village that another key moves is never taken back;
 //   * one at a time, and after a refusal not before the time it names, else RENEW_EVERY_MS.
-// When: here. The transaction, and the words: controller.mjs `keyRenewal`, `keyWait`.
+// When: here. The transaction, and the words: controller.mjs `keyRenewal`, `keyWait`. (An AI resident keeps its key by the
+// same rule: workstreams/13-citizens/resident/devnet/orderkey.mjs.)
 import { againAt, againPart } from './fagain.mjs';
 
 /** From how long before its end the key is renewed by itself, and from when on an order no longer leaves with it (seconds). */
@@ -34,8 +35,8 @@ export function createKeyRenewal({ ends, now, renew, wall = Date.now }) {
     return r;
   }));
   return Object.freeze({
-    /** At every reading of the player's record: by itself, and nobody is told. */
-    look() { if (left() < RENEW_FROM_S && wall() >= from) once(); },
+    /** At every reading of the player's record: by itself, and nobody is told. → the renewal that began or runs, else null. */
+    look: () => (left() < RENEW_FROM_S && wall() >= from ? once() : null),
     /** Whether an order has to wait for `ready`. */
     over: () => left() < ENDS_S,
     /** null once the key works again; else why the order that waited cannot go, with the time the operator names. */
