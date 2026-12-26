@@ -320,7 +320,8 @@ export function stripBadge(r, { name = n => String(n), l = 'en' } = {}) {
   const who = r.you ? t.you : name(r.nation);
   const late = r.level === 'check' && r.late === true;
   const what = late ? t.prog(r.prog) : t.level[r.level];
-  const tail = late ? ` · ${t.late}` : r.level === 'check' && Number.isInteger(r.left) ? ` · ${t.left(r.left)}` : '';
+  // (lane6: a hold that is complete, or a council that meets this turn, awaits its result — "0 turns left" read as won)
+  const tail = late ? ` · ${t.late}` : r.level === 'check' && Number.isInteger(r.left) ? ` · ${r.left === 0 ? t.pending : t.left(r.left)}` : '';
   const words = `${who}${what ? ` ${what}` : ''}${tail}`;
   return `<span class="wf-lv" data-wf="${r.level}"${late ? ' data-wf-late="1"' : ''} title="${esc(late ? words : `${who}: ${t.level[r.level]}${tail}`)}"><b aria-hidden="true">${shape}</b>${esc(words)}</span>`;
 }

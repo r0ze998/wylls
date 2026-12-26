@@ -585,4 +585,6 @@ export default {
   '。このマスが村の土地になりました': '. This tile is now your village\'s land',
   '建てられるのは、自分の土地と、そのとなりの空きマスだけです': 'A building stands only on your land or on a free tile next to it',
   '土地の維持費が払えていないあいだは、となりの空きマスに建てて土地を増やせません': 'While your land\'s upkeep is unpaid, building cannot add a tile next to it',
+  // (lane 6, 2026-12-26: the walletless War's own limit of orders, fi18n.mjs QuotaExceeded)
+  'この戦争で送れる操作の回数を使い切りました。科学・隊商・協定・投票は、まだできます。': 'You have used up the actions you can send in this war. Science, caravans, pacts and votes still work.',
 };

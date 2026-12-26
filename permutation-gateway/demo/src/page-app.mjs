@@ -186,7 +186,7 @@ import { NATION_FILL } from '../../../permutation-server/web/frontier/palette.mj
 import { lang as pageLang } from '../../../permutation-server/web/lang.mjs';
 if (globalThis.document && WAR_PAGE) import('./warpact-hud.mjs').then(m => whenParsed(() => m.startWarPacts(document, { lang: pageLang, factionName, fill: NATION_FILL, sigil: rowSigil, flag: flagSvg, setDepartStamina, invalidate: fstate.invalidate, fx: pathFx, FS: fstate.FS }))).catch(() => {});
 // war-next-button (owner r0ze 2026-12-13 08:01, §4.2): the war's bottom-right "next step" button — a chunk of its own, war only (nextbtn.mjs)
-if (globalThis.document && WAR_PAGE) import('./nextbtn.mjs').then(m => whenParsed(() => m.startNextButton(document, { lang: pageLang, factionName, FS: fstate.FS, items: warNextItems, motion: warMotion }))).catch(() => {});
+if (globalThis.document && WAR_PAGE) import('./nextbtn.mjs').then(m => whenParsed(() => m.startNextButton(document, { lang: pageLang, factionName, FS: fstate.FS, items: warNextItems, guideTarget: warGuideTarget, motion: warMotion }))).catch(() => {});
 // (seat-carve, from #745) "Open a seat" for a ruler someone brought (seatbridge.mjs, its own chunk, war only). Nothing is sent until it is pressed.
 if (globalThis.document && WAR_PAGE) import('./seatbridge.mjs').then(m => whenParsed(() => m.startSeatBridge(document, { lang: pageLang }))).catch(() => {});
 // (online-match) "Play online" (onlinebtn.mjs, its own small chunk, war only): it opens nothing and sends nothing until pressed;
@@ -198,6 +198,7 @@ if (globalThis.document && WAR_PAGE) import('./onlinebtn.mjs').then(m => whenPar
 import { pushFeed } from '../../../permutation-server/web/frontier/hud/feed.mjs';
 import { said as saidWords } from '../../../permutation-server/web/frontier/hud/words.mjs';
 import { attentionItems as warNextItems } from '../../../permutation-server/web/frontier/hud/hud.mjs';
+import { guideTarget as warGuideTarget } from '../../../permutation-server/web/frontier/hud/guide.mjs';
 
 // Trailer / director (src/trailer/director.mjs). The import runs only when the address asks for it, so a
 // normal demo load does not fetch the mode and does not touch the camera, the HUD or the world.
