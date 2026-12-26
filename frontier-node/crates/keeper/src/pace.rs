@@ -609,12 +609,17 @@ impl Chain {
         }
         // SIMD-0186: what the runtime loads, with the program's own data
         let ours = |i: u8| m.account_keys[i as usize] == self.program;
-        let kinds: Vec<Ix> = m
+        // (the wide world's have no name in `Ix`: their number)
+        let kinds: Vec<Result<Ix, u8>> = m
             .instructions
             .iter()
             .filter(|ix| ours(ix.program_id_index))
-            .filter_map(|ix| body::tag_of(&ix.data).ok())
+            .map(|ix| body::tag_of(&ix.data).map_err(|_| ix.data.first().copied().unwrap_or(0)))
             .collect();
+        let said = |k: &Result<Ix, u8>| match k {
+            Ok(k) => format!("{k:?}"),
+            Err(t) => format!("tag {t:#04x}"),
+        };
         let size = |k: &Address| svm.get_account(k).map_or(0, |a| a.data.len() as u64 + 64);
         let mut loaded: u64 = m.account_keys.iter().map(size).sum();
         if !kinds.is_empty() {
@@ -633,7 +638,7 @@ impl Chain {
                 }
             }
         };
-        let name = format!("{:?} x{}", kinds.first(), kinds.len());
+        let name = format!("{:?} x{}", kinds.first().map(said), kinds.len());
         let most = self.most.entry(name).or_default();
         let cu = u64::from(budget.effective_cu_limit());
         if units * most.1.max(1) >= most.0 * cu {
@@ -655,18 +660,27 @@ impl Chain {
             };
             nth += 1;
             let bad = failed == Some(i as u64);
-            let n = self.writes.entry(kind).or_default();
-            (n.0, n.1) = (n.0 + 1, n.1 + u64::from(bad));
-            if bad {
-                let code = err["InstructionError"][1]["Custom"].as_u64();
+            let code = err["InstructionError"][1]["Custom"].as_u64();
+            if let Ok(kind) = kind {
+                let n = self.writes.entry(kind).or_default();
+                (n.0, n.1) = (n.0 + 1, n.1 + u64::from(bad));
+                if bad {
+                    *self
+                        .codes
+                        .entry((kind, code.unwrap_or(9_999) as u32))
+                        .or_default() += 1;
+                }
+            } else if !bad {
                 *self
-                    .codes
-                    .entry((kind, code.unwrap_or(9_999) as u32))
+                    .others
+                    .entry(format!("{} done", said(&kind)))
                     .or_default() += 1;
+            }
+            if bad {
                 let last: Vec<&String> = logs.iter().rev().take(4).collect();
                 *self
                     .others
-                    .entry(format!("{kind:?} {err} {last:?}"))
+                    .entry(format!("{} {err} {last:?}", said(&kind)))
                     .or_default() += 1;
             }
         }
