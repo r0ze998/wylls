@@ -21,7 +21,7 @@ use std::path::Path;
 const PREFIXES: [&str; 4] = ["tg6_", "fkc_", "v290_", "test_gaps_6_"];
 
 /// Every lib test the filter selects (module path as `cargo test` prints it).
-const SELECTED: [&str; 107] = [
+const SELECTED: [&str; 120] = [
     "engine::tests::tg6_hundred_send_pass_refreshes_every_16_sends",
     "engine::tests::tg6_send_pass_refreshes_after_15_seconds",
     "engine::tests::tg6_sent_reveal_requests_32000_cu_per_lane",
@@ -87,6 +87,8 @@ const SELECTED: [&str; 107] = [
     "tests::fkc_loud_a_restart_is_no_reason_for_a_warning",
     "tests::fkc_marches_a_reveal_goes_on_after_a_restart",
     "tests::fkc_marches_open_windows_do_not_wait_for_other_anchors",
+    "tests::fkc_marches_the_wide_land_asks_for_the_turn_it_waits_for",
+    "tests::fkc_marches_a_failed_look_does_not_count_as_served",
     // keeper-pace: the whole keeper against a model of the public node
     "pace::fkc_pace_67_provinces_are_settled_every_turn",
     "pace::fkc_pace_a_stop_of_100_turns_is_caught_up",
@@ -111,7 +113,10 @@ const SELECTED: [&str; 107] = [
     "play::reveal_secrecy_keyfree_tests::fkc_marches_of_one_nation_go_one_by_one_on_a_public_node",
     "play::reveal_secrecy_keyfree_tests::fkc_marches_only_what_was_not_sent_is_missed_at_once",
     "play::reveal_secrecy_keyfree_tests::fkc_marches_a_missing_anchor_is_asked_for_once_a_pass",
-    "play::reveal_secrecy_keyfree_tests::fkc_marches_a_landing_the_village_shows_is_not_sent_again",
+    "play::reveal_secrecy_keyfree_tests::fkc_marches_a_wallet_that_is_short_costs_no_march",
+    "play::reveal_secrecy_keyfree_tests::fkc_marches_a_round_not_served_yet_is_waited_for",
+    "play::reveal_secrecy_keyfree_tests::fkc_marches_what_is_known_from_before_misses_no_march",
+    "play::reveal_secrecy_keyfree_tests::fkc_marches_the_marches_of_a_turn_are_settled_together",
     "pace::fkc_pace_60_marches_a_turn_are_revealed_in_time",
     "pace::fkc_pace_a_stop_with_600_marches_in_the_air_loses_none",
     "pace::fkc_pace_a_keeper_that_dies_in_a_window_reveals_its_marches",
@@ -133,6 +138,14 @@ const SELECTED: [&str; 107] = [
     "expeditions::tests::fkc_exp_the_next_march_from_a_village_starts_afresh",
     "expeditions::tests::fkc_exp_marches_of_one_nation_go_one_by_one_on_a_public_node",
     "expeditions::tests::fkc_exp_marches_are_counted_before_their_windows_open",
+    "expeditions::tests::fkc_exp_a_step_not_supported_for_one_march_stops_that_march_only",
+    "expeditions::tests::fkc_exp_a_destination_asks_for_the_turn_it_waits_for",
+    "expeditions::tests::fkc_exp_a_wallet_that_is_short_costs_no_march",
+    "expeditions::tests::fkc_exp_the_last_marches_of_a_season_are_revealed_after_its_end",
+    "expeditions::tests::fkc_exp_a_place_opened_too_late_takes_no_march",
+    "expeditions::tests::fkc_exp_a_round_not_served_yet_is_waited_for",
+    "expeditions::tests::fkc_exp_the_record_of_the_last_march_is_not_kept",
+    "expeditions::tests::fkc_exp_what_is_known_from_before_loses_no_march",
 ];
 
 /// The files the selected tests live in and their module paths.
