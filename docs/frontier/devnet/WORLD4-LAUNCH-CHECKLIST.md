@@ -324,23 +324,28 @@ Runbook: [PRODUCTION-VPS-RUNBOOK.md §8](PRODUCTION-VPS-RUNBOOK.md#8-tls--tunnel
       that the gateway writes no visitor's address down. The one that World 4 ran on before the move (code older than #1038)
       could: its log and its `relay-state.json` may hold an address, or a code from which it can be worked out.
   1. **Not before World 4 has moved** (§2) and nothing of it writes on the old machine any more: both lists of runbook §11
-     name nothing of World 4's.
-  2. **Whoever did the move lists what goes: path and size of each file, never its contents.**
+     name nothing of World 4's, and no `wylls-mcp-public.mjs` of World 4 runs (`ps -Awwo pid=,command=`).
+  2. **Whoever did the move lists what goes: path and size of each file, never its contents.** World 4's files only:
      - every log of the old gateway: the one that runbook §11 found, and those from before, when it was started in another way;
-     - `relay-state.json` and every copy of it, also one made before an update or for a trial. This names them (and
-       those of local test worlds, which no visitor ever reached):
-       `find ~ -path ~/Library -prune -o -name 'relay-state.json*' -print`
+     - `relay-state.json` and every copy of it, also one made before an update or for a trial, whatever its name. Each says
+       inside which program it belongs to, so this names World 4's and no other, and shows no line of them:
+       `find ~ -path ~/Library -prune -o -type f -name '*relay-state*' -exec grep -l Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes {} +`
+       (where it answers "Operation not permitted", as in the Trash, look by hand);
      - the old MCP server's audit file with the `.salt.` file beside it: only a running server drops its lines after 14 days.
   3. **What stays: every `seg-*.log`**, World 3's too. They are not logs: they hold the transactions that the keeper and the
      herald have read from the public chain, and no visitor's address. Without them the whole history is read again before the
-     next turn is settled.
+     next turn is settled. **World 3's own state file and log stay too, as long as World 3 runs:** its gateway uses them.
   4. **r0ze sees the list and says yes.** Nothing is deleted before that, because it cannot be undone. Then delete exactly the
      files on the list, by name and not by a pattern.
   5. **Backups count too**, wherever they were sent: one from before the move can hold the same records. Write down the day on
      which the last of them is deleted; the page waits for that day: ________
+  6. **World 3's gateway runs on the same older code.** While the page is out it must not be reached from outside: stop its tunnel
+     program, or give it the newer code. (On 2026-12-26 the address of that tunnel no longer exists; a restart would make a
+     new one.)
 - [ ] **What the privacy page says about time is really set.** Look at the server, not at this list: the services' logs go after
       about 30 days (`MaxRetentionSec` of the journal), the web server's own log too (its rotation), backups after about 14 days,
-      also at the place that they are sent to.
+      also at the place that they are sent to, and the MCP server's record after 14 days (its start line says the number). One
+      is done by hand **[r0ze]**: the list of those who signed up is deleted 30 days after the last news about the public test.
 - [ ] Every form that asks for personal data (the public site's sign-up asks for an e-mail address and a wallet address)
       says who receives it, what for, for how long, and how to have it deleted.
 - [ ] **[r0ze] A report of a weakness reaches a person.** `SECURITY.md` sends reports to GitHub's private vulnerability
@@ -367,7 +372,7 @@ Runbook: [PRODUCTION-VPS-RUNBOOK.md §8](PRODUCTION-VPS-RUNBOOK.md#8-tls--tunnel
 | Layer | Way back | Where | Limits |
 |---|---|---|---|
 | A release on the VPS | `vps-release.mjs rollback [--to <C>]`; `activate` already rolls back by itself when a unit does not come back within `--wait-s` | runbook §12 | the keeper journal is **not** restored: the backup's path is printed, restoring it is the operator's decision (an old journal forgets what the newer keeper sent) |
-| The first cut-over | stop the VPS keeper and gateway, then start the Mac's again from its untouched files | runbook §11 | never both at once on one seed; the gateway state written on the VPS since the cut-over must go back with the seed |
+| The first cut-over | stop the VPS keeper and gateway, then start the Mac's again from its untouched files | runbook §11 | never both at once on one seed; the gateway state written on the VPS since the cut-over must go back with the seed; once the privacy page is out, only with gateway code from #1038 on: an older one writes visitors' addresses down again (if it has to be the older one, take the page back first, and do the step of §8 again before it returns) |
 | Operator-paid joins and acts | restart the gateway without the `--sponsor-*` switches (VPS: empty `GATEWAY_SPONSOR_ARGS` in `gateway.env`) | SPONSORED-JOIN-RUNBOOK §3 | the day's counts stay in the state file |
 | MCP play (#902) | `touch` the halt file (at once, no restart); or `on` → `dry-run` / `off` and a restart | §5 | the server's own caps live in memory: a restart starts its day again; the gateway's book is the money bound |
 | MCP read-only | revoke a key (live, about 5 s); stop `wylls-mcp-public`; the world is not affected | DEVNET-RUNBOOK §2, §4 | — |
