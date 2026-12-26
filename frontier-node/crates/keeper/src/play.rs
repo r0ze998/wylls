@@ -462,6 +462,9 @@ pub struct PlayDuty {
     dead_closes: BTreeMap<String, Option<(u64, [u8; 32])>>,
     /// `accounts()` calls of the closes duty (the tick log, W6T-2).
     pub closes_reads: u64,
+    /// keeper-silent: the marches lost since the keeper last took these: when
+    /// the window of each closed (`None`: just now).
+    pub lost: Vec<Option<i64>>,
     /// The keeper already read this tick's feed pages into the index (one
     /// read for the land and play indexes, W6T-2); reset by the plan.
     pub feed_read: bool,
@@ -798,6 +801,7 @@ impl PlayDuty {
                     if !ts.missed {
                         ts.missed = true;
                         self.stats.reveals_missed += 1;
+                        self.lost.push(None);
                     }
                 }
                 if let Some(ok) = ok {
@@ -2045,6 +2049,7 @@ impl PlayDuty {
                                 // be revealed: not a liveness finding.
                                 if !st.outranked {
                                     self.stats.reveals_missed += 1;
+                                    self.lost.push(Some(c));
                                     self.findings.push((
                                         t.slot,
                                         format!("ValidSealUnrevealed host {} arrive {arrive}", k.0),
@@ -2273,7 +2278,8 @@ impl PlayDuty {
             let p = seal::unpack(&plain);
             let region = ix::region_of(p.dest_p as i32, p.dest_q as i32);
             if let Some(a) = self.anchors.get(&(d.arrive, region)) {
-                if t.now + eps >= t.clock.reveal_close(d.arrive, a.a) {
+                let close = t.clock.reveal_close(d.arrive, a.a);
+                if t.now + eps >= close {
                     if !engine.cancel_at_cutoff(&key) {
                         // The old signature can still land. The engine will
                         // deliver Landed or Dead after it is definitive.
@@ -2289,6 +2295,7 @@ impl PlayDuty {
                         st.missed = true;
                     }
                     self.stats.reveals_missed += 1;
+                    self.lost.push(Some(close));
                     self.findings.push((
                         t.slot,
                         format!(
