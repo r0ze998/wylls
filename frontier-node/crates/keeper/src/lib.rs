@@ -4125,8 +4125,12 @@ mod tests {
         assert_eq!(k.port.min_context_slots.lock().unwrap().last(), Some(&199));
     }
 
+    /// A top-up failed in slot 95 and the keeper starts again. What its wallets
+    /// hold it asks for from that slot on: a node that is behind still shows
+    /// them as before, and from old balances it could pay a transfer twice.
+    /// (What it reads after them, as the rent, may be of any slot.)
     #[tokio::test]
-    async fn finalized_failed_care_requires_fresh_fee_balance_at_restart() {
+    async fn fkc_finalized_failed_care_requires_fresh_fee_balance_at_restart() {
         use std::sync::atomic::Ordering;
 
         let program = Address::new_from_array([0x5f; 32]);
@@ -4148,12 +4152,12 @@ mod tests {
                 code: None,
             },
         );
-        let mut k = Keeper::new(
+        let mut k = Keeper::with_payer_keys(
             cfg,
             port,
-            crate::testkit::FakeDrand::new(),
-            &[1; 32],
+            crate::testkit::PublicDrand,
             Some(journal),
+            crate::testkit::FakeSigner::payer,
         )
         .unwrap();
         assert!(k
@@ -4164,7 +4168,14 @@ mod tests {
         assert_eq!(k.engine.care_settled_slot(), Some(95));
         k.port.max_context_slot.store(101, Ordering::SeqCst);
         assert_eq!(k.start().await.unwrap(), 0);
-        assert_eq!(k.port.min_context_slots.lock().unwrap().last(), Some(&95));
+        let wallets = k.payers.all_addresses();
+        let calls = k.port.take_calls();
+        let slots = std::mem::take(&mut *k.port.min_context_slots.lock().unwrap());
+        assert_eq!(calls.len(), slots.len());
+        let reads = calls.iter().zip(slots);
+        let asked = reads.filter(|(keys, _)| keys.iter().any(|a| wallets.contains(a)));
+        let asked: Vec<u64> = asked.map(|(_, slot)| slot).collect();
+        assert_eq!(asked, [95, 95], "one read in each start");
         assert_eq!(
             k.journal
                 .as_ref()

@@ -21,10 +21,11 @@ use std::path::Path;
 const PREFIXES: [&str; 4] = ["tg6_", "fkc_", "v290_", "test_gaps_6_"];
 
 /// Every lib test the filter selects (module path as `cargo test` prints it).
-const SELECTED: [&str; 144] = [
+const SELECTED: [&str; 145] = [
     "engine::tests::tg6_hundred_send_pass_refreshes_every_16_sends",
     "engine::tests::tg6_send_pass_refreshes_after_15_seconds",
     "engine::tests::tg6_sent_reveal_requests_32000_cu_per_lane",
+    "tests::fkc_finalized_failed_care_requires_fresh_fee_balance_at_restart",
     "tests::fkc_long_first_tick_tops_up_payers_within_two_minutes",
     "tests::fkc_stuck_care_rows_from_a_previous_process_settle_after_restart",
     "tests::fkc_plain_rotation_reaches_few_care_rows",
