@@ -1796,6 +1796,7 @@ export function goalAlerts(prev, g, attacked = [], { canMarch = false, sends = n
     const before = prev.progress.find(y => y.nation === x.nation)?.captured ?? 0;
     if (x.captured > before && x.captured >= need - 1) {
       const full = x.captured >= need;
+      if (!full && tooLateToHold(g) !== null) continue;   // (lane6: no castle taken from now on is held long enough in this war)
       out.push({ key: `${full ? 'full' : 'near'}:${x.nation}:${g.turn}`, kind: full ? 'full' : 'near', nation: x.nation, k: Math.min(x.captured, need), need,
         left: full && x.reachAt !== null ? Math.max(0, x.reachAt - g.turn) : null, warLeft: warLeftOf(g), bell: g.turn,
         castle: g.castles.find(c => c.holder === x.nation && c.nation !== x.nation) ?? null });

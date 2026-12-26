@@ -288,7 +288,7 @@ export const CSS = `
 #demo-goal .dg-war .wf-lv[data-wf="rising"]{background:#fff3d6;color:#7a4b00;border:1px solid #c07a12}
 #demo-goal .dg-war .wf-lv[data-wf="near"]{background:#ffe2a8;color:#5a3500;border:2px double #c07a12}
 #demo-goal .dg-war .wf-lv[data-wf="check"]{background:#81242c;color:#fff;border:2px solid #2a0b0d}
-#demo-goal .dg-war .wf-lv[data-wf-late="1"]{background:#5b5550;border-color:#2b2824}
+#demo-goal .dg-war .wf-lv[data-wf-late="1"]{background:#5b5550;border-color:#2b2824;color:#fff}
 #demo-goal .dg-war li[data-wf-level="rising"]{box-shadow:inset 3px 0 0 #f0a830}
 #demo-goal .dg-war li[data-wf-level="near"]{box-shadow:inset 5px 0 0 #f0a830;background:rgba(240,168,48,.12)}
 #demo-goal .dg-war li[data-wf-level="check"]{box-shadow:inset 6px 0 0 #e2553d;background:rgba(226,85,61,.16)}
@@ -312,16 +312,18 @@ export function toneMark(tone, statusSvg) {
  * The strip's badge (pure): a shape for the level (▲ rising, ◆ near, ‼ check), the nation, the turns left.
  * (leader-countdown-words, owner r0ze 2026-12-16 18:31 Q-V775-1 (a)) A check whose turns left are longer than the war's
  * (`r.late`, warvisuals.mjs lateToWin) says its progress and words, not "about to win · N turns left": "‼ Dunmar 3/3 ·
- * cannot win this war" / 「‼ ダンマール 3/3 · この戦争のあいだには勝てません」 (a dimmed badge).
+ * cannot win this war" / 「‼ ダンマール 3/3 · この戦争のあいだには勝てません」 (a dimmed badge). (lane6) One castle short, when no
+ * hold can end before the war any more, it says the progress alone, dimmed too: not "near a win", and no more than that — the
+ * war's last ranking may still name that nation.
  */
 export function stripBadge(r, { name = n => String(n), l = 'en' } = {}) {
   const t = WAR_TEXT[l] ?? WAR_TEXT.en;
   const shape = r.level === 'check' ? '‼' : r.level === 'near' ? '◆' : '▲';
   const who = r.you ? t.you : name(r.nation);
-  const late = r.level === 'check' && r.late === true;
+  const late = r.late === true;
   const what = late ? t.prog(r.prog) : t.level[r.level];
   // (lane6: a hold that is complete, or a council that meets this turn, awaits its result — "0 turns left" read as won)
-  const tail = late ? ` · ${t.late}` : r.level === 'check' && Number.isInteger(r.left) ? ` · ${r.left === 0 ? t.pending : t.left(r.left)}` : '';
+  const tail = r.level !== 'check' ? '' : late ? ` · ${t.late}` : Number.isInteger(r.left) ? ` · ${r.left === 0 ? t.pending : t.left(r.left)}` : '';
   const words = `${who}${what ? ` ${what}` : ''}${tail}`;
   return `<span class="wf-lv" data-wf="${r.level}"${late ? ' data-wf-late="1"' : ''} title="${esc(late ? words : `${who}: ${t.level[r.level]}${tail}`)}"><b aria-hidden="true">${shape}</b>${esc(words)}</span>`;
 }

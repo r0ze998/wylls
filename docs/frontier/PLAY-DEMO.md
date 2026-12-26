@@ -474,7 +474,7 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     (in check) cannot win before the war ends; one that still can keeps "Stop the leader" (ai-stamp-words, owner
     Q-LCW-2 (a): only the words — what the AI says and does is unchanged). The chronicle's "Dunmar is one step from a win
     by the flag castles" becomes "Dunmar cannot win by the flag castles before the war ends (3/3)". Outside the War
-    nothing changes;
+    nothing changes. One castle short of the need, from turn 52 on (lane6): no hold that begins then ends before the war does, so the strip says "◆ Dunmar 2/3" (dimmed), not "near a win", and neither a notice nor the banner tells it;
   - "Next rival attack wave in N turns (rival hosts about 100; their leader about 120)" ("in 1 turn"; "this turn" when the
     wave is due now): the other nations' hosts of that wave and your rival leader's, which marches 20 % more (owner
     Q-BH7-2 (b), fix-bh7). Once both are at the 30,000 cap it reads "(about 30,000 troops a host)".
