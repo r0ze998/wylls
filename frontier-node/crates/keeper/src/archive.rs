@@ -97,17 +97,25 @@ pub fn plan_archive(
     out
 }
 
-/// Whether `b` goes now: full, or its oldest bell due for [`FILL_WAIT`].
+/// Whether `b` goes now: full, or one of its bells could have gone for
+/// [`FILL_WAIT`]. keeper-rent: that is since its cache is there, too. The seeds
+/// of a catch-up's anchors are posted when their archives are due, and each
+/// anchor went alone as soon as it had its own.
 fn ripe(
     b: &ArchiveBatch,
     anchors: &BTreeMap<(u32, u8), AnchorInfo>,
-    now: i64,
+    (slot, now): (u64, i64),
     archive_after: u32,
 ) -> bool {
     let waited = |i: &ArchiveItem| {
-        anchors
-            .get(&(i.bell, b.region))
-            .is_some_and(|a| a.a + i64::from(archive_after) + FILL_WAIT <= now)
+        let Some(a) = anchors.get(&(i.bell, b.region)) else {
+            return false;
+        };
+        let since = |s: u64| slot.saturating_sub(s) as i64;
+        let cached = a.cache.map_or(0, |c| since(c.slot));
+        // (in seconds: a slot is as long as those since the anchor were)
+        let cached = (now - a.a) * cached / since(a.slot).max(1);
+        cached.min(now - a.a - i64::from(archive_after)) >= FILL_WAIT
     };
     b.items.len() >= ARCHIVE_BATCH || b.items.iter().any(waited)
 }
@@ -115,9 +123,13 @@ fn ripe(
 /// One of each region, then a second one of each, …: a region whose
 /// transactions the program refuses for good takes its share of a pass and
 /// no more. (Region by region, a refused region 0 was asked first in every
-/// pass, and the others never got a turn.)
-fn in_turns<T>(by_region: BTreeMap<u8, Vec<T>>) -> Vec<T> {
-    let mut regions: Vec<_> = by_region.into_values().map(Vec::into_iter).collect();
+/// pass, and the others never got a turn.) keeper-rent: the region with the
+/// oldest `bell` first. (By number, regions 8 to 15 had no turn for as long as
+/// the others had something new in every pass.)
+fn in_turns<T>(by_region: BTreeMap<u8, Vec<T>>, bell: impl Fn(&T) -> u32) -> Vec<T> {
+    let mut regions: Vec<_> = by_region.into_values().collect();
+    regions.sort_by_key(|r| r.first().map(&bell));
+    let mut regions: Vec<_> = regions.into_iter().map(Vec::into_iter).collect();
     let mut out = vec![];
     loop {
         let had = out.len();
@@ -203,12 +215,12 @@ impl ArchiveDuty {
         let after = t.clock.archive_after;
         let mut due: BTreeMap<u8, Vec<ArchiveBatch>> = BTreeMap::new();
         for batch in plan_archive(anchors, t.now, after) {
-            if ripe(&batch, anchors, t.now, after) {
+            if ripe(&batch, anchors, (t.slot, t.now), after) {
                 due.entry(batch.region).or_default().push(batch);
             }
         }
         let mut room = NEW_A_PASS;
-        for batch in in_turns(due) {
+        for batch in in_turns(due, |b| b.items[0].bell) {
             if room == 0 {
                 break;
             }
@@ -316,7 +328,7 @@ impl ArchiveDuty {
             let groups = group.chunks(CLOSE_BATCH).map(<[_]>::to_vec);
             out.entry(region).or_default().extend(groups);
         }
-        in_turns(out)
+        in_turns(out, |g| g[0].0)
     }
 
     /// The answer to a transaction of several closes is one cache's: a
@@ -803,6 +815,58 @@ mod tests {
             w.pass(501);
         }
         assert_eq!((w.duty.caches_closed, w.duty.to_close.len()), (2_304, 0));
+    }
+
+    /// keeper-rent: two days after a catch-up the seeds of its anchors come a
+    /// few a pass, the oldest first. An archive takes eight of them all the
+    /// same, and every region has its turn. What does not fill one waits for
+    /// eight turns.
+    #[test]
+    fn fkc_pace_late_seeds_fill_the_archives_of_every_region() {
+        let mut w = World::new(0..16, 0..67);
+        w.slot = 1_000_000;
+        for a in w.anchors.values_mut() {
+            a.cache = None;
+        }
+        let late: Vec<_> = w.anchors.keys().copied().collect();
+        let mut archives = 0;
+        let mut pass = |w: &mut World| {
+            let new = w.pass(500);
+            archives += new.iter().filter(|k| k.starts_with("archive:")).count();
+            for k in w.engine.pending_keys() {
+                w.lands(&k);
+            }
+            archives
+        };
+        for seeds in late.chunks(16) {
+            for &(b, r) in seeds {
+                let cache = CacheInfo {
+                    slot: w.slot,
+                    ..info(0, true, b as u8).cache.expect("a cache")
+                };
+                w.anchors.get_mut(&(b, r)).expect("an anchor").cache = Some(cache);
+            }
+            pass(&mut w);
+            for r in 0..16 {
+                let open = |(k, a): &(&(u32, u8), &AnchorInfo)| k.1 == r && !a.archived;
+                let cached = w
+                    .anchors
+                    .iter()
+                    .filter(open)
+                    .filter(|x| x.1.cache.is_some());
+                assert!(cached.count() < 16, "region {r} waits");
+            }
+        }
+        assert_eq!((pass(&mut w), pass(&mut w)), (16 * 8, 16 * 8), "three wait");
+        w.slot += 20_000; // (a slot is a quarter of a second here)
+        assert_eq!((pass(&mut w), pass(&mut w)), (16 * 8 + 8, 16 * 9));
+        for _ in 0..8 {
+            pass(&mut w);
+        }
+        assert_eq!(
+            (w.duty.archived_bells, w.duty.caches_closed),
+            (1_072, 1_072)
+        );
     }
 
     /// The program refuses everything of some regions for good, and the

@@ -1110,8 +1110,10 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 .map_or(frontier_abi::layout::RENT_PER_BYTE, |r| r.per_byte()),
             provinces,
         };
-        for a in self.beacon.anchors.values().filter(|a| !a.archived) {
-            world.holds(a.a, 1);
+        let known = self.beacon.anchors.iter().chain(&self.beacon.late);
+        for ((bell, _), a) in known.filter(|(_, a)| !a.archived) {
+            let rent = world.gives_back(turn.unwrap_or(0), *bell, a.cache.is_some());
+            world.holds(a.a, rent);
         }
         self.health.world = world;
     }
@@ -1166,7 +1168,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             let got = self.port.accounts(&keys, 0).await?;
             for a in got.into_iter().filter_map(ours) {
                 if let Ok(anchor) = fclient::decode::BellAnchor::decode(&a.data) {
-                    w.holds(anchor.a, regions);
+                    w.holds(anchor.a, regions * w.gives_back(turn, anchor.bell, true));
                 }
             }
         }
@@ -3214,6 +3216,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                     "dropped": self.beacon.backfill_dropped,
                 },
                 "anchors_known": self.beacon.anchors.len(),
+                "anchors_late": self.beacon.late.len(),
                 "caches_known": self.beacon.anchors.values().filter(|a| a.cache.is_some()).count(),
                 "contested_bells": self.beacon.contested_bells.iter().collect::<Vec<_>>(),
                 "anchor_latency_slots_p99": quantile(&self.beacon.anchor_latency, 0.99),
@@ -5891,6 +5894,7 @@ mod tests {
     async fn fkc_loud_check_funding_counts_the_turns_behind() {
         use fclient::abi::layout::season as ls;
         let mut asked = vec![];
+        let turn = health::turn_cost(16, 3, 2_575);
         for (next, anchors) in [(761, 288), (761, 0), (1, 0)] {
             let mut k = devnet_keeper(10_000_000_000);
             k.port.inner.set_clock(fkc::SLOT, 762 * 600);
@@ -5911,15 +5915,14 @@ mod tests {
             let (_, lines) = k.check_funding().await.unwrap();
             let f = k.health.funding.clone().unwrap();
             // (each turn's 16 anchors come back 288 turns after the next one)
-            let back: Vec<_> = (762 - anchors..762).map(|b| (b + 289, 16)).collect();
-            assert_eq!(k.health.world.back, back.into_iter().collect());
+            let back = (762 - anchors..762).map(|b| (b + 289, turn.held));
+            assert_eq!(k.health.world.back, back.collect());
             assert_eq!(f.behind, Some(761 - next), "{lines:?}");
             let behind = lines.iter().filter(|l| l.contains("760 turns behind"));
             assert_eq!(behind.count(), usize::from(next == 1), "{lines:?}");
             asked.push(f.to_add(60));
         }
         // Two days of rent, and what 760 turns cost.
-        let turn = health::turn_cost(16, 3, 2_575);
         assert_eq!(asked[1] - asked[0], 288 * turn.held);
         assert_eq!(asked[2] - asked[1], 760 * (turn.good + turn.held));
     }
@@ -5951,23 +5954,35 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn fkc_loud_the_rent_of_the_last_two_days_is_known() {
         let mut k = devnet_keeper(1_000_000_000);
-        for (bell, archived) in [(4, true), (5, false), (6, false)] {
+        let rent_to = Address::new_from_array([1; 32]);
+        for (bell, cached, archived) in [(4, true, true), (5, true, false), (6, false, false)] {
             for region in 0..16 {
+                let cache = beacon::CacheInfo {
+                    nonce: 5,
+                    rent_to,
+                    slot: 1,
+                };
                 let info = beacon::AnchorInfo {
                     a: 0,
                     slot: 1,
                     round: 1,
-                    rent_to: Address::new_from_array([1; 32]),
-                    cache: None,
+                    rent_to,
+                    cache: cached.then_some(cache),
                     archived,
                 };
                 k.beacon.anchors.insert((bell, region), info);
+                // (keeper-rent: those a catch-up has posted, too)
+                if !cached {
+                    k.beacon.late.insert((bell + 1, region), info);
+                }
             }
         }
         k.archive.archived_bells = 40;
         k.see_world();
         let w = &k.health.world;
-        assert_eq!((w.back.values().sum(), w.archived), (32, 2_500));
+        let turn = health::turn_cost(16, 3, w.per_byte).held;
+        let held = w.back.values().sum::<u64>();
+        assert_eq!((held, w.archived), (2 * turn, 2_500));
         assert_eq!(w.archive_turns, health::ARCHIVE_TURNS, "no season read");
     }
 
