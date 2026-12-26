@@ -33,6 +33,10 @@ pub(super) struct Knobs {
     /// Meanwhile every second answer is an error.
     shaky: Range<Duration>,
     shaken: u64,
+    /// A crowded chain: what a write must pay for each unit of its cost, in thousandths of a lamport, to land.
+    dear: u64,
+    /// By the lowest class or not, and the price: how many landed, how many were too cheap.
+    prices: BTreeMap<(bool, u64), (u64, u64)>,
     calls: VecDeque<Duration>,
     sends: VecDeque<Duration>,
     asked: u64,
@@ -56,6 +60,34 @@ const SECOND: Duration = Duration::from_secs(1);
 const HOUR: Duration = Duration::from_secs(3_600);
 
 // ------------------------------------------------------------ what `pace.rs` asks
+
+/// Is this version too cheap for a crowded chain? What is always sent at the lowest price (archives, closes, transfers between the
+/// keeper's wallets) lands all the same: only the dear writes are asked about here.
+pub(super) fn too_cheap(t: &Transaction) -> bool {
+    let dear = knob(|k| k.dear);
+    if dear == 0 {
+        return false;
+    }
+    let m = &t.message;
+    let lowest = m.instructions.iter().any(|ix| {
+        let id = m.account_keys[ix.program_id_index as usize];
+        let kind = body::tag_of(&ix.data);
+        id == addr::system_program()
+            || (id != addr::compute_budget_program()
+                && matches!(kind, Ok(Ix::ArchiveAnchors | Ix::CloseSeedCache)))
+    });
+    let (paid, _) = tx::priority(m);
+    let cheap = !lowest && paid < dear;
+    knob(|k| {
+        let n = k
+            .prices
+            .entry((lowest, paid.div_ceil(50) * 50))
+            .or_default();
+        n.0 += u64::from(!cheap);
+        n.1 += u64::from(cheap);
+    });
+    cheap
+}
 
 pub(super) fn config(c: &mut KeeperConfig) {
     knob(|k| {
@@ -259,6 +291,95 @@ async fn stopped(name: &str, k: Knobs, turns: u32, each: u64, players: (u32, u32
     });
     r.starts_again(RESTART).await;
     (r, b)
+}
+
+/// The first 90 minutes after a long stop, as somebody at the log reads them: every line it says. The turn wallets
+/// and the march wallets hold `delay` and `reveal` each when it starts, the funders 15 SOL each.
+async fn first_lines(name: &str, k: Knobs, funder: u64, delay: u64, reveal: u64) {
+    knob(|x| *x = Knobs::default());
+    let mut r = Run::on(Some(dir(name)), 85, 67, 1, 0).await;
+    r.until(TURN * 87).await;
+    tokio::time::sleep(TURN * 1_049).await;
+    {
+        let p = &r.k.payers;
+        let each = [
+            (&p.funders.keys, funder),
+            (&p.delay.keys, delay),
+            (&p.reveal.keys, reveal),
+        ];
+        let mut c = r.node.chain();
+        for (keys, sol) in each {
+            for w in keys {
+                c.accounts.insert(w.pubkey(), wallet(sol));
+            }
+        }
+    }
+    let journal = r.k.journal.as_ref().expect("a journal");
+    let empty = journal.set_cursor(crate::health::SAMPLES_CURSOR, "");
+    empty.expect("a cursor");
+    r.said.clear();
+    r.k.health.lines.clear();
+    let back = r.node.now();
+    knob(|x| {
+        *x = k;
+        (x.whole_at, x.seen_at) = (back, back);
+    });
+    println!("OWN {name}: AT {:?} it starts", crate::clock::now());
+    r.starts_again(RESTART).await;
+    let mut n = 0;
+    while r.node.now() < back + HOUR + HOUR / 2 {
+        let at = r.node.now() + SECOND * 30;
+        r.until(at).await;
+        for l in said(&r).iter().skip(n) {
+            let min = (r.node.now() - back).as_secs_f64() / 60.0;
+            say(&format!("OWN {name}: by {min:.0} min: {l}"));
+            n += 1;
+        }
+    }
+    knob(|x| *x = Knobs::default());
+}
+
+#[tokio::test(start_paused = true)]
+async fn own_first_lines_full() {
+    let k = Knobs {
+        shared: true,
+        ..Knobs::default()
+    };
+    first_lines("first-full", k, 15_000_000_000, 1_000_000, 48_000_000).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn own_first_lines_nothing_moved_in() {
+    let k = Knobs {
+        shared: true,
+        ..Knobs::default()
+    };
+    first_lines(
+        "first-nothing-moved-in",
+        k,
+        1_000_000,
+        1_000_000,
+        48_000_000,
+    )
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn own_first_lines_really_empty() {
+    let k = Knobs {
+        shared: true,
+        ..Knobs::default()
+    };
+    first_lines("first-really-empty", k, 1_000_000, 1_000_000, 1_000_000).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn own_first_lines_ten() {
+    let k = Knobs {
+        shared: true,
+        ..Knobs::default()
+    };
+    first_lines("first-ten", k, 2_500_000_000, 1_000_000, 48_000_000).await;
 }
 
 async fn catches_up(r: &mut Run, b: &Books, hours: u32) -> bool {
@@ -511,6 +632,10 @@ async fn cure(
         warned.len(),
         warned.first()
     ));
+    let prices = knob(|k| std::mem::take(&mut k.prices));
+    say(&format!(
+        "OWN {name}: END: by the lowest class and price: landed, too cheap: {prices:?}"
+    ));
     for l in thief(&r) {
         say(&format!("OWN {name}:   {l}"));
     }
@@ -544,6 +669,33 @@ const QUICK_DEATHS: [(u32, u64); 9] = [
     (2_914, 600),
     (2_941, 5),
 ];
+
+/// On a crowded chain only what bids (nearly) the most of its class lands.
+#[tokio::test(start_paused = true)]
+async fn own_dear_public() {
+    let k = Knobs {
+        dear: 490,
+        ..Knobs::default()
+    };
+    cure("dear-public", k, (30, 6), &[], false, 56).await;
+}
+#[tokio::test(start_paused = true)]
+async fn own_dear_paid() {
+    let k = Knobs {
+        dear: 490,
+        ..paid(5, Some(1))
+    };
+    cure("dear-paid", k, (30, 6), &[], false, 56).await;
+}
+/// The program takes no archive at all: nothing of the rent ever comes back.
+#[tokio::test(start_paused = true)]
+async fn own_never_back() {
+    let k = Knobs {
+        refuse: vec![Ix::ArchiveAnchors],
+        ..paid(5, Some(1))
+    };
+    cure("never-back", k, (30, 6), &[], false, 100).await;
+}
 
 #[tokio::test(start_paused = true)]
 async fn own_cure_public() {

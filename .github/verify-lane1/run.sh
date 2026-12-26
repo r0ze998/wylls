@@ -9,6 +9,9 @@ t() { cargo test --locked "$@" || r=1; }
 fast() { export CARGO_PROFILE_DEV_OPT_LEVEL=2 CARGO_PROFILE_TEST_OPT_LEVEL=2; }
 own() { # my own scenarios whose name begins with own_<argument>; the keeper's own lines are left out
   python3 -I "$here/hooks.py" . "$here/own.rs" || return 1
+  if [ "$1" = first ]; then # when is each line of the log said?
+    sed -i 's/eprintln!("frontier-keeper: {line}");/println!("AT {:?} said: {line}", mono());/' crates/keeper/src/health.rs
+  fi
   fast
   cargo test --locked -p keeper --lib --no-run || return 1
   cargo test --locked -p keeper --lib -- "${@/#/pace::own::own_}" --nocapture --test-threads 4 2>&1 | grep -v '^fclient rpc:\|^frontier-keeper:' | cut -c1-1800
@@ -32,6 +35,14 @@ case $what in
   own-start) own start one theft || r=1 ;;
   own-more) own refused drand || r=1 ;;
   own-*) own "${what#own-}" || r=1 ;;
+  purse) # the newest model test, once more and once more
+    fast
+    cargo test --locked -p keeper --lib --no-run || exit 1
+    for i in $(seq 1 40); do
+      cargo test --locked -p keeper --lib -- --exact pace::fkc_pace_a_purse_that_is_being_filled_is_not_empty --nocapture > "$RUNNER_TEMP/run.log" 2>&1
+      echo "PURSE $i: $(grep '^test result' "$RUNNER_TEMP/run.log") $(grep 'writes waited' "$RUNNER_TEMP/run.log")"
+      grep -A2 'panicked at' "$RUNNER_TEMP/run.log" | cut -c1-400
+    done ;;
   repeat) # how often does a model test turn red by chance?
     fast
     cargo test --locked -p keeper --lib --no-run || exit 1

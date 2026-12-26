@@ -1880,7 +1880,7 @@ mod tests {
             // (keeper-silent: it takes the rent of those two)
             let one = rent.minimum_balance(fclient::abi::size::BELL_ANCHOR);
             let two = one.map(|l| 2 * l);
-            assert_eq!(Some(engine.front_of("anchor-multi:53:0:m18")), two.ok());
+            assert_eq!(Some(engine.front_of("anchor-multi:53:0:m18")), two);
 
             // keeper-stall2: bell 53's write is still pending (its status not
             // read) when its regions 3 and 4 are posted and region 2 turns out to

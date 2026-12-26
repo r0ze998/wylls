@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       max-parallel: 7
       matrix:
-        what: [own-cure, own-says, own-start, own-deaths, base-keeper, repeat, own-storm, base-herald, own-cure.2, own-again, own-late, own-more, own-way, own-rate, own-week, own-many, own-storm.2, own-deaths.2, faults-0of8, faults-1of8, faults-2of8, faults-3of8, faults-4of8, faults-5of8, faults-6of8, faults-7of8]
+        what: [own-dear, own-never, own-first, own-says_with_10, base-keeper, purse]
     steps:
       - uses: actions/checkout@v7
       - name: Rust toolchain
@@ -39,31 +39,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: f7693ebb5a41d786f60d46ada27535deb16ac87b
+          ref: 94546e3bcc001abbb448436d383f1a49e8ec8db9
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 20
       - name: Scan
         run: |
-          git log -1 --format='%H %s'; git diff --stat 6374bfee0 HEAD | tail -1
-          node scripts/ci/scan-node-key-tests.mjs --check; echo "exit $?"
-          python3 -c "import yaml" && python3 scripts/ci/check-ci-keyfree.py .github/workflows/ci.yml .github/workflows/pages-demo.yml; echo "exit $?"
-  back-and-forth:
-    name: what one version has written, gone on with by the other
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
-        with:
-          ref: f98d06cda47e5d9ce39856a43f5284af510bf8a0
-          path: bf/old
-      - uses: actions/checkout@v7
-        with:
-          ref: f7693ebb5a41d786f60d46ada27535deb16ac87b
-          path: bf/new
-      - name: Rust toolchain
-        run: rustup toolchain install 1.95.0 --profile minimal --component clippy,rustfmt
-      - name: Check
-        run: bash .github/verify-lane1/bf/run.sh "$PWD/bf"
+          python3 -c "import yaml"
+          for c in 94546e3bcc001abbb448436d383f1a49e8ec8db9 393fba14ce56bf534f1a7c5c1e185ae6b21b8ebc; do
+            git checkout -q $c; git log -1 --format='%H %s'; git diff --stat 6374bfee0 HEAD | tail -1
+            node scripts/ci/scan-node-key-tests.mjs --check; echo "exit $?"
+            python3 scripts/ci/check-ci-keyfree.py .github/workflows/ci.yml .github/workflows/pages-demo.yml; echo "exit $?"
+          done
