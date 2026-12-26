@@ -189,6 +189,7 @@ pub fn keeper_json(file: Option<&[u8]>, now: i64) -> Value {
             "ordinary": num(lost, "ordinary"),
             "wide": num(lost, "wide"),
             "lastAt": num(lost, "last_at"),
+            "refused": num(lost, "refused"),
         },
     })
 }

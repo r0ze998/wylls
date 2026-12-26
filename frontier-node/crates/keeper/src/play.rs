@@ -465,6 +465,8 @@ pub struct PlayDuty {
     /// keeper-silent: the marches lost since the keeper last took these: when
     /// the window of each closed (`None`: just now).
     pub lost: Vec<Option<i64>>,
+    /// Why the program refused a Reveal for good, for each march since then.
+    pub refusals: Vec<String>,
     /// When the first window closed of those whose Reveal can still turn out
     /// to have landed.
     pub undecided: Option<i64>,
@@ -765,17 +767,18 @@ impl PlayDuty {
                     // until refused, then routed).
                     Some(c) if !reveal_transient(c) && c != abi::err::QUOTA_REFUSED => {
                         let first = !ts.refused;
+                        // (somebody else's Reveal may have put it there)
+                        let stands = ts.stands;
                         ts.refused = true;
                         if first {
+                            let why = abi::error_name(c)
+                                .map_or_else(|| format!("error {c}"), str::to_string);
                             self.stats.reveals_refused += 1;
                             self.findings.push((
                                 *slot,
-                                format!(
-                                    "reveal refused {} host {}: out of its group",
-                                    abi::error_name(c).unwrap_or("?"),
-                                    k.0
-                                ),
+                                format!("reveal refused {why} host {}: out of its group", k.0),
                             ));
+                            self.refusals.extend((!stands).then_some(why));
                         }
                     }
                     Some(abi::err::QUOTA_REFUSED) => {
@@ -2189,6 +2192,7 @@ impl PlayDuty {
                     }
                     self.findings
                         .push((t.slot, format!("path not revealable host {}", d.host)));
+                    self.refusals.push("its way is none".into());
                     continue;
                 };
                 let (hp, hq, hs, _, _) = match fclient::addr::host_parts(d.host) {
@@ -6940,6 +6944,37 @@ mod reveal_secrecy_keyfree_tests {
             };
             e.outcome(&mut d, &reveal_key((first, ARRIVE - 3)), moved);
             assert_eq!(d.lost.len(), usize::from(n > SLOT_MOVED_RETRIES));
+        }
+    }
+
+    /// keeper-silent: the program refuses a Reveal for good. That is said once
+    /// for each march; that stronger marches have its nation's places is the
+    /// game's rule, and says nothing about the keeper.
+    #[tokio::test]
+    async fn fkc_marches_one_the_program_refuses_is_said() {
+        for (code, said) in [
+            (
+                frontier_abi::error::FrontierError::Path.code(),
+                vec!["Path"],
+            ),
+            (6_999, vec!["error 6999"]),
+            (abi::err::QUOTA_REFUSED, vec![]),
+            (abi::err::NO_ANCHOR, vec![]),
+        ] {
+            let mut e = KEnv::public();
+            let mut d = PlayDuty::default();
+            let j = Journal::open(std::path::Path::new(":memory:")).unwrap();
+            let [first, ..] = e.nation(&mut d, &j);
+            e.try_marches(&mut d, 50, bell_end() + 10, &j)
+                .await
+                .unwrap();
+            for _ in 0..2 {
+                let (code, err, slot) = (Some(code), "refused".to_string(), 60);
+                let no = Outcome::Failed { code, err, slot };
+                e.outcome(&mut d, &reveal_key((first, ARRIVE - 3)), no);
+            }
+            assert_eq!(d.refusals, said);
+            assert!(d.lost.is_empty(), "{code}");
         }
     }
 
