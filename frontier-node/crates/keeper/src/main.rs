@@ -12,7 +12,7 @@
 //! [--relay-pool-size N]` (no `--config`) prints the relay pool's
 //! (`keeper_core::payerlist`; public keys only, no network).
 //! `--check-funding` reads the season, the rent, the wallets, how far the
-//! inner Provinces are settled and the last two days' anchors once, prints
+//! inner Provinces are settled and the last days' anchors once, prints
 //! the money pool by pool with the days it lasts after the turns that are
 //! behind and what to add, and exits
 //! 0 when it is enough, 3 when it is not. It signs, sends and writes nothing
