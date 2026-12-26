@@ -1,0 +1,90 @@
+# Throwaway. Copies World 4's public records (the program's bytes, its accounts, its transactions) from the public devnet RPC, slower
+# than its limit, and lets the repaired keeper catch up in that copy, on the test's own clock. This branch has no pull request and is
+# never merged. Read-only token, no secret, no key: the keeper's payers are stand-ins that sign nothing, and nothing is sent anywhere.
+name: Lane 1 rehearsal (never merged)
+on:
+  push:
+    branches: ['claude/lane1-rehearse-*']
+permissions:
+  contents: read
+concurrency:
+  group: lane1-rehearse-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  copy:
+    name: copy World 4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - name: Restore the copy
+        uses: actions/cache/restore@v4
+        with:
+          path: copy
+          key: w4-try-1-none
+          restore-keys: w4-try-1-
+      - name: Read what is missing
+        id: key
+        env:
+          FETCH_FIRST: '900'
+        run: |
+          if [ "$(cat copy/state 2>/dev/null)" = whole ]; then echo "the copy is whole"; echo "new=" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "new=w4-try-1-part-${{ github.run_id }}" >> "$GITHUB_OUTPUT"
+          node .github/lane1-rehearse/fetch.mjs copy; code=$?
+          ls -la copy; [ "$(cat copy/state 2>/dev/null)" = whole ] && echo "new=w4-try-1-whole-${{ github.run_id }}" >> "$GITHUB_OUTPUT"
+          exit $code
+      - name: Keep the copy
+        if: always() && steps.key.outputs.new != ''
+        uses: actions/cache/save@v4
+        with:
+          path: copy
+          key: ${{ steps.key.outputs.new }}
+  rehearse:
+    name: rehearse shared=${{ matrix.shared }}
+    needs: copy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shared: [1]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust toolchain
+        run: rustup toolchain install 1.95.0 --profile minimal
+      - name: Restore the crates main has downloaded
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: frontier-node-deps-${{ hashFiles('frontier-node/Cargo.lock', 'frontier-node/rust-toolchain.toml') }}
+          restore-keys: frontier-node-deps-
+      - name: Restore the copy
+        uses: actions/cache/restore@v4
+        with:
+          path: copy
+          key: w4-try-1-none
+          restore-keys: w4-try-1-whole-
+          fail-on-cache-miss: true
+      - name: Restore the drand rounds an earlier run has read
+        uses: actions/cache/restore@v4
+        with:
+          path: rounds
+          key: w4-rounds-none
+          restore-keys: w4-rounds-
+      - name: Rehearse
+        env:
+          SHARED: ${{ matrix.shared }}
+        run: |
+          mkdir -p rounds; [ -s rounds/rounds.txt ] && cp rounds/rounds.txt copy/rounds.txt
+          bash .github/lane1-rehearse/rehearse.sh; code=$?
+          cp copy/rounds.txt rounds/ 2>/dev/null; wc -l rounds/rounds.txt
+          exit $code
+      - name: Keep the rounds
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: rounds
+          key: w4-rounds-${{ github.run_id }}-${{ matrix.shared }}
