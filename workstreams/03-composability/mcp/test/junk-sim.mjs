@@ -1,7 +1,8 @@
 // (2026-12-25, launch) KEY-FREE helpers of the abuse tests: junk callers next to honest ones, in VIRTUAL time. No timer, no
-// socket, no network, no key: the real public handler (createPublicHandler) is called with plain request and response
-// objects, the clock is the simulation's, and a gateway that takes 200 ms takes 200 virtual ms. Half an hour of traffic runs
-// in seconds and gives the same numbers every time.
+// socket, no network, no key: the real public handler (createPublicHandler) is called with a request that is a stream of its
+// own and a plain response object, the clock is the simulation's, and a gateway that takes 200 ms takes 200 virtual ms. Half
+// an hour of traffic runs in seconds and gives the same numbers every time.
+import { Readable } from 'node:stream';
 import { createGatewayClient, createPlay } from '../src/public-play.mjs';
 import { createPublicHandler, createPublicMcp, PUBLIC_PATH } from '../src/public-mcp.mjs';
 import { PublicReader, PUBLIC_TOOLS, WORLD_TOOLS } from '../src/public-tools.mjs';
@@ -48,9 +49,8 @@ export function socketlessServer({ time, gate = null, gatewayFetch = null, state
   let id = 0;
   async function request({ address, session = null, token = null, method = 'POST', path = PUBLIC_PATH, body = '', headers = {} }) {
     const pieces = typeof body === 'function' ? body : async function* () { if (body.length) yield Buffer.from(body); };
-    const req = { method, url: path, socket: { remoteAddress: '127.0.0.1' },
-      headers: { host: '127.0.0.1', 'content-type': 'application/json', 'x-forwarded-for': address, ...(session ? { 'mcp-session-id': session } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers },
-      [Symbol.asyncIterator]: pieces };
+    const req = Object.assign(Readable.from(pieces()), { method, url: path, socket: { remoteAddress: '127.0.0.1' },
+      headers: { host: '127.0.0.1', 'content-type': 'application/json', 'x-forwarded-for': address, ...(session ? { 'mcp-session-id': session } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers } });
     const finish = [];
     const res = { statusCode: 0, headers: {}, text: '', writeHead(s, h = {}) { this.statusCode = s; Object.assign(this.headers, h); return this; }, setHeader(k, v) { this.headers[k] = v; },
       once(e, f) { if (e === 'finish') finish.push(f); return this; }, on() { return this; }, write(c) { this.text += c; return true; }, end(c) { if (c) this.text += c; for (const f of finish) f(); } };

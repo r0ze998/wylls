@@ -179,19 +179,17 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
   };
   const note = (req, o) => { if (req.wyllsAudit) Object.assign(req.wyllsAudit, o); };
   /**
-   * `send`, to a request whose body is not read to its end (`rest`: what comes of it still). Its connection ends with this answer: the next
-   * request on it would wait behind the rest, and be told 408. The answer goes first and whole; then the rest is thrown away for a
-   * moment, because a connection that is closed with something unread is reset, and its caller, who may still be writing, loses the answer.
+   * `send`, to a request whose body is not read to its end. Its connection ends with this answer: the next request on it would wait
+   * behind the rest, and be told 408. The answer goes first and whole; then the rest flows away for a moment (`body` keeps nothing of it),
+   * because a connection that is closed with something unread is reset, and its caller, who may still be writing, loses the answer.
    */
-  async function sendLast(req, res, rest, status, obj, headers = {}) {
+  async function sendLast(req, res, status, obj, headers = {}) {
     const text = JSON.stringify(obj), bytes = Buffer.byteLength(text);
     note(req, { bytes });
     res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers, 'content-length': bytes, connection: 'close' });
     res.write(text);
-    let timer;
-    const over = new Promise(r => { timer = setTimeout(r, REST_MS, { done: true }); });
-    try { while (!(await Promise.race([over, rest.next()])).done); } catch { /* the caller has hung up */ }
-    clearTimeout(timer);
+    // (`close`: the body has come to its end, or its caller has hung up)
+    await new Promise(r => { const over = setTimeout(r, REST_MS); req.once('close', () => { clearTimeout(over); r(); }); });
     res.end();
   }
   const keyBucket = p => {
@@ -246,14 +244,22 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
     return { principal: { kind: 'key', id: v.key.id, scopes: [...v.key.scopes], tools: v.key.tools, rate: v.key.rate, perDay: v.key.perDay } };
   }
 
-  /** `{msg}`, or why there is none: `{parse}` no JSON, `{gone}` nobody is there any more, `{rest}` too large (`sendLast`). */
-  async function body(req) {
-    const chunks = [], parts = req[Symbol.asyncIterator]();
-    let n = 0;
-    // (not `for await`: to leave that one in the middle gives the rest up, and then nobody can read it any more)
-    try { for (let c = await parts.next(); !c.done; c = await parts.next()) { n += c.value.length; if (n > MAX_BODY) return { rest: parts }; chunks.push(c.value); } } catch { return { gone: true }; }
-    try { return { msg: JSON.parse(Buffer.concat(chunks).toString('utf8')) }; } catch { return { parse: true }; }
-  }
+  /**
+   * `{msg}`, or why there is none: `{parse}` no JSON, `{gone}` nobody is there any more, `{rest}` too large (`sendLast`): from there on
+   * every piece is dropped as it comes. One buffer for all of it, and nothing for each piece: a body may come in pieces of one byte, and
+   * each piece that is kept costs about two hundred.
+   */
+  const body = req => new Promise(done => {
+    let whole = Buffer.allocUnsafe(MAX_BODY), n = 0;
+    req.on('data', c => {
+      if (whole === null) return;
+      if (n + c.length <= MAX_BODY) n += c.copy(whole, n);
+      else { whole = null; done({ rest: true }); }
+    });
+    req.on('end', () => { if (whole !== null) try { done({ msg: JSON.parse(whole.toString('utf8', 0, n)) }); } catch { done({ parse: true }); } });
+    req.on('error', () => { /* `close` comes behind it */ });
+    req.on('close', () => done({ gone: true }));   // (behind `end` it says nothing new)
+  });
 
   async function handler(req, res) {
     let url;
@@ -292,7 +298,7 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
         if (!(CONNECTING.has(r?.msg?.method) && mine.every(a => a.bucket.take(a.key).ok) && allConnects.take('all').ok)) {
           note(req, { outcome: over.reason === 'rate' ? 'RateLimited' : 'GlobalLimit' });
           const says = [429, { jsonrpc: '2.0', id: null, error: { code: -32000, message: LIMITED[over.reason](over.secs), data: { reason: over.reason } } }, { 'retry-after': String(over.secs) }];
-          return r?.rest ? await sendLast(req, res, r.rest, ...says) : send(res, ...says);
+          return r?.rest ? await sendLast(req, res, ...says) : send(res, ...says);
         }
       }
       const v = req.headers['mcp-protocol-version'];
@@ -300,7 +306,7 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
       r ??= await body(req);
       // (the caller hung up, or its time was over: its audit line says so; there is nobody to answer and nothing for the log)
       if (r.gone) { note(req, { outcome: 'ClientGone' }); return send(res, 400, null); }
-      if (r.rest) return await sendLast(req, res, r.rest, 413, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'the request body is too large' } });
+      if (r.rest) return await sendLast(req, res, 413, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'the request body is too large' } });
       if (r.parse) return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error: the body is not JSON' } });
       const msg = r.msg;
       if (!msg || typeof msg !== 'object') return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'a JSON-RPC message is required' } });
