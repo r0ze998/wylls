@@ -1460,6 +1460,9 @@ mod tests {
                 }
                 assert!(p.turn(t, 12));
                 assert!(p.h.funding.as_ref().unwrap().behind > 300);
+                // (the last 64 lines are kept)
+                let left = |l: &&String| l.contains("left the keeper's wallets");
+                assert_eq!(p.h.lines.iter().find(left), None, "in turn {t}");
             }
             let (end, said) = p.until_empty(1_840, 12);
             assert_eq!(said.last().unwrap().1.behind, 0);
@@ -1473,8 +1476,6 @@ mod tests {
                 );
                 assert!(f.measured, "in turn {turn}");
             }
-            let left = |l: &&String| l.contains("left the keeper's wallets");
-            assert_eq!(p.h.lines.iter().find(left), None);
         }
     }
 
