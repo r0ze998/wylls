@@ -73,6 +73,10 @@ test('nit-1 canWords: no tail while the hosts settle (no wrong turn), the march-
     setLang(l);
     assert.equal(canWords({ hosts: 4, ready: false, restTurn: 151, settling: true, reserve: 0 }), '', 'a settling host may be the soonest: no turn is said');
     assert.equal(canWords({ hosts: 4, ready: false, restTurn: 129, settling: false, reserve: 0 }), REST[l]);
+    // (lane6, owner Q-VLN-4 (a): a turn after the war's last one is said in words — "from turn 89" stood in a war of 75 turns)
+    assert.equal(canWords({ hosts: 4, ready: false, restTurn: 129, settling: false, reserve: 0, last: 129 }), REST[l], 'the last turn itself is a turn');
+    assert.equal(canWords({ hosts: 4, ready: false, restTurn: 130, settling: false, reserve: 0, last: 129 }), l === 'ja' ? '休んでいる軍勢は、この戦争ではもう進軍できません。' : 'Your resting hosts cannot march again in this war.');
+    assert.equal(canWords({ hosts: 0, reserve: 0, troops: { n: 200, now: false, turn: 130 }, own: {}, last: 129 }), l === 'ja' ? 'いまあなたの軍勢はありません。' : 'You have no host now.', 'nor troops that would be paid for after it');
   }
   assert.equal(tailWaits({ hosts: 4, settling: true }), true);
   assert.equal(tailWaits({ hosts: 4, settling: false }), false);

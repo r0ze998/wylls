@@ -386,6 +386,7 @@ export const TEXT = {
     canNoHost: 'You have no host now.',
     canReserve: n => `You have ${num(n)} troops in reserve: form a host to answer.`,
     canRest: turn => `Your hosts can march again from turn ${turnNo(turn)}.`,
+    canRestLate: 'Your resting hosts cannot march again in this war.',
     ownRace: parts => `Your own race goes on: ${[].concat(parts).join(', ')}.`,
     ownSci: (k, need) => `science ${k}/${need} techs`,
     ownEco: pct => `great work ${pct}%`,
@@ -710,6 +711,7 @@ export const TEXT = {
     canNoHost: 'いまあなたの軍勢はありません。',
     canReserve: n => `控えに兵${num(n)}がいます。軍勢にすれば応えられます。`,
     canRest: turn => `あなたの軍勢はターン ${turnNo(turn)} からまた進軍できます。`,
+    canRestLate: '休んでいる軍勢は、この戦争ではもう進軍できません。',
     ownRace: parts => `あなたの道は続いています：${[].concat(parts).join('、')}。`,
     ownSci: (k, need) => `科学 技術${k}/${need}`,
     ownEco: pct => `大建造物 ${pct}%`,
@@ -2215,18 +2217,20 @@ export const unanswerable = can => !!can && can.hosts === 0 && !(can.reserve >= 
  * (lp44-display, owner Q-LP44-3 (a)) What this player can do now, as the tail of a race warning: no host — the reserve to
  * form, or when 200 troops are paid for, and its own race on another path; hosts all resting — when they march again;
  * a ready host — nothing (the warning's own ask stands). '' without `can`. Pure; the current language.
+ * (lane6: a turn after the war's last one, `can.last`, is said in words, as every wait longer than the war — owner Q-VLN-4 (a),
+ * clock.mjs pastWar —: "from turn 89" stood in a war of 75 turns)
  */
 export function canWords(can, t = T()) {
   if (!can) return '';
-  const out = [];
+  const out = [], late = turn => Number.isInteger(can.last) && turn > can.last;
   if (can.hosts === 0) {
     if (can.reserve >= 100) out.push(t.canReserve(Math.floor(can.reserve / 100) * 100));
     else if (can.troops?.now) out.push(t.canTrainNow(can.troops.n));
-    else if (Number.isInteger(can.troops?.turn)) out.push(t.canTrain(can.troops.n, can.troops.turn));
+    else if (Number.isInteger(can.troops?.turn) && !late(can.troops.turn)) out.push(t.canTrain(can.troops.n, can.troops.turn));
     else out.push(t.canNoHost);
     const own = [can.own?.sci ? t.ownSci(can.own.sci.k, can.own.sci.need) : null, can.own?.eco ? t.ownEco(can.own.eco) : null, can.own?.dip ? t.ownDip(can.own.dip.k, can.own.dip.need) : null].filter(Boolean);
     if (own.length) out.push(t.ownRace(own));
-  } else if (!can.ready && !can.settling && Number.isInteger(can.restTurn)) out.push(t.canRest(can.restTurn));
+  } else if (!can.ready && !can.settling && Number.isInteger(can.restTurn)) out.push(late(can.restTurn) ? t.canRestLate : t.canRest(can.restTurn));
   return out.join(lang() === 'ja' ? '' : ' ');
 }
 
@@ -2827,7 +2831,7 @@ export function playerCan(FS, g) {
   const sci = sm?.started && (sm.known > 0 || sm.techs.some(x => !x.known && x.pledged > 0)) ? { k: sm.known, need: sm.need } : null;
   // (finish-392: the player's own council streak is a race too — "Your own race goes on: council 1/2.")
   const dip = dm?.streak && dm.streak.nation === m.player ? { k: dm.streak.count, need: dm.streakNeed } : null;
-  return { ...a, own: { sci, eco: em?.started && em.pct > 0 ? em.pct : null, ...(dip ? { dip } : {}) } };
+  return { ...a, last: warLeftOf(g) === null ? null : g.turn + warLeftOf(g), own: { sci, eco: em?.started && em.pct > 0 ? em.pct : null, ...(dip ? { dip } : {}) } };
 }
 /**
  * (lp44-display, Q-LP44-1 (a) / Q-LP44-2 (c)) The goal record's part the page's "While you wait" outlook reads
