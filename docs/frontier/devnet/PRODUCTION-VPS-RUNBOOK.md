@@ -2,8 +2,9 @@
 
 2026-12-19 (v1-ops-prep). **PREPARE ONLY.** Nothing in this file has been bought, rented, deployed or announced, and no
 running service was changed. Whether the world moves off the Mac at all is still r0ze's call (Q-PUB-3: ★ (a) keep the
-Mac awake first, (b) small VPS). The domain/named-tunnel work is draft #506 (held); this runbook depends on it and does
-not replace it. **DEVNET ONLY**: no mainnet/testnet endpoint, no real-money prize. Code wins over this text.
+Mac awake first, (b) small VPS). It needs a domain of our own, which is not bought yet: the names are in
+[OWN-DOMAIN.md](../../ops/OWN-DOMAIN.md). **DEVNET ONLY**: no mainnet/testnet endpoint, no real-money prize. Code wins over
+this text.
 
 Templates (all placeholders, no key): [`scripts/devnet/production/`](../../../scripts/devnet/production/) —
 `systemd/` (11 units), `env/` (11 env/config templates + `env/world4/`, the world-4 set), `rpc/rpc-endpoints.example.json`, `edge/` (cloudflared,
@@ -170,7 +171,7 @@ machine (`scripts/devnet/test/vps-release.test.mjs` does, with stand-in binaries
 | `/etc/wylls/credentials/gateway-operator.token` | gateway | `LoadCredential=gateway-operator.token`, `--operator-token-file %d/gateway-operator.token` (G-3, v1-ops-gaps: one line, 16–512 printable characters; the gateway refuses it together with `FRONTIER_OPERATOR_TOKEN`) | generated on the VPS (`umask 077; openssl rand -hex 32 > …`), or the Mac gateway's token moved once (§11) |
 | `/etc/wylls/credentials/rpc.env` | herald, gateway, (world-4 judges) | root-read `EnvironmentFile=` → `${WYLLS_RPC_PRIMARY}` on the command line | the provider (Q-OPS-2) |
 | `/etc/wylls/credentials/rpc-header` (optional) | herald, keeper (primary RPC only) | `LoadCredential=rpc-header` → herald `--rpc-header-file %d/rpc-header`, keeper.toml `rpc_header_file` (v1-rpc-fallback); one `Name: value` line, never on a command line or in a log | the provider, if it takes its key in a header (Q-OPS-2 ★(a)) |
-| `/etc/wylls/credentials/cloudflared-tunnel.json` | tunnel | `LoadCredential=tunnel.json` | `cloudflared tunnel create` (r0ze's account, #506) |
+| `/etc/wylls/credentials/cloudflared-tunnel.json` | tunnel | `LoadCredential=tunnel.json` | `cloudflared tunnel create` (r0ze's account) |
 | `/var/lib/wylls/ai-supervisor/<resident>/wallet.json` | AI residents | the supervisor's 0700 state dir (#807 `keyPath`) | made per resident (devnet only) |
 
 - **Argument exposure**: `${WYLLS_RPC_PRIMARY}` is on the herald's and gateway's command line, which every local user
@@ -379,8 +380,8 @@ see the other host; both would sign the same duties from the same payers.
    `--state-file`, `--invite-secret-file` and `resident-turns/` go to `/var/lib/wylls/gateway/` as `relay-state.json`,
    `invite.secret`, `resident-turns/` (the `--data-dir` names; owner `wylls-gateway`, 0600/0700). Which files the live
    gateway uses is in its supervisor's command line (D-v1-ops-prep-15). Set modes, then start keeper → gateway.
-4. Named tunnel (#506) to the VPS herald; check the page, `/h/season`, a join on devnet; then retire the Mac's quick
-   tunnel. Keep the Mac's files untouched for rollback.
+4. Named tunnel to the VPS herald, at World 4's own name ([OWN-DOMAIN.md §1](../../ops/OWN-DOMAIN.md#1-the-names)); check
+   the page, `/h/season`, a join on devnet; then retire the Mac's quick tunnel. Keep the Mac's files untouched for rollback.
 
 ## 12. Upgrade and rollback
 

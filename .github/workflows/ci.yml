@@ -1717,6 +1717,27 @@ jobs:
         run: |
           node war-match-check.mjs --dir dist-war --origin "$ORIGIN" --prefix "$BASE" --views en:1440x900,ja:390x844
           rm -rf dist-war
+      # launch-lane9 (2026-12-26, docs/ops/OWN-DOMAIN.md): when the repository variable DEMO_DOMAIN names a host of our own,
+      # pages-demo.yml builds for the ROOT of that host (--base /, link previews at https://<name>/) instead of /<repo>/. That
+      # shape is built and opened here in every run, whether the variable is set or not, at a name nobody can register (RFC
+      # 2606, .example): check.mjs, test-gaps-15's tags on every page, and the pre-join smoke at both entry URLs, EN on a
+      # desktop and JA on a phone. Playwright serves dist-domain/ at that name itself: no server, no DNS, no request off the
+      # site. The start button is not pressed; only the load-time Ed25519 test signs, as in the steps above.
+      - name: Walletless demo at the root of a host of our own, as pages-demo.yml builds it with DEMO_DOMAIN set (pre-join)
+        if: matrix.shard == '1/3'
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          LIVE_URL: ${{ vars.DEMO_LIVE_URL }}
+          ORIGIN: https://demo.example
+        timeout-minutes: 6
+        run: |
+          node build.mjs --out dist-domain --base / --live-url "$LIVE_URL" --site-url "$ORIGIN/"
+          node check.mjs --dir dist-domain --site-url "$ORIGIN/"
+          node test-gaps-15-ogp.mjs --dir dist-domain --site-url "$ORIGIN/"
+          node smoke.mjs --dir dist-domain --origin "$ORIGIN" --prefix / --path '' --lang en --pre-join
+          node smoke.mjs --dir dist-domain --origin "$ORIGIN" --prefix / --path frontier/index.html --lang ja --mobile --pre-join
+          rm -rf dist-domain
       # test-gaps-27 (the runtime belt behind the static scan scripts/ci/browser-mute.mjs): the demo smoke's browser, launched
       # as smoke-bgm.mjs launches it (and once more with ignoreDefaultArgs: ['--mute-audio'], which muted() must survive),
       # while the demo's music and a WebAudio tone play: over CDP (Browser.getBrowserCommandLine) its command line has

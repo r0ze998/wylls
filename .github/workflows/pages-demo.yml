@@ -1,4 +1,4 @@
-# The walletless demo on GitHub Pages: https://<owner>.github.io/<repo>/
+# The walletless demo on GitHub Pages: https://<owner>.github.io/<repo>/, or https://<DEMO_DOMAIN>/ (below)
 # (r0ze998/wylls → https://r0ze998.github.io/wylls/; owner decision Q-WD-0 = A, 2026-11-28).
 #
 # What it is: the real page + the screens sample world, running in the browser
@@ -17,6 +17,14 @@
 # Variables), not a secret: DEMO_LIVE_URL = an https:// page of the live world.
 # When set, the demo's tag links it as "The live world / 本物の世界へ"; when
 # empty there is no link (Q-WD-1: the wylls-site top page once it is up).
+#
+# Optional repository variable DEMO_DOMAIN (docs/ops/OWN-DOMAIN.md), not a secret: a bare host name that we own, in small
+# letters. Empty = the build for https://<owner>.github.io/<repo>/, with exactly the arguments it always had.
+# Set = the build for the ROOT of that name: --base / and link previews at https://<name>/. The variable only decides
+# how the files are built; which name GitHub serves them at is the custom domain in Settings -> Pages. Set both
+# together, and only once the name is bought and its records answer: files built for one address and served at the
+# other have a 404 page that leads nowhere and link previews that name the wrong address. (A CNAME file is not needed:
+# GitHub ignores it when a workflow publishes.)
 #
 # Actions are pinned to full commit SHAs (this workflow can write to Pages and
 # mint an OIDC token); the tag each SHA was taken from is in the comment.
@@ -45,7 +53,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build the demo for /${{ github.event.repository.name }}/
+    name: Build the demo for ${{ vars.DEMO_DOMAIN || format('/{0}/', github.event.repository.name) }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -61,7 +69,18 @@ jobs:
           LIVE_URL: ${{ vars.DEMO_LIVE_URL }}
           # the absolute address of the site: the link-preview (Open Graph / X card) tags need it (demo-ogp)
           SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+          # empty: the two addresses above. A name: the root of that name (build.mjs refuses a --site-url that is not its --base)
+          DOMAIN: ${{ vars.DEMO_DOMAIN }}
         run: |
+          if [ -n "$DOMAIN" ]; then
+            if ! [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?[.])+[a-z]{2,}$ ]]; then
+              echo "::error::DEMO_DOMAIN must be a bare host name in small letters, such as demo.example (no https://, no path, no port)"
+              exit 1
+            fi
+            BASE=/
+            SITE_URL="https://$DOMAIN/"
+          fi
+          echo "building for $SITE_URL (base $BASE)"
           npm ci --ignore-scripts
           node build.mjs --base "$BASE" --live-url "$LIVE_URL" --site-url "$SITE_URL"
           node check.mjs --site-url "$SITE_URL"

@@ -230,7 +230,10 @@ The picture is framed on that province's town, close enough that the pennant's c
 `.github/workflows/pages-demo.yml` builds `dist/` with `--base /<repo>/` and deploys it with `actions/deploy-pages`
 on every push to `main` that touches the demo's sources (and by hand: Actions → "Walletless demo → GitHub Pages" →
 Run workflow). It needs no secret. One-time: Settings → Pages → Source = "GitHub Actions". The repository variable
-`DEMO_LIVE_URL` (optional, an `https://` page) becomes the tag's live-world link; empty = no link.
+`DEMO_LIVE_URL` (optional, an `https://` page) becomes the tag's live-world link; empty = no link. The variable
+`DEMO_DOMAIN` (optional, a bare host name of our own) builds for the root of that host instead (`--base /`, link
+previews at `https://<name>/`); it changes together with Settings → Pages → Custom domain, in the order of
+[docs/ops/OWN-DOMAIN.md](../../docs/ops/OWN-DOMAIN.md). Empty = the addresses here.
 
 **Link previews (demo-ogp).** With `--site-url https://<owner>.github.io/<repo>/` (pages-demo.yml passes it; its
 path must be `--base`) every page a link can land on — each top-level page (`index.html`, `404.html`, `spectate.html`) and each
