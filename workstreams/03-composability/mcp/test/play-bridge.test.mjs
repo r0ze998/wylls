@@ -321,6 +321,8 @@ test('P9 whether an order may go now: a HALT file, an open order and the bridge\
   assert.deepEqual(mayAct({ wait: { untilMs: 4, why: 'over' }, now: 5 }), { canActNow: true });
   assert.equal(DRY_RUN_OUTCOME, 'dry-run');
   assert.match(NEVER_OFFERED, /marching to a keep of your own choice/); assert.match(NEVER_OFFERED, /camps/);
+  // (what an answer says to do next is not contradicted here)
+  assert.match(BRIDGE_INSTRUCTIONS, /askAgainInSecs/); assert.doesNotMatch(BRIDGE_INSTRUCTIONS, /read why and wait for the next turn/);
   assert.match(BRIDGE_INSTRUCTIONS, /marches only when play_options offers it/); assert.match(BRIDGE_INSTRUCTIONS, /Never promise a march/);
   // no promise about the page: a guest can march there only where the operator pays for it
   assert.doesNotMatch(NEVER_OFFERED + GUIDE.rules.march + GUIDE.rules.camp, /page/);

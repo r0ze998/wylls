@@ -11,6 +11,7 @@
 //   M14 "suggested" goes only while it is what the player was last told     M15 what the player has: works, reserve, armies
 //   M16 an army that another client of the same player sent on this computer     M17 a march stopped right before it is signed, or while it waits for room at the server
 //   M18 a march that got too old on its way, or while it waited for room at the server: nothing left, and it goes when it is asked for again
+//   M19 a march that a limit of the operator's keeps back: until when, and that another order can still go
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, appendFileSync, writeFileSync, readdirSync, rmSync } from 'node:fs';
@@ -129,7 +130,7 @@ test('M3 closed: no march is offered and the player is told why; one that closes
     const o = await g.until(mayMarch);
     g.op.over.marches = false;
     const r = await g.ask('play_act', { choice: armyOf(o).id });
-    assert.deepEqual([r.outcome, r.sent, r.code, r.next], ['not-sent', false, 'SponsorMarchOff', undefined], JSON.stringify(r));
+    assert.deepEqual([r.outcome, r.sent, r.code, r.until], ['not-sent', false, 'SponsorMarchOff', undefined], JSON.stringify(r)); assert.match(r.next, /^The operator pays no march in this world now.*Another order can still go in this turn/);
     const then = await afterGap(g);
     assert.deepEqual([then.canActNow, then.turn, armyOf(then)], [true, o.turn, null]); assert.ok(then.notes.some(n => /^Marches: none now/.test(n)));
     const act = await g.ask('play_act', { choice: other(then).id });
@@ -490,5 +491,16 @@ for (const [how, begin] of [
     assert.deepEqual([o.canActNow, armyOf(o).held.length, s.marches.sentToday, s.marches.onTheWay, s.lastOrders.map(x => [x.state, x.code])], [true, 1, 0, [], [['not-sent', 'BlockhashExpired']]], JSON.stringify(o.options));
     assert.equal(armyOf(o).held[0], `my last march was ordered a moment ago: the next from turn ${g.w.turn() + 1}`);
     g.pass(); const again = await g.ask('play_options'); assert.ok(mayMarch(again), JSON.stringify(again.options)); assert.equal((await g.ask('play_act', { choice: armyOf(again).id })).outcome, 'landed'); assert.equal(departs(g).length, 1);
+  }));
+}
+
+for (const [code, end] of [['SponsorMarchDailyCount', 9 * 3600], ['SponsorMarchWalletLimit', 9 * 3600], ['SponsorMarchOff', null]]) {
+  test(`M19 the operator pays no march now (${code}): the answer says from when on marches go again, and that another order can still go in this turn; as told, it does`, () => run({ limits: MARCHES }, async g => {
+    g.bridge(g.player('m19')); const o = await g.until(mayMarch), { id } = armyOf(o), at = Math.floor(g.clock.t); g.says = to => (/march/.test(to) ? new Response(JSON.stringify({ code, error: 'march refused', ...(end ? { retryAt: at + end } : {}) }), { status: end ? 429 : 403, headers: { 'content-type': 'application/json' } }) : null);
+    const r = await g.ask('play_act', { choice: id }); assert.deepEqual([r.outcome, r.sent, r.code, r.askAgainInSecs], ['not-sent', false, code, 20], JSON.stringify(r));
+    // (closed by a switch, not by a count: nobody can say until when)
+    if (end) { assert.equal(r.until, new Date((at + end) * 1000).toISOString()); assert.ok(r.next.includes(`No march can go before ${r.until}`), r.next); } else { assert.equal(r.until, undefined); assert.match(r.next, /pays no march in this world now/); }
+    assert.match(r.next, /another order can still go in this turn: look again \(play_options\) in 20 seconds/i);
+    g.clock.t += r.askAgainInSecs; const then = await g.ask('play_options'); assert.deepEqual([then.turn, then.canActNow, armyOf(then)], [o.turn, true, null], JSON.stringify(then)); assert.equal((await g.ask('play_act', { choice: other(then).id })).outcome, 'landed');
   }));
 }

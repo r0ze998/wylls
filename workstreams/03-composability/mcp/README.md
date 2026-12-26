@@ -196,8 +196,8 @@ What the client then sees: the server's read tools unchanged, plus three:
 | Tool | What it does |
 |---|---|
 | `play_status` | your public address and nation, until when the key that signs your orders works (`sessionKeyEnds`), whether you have entered and have a village, its stores, works under way and reserve (troops at home that are in no army), your armies (where each stands, or when it arrives), the turn, what the operator pays, your own sends today, what became of your last orders, and how your last marches ended |
-| `play_options` | every order you may ask for this turn, each with an id, why, and what holds it back; plus the built-in rule's suggestion. Where marches are open, at most one march or defence: which keep, who holds it, its guard, when the army arrives. `askAgainInSecs`: something comes, or a wait ends, within this turn: look again then |
-| `play_act {choice}` | does ONE order (an id from `play_options`, or `"suggested"`, which goes only while it is what you were last told; `"wait"` sends nothing): signed on your machine, sent through the operator's sponsored relay; answers landed / failed / refused (nothing sent) / unknown; `until`: nothing was sent for a reason that passes, ask again from then on (`askAgainInSecs`: that is still in this turn); on a server in dry-run mode `dryRun: true` and why nothing was sent |
+| `play_options` | every order you may ask for this turn, each with an id, why, and what holds it back; plus the built-in rule's suggestion. Where marches are open, at most one march or defence: which keep, who holds it, its guard, when the army arrives. `askAgainInSecs`: something comes, or a wait ends, within this turn (without a village yet: or some minutes later): look again then |
+| `play_act {choice}` | does ONE order (an id from `play_options`, or `"suggested"`, which goes only while it is what you were last told; `"wait"` sends nothing): signed on your machine, sent through the operator's sponsored relay; answers landed / failed / refused (nothing sent) / unknown; `until`: nothing was sent for a reason that passes, ask again from then on (`askAgainInSecs`: that is still in this turn, or some minutes away while you have no village); on a server in dry-run mode `dryRun: true` and why nothing was sent |
 
 How it works, and what it cannot do:
 
@@ -211,8 +211,14 @@ How it works, and what it cannot do:
 - **After the entry comes the first village, in the same turn.** The world does not count an entry as the turn's order, and its operator
   keeps a place among the first villages of the day for a newcomer for ten minutes. So the answer to an entry says `next` and
   `askAgainInSecs: 30`. While the world's record does not show the entry (or the first village) yet, nothing is asked for a second time.
-  Two newcomers of one nation are shown the same place first. When another village has taken it a moment before, nothing is sent and
-  nothing is used up, and the next free place can go in the same turn (the page goes on to it by itself).
+  Each player is offered the free places in the page's order for its own address, so newcomers of one nation do not all ask for the same
+  one. When another village has taken it a moment before, nothing is sent and nothing is used up, and the next free place can go in the
+  same turn (the page goes on to it by itself). When both left in the same second, one fails on the chain, and the operator's book counts
+  it as the one first village that it pays for this player: the next try may then be refused (`SponsorVillageUsed`; the answer says what
+  that means). An entry or a first village that may have left is not asked for again before the chain, or the world, has said what became
+  of it; while the chain does not answer, for ten minutes at most.
+- **One world.** The world's address has to show the season that the server plays in. Else every play tool answers `WrongWorldAddress` and
+  sends nothing: a wrong `--herald`, or an operator who has changed only one of the two.
 - **The key that signs the orders works for 30 days.** So says the world, from the entry on. The bridge gives it a later end by itself, with an
   order in the last week before it ends, or with the first one after it, if the player stayed away: one more send of that day, signed
   by the player's own key. A look never sends one. When it is refused after the end, no order goes, and the answer says why and when it is
