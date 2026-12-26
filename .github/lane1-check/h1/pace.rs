@@ -148,6 +148,9 @@ const METHODS: [(&str, u64, usize); 7] = [
     ("sendTransaction", 200, 1),
 ];
 
+/// The most transactions one pull of the herald takes (`--pull-max`).
+const PULL_MAX: usize = 50;
+
 /// About this often the others use up all of a method's limit, and for
 /// [`LIMIT_FOR`] nothing is left: World 4's keeper got a 429 for one in ten
 /// to one in three of the calls it seldom makes.
@@ -186,6 +189,13 @@ fn u32_at(d: &[u8], o: usize) -> u32 {
 
 fn u64_at(d: &[u8], o: usize) -> u64 {
     u64::from_le_bytes(d[o..o + 8].try_into().expect("8 bytes"))
+}
+
+/// How many accounts a transaction writes, its payer aside.
+fn wrote(wire: &[u8]) -> usize {
+    let m = tx::from_wire(wire).expect("a transaction").message;
+    let reads = m.header.num_readonly_signed_accounts + m.header.num_readonly_unsigned_accounts;
+    m.account_keys.len() - usize::from(reads) - 1
 }
 
 fn wallet(lamports: u64) -> Account {
@@ -293,6 +303,18 @@ struct Ctx {
     payer: Address,
 }
 
+/// This world's herald, which reads the history from the same address.
+#[derive(Default)]
+struct Herald {
+    /// How many transactions it has read, and up to which its pull goes.
+    read: usize,
+    to: usize,
+    /// How many accounts each one of the pull wrote that are not read yet.
+    wrote: VecDeque<usize>,
+    /// It asks nothing until then.
+    free: Duration,
+}
+
 struct Chain {
     t0: Instant,
     rng: StdRng,
@@ -326,12 +348,9 @@ struct Chain {
     recent: HashMap<String, VecDeque<Duration>>,
     /// When the next burst of the others begins, or this one did, per method.
     bursts: HashMap<String, Duration>,
-    /// How much of the history the herald has read, whether of the next one
-    /// only the accounts are left, and when it reads on.
-    herald: (usize, bool, Duration),
+    herald: Herald,
     /// `(calls, 429s)` per method.
     calls: BTreeMap<String, (u64, u64)>,
-    asked: Vec<(Duration, String, bool)>,
     /// `(landed, failed, transactions with one)` per instruction.
     writes: BTreeMap<Ix, (u64, u64, u64)>,
     /// How often the program answered with this code.
@@ -1024,26 +1043,45 @@ impl Chain {
         (takes, trip)
     }
 
-    /// The herald reads the transactions of the program once they are final,
-    /// one after the other, and of each that did not fail the accounts it
-    /// wrote. It waits as the keeper does after a 429.
+    /// The herald pulls the transactions of the program that are final, one
+    /// after the other, and then the accounts they wrote, with one call for as
+    /// many of them as it can name. It waits as the keeper does after a 429.
     fn herald_reads(&mut self) {
         let now = self.t0.elapsed();
-        while let Some(sig) = self.history.get(self.herald.0) {
-            let (_, accounts, free) = self.herald;
-            let tx = &self.landed[sig];
-            let (at, failed) = (free.max(tx.at + FINAL), tx.err.is_some());
-            if at > now {
-                break;
+        loop {
+            let h = &mut self.herald;
+            if h.read == h.to && h.wrote.is_empty() {
+                let Some(next) = self.history.get(h.read) else {
+                    return;
+                };
+                h.free = h.free.max(self.landed[next].at + FINAL);
+                let pull = self.history[h.read..].iter().take(PULL_MAX);
+                let last = h.free.min(now).saturating_sub(FINAL);
+                h.to += pull.take_while(|s| self.landed[*s].at <= last).count();
             }
-            let method = ["getTransaction", "getMultipleAccounts"][usize::from(accounts)];
+            let (at, reads) = (h.free, h.read < h.to);
+            if at > now {
+                return;
+            }
+            let method = ["getMultipleAccounts", "getTransaction"][usize::from(reads)];
             let (takes, trip) = self.takes(method, at);
+            let h = &mut self.herald;
             if !takes {
-                self.herald.2 = at + LIMIT_FOR.mul_f64(self.rng.gen_range(1.0..1.25));
+                h.free = at + LIMIT_FOR.mul_f64(self.rng.gen_range(1.0..1.25));
                 continue;
             }
-            let more = !accounts && !failed;
-            self.herald = (self.herald.0 + usize::from(!more), more, at + trip);
+            h.free = at + trip;
+            if reads {
+                let tx = &self.landed[&self.history[h.read]];
+                h.wrote.extend(tx.err.is_none().then(|| wrote(&tx.wire)));
+                h.read += 1;
+                continue;
+            }
+            let mut room = 100;
+            while let Some(n) = h.wrote.front().copied().filter(|n| *n <= room) {
+                h.wrote.pop_front();
+                room -= n;
+            }
         }
     }
 
@@ -1070,7 +1108,6 @@ impl Chain {
         let (takes, trip) = self.takes(method, now);
         let n = self.calls.entry(method.into()).or_default();
         n.0 += 1;
-        self.asked.push((now, method.to_string(), takes));
         if !takes {
             n.1 += 1;
             let wait = ("retry-after".to_string(), LIMIT_FOR.as_secs().to_string());
@@ -1493,9 +1530,8 @@ fn chain(n: usize, orders: u32, marching: u32, age: u32, archive_after: i64) -> 
         hashes: HashMap::new(),
         recent: HashMap::new(),
         bursts: HashMap::new(),
-        herald: (0, false, Duration::ZERO),
+        herald: Herald::default(),
         calls: BTreeMap::new(),
-        asked: vec![],
         writes: BTreeMap::new(),
         codes: BTreeMap::new(),
         through: vec![Duration::ZERO; settled_to as usize],
@@ -1891,11 +1927,6 @@ impl Run {
             .map(|(name, ms, _)| format!("{name} {} s", ms / 1000))
             .collect();
         say(&format!("  the longest pass: {}", longest.join(", ")));
-        drop(c);
-        for l in self.columns() {
-            say(&l);
-        }
-        let c = self.node.chain();
         let parts = self.parts.iter().filter(|p| *p.1 >= 1000);
         let parts: Vec<String> = parts
             .map(|(name, ms)| format!("{name} {}", a_turn(ms / 1000)))
@@ -1997,67 +2028,6 @@ impl Run {
             since(done(b)),
             passes.join(", ")
         )
-    }
-
-    /// (throwaway) the calls around the slowest march
-    fn columns(&self) -> Vec<String> {
-        let now = self.node.now();
-        let c = self.node.chain();
-        let opened: HashMap<(u32, u8), Duration> = c.opened.iter().copied().collect();
-        let of = |m: &March| {
-            let at = *opened.get(&(m.arrive, m.region()))?;
-            let landed = m.revealed.or((now >= at + WINDOW).then_some(at + WINDOW))?;
-            Some((landed - at, at, m.arrive))
-        };
-        let Some((most, at, turn)) = c.marches.iter().filter(|m| m.left).filter_map(of).max()
-        else {
-            return vec![];
-        };
-        let mut lines = vec![format!(
-            "CALLS around turn {turn}, slowest {} s",
-            most.as_secs()
-        )];
-        for method in METHODS.map(|m| m.0) {
-            let mut cells = vec![];
-            for n in 0..33u32 {
-                let from =
-                    (at + Duration::from_secs(10) * n).saturating_sub(Duration::from_secs(30));
-                let within = c.asked.iter().filter(|a| {
-                    a.1 == method && a.0 >= from && a.0 < from + Duration::from_secs(10)
-                });
-                let (mut ok, mut busy) = (0, 0);
-                for a in within {
-                    if a.2 {
-                        ok += 1
-                    } else {
-                        busy += 1
-                    }
-                }
-                cells.push(match (ok, busy) {
-                    (0, 0) => ".".into(),
-                    (ok, 0) => format!("{ok}"),
-                    (ok, busy) => format!("{ok}!{busy}"),
-                });
-            }
-            lines.push(format!("CALLS {method:>23} {}", cells.join(" ")));
-        }
-        let mut revealed = [0u32; 33];
-        for m in c.marches.iter().filter(|m| m.left && m.arrive == turn) {
-            if let Some(r) = m.revealed {
-                let n = (r + Duration::from_secs(30)).saturating_sub(at).as_secs() / 10;
-                if n < 33 {
-                    revealed[n as usize] += 1
-                }
-            }
-        }
-        lines.push(format!(
-            "CALLS {:>23} {}",
-            "revealed",
-            revealed
-                .map(|n| if n == 0 { ".".into() } else { n.to_string() })
-                .join(" ")
-        ));
-        lines
     }
 
     /// What was tried for the march that was revealed last in its window, and
@@ -2310,7 +2280,8 @@ async fn fkc_pace_a_late_anchor_is_seen_while_others_are_revealed() {
         tokio::time::sleep(TURN * away).await;
         {
             let mut c = r.node.chain();
-            c.late = (6, Duration::from_secs(45));
+            // (a transaction can land for 36 s, as long as its blockhash is good)
+            c.late = (6, Duration::from_secs(20));
             c.lost = (5, Duration::from_secs(150));
         }
         // When each march of `turn` was revealed, counted from its anchor.

@@ -2241,7 +2241,8 @@ async fn fkc_pace_a_late_anchor_is_seen_while_others_are_revealed() {
         tokio::time::sleep(TURN * away).await;
         {
             let mut c = r.node.chain();
-            c.late = (6, Duration::from_secs(45));
+            // (a transaction can land for 36 s, as long as its blockhash is good)
+            c.late = (6, Duration::from_secs(20));
             c.lost = (5, Duration::from_secs(150));
         }
         // When each march of `turn` was revealed, counted from its anchor.
