@@ -449,8 +449,8 @@ const soon = async (n = 30) => { for (let i = 0; i < n; i++) await new Promise(r
 
 test('"cancel" before the order is signed takes it back at once: nothing is signed, nothing leaves, the kept copy never says "sent", and the army can march again', async () => {
   const states = [], kept = memoryStorage(), storage = { get: k => kept.get(k), set: (k, v) => { const ok = kept.set(k, v); states.push(book.loadBook(kept, 'guest')[0]?.state); return ok; } };
-  const w = world({ storage }), go = slowly(w, '/act/context'), s = w.own.session, card = { sending: true }, FS = { compose: card, notice: null }, told = []; let signed = 0;
-  w.own.session = { ...s, sign: m => { signed++; return s.sign(m); } };
+  const w = world({ storage }), go = slowly(w, '/act/context'), s = w.own.session, { sign } = s, card = { sending: true }, FS = { compose: card, notice: null }, told = []; let signed = 0;
+  w.own.session = { ...s, sign: m => { signed++; return sign(m); } };
   const send = guestSend(card, FS, n => { FS.notice = n; told.push(n); });
   let r = null; const p = press(w, w.sender, send).then(x => { r = x; }); await soon();
   assert.equal(r, null, 'the relay is still asked'); assert.equal(w.posts.filter(x => x.path.endsWith('/act/context')).length, 1);
@@ -468,8 +468,8 @@ test('"cancel" before the order is signed takes it back at once: nothing is sign
 });
 
 test('from the signature on "cancel" cannot take it back: the order goes out once, and the page says that it is on its way instead of falling silent', async () => {
-  const w = world(), s = w.own.session, card = { sending: true }, FS = { compose: card, notice: 'as it was' }, told = []; let go, signing = 0;
-  w.own.session = { ...s, sign: async m => { signing++; await new Promise(r => { go = r; }); return s.sign(m); } };
+  const w = world(), s = w.own.session, { sign } = s, card = { sending: true }, FS = { compose: card, notice: 'as it was' }, told = []; let go, signing = 0;
+  w.own.session = { ...s, sign: async m => { signing++; await new Promise(r => { go = r; }); return sign(m); } };
   const send = guestSend(card, FS, n => told.push(n)); assert.equal(send.left, null);
   const p = press(w, w.sender, send); await soon();
   assert.equal(signing, 1); assert.equal(send.left, card, 'the card knows it: its button no longer says "cancel"'); assert.deepEqual(told, ['as it was'], 'and is drawn again');

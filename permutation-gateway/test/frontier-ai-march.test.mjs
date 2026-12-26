@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createW4, GENESIS_TS, FIRST_TURN, TURN_SECS, STARTER_HOST, KEEP_TURNS, TIP } from '../screens/w4/world.mjs';
 import { createResident } from '../screens/w4/resident.mjs';
-import { HOST, GATEWAY, address, standIn, operatorOf, actsOf, renewalOf } from '../screens/w4/operator.mjs';
+import { HOST, GATEWAY, address, standIn, noKey, operatorOf, actsOf, renewalOf } from '../screens/w4/operator.mjs';
 import { createObserver } from '../../workstreams/13-citizens/resident/local/observe.mjs';
 import { SESSION_SECONDS } from '../../workstreams/13-citizens/resident/local/brain.mjs';
 import { sha256 } from '../../permutation-server/web/sdk/sha256.mjs';
@@ -242,7 +242,7 @@ test('the 30 days of the key its orders are signed with: from a week before the 
 });
 
 test('an order of the village: the gateway\'s wait is kept, the longest or the shortest; bytes that were posted before are followed by the name the gateway gives them, never called refused', async () => {
-  const g = await start(), { w, op, clock } = g, r = await settle(g), session = { address: r.parts.session, signMessage: bytes => standIn(r.name, bytes) }, wallet = { address: r.wallet, signMessage: () => { throw new Error('the wallet signs no act'); } };
+  const g = await start(), { w, op, clock } = g, r = await settle(g), session = noKey(r.parts.session, r.name), wallet = noKey(r.wallet);   // (the wallet signs no act)
   let answer = null, relayInfo = null, posted = null, n = 0; const asked = op.fetch, landed = [];
   globalThis.fetch = async (url, init) => {
     const p = new URL(String(url)).pathname;
@@ -271,7 +271,7 @@ test('an order of the village: the gateway\'s wait is kept, the longest or the s
   // (the relay itself: signed, and then its own word that the outcome is not known, or a server in between that gave up —
   //  the bytes may be on the chain, so it is no refusal and is not asked again as a new order; a coded 503 of the relay came
   //  before its send)
-  const signing = { ...wallet, signMessage: bytes => standIn(r.name, bytes) }, info = { feePayer: address('the operator\'s pool payer'), blockhash: address('a blockhash'), lastValidBlockHeight: 100, program: w.program, programId: w.program };
+  const signing = noKey(r.wallet, r.name), info = { feePayer: address('the operator\'s pool payer'), blockhash: address('a blockhash'), lastValidBlockHeight: 100, program: w.program, programId: w.program };
   for (const [a, outcome, sends] of [[{ status: 500 }, 'unknown', 1], [{ status: 502, html: '<html>bad gateway</html>' }, 'unknown', 1], [{ status: 503, html: 'no backend' }, 'unknown', 1], [{ status: 504, code: 'RelayOutcomeUnknown', signature: encode(standIn('payer', new Uint8Array(4))) }, 'unknown', 1],
     [{ status: 503, code: 'OperatorLowFunds' }, 'refused', 0], [{ status: 503, code: 'GateUnavailable' }, 'refused', 0], [{ status: 422, code: 'SimulationFailed' }, 'refused', 0]]) {
     const s = await send(a, JOIN, { wallet: signing, relayInfo: info });
