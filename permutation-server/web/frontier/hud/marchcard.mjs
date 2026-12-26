@@ -189,9 +189,14 @@ export function readyAgain(s, b, a) {
  * demo's phone holds its notices back while this card is up (phonelayout.mjs, owner Q-LP37-5 (a)): "Not sent yet. Seal and depart
  * once more." was all it said, press after press, with no order left to send. `n`: FS.notice; `act`: the last send's name; `moved`:
  * the card names the later arrival turn it now offers, in a line of its own. A notice with its own sentence (`text`) keeps it.
+ * After an answer that leaves open whether the order arrived (OPEN, once it was sent; a march the page holds as sent) only that
+ * is said: no "not sent", and no second press. One that was recorded as failed, or never will be recorded, was sent all the same.
  */
+const OPEN = 'NoReply RelayOutcomeUnknown SendOutcomeUnknown SponsoredActNoAnswer LocalActUnconfirmed Unconfirmed TxUnqueryable Error InFlight AlreadySent Duplicate AlreadyProcessed SettlementPending TimeoutError RequestTimeout network'.split(' ');
 export function unsentWords(n, act, moved = false) {
   if (!n || n.ok !== false || n.busy || act !== 'march-send') return '';
+  if (n.unsent === 'march-held' || n.retry === false || (OPEN.includes(n.code) && !['check', 'sealing'].includes(n.step))) return typeof n.text === 'function' ? n.text() : n.text || failureText(n);
+  if (n.step === 'onChain' && !n.text) return L`${failureText(n).replace(/[\u3002.]\s*$/, '')}。もう一度、封をして出発してください。`;
   if (n.text || moved) return L`まだ送られていません。もう一度、封をして出発してください。`;
   const why = failureText(n).replace(/[\u3002.]\s*$/, '');
   return n.code === 'QuotaExceeded' ? L`まだ送られていません。${why}。` : L`まだ送られていません。${why}。もう一度、封をして出発してください。`;

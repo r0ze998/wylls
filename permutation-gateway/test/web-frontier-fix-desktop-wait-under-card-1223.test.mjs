@@ -77,6 +77,19 @@ test('both rules come after the rule that keeps "While you wait" with the villag
   assert.deepEqual(mediaOf('body:has(#hand-pop[data-mode="card"]:not([hidden])) :is(.rail, #lenses) { visibility: hidden; }'), ['(min-width: 1100px) and (max-width: 1399px)']);
 });
 
+// (lane6, the check of the branch, 2026-12-26: at 1280 × 640 and 1366 × 650 "While you wait" lay over "Search the map" and "Start over", with the
+//  hidden rest of the column, 113 px, empty under it)
+test('with the bar up the hidden rest of the column takes no room: under 1400 px "While you wait" stands on the bar\'s strip, clear of the top row', () => {
+  const GONE = 'body:not(.dpl-sideways-ok):not([data-live-wait])[data-hand="village"] .rail > :not(.waitp) { display: none; }';
+  assert.deepEqual(mediaOf(GONE), ['(min-width: 760px) and (max-width: 1399px)']);
+  assert.equal(outranks(selOf(GONE), '.rail .plate'), true);
+  // the panel is a direct child of the column, so it is the one that stays (hud/hud.mjs renderRail)
+  assert.match(readFileSync(new URL('../../permutation-server/web/frontier/hud/hud.mjs', import.meta.url), 'utf8'), /return html`\$\{wait\}\$\{renderTodo\(FS/);
+  // the built page: the column's foot stands 236 px over the screen's (the bar 178, two edges of 12, its strip of marks 34), the panel is 252 px tall, the top row ends at y 100
+  const top = (h, hidden) => h - 236 - hidden - 252;
+  for (const [h, was] of [[640, 23], [650, 33]]) { assert.ok(Math.abs(top(h, 129) - was) <= 1, `${h}: it stood at y ${was}`); assert.ok(top(h, 0) >= 100 + 8, `${h}: now y ${top(h, 0)}`); }
+});
+
 test('phones are not touched: #871\'s sideways rules stand as merged, and a narrow phone\'s sheet copy has no new rule', () => {
   // (fix-sideways-wait-column-1223: its three rules, in the same block as the "stays" rule, before this fix's first rule)
   const side = 'body[data-live-wait][data-hand="village"]:not([data-live-wait="fit"]) .rail .waitp,\n  body[data-live-wait][data-drawer="open"] .rail .waitp,\n  body[data-live-wait]:has(#hand-pop[data-mode="card"]:not([hidden])) .rail .waitp { visibility: hidden; }';

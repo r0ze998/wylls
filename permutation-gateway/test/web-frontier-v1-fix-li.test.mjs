@@ -37,6 +37,12 @@ test('LI-2 / LI-3: on a short screen a card of the bar folds the bar (and the 76
   assert.ok(c.includes('.hand-pop[data-pop="train"][data-mode="card"] .pop-foot { position: sticky; bottom: -12px;'), 'the train card\'s order stays in reach');
 });
 
+test('(lane6) the training card\'s order stays in reach in every low window, not only on a phone and under 500 px', () => {
+  const c = flat(css), at = c.indexOf('.hand-pop[data-pop="train"][data-mode="card"] .pop-foot { position: sticky; bottom: -12px;');
+  const media = /^@media \(max-height: (\d+)px\) \{\s*$/.exec(c.slice(c.lastIndexOf('@media', at), at));
+  assert.ok(Number(media?.[1]) >= 768, `1366 x 650, 1440 x 700 and 1024 x 768 among them (${c.slice(c.lastIndexOf('@media', at), at).trim()})`);
+});
+
 test('LI-7: the lens row rises with the lifted map keys', () => {
   assert.ok(flat(css).includes('body[data-drawer="open"][data-doc=""]:not([data-hand="village"], [data-hand="host"]) .lenses { bottom: calc(100% + 56px); }'));
 });
