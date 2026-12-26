@@ -869,6 +869,14 @@ mod tests {
         );
     }
 
+    /// keeper-rent: the region with the oldest turn goes first, whatever its
+    /// number.
+    #[test]
+    fn fkc_rent_the_region_with_the_oldest_turn_goes_first() {
+        let due = BTreeMap::from([(0, vec![7, 8]), (3, vec![5]), (15, vec![2, 9])]);
+        assert_eq!(in_turns(due, |bell| *bell), [2, 5, 7, 9, 8]);
+    }
+
     /// The program refuses everything of some regions for good, and the
     /// others lose no more than their share of the passes: region 0 (18
     /// batches of each region, 270 to go, 8 a pass), then half of them (9 of

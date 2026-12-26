@@ -2194,6 +2194,29 @@ async fn fkc_pace_a_stop_of_100_turns_is_caught_up() {
     r.check();
 }
 
+/// A pass of a catch-up posts the anchors of some turns, reveals their marches
+/// and goes on with the next ones, for five minutes: the next pass is minutes
+/// away. (Nobody plays here, so nothing has to be revealed in between.)
+#[tokio::test(start_paused = true)]
+async fn fkc_pace_a_pass_goes_on_while_it_can_serve_new_windows() {
+    let mut r = Run::start(67, 0).await;
+    r.until(TURN * 3).await;
+    tokio::time::sleep(TURN * 40).await;
+    r.passes.clear();
+    r.until(r.node.now() + TURN * 2).await;
+    let c = r.node.chain();
+    let opens = |&(began, took): &(Duration, Duration)| {
+        let of = |at: &Duration| (began..began + took).contains(at);
+        let opened = c.opened.iter().filter(|x| of(&x.1));
+        let turns: BTreeSet<u32> = opened.map(|x| x.0 .0).collect();
+        turns.len()
+    };
+    let turns: Vec<usize> = r.passes.iter().map(opens).collect();
+    say(&format!("  turns opened by each pass: {turns:?}"));
+    let once = crate::beacon::LATE_BELLS;
+    assert!(turns.iter().any(|n| *n > once + once / 2), "{turns:?}");
+}
+
 /// Others take their part of the node's ten calls, and not always the same.
 /// The keeper makes nearly as many as they leave, and few in vain. In the
 /// last part they leave nothing in the first ten seconds of every minute:

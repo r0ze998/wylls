@@ -2278,6 +2278,7 @@ mod tests {
             let m = w.depart(0, 1, 50);
             w.open(m.dest, ARRIVE);
             w.at(5);
+            w.season.status = fclient::abi::status::ENDED;
             w.anchor(2);
             let want = if sent { vec![(m.x, 0, Ok(()))] } else { vec![] };
             assert_eq!(w.round().await, want);

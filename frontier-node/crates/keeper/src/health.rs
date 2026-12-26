@@ -1918,6 +1918,9 @@ mod tests {
             let f = p.h.funding.as_ref().unwrap();
             let seen = f.per_day as f64 / (144 * 2 * good) as f64;
             assert!(f.measured && (0.9..1.1).contains(&seen), "{seen}: {f:?}");
+            // And the turns still behind are reckoned as dear as those.
+            let one = (2 * good - cost().archives) * 9 / 10 + cost().anchors;
+            assert!(f.gap >= u64::from(f.behind.unwrap()) * one, "{f:?}");
         }
     }
 
