@@ -387,7 +387,8 @@ test('without --marches nothing changes: the same orders turn for turn as while 
 // ------------------------------------------------------------------ when it goes, and where it does not
 test('a keeper that is late: the turn is kept for the march until the province lets the army leave, and it is not refused once', async () => {
   let late = 375;
-  const g = await start({ keeper: () => late }), { w, op } = g, r = await settle(g, { nation: 2, home: homeFor(w, 2, x => castles(w, x, 2).length > 0) }), did = [];
+  // (stores for more than one order: in every turn it could do something else, and that is what the turn is kept from)
+  const g = await start({ keeper: () => late }), { w, op } = g, r = await settle(g, { nation: 2, home: homeFor(w, 2, x => castles(w, x, 2).length > 0), village: { stores: [900, 900, 900, 900, 0, 900, 0, 0] } }), did = [];
   await live(g, [r], { turn: w.turn() + 1 });
   late = 800;   // (a turn is finished 200 s into the next but one)
   assert.ok(await live(g, [r], { turn: w.turn() + 8, every: 40, until: () => r.posts().length > 0, seen: x => did.push([w.turn(), into(g), x.did]) }));
