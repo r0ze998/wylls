@@ -10,7 +10,7 @@ mod chunk_rpc;
 
 use std::path::PathBuf;
 
-use chunk_rpc::{recipient, Chain};
+use chunk_rpc::{recipient, written, Chain};
 use findex::{Enriched, Findex, RpcPoll, Source};
 
 const TOTAL: u64 = 1_587;
@@ -77,17 +77,50 @@ async fn a_1587_tx_backlog_is_archived_in_chunks_of_50() {
         TOTAL,
         "each transaction fetched once"
     );
-    assert_eq!(chain.count("getMultipleAccounts"), TOTAL);
+    // (they all write the one account, and it is read once for a chunk)
+    assert_eq!(chain.count("getMultipleAccounts"), chunks);
     let _ = std::fs::remove_dir_all(&d);
+}
+
+/// keeper-marches: the accounts that the transactions of a pull wrote are read
+/// together, as many as one call can name. Those of one transaction are never
+/// split over two calls, and no call reads before its last transaction.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_accounts_of_a_pull_are_read_together() {
+    // (they share one account and write 7 of their own: 14 name 99)
+    let chain = Chain::with_writes(40, 1_000, 7);
+    let url = chunk_rpc::start(chain.clone()).await;
+    let got = source(&url).pull().await.unwrap();
+    assert_eq!(got.len(), 40);
+    let asked = chain.asked.lock().unwrap().clone();
+    let sizes: Vec<usize> = asked.iter().map(|(keys, _)| keys.len()).collect();
+    assert_eq!(sizes, [99, 99, 85], "14, 14 and 12 transactions");
+    for (i, r) in (0..).zip(&got) {
+        let mut wrote = vec![recipient()];
+        wrote.extend((0..7).map(|j| written(i, j)));
+        let mut post: Vec<_> = r.post.iter().map(|(k, a)| (*k, a.is_some())).collect();
+        post.sort();
+        wrote.sort();
+        let want: Vec<_> = wrote.iter().map(|k| (*k, true)).collect();
+        assert_eq!(post, want, "transaction {i}");
+        let own = written(i, 0).to_string();
+        let calls: Vec<_> = asked.iter().filter(|a| a.0.contains(&own)).collect();
+        let [(keys, from)] = calls[..] else {
+            panic!("transaction {i}: {} calls", calls.len());
+        };
+        assert!(wrote.iter().all(|k| keys.contains(&k.to_string())), "{i}");
+        assert!(*from >= r.slot, "transaction {i}: read from slot {from}");
+    }
+    assert_eq!(asked[2].1, 1_039, "the last one's slot");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_mid_backlog_account_read_failure_loses_at_most_one_chunk() {
     let chain = Chain::with_transfers(TOTAL, 1_000);
-    // The 3rd chunk's 25th account read fails (call 125).
+    // The 3rd chunk's account read fails.
     chain
         .fail_accounts_call
-        .store(2 * N as u64 + 25, std::sync::atomic::Ordering::SeqCst);
+        .store(3, std::sync::atomic::Ordering::SeqCst);
     let url = chunk_rpc::start(chain.clone()).await;
     let d = tmp("fail");
     let mut fx = Findex::open(&d, fclient::addr::system_program(), None, 1 << 22).unwrap();
@@ -98,7 +131,7 @@ async fn a_mid_backlog_account_read_failure_loses_at_most_one_chunk() {
         assert_eq!(fx.ingest(&mut src).await.unwrap().len(), N);
     }
     let e = fx.ingest(&mut src).await;
-    assert!(e.is_err(), "the third chunk fails on its 25th account read");
+    assert!(e.is_err(), "the third chunk fails on its account read");
     fx.commit().unwrap();
     assert_eq!(
         fx.archive.last_seq(),
@@ -244,11 +277,12 @@ async fn a_check_fetches_nothing() {
 /// verify-pr288: the chunked archive holds exactly the records (`TxRecord`
 /// ==, seq and post-states included) of one unchunked run, also when
 /// account reads fail on a chunk's first or last read or mid-chunk: no
-/// transaction lost or doubled across a chunk boundary.
+/// transaction lost or doubled across a chunk boundary. (Each transaction
+/// writes seven accounts of its own: a chunk of 50 takes four reads.)
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn chunked_archive_equals_the_unchunked_one() {
     async fn run(cap: usize, fails: &[u64], name: &str) -> (Vec<fclient::ports::TxRecord>, usize) {
-        let chain = Chain::with_transfers(TOTAL, 1_000);
+        let chain = Chain::with_writes(TOTAL, 1_000, 7);
         let url = chunk_rpc::start(chain.clone()).await;
         let d = tmp(name);
         let mut fx = Findex::open(&d, fclient::addr::system_program(), None, 1 << 22).unwrap();
@@ -290,12 +324,13 @@ async fn chunked_archive_equals_the_unchunked_one() {
     }
     let (whole, _) = run(usize::MAX, &[], "whole").await;
     assert_eq!(whole.len() as u64, TOTAL);
-    // Calls 101 / 150: the 3rd chunk's first / last account read; then the
-    // retried chunk's 24th (call 175 = 151 + 24); cap 37: chunk 2's first.
+    // Calls 9 / 12: the 3rd chunk's first / last account read; then the
+    // retried chunk's 3rd (call 12 = 9 + 3); cap 37 (three reads): chunk 2's
+    // first.
     for (cap, fails, name) in [
-        (N, vec![101, 175], "n50"),
-        (N, vec![150], "n50-last"),
-        (37, vec![38], "n37"),
+        (N, vec![9, 12], "n50"),
+        (N, vec![12], "n50-last"),
+        (37, vec![4], "n37"),
     ] {
         let (recs, errs) = run(cap, &fails, name).await;
         assert_eq!(errs, fails.len(), "{name}: every armed failure hit");
