@@ -21,7 +21,7 @@ use std::path::Path;
 const PREFIXES: [&str; 4] = ["tg6_", "fkc_", "v290_", "test_gaps_6_"];
 
 /// Every lib test the filter selects (module path as `cargo test` prints it).
-const SELECTED: [&str; 135] = [
+const SELECTED: [&str; 139] = [
     "engine::tests::tg6_hundred_send_pass_refreshes_every_16_sends",
     "engine::tests::tg6_send_pass_refreshes_after_15_seconds",
     "engine::tests::tg6_sent_reveal_requests_32000_cu_per_lane",
@@ -74,6 +74,7 @@ const SELECTED: [&str; 135] = [
     "health::tests::fkc_health_after_a_catch_up_the_days_count_until_the_rent_is_back",
     "health::tests::fkc_health_turns_nobody_has_looked_at_hold_their_rent_if_settled",
     "health::tests::fkc_health_what_an_anchor_gives_back",
+    "health::tests::fkc_health_anchors_posted_ahead_are_not_what_a_turn_costs",
     "front::tests::fkc_reserve_the_old_spare_was_the_archives_rent",
     "front::tests::fkc_reserve_every_write_kind_is_listed",
     "tests::fkc_reserve_money_sent_later_is_seen_without_a_restart",
@@ -117,6 +118,8 @@ const SELECTED: [&str; 135] = [
     "engine::tests::fkc_marches_what_stands_on_chain_is_not_sent_again",
     "engine::tests::fkc_marches_a_reveal_is_repeated_when_it_could_have_landed",
     "engine::tests::fkc_loud_sends_that_fail_are_remembered_until_one_works",
+    "engine::tests::fkc_silent_a_write_seen_on_chain_before_its_status_counts",
+    "engine::tests::fkc_silent_a_top_up_goes_out_once_while_its_fate_is_unknown",
     "reads::tests::fkc_marches_a_failed_read_is_made_again",
     "play::reveal_secrecy_keyfree_tests::fkc_marches_the_marches_of_a_turn_are_read_together",
     "play::reveal_secrecy_keyfree_tests::fkc_marches_only_open_windows_are_looked_at",
@@ -139,6 +142,7 @@ const SELECTED: [&str; 135] = [
     "pace::fkc_pace_a_keeper_of_anchors_alone_goes_on_after_a_restart",
     "pace::fkc_pace_a_late_anchor_is_seen_while_others_are_revealed",
     "pace::fkc_pace_the_rent_of_a_long_stop_comes_back",
+    "pace::fkc_pace_a_catch_up_with_enough_money_raises_no_alarm",
     "expeditions::tests::fkc_exp_a_march_is_revealed_while_its_home_is_behind",
     "expeditions::tests::fkc_exp_marches_of_one_nation_take_their_places_in_order",
     "expeditions::tests::fkc_exp_the_four_places_go_to_the_four_largest",

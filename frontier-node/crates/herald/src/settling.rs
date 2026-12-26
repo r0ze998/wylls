@@ -347,7 +347,7 @@ mod tests {
         let v = keeper_json(Some(FILE), 6_004);
         assert_eq!((&v["report"], &v["ageSecs"]), (&json!("fresh"), &json!(4)));
         assert_eq!(v["funding"]["level"], "low");
-        assert_eq!(v["funding"]["daysLeft"], 1.5);
+        assert_eq!(v["funding"]["daysLeft"], 1.7);
         assert_eq!(
             v["funding"]["sol"],
             json!({"funders": 4.0, "delay": 2.4, "reveal": 0.9})
