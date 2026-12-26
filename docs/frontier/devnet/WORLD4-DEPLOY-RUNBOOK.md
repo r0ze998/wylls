@@ -321,6 +321,8 @@ of the missing turns can be skipped.
 6. The keeper's tests that use keys have passed once on the final commit.
 7. The watch knows that the public door is closed on purpose: `node scripts/devnet/world-catchup.mjs --world 4 --before` says how to
    mark it, and whether the repair may begin. Without the mark "not repaired yet" arrives every six hours, however well it goes.
+   Here it can only answer "Do not begin yet": the old herald does not know where the keeper's report is. Set the mark and go on;
+   the answer that counts comes at the end of step 4 (§10.3).
 
 The new herald goes first (§10.3 step 4): it says in `/h/status` how far the turns are settled, and with `--keeper-health <the
 keeper's journal>.health.json` also the keeper's money and pace. The watch and `world-catchup.mjs` read both there. Where the
@@ -410,6 +412,10 @@ it starts again after a `kill`.
    It is right when `/h/status` has `settling` with the turns of §10.2 as `lagTurns`. `state` is `behind` for the first 30
    minutes and `stopped` after that; `settling` is `null` until the first read has ended; `"keeper":{"report":"none"}` is
    normal until the new keeper runs.
+   Then wait five minutes (the watch has looked at the new herald once by then) and ask again:
+   `(cd <checkout of main> && node scripts/devnet/world-catchup.mjs --world 4 --before)`. Step 5 comes when its last line says
+   "It can begin". Where a line is marked NO, do what it says (for villages that an AI plays: `"residents": null` in the settings
+   of the watch).
 5. **[r0ze: stop the keeper]**
    ```sh
    ps -axo pid,ppid,command | grep -E 'world4/(run-keeper-w4|bin/frontier-keeper)' | grep -v grep
@@ -467,13 +473,17 @@ the shared archive the test took eleven, and a second session measured 10.6 to 1
 first hour looks slow in both. `SETTLING HAS STOPPED`, once, about half an hour after the start is normal: the first turn is
 settled a few minutes later.
 
-**If the gap has not become smaller after two hours, change to an RPC of its own and do not wait** (§10.1 step 2; on a very crowded
-chain the public one never caught up in the test, one of its own did in 4.2 hours).
+**If the gap has not become smaller after two hours, stop the keeper (below) and look why.** Where `stuck` names `feed`, `journal` or
+`write`, or the program refuses what it is sent, another RPC cures nothing, and what is held goes on growing while it runs.
+**Otherwise change to an RPC of its own without waiting** (§10.1 step 3) **and start again:** on a very crowded chain the public one
+never caught up in the test, one of its own did in 4.2 hours.
 
-**Stop and look** when one of these is true: the three sums of the `money` line (`funders`, `turn wallets`, `march wallets`)
-together have fallen by more than 25 SOL since the start, whatever the line itself says (in healthy runs at most 23.5 were out;
-`money ok` counts rent that is long overdue as coming back, so it would go on saying so if the program refused every archive; for
-each day the start is later than 28 December 1.1 more may be out); `turns_per_hour` stays below 12
+**Stop and look** when one of these is true: in the first five days, and only then, the three sums of the `money` line (`funders`,
+`turn wallets`, `march wallets`) together are 25 SOL or more below what `--check-funding` showed in step 6, whatever the line
+itself says (in healthy runs at most 23.5 were out; `money ok` counts rent that is long overdue as coming back, so it would go on
+saying so if the program refused every archive; add 1.7 for each day the start is later than 28 December. After five days the
+rent is back and the line no longer counts: a healthy world goes on spending about 1.25 a day. What `world-catchup.mjs` calls left
+is without the part that always stays in the wallets; do not compare that); `turns_per_hour` stays below 12
 for two hours (the clock makes 6 an hour); from the second hour on a settled turn costs more than 0.03 SOL (0.006 to 0.014 is
 normal; the first hour always looks dearer); `stuck` in the keeper's file has said the same for 15 minutes. (Not when `by` is
 `node` or `pass` and the herald's `unreadSecs` grows, too: then the RPC does not answer, and no SOL is spent.) What is settled
