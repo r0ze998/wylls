@@ -129,9 +129,13 @@ fn slot_ok() -> Script {
     Arc::new(|_| ok(json!(42)))
 }
 
-/// A URL nothing listens on: connect is refused. (A free port that was let go
-/// may be the next one another test's server is given.)
-const DEAD_URL: &str = "http://127.0.0.1:1/";
+/// A URL nothing listens on (bound, then closed: connect is refused).
+async fn dead_url() -> String {
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let a = l.local_addr().unwrap();
+    drop(l);
+    format!("http://{a}/")
+}
 
 fn rt() -> tokio::runtime::Runtime {
     tokio::runtime::Builder::new_multi_thread()
@@ -169,7 +173,7 @@ fn r1_one_url_is_the_old_client() {
         }
         assert_eq!(b.count(), 0);
         // One URL, dead: the old error, nothing else tried.
-        let d = RpcClient::new(DEAD_URL);
+        let d = RpcClient::new(dead_url().await);
         assert!(matches!(d.get_slot().await, Err(PortError::Io(_))));
         assert_eq!(d.active_index(), 0);
     });
@@ -179,13 +183,13 @@ fn r1_one_url_is_the_old_client() {
 fn r2_dead_primary_reads_fail_over_and_stay() {
     rt().block_on(async {
         let b = mock(slot_ok()).await;
-        let c = RpcClient::new(DEAD_URL).with_fallback(b.url.clone(), None);
+        let c = RpcClient::new(dead_url().await).with_fallback(b.url.clone(), None);
         assert_eq!(c.get_slot().await.unwrap(), 42);
         assert_eq!(c.active_index(), 1);
         assert_eq!(c.get_slot().await.unwrap(), 42);
         assert_eq!(b.count(), 2);
         // Both dead: the last URL's error comes back.
-        let d = RpcClient::new(DEAD_URL).with_fallback("http://127.0.0.1:2/", None);
+        let d = RpcClient::new(dead_url().await).with_fallback(dead_url().await, None);
         assert!(matches!(d.get_slot().await, Err(PortError::Io(_))));
     });
 }
@@ -244,7 +248,7 @@ fn r5_send_never_goes_to_a_second_url_after_an_ambiguous_failure() {
         }
         // Connect refused (Io): not sent on.
         let b = mock(Arc::new(|_| ok(json!("sig")))).await;
-        let c = RpcClient::new(DEAD_URL).with_fallback(b.url.clone(), None);
+        let c = RpcClient::new(dead_url().await).with_fallback(b.url.clone(), None);
         assert!(matches!(send(&c).await, Err(PortError::Io(_))));
         assert_eq!(b.count(), 0);
         // A 4xx refusal (429 with no retries left, 401): the fallback, once.

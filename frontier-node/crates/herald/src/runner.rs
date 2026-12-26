@@ -110,15 +110,6 @@ impl IngestCfg {
     pub fn index_path(&self) -> PathBuf {
         self.findex_dir().join("index.sqlite")
     }
-    /// How the archived records of this configuration are folded.
-    pub fn fold_cfg(&self) -> FoldCfg {
-        FoldCfg {
-            program: self.program,
-            season_id: self.season_id,
-            builder: self.builder.clone(),
-            exact_post: self.exact_post,
-        }
-    }
 }
 
 pub struct Ingest {
@@ -169,7 +160,12 @@ impl Ingest {
         .map_err(|e| e.to_string())?;
         let mut findex = findex;
         findex.archive.commit_every = cfg.archive_commit;
-        let fcfg = cfg.fold_cfg();
+        let fcfg = FoldCfg {
+            program: cfg.program,
+            season_id: cfg.season_id,
+            builder: cfg.builder.clone(),
+            exact_post: cfg.exact_post,
+        };
         let out = cfg.out();
         let st = checkpoint::load_full(
             &cfg.checkpoint_path(),
@@ -368,36 +364,15 @@ impl Ingest {
         }
     }
 
-    /// The chain's time as last observed (`None`: no Clock read yet).
-    fn chain_time(&self) -> Option<i64> {
-        self.fold.read().ok()?.live.map(|l| l.1)
-    }
-
-    /// loud-keeper: a pull begun at chain time `at` left nothing behind
-    /// ([`nothing_left`]).
-    pub fn note_whole(&self, at: Option<i64>) {
-        if let Ok(mut f) = self.fold.write() {
-            f.whole(at);
-        }
-    }
-
     /// Records the chain's latest slot and Clock for the live views.
     pub fn observe_clock(&self, slot: u64, unix: i64) {
         observe_clock_on(&self.fold, slot, unix);
     }
 }
 
-/// Whether a pull that worked left nothing the source knows of: its own
-/// count when it has one ([`findex::Source::backlog`]), else (an ordered
-/// feed) that it had nothing more to give.
-fn nothing_left(backlog: Option<u64>, folded: usize) -> bool {
-    backlog.map_or(folded == 0, |b| b == 0)
-}
-
 fn observe_clock_on(fold: &RwLock<Fold>, slot: u64, unix: i64) {
     if let Ok(mut f) = fold.write() {
         f.live = Some((slot, unix));
-        f.settle.watching(unix);
     }
 }
 
@@ -472,23 +447,16 @@ async fn ingest_loop<S: Source>(
     mut stop: watch::Receiver<bool>,
 ) -> Result<(), String> {
     ing.findex.resume(&mut src);
-    if let Ok(mut f) = ing.fold.write() {
-        f.heard = Some(std::time::Instant::now()); // (from now on it should)
-    }
     loop {
         if *stop.borrow() {
             break;
         }
-        let asked_at = ing.chain_time();
         let step = ing.step(&mut src).await;
         ing.note_coverage(src.coverage());
         ing.note_backlog(src.backlog());
         let n = match step {
             Ok(n) => {
                 ing.note_ingest(None);
-                if nothing_left(src.backlog(), n) {
-                    ing.note_whole(asked_at);
-                }
                 n
             }
             Err(e) => {
@@ -517,20 +485,4 @@ async fn ingest_loop<S: Source>(
 /// Whether a data directory holds a herald store.
 pub fn has_store(data: &Path) -> bool {
     data.join("findex").exists()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::nothing_left;
-
-    #[test]
-    fn a_pull_is_whole_when_the_source_has_nothing_more() {
-        assert!(nothing_left(Some(0), 50));
-        assert!(nothing_left(Some(0), 0));
-        assert!(!nothing_left(Some(1), 50));
-        assert!(!nothing_left(Some(1), 0), "listed, not fetched yet");
-        // An ordered feed does not count: the pull that brings nothing.
-        assert!(nothing_left(None, 0));
-        assert!(!nothing_left(None, 3));
-    }
 }

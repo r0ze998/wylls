@@ -35,6 +35,7 @@ export function allowedPort(p) {
 }
 
 const listen = (server, port) => new Promise((resolve, reject) => {
+  server.keepAliveTimeout = 0; // (else Node ends an idle connection after some seconds. A run on a busy machine takes that long, and a request sent into it at that moment is lost)
   server.once('error', reject);
   server.listen(allowedPort(port), '127.0.0.1', () => { server.off('error', reject); resolve(server.address().port); });
 });
@@ -57,10 +58,10 @@ export const closeClients = () => pool.destroy();
 /**
  * One HTTP request over the pool → `{status, headers, text}`; rejects on transport (`e.timeout` on a timeout).
  * Never sent twice: a reset may mean "processed, answer lost" (the unanswered-send case below depends on that).
+ * `signal`: gives up in place of `timeoutMs`.
  */
-export function httpText(url, { method = 'GET', headers = {}, body, timeoutMs = 20_000 } = {}) {
+export function httpText(url, { method = 'GET', headers = {}, body, timeoutMs = 20_000, signal = AbortSignal.timeout(timeoutMs) } = {}) {
   return new Promise((resolve, reject) => {
-    const signal = AbortSignal.timeout(timeoutMs);
     const req = http.request(url, { method, agent: pool, signal, headers: { ...headers, ...(body !== undefined ? { 'Content-Length': Buffer.byteLength(body) } : {}) } }, res => {
       const chunks = [];
       res.on('data', c => chunks.push(c));
@@ -120,7 +121,7 @@ const decodeTx = s => { try { const v = JSON.parse(Buffer.from(String(s), 'base6
 export async function createRpcNode({ name, genesis = DEVNET_GENESIS, secretPath = '/', port = 0, chain = createChain(), latency = () => 0, retryAfter = 10 } = {}) {
   const fault = { mode: 'ok', only: null };
   const stats = { calls: {}, http: {}, sends: [], simulations: 0, faulted: 0 };
-  const held = new Set();
+  const held = new Set(), waiting = [];
   let slot = 1000;
   const answer = (method, params) => {
     switch (method) {
@@ -162,7 +163,7 @@ export async function createRpcNode({ name, genesis = DEVNET_GENESIS, secretPath
       if (fault.mode === '502') { count(502); res.writeHead(502, { 'Content-Type': 'text/html' }).end('<html><body>502 Bad Gateway</body></html>'); return; }
       if (fault.mode === 'not-json') { count(200); res.writeHead(200, { 'Content-Type': 'text/html' }).end('<html><body>maintenance</body></html>'); return; }
       if (fault.mode === 'reset') { count('reset'); req.socket.destroy(); return; }
-      if (fault.mode === 'timeout') { count('timeout'); held.add(res); res.on('close', () => held.delete(res)); return; }
+      if (fault.mode === 'timeout') { count('timeout'); held.add(res); res.on('close', () => held.delete(res)); for (const w of waiting.filter(w => list.some(c => c?.method === w.method))) { waiting.splice(waiting.indexOf(w), 1); w.tell(); } return; }
       if (fault.mode === 'rpc-error') { count(200); res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: list[0]?.id ?? null, error: { code: -32005, message: 'Node is behind' } })); return; }
     }
     const ms = latency();
@@ -177,6 +178,8 @@ export async function createRpcNode({ name, genesis = DEVNET_GENESIS, secretPath
   return {
     name, genesis, port: at, url: `http://127.0.0.1:${at}${secretPath}`, fault, stats, chain,
     setFault(mode, only = null) { fault.mode = mode; fault.only = only ? new Set(only) : null; if (mode !== 'timeout') for (const r of held) r.destroy(); },
+    /** Resolves once this node HAS the next request for `method` and lets it hang (fault 'timeout'). */
+    hangsOn: method => new Promise(tell => waiting.push({ method, tell })),
     async close() { for (const r of held) r.destroy(); await close(server); },
   };
 }
@@ -215,12 +218,13 @@ export async function createRpcCluster({ fallbacks = 1, canary = n => `/v2/CANAR
 /**
  * JSON-RPC over fetch, as devnet-play's fetchRpc reads it: it THROWS on transport (no answer, timeout, non-200, not
  * JSON) and returns the JSON-RPC answer (`{result}` or `{error}`) otherwise. No URL ever enters an error message.
+ * `signal(url, method)`: when to give up, in place of `timeoutMs`.
  */
-export function rpcCall({ timeoutMs = 10_000 } = {}) {
+export function rpcCall({ timeoutMs = 10_000, signal } = {}) {
   let id = 0;
   return async (url, method, params = []) => {
     let r;
-    try { r = await httpText(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }), timeoutMs }); } catch (e) {
+    try { r = await httpText(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }), timeoutMs, signal: signal?.(url, method) }); } catch (e) {
       throw Object.assign(new Error(e?.timeout ? 'rpc timeout' : 'rpc unreachable'), { transport: true });
     }
     if (r.status !== 200) throw Object.assign(new Error(`rpc HTTP ${r.status}`), { transport: true, status: r.status, retryAfter: r.headers['retry-after'] ?? null });
@@ -233,7 +237,7 @@ export function rpcCall({ timeoutMs = 10_000 } = {}) {
  * `routeLimits`: publicRouteLimits(); `store`: `{state, save()}`. `secrets`: values the gateway holds and must never
  * show (they are only held: nothing here uses them).
  */
-export async function createMockGateway({ gw, limits, routeLimits, clock, rpcUrls, store, world, secrets = {}, port = 0, rpcTimeoutMs = 2_000, log = () => {} }) {
+export async function createMockGateway({ gw, limits, routeLimits, clock, rpcUrls, store, world, secrets = {}, port = 0, rpcTimeoutMs = 10_000, log = () => {} }) {
   const { RouteError } = gw;
   const call = rpcCall({ timeoutMs: rpcTimeoutMs });
   const fallbackEvents = [];

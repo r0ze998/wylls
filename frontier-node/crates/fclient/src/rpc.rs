@@ -33,25 +33,8 @@ const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STA
 /// v0 one already was (it no longer stops the read).
 pub const MAX_TX_VERSION: u8 = 1;
 
-/// Carries a client's requests instead of HTTP (keeper-pace): a test's
-/// model of a node, with its limits and delays, so the pacer, the retries
-/// and the decoders above it run as they do against a real one. No
-/// configuration sets it.
-pub trait Wire: Send + Sync {
-    /// One POST of `req` to `url`: the HTTP response once it has arrived.
-    fn post<'a>(&'a self, url: &'a str, req: &'a Value) -> WireResponse<'a>;
-}
-
-/// What [`Wire::post`] gives back.
-pub type WireResponse<'a> = std::pin::Pin<
-    Box<dyn std::future::Future<Output = PortResult<crate::http::Response>> + Send + 'a>,
->;
-
 pub struct RpcClient {
     pub url: String,
-    /// Who carries the requests ([`Wire`], tests only); `None` (default):
-    /// HTTP POSTs.
-    pub wire: Option<Arc<dyn Wire>>,
     id: AtomicU64,
     max_response_bytes: Option<usize>,
     /// Options of an `https://` URL's POSTs (trust anchor, limits).
@@ -241,15 +224,6 @@ pub const PUBLIC_RETRIES: u32 = 6;
 /// never exceeded in the first place: one `getTransaction` per 1,050 ms
 /// reads ≈ 0.95 tx/s with no 429, where the 400 ms process gap read ≈ 0.58
 /// tx/s (a 429 every ≈ 17 s, each costing `Retry-After: 10` + jitter).
-///
-/// Learned shares (keeper-pace, [`Pacer::learning`]): others behind the same
-/// address use up that budget, too, and no fixed gap fits what they leave. A
-/// method answered 429 makes for [`SHARE_FOR`] no more calls in
-/// [`SHARE_SPAN`] than the endpoint had just taken from it (at least
-/// [`SHARE_MIN`]). Then it goes freely until the next 429 says how many they
-/// are now. A 429 within that time is a burst of somebody else's and says
-/// nothing about the share. Without shares a keeper with a long backlog met
-/// a 429 at about every tenth call and waited ten seconds or more each time.
 #[derive(Debug)]
 pub struct Pacer {
     pub min_gap: Duration,
@@ -257,8 +231,6 @@ pub struct Pacer {
     pub scope: PacerScope,
     /// Methods with their own minimum gap ([`Pacer::with_gaps`]).
     method_gaps: Vec<(String, Duration)>,
-    /// Whether a 429 teaches it the method's share ([`Pacer::learning`]).
-    learns: bool,
     /// The process-wide turn (FIFO: held across the gap wait).
     gap: tokio::sync::Mutex<Option<tokio::time::Instant>>,
     /// Penalties by method ([`ALL_METHODS`]: every method); never held
@@ -297,17 +269,6 @@ pub const ALL_METHODS: &str = "*";
 /// At most one throttle log line per method per this long.
 pub const THROTTLE_LOG_EVERY: Duration = Duration::from_secs(60);
 
-/// What a learned share counts a method's calls over: the public devnet
-/// RPC's ten seconds and a margin for the way there.
-pub const SHARE_SPAN: Duration = Duration::from_millis(10_500);
-
-/// A learned share is never less: half of the public devnet RPC's budget. A
-/// neighbour's burst can leave nothing for a moment, and its 429 says that.
-pub const SHARE_MIN: usize = 5;
-
-/// A learned share is good for this long.
-pub const SHARE_FOR: Duration = Duration::from_secs(120);
-
 #[derive(Debug, Default, Clone)]
 struct MethodState {
     penalty: Duration,
@@ -319,20 +280,6 @@ struct MethodState {
     logged_at: Option<tokio::time::Instant>,
     /// The method's own gap is over at ([`Pacer::with_gaps`]).
     paced_until: Option<tokio::time::Instant>,
-    /// Its turns in the last [`SHARE_SPAN`], without the ones answered 429
-    /// ([`Pacer::learning`]).
-    turns: std::collections::VecDeque<tokio::time::Instant>,
-    /// Its learned share and until when it is good.
-    share: Option<(usize, tokio::time::Instant)>,
-}
-
-impl MethodState {
-    /// When the learned share has room for one more turn.
-    fn share_until(&self, now: tokio::time::Instant) -> Option<tokio::time::Instant> {
-        let (most, _) = self.share.filter(|(_, until)| now < *until)?;
-        let over = self.turns.len().checked_sub(most)?;
-        self.turns.get(over).map(|t| *t + SHARE_SPAN)
-    }
 }
 
 /// One method's counters ([`Pacer::methods`]).
@@ -350,17 +297,13 @@ impl Pacer {
         Pacer::with_scope(min_gap, max_penalty, PacerScope::from_env())
     }
 
-    /// [`Pacer::new`] with per-method gaps ([`Pacer::with_gaps`]) that also
-    /// learns each method's share of the endpoint's budget (type note).
-    pub fn learning(
+    /// [`Pacer::new`] with per-method gaps ([`Pacer::with_gaps`]).
+    pub fn new_with_gaps(
         min_gap: Duration,
         max_penalty: Duration,
         gaps: &[(&str, Duration)],
     ) -> Arc<Pacer> {
-        Arc::new(Pacer {
-            learns: true,
-            ..Pacer::build(min_gap, max_penalty, PacerScope::from_env(), gaps)
-        })
+        Pacer::with_gaps(min_gap, max_penalty, PacerScope::from_env(), gaps)
     }
 
     pub fn with_scope(min_gap: Duration, max_penalty: Duration, scope: PacerScope) -> Arc<Pacer> {
@@ -376,16 +319,7 @@ impl Pacer {
         scope: PacerScope,
         gaps: &[(&str, Duration)],
     ) -> Arc<Pacer> {
-        Arc::new(Pacer::build(min_gap, max_penalty, scope, gaps))
-    }
-
-    fn build(
-        min_gap: Duration,
-        max_penalty: Duration,
-        scope: PacerScope,
-        gaps: &[(&str, Duration)],
-    ) -> Pacer {
-        Pacer {
+        Arc::new(Pacer {
             min_gap,
             max_penalty: max_penalty.max(Duration::from_millis(1)),
             scope,
@@ -394,12 +328,11 @@ impl Pacer {
                 .filter(|(m, g)| *m != ALL_METHODS && *g > min_gap)
                 .map(|(m, g)| (m.to_string(), *g))
                 .collect(),
-            learns: false,
             gap: tokio::sync::Mutex::new(None),
             penalties: std::sync::Mutex::new(Default::default()),
             calls: AtomicU64::new(0),
             throttles: AtomicU64::new(0),
-        }
+        })
     }
 
     fn map(&self) -> std::sync::MutexGuard<'_, std::collections::BTreeMap<String, MethodState>> {
@@ -407,15 +340,13 @@ impl Pacer {
     }
 
     /// When `method` may go next because of penalties (its own or the
-    /// every-method one), its own gap or its learned share, if that is later
-    /// than `now`.
+    /// every-method one) or its own gap, if that is later than `now`.
     fn held_until(&self, method: &str, now: tokio::time::Instant) -> Option<tokio::time::Instant> {
         let m = self.map();
         [method, ALL_METHODS]
             .iter()
             .filter_map(|k| m.get(*k).and_then(|s| s.until))
             .chain(m.get(method).and_then(|s| s.paced_until))
-            .chain(m.get(method).and_then(|s| s.share_until(now)))
             .filter(|u| *u > now)
             .max()
     }
@@ -469,12 +400,6 @@ impl Pacer {
             if !own.is_zero() {
                 st.paced_until = Some(at + own);
             }
-            if self.learns {
-                while st.turns.front().is_some_and(|t| at - *t >= SHARE_SPAN) {
-                    st.turns.pop_front();
-                }
-                st.turns.push_back(at);
-            }
             return;
         }
     }
@@ -499,16 +424,6 @@ impl Pacer {
             PacerScope::Process => ALL_METHODS,
         };
         self.penalize(key, retry_after);
-        if self.learns {
-            // What the endpoint took in the span before the turn it refused.
-            let now = tokio::time::Instant::now();
-            let mut m = self.map();
-            let st = m.entry(method.to_string()).or_default();
-            st.turns.pop_back();
-            if st.share.is_none_or(|(_, until)| now >= until) {
-                st.share = Some((st.turns.len().max(SHARE_MIN), now + SHARE_FOR));
-            }
-        }
         self.note_throttle(method);
     }
 
@@ -551,14 +466,10 @@ impl Pacer {
                     PacerScope::Method => "it alone waits",
                     PacerScope::Process => "every method waits",
                 };
-                let share = st.share.map_or(String::new(), |(most, _)| {
-                    let span = SHARE_SPAN.as_secs();
-                    format!(", then makes at most {most} calls in {span} s")
-                });
                 format!(
                     "fclient rpc: {method} throttled (429) x{n} since the last line; {who} {} ms",
                     shown.as_millis()
-                ) + &share
+                )
             })
         };
         if let Some(l) = line {
@@ -636,7 +547,6 @@ impl RpcClient {
     pub fn new(url: impl Into<String>) -> RpcClient {
         RpcClient {
             url: url.into(),
-            wire: None,
             id: AtomicU64::new(1),
             max_response_bytes: None,
             https: crate::https::PostOpts::default(),
@@ -987,12 +897,8 @@ impl RpcClient {
             if let Some(p) = pacer {
                 p.turn_for(method).await;
             }
-            let resp = match &self.wire {
-                Some(w) => w.post(url, req).await?,
-                None => {
-                    crate::http::post_json_with(url, req, self.max_response_bytes, https).await?
-                }
-            };
+            let resp =
+                crate::http::post_json_with(url, req, self.max_response_bytes, https).await?;
             let busy = matches!(resp.status, 429 | 503);
             let hint = resp
                 .header("retry-after")
@@ -1527,7 +1433,7 @@ pub struct RpcPort {
     /// Least time between two history searches ([`HISTORY_EVERY`] for a
     /// remote URL, zero on loopback: a local node answers at once).
     pub history_every: Duration,
-    history_last: std::sync::Mutex<Option<tokio::time::Instant>>,
+    history_last: std::sync::Mutex<Option<std::time::Instant>>,
 }
 
 impl RpcPort {
@@ -1580,7 +1486,7 @@ impl RpcPort {
     /// Whether a history search may run now (and, if so, marks it run).
     fn history_due(&self) -> bool {
         let mut last = self.history_last.lock().unwrap_or_else(|e| e.into_inner());
-        let now = tokio::time::Instant::now();
+        let now = std::time::Instant::now();
         if last.is_some_and(|t| now.duration_since(t) < self.history_every) {
             return false;
         }

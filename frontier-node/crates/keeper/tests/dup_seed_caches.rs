@@ -9,11 +9,9 @@
 //! (`cache_nonce`), and before this fix the keeper closed only that one:
 //! the other's rent (1,381,760 lamports) stayed on chain for good.
 //!
-//! The burst: the keeper is down for bells 2..150, then posts 2,384 seeds.
-//! It once posted them all at once and made them slower than 2 slots itself;
-//! now it posts a few at a time (keeper-pace), so the port plays the busy
-//! network: these seeds land [`LATE`] slots late, and the default switch
-//! fires. With `nonce_switch_slots = 1_000` nothing switches: one cache an
+//! The burst (the keeper down for bells 2..150, then 2,384 seeds at once)
+//! makes seed writes slower than 2 slots, so the default switch fires.
+//! With `nonce_switch_slots = 1_000` nothing switches: one cache an
 //! anchor, the case that must stay identical to main.
 
 mod common;
@@ -21,54 +19,23 @@ mod model;
 
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use fclient::abi::{err::ALREADY_DONE, size, BELL_SECS};
+use fclient::abi::{size, BELL_SECS};
 use fclient::ports::*;
-use fclient::{tx, Address};
-use frontier_abi::ix::PostSeed;
+use fclient::Address;
 use keeper_core::journal::Journal;
 use keeper_core::Keeper;
 use localnet::InProcess;
 
 use common::*;
 
-/// Counts `getMultipleAccounts` requests (≤ 100 keys each, as `RpcClient`),
-/// and keeps the burst's seed writes back for [`LATE`] slots.
+/// Counts `getMultipleAccounts` requests (≤ 100 keys each, as `RpcClient`).
 #[derive(Clone)]
 struct Count {
     ip: InProcess,
     requests: Arc<AtomicU64>,
     keys: Arc<AtomicU64>,
-    late: Arc<Mutex<Vec<Late>>>,
-}
-
-/// A write kept back, and the slot it reaches the chain in.
-type Late = (u64, Vec<u8>);
-/// Slots a seed write of the burst is on its way.
-const LATE: u64 = 3;
-
-impl Count {
-    /// Hands the writes whose time has come to the chain, then a block.
-    fn step(&self, w: &World) {
-        self.late.lock().unwrap().retain(|(slot, wire)| {
-            if *slot <= w.slot() {
-                w.ip.lock().submit(wire).expect("a late seed");
-            }
-            *slot > w.slot()
-        });
-        w.step();
-    }
-}
-
-/// Whether `wire` posts the seed of a bell of the burst.
-fn burst_seed(wire: &[u8]) -> bool {
-    let t = tx::from_wire(wire).expect("a transaction");
-    t.message
-        .instructions
-        .iter()
-        .filter_map(|x| PostSeed::decode(&x.data).ok())
-        .any(|x| x.bell < DOWN.1)
 }
 
 impl ChainPort for Count {
@@ -84,13 +51,8 @@ impl ChainPort for Count {
     async fn simulate(&self, tx: &[u8]) -> PortResult<SimResult> {
         self.ip.simulate(tx).await
     }
-    async fn send(&self, wire: &[u8]) -> PortResult<Signature> {
-        if burst_seed(wire) {
-            let at = self.ip.lock().slot() + LATE;
-            self.late.lock().unwrap().push((at, wire.to_vec()));
-            return Ok(tx::signature(&tx::from_wire(wire).expect("decoded")));
-        }
-        self.ip.send(wire).await
+    async fn send(&self, tx: &[u8]) -> PortResult<Signature> {
+        self.ip.send(tx).await
     }
     async fn statuses(&self, s: &[Signature]) -> PortResult<Vec<Option<Status>>> {
         self.ip.statuses(s).await
@@ -108,12 +70,9 @@ type K = Keeper<Count, Gated>;
 const MASTER: [u8; 32] = [0x47u8; 32];
 /// The burst's bells: down for `DOWN.0..DOWN.1`, all posted at `DOWN.1`.
 const DOWN: (u32, u32) = (2, 150);
-/// Every anchor of bells `< DOWN.1` may be archived by then (`A + 288`, `A` ≈
+/// Every anchor of bells `< DOWN.1` is archived by then (`A + 288`, `A` ≈
 /// bell 150 for the burst).
 const END: u32 = 450;
-/// And closed by then, with its caches: a tick sends 48 of these transactions
-/// at the most (keeper-skip-fix) and plans eight (keeper-pace).
-const LAST: u32 = 540;
 
 fn keeper(w: &World, port: &Count, j: Option<&std::path::Path>, switch: u64) -> K {
     let mut cfg = keeper_config(w);
@@ -133,10 +92,10 @@ fn bell(w: &World, genesis: i64) -> u32 {
     ((w.now() - genesis) / BELL_SECS) as u32
 }
 
-async fn run(w: &World, port: &Count, k: &mut K, genesis: i64, to: u32) {
+async fn run(w: &World, k: &mut K, genesis: i64, to: u32) {
     while w.now() < genesis + to as i64 * BELL_SECS {
         k.tick().await.unwrap();
-        port.step(w);
+        w.step();
     }
 }
 
@@ -181,8 +140,6 @@ fn doubled(c: &BTreeSet<(u32, u8, u8)>) -> usize {
     two.len()
 }
 
-/// The refusals. (Not `AlreadyDone`: a second version of a beacon log finds the
-/// first one's round.)
 async fn failed(w: &World) -> Vec<String> {
     let all = InProcess::from_chain(w.ip.chain.clone(), None);
     let (mut at, mut errs) = (0, vec![]);
@@ -190,8 +147,7 @@ async fn failed(w: &World) -> Vec<String> {
         let got = all.feed(Cursor(at)).await.unwrap();
         let Some(l) = got.last() else { break };
         at = l.seq;
-        let refused = got.iter().filter(|r| r.code != Some(ALREADY_DONE));
-        errs.extend(refused.filter_map(|r| r.err.clone()));
+        errs.extend(got.iter().filter_map(|r| r.err.clone()));
     }
     errs
 }
@@ -217,7 +173,6 @@ async fn scenario(name: &str, switch: u64, journal: bool, restart: Option<u32>) 
         ip: w.ip.clone(),
         requests: Arc::default(),
         keys: Arc::default(),
-        late: Arc::default(),
     };
     let dir = std::env::temp_dir().join(format!("keeper-dup-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -227,16 +182,16 @@ async fn scenario(name: &str, switch: u64, journal: bool, restart: Option<u32>) 
     let mut k = keeper(&w, &port, jp, switch);
     fund(&w, &k.payers);
     k.start().await.unwrap();
-    run(&w, &port, &mut k, genesis, 1).await;
+    run(&w, &mut k, genesis, 1).await;
     w.ip.lock().set_scale(75.0); // 20 slots a bell
-    run(&w, &port, &mut k, genesis, DOWN.0).await;
+    run(&w, &mut k, genesis, DOWN.0).await;
     w.ip.lock().set_scale(2_000.0);
     while bell(&w, genesis) < DOWN.1 {
         w.step();
     }
     w.ip.lock().set_scale(75.0);
     let at = restart.unwrap_or(420);
-    run(&w, &port, &mut k, genesis, at).await;
+    run(&w, &mut k, genesis, at).await;
     let before = caches(&w, DOWN.1);
     let mut dup_closed = k.archive.dup_caches;
     let mut dup_requests = k.archive.dup_requests;
@@ -245,12 +200,7 @@ async fn scenario(name: &str, switch: u64, journal: bool, restart: Option<u32>) 
         k = keeper(&w, &port, jp, switch);
         k.start().await.unwrap();
     }
-    let mut end = END;
-    run(&w, &port, &mut k, genesis, end).await;
-    while end < LAST && anchors(&w, DOWN.1) + caches(&w, DOWN.1).len() > 0 {
-        end += 10;
-        run(&w, &port, &mut k, genesis, end).await;
-    }
+    run(&w, &mut k, genesis, END).await;
     dup_closed += k.archive.dup_caches;
     dup_requests += k.archive.dup_requests;
     let left = caches(&w, DOWN.1);
@@ -266,7 +216,7 @@ async fn scenario(name: &str, switch: u64, journal: bool, restart: Option<u32>) 
     };
     println!(
         "{name}: switch {switch} journal {journal} restart {restart:?}: at bell {at} {} caches, \
-         {} (bell, region) with two or more; at bell {end} {} anchors + {} caches left = {} lamports; \
+         {} (bell, region) with two or more; at bell {END} {} anchors + {} caches left = {} lamports; \
          second caches closed {}; failed txs {}; getMultipleAccounts requests {} ({} keys), of them the lookup {}",
         r.caches_before,
         r.doubled_before,

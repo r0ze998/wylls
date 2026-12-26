@@ -50,7 +50,6 @@ const BAD_ADDRESS: u32 = 3;
 const AUTH: u32 = 4;
 const WRONG_STATUS: u32 = 5;
 const WRONG_ROUND: u32 = 7;
-const ALREADY_DONE: u32 = fclient::abi::err::ALREADY_DONE;
 const NO_ANCHOR: u32 = 8;
 const CRYPTO: u32 = 9;
 const ARCHIVED: u32 = 16;
@@ -889,7 +888,7 @@ fn post_beacon(ic: &mut InvokeContext, c: &mut Cursor) -> R<()> {
         return Err(e(BAD_ACCOUNT));
     }
     if b.round <= u64_at(&d, blg::LATEST_ROUND) {
-        return Err(e(ALREADY_DONE)); // (as `proc/beacon.rs`)
+        return Err(e(WRONG_ROUND));
     }
     verify(&b)?;
     let (slot, now) = clock(ic)?;

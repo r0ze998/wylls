@@ -21,6 +21,9 @@ X-Wylls-Runtime=native
 Type=simple
 User=wylls-tunnel
 Group=wylls
+# told to stop, cloudflared waits this long for players who are still connected (30 s unless it is told otherwise: then TimeoutStopSec= below
+# would kill it, and a door that was closed on purpose would look like a crash)
+Environment=TUNNEL_GRACE_PERIOD=10s
 EnvironmentFile=/etc/wylls/tunnel.env
 LoadCredential=tunnel.json:/etc/wylls/credentials/cloudflared-tunnel.json
 StateDirectory=wylls/tunnel

@@ -799,19 +799,6 @@ fn cq_a_close_linking_an_s1_entity_is_an_event_not_a_bad_record() {
     tx.signature = fclient::ports::Signature::from([0xC1; 64]);
     tx.logs = fclient::log::in_frame(&cqfixture::program(), [log_line(&body)]);
     tx.post.clear();
-    // (A wire of two keys and no instruction: one that does not decode is an
-    // alarm of its own since verify-pr123.)
-    let program = cqfixture::program().to_bytes();
-    tx.tx = [
-        &[1][..],
-        &[0; 64],
-        &[1, 0, 1, 2],
-        &[9; 32],
-        &program,
-        &[0; 33],
-    ]
-    .concat();
-    assert!(fclient::tx::from_wire(&tx.tx).is_ok());
     let d0 = tmp("cqclose0");
     let events = fold_all(&d0, &txs).st.events;
     txs.push(tx);

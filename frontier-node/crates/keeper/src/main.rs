@@ -11,16 +11,6 @@
 //! funders and claim key and exits; `--print-relay-addresses <seed file>
 //! [--relay-pool-size N]` (no `--config`) prints the relay pool's
 //! (`keeper_core::payerlist`; public keys only, no network).
-//! `--check-funding` reads the season, the rent, the wallets, how far the
-//! inner Provinces are settled and the last days' anchors once, prints
-//! the money pool by pool with the days it lasts after the turns that are
-//! behind and what to add, and exits
-//! 0 when it is enough, 3 when it is not. It signs, sends and writes nothing
-//! and takes no journal lock, so it can run before the first start and
-//! beside a running keeper. A keeper that starts short of money does start
-//! (a top-up revives it without a restart) and says so: a `WARNING: … money
-//! critical` line at once, every turn and every five minutes, the same in
-//! `/v1/status` (`funding`, `settling`) and in the health file.
 //! With `FRONTIER_KEEPER_TICK_LOG=1` every tick prints one `TICK` line to
 //! stderr (slot, the chain's slot at the first send, versions sent, wall
 //! ms per phase; W6T-2), and an idle tick that sent (the in-slot drand
@@ -33,12 +23,11 @@ use fclient::beacon::HttpDrand;
 use keeper_core::clusterfeed::{self, ClusterPort};
 use keeper_core::config::KeeperConfig;
 use keeper_core::journal::{self, Journal};
-use keeper_core::start::{self, NotYet};
 use keeper_core::{api, Keeper};
 
 fn usage() -> ! {
     eprintln!(
-        "usage: frontier-keeper --config <keeper.toml> [--dev] [--peace-start <fraction>] [--init-seed] [--print-addresses] [--check-funding] [--require-existing-journal] [--observe-wide] [--follow-wide] [--review-wide <version_hex>:<ruleset_hash_hex>]\n       frontier-keeper --print-relay-addresses <relay-master.seed> [--relay-pool-size N]"
+        "usage: frontier-keeper --config <keeper.toml> [--dev] [--peace-start <fraction>] [--init-seed] [--print-addresses] [--require-existing-journal] [--observe-wide] [--follow-wide] [--review-wide <version_hex>:<ruleset_hash_hex>]\n       frontier-keeper --print-relay-addresses <relay-master.seed> [--relay-pool-size N]"
     );
     std::process::exit(2);
 }
@@ -74,44 +63,12 @@ fn write_seed(p: &PathBuf) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// `--check-funding`: the exit code (0: enough, 3: not).
-async fn check_funding(cfg: KeeperConfig, master: &[u8; 32]) -> Result<i32, String> {
-    let pacer = clusterfeed::pacer(&cfg);
-    let header = cfg
-        .rpc_header_file
-        .as_ref()
-        .map(|f| fclient::https::RpcHeader::from_file(f))
-        .transpose()
-        .map_err(|e| format!("keeper.toml `rpc_header_file`: {e}"))?;
-    let endpoints = clusterfeed::Endpoints::from_config(&cfg, &pacer, header)
-        .map_err(|e| format!("keeper.toml: {e}"))?;
-    endpoints
-        .check_cluster(&cfg)
-        .await
-        .map_err(|e| format!("keeper.toml: {e}"))?;
-    let port =
-        ClusterPort::from_endpoints(&cfg, &endpoints).map_err(|e| format!("keeper.toml: {e}"))?;
-    // No round is asked for: the pinned chain's public info is enough.
-    let info = fclient::beacon::pins_for(&cfg.drand).swap_remove(0);
-    let drand = HttpDrand::new(cfg.drand.clone(), info);
-    let mut k = Keeper::new(cfg, port, drand, master, None)?;
-    let (level, lines) = k.check_funding().await?;
-    for l in lines {
-        println!("{l}");
-    }
-    Ok(match level {
-        keeper_core::health::Level::Ok => 0,
-        _ => 3,
-    })
-}
-
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mut cfg_path = None;
     let (mut dev, mut init, mut require_existing_journal) = (false, false, false);
     let mut print_addresses = false;
-    let mut check = false;
     let mut relay_seed: Option<PathBuf> = None;
     let mut relay_pool_size = keeper_core::payerlist::RELAY_POOL_DEFAULT;
     #[cfg(feature = "wide-world-experimental")]
@@ -164,7 +121,6 @@ async fn main() {
             }
             "--init-seed" => init = true,
             "--print-addresses" => print_addresses = true,
-            "--check-funding" => check = true,
             "--print-relay-addresses" => {
                 relay_seed = Some(
                     args.get(i + 1)
@@ -188,7 +144,7 @@ async fn main() {
     }
     if let Some(p) = relay_seed {
         // Offline: the relay's seed file → its pool's public keys.
-        if cfg_path.is_some() || init || print_addresses || check {
+        if cfg_path.is_some() || init || print_addresses {
             usage();
         }
         let seed = std::fs::read_to_string(&p)
@@ -204,8 +160,7 @@ async fn main() {
         return;
     }
     let Some(cfg_path) = cfg_path else { usage() };
-    if init && (require_existing_journal || print_addresses || check) || (check && print_addresses)
-    {
+    if init && (require_existing_journal || print_addresses) {
         usage();
     }
     #[cfg(feature = "wide-world-experimental")]
@@ -266,15 +221,6 @@ async fn main() {
             }
         }
     }
-    if check {
-        match check_funding(cfg, &master).await {
-            Ok(code) => std::process::exit(code),
-            Err(e) => {
-                eprintln!("{e}");
-                std::process::exit(2)
-            }
-        }
-    }
     let jpath = cfg
         .journal
         .clone()
@@ -312,22 +258,23 @@ async fn main() {
     // when every URL is loopback (drand-replay --test-key). Served info that
     // differs from the pin in any field is refused (live drand over https
     // goes through fclient's verified curl GET).
-    // keeper-silent: endpoints that do not answer are waited for.
     let pins = fclient::beacon::pins_for(&cfg.drand);
-    let ask = || async {
-        let found = fclient::beacon::find_pinned(&cfg.drand, &pins).await;
-        found.map_err(|e| match e.later {
-            true => NotYet::Later(e.why),
-            false => NotYet::Refused(e.why),
-        })
+    let mut info = None;
+    let mut why = String::new();
+    for _attempt in 0..40 {
+        match fclient::beacon::discover_pinned(&cfg.drand, &pins).await {
+            Ok(i) => {
+                info = Some(i);
+                break;
+            }
+            Err(e) => why = e,
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    let Some(info) = info else {
+        eprintln!("no drand URL served a pinned chain: {why}");
+        std::process::exit(1)
     };
-    let say = |line| eprintln!("frontier-keeper: {line}");
-    let info = start::answer_of("drand", 40, say, ask)
-        .await
-        .unwrap_or_else(|why| {
-            eprintln!("no drand URL served a pinned chain: {why}");
-            std::process::exit(1)
-        });
     eprintln!(
         "frontier-keeper: drand chain {} ({})",
         hex::encode(info.chain_hash),
@@ -420,11 +367,6 @@ async fn main() {
         eprintln!("{e}");
         std::process::exit(2)
     });
-    // loud-keeper: the money and the pace for the herald (no secret in it).
-    k.health.file = k.cfg.health_path(&jpath);
-    if let Some(p) = &k.health.file {
-        eprintln!("frontier-keeper: health file {}", p.display());
-    }
     // Explicit read-only observation; this never relaxes the feed/write guards.
     #[cfg(feature = "wide-world-experimental")]
     if observe_wide {

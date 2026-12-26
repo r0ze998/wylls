@@ -13,7 +13,12 @@ once?*
 | `rpc-failover-drill.mjs` | When the primary RPC answers 429, hangs, answers 502 or garbage: do reads move to the fallback, and do sends stay on the primary? Is another cluster refused? | PASS / FAIL |
 | `vps-cutover-dryrun.mjs` | Are the VPS templates, filled for World 4, consistent — and do backup, link switch, rollback, start order and the post-cut-over checks work? | GO / NO-GO |
 
-Tests: `scripts/devnet/test/w4-load-cutover-harness.test.mjs` (16 tests, about 6 s, CI job `devnet-dry-run`).
+Tests: `scripts/devnet/test/w4-load-cutover-harness.test.mjs` (18 tests, about 10 s). **CI runs them only once somebody has
+reviewed them.** The job `devnet-dry-run` leaves out every file that `scripts/ci/node-key-tests.txt` lists, and this one is
+listed as long as it has no entry in `scripts/ci/node-key-reviewed.txt`: it loads the gateway's code in a way that the key
+scan cannot follow. The key-using job that is started by hand runs two tests of this folder (World 4's backup and its
+move, with the real encryption), not this one. So run them yourself, from the top of the repository, with Node 20:
+`node --import ./scripts/ci/no-keys-guard.mjs --test scripts/devnet/test/w4-load-cutover-harness.test.mjs`
 
 ## 1. What is real and what is a mock
 
@@ -100,7 +105,8 @@ Five faults of the primary (429 storm with `Retry-After: 10`, timeout, HTTP 502,
 connection), each through both code paths (the web3.js `fetch` and the devnet-play `rpc(method, params)`):
 
 - a read that may fall back is answered by the secondary at once — about 1 ms on loopback, never after the primary's
-  `Retry-After`; a timeout costs the read timeout (20 s in production, `RPC_FALLBACK_TIMEOUT_MS`; 120 ms in the drill);
+  `Retry-After`; a timeout costs the read timeout (20 s in production, `RPC_FALLBACK_TIMEOUT_MS`; 120 ms in the drill).
+  Only the node that hangs is given that short time: a slow machine does not look like a fault of the others;
 - the ten reads that settle a send (`PRIMARY_ONLY_READS`), `simulateTransaction` and `sendTransaction` **never** reach
   a fallback: they fail on the primary, and each send reaches it exactly once;
 - a batch holding a send goes to the primary only; a batch of reads falls over;
@@ -151,14 +157,14 @@ moving the world stay r0ze's decisions.
 | plan | the §11 order as a step model: never two keepers or two gateways on one seed; the tunnel last | §11 |
 | health | `/h/season` names World 4; keeper API 401 without a token; the gateway through `/gw`; the genesis gate; a read survives a primary 429 storm; the status view says OK | §6, §9, §13 |
 
-`--inject NAME` breaks one thing on purpose. All 19 injections end NO-GO on their own check (tested): a placeholder
-left, world 3's program, port 41920, a keeper port mismatch, a mainnet RPC host, an undefined unit variable, a missing
-credential, a 0644 credential, an emptied sponsor line, `User=root`, a wrong start order, a corrupted release, a lost journal backup, two
+`--inject NAME` breaks one thing on purpose. All 20 injections end NO-GO on their own check (tested): a placeholder
+left, world 3's program, port 41920, a keeper port mismatch, a mainnet RPC host, an undefined unit variable, a misspelt name
+of an RPC address, a missing credential, a 0644 credential, an emptied sponsor line, `User=root`, a wrong start order, a corrupted release, a lost journal backup, two
 keepers, a mainnet or testnet genesis, a herald on the wrong world, a keeper that is down, a failed unit.
 
 ### Result today: GO with the templates as shipped
 
-Since p2-vps-gateway-sponsor-parity-1223 the default run (no `--overlay`) is **GO** (27 pass, 3 info).
+Since p2-vps-gateway-sponsor-parity-1223 the default run (no `--overlay`) is **GO** (28 pass, 3 info).
 
 The live World 4 gateway on the Mac runs with operator-paid Joins, first villages and act fees (60 a day, 0.3 SOL,
 per wallet 1, per network 3, per guest 1; acts 2,000 / 200 / 400) and with the research acts. The templates now carry
@@ -216,8 +222,8 @@ SOL.
 Two more things the dry run reports:
 
 - **The caps reset if the state file is not copied.** A gateway started on an empty `relay-state.json` gives a wallet
-  that already had its free Join a second one that day. Runbook §11 step 3 already says to copy the state with the
-  seed; the dry run proves why.
+  that already had its free Join a second one that day. The move takes the state along with the seed
+  (`state-backup.mjs`, runbook §11); the dry run proves why.
 - **F-2: no unit runs World 4's judges.** `wylls-world-goals.service` is world 3's judge. No world-4 judges process
   runs on the Mac today either, so nothing is lost by the move; whether the VPS should run one is Q-W4LC-3. (Draft
   #900 ships the unit; F-2 then disappears from the report.)

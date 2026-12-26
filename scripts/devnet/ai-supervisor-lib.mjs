@@ -11,6 +11,9 @@
 // fleet cap) as a hard daily budget it enforces itself before every call. The caps here stay the second line: a
 // resident whose recorded inference spend reaches its cap is paused as before.
 //
+// (launch lane 3) A resident with `"marches": true` also marches, while the world's operator pays marches: it is handed `--marches`,
+// and with `maxMarchesDay` its own number a day (`--max-marches-day`; without it, the resident's own). Off unless it is written.
+//
 // Zero keys are generated, read, or logged here: each resident manages its own key files
 // via --key / --session-key / --new-key.
 //
@@ -42,6 +45,7 @@ export const HARD_CEILINGS = Object.freeze({
   minGapMs: 5_000,
   maxResidents: 24,
   maxInferenceUsdDay: 50,
+  maxMarchesDay: 10, // (the resident's own limit, MARCH_LIMITS.perDayMax in resident/local/war.mjs: more, and it would refuse to start)
 });
 
 export const DEFAULT_BACKOFF = Object.freeze({
@@ -62,6 +66,8 @@ export const FATAL_REASONS = Object.freeze([
   'ResidentNotOperatorPaid',
   'ExpectProgramMismatch',
   'ExpectSeasonMismatch',
+  // (it has made all the decisions of its life, `maxTurns` of workstreams/13-citizens/resident/limits.mjs. It remembers the count: started again it ends at once)
+  'max-turns',
 ]);
 
 export const PAUSE_REASONS = Object.freeze([
@@ -69,6 +75,11 @@ export const PAUSE_REASONS = Object.freeze([
   'RateLimited',
   'DailyCapReached',
 ]);
+
+/** What a resident says when it stopped for a HALT file in its folder (resident/devnet/client.mjs): a person's stop, no failure. */
+export const HALT_REASON = 'halted-by-operator';
+/** What this supervisor wrote into a HALT of its own for a day's limit, until 2026-12-26. Such a one may be left over; any other is a person's. */
+export const OLD_PAUSE = /^(?:resident|fleet) (?:daily \w+|inference) cap .*\n$/;
 
 /**
  * Operator day boundaries in JST (UTC+9), matching transport.mjs operatorDay().
@@ -207,6 +218,15 @@ export function validateConfig(raw) {
       throw new Error(`Resident ${r.id}: archetype must be one of ${ARCHETYPE_NAMES.join(', ')}`);
     }
 
+    const marches = r.marches === undefined ? false : r.marches;
+    if (typeof marches !== 'boolean') throw new Error(`Resident ${r.id}: marches must be true or false`);
+    if (r.maxMarchesDay !== undefined) {
+      if (!Number.isInteger(r.maxMarchesDay) || r.maxMarchesDay < 1 || r.maxMarchesDay > HARD_CEILINGS.maxMarchesDay) {
+        throw new Error(`Resident ${r.id}: maxMarchesDay must be 1..${HARD_CEILINGS.maxMarchesDay}`);
+      }
+      if (!marches) throw new Error(`Resident ${r.id}: maxMarchesDay goes with marches: true`);
+    }
+
     const dir = r.dir ? path.resolve(raw.stateRoot, r.dir) : path.join(raw.stateRoot, r.id);
     const keyPath = r.keyPath ? path.resolve(raw.stateRoot, r.keyPath) : path.join(dir, 'wallet.json');
     const sessionKeyPath = r.sessionKeyPath ? path.resolve(raw.stateRoot, r.sessionKeyPath) : path.join(dir, 'session.json');
@@ -229,6 +249,8 @@ export function validateConfig(raw) {
       maxInferenceUsdDay,
       minGapMs,
       cadenceMs,
+      marches,
+      maxMarchesDay: r.maxMarchesDay ?? null,
       dir,
       keyPath,
       sessionKeyPath,
@@ -270,9 +292,15 @@ export function validateConfig(raw) {
   };
 }
 
-export function loadSupervisorConfig(configPath) {
-  const text = readFileSync(configPath, 'utf8');
-  return validateConfig(JSON.parse(text));
+/** `clientScript`: the resident's program, which must know every option that these settings make the supervisor pass. */
+export function loadSupervisorConfig(configPath, clientScript = DEFAULT_CLIENT_SCRIPT) {
+  const config = validateConfig(JSON.parse(readFileSync(configPath, 'utf8')));
+  const marcher = config.residents.find((r) => r.enabled && r.marches);
+  // (an unknown option ends the resident at once, every time: it would neither march nor do anything else)
+  if (marcher && !readFileSync(clientScript, 'utf8').includes("'marches'")) {
+    throw new Error(`Resident ${marcher.id}: marches is true, but the resident program of this release does not know --marches and would never start. Write "marches": false until a release has it`);
+  }
+  return config;
 }
 
 /**
@@ -285,10 +313,11 @@ export function computeBackoffMs(consecutiveFailures, backoff = DEFAULT_BACKOFF)
 }
 
 /**
- * Inspects a resident's last output line / error string for fatal or pause reasons.
+ * Inspects a resident's last output line / error string for a person's stop, then for fatal or pause reasons.
  */
 export function classifyExitReason(text) {
   if (!text || typeof text !== 'string') return { kind: 'transient', reason: null };
+  if (text.includes(HALT_REASON)) return { kind: 'operator', reason: HALT_REASON };
   for (const r of FATAL_REASONS) {
     if (text.includes(r)) return { kind: 'fatal', reason: r };
   }
@@ -443,6 +472,7 @@ export function buildResidentArgs(config, resident, clientScriptPath) {
     '--cadence-ms', String(resident.cadenceMs),
   ];
   if (resident.newKey) args.push('--new-key');
+  if (resident.marches) args.push('--marches', ...(resident.maxMarchesDay == null ? [] : ['--max-marches-day', String(resident.maxMarchesDay)]));
   // (off by default: a resident without an archetype gets the arguments it always got)
   if (resident.archetype) {
     args.push('--archetype', resident.archetype);
@@ -494,14 +524,23 @@ export class AiSupervisor {
         lastSignal: null,
         lastReason: null,
         lastOutputSnippet: '',
+        stopWhy: null,
         capPausedUntilMs: null,
         capReason: null,
       });
     }
   }
 
-  _residentHaltPath(resident) {
-    return path.join(resident.dir, 'HALT');
+  /**
+   * HALT in a resident's folder is a person's stop: this supervisor writes none and takes none away. A pause for a day's limit needs none (the
+   * limits are looked at anew at every tick), and could not be told from a person's stop any more once the folder was copied to another
+   * machine. Only what an older version left of its own pauses goes.
+   */
+  _halted(resident) {
+    const file = path.join(resident.dir, 'HALT');
+    if (!existsSync(file)) return false;
+    try { if (OLD_PAUSE.test(readFileSync(file, 'utf8'))) { rmSync(file); return false; } } catch { /* not ours to read or to remove: a person's */ }
+    return true;
   }
 
   _pauseForCap(slot, reason, untilMs) {
@@ -509,8 +548,6 @@ export class AiSupervisor {
     slot.capPausedUntilMs = untilMs;
     slot.state = 'paused_cap';
     slot.nextRestartAtMs = untilMs;
-    mkdirSync(slot.resident.dir, { recursive: true });
-    writeFileSync(this._residentHaltPath(slot.resident), `${reason}\n`, 'utf8');
     if (slot.child && !slot.child.killed) {
       try { slot.child.kill('SIGTERM'); } catch {}
     }
@@ -523,14 +560,12 @@ export class AiSupervisor {
       slot.capReason = null;
       slot.nextRestartAtMs = null;
       slot.state = 'idle';
-      try { rmSync(this._residentHaltPath(slot.resident), { force: true }); } catch {}
     }
   }
 
   _spawnSlot(slot) {
     const r = slot.resident;
     mkdirSync(r.dir, { recursive: true });
-    try { rmSync(this._residentHaltPath(r), { force: true }); } catch {}
 
     const args = buildResidentArgs(this.config, r, this.clientScriptPath);
     const child = this.spawnFn(this.execPath, args, {
@@ -544,10 +579,13 @@ export class AiSupervisor {
     slot.state = 'running';
     slot.nextRestartAtMs = null;
     slot.lastOutputSnippet = '';
+    slot.stopWhy = null;
 
+    // (why it ends stands in its `stop` line. The line after that one lists every order of its life, and pushes it out of what is kept here)
     const recordChunk = (chunk) => {
-      const s = String(chunk);
-      slot.lastOutputSnippet = (slot.lastOutputSnippet + s).slice(-1024);
+      const s = slot.lastOutputSnippet + String(chunk);
+      slot.stopWhy = /"step":"stop","why":"([^"]{1,300})"/.exec(s)?.[1] ?? slot.stopWhy;
+      slot.lastOutputSnippet = s.slice(-1024);
     };
     if (child.stdout) child.stdout.on('data', recordChunk);
     if (child.stderr) child.stderr.on('data', recordChunk);
@@ -568,8 +606,16 @@ export class AiSupervisor {
         return;
       }
 
-      const classified = classifyExitReason(slot.lastOutputSnippet);
-      slot.lastReason = classified.reason ?? (code === 0 ? 'clean_exit' : `exit_${code ?? signal}`);
+      const classified = classifyExitReason(`${slot.stopWhy ?? ''}\n${slot.lastOutputSnippet}`);
+      slot.lastReason = classified.reason ?? slot.stopWhy ?? (code === 0 ? 'clean_exit' : `exit_${code ?? signal}`);
+
+      if (classified.kind === 'operator') {
+        // (the next tick looks whether the file is still there)
+        slot.state = 'halted_operator';
+        slot.consecutiveFailures = 0;
+        slot.nextRestartAtMs = null;
+        return;
+      }
 
       if (classified.kind === 'fatal') {
         slot.state = 'halted_fatal';
@@ -592,7 +638,7 @@ export class AiSupervisor {
 
       if (slot.consecutiveFailures > this.config.backoff.maxConsecutiveFailures) {
         slot.state = 'halted_fatal';
-        slot.lastReason = `max_consecutive_failures (${this.config.backoff.maxConsecutiveFailures})`;
+        slot.lastReason = `max_consecutive_failures (${this.config.backoff.maxConsecutiveFailures}): ${slot.lastReason}`;
         slot.nextRestartAtMs = null;
         return;
       }
@@ -622,6 +668,13 @@ export class AiSupervisor {
     for (const slot of this.slots.values()) {
       if (slot.state === 'disabled' || slot.state === 'halted_fatal') continue;
 
+      // HALT for this one resident: it stops by itself at its next look, and nobody starts it while the file is there.
+      if (!slot.child && this._halted(slot.resident)) {
+        Object.assign(slot, { state: 'halted_operator', nextRestartAtMs: null, capPausedUntilMs: null, capReason: null });
+        continue;
+      }
+      if (slot.state === 'halted_operator') slot.state = 'idle';
+
       this._clearCapPauseIfExpired(slot, nowMs);
 
       const resEval = spendEval.perResident.get(slot.resident.id);
@@ -639,9 +692,9 @@ export class AiSupervisor {
         slot.capReason = null;
         slot.nextRestartAtMs = null;
         slot.state = 'idle';
-        try { rmSync(this._residentHaltPath(slot.resident), { force: true }); } catch {}
       }
 
+      if (slot.child) continue; // running, or told to stop and still ending: never a second one beside it
       if (slot.state === 'idle') {
         this._spawnSlot(slot);
       } else if (slot.state === 'backing_off' && slot.nextRestartAtMs !== null && nowMs >= slot.nextRestartAtMs) {
@@ -673,6 +726,7 @@ export class AiSupervisor {
       pausedCap: 0,
       backingOff: 0,
       haltedFatal: 0,
+      haltedOperator: 0,
       disabled: 0,
       stopped: 0,
       idle: 0,
@@ -684,6 +738,7 @@ export class AiSupervisor {
       else if (slot.state === 'paused_cap') counts.pausedCap += 1;
       else if (slot.state === 'backing_off') counts.backingOff += 1;
       else if (slot.state === 'halted_fatal') counts.haltedFatal += 1;
+      else if (slot.state === 'halted_operator') counts.haltedOperator += 1;
       else if (slot.state === 'disabled') counts.disabled += 1;
       else if (slot.state === 'stopped') counts.stopped += 1;
       else counts.idle += 1;
@@ -742,6 +797,12 @@ export class AiSupervisor {
       residents,
     };
   }
+}
+
+/** For the log: a line for each resident that is not as it was at the last look (`seen`: id → how it was, kept here). */
+export function changesOf(summary, seen) {
+  return summary.residents.filter((r) => { const is = `${r.state} ${r.pid} ${r.lastReason}`; if (seen.get(r.id) === is) return false; seen.set(r.id, is); return true; })
+    .map((r) => `${summary.updatedAt} ${r.id}: ${r.state}${!r.lastReason ? '' : r.state === 'running' ? `, after ${r.lastReason}` : ` (${r.lastReason})`}`);
 }
 
 export function parseCliArgs(argv) {
