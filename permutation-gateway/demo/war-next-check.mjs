@@ -97,10 +97,13 @@ async function pressOne(s, how) {
   const before = await sent();
   if (how === 'button') await btn.click();
   else {
-    await openList();
-    const row = page.locator(`#nb-list [data-nb-id="${s.id}"]`).first();
-    if (!(await row.count())) { say(`note ${keyOf(s)}: its row was gone before the press`); await page.keyboard.press('Escape'); return false; }
-    await row.click();
+    // (on a phone the page puts a notice's line away by its own ×, and the open list closes with it: opened again, and said)
+    for (let i = 0; ; i++) {
+      await openList();
+      const row = page.locator(`#nb-list [data-nb-id="${s.id}"]`).first();
+      if (!(await row.count())) { say(`note ${keyOf(s)}: its row was gone before the press`); await page.keyboard.press('Escape'); return false; }
+      try { await row.click({ timeout: 4_000 }); break; } catch (e) { if (i > 1 || await page.locator('#nb-list').count()) throw e; say(`note ${keyOf(s)}: the list closed by itself before the press`); }
+    }
   }
   await sleep(900);
   const after = await sent();
