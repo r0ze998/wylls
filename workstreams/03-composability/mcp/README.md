@@ -216,9 +216,9 @@ How it works, and what it cannot do:
 - **After the entry comes the first village, in the same turn.** The world does not count an entry as the turn's order, and its operator
   keeps a place among the first villages of the day for a newcomer for ten minutes. So the answer to an entry says `next` and
   `askAgainInSecs: 30`. While the world's record does not show the entry (or the first village) yet, nothing is asked for a second time.
-  Each player is offered the free places in the page's order for its own address, so newcomers of one nation do not all ask for the same
-  one. When another village has taken it a moment before, nothing is sent and nothing is used up, and the next free place can go in the
-  same turn (the page goes on to it by itself). When both left in the same second, one fails on the chain, and the operator's book counts
+  Each player is offered the free places in an order of its own, made from its address, so newcomers of one nation do not all ask for the
+  same one. When another village has taken it a moment before, nothing is sent and nothing is used up, and the next free place can go in
+  the same turn (the page goes on to it by itself). When both left in the same second, one fails on the chain, and the operator's book counts
   it as the one first village that it pays for this player: the next try may then be refused (`SponsorVillageUsed`; the answer says what
   that means). An entry or a first village that may have left is not asked for again before the chain, or the world, has said what became
   of it; while the chain does not answer, for ten minutes at most.
