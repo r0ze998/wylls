@@ -1,0 +1,13 @@
+# wylls-backup.timer — PRODUCTION TEMPLATE. Starts wylls-backup.service every hour.
+# Runbook: docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md §10.
+
+[Unit]
+Description=WYLLS devnet encrypted backup every hour
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=1h
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

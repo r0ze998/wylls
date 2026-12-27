@@ -19,6 +19,21 @@ const cli = (args, o = {}) => runNode([path.join(REPO_ROOT, RUNNER), ...args], {
 const inProcess = async (argv, o = {}) => { const out = [], err = []; const code = await main(argv, { out: s => out.push(s), err: s => err.push(s), ...o }); return { code, out: out.join('\n'), err: err.join('\n') }; };
 
 /**
+ * Listens on a port the system picks → that port; asks again while it is one the tool itself refuses. On Linux about one
+ * in 200 lies in 41920-41989 (a server gets an odd port of 32768-46883 first; CI of #995: 41965), on macOS none does.
+ */
+async function listenClear(server) {
+  const refused = port => { try { checkLiveUrl(`http://127.0.0.1:${port}`, 'the stand-in'); return false; } catch { return true; } };
+  for (let i = 0; i < 20; i++) {
+    await new Promise(r => server.listen(0, '127.0.0.1', r));
+    const { port } = server.address();
+    if (!refused(port)) return port;
+    await new Promise(r => server.close(r));
+  }
+  throw new Error('the system gave 20 ports in a row that the preflight refuses');
+}
+
+/**
  * A stand-in for a World 4 origin and its public MCP endpoint on 127.0.0.1, an ephemeral port. `over`: path → a
  * handler's answer `{status, type, body, headers}` (or null for the default). Every request is recorded.
  */
@@ -47,8 +62,7 @@ async function mockWorld(over = {}) {
       res.end(a.body);
     });
   });
-  await new Promise(r => server.listen(0, '127.0.0.1', r));
-  const origin = `http://127.0.0.1:${server.address().port}`;
+  const origin = `http://127.0.0.1:${await listenClear(server)}`;
   return { origin, mcp: `${origin}/public/mcp`, seen, json, close: () => new Promise(r => { server.closeAllConnections?.(); server.close(() => r()); }) };
 }
 const statusOf = (checks, id) => checks.find(c => c.id === id)?.status;
@@ -117,6 +131,15 @@ test('the World 3 / owner port guard: 41920-41989 is refused on both URL flags, 
   assert.equal(asked, 0);
   const p = await cli(['--only', 'unit-lint', '--mcp-url', 'http://localhost:41920/public/mcp']);
   assert.equal(p.exitCode, 64); assert.equal(p.stdout, '');
+});
+
+test('the stand-in world of these tests never keeps a port the preflight refuses: it asks the system again', async () => {
+  // (no socket: a server that is given these ports, one after the other)
+  const given = ports => ({ closed: [], listen(port, host, cb) { assert.deepEqual([port, host], [0, '127.0.0.1']); this.at = ports.shift(); cb(); }, address() { return { port: this.at }; }, close(cb) { this.closed.push(this.at); cb(); } });
+  const some = given([41920, 41965, 41989, 41990, 50000]);
+  assert.equal(await listenClear(some), 41990); assert.deepEqual(some.closed, [41920, 41965, 41989]);
+  const none = given(Array(30).fill(41965));
+  await assert.rejects(listenClear(none), /20 ports in a row/); assert.equal(none.closed.length, 20);
 });
 
 test('the request function can only read: GET, or a POST of initialize / tools/list', async () => {
