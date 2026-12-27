@@ -3318,8 +3318,8 @@ export async function confirmHome() {
       // LOCAL PLAY: the note is of a page-signed Join or PlaceHome. It is asked about as every local order is — ONCE, at
       // the relay of this scope (wallet, world, relay), only while the page is still that scope (flocalplay-act.mjs
       // `recheckLocalPending`) — never through the ordinary tracker. The note is cleared ONLY on the chain's own word
-      // (landed, or refused); an unknown outcome keeps it and nothing is sent in its place; if the page became another
-      // scope meanwhile, nothing is shown and nothing is touched.
+      // (landed, or refused) or the gateway's proof that it can no longer land; an unknown outcome keeps it and nothing is
+      // sent in its place; if the page became another scope meanwhile, nothing is shown and nothing is touched.
       pending('confirming');
       const pl = playLane(), g = pl.gate(), lscope = g?.ok ? localAct.localActScope({ identity: pl.identity, relay: g.relay }) : null;
       if (lscope === null) return error('PendingHome', L`参加の結果を確認しています。土地を重ねて申請せず、しばらくしてから再確認してください。`);
@@ -3347,7 +3347,7 @@ export async function confirmHome() {
       }
       // The note is cleared by what the page now SEES of this wallet in this world (its Citizen exists: the Join is
       // done — also when the relay no longer knows the signature, or the order was already let go), or by the chain's
-      // own refusal. An unknown outcome with nothing to see keeps it; nothing is sent in its place.
+      // own refusal or that proof. An unknown outcome with nothing to see keeps it; nothing is sent in its place.
       // (a rim village request: the herald shows its ticket or the village — the request's own view takes it from here)
       if (saved.pending.kind === 'FileTicket' && ticketShown()) { saveHomePatch({ pending: null }); return; }
       if (saved.pending.kind === 'Join' && FS.citizen) saveHomePatch({ pending: null });
