@@ -13,7 +13,9 @@ the relay pool, needs r0ze's OK (§5, §7.5, §8.4).
 5. **devnet で動かすこと・運営の devnet SOL を使うことは、r0ze の別の OK が必要**（inbox の Q-I25-1-1）。コードは main にあり、既定はオフ。World 4 では参加・最初の村・行動の手数料がオン、行軍はオフです（2026-12-25 時点）。
 
 **最初の村の追加（item25-1-village、r0ze Q-I25-1-2 b）**：`--sponsor-first-village`（`--sponsor-join` と一緒に）で、まだ村のない住民の
-最初の村（中心地の PlaceHome か辺境の FileTicket）も、ウォレットごと・端末の鍵ごとに一度きり、同じ1日の上限（件数と SOL）の中で運営が払う。
+最初の村（中心地の PlaceHome か辺境の FileTicket）も、ウォレットごと・端末の鍵ごとに一つだけ、同じ1日の上限（件数と SOL）の中で運営が払う。
+「使った」と数えるのは、村を持ったとき（今は無くても、一度でも持ったとき）。抽選に外れた人と、申し込みが失敗した人は、村を持っていないので、
+もう一度申し込める（はじめの1回を入れて全部で3回まで、§2a）。
 送信が届かなかったと証明できた参加・最初の村は、枠を返す（§9、r0ze 2026-12-25）。
 1人の始まり＝参加＋最初の村＝2件・最大 0.0097736 SOL（家賃 5,080 lamports/byte で計算。devnet の今の 2,575 なら約 0.0050 SOL）。**確定（2026-12-19 r0ze Q-VI25-1 b）：1日 60 件・0.3 SOL**（30 人分、§2a）。
 
@@ -84,7 +86,7 @@ allowed the difference too (otherwise every Join would be refused `RelayRejected
 are in the figure: it is then measured again, up to 3 times within about a second, before `RelayRejected` (an act:
 `SponsorActPaysRent`) is answered.
 
-## 2a. The first village, once (item25-1-village; r0ze 2026-12-07 Q-I25-1-2 = b)
+## 2a. The first village, one per wallet (item25-1-village; r0ze 2026-12-07 Q-I25-1-2 = b)
 
 With `--sponsor-first-village` (env `FRONTIER_SPONSOR_FIRST_VILLAGE=1`; refused at start without `--sponsor-join`):
 
@@ -100,20 +102,48 @@ With `--sponsor-first-village` (env `FRONTIER_SPONSOR_FIRST_VILLAGE=1`; refused 
   one that was already sent is answered as such, also then (409 `Duplicate`).
 - **Same daily caps**: one unit of `--sponsor-join-daily-count` and its lamports in `--sponsor-join-daily-sol`. A player's
   start is two units (Join + first village).
-- **Once per wallet and once per device guest key, ever** (not per day): `state.sponsorVillageDone = {wallets: {address:
-  day}, guests: {key: day}}`. A wallet whose village is lost later (or whose rim ticket lost) places the next one
-  wallet-paid. A send that is proven to have never landed is not that once: the operator paid nothing for it, and it is
-  taken back (§9). Per client network: `--sponsor-join-per-ip` first villages a day (their own count beside the Joins').
-- Same order of checks as the Join (signature → replay 409 → guest proof → reservation (refused: the earlier one, if open, then once more) → quota →
-  simulation and drain guard → durable commit before the bytes leave → send → settle); the cluster's Holding rent above the model is allowed
-  and counted, as the Citizen's is for the Join.
+- **One per wallet and one per device guest key, ever** (not per day): `state.sponsorVillageDone = {wallets: {address:
+  day}, guests: {key: day}}`. A wallet whose village is lost later places the next one wallet-paid. Per client network:
+  `--sponsor-join-per-ip` first villages a day (their own count beside the Joins').
+- **It is used when the wallet HAS a village, or had one, not when it asked for one.** Newcomers of one nation who ask in the
+  same turn are drawn for their places; who loses the draw, or whose transaction failed, holds nothing and may ask again:
+  `--sponsor-village-tries` requests in all (`FRONTIER_SPONSOR_VILLAGE_TRIES`, default 3, 1 to 10; 1: the first request is the
+  only one), each of them one more unit of the same daily caps and of its network's first villages. What a wallet that asked
+  before holds is read from its own Citizen on the chain, never taken from the page (`routes/relay.mjs` `reserveVillage`):
+  - the program's mark of a village it had: 429 `SponsorVillageUsed` (one that holds a village now is not asking for its first);
+  - a request that waits for its draw: 503 `RelayPending`, `Retry-After: 60`;
+  - nothing: the request goes, if the finalized record says the same, read from a node that is past the last block of every
+    request of this wallet the relay has sent. An RPC error, a node that is behind, a record that is not there: 503
+    `RelayPending`, `Retry-After: 15`, for as long as that lasts. It never makes a second paid village, and never says "used";
+  - the last of its requests gone, and nothing to show for it: 429 `SponsorVillageUsed` with `tries`.
+  - Of two presses at once one goes; the other hears `RelayPending`. For another wallet of a device whose guest key was used
+    there is no such proof: 429 `SponsorVillageGuestUsed`, as before.
+- **The rent is paid once.** After a lost draw the rent stays in the player's Citizen (`TICKET_ESCROW`), and the next FileTicket
+  uses it: that request costs the operator the fee alone. A PlaceHome would pay a second rent beside it, so while a rent that
+  this relay paid lies there it is refused before anything is reserved: 409 `UseFileTicket` (ask with a FileTicket: the
+  program takes one for every heartland place that a PlaceHome may have). Whoever was pushed out within the draw (`DISPLACE`)
+  has no rent to use: the program returned it to the pool payer at once. What lies in a Citizen goes back to who paid it when
+  the season is over (`CloseCitizen`), never to the player.
+- What a further request costs, two signatures each, at the relay's model rent (5,080 lamports a byte): **10,000 lamports**
+  after a lost draw; 7,162,640 after a failed transaction (that one had cost its fee only) or after being pushed out (the first
+  rent is back). The day's book counts the second kind in full, and so does the relay's own quota of a Citizen and game day
+  (`src/frontier/quota.mjs`): in an S1 season (World 4) it has room for nine full rents beside the Join, in one of the older
+  form with the same fees for one, and there a second full one waits for the next game day (429 `QuotaExceeded`, `retryAt`).
+- How many requests a wallet or a device has had stands in `state.sponsorVillageTries = {wallets: {address: n}, guests: {key:
+  n}}` from the second one on, written in one save with the request's own record before the bytes leave. An older relay keeps
+  that field without reading it, and says `SponsorVillageUsed` after the first request, as it always did.
+- A send that is proven to have never landed is no request: the operator paid nothing for it, and it is taken back (§9).
+- Same order of checks as the Join (signature → replay 409 → guest proof → for a wallet or device that asked before: what became
+  of that, as above → reservation → quota → simulation and drain guard → durable commit before the bytes leave → send → settle);
+  the cluster's Holding rent above the model is allowed and counted, as the Citizen's is for the Join.
 - Refusals (nothing sent; JA/EN text each): 429 `SponsorVillageDailyCount` / `SponsorVillageDailySol` /
   `SponsorVillageIpLimit` (with `retryAt`), 429 `SponsorVillageUsed` / `SponsorVillageGuestUsed` — after these five the
   page's **next press is wallet-paid** and the text says so (the one gift is used, or today has none left: r0ze
   Q-VPR562-1 b; unlike the Join, the village does not wait for the operator's midnight; page memory only, a reload asks
-  the relay again) — and 403 `SponsorVillageGuestRequired`, 503 `SponsorVillageBookUnavailable` (the page keeps the relay
-  route). Metrics: `used.villages`, `used.villageNetworks`, `used.villageWalletsEver`; `GET /f/sponsor/join` adds
-  `firstVillage: {on, available}`. Log: `f/relay first village sponsored (wallet AbCd…WxYz; …)`.
+  the relay again) — and 403 `SponsorVillageGuestRequired`, 409 `UseFileTicket`, 503 `SponsorVillageBookUnavailable`
+  (the page keeps the relay route). Metrics: `used.villages`, `used.villageNetworks`, `used.villageWalletsEver`,
+  `used.villageWalletsAgain` (wallets that asked more than once); `GET /f/sponsor/join` adds `firstVillage: {on, available}`.
+  Log: `f/relay first village sponsored (wallet AbCd…WxYz, request 2 of 3; …)`.
 
 **The new daily caps (proposal).** Worst case per player at the rent of the relay's model (5,080 lamports a byte, `fees.mjs`), two signatures each (pool
 payer + wallet). Devnet charges 2,575 since epoch 1222 (`WORLD4-DEPLOY-RUNBOOK.md`): a start really costs 4,964,000 lamports, 30 a day 0.149 SOL:
@@ -149,7 +179,8 @@ cannot use up what others are waiting for. No cap number changes.
   request would pass if nothing else changed.
 - **A Join is taken only with room for its first village** (one more of the count, and its SOL), so that whoever joins can place
   it too. The room is that player's for 10 minutes, then anybody's again. A player who takes longer still places the village while
-  one place is free.
+  one place is free. The same for who asks again on the day of the Join (§2a): no room is kept for that, and its network's share
+  does not hold it up.
 - **Acts and marches** follow the same rule: when the acts go too fast, a player's give way to those who had fewer, and a
   provider's to other networks. A march can fund an escrow hundreds of times an act's fee: when the SOL goes too fast, all
   marches together take no more of it than they leave.
@@ -171,7 +202,8 @@ pool would have paid for any Join within the per-Citizen quota. `DEVNET-DEPLOY-R
 - State file (`--state-file`, written atomically with fsync): `sponsorJoin = {day, secret, count, lamports, wallets: {address: n},
   ips: {tag: n}, guests: {key: n}, villages: {count, ips: {tag: n}}, groups: {tag: n}, rooms: {address: {until}}, returns: {tag: n}}`
   for the current operator day only (`groups` and `rooms`: the shares, §2b; `returns`: places given back, §9), and (first
-  village) `sponsorVillageDone = {wallets: {address: day}, guests: {key: day}}` kept across days (`address`: the player's public
+  village) `sponsorVillageDone = {wallets: {address: day}, guests: {key: day}}` and, for who asked more than once,
+  `sponsorVillageTries = {wallets: {address: n}, guests: {key: n}}`, both kept across days (`address`: the player's public
   key). A restart resumes the day's counts (`validateRelayRecords` checks the record's shape and refuses a broken one). An older
   relay ignores the newer fields.
 - **Client addresses are written nowhere**, neither in the file nor in the log. What is limited by network is counted under a
@@ -242,7 +274,8 @@ falls back to the wallet-paid Join at its next load.
   write, metrics without addresses, config, resume).
 - `permutation-gateway/test/frontier-join-sponsor-relay.test.mjs`: POST /f/join end to end over a scripted chain.
 - `permutation-gateway/test/frontier-test-gaps-61-sponsor-off.test.mjs`, `frontier-relay-attempts.test.mjs`,
-  `frontier-payer-measure.test.mjs` (key-free): sends without an answer, places given back (§9), measuring again.
+  `frontier-payer-measure.test.mjs` (key-free): sends without an answer, places given back (§9), a first village asked for
+  again (§2a), measuring again.
 - `permutation-gateway/test/web-frontier-devnet-sponsored-join.test.mjs`: the page's flag, routing and texts.
 - `permutation-gateway/test/frontier-village-sponsor.test.mjs` (key-free): the first village in the book (same caps, once
   ever, per network, fail closed), config and resume, `firstVillageOf`, the cap figures above, the page's flag/routing/texts.
@@ -458,13 +491,15 @@ counted for it (`sponsored`: join or village, operator day, wallet, device key, 
   ever, no ticket), read from a node that is past that lifetime. An RPC error, a timeout or a node that is behind proves nothing:
   the place stays used and is looked at again (about every 10 minutes while the relay is in use, and when the player presses).
 - **Given back** in the same write that closes the record, so once: the day's count and SOL, the wallet's, network's and
-  device's numbers, and a first village's mark in `sponsorVillageDone`. After midnight only that mark is left to take back.
+  device's numbers, and a first village's mark in `sponsorVillageDone` (one of several requests: their number, §2a). After
+  midnight only that is left to take back.
   After a restart the network's own number stays until midnight: the file does not say which it was.
   `gaveBack` in the record says what was decided. Log: `f/relay: the operator-paid PlaceHome … never landed (proven); its place is free again`.
-- Closed as `landed` or `failed`: it stays counted (a failed one did cost its fee).
+- Closed as `landed` or `failed`: it stays counted (a failed one did cost its fee). A first village that left its wallet with
+  nothing may be asked for again (§2a).
 - Not decided yet, and a limit refuses the same wallet or device: 503 `RelayPending` with `Retry-After: 15` (`retryIn` in
   the body); nothing is sent. If it can never be proven, or the RPC failed to answer 5 times in a row over 5 minutes, the
-  answer is the limit's own ("used", 429), as for any other used place.
+  answer is the limit's own ("used", 429), as for any other used place; for a first village what the wallet's own record says (§2a).
 - **Never twice.** The relay pays only while the Citizen holds no village, the same bytes stay refused for about a day, an answer
   that comes late changes nothing, and the program itself gives a Citizen one first village, ever (`HOME_GRANTED`).
 - **Letting sends expire on purpose gains nothing**: place and payer are held until the proof, a network gets at most as many

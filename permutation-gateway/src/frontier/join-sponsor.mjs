@@ -41,8 +41,11 @@
 //
 //   * it is counted in the SAME daily caps: one unit of `dailyCount` and its lamports in `dailyLamports` (a player's
 //     onboarding is then two units: the Join and the first village);
-//   * ONCE per wallet and once per device guest key, ever (not per day): `state.sponsorVillageDone` keeps the wallet and
-//     the guest key with the day it was used; a wallet whose village was lost later places the next one wallet-paid;
+//   * ONE per wallet and per device guest key, ever (not per day): `state.sponsorVillageDone` keeps the wallet and the guest
+//     key with the day it was asked for; a wallet whose village was lost later places the next one wallet-paid. It is used
+//     when the wallet HAS a village or had one, not when it asked for one (launch lane 2, 2026-12-27): who holds nothing by
+//     the chain's own record, because its draw was lost or its request failed, may ask again, `villageTries` requests in all
+//     (routes/relay.mjs `reserveVillage`). From the second one on their number stands in `state.sponsorVillageTries`;
 //   * per day at most `perIp` first villages per client network (its own count, beside the Joins').
 //
 // launch lane 2 (2026-12-25): FAIR SHARES (`limits.shares`; on in the relay's configuration, --sponsor-fair-shares off = the caps
@@ -77,6 +80,8 @@ export const SPONSOR_ACTS_DEFAULTS = Object.freeze({ dailyCount: 2000, perWallet
 export const SPONSOR_MARCHES_DEFAULTS = Object.freeze({ dailyCount: 200, perWallet: 20 });
 /** launch lane 2: when the shares begin (% of the day's places gone at the operator's midnight) and a network's starts from then on. */
 export const SPONSOR_SHARES_DEFAULTS = Object.freeze({ from: 50, perNetwork: 1 });
+/** launch lane 2: how many requests for its one first village the operator pays for, a wallet and a device, when no number is stated. */
+export const SPONSOR_VILLAGE_TRIES = 3;
 /** How long the place for its first village is kept for someone who has just joined (seconds). */
 export const VILLAGE_ROOM_SECS = 600;
 /** The refusal codes of this book (the page has a text for each: web/frontier/fi18n.mjs). */
@@ -108,6 +113,7 @@ export function sponsorJoinConfigProblems(cfg) {
     const out = stray.length || cfg.sponsorJoinRequireGuest ? ['--sponsor-join-* options need --sponsor-join'] : [];
     if (given('sponsorSharesFrom') || given('sponsorSharesPerNetwork')) out.push('--sponsor-shares-* options need --sponsor-join');
     if (cfg.sponsorFirstVillage) out.push('--sponsor-first-village needs --sponsor-join (the first village is counted in the same daily caps)');
+    if (given('sponsorVillageTries')) out.push('--sponsor-village-tries needs --sponsor-join and --sponsor-first-village');
     return out;
   }
   const out = [];
@@ -122,6 +128,10 @@ export function sponsorJoinConfigProblems(cfg) {
   }
   for (const [k, flag] of [['sponsorJoinPerWallet', 'per-wallet'], ['sponsorJoinPerIp', 'per-ip'], ['sponsorJoinPerGuest', 'per-guest']]) {
     if (cfg[k] !== null && cfg[k] !== undefined && !posInt(cfg[k])) out.push(`--sponsor-join-${flag} must be a positive integer`);
+  }
+  if (cfg.sponsorVillageTries !== null && cfg.sponsorVillageTries !== undefined) {
+    if (!cfg.sponsorFirstVillage) out.push('--sponsor-village-tries needs --sponsor-first-village');
+    else if (!posInt(cfg.sponsorVillageTries) || cfg.sponsorVillageTries > 10) out.push('--sponsor-village-tries must be an integer in [1, 10] (1: the first request is the only one)');
   }
   if (cfg.sponsorJoinDayOffsetMinutes !== null && cfg.sponsorJoinDayOffsetMinutes !== undefined
       && !(Number.isInteger(cfg.sponsorJoinDayOffsetMinutes) && Math.abs(cfg.sponsorJoinDayOffsetMinutes) <= 14 * 60)) {
@@ -177,8 +187,8 @@ export function sponsorJoinLimits(cfg) {
         perWallet: cfg.sponsorMarchesPerWallet ?? SPONSOR_MARCHES_DEFAULTS.perWallet,
       }) } : {}),
     }) } : {}),
-    // item25-1-village: the first village too, once per wallet / guest key, in the same daily caps (absent when off)
-    ...(cfg.sponsorFirstVillage ? { firstVillage: true } : {}),
+    // item25-1-village: the first village too, one per wallet / guest key, in the same daily caps (absent when off)
+    ...(cfg.sponsorFirstVillage ? { firstVillage: true, villageTries: cfg.sponsorVillageTries ?? SPONSOR_VILLAGE_TRIES } : {}),
     // launch lane 2: on in the relay's own configuration (config.mjs), absent for a caller that does not ask for them
     ...(cfg.sponsorFairShares ? { shares: Object.freeze({ from: cfg.sponsorSharesFrom ?? SPONSOR_SHARES_DEFAULTS.from, perNetwork: cfg.sponsorSharesPerNetwork ?? SPONSOR_SHARES_DEFAULTS.perNetwork }) } : {}),
     ...(cfg.sponsorJoinReleases ? { releases: cfg.sponsorJoinReleases } : {}),
@@ -249,16 +259,29 @@ export const releasedNow = ({ cap, releases, s, endsAt }) => Math.ceil(cap * Mat
 /** The first second after `s` at which `passes` says yes; time only ever opens these limits, so halving finds it. At most `endsAt`. */
 const firstYes = (passes, s, endsAt) => { let no = s, yes = endsAt; while (yes - no > 1) { const mid = Math.floor((no + yes) / 2); if (passes(mid)) yes = mid; else no = mid; } return yes; };
 /**
+ * How many requests for a first village of `k` (`of` the wallets, or the devices' guest keys) the operator has paid for: sent,
+ * and not proven to have never landed. The first one is its day's mark alone, as every gateway has written it. From the second
+ * on their number stands beside the mark, where an older gateway keeps it and does not read it; that one says "used" after the
+ * first request, and when it gives one back it takes the mark and leaves the number: then the number counts.
+ */
+const paidFor = ({ sponsorVillageDone: days, sponsorVillageTries: tries }, of, k) => Math.max(Object.hasOwn(days?.[of] ?? {}, k) ? 1 : 0, Object.hasOwn(tries?.[of] ?? {}, k) ? tries[of][k] : 0);
+/** Count one such request of `day` (`d` = 1) or take it back (−1): the last one with its mark. (The one mark of another day belongs to another request.) */
+function payFor(state, of, k, day, d) {
+  const days = state.sponsorVillageDone?.[of], n = paidFor(state, of, k) + d;
+  if (k === undefined || !days || (n < 1 && days[k] !== day)) return;
+  if (n < 1) delete days[k]; else if (d > 0 || days[k] === undefined) days[k] = day;
+  if (n > 1) (state.sponsorVillageTries ??= { wallets: {}, guests: {} })[of][k] = n; else if (state.sponsorVillageTries) delete state.sponsorVillageTries[of][k];
+}
+/**
  * Count one sponsored Join or first village (`d` = 1), or take it back (−1), in every place it stands: the day's totals,
- * its wallet, network and device, the fair shares, and for a first village the wallets and devices that ever had one. One
+ * its wallet, network and device, the fair shares, and for a first village the wallets and devices that ever asked. One
  * function for both ways, so what is given back is exactly what was taken. `r`: the ticket's receipt. `day` false: only
  * what stands for good, not the day's counts.
  */
 function tally(state, r, d, day = true) {
-  const L = state.sponsorJoin, ever = state.sponsorVillageDone, village = r.kind === 'village', { network, shares = [] } = tagsOf.get(r) ?? {};
+  const L = state.sponsorJoin, village = r.kind === 'village', { network, shares = [] } = tagsOf.get(r) ?? {};
   const step = (counts, k) => { if (k === undefined) return; const n = (counts[k] ?? 0) + d; if (n > 0) put(counts, k, n); else delete counts[k]; };
-  const mark = (days, k) => { if (k === undefined || !days) return; if (d > 0) days[k] = r.day; else if (days[k] === r.day) delete days[k]; };
-  if (village) { mark(ever?.wallets, r.wallet); mark(ever?.guests, r.guest); }
+  if (village) { payFor(state, 'wallets', r.wallet, r.day, d); payFor(state, 'guests', r.guest, r.day, d); }
   if (!day || L?.day !== r.day) return;   // (its day is over, and the day's counts with it)
   L.count = Math.max(0, L.count + d);
   L.lamports = Math.max(0, L.lamports + d * r.lamports);
@@ -295,17 +318,13 @@ export function giveOldVillageBack(state, wallet) {
   const ever = state.sponsorVillageDone, day = ever?.wallets?.[wallet];
   if (day === undefined) return null;
   const undo = remembered(state);
-  tally(state, { kind: 'village', day, wallet, guest: wallet }, -1, false);
+  tally(state, { kind: 'village', day, wallet, ...(ever.guests?.[wallet] === day ? { guest: wallet } : {}) }, -1, false);
   return undo;
 }
 /** → puts the book in `state` back to what it is now. */
 function remembered(state) {
-  const before = JSON.stringify([state.sponsorJoin ?? null, state.sponsorVillageDone ?? null]);
-  return () => {
-    const [day, ever] = JSON.parse(before);
-    if (day) state.sponsorJoin = day;
-    if (ever) state.sponsorVillageDone = ever;
-  };
+  const parts = ['sponsorJoin', 'sponsorVillageDone', 'sponsorVillageTries'], before = JSON.stringify(parts.map(k => state[k] ?? null));
+  return () => JSON.parse(before).forEach((was, i) => { if (was) state[parts[i]] = was; else delete state[parts[i]]; });
 }
 
 const short = k => (typeof k === 'string' && k.length > 12 ? `${k.slice(0, 4)}…${k.slice(-4)}` : String(k));
@@ -335,6 +354,7 @@ const REFUSAL = {
     dailyCount: ['SponsorVillageDailyCount', n => `first village refused: today's operator-paid transactions (${n}, Joins and first villages) are used up; they reset at the operator's midnight`],
     dailySol: ['SponsorVillageDailySol', 'first village refused: today\'s operator budget (Joins and first villages) is used up; it resets at the operator\'s midnight'],
     wallet: ['SponsorVillageUsed', () => 'first village refused: this wallet already had its one operator-paid first village'],
+    tries: ['SponsorVillageUsed', n => `first village refused: this relay has paid for ${n} request(s) of this wallet for its first village, and pays for no more`],
     ip: ['SponsorVillageIpLimit', n => `first village refused: ${n} operator-paid first villages came from this network today`],
     guest: ['SponsorVillageGuestUsed', () => 'first village refused: this device already had its one operator-paid first village'],
     dayChanged: ['SponsorVillageBookUnavailable', 'first village refused: the operator day changed while it was checked; send it again'],
@@ -406,6 +426,16 @@ export class JoinSponsorBook {
   /** item25-actions: today's act record inside the day ledger (absent until the first act: a Join-only file is unchanged). */
   static actsOf(L) { return L.acts ?? { count: 0, lamports: 0, wallets: {}, ips: {} }; }
 
+  /** The requests for a first village the operator pays for in all, a wallet and a device. */
+  get villageTries() { return this.limits.villageTries ?? SPONSOR_VILLAGE_TRIES; }
+
+  /** How many of them this wallet, and this device, have had (`paidFor`); `open`: one is on its way out at this moment. */
+  villagesPaid({ wallet, guest = null }) {
+    this.ledger();
+    const { state } = this.store, { wallets, guests } = this.held.village;
+    return { wallet: paidFor(state, 'wallets', wallet), guest: paidFor(state, 'guests', guest), open: wallets.has(wallet) || guests.has(guest) };
+  }
+
   /** Lamports counted against the shared daily SOL cap: Joins and acts, stored and in flight. */
   spent(L) { return L.lamports + JoinSponsorBook.actsOf(L).lamports + this.held.lamports + this.heldActs.lamports; }
 
@@ -429,8 +459,9 @@ export class JoinSponsorBook {
   /**
    * Why a Join or first village would be refused at the unix second `s` if nothing else changed until then: a key of REFUSAL,
    * or null when it passes. Reads only. `tag` (ipTag) and `shares` (shareTags): null and [] without a client address.
+   * `again`: the wallet was shown to hold nothing when it had had so many requests for its first village (`reserve`).
    */
-  whyNot({ kind, wallet, tag, shares, guest, worst }, s) {
+  whyNot({ kind, wallet, tag, shares, guest, worst, again }, s) {
     const { L, endsAt, done } = this.ledger();
     const lim = this.limits, h = this.held, V = kind === 'village', hv = h.village;
     if (lim.requireGuest && !guest) return 'guestRequired';
@@ -445,10 +476,13 @@ export class JoinSponsorBook {
     if (used + kept + units > lim.dailyCount || spent + worst + later(kept + units - 1) > lim.dailyLamports) return 'kept';
     if (!V && lim.releases && used + kept + units > Math.max(units, releasedNow({ cap: lim.dailyCount, releases: lim.releases, s, endsAt }))) return 'released';
     const n = (stored, mem, k) => (stored[k] ?? 0) + (mem.get(k) ?? 0);
-    const once = (stored, mem, k) => (Object.hasOwn(stored, k) ? 1 : 0) + (mem.get(k) ?? 0);
-    if (V ? once(done.wallets, hv.wallets, wallet) + 1 > 1 : n(L.wallets, h.wallets, wallet) + 1 > lim.perWallet) return 'wallet';
+    // (a first village: the wallet and the device never asked for one; or the wallet holds nothing of all it asked for, and
+    //  neither has asked as often as the operator pays for)
+    const paid = V ? this.villagesPaid({ wallet, guest }) : null, proven = V && paid.wallet > 0 && again === paid.wallet;
+    if (V ? hv.wallets.has(wallet) || (paid.wallet > 0 && !proven) : n(L.wallets, h.wallets, wallet) + 1 > lim.perWallet) return 'wallet';
+    if (V && paid.wallet >= this.villageTries) return 'tries';
     if (tag !== null && (V ? n(L.villages.ips, hv.ips, tag) : n(L.ips, h.ips, tag)) + 1 > lim.perIp) return 'ip';
-    if (guest && (V ? once(done.guests, hv.guests, guest) + 1 > 1 : n(L.guests, h.guests, guest) + 1 > lim.perGuest)) return 'guest';
+    if (guest && (V ? hv.guests.has(guest) || (paid.guest > 0 && !(proven && paid.guest < this.villageTries)) : n(L.guests, h.guests, guest) + 1 > lim.perGuest)) return 'guest';
     // (whoever was let in to join today is let in for the village too, also after its ten minutes: that Join was asked for both)
     if (!lim.shares || !shares.length || own || (V && Object.hasOwn(L.wallets, wallet))) return null;
     // (the day and what is left of it, in places: as many as the count says, or fewer when the money ends first)
@@ -466,8 +500,10 @@ export class JoinSponsorBook {
    * returns the ticket `{receipt, commit(), settle(lamports), release(), committed}`. `receipt`: what `commit()` will count,
    * for the send's own record: `giveBack` takes it when that send is proven to have never landed. That record is put into the
    * state first, so `commit()` writes both in one go; it returns the store it wrote, `{saved}`.
+   * `again` (a first village): how many requests the wallet had had (`villagesPaid`) when the chain's own record showed that it
+   * holds nothing of them. One more since then, and the proof is none. Without it a second request is always refused.
    */
-  reserve({ kind = 'join', wallet, ip = null, guest = null, worstLamports }) {
+  reserve({ kind = 'join', wallet, ip = null, guest = null, worstLamports, again }) {
     if (kind !== 'join' && kind !== 'village') throw new Error(`unknown sponsor kind ${kind}`);
     if (kind === 'village' && !this.limits.firstVillage) throw new Error('first villages are not sponsored (--sponsor-first-village)');
     const { L, endsAt } = this.ledger();
@@ -479,12 +515,12 @@ export class JoinSponsorBook {
     if (!Number.isSafeInteger(worst) || worst < 0) throw new Error('worstLamports must be a non-negative safe integer');
     const say = (r, n) => (typeof r[1] === 'function' ? r[1](n) : r[1]);
     if (V) this.villageWorst = Math.max(this.villageWorst, worst);
-    const shares = lim.shares ? shareTags(L, kind, ip) : [], s = Math.floor(this.now() / 1000), asked = { kind, wallet, tag, shares, guest, worst };
-    const why = this.whyNot(asked, s);
+    const shares = lim.shares ? shareTags(L, kind, ip) : [], s = Math.floor(this.now() / 1000), asked = { kind, wallet, tag, shares, guest, worst, again };
+    const why = this.whyNot(asked, s), tries = this.villageTries;
     if (why) {
-      const forGood = why === 'guestRequired' || (V && (why === 'wallet' || why === 'guest'));
-      throw this.refuse(why === 'guestRequired' ? 403 : 429, R[why][0], say(R[why], { dailyCount: lim.dailyCount, wallet: lim.perWallet, ip: lim.perIp, guest: lim.perGuest }[why]),
-        forGood ? {} : { retryAt: firstYes(x => this.whyNot(asked, x) === null, s, endsAt) }, who);
+      const forGood = why === 'guestRequired' || (V && (why === 'wallet' || why === 'guest')) ? {} : why === 'tries' ? { tries } : null;
+      throw this.refuse(why === 'guestRequired' ? 403 : 429, R[why][0], say(R[why], { dailyCount: lim.dailyCount, wallet: lim.perWallet, ip: lim.perIp, guest: lim.perGuest, tries }[why]),
+        forGood ?? { retryAt: firstYes(x => this.whyNot(asked, x) === null, s, endsAt) }, who);
     }
     // (the room for its village: a Join makes one, a first village uses its wallet's up)
     const room = !lim.shares || !lim.firstVillage ? undefined : V ? L.rooms?.[wallet] : { until: s + VILLAGE_ROOM_SECS };
@@ -506,13 +542,11 @@ export class JoinSponsorBook {
       /** Count it durably (before its bytes leave). Throws 503 Sponsor(Village)BookUnavailable (still held) when the write fails. */
       commit() {
         if (state !== 'held') throw new Error(`sponsor ticket is ${state}`);
-        const { L: now, done: ever } = book.ledger();
-        if (now.day !== day) throw book.refuse(503, R.dayChanged[0], say(R.dayChanged), {}, who);
-        const before = JSON.stringify(now), beforeDone = JSON.stringify(ever);
+        if (book.ledger().L.day !== day) throw book.refuse(503, R.dayChanged[0], say(R.dayChanged), {}, who);
+        const undo = remembered(book.store.state);
         tally(book.store.state, receipt, 1);
         try { book.store.save(); } catch {
-          book.store.state.sponsorJoin = JSON.parse(before);
-          book.store.state.sponsorVillageDone = JSON.parse(beforeDone);
+          undo();
           throw book.refuse(503, R.unsaved[0], say(R.unsaved), {}, who);
         }
         hold(-1);
@@ -533,7 +567,8 @@ export class JoinSponsorBook {
         }
         state = 'settled';
         book.metrics.settled++;
-        book.log(`${V ? 'f/relay first village' : 'f/join'} sponsored (wallet ${short(wallet)}; day ${day} ${now.count}/${lim.dailyCount} sponsored, ${now.villages?.count ?? 0} first villages, ${now.lamports}/${lim.dailyLamports} lamports)`);
+        const times = V ? paidFor(book.store.state, 'wallets', wallet) : 0;
+        book.log(`${V ? 'f/relay first village' : 'f/join'} sponsored (wallet ${short(wallet)}${times > 1 ? `, request ${times} of ${tries}` : ''}; day ${day} ${now.count}/${lim.dailyCount} sponsored, ${now.villages?.count ?? 0} first villages, ${now.lamports}/${lim.dailyLamports} lamports)`);
       },
       /** A refusal before commit: nothing counted. A no-op once committed. */
       release() {
@@ -552,8 +587,9 @@ export class JoinSponsorBook {
       on: true, day: L.day, resetsAt: endsAt,
       limits: { ...this.limits },
       used: { count: L.count, lamports: L.lamports, wallets: Object.keys(L.wallets).length, networks: Object.keys(L.ips).length, guests: Object.keys(L.guests).length,
-        // (item25-1-village: of `count`, how many were first villages today; and how many wallets ever had one)
-        villages: L.villages.count, villageNetworks: Object.keys(L.villages.ips).length, villageWalletsEver: Object.keys(done.wallets).length },
+        // (item25-1-village: of `count`, how many were first villages today; and how many wallets ever asked for one, and more than once)
+        villages: L.villages.count, villageNetworks: Object.keys(L.villages.ips).length, villageWalletsEver: Object.keys(done.wallets).length,
+        villageWalletsAgain: Object.keys(this.store.state.sponsorVillageTries?.wallets ?? {}).length },
       inFlight: { count: this.held.count, lamports: this.held.lamports },
       left: { count: Math.max(0, this.limits.dailyCount - L.count - this.held.count), lamports: Math.max(0, this.limits.dailyLamports - this.spent(L)) },
       // (fair shares: of `left`, what is kept for the first villages of players who have just joined)

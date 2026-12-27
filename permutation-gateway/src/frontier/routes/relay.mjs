@@ -12,8 +12,9 @@ import { profileForSeason } from '../../../client/src/frontier/profile.mjs';
 //                   per-guest-key limits, join-sponsor.mjs; without it a live cluster's public listener pays for none)
 //   GET  /f/sponsor/join                            {on, day, resetsAt, available, retryAt?, requireGuest, firstVillage?} | {on: false}
 //   (item25-1-village: with --sponsor-first-village too, POST /f/relay's PlaceHome / FileTicket of a Citizen that has no
-//    holding yet — the player's FIRST village — goes through the same book: once per wallet and per guest key, in the
-//    same daily caps; body {tx, guest?, guestSig?}. Any other village keeps the ordinary path, as before.)
+//    holding yet — the player's FIRST village — goes through the same book: one per wallet and per guest key, in the
+//    same daily caps; body {tx, guest?, guestSig?}. Who holds nothing of what was asked for may ask again, a few times in
+//    all: reserveVillage. Any other village keeps the ordinary path, as before.)
 //
 // Order of checks (each refusal costs nobody anything): exact parse → shape
 // allowlist (sdk shapes.mjs: prefix, CU price 0, L(kind), accounts, signers;
@@ -48,7 +49,7 @@ import { allowanceFor, checkRelayShape, CITIZEN_RENT, drainGuard, feeOf, HOLDING
 import { decodeAccount, layoutOf } from '../../../client/src/frontier/codec.mjs';
 import { bellAt, residentTurnOf, ResidentTurnError, RESIDENT_ALREADY_ACTED } from '../resident-turns.mjs';
 import { fateOf, slotFloorOf } from '../agent/fate.mjs';
-import { RELAY_OUTCOMES, TX_LIFETIME_BLOCKS, busyPayers, isOldVillage, isOpen, isPaidVillage, landingFloor, openAttempts, pruneClosed } from '../relay-attempts.mjs';
+import { RELAY_OUTCOMES, TX_LIFETIME_BLOCKS, busyPayers, isOldVillage, isOpen, isPaidVillage, isVillage, landingFloor, openAttempts, pruneClosed } from '../relay-attempts.mjs';
 import { measureOrder } from '../payer-measure.mjs';
 import { giveBack, giveOldVillageBack } from '../join-sponsor.mjs';
 export { residentTurnOf };
@@ -175,37 +176,48 @@ const returnsOf = ctx => 2 * (ctx.joinSponsor?.limits.perIp ?? 0);
 /** Whether `attempt` was counted as a free Join or first village: by its receipt, or as an old gateway's village (if any was ever counted). */
 const owesPlace = (ctx, attempt) => attempt.sponsored !== undefined || (isOldVillage(attempt) && Boolean(ctx.store.state.sponsorVillageDone));
 /** A Citizen's `TICKET_BELL` without a ticket, and the `FLAGS` of one that has a village or ever had one (frontier-abi player.rs:
- * FIRST_HOLDING_FINAL, PROVISIONAL, REFUGEE and HOME_GRANTED, which the program never clears, so a village lost since is seen too). */
+ * FIRST_HOLDING_FINAL, PROVISIONAL, REFUGEE and HOME_GRANTED). The program leaves one of them when a village is lost, so that is seen too;
+ * only one that a better request pushes out within its own draw leaves none: its place was never decided, and its rent is back. */
 const NO_TICKET = 0xffff_ffff, HAD_VILLAGE = 4 | 8 | 16 | 32;
+/** What a player's own record says about the one village the operator pays for: 'had' (one now, or ever), 'asked' (a request waits for its draw) or 'none'. */
+const villageOf = c => (Number(c.HOLDINGS_N) !== 0 || Number(c.FLAGS) & HAD_VILLAGE ? 'had' : Number(c.TICKET_BELL) !== NO_TICKET ? 'asked' : 'none');
+/** Whether the rent that this relay paid with a request lies in the record. A lost draw leaves it there: the next request uses it (FileTicket), nothing else does. */
+const rentThere = (ctx, c) => BigInt(c.TICKET_ESCROW) > 0n && ctx.pool.has(base58(c.TICKET_FUNDER));
+
+/**
+ * The Citizen at `address` as it stands for good (finalized), or null when there is none, from a node that is at least at a
+ * slot whose block is past `past`. Behind one RPC address there may be several nodes, and one that is behind does not know
+ * what did land: a node that is not there yet answers with an error, and an error proves nothing. Throws when it cannot be read.
+ */
+async function finalCitizen({ connection, addresses }, address, past) {
+  const { absoluteSlot: slot, blockHeight } = await connection.getEpochInfo('finalized');
+  if (!(blockHeight > past)) throw new Error('the node is behind');
+  const { context, value } = await connection.getAccountInfoAndContext(new PublicKey(address), { commitment: 'finalized', minContextSlot: slot });
+  if (!(context.slot >= slot) || value === undefined) throw new Error('the node is behind');
+  return value === null ? null : decodeAccount('Citizen', value.data, { seasonId: addresses.seasonId });
+}
 
 /**
  * The second half of the proof, before a place is given back (r0ze 2026-12-25: a free first village whose send provably never
- * landed is given back). `fateOf` looks for the transaction; behind one RPC address there may be several nodes, and one that
- * is behind does not know a transaction that did land. So the wallet's own record is read too, at finalized, by a node that
- * is at least at a slot whose block is past the last one the send could land in: a node that is not there yet answers with an
- * error, and an error proves nothing. A Join: there is no Citizen. A village: the Citizen itself says that it never had one.
+ * landed is given back). `fateOf` looks for the transaction; the wallet's own record is read too (`finalCitizen`), past the
+ * last block the send could land in. A Join: there is no Citizen. A village: the Citizen itself says that it never had one.
  * → the place (`{wallet}`), or null: the wallet has what was paid for, however it came by it, and its place stays used.
  * Throws when it cannot be read.
  */
 async function placeFree(ctx, attempt) {
-  const { sponsored: receipt, quotaKey } = attempt, { connection, addresses } = ctx, join = receipt?.kind === 'join';
+  const { sponsored: receipt, quotaKey } = attempt;
   // (the Citizen the transaction itself names: an NFT resident's is not the one of its owner's wallet)
-  const address = quotaKey.slice('citizen:'.length);
-  const { absoluteSlot: slot, blockHeight } = await connection.getEpochInfo('finalized');
-  if (!(blockHeight > attempt.lastValidBlockHeight)) throw new Error('the node is behind');
-  const { context, value } = await connection.getAccountInfoAndContext(new PublicKey(address), { commitment: 'finalized', minContextSlot: slot });
-  if (!(context.slot >= slot) || value === undefined) throw new Error('the node is behind');
-  if (join && value === null) return { wallet: receipt.wallet };
-  if (value === null) throw new Error('its Citizen is not there');
-  const c = decodeAccount('Citizen', value.data, { seasonId: addresses.seasonId });
-  // a village now or ever, a ticket for one, or the rent of a ticket this relay paid: that is what the operator pays for once
-  if (join || Number(c.HOLDINGS_N) !== 0 || Number(c.FLAGS) & HAD_VILLAGE || Number(c.TICKET_BELL) !== NO_TICKET
-    || (BigInt(c.TICKET_ESCROW) > 0n && ctx.pool.has(base58(c.TICKET_FUNDER)))) return null;
+  const address = quotaKey.slice('citizen:'.length), c = await finalCitizen(ctx, address, attempt.lastValidBlockHeight);
+  if (receipt?.kind === 'join') return c ? null : { wallet: receipt.wallet };
+  if (!c) throw new Error('its Citizen is not there');
+  // a village now or ever, a ticket for one, or the rent this request paid for: that is what the operator pays for once (a
+  // request that had no rent to pay found the one of an earlier request there)
+  if (villageOf(c) !== 'none' || (attempt.moved !== '0' && rentThere(ctx, c))) return null;
   if (receipt) return { wallet: receipt.wallet };
   // (an old gateway's village: its wallet is in the Citizen, and no other village of that Citizen may have gone out)
   const wallet = base58(c.WALLET);
   const other = Object.values(ctx.store.state.relayPending).some(a => a !== attempt && isPaidVillage(a) && a.quotaKey === quotaKey && a.outcome !== 'expired');
-  return !other && addresses.citizen(wallet) === address ? { wallet } : null;
+  return !other && ctx.addresses.citizen(wallet) === address ? { wallet } : null;
 }
 
 /** What became of `attempt` (`fateOf`); for a free Join or first village that never landed also its `place`, and "unknown" while that cannot be read. */
@@ -249,11 +261,14 @@ const OWN_SEND_RETRY_SECS = 15;
 export const UNREAD_TRIES = 5, UNREAD_MS = 300_000;
 /** Open send → since when, and how often, the chain could not be asked about it (this process only). */
 const unread = new WeakMap();
+/** Not refused: what this player asked for before is not decided. Nothing is held or sent, and the answer says when to ask again. */
+const notYet = (what, secs = OWN_SEND_RETRY_SECS, extra = {}) => Object.assign(new RouteError(503, `${what}; nothing was sent now, try again shortly`, 'RelayPending', { ...extra, retryIn: secs }),
+  { headers: { 'Retry-After': String(secs) } });
 /**
  * What became of the free Join or first village this wallet (or device) sent before, if that is still open? Not decided yet:
  * "wait", because "already used" sends a player without SOL away for good. Past its lifetime with a node that cannot show
- * what became of it, or that keeps failing to answer: waiting may never help, so the book's own answer stands (it lets a
- * player with SOL pay for the village). → is any of them final now?
+ * what became of it, or that keeps failing to answer: waiting for it may never help, so it is decided without it (a Join: by
+ * the book's own answer; a first village: by the wallet's record, `reserveVillage`). → is any of them final now?
  */
 const settleOwnSend = (ctx, { kind, wallet, guest }) => settleEach(ctx, Object.values(ctx.store.state.relayPending ??= {}).filter(attempt => {
   const s = attempt.sponsored;
@@ -268,19 +283,61 @@ const settleOwnSend = (ctx, { kind, wallet, guest }) => settleEach(ctx, Object.v
     unread.delete(attempt);
     if (fate === 'unknown') return;
   }
-  throw Object.assign(new RouteError(503, 'the one sent before has no final outcome yet; nothing was sent now, try again shortly', 'RelayPending', { signature: attempt.signature, retryIn: OWN_SEND_RETRY_SECS }),
-    { headers: { 'Retry-After': String(OWN_SEND_RETRY_SECS) } });
+  throw notYet('the one sent before has no final outcome yet', OWN_SEND_RETRY_SECS, { signature: attempt.signature });
 });
 /**
- * The book's reservation for a free Join or first village. Only when a limit refuses it is the chain asked about the one
- * sent before: a place that is free is never made to wait. Landed or failed: that one stays counted, and the refusal stands.
- * Never landed: its place is free again, and this one may take it. (Such a first refusal is in the book's counters too.)
+ * The book's reservation for a free Join. Only when a limit refuses it is the chain asked about the one sent before: a place
+ * that is free is never made to wait. Landed or failed: that one stays counted, and the refusal stands. Never landed: its
+ * place is free again, and this one may take it. (Such a first refusal is in the book's counters too.)
  */
 async function reserveFree(ctx, order) {
   try { return ctx.joinSponsor.reserve(order); } catch (e) {
     if (!(e instanceof RouteError && e.status === 429 && await settleOwnSend(ctx, order))) throw e;
   }
   return ctx.joinSponsor.reserve(order);
+}
+
+/** When it is worth asking again while a request waits for its draw (the turn's end, and what settles it after that). */
+const DRAW_RETRY_SECS = 60;
+/**
+ * The record at `address` as it stands for good, once every request for its village that this relay sent has landed or never
+ * will: past the last block of each by its own record, and where those are gone (`pruneClosed`, about a day later) as far as
+ * every node that keeps up is. (One that is final as failed changed nothing, and nobody waits for it.) Null: it cannot be read now.
+ */
+async function citizenForGood(ctx, address) {
+  try {
+    const newest = (await ctx.blockhashes.latest()).lastValidBlockHeight;
+    const sent = Object.values(ctx.store.state.relayPending).filter(a => isVillage(a) && a.quotaKey === `citizen:${address}` && a.outcome !== 'failed');
+    return await finalCitizen(ctx, address, Math.max(newest - 2 * TX_LIFETIME_BLOCKS, ...sent.map(a => a.lastValidBlockHeight)));
+  } catch { return null; }   // (an RPC that fails or is behind)
+}
+/**
+ * The same for a first village. The operator pays for ONE of a wallet, and it is used when the wallet HAS a village or had one,
+ * by the chain's own record; not when it asked for one. Newcomers of one nation who ask in the same turn are drawn for their
+ * places, and who lost held nothing, with its one village counted: out for good in the first minutes. So, for a wallet that has
+ * asked before: what the relay sent is settled first, and then its Citizen decides. A village now or ever: used, the book says
+ * so. A draw still to come, or a record that cannot be read for good (`citizenForGood`): it waits; never "used", which sends a
+ * player without SOL away, and never a second village on a guess. Nothing there: it may ask again, `villageTries` times in all,
+ * inside the day's limits like everybody. `citizen`: that record as the relay read it a moment ago (firstVillageOf), from a node
+ * that may be behind; so what `refuse` refuses by it is looked at in the final one too.
+ */
+async function reserveVillage(ctx, order, citizen, refuse) {
+  const book = ctx.joinSponsor, seen = villageOf(citizen);
+  let paid = book.villagesPaid(order), again;
+  if ((paid.wallet || paid.guest) && await settleOwnSend(ctx, order)) paid = book.villagesPaid(order);
+  if (paid.wallet && seen !== 'had') {
+    if (seen === 'asked') throw notYet('the request sent before waits for its draw', DRAW_RETRY_SECS);
+    if (paid.wallet < book.villageTries) {
+      const last = await citizenForGood(ctx, ctx.addresses.citizen(order.wallet));
+      if (!last || villageOf(last) !== 'none') throw notYet('what became of the one sent before cannot be read for good yet');
+      refuse(last);
+    }
+    again = paid.wallet;
+  }
+  // (nothing is awaited from here to the reservation: of presses that come together one goes, and it is not decided yet for the others)
+  const now = book.villagesPaid(order);
+  if (now.open || now.wallet !== paid.wallet) throw notYet('another request of this player is on its way');
+  return book.reserve({ ...order, again });
 }
 
 /** How often the open sends are looked at together, and when one the chain does not know is asked about in full. */
@@ -688,6 +745,12 @@ export async function withVillageSponsor(ctx, req, { b, tx, shape, first }, run)
   refuseKnownCopy(ctx, tx, shape);
   await requireFreshBlockhash(ctx, req, tx);
   const guest = guestOf(tx, b);
+  // (the rent is paid once: while that of a lost draw lies in the player's record, a PlaceHome would pay a second one beside it)
+  const refuseSecondRent = c => {
+    if (shape.tag !== PLACE_HOME_TAG || villageOf(c) !== 'none' || !rentThere(ctx, c)) return;
+    throw new RouteError(409, 'first village refused: the rent this relay paid for an earlier request lies in the player\'s record, and only a request (FileTicket) can use it; nothing was sent', 'UseFileTicket');
+  };
+  refuseSecondRent(first.citizen);
   const season = await ctx.chain.season();
   const fee = feeOf(shape);
   // The drain guard's allowance is the MODEL rent of a Holding (PlaceHome), or its shortfall over the Citizen's ticket
@@ -700,7 +763,7 @@ export async function withVillageSponsor(ctx, req, { b, tx, shape, first }, run)
     return (cluster > escrow ? cluster - escrow : 0n) - model;
   })();
   const worst = fee + model + extraAllowance;
-  const ticket = await reserveFree(ctx, { kind: 'village', wallet: first.wallet, ip: req.surface === 'public' ? req.ip : null, guest, worstLamports: worst });
+  const ticket = await reserveVillage(ctx, { kind: 'village', wallet: first.wallet, ip: req.surface === 'public' ? req.ip : null, guest, worstLamports: worst }, first.citizen, refuseSecondRent);
   try {
     return await run({ extraAllowance, sponsored: ticket.receipt, beforeSend: () => ticket.commit(), onSent: ({ moved }) => ticket.settle(fee + BigInt(moved)) });
   } finally {
