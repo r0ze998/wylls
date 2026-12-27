@@ -858,7 +858,7 @@ export function cardModel(g) {
     return { ...c, counting: !!p, held: p ? Math.max(0, Math.min(g.rules.holdBells, at - p.from)) : null, long: p ? p.longAt <= at : false, ...(p0 && !p && !(Number(p0.since) > at) ? { waits: p0.from } : {}) };
   });
   const rivals = posted ? g.progress.filter(x => x.nation !== g.player && x.captured > 0)
-    .map(x => ({ nation: x.nation, captured: x.captured, long: x.capturedLong ?? 0, left: x.reachAt !== null ? Math.max(0, x.reachAt - g.turn) : null, ...(late?.outOfReach(g, x.nation, 'territory') ? { out: true } : {}), leader: x.nation === g.leader, confirmIn: !g.result && (x.capturedLong ?? 0) >= g.need ? confirmIn(g, x.reachAt) : null, ...(late?.unjudged(g, x.nation)?.path === 'territory' ? { open: late.unjudged(g, x.nation).now } : {}) }))
+    .map(x => ({ nation: x.nation, captured: x.captured, long: x.capturedLong ?? 0, left: x.reachAt !== null ? Math.max(0, x.reachAt - g.turn) : null, ...outOf(g, x.nation, 'territory'), leader: x.nation === g.leader, confirmIn: !g.result && (x.capturedLong ?? 0) >= g.need ? confirmIn(g, x.reachAt) : null, ...(late?.unjudged(g, x.nation)?.path === 'territory' ? { open: late.unjudged(g, x.nation).now } : {}) }))
     .sort((a, b) => (a.left ?? 1e9) - (b.left ?? 1e9) || b.captured - a.captured) : [];
   return { water: waterModel(g), posted, need: g.need, hold: g.rules.holdBells, captured: me?.captured ?? 0, capturedLong: me?.capturedLong ?? 0, left: me?.reachAt !== null && me?.reachAt !== undefined ? Math.max(0, me.reachAt - at) : null,
     // (fix-loop36, loop-play36 nit-5: the castles the need asks for are all held long, and the world has not judged yet —
@@ -1767,8 +1767,12 @@ const isHeld = h => h !== null && h !== undefined;
 export const attackersOf = (a, player) => [...new Set([].concat(a?.by ?? []).filter(n => Number.isInteger(n) && n >= 0 && n < 6 && n !== player))].sort((x, y) => x - y);
 /** (lane6) The ruins the player's nation has dug up, as the record's map changes tell them. Pure. */
 const dugBy = g => (g?.mapChanges?.finds ?? []).filter(f => f.kind === 'ruin' && f.taken !== null && f.taken !== undefined && f.by === g.player);
-/** (r0ze 2026-12-27) `{out: true}` when nation `n` cannot win by `path` any more, not even on time (screens/demowar.mjs outOfReach, with the late words); `{}` else. */
-const outOf = (g, n, path) => (late?.outOfReach(g, n, path) ? { out: true } : {});
+/**
+ * (r0ze 2026-12-27) `{out: true}` when nation `n` cannot win by `path` any more, not even on time; `{}` else. The War's own arithmetic (screens/demowar.mjs
+ * outOfReach) is handed down by the War's visuals, like the strip's badges: this card reads no code of the War's world. Without it, or without the late
+ * words, the page says "the final ranking decides", which is always so.
+ */
+const outOf = (g, n, path) => (late && globalThis.__wyllsWarFx?.out?.(g, n, path) ? { out: true } : {});
 export function goalAlerts(prev, g, attacked = [], { canMarch = false } = {}) {
   const out = [];
   if (!g || g.posted === null || g.posted === undefined || g.result) return out;

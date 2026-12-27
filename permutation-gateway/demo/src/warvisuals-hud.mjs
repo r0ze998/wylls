@@ -29,6 +29,7 @@
 //   chronicle: pactchron.mjs lines into FS.demoCastles; vision: FS.allySight (app.mjs adds the ally's sight to the fog).
 import { shareWeight, warSightAll, pactLinks, statusMarks, allyNations, livingStages, livingChanges, livingTiles, threatsNow, threatRows, warEvents, pickBanner, bannerWords, anchorsOf, seatPoints, stageRank, WAR_TEXT } from './warvisuals.mjs';
 import { pactEvents } from './pactchron.mjs';
+import { outOfReach } from '../../screens/demowar.mjs';
 // (Pot PR 4: the pot box's hook — who is on course to take the pot — lives in this lazy chunk too; it reads this file's record)
 import { startPotBox } from './potbox-hud.mjs';
 import { setPathLayer, pathTileState, pathTilesNow } from '../../../permutation-server/web/frontier/map/pathtiles.mjs';
@@ -525,6 +526,8 @@ export function startWarVisuals(doc = globalThis.document, deps = {}) {
   look();
   const handle = {
     look, goal: () => g, rows: () => (g ? threatRows(g, th ?? threatsNow(g)) : []),
+    /** (r0ze 2026-12-27) Whether nation n cannot win by a path any more, not even on time: goalhud.mjs asks before it says "cannot win this way". */
+    out: outOfReach,
     /** The war strip's badge for `path` (goalhud.mjs warStripHtml asks): `{level, html}` or null — who is rising / near / in check. */
     badge: path => { const r = g ? threatRows(g, th ?? threatsNow(g)).find(x => x.path === path) : null; return r?.level ? { level: r.level, html: stripBadge(r, { name, l: L() }) } : null; }, stages: () => stages, links: () => links, objects: () => objs, status: () => status, played: () => [...played],
     news: () => (news.hidden ? null : { kind: news.dataset.kind, tone: news.dataset.tone, text: news.innerText }),

@@ -15,6 +15,7 @@ import { setLang } from '../../permutation-server/web/lang.mjs';
 import * as C from '../../permutation-server/web/frontier/clock.mjs';
 import { cardModel, cardHtml, goalAlerts, alertNotice, alertsNotice, lateWin, cannotWin, tellable, takeLateWords, TEXT } from '../demo/src/goalhud.mjs';
 import { lateWords } from '../demo/src/goalwords-late.mjs';
+import { outOfReach } from '../screens/demowar.mjs';
 
 const off = () => { C.setTurnTerms(false); C.setWarLeft(null); setLang('ja'); };
 afterEach(off);
@@ -36,6 +37,8 @@ war(5);
 const EARLY = [FULL(5), FULL(9), FULL(9, false), HALF(9, false)].map(a => [lateWin(a), tellable(a)]);
 off();
 takeLateWords(lateWords);
+// (whether a rival can still win by a way is the War's arithmetic; in the page the War's visuals hand it to the card: warvisuals-hud.mjs `out`)
+globalThis.__wyllsWarFx = { out: outOfReach };
 
 test('pastWarTurns is pastWar for whole turns: = turns left → false, +1 → true; never without turn terms or a known war', () => {
   for (const left of [75, 40, 9, 5, 1]) {

@@ -7,7 +7,6 @@
 // nineteen Japanese or thirty-six English letters. "警告：アステルの城へ敵が進軍中：シンダ…" was all a phone said of an army with its strength and its turn.
 import { lang } from '../../../permutation-server/web/lang.mjs';
 import { turnNo } from '../../../permutation-server/web/frontier/matchturn.mjs';
-import { outOfReach } from '../../screens/demowar.mjs';
 
 /** (lane6) Whether nations a and b are at peace at turn `bell` by a pact of the record: their hosts do not fight. Pure. */
 const pactPeace = (g, a, b, bell) => (g?.pact?.pacts ?? []).some(p => ((p.a === a && p.b === b) || (p.a === b && p.b === a)) && !(Number(p.from) > bell) && bell < Number(p.end));
@@ -34,7 +33,7 @@ export function stoodGroups(list) {
 }
 
 /**
- * `k`: goalhud.mjs's small helpers (how a number, a wait, a nation is said). → `{words: {en, ja}, notWon, sentence, there, army, taken, rules, unjudged, alerts, outOfReach}`: the same entries in both
+ * `k`: goalhud.mjs's small helpers (how a number, a wait, a nation is said). → `{words: {en, ja}, notWon, sentence, there, army, taken, rules, unjudged, alerts}`: the same entries in both
  * languages; the functions speak the page's current language, `t` is goalhud.mjs's words for it with these beside them. Pure.
  */
 export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, confirmIn, tooLateToHold, cardPastWar, dugBy, countStart = (x, since) => since }) {
@@ -302,5 +301,5 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
     for (const r of g.routs ?? []) if (!knownRouts.has(routKey(r))) out.push({ key: `rout:${routKey(r)}`, kind: 'routed', bell: r.bell, castle: null, at: r.at ?? null, rout: r,
       until: Number.isInteger(r.until) && !cardPastWar(g, r.until - g.turn) ? r.until : null });
   }
-  return { words, notWon, sentence, there, army, taken, rules, unjudged, alerts, outOfReach };
+  return { words, notWon, sentence, there, army, taken, rules, unjudged, alerts };
 }

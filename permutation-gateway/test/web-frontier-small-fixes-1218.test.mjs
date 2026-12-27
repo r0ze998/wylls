@@ -22,6 +22,7 @@ import { demoEnded } from '../../permutation-server/web/frontier/onboarding.mjs'
 import { warRecord, endBell, DEMO_WAR, worldLeft } from '../screens/demowar.mjs';
 import { lateToWin } from '../demo/src/warvisuals.mjs';
 import { cardModel, cardHtml, cardPastWar, warMatch, warStripModel, warStripHtml, TEXT, warLeftOf, takeLateWords } from '../demo/src/goalhud.mjs';
+import { outOfReach } from '../screens/demowar.mjs';
 import { lateWords } from '../demo/src/goalwords-late.mjs';
 
 afterEach(() => { C.setTurnTerms(false); C.setWarLeft(null); setMatch(null); setLang('ja'); });
@@ -48,7 +49,8 @@ const rec = war => ({
 });
 // (r0ze 2026-12-27: what stands there when the count is longer than the war — "cannot win this way" only when it is true, else that
 //  the final ranking decides; this record has no nation that is surely further along, and before the page's late words are here
-//  the line says the castles alone)
+//  the line says the castles alone. The calculation is the War's, handed to the card by the War's visuals: warvisuals-hud.mjs `out`)
+globalThis.__wyllsWarFx = { out: outOfReach };
 const RIVAL_LATE = { en: 'Rival Dunmar: 3/3 — the final ranking decides', ja: 'ライバル ダンマール：3/3（最後の順位で決まります）' };
 const RIVAL_BARE = { en: '>Rival Dunmar: 3/3<', ja: '>ライバル ダンマール：3/3<' };
 const RIVAL_NUM = { en: 'Rival Dunmar: 3/3 — wins in 10 turns if nothing changes', ja: '10' };

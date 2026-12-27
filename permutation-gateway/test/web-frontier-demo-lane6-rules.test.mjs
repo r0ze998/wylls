@@ -20,7 +20,7 @@ import { lootOf } from '../screens/demoeconomy.mjs';
 import * as GOAL from '../demo/src/goalhud.mjs';
 import { lateWords } from '../demo/src/goalwords-late.mjs';
 import * as WV from '../demo/src/warvisuals.mjs';
-import { stripBadge } from '../demo/src/warvisuals-hud.mjs';
+import { startWarVisuals, stripBadge } from '../demo/src/warvisuals-hud.mjs';
 import { adviceOf } from '../demo/src/demoadvice.mjs';
 import { nextSteps } from '../demo/src/nextbtn.mjs';
 import { failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
@@ -332,7 +332,7 @@ test('no nation wins by a way it was out of reach by, neither before the war\'s 
 });
 
 test('the marker that won after "cannot win": the page says that the final ranking decides, and "cannot win" of nobody who can', async () => {
-  GOAL.takeLateWords(lateWords); setTurnTerms(true); setWarLeft(() => 999);
+  GOAL.takeLateWords(lateWords); setTurnTerms(true); setWarLeft(() => 999); globalThis.__wyllsWarFx = { out: outOfReach };
   try {
     // seed 17, Aster: Dunmar's hold is longer than the war, and it is first on time by it (the case of two of 36 matches)
     const war = await idle(17, 0), end = war.at(-1), DU = 3;
@@ -345,7 +345,36 @@ test('the marker that won after "cannot win": the page says that the final ranki
       for (const a of i ? GOAL.goalAlerts(war[i - 1], g) : []) if (a.nation === DU && (a.kind === 'expRival' || a.kind === 'expHalf')) { const said = words(a); assert.doesNotMatch(said.en + said.ja, /cannot win|勝てません/, `turn ${at(g)}`); if (GOAL.lateWin(a)) assert.match(said.en, /the nation furthest along then wins/); }
     }
     assert.ok(open > 0, 'the premise: its count was longer than the war');
-  } finally { setTurnTerms(false); setWarLeft(null); }
+  } finally { setTurnTerms(false); setWarLeft(null); delete globalThis.__wyllsWarFx; }
+});
+
+test('the card gets the calculation from the War\'s visuals and says what it answers; without them it says that the final ranking decides', async () => {
+  // the page: what the War's visuals leave for the card when they start (every node of this page answers anything)
+  const any = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : any), set: () => true, apply: () => any });
+  const page = new Proxy({}, { get: (t, k) => (k === 'getElementById' ? () => null : any) }), fx = startWarVisuals(page, { world: () => null, lang: () => 'en', factionName: name });
+  try { assert.equal(globalThis.__wyllsWarFx, fx); assert.equal(fx.out, outOfReach); } finally { fx.stop(); delete globalThis.__wyllsWarFx; }
+  // … and the card and its notices with it: in this war rivals hold three castles, or the marker, too late, first while the ranking may still name them, then out of reach
+  GOAL.takeLateWords(lateWords); setTurnTerms(true); setWarLeft(() => 999);
+  const war = await idle(2, 0), seen = { row: { out: 0, open: 0 }, told: { out: 0, open: 0 } };
+  const asked = (g, fn) => { globalThis.__wyllsWarFx = { out: outOfReach }; try { return fn(g); } finally { delete globalThis.__wyllsWarFx; } };
+  for (const [i, g] of war.entries()) {
+    if (g.result) break;
+    const rows = asked(g, GOAL.cardModel).rivals, bare = GOAL.cardModel(g).rivals;
+    for (const [k, r] of rows.entries()) {
+      assert.equal(r.out === true, outOfReach(g, r.nation, 'territory'), `turn ${at(g)}`); assert.equal(bare[k].out, undefined);
+      if (r.captured < g.need || !GOAL.cardPastWar(g, r.left)) continue;
+      const line = m => inLang('en', () => plain(GOAL.cardHtml(m, GOAL.TEXT.en))), said = [line(asked(g, GOAL.cardModel)), line(GOAL.cardModel(g))];
+      assert.ok(said[0].includes(`Rival ${NAMES[r.nation]}: ${r.captured}/${g.need} — ${r.out ? 'cannot win this way' : 'the final ranking decides'}`), said[0]);
+      assert.ok(said[1].includes(`Rival ${NAMES[r.nation]}: ${r.captured}/${g.need} — the final ranking decides`), said[1]);
+      seen.row[r.out ? 'out' : 'open']++;
+    }
+    for (const a of i ? asked(g, x => GOAL.goalAlerts(war[i - 1], x)) : []) if (GOAL.lateWin(a)) {
+      assert.equal(a.out === true, outOfReach(g, a.nation, a.kind === 'full' ? 'territory' : 'exploration'), a.key);
+      assert.equal(/cannot win this way/.test(words(a).en), a.out === true, words(a).en); assert.equal(/この道では勝てません/.test(words(a).ja), a.out === true, words(a).ja);
+      seen.told[a.out ? 'out' : 'open']++;
+    }
+  }
+  assert.ok([...Object.values(seen.row), ...Object.values(seen.told)].every(k => k > 0), `the premise: ${JSON.stringify(seen)}`);
 });
 
 test('the most a way can still give: a castle not judged yet counts from its arrival, a hold from the turn it counts from, no council after the last', () => {
