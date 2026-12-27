@@ -24,8 +24,10 @@
 //              Every regular file of bin/, node/bin/node and src/ is pinned in SHA256SUMS with its final absolute path
 //              (/opt/wylls/releases/<C>/…), the list the units' ExecStartPre= checks (lint rule S3).
 //   install    the unit and env templates → <root>/etc/systemd/system/, <root>/etc/wylls/ (--world 3|4 picks the
-//              judge unit and env/world4/). An existing env / credential file is NEVER overwritten; a unit that
-//              differs is first copied to <root>/etc/wylls/backup/<stamp>/. Then `systemctl daemon-reload`.
+//              judge unit and env/world4/), alert-send.sh → <root>/usr/local/lib/wylls/. An existing env / credential
+//              file is NEVER overwritten; a unit (or alert-send) that differs is first copied to
+//              <root>/etc/wylls/backup/<stamp>/. Then `systemctl daemon-reload`. While another release runs, a unit
+//              that is that release's own stays: `activate` changes it, together with the programs.
 //   preflight  read-only checks of the installed host: units lint, no CHANGE-ME left, world.env = the world's profile,
 //              RPC URL rules (https, no credentials, never a mainnet / testnet host; an EMPTY WYLLS_RPC_FALLBACK is
 //              "no fallback", a WARN, since the herald of G-16 reads it so), keeper.toml's cluster = "devnet" (G-15:
@@ -34,19 +36,23 @@
 //              cluster line) FAILs on the two things its binaries refuse: the cluster key, an empty fallback.
 //              Exit 1 on any FAIL.
 //                --rpc-genesis       also ask every configured RPC URL its genesis hash (must be devnet's)
-//   activate   --release C: verify the release's sums, switch <root>/opt/wylls/current atomically, then restart the
-//              running services one at a time in start order, each must be active again within --wait-s (default 60).
-//              A unit that does not come back → the link goes back and the restarted units are restarted again
+//   activate   --release C: verify the release's sums, put its own unit files (and root's two scripts) in the places of
+//              the installed ones that differ (the old ones → <root>/etc/wylls/backup/<stamp>/), switch
+//              <root>/opt/wylls/current atomically, `systemctl daemon-reload`, then restart the
+//              running services one at a time in start order, each must be active again within --wait-s (default 60),
+//              and the herald must answer: for that it gets longer, the longer its history is.
+//              A unit that does not come back → units and link go back and the restarted units are restarted again
 //              (automatic rollback; --no-auto-rollback keeps the failed state for inspection). The keeper is stopped,
 //              its journal copied to /var/lib/wylls/keeper/backup/<stamp>-<from>/, then started (a newer keeper's
 //              journal may not be readable by an older one).
-//   rollback   [--to C]: back to the release before the last activate (or C), restarted the same way. The keeper
+//   rollback   [--to C]: back to the release before the last activate (or C), its unit files too, restarted the same way. The keeper
 //              journal is NOT restored by itself (an old journal forgets what the newer keeper sent): the path of
 //              the backup is printed; restoring it is the operator's decision (runbook §12).
 //   status     the current and previous release, the releases on disk, the last history lines.
 //
 //   common:  --root DIR   --dry-run   --world 3|4   --systemctl CMD (default: systemctl when --root is /; under
 //            another --root no service command runs unless --systemctl names a stand-in)   --json
+//            --port-shift N (only with --root): the rehearsal's services listen N ports higher
 //
 // Compared (read 2026-12-23, see the runbook §15): Capistrano's releases/ + current symlink + rollback
 // (github.com/capistrano/capistrano), Ansible's deploy_helper (same layout, keep_releases; github.com/ansible-collections/
@@ -60,7 +66,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { channelOf, holes } from '../alert.mjs';
+import { loadWorld, parseArgs as watchArgs, readWallets } from '../world-watch.mjs';
+import { nameProblem, servicePort } from './bootstrap/move-lib.mjs';
+import { HOST_SCRIPTS, PAGE_DIR, UNIT_DIR, compareFiles, halfStages, keeperKnows, keeperReportFits, leftBehind, listFiles, pageProblems, putFiles, writeWhole } from './release-files.mjs';
 import { lintUnit, parseUnit } from './unit-lint.mjs';
+
+export { HOST_SCRIPTS, UNIT_DIR } from './release-files.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO = path.resolve(HERE, '../../..');
@@ -68,8 +80,9 @@ export const DEVNET_GENESIS = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
 /** The release's absolute home on the VPS (the units name it; SHA256SUMS names it). */
 export const OPT = '/opt/wylls';
 export const ETC = '/etc/wylls';
-export const UNIT_DIR = '/etc/systemd/system';
 export const KEEPER_STATE = '/var/lib/wylls/keeper';
+/** What the herald has read of the chain (findex/src/archive.rs). */
+export const HISTORY = '/var/lib/wylls/herald/data/findex/archive';
 /** The Rust binaries the units start (linux-release.yml builds exactly these). */
 export const RUST_BINARIES = Object.freeze(['frontier-herald', 'frontier-keeper']);
 export const BUILD_COMMANDS = Object.freeze([
@@ -82,8 +95,9 @@ export const SOURCE_PATHS = Object.freeze(['permutation-gateway', 'permutation-s
 /** Where `npm ci --ignore-scripts` runs inside src/. */
 export const NPM_DIRS = Object.freeze(['permutation-gateway', 'workstreams/03-composability/mcp']);
 /** Files the units execute from src/: each must exist in a staged release. */
-export const ENTRY_POINTS = Object.freeze(['permutation-gateway/src/frontier/server.mjs', 'permutation-gateway/src/frontier/devnet-world-goals.mjs',
-  'permutation-gateway/src/frontier/devnet-world4-judges.mjs', 'scripts/devnet/health.mjs', 'scripts/devnet/ai-supervisor.mjs',
+export const ENTRY_POINTS = Object.freeze(['permutation-gateway/src/frontier/server.mjs', 'scripts/devnet/production/state-backup.mjs', 'scripts/devnet/production/args-from-env.mjs', 'permutation-gateway/src/frontier/devnet-world-goals.mjs',
+  'permutation-gateway/src/frontier/devnet-world4-judges.mjs', 'scripts/devnet/world-watch.mjs', 'scripts/devnet/alert.mjs',
+  'scripts/devnet/worlds/world-3.json', 'scripts/devnet/worlds/world-4.json', 'scripts/devnet/ai-supervisor.mjs',
   'scripts/devnet/production/status-view.mjs', 'workstreams/03-composability/mcp/bin/wylls-mcp-public.mjs',
   'workstreams/03-composability/mcp/deploy/devnet/run-devnet-mcp.sh',
   // the page the herald serves (--web) and its devnet test-version notice (owner Q-OPS-1 (a)): the module, its own sheet
@@ -94,36 +108,29 @@ export const ENTRY_POINTS = Object.freeze(['permutation-gateway/src/frontier/ser
 export const RESTART_ORDER = Object.freeze(['wylls-herald.service', 'wylls-keeper.service', 'wylls-world-goals.service', 'wylls-world4-judges.service',
   'wylls-gateway.service', 'wylls-mcp-public.service', 'wylls-ai-supervisor.service']);
 export const WORLDS = Object.freeze({
-  3: { profile: 'scripts/devnet/devnet-new-world-profile.json', skipUnits: ['wylls-world4-judges.service'], envDir: null },
+  3: { profile: 'scripts/devnet/devnet-new-world-profile.json', skipUnits: ['wylls-world4-judges.service', 'wylls-backup.service', 'wylls-backup.timer'], envDir: null },
   4: { profile: 'scripts/devnet/devnet-world4-profile.json', skipUnits: ['wylls-world-goals.service'], envDir: 'world4' },
 });
 /** env template → [target under <root>, mode]. The operator token is generated on the host, never copied. */
 export const ENV_TARGETS = Object.freeze({
   'world.env.example': [`${ETC}/world.env`, 0o640], 'herald.env.example': [`${ETC}/herald.env`, 0o640], 'gateway.env.example': [`${ETC}/gateway.env`, 0o640],
   'world-goals.env.example': [`${ETC}/world-goals.env`, 0o640], 'mcp-public.env.example': [`${ETC}/mcp-public.env`, 0o640],
-  'ai-supervisor.env.example': [`${ETC}/ai-supervisor.env`, 0o640], 'status.env.example': [`${ETC}/status.env`, 0o640], 'tunnel.env.example': [`${ETC}/tunnel.env`, 0o640],
+  'ai-supervisor.env.example': [`${ETC}/ai-supervisor.env`, 0o640], 'status.env.example': [`${ETC}/status.env`, 0o640], 'tunnel.env.example': [`${ETC}/tunnel.env`, 0o640], 'backup.env.example': [`${ETC}/backup.env`, 0o640],
+  'watch-wallets.json.example': [`${ETC}/watch-wallets.json`, 0o640], 'mcp-shared-ranges.txt.example': [`${ETC}/mcp-shared-ranges.txt`, 0o640],
   'rpc.env.example': [`${ETC}/credentials/rpc.env`, 0o400], 'keeper.toml.example': [`${ETC}/credentials/keeper.toml`, 0o400],
+  'alert.env.example': [`${ETC}/credentials/alert.env`, 0o400],
 });
 const HEX40 = /^[0-9a-f]{40}$/;
 const fail = (msg) => { throw Object.assign(new Error(msg), { code: 'VPS_RELEASE' }); };
 
 // ---------- small pure helpers ----------
 
+export { listFiles };
+
 export const sha256File = (p) => createHash('sha256').update(fs.readFileSync(p)).digest('hex');
 /** `<root>` + an absolute host path. */
 export const under = (root, abs) => path.join(root, abs.replace(/^\/+/, ''));
 const stampOf = (now = new Date()) => now.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
-
-/** Every regular file under dir (symlinks are neither followed nor listed), sorted, relative paths. */
-export function listFiles(dir, rel = '') {
-  const out = [];
-  for (const e of fs.readdirSync(path.join(dir, rel), { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
-    const r = path.join(rel, e.name);
-    if (e.isDirectory()) out.push(...listFiles(dir, r));
-    else if (e.isFile()) out.push(r);
-  }
-  return out;
-}
 
 /** `sha256sum` text: `<hex>  <path>` lines → [[hex, path]]; throws on a malformed line. */
 export function parseSums(text) {
@@ -226,7 +233,7 @@ export function context(o = {}) {
   /** Run a service command; → {status, stdout}. Under a rehearsal root without a stand-in nothing runs (status null). */
   const sc = (...args) => {
     if (o.dryRun || !systemctl) { say('PLAN', 'systemctl', `${args.join(' ')}${systemctl ? '' : ' (not run: no systemd under --root)'}`); return { status: null, stdout: '' }; }
-    const r = (o.spawn ?? spawnSync)(systemctl, args, { encoding: 'utf8', timeout: 120_000 });
+    const r = (o.spawn ?? spawnSync)(systemctl, args, { encoding: 'utf8', timeout: Number(o.scTimeoutS ?? 120) * 1000 });
     return { status: r.status, stdout: String(r.stdout ?? '').trim() };
   };
   return { o, root, say, lines, sc, dry: Boolean(o.dryRun), now: o.now ?? (() => new Date()), sleep: o.sleep ?? ((ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)),
@@ -344,7 +351,8 @@ export function importClosure(src, entries = ENTRY_POINTS) {
 }
 export const missingImports = (src, entries = ENTRY_POINTS) => importClosure(src, entries).missing;
 
-export function stage(ctx) {
+export const stage = (ctx) => publicModes(() => stageNow(ctx));
+function stageNow(ctx) {
   const { o, say } = ctx;
   const commit = o.commit;
   if (!HEX40.test(String(commit))) fail('stage: --commit needs the full 40-hex commit (the release is named by it)');
@@ -390,6 +398,8 @@ export function stage(ctx) {
     say('PLAN', 'stage', 'write COMMIT and SHA256SUMS (every file of bin/, node/bin/node, src/)');
     return { release: rel, dryRun: true };
   }
+  // what a run left that was killed while it did this: over 100 MB each time, and nothing else would ever take it away
+  for (const f of halfStages(releasesDir(ctx), stages).left) try { fs.rmSync(f, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); say('NOTE', 'stage', `${path.basename(f)} is removed: a run that was cut off had left it`); } catch (e) { say('WARN', 'stage', `${path.basename(f)} was left by a run that was cut off, and cannot be removed (${e.code ?? 'error'})`); }
   const tmp = `${rel}.staging-${process.pid}`;
   fs.mkdirSync(path.join(tmp, 'bin'), { recursive: true });
   try {
@@ -401,12 +411,17 @@ export function stage(ctx) {
       if (!fs.existsSync(path.join(tmp, 'node/bin/node'))) fail('stage: the node tarball has no bin/node');
     }
     fs.mkdirSync(path.join(tmp, 'src'));
-    const tar = git(['archive', '--format=tar', commit, '--', ...paths], { encoding: 'buffer' });
-    execFileSync('tar', ['-xf', '-', '-C', path.join(tmp, 'src')], { input: tar, stdio: ['pipe', 'ignore', 'inherit'] });
+    // (through a file, not a pipe: a run of the tests died once of EPIPE here, tar being gone before all of the input was written)
+    const tarFile = path.join(tmp, 'src.tar');
+    git(['archive', '--format=tar', `--output=${path.resolve(tarFile)}`, commit, '--', ...paths]);
+    execFileSync('tar', ['-xf', tarFile, '-C', path.join(tmp, 'src')], { stdio: ['ignore', 'ignore', 'inherit'] });
+    fs.rmSync(tarFile);
     fs.writeFileSync(path.join(tmp, 'src/COMMIT'), commit + '\n');
     fs.writeFileSync(path.join(tmp, 'COMMIT'), commit + '\n');
     const miss = missingImports(path.join(tmp, 'src'), o.entries ?? ENTRY_POINTS);
     if (miss.length) fail(`stage: the archived source is not complete: ${miss.slice(0, 5).join('; ')}`);
+    const page = pageProblems(path.join(tmp, 'src', PAGE_DIR));
+    if (page.length) fail(`stage: nobody may be shown this page yet: ${page.join('; ')}. Put it right in the repository (${PAGE_DIR}), and make the release from that commit`);
     if (!o.skipNpm) {
       const node = path.join(tmp, 'node/bin/node');
       const npm = path.join(tmp, 'node/bin/npm');
@@ -426,9 +441,16 @@ export function stage(ctx) {
   } catch (e) { fs.rmSync(tmp, { recursive: true, force: true }); throw e; }
 }
 
+/** Is that number a run of this tool that is at work? (No answer from `ps`: then its directory is left alone.) */
+const stages = (pid) => { if (pid === process.pid) return true; const r = spawnSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }); return r.status === null || /vps-release/.test(r.stdout); };
+
+/** `fn` under the usual umask, whatever the shell's is: the runbook sets `umask 077` for the tokens, and with it the services' own users could not enter the directories made here. (A secret gets its mode by chmod.) */
+function publicModes(fn) { const before = process.umask(0o022); try { return fn(); } finally { process.umask(before); } }
+
 // ---------- install (templates) ----------
 
-export function install(ctx) {
+export const install = (ctx) => publicModes(() => installNow(ctx));
+function installNow(ctx) {
   const { o, say } = ctx;
   const world = WORLDS[o.world ?? 4];
   if (!world) fail('install: --world 3 or 4');
@@ -437,31 +459,44 @@ export function install(ctx) {
   const backupDir = ctx.p(`${ETC}/backup/${stamp}`);
   const done = { units: [], env: [], kept: [], backedUp: [] };
   const mkdir = (abs, mode) => { if (!ctx.dry) { fs.mkdirSync(ctx.p(abs), { recursive: true, mode }); } };
-  for (const [d, m] of [[UNIT_DIR, 0o755], [ETC, 0o750], [`${ETC}/credentials`, 0o700], [`${OPT}/releases`, 0o755]]) mkdir(d, m);
+  for (const [d, m] of [[UNIT_DIR, 0o755], [ETC, 0o750], [`${ETC}/credentials`, 0o700], [`${OPT}/releases`, 0o755], ...Object.values(HOST_SCRIPTS).map((t) => [path.dirname(t), 0o755])]) mkdir(d, m);
+  // what belongs to the release that runs now (another one than these templates'): the units change with the programs, in `activate`
+  const cur = currentRelease(ctx), running = new Set(cur ? compareFiles({ root: ctx.root, prod: prodOf(ctx, cur) })?.same : []);
+  /** The repository's file in its place; one that differs is kept in the backup first → false when it was there already. */
+  const put = (from, target, mode, key) => {
+    const f = path.basename(target);
+    const src = fs.readFileSync(path.join(prod, from));
+    const dst = ctx.p(target);
+    const old = fs.existsSync(dst) ? fs.readFileSync(dst) : null;
+    if (old && old.equals(src)) { done.kept.push(f); return false; }
+    if (old && running.has(f)) { done.kept.push(f); say('NOTE', key, `${f} stays the one of the release that runs (${cur.slice(0, 9)}): \`activate\` changes it, together with the programs`); return false; }
+    if (old) { done.backedUp.push(f); if (!ctx.dry) { fs.mkdirSync(backupDir, { recursive: true }); fs.copyFileSync(dst, path.join(backupDir, f)); } }
+    if (!ctx.dry) writeWhole(dst, src, mode);
+    say(ctx.dry ? 'PLAN' : 'OK', key, `${f}${old ? ` (the old one → ${ETC}/backup/${stamp}/)` : ''}`);
+    return true;
+  };
   for (const f of fs.readdirSync(path.join(prod, 'systemd')).filter((x) => /^wylls-.*\.(service|timer)$/.test(x)).sort()) {
     if (world.skipUnits.includes(f)) { say('NOTE', 'install.unit', `${f} not installed for world ${o.world ?? 4}`); continue; }
-    const src = fs.readFileSync(path.join(prod, 'systemd', f));
-    const dst = ctx.p(`${UNIT_DIR}/${f}`);
-    const old = fs.existsSync(dst) ? fs.readFileSync(dst) : null;
-    if (old && old.equals(src)) { done.kept.push(f); continue; }
-    if (old) { done.backedUp.push(f); if (!ctx.dry) { fs.mkdirSync(backupDir, { recursive: true }); fs.copyFileSync(dst, path.join(backupDir, f)); } }
-    if (!ctx.dry) fs.writeFileSync(dst, src, { mode: 0o644 });
-    done.units.push(f);
-    say(ctx.dry ? 'PLAN' : 'OK', 'install.unit', `${f}${old ? ` (the old one → ${ETC}/backup/${stamp}/)` : ''}`);
+    if (put(path.join('systemd', f), `${UNIT_DIR}/${f}`, 0o644, 'install.unit')) done.units.push(f);
   }
+  for (const [f, target] of Object.entries(HOST_SCRIPTS)) put(f, target, 0o755, 'install.script');
   // a judge unit of the other world left from an earlier install would conflict: say so, never delete
-  for (const f of world.skipUnits) if (fs.existsSync(ctx.p(`${UNIT_DIR}/${f}`))) say('WARN', 'install.unit', `${f} is installed from before: disable it (systemctl disable --now ${f}); it conflicts with this world's judge`);
+  for (const f of world.skipUnits) if (fs.existsSync(ctx.p(`${UNIT_DIR}/${f}`))) say('WARN', 'install.unit', `${f} is installed from before: disable it (systemctl disable --now ${f}); it is another world's`);
   for (const [tpl, [target, mode]] of Object.entries(ENV_TARGETS)) {
     const worldTpl = world.envDir ? path.join(prod, 'env', world.envDir, tpl) : null;
     const src = worldTpl && fs.existsSync(worldTpl) ? worldTpl : path.join(prod, 'env', tpl);
     const dst = ctx.p(target);
     if (fs.existsSync(dst)) { done.kept.push(target); say('NOTE', 'install.env', `${target} exists: kept as it is (never overwritten)`); continue; }
-    if (!ctx.dry) { fs.writeFileSync(dst, fs.readFileSync(src), { mode }); fs.chmodSync(dst, mode); }
+    if (!ctx.dry) {
+      writeWhole(dst, fs.readFileSync(src), mode); // (never half: what is there is kept as filled in)
+      // root:wylls, the group of /etc/wylls (runbook §2): the watch opens mcp-public.env and watch-wallets.json itself
+      if ((mode & 0o040) && (o.uid ?? process.getuid?.()) === 0) (o.chown ?? fs.chownSync)(dst, 0, fs.statSync(ctx.p(ETC)).gid);
+    }
     done.env.push(target);
     say(ctx.dry ? 'PLAN' : 'OK', 'install.env', `${target} (0${mode.toString(8)}) from ${path.relative(prod, src)}: fill the CHANGE-ME lines`);
   }
   say('NOTE', 'install.todo', `generate on the host, never copy through a chat: umask 077; openssl rand -hex 32 > ${ETC}/credentials/gateway-operator.token`);
-  say('NOTE', 'install.todo', `users, directories, firewall, cloudflared.yml, journald/logrotate: runbook §2, §3, §6 (not done by this tool)`);
+  say('NOTE', 'install.todo', `users, directories, firewall, cloudflared.yml, journald/logrotate: bootstrap/harden.sh and bootstrap/install.sh do these and the token (by hand: runbook §2, §3, §6)`);
   ctx.sc('daemon-reload');
   return done;
 }
@@ -510,6 +545,10 @@ export async function preflight(ctx) {
   if (diff.length) bad('world.env', `differs from ${world.profile}: ${diff.join('; ')}`);
   else say('OK', 'world.env', `world ${worldNo}: program ${String(prof.programId).slice(0, 8)}…, season ${want.WYLLS_SEASON}, ports as the profile`);
   if (env.WYLLS_RULESET_HASH && !/^[0-9a-f]{64}$/.test(env.WYLLS_RULESET_HASH)) bad('world.env', 'WYLLS_RULESET_HASH is not 64 hex');
+  // the world's first transaction: a herald that starts with an empty store and is not given it begins wherever its RPC's memory begins, and
+  // says that it has caught up
+  const file = path.join('scripts/devnet/worlds', `world-${worldNo}.json`), { origin } = JSON.parse(fs.readFileSync([relDir && path.join(relDir, 'src', file), path.join(REPO, file)].find((p) => p && fs.existsSync(p)), 'utf8'));
+  if (origin && env.HERALD_ORIGIN_ARGS !== `--origin ${origin.signature}`) bad('world.env', `HERALD_ORIGIN_ARGS is not \`--origin\` with the first transaction of world ${worldNo} (${file}): the herald could begin in the middle of the world's history and nobody would be told`);
 
   // RPC URLs: rpc.env and keeper.toml. Lines name a variable / position and scheme + host only.
   const rpcEnv = parseEnv(read(`${ETC}/credentials/rpc.env`) ?? '');
@@ -538,6 +577,12 @@ export async function preflight(ctx) {
     if (!raw.length) bad('keeper.toml', 'no rpc = ["…"] line');
     else if (raw[0].trim() === '') bad('keeper.toml', 'rpc[0] is blank: the keeper has no chain without its primary');
     list.filter(([, u]) => u.trim() !== '').forEach(([i, u]) => urls.push([`keeper.toml rpc[${i}]`, u]));
+    // On the public RPC the herald reads less than a keeper with its own writes. (Only the hosts: a key stands in the address or in a file of its own)
+    const host = (u) => { try { return new URL(u).host; } catch { return null; } }, [writes, reads] = [host(raw[0]), host(rpcEnv.WYLLS_RPC_PRIMARY)];
+    if (writes && reads && writes !== reads) {
+      if (reads === 'api.devnet.solana.com') bad('keeper.toml', 'rpc[0] is an RPC of its own, but the herald reads the public one (rpc.env WYLLS_RPC_PRIMARY): it cannot follow such a keeper, and the page falls hours behind. Give both the same address');
+      else say('WARN', 'keeper.toml', 'rpc[0] is with another provider than WYLLS_RPC_PRIMARY in rpc.env, which the herald reads: whichever is slower falls behind the other. Meant so? If not, give both the same address');
+    }
     if (list.length < raw.length && guard === false) bad('keeper.toml', 'rpc has a blank fallback entry and the current release is from before G-16: its frontier-keeper does not drop it (remove the entry, or activate a newer release)');
     if (list.length === 1) say('WARN', 'keeper.toml', `rpc has one URL${raw.length > 1 ? ' (blank entries are dropped)' : ''}: the keeper runs without a fallback`);
     // G-15: devnet named in keeper.toml itself, so the keeper refuses every other chain (not only mainnet-beta)
@@ -547,6 +592,8 @@ export async function preflight(ctx) {
       if (guard === false) bad('keeper.cluster', 'keeper.toml names the cluster but the current release is from before G-15: its frontier-keeper refuses `cluster` / `expected_genesis_hash` as an unknown key and will not start (activate a newer release first)');
       else say('OK', 'keeper.cluster', kc.ok);
     }
+    const fit = relDir && keeperReportFits(toml, keeperKnows(path.join(relDir, 'bin/frontier-keeper')));
+    if (fit) (fit.level === 'FAIL' ? bad : (k, d) => say('WARN', k, d))('keeper.report', fit.why);
     const prog = /^\s*program\s*=\s*"([^"]*)"/m.exec(toml)?.[1];
     const season = /^\s*season\s*=\s*(\d+)/m.exec(toml)?.[1];
     if (prog !== prof.programId || season !== want.WYLLS_SEASON) bad('keeper.toml', `program / season are not world ${worldNo}'s (profile: ${String(prof.programId).slice(0, 8)}…, season ${want.WYLLS_SEASON})`);
@@ -575,6 +622,43 @@ export async function preflight(ctx) {
   else if (creds.length) say('OK', 'credentials.mode', `${creds.length} file(s), owner-only`);
   for (const need of ['keeper.token', 'keeper.seed', 'relay-master.seed', 'gateway-operator.token']) if (!creds.includes(need)) say('WARN', 'credentials', `${ETC}/credentials/${need} is not there yet (cut-over step, runbook §11)`);
 
+  // would anybody be told? (the channel is the operator's choice, Q-OPS-5: never a FAIL)
+  try {
+    const env = parseEnv(read(`${ETC}/credentials/alert.env`) ?? ''), { format } = channelOf(env);
+    for (const h of holes(env)) say('WARN', h.key, `${ETC}/credentials/alert.env: ${h.text}`);
+    if (format !== 'none') say('OK', 'alert', `channel: ${format} (prove it: scripts/devnet/alert.mjs --test --env-file ${ETC}/credentials/alert.env)`);
+  } catch (e) { bad('alert', `${ETC}/credentials/alert.env: ${e.message}`); } // (never the address itself)
+  // and is it THIS world that is watched? (a watch on world 3 is how world 4's freeze of 2026-12-21 went unseen)
+  const statusEnv = parseEnv(read(`${ETC}/status.env`) ?? '');
+  let watched = null;
+  if (!statusEnv.WATCH_EXTRA_ARGS) bad('watch', `WATCH_EXTRA_ARGS is not set in ${ETC}/status.env${statusEnv.HEALTH_EXTRA_ARGS ? ': HEALTH_EXTRA_ARGS is of the older health.mjs and no longer read' : ''}: the watch would not start (copy the line from env/${world.envDir ? `${world.envDir}/` : ''}status.env.example)`);
+  else try {
+    const w = watchArgs([...statusEnv.WATCH_EXTRA_ARGS.split(/\s+/), '--state', 'given-by-the-unit']);
+    if (String(w.world) !== String(worldNo)) bad('watch', `${ETC}/status.env watches world ${w.world}, this host is world ${worldNo}`);
+    else say('OK', 'watch', `watches world ${worldNo}`);
+    watched = w.publicHost;
+  } catch (e) { bad('watch', `${ETC}/status.env WATCH_EXTRA_ARGS: ${e.message}`); }
+  // the name that the world opens under is its own for good (nameProblem says why); whoever else gives it must give the same one
+  const page = parseEnv(read(`${ETC}/mcp-public.env`) ?? '').WYLLS_MCP_PUBLIC_WORLD_URL, hostOf = (u) => { try { return new URL(u).hostname; } catch { return u; } };
+  const given = String(parseEnv(read(`${ETC}/herald.env`) ?? '').HERALD_PUBLIC_HOST ?? '').toLowerCase().split(',').map((h) => h.trim()).filter(Boolean), filled = (h) => !/change-me/i.test(h), served = given.filter(filled);
+  const named = [...served.map((h) => ['herald.env HERALD_PUBLIC_HOST', h]), ...(watched ? [['status.env --public-host', watched]] : []), ...(page ? [['mcp-public.env WYLLS_MCP_PUBLIC_WORLD_URL', hostOf(page)]] : [])].filter(([, h]) => filled(h));
+  const misnamed = named.map(([where, h]) => [where, nameProblem(h, worldNo) || (!served.length || served.includes(h) ? '' : `${h} is not a name that the herald answers to (herald.env HERALD_PUBLIC_HOST)`)]).filter(([, why]) => why);
+  if (!given.length) bad('names', `${ETC}/herald.env HERALD_PUBLIC_HOST is empty: the herald does not start without the name that the world opens under`);
+  for (const [where, why] of misnamed) bad('names', `${ETC}/${where}: ${why}`);
+  if (served.length && !misnamed.length) say('OK', 'names', `the world opens as ${served.join(', ')}`);
+  const purseKeys = loadWorld(worldNo).funds.map((f) => f.key), listed = read(`${ETC}/watch-wallets.json`);
+  let purses = null;
+  if (listed !== null) try { purses = readWallets(listed, purseKeys); } catch (e) { bad('alert.wallets', `${ETC}/watch-wallets.json: ${e.message}`); }
+  const unlisted = purseKeys.filter((k) => !purses?.[k]?.length);
+  if (unlisted.length) say('WARN', 'alert.wallets', `${ETC}/watch-wallets.json lists no address for: ${unlisted.join(', ')} (nobody is told when that purse runs dry)`);
+  const strange = relDir ? compareFiles({ root: ctx.root, prod: prodOf(ctx, cur) })?.other.map((x) => x.name).filter((x) => /\.(service|timer)$/.test(x)) ?? [] : [];
+  if (strange.length) say('WARN', 'units.release', `not the current release's own: ${strange.join(', ')} (changed by hand, or an activate was cut off): its programs may not fit them; run install from that release`);
+  for (const [f, target] of Object.entries(HOST_SCRIPTS)) {
+    const want = fs.readFileSync(relDir && fs.existsSync(path.join(relDir, 'src/scripts/devnet/production', f)) ? path.join(relDir, 'src/scripts/devnet/production', f) : path.join(HERE, f), 'utf8');
+    if (read(target) !== want) say('WARN', 'alert.script', `${target} is missing or not the release's: a release that fails its pin check could not raise its alert (run install)`);
+    else for (const p of [path.dirname(target), target]) { const mode = fs.statSync(ctx.p(p)).mode & 0o777; if ((mode & 0o005) !== 0o005) say('WARN', 'alert.script', `${path.basename(target)} cannot be run by wylls-status (${p} is 0${mode.toString(8)}): chmod 0755 it`); }
+  }
+
   // the release
   if (!cur) bad('release', `${OPT}/current does not exist (stage + activate a release)`);
   else {
@@ -592,12 +676,47 @@ export async function preflight(ctx) {
     for (const d of NPM_DIRS) if (!fs.existsSync(path.join(relDir, 'src', d, 'node_modules'))) bad('release.npm', `src/${d}/node_modules is missing (staged with --skip-npm?)`);
     const miss = ENTRY_POINTS.filter((e) => !fs.existsSync(path.join(relDir, 'src', e)));
     if (miss.length) bad('release.src', `missing: ${miss.join(', ')}`);
+    for (const p of pageProblems(path.join(relDir, 'src', PAGE_DIR))) bad('release.page', `${p}. Make a release from a commit in which that is right`);
   }
   say(fails ? 'FAIL' : 'OK', 'preflight', fails ? `${fails} problem(s): do not start the services` : 'ready');
   return { ok: fails === 0, fails };
 }
 
 // ---------- activate / rollback ----------
+
+const prodOf = (ctx, commit) => path.join(releasesDir(ctx), commit, 'src/scripts/devnet/production');
+
+/**
+ * What of the installed units and root's scripts is not `commit`'s own, and must become it together with the programs. Says what a person
+ * must know: files that only one side has are left alone, and a changed tunnel is not restarted.
+ */
+function filesFor(ctx, commit) {
+  const { say } = ctx, short = commit.slice(0, 9), c = compareFiles({ root: ctx.root, prod: prodOf(ctx, commit) });
+  if (!c) { say('NOTE', 'units', `${short} has no unit files of its own: the installed ones stay`); return []; }
+  if (!c.same.length && !c.other.length) return []; // (nothing is installed yet: `install`)
+  for (const n of c.here) say('NOTE', 'units', `${n} stays installed, but ${short} does not have it: what it starts may be missing there (switch it off until a release has it again: systemctl disable --now ${n})`);
+  for (const n of c.there.filter((x) => !WORLDS[ctx.o.world ?? 4].skipUnits.includes(x))) say('NOTE', 'units', `${short} has ${n}, which is not installed here: \`install\` from that release puts it there`);
+  if (c.other.some((x) => x.name === 'wylls-tunnel.service')) say('NOTE', 'units', 'wylls-tunnel.service changes too but is not restarted, it would cut the players off for a moment: systemctl restart wylls-tunnel.service when it suits');
+  if (ctx.dry) for (const x of c.other) say('PLAN', 'units', `${x.name}: ${short}'s own (the old one → ${ETC}/backup/)`);
+  return c.other;
+}
+/** Those files, then the link, then systemd reads them again → undo(): the files as they were (the link is the caller's). Until its reload systemd goes by the old ones: cut off before the link moves, nothing has changed for the services, and the same command again does it all. */
+function changeRelease(ctx, commit, other) {
+  const backup = `${ETC}/backup/${stampOf(ctx.now())}`, undo = publicModes(() => putFiles(other, { root: ctx.root, backup: ctx.p(backup) }));
+  for (const x of other) ctx.say('OK', 'units', `${x.name} is ${commit.slice(0, 9)}'s own now (the old one → ${backup}/)`);
+  try { switchLink(ctx, commit); } catch (e) { undo(); throw e; }
+  // (also when this run had nothing to replace: one before it may have put the files and been cut off here)
+  ctx.sc('daemon-reload');
+  return undo;
+}
+
+/** keeper.toml stays when the release changes. A line that `commit`'s keeper does not know would keep it from starting: said before anything is changed. */
+function keeperFits(ctx, commit) {
+  let toml; try { toml = fs.readFileSync(ctx.p(`${ETC}/credentials/keeper.toml`), 'utf8'); } catch (e) { if (['ENOENT', 'EACCES'].includes(e.code)) return; throw e; }
+  const fit = keeperReportFits(toml, keeperKnows(path.join(releasesDir(ctx), commit, 'bin/frontier-keeper')));
+  if (fit?.level === 'FAIL') fail(`${commit.slice(0, 9)}: ${fit.why} (${ETC}/credentials/keeper.toml). Nothing was changed`);
+  if (fit) ctx.say('WARN', 'keeper.report', fit.why);
+}
 
 /** Point <root>/opt/wylls/current at releases/<commit> atomically (a new link renamed over the old one). */
 export function switchLink(ctx, commit) {
@@ -608,20 +727,46 @@ export function switchLink(ctx, commit) {
   fs.renameSync(tmp, link);
 }
 
+const HERALD = 'wylls-herald.service';
 /**
- * Restart the running units of RESTART_ORDER one at a time → {restarted: [...], failed: unit | null, journalBackup}.
+ * How long the herald may take to its first answer (s). As a rule it goes on from where it stopped and answers at once (0.1 s). One that cannot, on its first start
+ * with a history that was brought along or under a release that does not take the old state, goes through its whole store before it opens its port:
+ * 17 to 29 s for World 4's first 7,085 transactions on a busy Mac, 2026-12-27. More than four times that is waited for.
+ */
+export function heraldPatience(ctx) { let n = 0; try { n = JSON.parse(fs.readFileSync(ctx.p(`${HISTORY}/manifest.json`), 'utf8')).next_seq; } catch { /* an empty one */ } return 60 + Math.ceil(n / 100); }
+
+/** Does the herald that was just started answer? Asked for `waitS` seconds at most, and no longer than it runs. (A host without a HERALD_PORT: nothing to ask.) */
+function heraldAnswers(ctx, waitS) {
+  let port; try { port = parseEnv(fs.readFileSync(ctx.p(`${ETC}/world.env`), 'utf8')).HERALD_PORT; } catch { /* no settings */ }
+  if (!port) return true;
+  const url = `http://127.0.0.1:${servicePort(Number(port), { real: ctx.root === '/', portShift: ctx.o.portShift })}/h/status`;
+  const ask = `fetch('${url}', { signal: AbortSignal.timeout(5000) }).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))`;
+  for (let t = 0, n = 0; t <= waitS; n += 1) {
+    const began = ctx.now(); if ((ctx.o.spawn ?? spawnSync)(process.execPath, ['-e', ask]).status === 0) return true;
+    t += 2 + Math.floor((ctx.now() - began) / 1000); // (the pause below, and the question itself: one that is taken and never answered lasts 5 s)
+    if (ctx.sc('is-active', HERALD).status !== 0) return false;
+    if (!n) ctx.say('NOTE', 'restart', `${HERALD} does not answer yet. One that cannot go on from where it stopped goes through its whole history before it answers (${waitS} s at most)`);
+    ctx.sleep(2000);
+  }
+  return false;
+}
+
+/**
+ * Restart the running units of RESTART_ORDER one at a time (and one that died and waits for systemd's next start: it is meant to run) → {restarted: [...], failed: unit | null, journalBackup}.
  * `must`: units to bring up even when they are not running now (a rollback: the units the failed upgrade restarted,
- * one of which is dead; `reset-failed` first, in case it hit its start limit).
+ * one of which is dead; `reset-failed` first: an older unit may have hit its start limit).
  */
 function restartAll(ctx, { from, backupJournal, must = [] }) {
   const { o, say, sc } = ctx;
-  const waitS = Number(o.waitS ?? 60);
   const restarted = [];
   let journalBackup = null;
   for (const u of RESTART_ORDER) {
-    const active = sc('is-active', u);
+    const waitS = Number(o.waitS ?? (u === HERALD ? heraldPatience(ctx) : 60)), active = sc('is-active', u);
     if (active.status === null) { say('PLAN', 'restart', `${u}: restart if active, then wait until active (≤ ${waitS} s)`); continue; }
-    if (active.status !== 0 && !must.includes(u)) { say('NOTE', 'restart', `${u} is not running (${active.stdout || 'inactive'}): left alone`); continue; }
+    // (no service gives up, and its pause may be 5 minutes: left alone it would start on this release unseen, the keeper on the only copy of its journal)
+    const waits = active.stdout === 'activating';
+    if (waits) say('NOTE', 'restart', `${u} had died and waited for its next start`);
+    if (active.status !== 0 && !waits && !must.includes(u)) { const died = active.stdout === 'failed'; say(died ? 'WARN' : 'NOTE', 'restart', `${u} is not running (${active.stdout || 'inactive'}): left alone${died ? `. Nobody stopped it, it died: systemctl reset-failed ${u} && systemctl start ${u}` : ''}`); continue; }
     if (active.status !== 0) sc('reset-failed', u);
     if (u === 'wylls-keeper.service' && backupJournal) {
       sc('stop', u);
@@ -636,6 +781,8 @@ function restartAll(ctx, { from, backupJournal, must = [] }) {
     }
     // a unit that is "active" for a moment and then dies: look once more after the settle time
     if (ok) { ctx.sleep(Number(o.settleMs ?? 3000)); ok = sc('is-active', u).status === 0; }
+    // (the MCP server ends when it starts before the herald answers: a release that is all right would be taken back, and the one before it would fail in the same way)
+    if (ok && u === HERALD) ok = heraldAnswers(ctx, waitS);
     if (!ok) { say('FAIL', 'restart', `${u} did not come back within ${waitS} s (journalctl -u ${u} -n 200)`); return { restarted, failed: u, journalBackup }; }
     say('OK', 'restart', `${u} active`);
   }
@@ -665,18 +812,28 @@ export function activate(ctx) {
   if (v.problems.length) fail(`activate: the release does not match its SHA256SUMS (${v.problems.join('; ')}): not activated`);
   say('OK', 'activate.sums', `${v.files} files match SHA256SUMS`);
   const from = currentRelease(ctx);
-  if (from === commit) { say('NOTE', 'activate', `${commit.slice(0, 9)} is the current release already: nothing switched`); return { from, to: commit, switched: false, rolledBack: false }; }
+  if (from === commit) { say('NOTE', 'activate', `${commit.slice(0, 9)} is the current release already: nothing switched, nothing restarted (was an activate cut off after the switch? \`rollback\`, then activate again)`); return { from, to: commit, switched: false, rolledBack: false }; }
+  keeperFits(ctx, commit);
+  const other = filesFor(ctx, commit);
   if (ctx.dry) {
     say('PLAN', 'activate', `${OPT}/current: ${from ? from.slice(0, 9) : '(none)'} → ${commit.slice(0, 9)} (ln -sfn + rename), then restart in order: ${RESTART_ORDER.join(' → ')}`);
     return { from, to: commit, switched: false, dryRun: true };
   }
-  switchLink(ctx, commit);
+  const undo = changeRelease(ctx, commit, other);
   addHistory(ctx, { action: 'activate', from, to: commit });
   say('OK', 'activate', `${OPT}/current → releases/${commit}${from ? ` (was ${from.slice(0, 9)})` : ''}`);
   const r = restartAll(ctx, { from, backupJournal: !o.noJournalBackup });
   if (r.failed && from && !o.noAutoRollback) {
     say('WARN', 'activate', `${r.failed} failed on ${commit.slice(0, 9)}: rolling back to ${from.slice(0, 9)}`);
     switchLink(ctx, from);
+    let list = other.map((x) => x.name).join(', ');
+    try {
+      undo(); if (other.length) say('OK', 'units', `as they were: ${list}`);
+      const rest = leftBehind({ root: ctx.root, failed: prodOf(ctx, commit), back: prodOf(ctx, from) }); list = rest.map((x) => x.name).join(', ');
+      publicModes(() => putFiles(rest, { root: ctx.root, backup: ctx.p(`${ETC}/backup/${stampOf(ctx.now())}`) }));
+      if (rest.length) say('OK', 'units', `${from.slice(0, 9)}'s own again: ${list} (an earlier activate, cut off, had put them)`);
+    } catch (e) { say('FAIL', 'units', `could not be put back (${e.code ?? e.message}): ${list}. The old ones are in ${ETC}/backup/, the newest directory`); }
+    ctx.sc('daemon-reload');
     addHistory(ctx, { action: 'auto-rollback', from: commit, to: from, failed: r.failed, journalBackup: r.journalBackup });
     const back = restartAll(ctx, { from: commit, backupJournal: false, must: r.restarted });
     if (r.journalBackup) say('NOTE', 'keeper.journal', `the pre-upgrade journal is at ${r.journalBackup}; it was NOT restored (restoring forgets what the newer keeper sent: runbook §12)`);
@@ -701,8 +858,10 @@ export function rollback(ctx) {
   if (!fs.existsSync(rel)) fail(`rollback: ${OPT}/releases/${to} is not on disk any more`);
   const v = verifySums(rel, to);
   if (v.problems.length) fail(`rollback: the old release does not match its SHA256SUMS (${v.problems.join('; ')})`);
+  keeperFits(ctx, to);
+  const other = filesFor(ctx, to);
   if (ctx.dry) { say('PLAN', 'rollback', `${OPT}/current: ${cur ? cur.slice(0, 9) : '(none)'} → ${to.slice(0, 9)}, then restart in order`); return { from: cur, to, dryRun: true }; }
-  switchLink(ctx, to);
+  changeRelease(ctx, to, other);
   addHistory(ctx, { action: 'rollback', from: cur, to });
   say('OK', 'rollback', `${OPT}/current → releases/${to}${cur ? ` (was ${cur.slice(0, 9)})` : ''}`);
   // a unit the failed activate left dead (--no-auto-rollback) is brought up again on the old release
@@ -728,7 +887,7 @@ export function status(ctx) {
 
 const FLAGS = { '--root': 'root', '--world': 'world', '--systemctl': 'systemctl', '--commit': 'commit', '--release': 'release', '--to': 'to', '--repo': 'repo', '--out': 'out',
   '--artefact': 'artefact', '--node-tarball': 'nodeTarball', '--node-shasums': 'nodeShasums', '--cloudflared': 'cloudflared', '--cloudflared-sha256': 'cloudflaredSha256',
-  '--wait-s': 'waitS', '--templates': 'templates' };
+  '--wait-s': 'waitS', '--port-shift': 'portShift', '--templates': 'templates' };
 const BOOLS = { '--dry-run': 'dryRun', '--json': 'json', '--skip-npm': 'skipNpm', '--rpc-genesis': 'rpcGenesis', '--no-auto-rollback': 'noAutoRollback',
   '--no-journal-backup': 'noJournalBackup', '--any-arch': 'anyArch', '--any-node': 'anyNode' };
 export const COMMANDS = Object.freeze({ build, stage, install, preflight, activate, rollback, status });
@@ -745,10 +904,12 @@ export function parseArgs(argv) {
   }
   if (o.world !== undefined) { o.world = Number(o.world); if (!WORLDS[o.world]) fail('--world 3 or 4'); }
   if (o.waitS !== undefined && !(Number(o.waitS) >= 2 && Number(o.waitS) <= 600)) fail('--wait-s 2..600');
+  if (o.portShift !== undefined && (path.resolve(o.root ?? '/') === '/' || !(Number(o.portShift) > 0))) fail('--port-shift N is for a rehearsal under --root');
   return o;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+// (realpath: a server starts this through the link /opt/wylls/current, and import.meta.url is always the real path)
+if (process.argv[1] && [process.argv[1], realPath(process.argv[1])].some((p) => import.meta.url === pathToFileURL(p).href)) {
   let ctx = null;
   try {
     const o = parseArgs(process.argv.slice(2));
@@ -762,3 +923,4 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     process.exit(e.code === 'VPS_RELEASE' ? 2 : 3);
   }
 }
+function realPath(p) { try { return fs.realpathSync(p); } catch { return p; } }

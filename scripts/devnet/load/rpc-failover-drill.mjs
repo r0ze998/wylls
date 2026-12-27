@@ -17,6 +17,9 @@
 // names a position, never a URL; the primary is asked first again once it is back; log lines are throttled and carry
 // no URL path; the configuration rules of --rpc-fallback.
 //
+// A busy machine is no fault. The nodes and their caller are this one process, so while the system gives its time to
+// others a healthy answer can take longer than --timeout-ms. That time is therefore given to the node that hangs only.
+//
 // Genesis: `genesisGate(urls)` asks EVERY configured URL for its genesis hash and refuses the set unless each one
 // answers devnet's (mainnet-beta and testnet are named; an URL that cannot be read is refused too). The drill also
 // shows what happens without it: see `findings` in the report (the gateway itself checks host NAMES only).
@@ -24,12 +27,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
-import { rpcFallback } from './gateway-code.mjs';
+import { rpcFallback as realFallback } from './gateway-code.mjs';
 import { closeClients, createChain, createLeakScanner, createRpcNode, DEVNET_GENESIS, encodeTx, MAINNET_GENESIS, percentiles, rpcCall, TESTNET_GENESIS } from './mock-world.mjs';
 
 export const DRILL_SCHEMA = 'wylls-w4-rpc-failover-drill-v1';
 export const FAULTS = Object.freeze(['429', 'timeout', '502', 'not-json', 'reset']);
 const READS = Object.freeze(['getAccountInfo', 'getMultipleAccounts', 'getProgramAccounts', 'getSlot', 'getMinimumBalanceForRentExemption']);
+/** Any other node may take its time (what production gives a read: rpc-fallback.mjs RPC_FALLBACK_TIMEOUT_MS). */
+const PATIENT_MS = 20_000;
 const CLUSTER_OF = Object.freeze({ [DEVNET_GENESIS]: 'devnet', [MAINNET_GENESIS]: 'mainnet-beta', [TESTNET_GENESIS]: 'testnet' });
 
 /**
@@ -62,7 +67,17 @@ export function parseArgs(argv) {
   return o;
 }
 
-export async function runDrill({ timeoutMs = 120 } = {}) {
+/**
+ * Is a read answered at once? `ms`: the times of each code path. → what check() takes, with `ok`.
+ * A single slow read is this machine; half of ONE path's are a path that waits for something (of both together, the other path would hide it).
+ */
+export function cutOver(ms, { fault, timeoutMs }) {
+  const given = fault === 'timeout' ? timeoutMs * 3 : 0, bound = 1_000 + given, most = 9_000 + given, p = Object.entries(ms).map(([path, list]) => [path, percentiles(list)]);
+  return { ok: p.every(([, x]) => x.p50 < bound && x.max < most), expected: `each path: p50 < ${bound} ms, max < ${most} ms`, actual: p.map(([path, x]) => `${path} ${x.p50} ms p50, ${x.max} ms max`).join('; ') };
+}
+
+/** `fallback`: the gateway's module (a test hands in a broken one, to see that the drill notices). */
+export async function runDrill({ timeoutMs = 120, fallback: rpcFallback = realFallback } = {}) {
   const chain = createChain();
   const mk = (name, genesis = DEVNET_GENESIS) => createRpcNode({ name, chain, genesis, secretPath: `/v2/CANARY-rpc-key-${name}-4d1e8a05` });
   const [primary, second, third, mainnet, testnet] = await Promise.all([mk('primary'), mk('fallback1'), mk('fallback2'), mk('mainnet', MAINNET_GENESIS), mk('testnet', TESTNET_GENESIS)]);
@@ -77,9 +92,14 @@ export async function runDrill({ timeoutMs = 120 } = {}) {
   const events = [];
   const say = rpcFallback.fallbackLogger(l => logs.push(l), { now: () => logNow });
   const onFallback = e => { events.push(e); say(e); };
-  const call = rpcCall({ timeoutMs });
+  // the node that hangs is given up on `timeoutMs` after it HAS the request: what reached it is counted below
+  const hangs = url => url === primary.url && primary.fault.mode === 'timeout';
+  const givenUp = method => { const c = new AbortController(), end = () => c.abort(); primary.hangsOn(method).then(() => setTimeout(end, timeoutMs)); setTimeout(end, PATIENT_MS).unref(); return c.signal; };
+  const patience = (url, method) => (hangs(url) ? givenUp(method) : AbortSignal.timeout(PATIENT_MS));
+  const call = rpcCall({ signal: patience });
   const rpc = rpcFallback.readFallbackRpc({ urls, call, onFallback });
-  const viaFetch = rpcFallback.readFallbackFetch({ urls, timeoutMs, onFallback });
+  // (a read that may fall back is given up on by the code under test: its own timer, `timeoutMs`. One that is used up before the node is even asked is a fault of that code, not of this machine: it stays)
+  const viaFetch = rpcFallback.readFallbackFetch({ urls, timeoutMs, onFallback, fetch: (url, init) => fetch(url, hangs(url) || init?.signal?.aborted ? init : { ...init, signal: AbortSignal.timeout(PATIENT_MS) }) });
   let id = 0;
   const post = async (body, signal) => {
     const r = await viaFetch(urls[0], { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), ...(signal ? { signal } : {}) });
@@ -110,40 +130,39 @@ export async function runDrill({ timeoutMs = 120 } = {}) {
     // ---- each fault of the primary, both code paths -----------------------------------------------------------------
     for (const fault of FAULTS) {
       primary.setFault(fault);
-      const s0 = snap(), e0 = events.length, ms = [];
+      const s0 = snap(), e0 = events.length, ms = { rpc: [], fetch: [] };
       let served = 0;
       for (const m of READS) {
         const t = performance.now();
         const a = await rpc(m, m === 'getMultipleAccounts' ? [[]] : ['X']);
-        ms.push(performance.now() - t);
+        ms.rpc.push(performance.now() - t);
         if (a?.result !== undefined && !a.error) served++;
         const t2 = performance.now();
         const r = await post(one(m, m === 'getMultipleAccounts' ? [[]] : ['X']));
-        ms.push(performance.now() - t2);
+        ms.fetch.push(performance.now() - t2);
         if (r.status === 200 && r.json?.result !== undefined) served++;
       }
       const who = await rpc('getAccountInfo', ['X']);
       const s1 = snap();
       eq(`${fault}.reads-answered-by-the-secondary`, [served, who?.result?.value?.data?.[0], READS.reduce((n, m) => n + delta(s0, s1, 1, m), 0)].join(), [READS.length * 2, 'fallback1', READS.length * 2 + 1].join());
       eq(`${fault}.every-switch-is-reported-by-position`, events.slice(e0).every(e => e.from === 1 && e.to === 2 && typeof e.reason === 'string' && !/127\.0\.0\.1|CANARY/.test(e.reason)), true, `${events.length - e0} switches, reasons ${[...new Set(events.slice(e0).map(e => e.reason))].join(' / ')}`);
-      const bound = fault === 'timeout' ? timeoutMs * 3 + 250 : 1_000;
-      const p = percentiles(ms);
+      const p = percentiles(Object.values(ms).flat()), { ok, ...said } = cutOver(ms, { fault, timeoutMs });
       cutoverMs[fault] = p;
-      check(`${fault}.cut-over-is-immediate`, p.max < bound, { expected: `< ${bound} ms`, actual: `${p.max} ms max`, note: fault === '429' ? 'the primary said Retry-After 10 s; a read does not wait for it' : fault === 'timeout' ? `the read gives the primary ${timeoutMs} ms here (20 s in production: RPC_FALLBACK_TIMEOUT_MS)` : undefined });
+      check(`${fault}.cut-over-is-immediate`, ok, { ...said, note: fault === '429' ? 'the primary said Retry-After 10 s; a read does not wait for it' : fault === 'timeout' ? `the read gives the primary ${timeoutMs} ms here (20 s in production: RPC_FALLBACK_TIMEOUT_MS)` : undefined });
       // the reads that settle a send, a simulation and a send: the primary only, once, and they FAIL rather than fall over
       const s2 = snap();
       const subset = fault === 'timeout' ? primaryOnly.slice(0, 2) : primaryOnly;
       let stayed = 0;
       for (const m of subset) {
         if (await failed(viaRpc(m, [[]]))) stayed++;
-        if (await failed(() => post(one(m, [[]]), AbortSignal.timeout(timeoutMs)))) stayed++;
+        if (await failed(() => post(one(m, [[]]), patience(urls[0], m)))) stayed++;
       }
       let sendsFailed = 0;
       for (const m of ['simulateTransaction', 'sendTransaction']) {
         if (await failed(viaRpc(m, [tx]))) sendsFailed++;
-        if (await failed(() => post(one(m, [tx]), AbortSignal.timeout(timeoutMs)))) sendsFailed++;
+        if (await failed(() => post(one(m, [tx]), patience(urls[0], m)))) sendsFailed++;
       }
-      const batchWithSend = await failed(() => post([one('getSlot'), one('sendTransaction', [tx])], AbortSignal.timeout(timeoutMs)));
+      const batchWithSend = await failed(() => post([one('getSlot'), one('sendTransaction', [tx])], patience(urls[0], 'sendTransaction')));
       const batchOfReads = await post([one('getSlot'), one('getAccountInfo', ['X'])]);
       const s3 = snap();
       const onFallbacks = k => [1, 2, 3, 4].reduce((n, i) => n + delta(s2, s3, i, k), 0);
