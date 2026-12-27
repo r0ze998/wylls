@@ -1,0 +1,36 @@
+# Throwaway: is a half-done fold of keeper A the cause of the red p4, p6 and pend, and does the cure hold? This branch has no
+# pull request and is never merged. Read-only token, no secret; the tests make their keys in memory for a local chain, and
+# nothing leaves the machine.
+name: Lane 1 check (never merged)
+on:
+  push:
+    branches: ['claude/lane1-measure-*']
+permissions:
+  contents: read
+concurrency:
+  group: lane1-check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  fold:
+    name: a half-done fold, ${{ matrix.form }} the cure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        form: [before, after]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Free ports start at 49152 (the fixed ones of the tests lie below)
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="49152 65535"
+      - name: Rust toolchain
+        run: rustup toolchain install 1.95.0 --profile minimal
+      - name: Restore the crates main has downloaded
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: frontier-node-deps-${{ hashFiles('frontier-node/Cargo.lock', 'frontier-node/rust-toolchain.toml') }}
+      - name: Check
+        run: bash .github/lane1-check/run.sh ${{ matrix.form }}
