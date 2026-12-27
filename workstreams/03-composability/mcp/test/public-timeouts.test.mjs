@@ -59,7 +59,7 @@ test('T4 a connection that was answered early and stays silent is closed; one th
   const srv = createPublicServer((req, res) => {
     if (req.url === '/slow') { req.resume(); req.on('end', () => res.end('ok')); return; }
     res.writeHead(404).end('no'); req.on('data', () => {});
-  }, { stillMs: 700 });
+  }, { stillMs: 700, keepAliveTimeout: 1_000 });   // (Node 20.20, 22.23 and 24 close such a connection by their own limit for the next request, 5 s and one more: shorter here)
   await new Promise((resolve, reject) => { srv.once('error', reject); srv.listen(0, '127.0.0.1', () => { PORT = srv.address().port; resolve(); }); });
   const head = (path, length) => `POST ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: ${length}\r\n\r\n`, sleep = ms => new Promise(done => { setTimeout(done, ms); });
   /** One connection: a part, a pause, the next part, and then silence; what came back, and when the server closed it. */
