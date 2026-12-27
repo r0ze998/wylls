@@ -140,6 +140,33 @@ test('what the HUD covers: the strip above, the open drawer at the right, the sh
   assert.deepEqual(hudInsets(undefined), { top: 0, right: 0, bottom: 0, left: 0 }, 'no page: nothing is covered');
 });
 
+test('what the HUD covers: a drawer in the left corner counts at the left, with the bar and the dock stacked on it; what is left free is free', () => {
+  // the corner HUD (owner 2026-12-18): on a wide screen the drawer stands in the map's bottom-LEFT corner, and with a village
+  // or a host in hand the bar and the dock's strip stand on top of it. Boxes [left, top, right, bottom] as the page drew them
+  const at = ([left, top, right, bottom], more = {}) => ({ hidden: false, dataset: {}, ...more, getBoundingClientRect: () => ({ left, top, right, bottom, width: right - left, height: bottom - top }) });
+  const page = (w, h, { drawer, dock, bar, keys }) => {
+    const els = { 'frontier-map': at([0, 0, w, h]), topbar: at([0, 0, w, 52]), panel: at(drawer, { dataset: { drawer: 'open', doc: '' } }), hand: bar ? at(bar) : { hidden: true }, lenses: at(keys) };
+    return { getElementById: id => els[id] ?? null, querySelector: () => at(dock), defaultView: { innerWidth: w, innerHeight: h, getComputedStyle: () => ({ position: 'fixed', display: 'block', visibility: 'visible' }) } };
+  };
+  const shapes = [
+    // a village in hand: the bar and the strip on the drawer; beside the map's keys is more than above them, then above them
+    [1280, 800, { drawer: [12, 452, 372, 788], bar: [12, 266, 532, 444], dock: [24, 231, 250, 268], keys: [1020, 378, 1268, 414] }, { top: 52, right: 260, bottom: 0, left: 532 }],
+    [1440, 900, { drawer: [12, 510, 372, 888], bar: [12, 324, 532, 502], dock: [24, 289, 250, 326], keys: [1170, 668, 1428, 704] }, { top: 52, right: 0, bottom: 232, left: 532 }],
+    // a low window: the bar beside the drawer, along the foot
+    [1280, 720, { drawer: [12, 406, 372, 708], bar: [380, 530, 900, 708], dock: [392, 495, 618, 532], keys: [1010, 298, 1268, 334] }, { top: 52, right: 270, bottom: 225, left: 372 }],
+    // nothing in hand: the dock at the foot
+    [1280, 800, { drawer: [12, 452, 372, 788], dock: [553, 726, 919, 788], keys: [1020, 528, 1268, 564] }, { top: 52, right: 260, bottom: 74, left: 372 }],
+    // tablets: beside the column the keys leave no room; above them they do
+    [1024, 768, { drawer: [12, 433, 372, 756], bar: [12, 247, 532, 425], dock: [24, 212, 250, 249], keys: [764, 346, 1012, 382] }, { top: 52, right: 260, bottom: 0, left: 532 }],
+    [768, 1024, { drawer: [12, 582, 372, 1012], bar: [12, 396, 516, 574], dock: [24, 361, 250, 398], keys: [508, 602, 756, 638] }, { top: 52, right: 0, bottom: 422, left: 516 }],
+  ];
+  for (const [w, h, p, want] of shapes) {
+    const doc = page(w, h, p), f = freeCentre(doc), name = `${w}x${h}${p.bar ? ', a village in hand' : ''}`;
+    assert.deepEqual(hudInsets(doc), want, name);
+    for (const [k, b] of Object.entries(p)) assert.ok(f.x + f.width / 2 <= b[0] || f.x - f.width / 2 >= b[2] || f.y + f.height / 2 <= b[1] || f.y - f.height / 2 >= b[3], `${name}: the ${k} stands in the free part`);
+  }
+});
+
 test('the dock and the icon sprite: icon-and-label buttons, every icon a symbol of art/ui/icons.svg, no glyph as an icon', () => {
   const sprite = readFileSync(new URL('../../permutation-server/web/frontier/art/ui/icons.svg', import.meta.url), 'utf8');
   const symbols = [...sprite.matchAll(/<symbol id="([\w-]+)" viewBox="0 0 24 24">/g)].map(m => m[1]);

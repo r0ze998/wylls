@@ -877,7 +877,7 @@ export function keepState(el, render, scroller = el) {
 let settleAt = null, scrollGen = 0;
 function settleSoon() {
   if (settleAt !== null || !_G.requestAnimationFrame) return;
-  settleAt = _G.requestAnimationFrame(() => { settleAt = null; try { settleRows(); paintVillagePics(); } catch { /* a page without the drawer */ } });
+  settleAt = _G.requestAnimationFrame(() => { settleAt = null; try { marchCard.settleForecast($('panel'), settleRows); paintVillagePics(); } catch { /* a page without the drawer */ } });
 }
 _G.addEventListener?.('resize', settleSoon);
 /** The phone sheet (screens/shell.mjs `mountSheet`): `{set, state}` or null. */
@@ -1572,9 +1572,9 @@ function showMilestone() {
   mileNow = m;
   setHtml(el, milestones.renderBanner(m, FS.citizen?.faction));
   el.hidden = false;
-  // a phone: the line stands just above the sheet (never over the map's buttons) and leaves after about four seconds or at the first touch
+  // a phone: the line stands just above the sheet (placeMilestone) and leaves after about four seconds or at the first touch
   const small = phone();
-  if (small) { const top = $('panel')?.getBoundingClientRect?.().top; if (Number.isFinite(top)) el.style.setProperty('--foot', `${Math.max(0, Math.round((_G.innerHeight ?? 0) - top + 8))}px`); }
+  placeMilestone();
   mileAt = Date.now();
   // (fix-lp87, LP87-9: while the turn's banner plays the milestone steps back — frontier.css —; one that opens under it
   //  gets that time back, so a phone's 4.2 s line is read whole)
@@ -1582,6 +1582,19 @@ function showMilestone() {
   mileTimer = setTimeout(closeMilestone, (small ? MILE_PHONE_MS : milestones.BANNER_MS) + (underToll ? Math.round((TOLL_BANNER_AT + TOLL_BANNER_SECS) * 1000) : 0));
   mileEnd = mileAt + (small ? MILE_PHONE_MS : milestones.BANNER_MS) + (underToll ? TOLL_MS : 0);
   publishNoGo();
+}
+/**
+ * A phone's line of a milestone stands just above the sheet. A village or a host in hand puts the sheet away, its box all zeros:
+ * the line stood above the TOP of the screen then, read by nobody. So: no sheet, then above the bar, or above a pick's own strip
+ * when the bar is folded; with a card of the bar open over the bar, the card whole; else above the tabs. A line taller than the
+ * room left begins at the top of the screen. (measureHand asks again: the bar grows at the very toll that brings the line)
+ */
+function placeMilestone() {
+  const el = $('mile-banner');
+  if (!el || el.hidden || !phone()) return;
+  const at = id => { const r = $(id)?.getBoundingClientRect?.(); return r?.height > 0 ? r.top : 0; };
+  const bar = at('hand'), card = at('hand-pop'), top = at('panel') || (bar && card ? 0 : bar || card) || at('tabs');
+  if (top) el.style.setProperty('--foot', `${Math.round(_G.innerHeight - Math.max(top, el.offsetHeight + 16)) + 8}px`);
 }
 /** How many tokens the resource strip has room for at the width it was last measured at (renderHudTick). */
 let stripFit = { w: 0, max: 8 };
@@ -2129,6 +2142,7 @@ function measureHand() {
   set('--hand-h', `${Math.round(handEl.offsetHeight || 0)}px`);
   set('--hand-l', `${Math.round(r.left)}px`);
   set('--hand-t', `${Math.round(r.top)}px`);
+  placeMilestone();
 }
 _G.addEventListener?.('resize', () => { measureHand(); setTimeout(measureHand, 260); });
 /** The fan's seven places on an arc over the village (degrees from the right, counter-clockwise; px from the village). */
@@ -2274,7 +2288,7 @@ function clearOfCard(at) {
   // the room a banner's land takes round its tile on screen (a tile and a half each way, the board is flattened), and the box it must lie in
   const rx = RADIUS * 2.7 * zoom, ry = RADIUS * 2.0 * zoom;
   const top = cv.top + (ins.top ?? 0) + (narrow ? 100 : 40), bottom = Math.min(k.top, cv.bottom - (ins.bottom ?? 0)) - 24;
-  const left = cv.left + (narrow ? 8 : (ins.left ?? 0) + 240), right = cv.left + size.width - (narrow ? 8 : (ins.right ?? 0) + 340);
+  const left = cv.left + (narrow ? 8 : Math.max(ins.left ?? 0, 240)), right = cv.left + size.width - (narrow ? 8 : Math.max(ins.right ?? 0, 340));
   const p = mapRef.project(c.x, c.y);
   const fits = zoom === mapRef.view.zoom && p.x - rx >= left && p.x + rx <= right && p.y - ry >= top && p.y + ry <= bottom;
   if (fits) return;
@@ -2317,7 +2331,7 @@ function selectHost(row, { fly = false } = {}) {
   if (fly && mapRef) {
     // (only when it is not in the picture already: a host that is in sight is not flown to)
     const c = (x => project(x.q, x.r))(tileHex(row.p, row.q, row.tile)), at = mapRef.project(c.x, c.y, { logical: true }), size = mapRef.size(), ins = hudInsets();
-    const seen = FS.view.lod === 'tile' && at.x > 80 && at.x < size.width - ins.right - 80 && at.y > ins.top + 80 && at.y < size.height - ins.bottom - 120;
+    const seen = FS.view.lod === 'tile' && at.x > ins.left + 80 && at.x < size.width - ins.right - 80 && at.y > ins.top + 80 && at.y < size.height - ins.bottom - 120;
     if (!seen) { camKeep.touch(); mapRef.flyTo({ p: row.p, q: row.q, tile: row.tile, zoom: Math.max(mapRef.view.zoom, 1.0) }); }
   }
   wantProvince(row.p, row.q, () => { mapRef?.invalidate(); invalidate('panel'); });
@@ -2338,7 +2352,7 @@ function selectVillage(i, pop = null) {
   FS.inspectOpen = false; FS.explore = null; FS.mapNote = null; FS.actor = null; FS.tab = 'map'; FS.report = null; FS.practice = null; FS.guideOpen = false; FS.todoOpen = false;
   if (mapRef) {
     const c = (x => project(x.q, x.r))(tileHex(h.p, h.q, h.tile)), at = mapRef.project(c.x, c.y, { logical: true }), size = mapRef.size(), ins = hudInsets();
-    const seen = FS.view.lod === 'tile' && at.x > 320 && at.x < size.width - ins.right - 320 && at.y > ins.top + 240 && at.y < size.height - ins.bottom - 240;
+    const seen = FS.view.lod === 'tile' && at.x > ins.left + 320 && at.x < size.width - ins.right - 320 && at.y > ins.top + 240 && at.y < size.height - ins.bottom - 240;
     if (!seen) { camKeep.touch(); mapRef.flyTo({ p: h.p, q: h.q, tile: h.tile, zoom: Math.max(mapRef.view.zoom, 1.0) }); }
   }
   if (pop) setPop(pop); else invalidate('map', 'panel', 'tabs', 'rail');

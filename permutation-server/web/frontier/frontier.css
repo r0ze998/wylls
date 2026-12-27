@@ -778,8 +778,21 @@ body[data-stage="none"] :is(.lenses, .map-btn[data-map="home"]) { display: none;
   .toast-x { width: var(--target); height: var(--target); margin: -6px -6px 0 0; }
   .plate-pip { min-width: var(--target); height: var(--target); border-radius: 9px; }
   .plate-pips { position: static; margin: 0 4px 0 0; }
-  /* the leader's line (a milestone) stands just above the sheet, never over the map's buttons (app.mjs sets --foot) */
+  /* the leader's line (a milestone) stands just above the sheet, or above the bar of what is in hand (app.mjs placeMilestone sets
+     --foot). It lies on the map until it leaves (4.2 s, or the first touch), so it is no taller than its words: they run on as they
+     are written — the title, what is said and who says it, the next goal on a line of its own (as a grid the <br> was an empty row) */
   #mile-banner { top: auto; bottom: var(--foot, calc(var(--tabs) + var(--peek) + 8px)); width: calc(100vw - 16px); }
+  #mile-banner .mile-text { display: block; }
+  #mile-banner .mile-title { display: block; margin: 0 0 2px; }
+  #mile-banner .mile-text > .muted { display: inline-block; }
+}
+/* … and on a low screen the leader beside it stands smaller, which leaves the words more width: the first host's line at
+   360x640 in English was 246 px high, all of the map between the dial and the bar */
+@media (max-width: 759px) and (max-height: 700px) {
+  #mile-banner { padding: 8px 8px 8px 12px; }
+  #mile-banner .mile-inner { gap: 8px; }
+  #mile-banner .mile-fig { margin-bottom: -10px; }
+  #mile-banner .lfig { height: 56px; }
 }
 /* (typography-2, owner Q-TP2-1 (b) 12-05: a phone held sideways — 667x375 — has no room for the larger face: at 88 px it
    stood over the goal card (race-side-check R4, the card over no control). There the face keeps 72 px and leaves out

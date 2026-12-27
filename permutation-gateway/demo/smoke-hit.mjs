@@ -124,9 +124,27 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
   page.on('pageerror', e => problems.push(`page error: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
   let pillSeen = 0;
+  // (The page gives a new notice its place in the frame after it came, and looks for free map for the Travelers button at most
+  //  every 200 ms — src/phonelayout.mjs placeNotices, src/travelhud.mjs placeList. A reading that falls between the two finds
+  //  the button under what is about to go: the turn's summary at @12,136 in one run of many. That moment is no covered button,
+  //  and it is not passed over either: the button is read again until it has been free for FREE ms in a row, which is longer
+  //  than the page's own look (one free moment is not enough: a button that is covered again and again has those too), and the
+  //  line says what lay over it and how long. Still or again under something after PASSING ms: red, as before.)
+  const PASSING = 1000, FREE = 300;
+  const passing = async first => {
+    if (!first.startsWith('under')) return first;
+    const from = Date.now(); let self = first, free = 0;
+    for (;;) {
+      await sleep(40); self = (await page.evaluate(probe, [])).self; const t = Date.now();
+      if (self.startsWith('under')) { free = 0; if (t - from >= PASSING) break; } else if (t - (free ||= t) >= FREE) break;
+    }
+    say(`     [${TAG}] the Travelers button was ${first} when it was read; ${free ? `free ${free - from} ms later or sooner, and it stayed so` : `still or again after ${Date.now() - from} ms`}: ${self}`);
+    return self;
+  };
   const screen = async (label, named = [], { pill = null } = {}) => {
     await sleep(900);   // (the demo's overlays are placed on the next frame / poll; sheets slide in)
     const r = await page.evaluate(probe, named);
+    r.self = await passing(r.self);
     if (opt.shots) await page.screenshot({ path: `${opt.shots}/hit-${view}-${lang}-${label.replace(/\W+/g, '-')}.png` });
     check(r.covered.length === 0, `${label}: no control of ${r.n} under a demo overlay${r.covered.length ? `: ${r.covered.slice(0, 6).join(' | ')}` : ''} (Travelers ${r.self})`);
     for (const p of r.primary) check(p.ok, `${label}: ${p.sel} answers a tap at its centre${p.ok ? '' : ` (${p.why})`}`);
@@ -134,7 +152,8 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     if (r.self.startsWith('pressable')) pillSeen++;
     if (pill) check(r.self.startsWith('pressable'), `${label}: the Travelers button is there (${r.self})`);
   };
-  const press = async (sel, ms = 8000) => { const l = page.locator(sel).first(); try { await l.waitFor({ state: 'visible', timeout: ms }); if (touch) await l.tap({ timeout: 3000 }); else await l.click({ timeout: 3000 }); return true; } catch { return false; } };
+  let covered = false;   // (the last press was not made because something lay over the control)
+  const press = async (sel, ms = 8000) => { const l = page.locator(sel).first(); covered = false; try { await l.waitFor({ state: 'visible', timeout: ms }); if (touch) await l.tap({ timeout: 3000 }); else await l.click({ timeout: 3000 }); return true; } catch (e) { covered = /intercepts pointer events/.test(e.message); return false; } };
   const world = () => page.evaluate(async () => (await globalThis.__wyllsDemo.world()).summary());
   const skip = async n => { for (let i = 0; i < n; i++) { await page.evaluate(() => globalThis.__wyllsDemo.skip(11_000)); await sleep(1300); } };
   const tab = async t => { const is = await page.evaluate(n => globalThis.__wyllsDemo.modules['fstate.mjs']?.FS?.tab === n && document.getElementById('panel')?.dataset.drawer === 'open', t); if (!is) await press(`#tabs [data-tab="${t}"]`); await sleep(400); };
@@ -215,7 +234,10 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     check(!!host, `a host is formed (${host?.troops})`);
     for (let i = 0; i < 8; i++) { const w = await world(), h = w.me.hosts[0]; if (h && h.state === 1 && h.readyBell < w.turn) break; await skip(1); }
     if (await page.locator('.hand-pop .pop-x').count()) await press('.hand-pop .pop-x', 1500);
-    if (await page.locator(`.hand [data-act="hand-host"][data-host="${host?.id}"]`).count()) await press(`.hand [data-act="hand-host"][data-host="${host?.id}"]`, 4000);
+    // (a slow page writes its bar anew while Playwright waits for the button to stand still, until Playwright gives up: press()
+    //  says false, nothing was pressed, and it is tried again — a person's press is safe there, app.mjs `handPress`. A press
+    //  that was made is never repeated, nor one that something lay over: what came of it is looked at)
+    for (let i = 0; i < 4 && !(await page.locator('.hand-march').count()) && !(await press(`.hand [data-act="hand-host"][data-host="${host?.id}"]`, 4000)) && !covered; i++) await sleep(300);
     await screen('host card', HOST, { pill: true });
     await dump();
     for (let i = 0; i < 4 && !(await page.locator('.hand-pop .pop-x').count()); i++) { await press('.hand-march', 3000); await sleep(1200); }
