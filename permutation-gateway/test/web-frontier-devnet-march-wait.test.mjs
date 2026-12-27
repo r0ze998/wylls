@@ -12,7 +12,8 @@ import { setLang, L } from '../../permutation-server/web/lang.mjs';
 import { hostId } from '../../permutation-server/web/frontier/faddr.mjs';
 import { baseProduction } from '../../permutation-server/web/frontier/fland.mjs';
 import { KEEP_4_M1, STANDINGS_BEFORE, keepAt, recordAt } from '../../permutation-server/web/frontier/hud/handdemo-data.mjs';
-import { render as marchCard } from '../../permutation-server/web/frontier/hud/marchcard.mjs';
+import { render as marchCard, settleForecast } from '../../permutation-server/web/frontier/hud/marchcard.mjs';
+import { forecastKey } from '../../permutation-server/web/frontier/hud/forecast.mjs';
 import * as P from '../../permutation-server/web/frontier/flocalplay-pending.mjs';
 import { tipOptions } from '../../permutation-server/web/frontier/fmarch.mjs';
 afterEach(() => setLang('ja'));
@@ -119,4 +120,51 @@ test('JA/EN: the devnet waiting texts', () => {
     L`この州の決着の読み取りが ${3} ターン遅れています（世界の進行とこのページの読み取り先が追いつくのを待っています）。送信待ちはそのまま続け、州が追いつき次第${L`この命令`}を1回だけ送ります。そのときウォレットが署名を求めます。押し直す必要はありません（取り消せます）。`];
   for (const x of en) { assert.doesNotMatch(x, CJK, x); assert.doesNotMatch(x, BANNED_EN, x); }
   assert.match(en[1], /until turn 14/); assert.match(en[2], /3 behind/);
+});
+
+test('what the attack would leave stands in the foot beside the seal, in both languages, an estimate as one; without a forecast nothing is said', () => {
+  const s = valid(fs({ extra: DEVNET })), c = s.compose;
+  // (a host of another nation stands on the goal: with nobody there the outlook has no forecast cell, and the foot no words)
+  assert.doesNotMatch(String(marchCard({ ...s, compose: { ...c, forecast: { ok: true, runs: 12, troops: { min: 500, max: 500, start: 500 }, fates: { Stays: 12 }, key: forecastKey(c) } } })), /mo-fc|残る兵 500|os-left|order-left/);
+  s.provinces.set('4,-1', { province: { p: 4, q: -1, resolvedNext: 10, sites: [], siteMirror: [], camp: { state: 0, tile: 0, troops: 0 }, entries: [entry({ id: hostId({ p: 4, q: -1, site: 1, gen: 0, seq: 1 }), tile: c.dest.tile, faction: 5, troops: 100000 })], ticketCohorts: [] } });
+  const fc = { ok: true, runs: 12, troops: { min: 30, max: 45, start: 500 }, fates: { Stays: 2, Withdrew: 10 }, key: forecastKey(c) };
+  const row = f => /<button type="button" class="order-sum"[\s\S]*?<\/button>/.exec(footer(String(marchCard({ ...s, compose: { ...c, forecast: f } }))))?.[0] ?? '';
+  const sum = f => row(f).replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() || null, spoken = f => /aria-label="([^"]*)"/.exec(row(f))?.[1];
+  assert.match(sum(fc), /\S 予測 残る兵 30〜45$/, 'under the outlook\'s own label: a forecast is never read as a result'); assert.match(spoken(fc), /、構えは[^、]+、予測 残る兵 30〜45$/, 'the row is read out by its label: the label says it too');
+  // (a castle out of sight: only its garrison was counted; the outlook marks that an estimate, owner Q-LP70-2 (a), and so does this line)
+  const est = { ...fc, estimate: true }; assert.match(sum(est), /\S 予測（推定） 残る兵 30〜45$/); assert.match(spoken(est), /、予測（推定） 残る兵 30〜45$/);
+  for (const f of [null, { ...fc, key: 'another order' }, { ...fc, ok: false, why: 'OutOfSight' }]) { assert.match(row(f), /class="os-part"/, 'the row itself is there'); assert.doesNotMatch(footer(String(marchCard({ ...s, compose: { ...c, forecast: f } }))), /予測|残る兵|推定|os-left|order-left/, JSON.stringify(f)); }
+  setLang('en'); assert.match(sum(fc), /[a-z] Forecast 30–45 troops left$/); assert.match(sum(est), /[a-z] Forecast \(estimate\) 30–45 troops left$/); assert.match(spoken(est), /, Forecast \(estimate\) 30–45 troops left$/); for (const x of [sum(fc), sum(est), spoken(est)]) assert.doesNotMatch(x, CJK);
+});
+
+test('the words stand on the screen once: the foot has them where the outlook\'s own are below the fold, asked of the card as it stands without the foot\'s words', () => {
+  // a panel as the page has one: the body is `tall` px high, `low` px while the foot has the words, 0 in a folded sheet; the outlook's words end at `end`
+  const ask = ({ end, tall, low = tall, was, scrolled = 0 }) => { const did = [], panel = { dataset: was === undefined ? {} : { low: String(was) } };
+    const body = { get clientHeight() { return String(panel.dataset.low) === 'true' ? low : tall; }, scrollTop: scrolled };
+    panel.querySelector = q => (did.push(q), end === undefined ? null : { offsetTop: Math.max(0, end - 19), offsetHeight: end ? 19 : 0, closest: s => (did.push(s), body) });
+    settleForecast(panel, () => { did.push(`rows ${panel.dataset.low}`); if (scrolled) body.scrollTop = Math.min(body.scrollTop, 500 - body.clientHeight); }); return { did, low: panel.dataset.low, at: body.scrollTop }; };
+  const seen = ['.mo-fc .mo-v', '.order-body', 'rows false'];
+  assert.deepEqual(ask({ end: 119, tall: 163 }), { did: seen, low: false, at: 0 }, 'in sight: the outlook says it');
+  assert.deepEqual(ask({ end: 119, tall: 106 }), { did: [...seen, 'rows true'], low: true, at: 0 }, 'below the fold: the foot does, and the rows are settled again');
+  assert.equal(ask({ end: 164, tall: 163 }).low, false, 'down to the last pixel, and the one that rounding takes: in sight'); assert.equal(ask({ end: 165, tall: 163 }).low, true);
+  assert.equal(ask({ end: 0, tall: 0 }).low, true, 'a folded sheet has no body: the foot does');
+  // (360 x 800 in English: 376 px with the words in the foot, 408 without. Asked of the card as it stood, the last answer decided, and they stood there twice)
+  for (const was of [undefined, false, true]) assert.equal(ask({ end: 376, tall: 408, low: 376, was }).low, false, `the last answer was ${was}`);
+  assert.equal(ask({ end: 119, tall: 106, low: 77, scrolled: 423 }).at, 423, 'a body scrolled to its end stays there');
+  assert.deepEqual(ask({ was: true }), { did: ['.mo-fc .mo-v', 'rows true'], low: 'true', at: 0 }, 'no forecast in the drawer: only its rows are settled'); let ran = 0; settleForecast(null, () => { ran += 1; }); assert.equal(ran, 1, 'a page without the drawer');
+  // the page asks after each draw, resize and move of the sheet
+  assert.match(/function settleSoon\(\) \{[\s\S]*?\n\}/.exec(src('app.mjs'))[0], /marchCard\.settleForecast\(\$\('panel'\), settleRows\)/);
+  const s = valid(fs({ extra: DEVNET })); s.compose.forecast = { ok: true, runs: 12, troops: { min: 30, max: 45, start: 500 }, fates: { Withdrew: 12 }, key: forecastKey(s.compose) };
+  s.provinces.set('4,-1', { province: { p: 4, q: -1, resolvedNext: 10, sites: [], siteMirror: [], camp: { state: 0, tile: 0, troops: 0 }, entries: [entry({ id: hostId({ p: 4, q: -1, site: 1, gen: 0, seq: 1 }), tile: s.compose.dest.tile, faction: 5, troops: 100000 })], ticketCohorts: [] } });
+  const html = String(marchCard(s)); assert.match(html, /<div class="mo-cell mo-fc">(?:(?!<\/div>)[\s\S])*<strong class="mo-v">残る兵 30〜45<\/strong>/);
+  // …and its rules read the answer. The foot has the words twice in its markup, and one of them stands: a part of the summary row (a folded sheet, a desktop's drawer), or a line of its own where the row does not stand (an open sheet, a phone held sideways)
+  assert.match(footer(html), /<\/button><p class="order-left"><span class="state-tag state-forecast">予測<\/span><span>残る兵 30〜45<\/span><\/p>/);
+  const css = src('uplift.css').replace(/\/\*[\s\S]*?\*\//g, ''), rules = re => [...css.matchAll(re)].map(m => m[1].trim());
+  assert.deepEqual(rules(/\n *([^{}\n]*\.order-left) \{ display: (?:flex|none);/g), ['.order-foot > .order-left', '.panel[data-low="true"]:not([data-sheet="peek"]) .order-foot > .order-left', '.panel[data-low="true"] .order-foot > .order-left'], 'away, but for an open sheet and a phone held sideways while the words are low');
+  assert.deepEqual(rules(/\n *([^{}\n]*\.(?:order-sum|os-left)[^{}\n]*)\{ display: [a-z]+; \}/g), ['.panel:not([data-sheet="peek"]) .order-foot .order-sum:not(.order-sum-empty)', '.panel[data-low="false"] .order-foot .os-left', '.order-foot .order-sum'], 'the row is away in those two, its part where the words are in sight');
+  // (what is moved together to make room for the words is moved for them alone: with the outlook in sight the order stands as it did before the foot had them.
+  //  The one rule that does not ask: how high a half-open sheet may stand in a window too low for any outlook)
+  const room = rules(/([^{}\n]*:has\(\.order-left\)[^{}\n]*)\{/g); assert.ok(room.length > 14, `${room.length} rules`);
+  assert.deepEqual(room.filter(r => !r.startsWith('.panel[data-low="true"]')), ['.panel[data-sheet="half"]:has(.order-left)']); assert.match(css, /\n@media \(max-width: 759px\) and \(max-height: 359px\) \{ \.panel\[data-sheet="half"\]:has\(\.order-left\) \{/);
+  for (const c of ['order-sum', 'os-left', 'order-left', 'order-irrev', 'order-devnet-rule', 'order-local-rule', 'order-acts', 'mc-dest', 'c-label']) assert.match(html, new RegExp(`class="[^"]*(?<![\\w-])${c}(?![\\w-])`), `${c}: a name those rules read`);
 });

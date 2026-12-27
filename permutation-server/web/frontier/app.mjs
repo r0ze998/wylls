@@ -877,7 +877,7 @@ export function keepState(el, render, scroller = el) {
 let settleAt = null, scrollGen = 0;
 function settleSoon() {
   if (settleAt !== null || !_G.requestAnimationFrame) return;
-  settleAt = _G.requestAnimationFrame(() => { settleAt = null; try { settleRows(); paintVillagePics(); } catch { /* a page without the drawer */ } });
+  settleAt = _G.requestAnimationFrame(() => { settleAt = null; try { marchCard.settleForecast($('panel'), settleRows); paintVillagePics(); } catch { /* a page without the drawer */ } });
 }
 _G.addEventListener?.('resize', settleSoon);
 /** The phone sheet (screens/shell.mjs `mountSheet`): `{set, state}` or null. */
