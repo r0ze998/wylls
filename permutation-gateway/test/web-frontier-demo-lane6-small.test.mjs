@@ -32,6 +32,7 @@ import * as GOAL from '../demo/src/goalhud.mjs';
 import { lateWords } from '../demo/src/goalwords-late.mjs';
 import * as NEXT from '../demo/src/nextbtn.mjs';
 import * as PACT from '../demo/src/warpact-hud.mjs';
+import { drawerOf } from '../../permutation-server/web/frontier/hud/drawer.mjs';
 import * as FLASH from '../demo/src/pathexplore.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8'), app = src('../../permutation-server/web/frontier/app.mjs');
@@ -90,14 +91,17 @@ test('the keys and the page\'s own presses are taken at once; a press is judged 
 });
 
 /** app.mjs `selectVillage`, cut out of the file and run on `FS` with the real bar (hud/subject.mjs) and stand-ins for the rest; `did`: what it called. */
-function villages(FS, { proto = false } = {}) {
+function villages(FS, { proto = false, phone = false } = {}) {
   const from = app.indexOf('function selectVillage(i, pop = null) {'), code = app.slice(from, app.indexOf('/** The next (dir +1)', from)), did = [];
   assert.ok(from > 0 && code.length > 800 && code.length < 4_000);
   const say = name => (...a) => { did.push(a.length ? `${name} ${a.filter(x => typeof x === 'string').join()}`.trim() : name); };
   const map = { project: () => ({ x: -9, y: -9 }), size: () => ({ width: 390, height: 844 }), view: { zoom: 1 }, flyTo: say('flyTo') };
-  const env = { FS: Object.assign(FS, proto ? { proto: {} } : {}), hand, deafen: say('deafen'), clearInspection() {}, clearOutbound() {}, endPick: say('endPick'), clearWideSelect() {}, mapRef: map, project: () => ({ x: 0, y: 0 }), tileHex: () => ({ q: 0, r: 0 }),
+  const bar = app.slice(app.indexOf('function handNow() {'), app.indexOf("/** When the selected keep's record", app.indexOf('function handNow() {')));
+  const env = { FS: Object.assign(FS, proto ? { proto: {} } : {}), hand: { ...hand, handModel: () => ({ pop: FS.hand?.pop ?? null }) }, phone: () => phone, titleUp: () => false, drawerOf, deafen: say('deafen'),
+    ackHomeGrant: () => { const h = FS.homeGrant ?? null; if (h) { FS.homeGrant = null; did.push('welcome read'); } return h; }, clearInspection() {}, clearOutbound() {}, endPick: say('endPick'), clearWideSelect() {}, mapRef: map, project: () => ({ x: 0, y: 0 }), tileHex: () => ({ q: 0, r: 0 }),
     hudInsets: () => ({ right: 0, top: 0, bottom: 0 }), camKeep: { touch() {} }, setPop: p => { did.push(`setPop ${p}`); FS.hand = { ...FS.hand, pop: p }; }, invalidate() { did.push('drawn'); } };
-  return { did, select: new Function(...Object.keys(env), `${code}; return selectVillage;`)(...Object.values(env)) };
+  assert.ok(bar.length > 200 && bar.length < 1_000);
+  return { did, ...new Function(...Object.keys(env), `${bar}; ${code}; return { select: selectVillage, handNow };`)(...Object.values(env)) };
 }
 const HOME = { p: 2, q: 0, tile: 30, site: 3, gen: 1 }, FARM = { p: 3, q: 0, tile: 12, site: 1, gen: 1 };
 const store = x => ({ mode: 'play', tab: 'map', holdings: [HOME, FARM], provinces: new Map(), activeHolding: 0, view: { lod: 'tile' }, selected: { kind: 'tile', p: 2, q: 0, idx: 30 }, ...x });
@@ -110,6 +114,23 @@ test('every way to the troops\' cards goes deaf for the second tap; the building
   const body = (head, end) => app.slice(app.indexOf(head), app.indexOf(end, app.indexOf(head)));
   assert.match(body("  'next-army': d => {", '\n  },'), /selectVillage\(hi, .*'muster' : 'train'\)/);
   assert.match(app, /const deafen = makeDeafness\(_G, GHOST_CLICK_MS\);/); assert.match(app, /const GHOST_CLICK_MS = 450;/);
+});
+
+test('a phone\'s first golden button: the first village\'s welcome has the foot of the screen, no card is drawn under it; the card asked for puts it away for good and stands, deaf for the second tap', () => {
+  const met = x => store({ hand: null, selected: null, homeGrant: { ...HOME, state: 2 }, ...x });
+  for (const pop of ['build', 'train', 'muster']) {
+    const FS = met(), v = villages(FS, { phone: true });
+    assert.equal(drawerOf(FS).kind, 'home'); assert.equal(v.handNow(), null);
+    assert.equal(v.select(0, pop), true);
+    assert.deepEqual([FS.homeGrant, drawerOf(FS), v.handNow()], [null, null, { pop }], pop); assert.deepEqual(v.did.slice(0, 2), ['welcome read', 'deafen']); assert.equal(v.did.filter(x => x === 'deafen').length, 1);
+    // … asked for again: no welcome is left to put away; the building card takes the next press, as before
+    v.did.length = 0; v.select(0, pop); assert.deepEqual(v.did.filter(x => /welcome|deafen/.test(x)), pop === 'build' ? [] : ['deafen']);
+  }
+  // a wide window has room for both: the welcome stays beside the card; and on a phone it stays when no card is asked for
+  for (const [phone, pop] of [[false, 'build'], [false, 'train'], [true, null]]) { const FS = met(), v = villages(FS, { phone }); v.select(0, pop); assert.equal(drawerOf(FS).kind, 'home'); assert.ok(!v.did.includes('welcome read')); if (!phone) assert.deepEqual(v.handNow(), { pop }); }
+  // the ways of a phone's golden button, and World 4's
+  const body = head => app.slice(app.indexOf(head), app.indexOf('\n  },', app.indexOf(head)));
+  assert.match(app, /if \(g\.kind === 'build'\) \{ selectVillage\(hi, 'build'\); return; \}/); assert.match(body("  'village-build': d => {"), /selectVillage\(.*, 'build'\);/); assert.match(body("  'cg-go': d => {"), /selectVillage\(hi, d\.pop\);/);
 });
 
 // ------------------------------------------------------------------ 2: the choice on the card

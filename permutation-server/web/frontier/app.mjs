@@ -2350,7 +2350,11 @@ function selectVillage(i, pop = null) {
   // (lane6, verify 2026-12-27: a card whose button orders and pays takes no second press of the same tap; asked for again while it
   //  stands open for this village, it stays as it is — the kind, the number and the place chosen on it were gone)
   const pays = !!pop && pop !== 'build', stands = pays && hand.cardStands(FS, h, pop);
-  if (pays) deafen();
+  // (2026-12-28) on a phone the first village's welcome has the foot of the screen and no card is drawn while it stands (handNow): a
+  //  newcomer's first golden button opened nothing. A card asked for puts it away for good, as its own button and its × do; the card
+  //  comes up under the finger, so here the card of buildings too takes no second press of the same tap
+  const met = !!pop && phone() && ackHomeGrant();
+  if (pays || met) deafen();
   clearInspection(FS); clearOutbound(FS);
   if (!stands) endPick();
   clearWideSelect(FS);   // (a legacy village chosen: the wide card leaves the village screen)
