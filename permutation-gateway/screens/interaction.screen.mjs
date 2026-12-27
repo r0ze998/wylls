@@ -1502,6 +1502,8 @@ test('the banner prototype on a phone: no card of the hand reaches the label or 
   assert.match(lines.text, /旗のガイド（試作） 2\/6\s*軍勢を編成する\s*編成する/);
   // ---- the tallest card of the hand, the training card: it stops under the guide's line, and the label is in sight
   // (the bar's buttons step aside while a place for the new host is chosen on the board: that card is put away first)
+  // (and a card the guide has just opened takes no press for its first half second — a double tap: app.mjs makeDeafness)
+  await page.waitForTimeout(600);
   await page.locator('#hand-pop .pop-x').first().click();
   await page.locator('#hand [data-pop="train"]').first().click();
   await page.locator('#hand-pop[data-pop="train"]').waitFor({ timeout: 10_000 });

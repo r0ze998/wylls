@@ -12,7 +12,8 @@ import { createLive } from '../screens/liveworld.mjs';
 import * as D from '../screens/demodiplo.mjs';
 import * as WP from '../screens/demowin.mjs';
 import * as G from '../screens/demogoal.mjs';
-import { TEXT, diplomacyModel, diplomacyRows, resultWords, goalAlerts, alertNotice, WARNING, diplomacyRace, canWords, RIVAL_RACES, ownWinReached, pathsOf, raceModel, raceLine, standingsModel, standWords, goalEvents, cardModel, cardHtml } from '../demo/src/goalhud.mjs';
+import { TEXT, diplomacyModel, diplomacyRows, resultWords, goalAlerts, alertNotice, WARNING, diplomacyRace, canWords, RIVAL_RACES, ownWinReached, pathsOf, raceModel, raceLine, standingsModel, standWords, goalEvents, cardModel, cardHtml, takeLateWords } from '../demo/src/goalhud.mjs';
+import { lateWords } from '../demo/src/goalwords-late.mjs';
 import { game } from '../demo/goal-playtest.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
@@ -209,6 +210,7 @@ test('games: the player wins by diplomacy (Aster, Borealis, Fjordal; determinist
 });
 
 test('the card and the result: EN + JA words, no "AI" in the new words; rows and buttons; the alerts; the boot pin', () => {
+  takeLateWords(lateWords);   // (lane6: the council's warning is said with the words of the page's late chunk)
   const keys = Object.keys(TEXT.en).filter(k => /^dip|^anyRule5$|^pillDip$|^wonDip$|^lostDip$|^warnDip|^aidLabel$/.test(k));
   assert.ok(keys.length >= 40);
   const args = ['Cinder', 3, 'wood', 4];

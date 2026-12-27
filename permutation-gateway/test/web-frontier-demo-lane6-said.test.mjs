@@ -185,7 +185,7 @@ test('the choice of the last council, short of a win, is not told as "chosen onc
   const [b] = GOAL.councilBanners(prevOf(65), last);
   assert.match(plain(GOAL.councilBannerHtml(b, EN)), /No council meets again before the war ends\./);
   const [mid] = told(prevOf(45), chose(3, 45)).filter(x => x.kind === 'dipRival');
-  assert.match(mid.en, /Chosen once more, it wins\./, 'a council that is not the last: as before');
+  assert.match(mid.en, /Chosen once more at the next council \(turn \d+\), it wins\./, 'a council that is not the last: as before, with the turn (-small.test.mjs)');
   assert.equal(mid.warns, true);
 });
 

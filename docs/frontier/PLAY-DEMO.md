@@ -877,8 +877,8 @@ question as recommended: Q-DIP2-1..10, Q-VDIP-1..3, Q-FDIP-1..3, Q-V392B-1 (b), 
 Civ V's United Nations vote, Twilight Imperium's agenda phase.)
 
 - **The council banner** (fix-rwp, owner Q-RWP-3 (a)): each council that chooses a nation shows a banner over the map for
-  about 6 s (a click closes it): "Turn 93 · World council: your nation chosen (1/2) · Chosen once more in a row, and you
-  win." / "World council: Aster chosen (2/2) · Aster's diplomacy win is being confirmed." — also at the deciding council,
+  about 6 s (a click closes it): "Turn 93 · World council: your nation chosen (1/2) · Chosen once more at the next
+  council (turn 123), you win." (a rival chosen: "…, Aster wins. Vote against it in the goal card, under Diplomacy.") / "World council: Aster chosen (2/2) · Aster's diplomacy win is being confirmed." — also at the deciding council,
   whose result screen comes about 2 turns later (when both come in the same look, the banner stands above the dimmed
   screen, at the top). A council that chose nobody: on a desktop the effects layer shows its own short banner, "World
   council — nobody chosen (3 nations needed)", and the notice says what it counted (fix-rwp's banner does not tell it;
@@ -968,7 +968,7 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   council chose Aster last time (1/2). Chosen once more, it wins." The last councils stay listed ("Turn 80: the council
   chose Aster." / "… chose nobody."). Notices: your nation chosen is a success notice ("The world council chose your
   nation (1/2)."); a rival chosen is a warning with the card's flash ("Warning: the world council chose Aster (1/2).
-  Chosen once more, it wins. Win its voters over, or vote against it."). It has no "what you can do now" tail (that
+  Chosen once more at the next council (turn 123), it wins. Win its voters over, or vote against it in the goal card, under Diplomacy."; at 2/2: "Aster's diplomacy win is being confirmed."). It has no "what you can do now" tail (that
   tail is for the warnings that ask for troops, §2a); when your own council count stands at 1/2, the tails of the other
   warnings name it ("Your own race goes on: council 1/2.").
 - **In the race line** (§2) the council gives exact facts and never a turn estimate: "Race: Aster (council 1/2) — wins if
