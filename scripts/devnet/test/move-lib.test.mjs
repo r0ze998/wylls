@@ -66,7 +66,10 @@ test('the chain says when a turn was settled last: a copy that a keeper has gone
   // a backup is old by nature; a person may know better; and once the keeper was started here, it may have been that one: what it wrote down last says so
   const wrote = (min) => ({ wrote: Date.parse(taken) + min * 60_000 });
   for (const [done, o] of [[{}, { restore: true }], [{ state: { takenAt: taken, restored: true } }], [{ state: undefined }], [{}, { runs: true }], [{ began: taken }, wrote(17)], [{ writers: taken }, wrote(17)], [{}, { waits: true, ...wrote(17) }]]) assert.equal(since(at(21), done, o), '', JSON.stringify([done, o]));
-  for (const [done, o] of [[{ began: taken }, wrote(7)], [{ writers: taken }, wrote(7)], [{}, { waits: true, ...wrote(7) }]]) assert.match(since(at(21), done, o), /, 14 minutes after the keeper here wrote down for the last time what it reads: another one has run since\. .*--restore/);
+  for (const [done, o] of [[{ began: taken }, wrote(7)], [{ writers: taken }, wrote(7)], [{}, { waits: true, ...wrote(7) }]]) assert.match(since(at(21), done, o), /, 14 minutes after the keeper here wrote down for the last time what it reads: another one has run since\. Did the keeper here settle turns too .*: lay no other over it before somebody has looked at both\. .*--restore/);
+  // (without a store nobody knows whose turn it was: that is said, and not that another keeper has run)
+  for (const done of [{ began: taken }, { writers: taken }]) assert.match(since(at(21), done), /, 21 minutes after the copy was taken that lies here: by the keeper here or by another one, nobody can tell .*lay no other over it before .*--restore as well \(it was this server's own, or somebody else's/);
+  assert.doesNotMatch(since(at(21)), /lay no other|nobody can tell/); // (nothing has run here yet)
 });
 
 /** A herald's store as frontier-node/crates/findex/src/archive.rs writes one: each record is its length, eight bytes of its sha256, its text. */

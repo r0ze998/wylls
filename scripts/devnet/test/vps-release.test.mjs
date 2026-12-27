@@ -807,7 +807,7 @@ test('cutover writers: what the herald says last must be there, and this server\
   etc('world.env', `HERALD_PORT=${port - 1}\nWYLLS_PROGRAM=${world.program}\nWYLLS_SEASON=${world.world}\n`);
   const feed = path.join(root, 'var/lib/wylls/keeper/keeper.journal.sqlite.feed'); fs.mkdirSync(feed, { recursive: true }); for (const f of ['manifest.json', 'seg-000001.log']) fs.writeFileSync(path.join(feed, f), '{}'); // (the manifest stays fresh: the real keeper writes a new one at every start)
   const go = async (state, { keeper, at = null, mute = false, wrote = hours(0) } = {}) => {
-    fs.utimesSync(path.join(feed, 'seg-000001.log'), new Date(wrote), new Date(wrote)); etc('move.json', JSON.stringify(state)); settled = at && Math.floor(Date.parse(at) / 1000); silent = mute; n = 0; sd.up.clear(); sd.waits.clear(); if (keeper) sd[keeper].add(K);
+    if (wrote) fs.utimesSync(path.join(feed, 'seg-000001.log'), new Date(wrote), new Date(wrote)); etc('move.json', JSON.stringify(state)); settled = at && Math.floor(Date.parse(at) / 1000); silent = mute; n = 0; sd.up.clear(); sd.waits.clear(); if (keeper) sd[keeper].add(K);
     try { await move(['cutover', 'writers', '--old-machine-stopped', '--go', '--root', root, '--systemctl', 'x', '--port-shift', '1', '--wait-s', '1'], { spawn: sd.spawn, quiet: true }); return ''; } catch (e) { return e.message; }
   };
   try {
@@ -817,6 +817,8 @@ test('cutover writers: what the herald says last must be there, and this server\
     for (const keeper of ['up', 'waits']) assert.match(await go(copy, { at: hours(1), keeper }), on, keeper);
     for (const done of [{ began: hours(1.9) }, { began: hours(1.9), writers: hours(1.9) }]) { // (`back` forgotten: the old machine went on after the keeper here had ended)
       assert.match(await go({ ...copy, ...done }, { at: hours(1), wrote: hours(1.8) }), /minutes after the keeper here wrote down for the last time/); assert.match(await go({ ...copy, ...done }, { at: hours(1), wrote: hours(1) }), on);
+      const seg = path.join(feed, 'seg-000001.log'); fs.renameSync(seg, `${feed}.away`); // (a store that was put away)
+      assert.match(await go({ ...copy, ...done }, { at: hours(1), wrote: null }), /nobody can tell \(its store has no seg-\* file\)/); fs.renameSync(`${feed}.away`, seg);
     }
     assert.match(await go(old, { keeper: 'up' }), on); assert.match(await go({ ...old, began: hours(29) }, { keeper: 'waits' }), /has died: systemd starts it again within minutes\. Did it settle turns here[^]*newer state[^]*old machine/);
   } finally { s.closeAllConnections(); await new Promise((ok) => { s.close(ok); }); }

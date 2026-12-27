@@ -199,12 +199,13 @@ const LAST_WORDS = 5;
  * herald that has caught up, and its `settling.lastSettledAt` (seconds) is when a turn was settled last. (null: this herald was started after that. Then
  * only the copy's age speaks.) → '' or why nothing may start from this copy, in words. Once the keeper was started here (`began`, `writers`, or it `waits` for
  * its next start) it may have been that one: `wrote` = when it last wrote down what it reads of the chain (ms). It reads every turn that it settles, so one
- * that was settled later was another's. (`runs`: it runs here now; what it reads next is on its way.)
+ * that was settled later was another's; null: nobody can tell whose it was. (`runs`: it runs here now; what it reads next is on its way.) What it accepted
+ * itself is in this state alone, so then the old machine's copy may not simply be laid over it.
  */
 export function settledSince({ state, began, writers }, status, { restore = false, runs = false, waits = false, wrote = null } = {}) {
-  const own = (began || writers || waits) && wrote, at = status?.settling?.lastSettledAt, late = Math.floor((at * 1000 - (own || Date.parse(state?.takenAt ?? ''))) / 60_000);
+  const ran = began || writers || waits, own = ran && wrote, at = status?.settling?.lastSettledAt, late = Math.floor((at * 1000 - (own || Date.parse(state?.takenAt ?? ''))) / 60_000);
   if (!state || runs || restore || state.restored || !(late >= LAST_WORDS)) return '';
-  return `on the chain a turn was settled at ${new Date(at * 1000).toISOString()}, ${late} minutes after ${own ? 'the keeper here wrote down for the last time what it reads: another one' : 'the copy was taken that lies here: a keeper'} has run since. If it was the old machine's, what that did ${LOST} (it was somebody else's keeper then)`;
+  return `on the chain a turn was settled at ${new Date(at * 1000).toISOString()}, ${late} minutes after ${own ? 'the keeper here wrote down for the last time what it reads: another one has run since' : `the copy was taken that lies here: ${ran ? 'by the keeper here or by another one, nobody can tell (its store has no seg-* file)' : 'a keeper has run since'}`}. ${ran ? 'Did the keeper here settle turns too (journalctl -u wylls-keeper)? Then this state has marches that no other machine knows: lay no other over it before somebody has looked at both. ' : ''}If it was the old machine's, what that did ${LOST} (it was ${ran && !own ? 'this server\'s own, or ' : ''}somebody else's keeper then)`;
 }
 /** Which backup files may go: all but the newest `keep`, the first of each of the last `days` days, and every last copy of a move. */
 export function keepList(names, keep, days = 14) {
