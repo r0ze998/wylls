@@ -3374,6 +3374,10 @@ export async function confirmHome() {
       }
       if (saved.pending.kind === 'Join' && FS.citizen) saveHomePatch({ pending: null });
       else if (!tracked.ok && ['failed', 'expired'].includes(tracked.state)) saveHomePatch({ pending: null });
+      // (launch-lane3, 2026-12-27: asked for a minute, and nothing is known. What the relay paid for is in its own book: it says "wait" while that one may
+      //  still land, and sends one more only when it is lost for certain. A note that was kept here ended the game in this browser for good, when the chain
+      //  had never got the send: no answer says so. Nobody answered at all, or it was not the relay's to pay: the note stays)
+      else if (saved.pending.via === 'relay' && tracked.state === 'unknown') saveHomePatch({ pending: null });
       else return error('PendingHome', L`参加の結果を確認しています。土地を重ねて申請せず、しばらくしてから再確認してください。`);
     }
     // (the re-check above read the page as it is now: its outcome is this confirm's only while the confirm is its own —

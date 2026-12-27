@@ -37,6 +37,8 @@ import { QUOTA, QuotaBook } from '../src/frontier/quota.mjs';
 import { RateLimiter, ReplayCache } from '../src/guards.mjs';
 import { createStateStore } from '../src/state-store.mjs';
 import { createDevnetPlayAct, DEVNET_ACT_INFO_SCHEMA, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA } from '../src/frontier/devnet-play-act.mjs';
+import { seasonRoutes } from '../src/frontier/routes/season.mjs';
+import { track } from '../../permutation-server/web/frontier/fplay.mjs';
 
 const W1 = '11111111111111111111111111111112';
 const PIN = ['--program', W1, '--season', '7'];
@@ -749,6 +751,76 @@ test('the free Join of an NFT resident is judged by the Citizen it makes, not by
   const gone = freeStart(t); await gone.press('join', 0, { nft });
   gone.world.height += 151; gone.world.citizens.set(owner, citizenOf(WALLET));
   await gone.press('join', 1, { nft }); assert.equal(gone.world.sent.length, 2);
+});
+
+// ---- launch lane 3 (2026-12-27): the page's next press after such a send ---------------------------------------------------
+// The page notes in the browser what the relay took for it (a Join, a request for a village, a village), and its next press asks
+// what became of that one before it sends anything. Of a send that never reached the chain GET /f/tx/ says "unknown" for good: the
+// browser asked at every press and never sent again, and a player without a wallet has no other. What runs here: the page's own
+// lines from the note to the chosen place, with its own `track`, over the relay's own answers; then the relay's book and send.
+const PAGE = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8');
+const AT_THE_NOTE = PAGE.slice(PAGE.indexOf('    const saved = readHome();'), PAGE.indexOf('    let site = run.choice.selected;'));
+const PLAYERS = ['Join', 'FileTicket', 'PlaceHome'].flatMap(name => [true, false].map(guest => ({ name, guest, what: `${name}, ${guest ? 'without' : 'with'} a wallet` })));
+
+/** One player's page over the relay of `start` (freeStart). `via`: 'relay' as the page notes what the operator pays for; null: a send of another way. */
+function pageOver(start, { name, guest, via = 'relay' }) {
+  const { ctx, world, press } = start, kind = name === 'Join' ? 'join' : 'village', page = { note: null, asked: 0, answers: true, shows: false };
+  const FS = { citizen: kind === 'village' ? {} : null, homeGrant: null, land: {} };
+  const refresh = async () => { if (page.shows) Object.assign(FS, { citizen: {} }, name === 'PlaceHome' ? { homeGrant: {} } : name === 'FileTicket' ? { land: { stage: 'ticket' } } : {}); };
+  const read = async sig => { page.asked++; return page.answers ? { ok: true, ...(await seasonRoutes['GET /f/tx/'](ctx, { url: new URL(`http://relay/f/tx/${sig}`) })).body } : { ok: false, code: 'network' }; };
+  const use = { FS, againTexts: {}, io: {}, L: s => s.join(''), playLane: () => (via ? {} : null), mine: () => true, pending: () => {}, refresh, readHome: () => ({ pending: page.note }), saveHomePatch: p => { page.note = p.pending; },
+    error: code => code, notShown: what => `no ${what} shown`, ticketShown: () => FS.land.stage === 'ticket', waitForOwn: async shown => { await refresh(); return !!shown(); }, tx: { track: sig => track(sig, { read, wait: async () => {} }) } };
+  const atTheNote = new Function(...Object.keys(use), `return (async () => {${AT_THE_NOTE}\nreturn 'goes on'; })();`);
+  /** A press → what stopped it at the note ('shown': the page shows what it had sent), or what the relay said to the wallet's signed bytes number `n`. */
+  page.press = async n => {
+    const end = await atTheNote(...Object.values(use));
+    if (end !== 'goes on' || (kind === 'join' && FS.citizen)) return end === 'goes on' ? 'shown' : end ?? 'shown';
+    try { await press(kind, n, { guest, ticket: name === 'FileTicket' }); } catch (e) { if (!(e instanceof RouteError)) throw e; return e.code; }
+    page.note = { kind: name, signature: world.sent.at(-1), ...(via ? { via } : {}) };
+    return 'sent';
+  };
+  /** Send number `i` lands and is final; `shows`: the page's own record has it. */
+  page.lands = (i, shows) => { world.status.set(world.sent[i], FINAL); page.shows = shows; world.citizens.set(ADDRESSES.citizen(WALLET), citizenOf(WALLET, { Join: {}, FileTicket: { TICKET_BELL: 12 }, PlaceHome: { HOLDINGS_N: 1, FLAGS: 1 | 8 } }[name])); };
+  return page;
+}
+
+test('a Join, a request for a village or a village that never reached the chain: the page\'s next press leaves it to the relay, which sends one more once the first is lost for certain; paid once', async t => {
+  for (const { what, ...player } of PLAYERS) {
+    const start = freeStart(t), { world, counted } = start, page = pageOver(start, player);
+    assert.equal(await page.press(0), 'sent', what); const one = counted();
+    // it may still land: nothing is sent and nothing is counted, however often the player presses, and the page asks for it once (its 40 reads, a minute)
+    for (let i = 0; i < 3; i++) assert.equal(await page.press(1), 'RelayPending', what);
+    assert.deepEqual([world.sent.length, page.note, page.asked], [1, null, 40], what); assert.deepEqual(counted(), one, what);
+    world.height += 151;
+    assert.equal(await page.press(1), 'sent', what); assert.equal(page.note.signature, world.sent[1]); assert.deepEqual(counted(), one, `${what}: the lost one cost nothing`);
+    page.lands(1, true);
+    assert.equal(await page.press(2), 'shown', what); assert.equal(world.sent.length, 2, what); assert.deepEqual(counted(), one, what);
+  }
+});
+
+test('the one the page no longer asks for lands after all, and the page\'s own record is late: nothing is sent and nothing is paid a second time', async t => {
+  for (const { what, ...player } of PLAYERS) {
+    const start = freeStart(t), { world, counted } = start, page = pageOver(start, player);
+    await page.press(0); const one = counted(); assert.equal(await page.press(1), 'RelayPending', what);
+    page.lands(0, false);
+    for (const later of [0, 151]) { world.height += later; assert.match(await page.press(1), /^(SponsorWalletLimit|SponsorVillageUsed|RelayPending)$/, what); }
+    assert.deepEqual([world.sent.length, counted()], [1, one], what);
+  }
+});
+
+test('the page keeps its note while nobody answers for it, and the note of a send that is not in the relay\'s book for good', async t => {
+  for (const { what, ...player } of PLAYERS) {
+    const start = freeStart(t), { world } = start, page = pageOver(start, player);
+    await page.press(0); const [sent] = world.sent; world.height += 151; page.answers = false;
+    for (let i = 0; i < 2; i++) assert.equal(await page.press(1), 'PendingHome', what);
+    assert.deepEqual([world.sent.length, page.note.signature], [1, sent], what);
+    // the relay answers, its node does not: that is the relay's own "wait"
+    page.answers = true; world.down.add('status'); assert.equal(await page.press(1), 'RelayPending', what); world.down.clear();
+    assert.equal(await page.press(1), 'sent', what);
+    const other = freeStart(t), own = pageOver(other, { ...player, via: null }); await own.press(0); other.world.height += 151;
+    for (let i = 0; i < 2; i++) assert.equal(await own.press(1), 'PendingHome', what);
+    assert.deepEqual([other.world.sent.length, own.note.signature], [1, other.world.sent[0]], what);
+  }
 });
 
 /** A saved gateway from before the receipts: the first village of WALLET (and of its own key as the device) is counted, and its send is on record as `status`, `outcome`. */
