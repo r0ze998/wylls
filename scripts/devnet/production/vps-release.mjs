@@ -728,7 +728,11 @@ export function switchLink(ctx, commit) {
 }
 
 const HERALD = 'wylls-herald.service';
-/** How long the herald may take to its first answer (s): it opens its port when it has gone through its whole store (17 s for World 4's first 7,085 transactions on a Mac, 2026-12-27; four times that is waited for). */
+/**
+ * How long the herald may take to its first answer (s). As a rule it goes on from where it stopped and answers at once (0.1 s). One that cannot, on its first start
+ * with a history that was brought along or under a release that does not take the old state, goes through its whole store before it opens its port:
+ * 17 to 29 s for World 4's first 7,085 transactions on a busy Mac, 2026-12-27. More than four times that is waited for.
+ */
 export function heraldPatience(ctx) { let n = 0; try { n = JSON.parse(fs.readFileSync(ctx.p(`${HISTORY}/manifest.json`), 'utf8')).next_seq; } catch { /* an empty one */ } return 60 + Math.ceil(n / 100); }
 
 /** Does the herald that was just started answer? Asked for `waitS` seconds at most, and no longer than it runs. (A host without a HERALD_PORT: nothing to ask.) */
@@ -737,10 +741,11 @@ function heraldAnswers(ctx, waitS) {
   if (!port) return true;
   const url = `http://127.0.0.1:${servicePort(Number(port), { real: ctx.root === '/', portShift: ctx.o.portShift })}/h/status`;
   const ask = `fetch('${url}', { signal: AbortSignal.timeout(5000) }).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))`;
-  for (let t = 0; t <= waitS; t += 2) {
-    if ((ctx.o.spawn ?? spawnSync)(process.execPath, ['-e', ask]).status === 0) return true;
+  for (let t = 0, n = 0; t <= waitS; n += 1) {
+    const began = ctx.now(); if ((ctx.o.spawn ?? spawnSync)(process.execPath, ['-e', ask]).status === 0) return true;
+    t += 2 + Math.floor((ctx.now() - began) / 1000); // (the pause below, and the question itself: one that is taken and never answered lasts 5 s)
     if (ctx.sc('is-active', HERALD).status !== 0) return false;
-    if (!t) ctx.say('NOTE', 'restart', `${HERALD} goes through its whole history before it answers (${waitS} s at most)`);
+    if (!n) ctx.say('NOTE', 'restart', `${HERALD} does not answer yet. One that cannot go on from where it stopped goes through its whole history before it answers (${waitS} s at most)`);
     ctx.sleep(2000);
   }
   return false;

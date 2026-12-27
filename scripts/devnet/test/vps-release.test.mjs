@@ -759,18 +759,18 @@ test('activate and rollback: a keeper that died and waits for its next start is 
   dieOn[r.c2] = [K]; dead(); const bad = activate(ctxOf(root, { ...o, release: r.c2 })); assert.deepEqual([bad.failed, bad.rolledBack, bad.rollbackFailed], [K, true, null]); assert.ok(sd.up.has(K), 'it runs on the release before');
 });
 
-test('activate: the herald opens its port only when it has gone through its whole history. That is waited for before the next one starts; one that ends meanwhile, or never answers, is no herald', async () => {
+test('activate: a herald that has to go through its whole history opens its port late. That is waited for before the next one starts; one that ends meanwhile, or never answers, is no herald', async () => {
   const r = makeRepo(), root = mk('root'), env = path.join(root, 'etc/wylls/world.env'), history = path.join(root, 'var/lib/wylls/herald/data/findex/archive/manifest.json'), H = 'wylls-herald.service'; stageOne(root, r, r.c1); stageOne(root, r, r.c2);
   for (const [f, t] of [[env, 'HERALD_PORT=41240\n'], [history, '{"next_seq":7086}\n']]) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); }
-  const sd = fakeSystemd(root); let answers = 5, asked = [];
-  const o = { systemctl: 'x', portShift: 300, spawn: (cmd, args) => { if (cmd === 'x') return sd.spawn(cmd, args); assert.deepEqual([cmd, args[0]], [process.execPath, '-e']); asked.push(args[1]); sd.calls.push('asked'); if (answers === 'ends') sd.up.delete(H); return { status: asked.length === answers ? 0 : 1 }; } };
+  const sd = fakeSystemd(root); let answers = 5, asked = [], clock = Date.now(), lasts = 0; // (`lasts`: how long each question takes, s)
+  const o = { systemctl: 'x', portShift: 300, spawn: (cmd, args) => { if (cmd === 'x') return sd.spawn(cmd, args); assert.deepEqual([cmd, args[0]], [process.execPath, '-e']); asked.push(args[1]); clock += lasts * 1000; sd.calls.push('asked'); if (answers === 'ends') sd.up.delete(H); return { status: asked.length === answers ? 0 : 1 }; } };
   const run = (how, more) => { answers = how; asked = []; sd.calls.length = 0; const ctx = ctxOf(root, { ...o, ...more }), res = activate(ctx); return [res, sd.calls.filter((c) => !c.startsWith('is-active')).map((c) => c.replace(/wylls-|\.service/g, '')), levels(ctx, 'FAIL')]; };
   const [up, calls] = run(5, { release: r.c1 }); assert.equal(up.failed, null); assert.deepEqual(calls.slice(0, 9), ['daemon-reload', 'restart herald', ...Array(5).fill('asked'), 'stop keeper', 'start keeper']);
   // that question, to a herald that answers, to one that does not know yet, and to none
   const question = asked[0]; assert.match(question, /^fetch\('http:\/\/127\.0\.0\.1:41540\/h\/status'/); let says = 200; const s = http.createServer((q, a) => { a.writeHead(q.url === '/h/status' ? says : 404).end('{}'); }).unref(); await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); });
   const put = () => new Promise((ok) => { spawn(process.execPath, ['-e', question.replace(':41540/', `:${port}/`)]).on('close', ok); }), { port } = s.address(); assert.equal(await put(), 0); says = 503; assert.equal(await put(), 1); await new Promise((ok) => { s.close(ok); }); assert.equal(await put(), 1);
-  // (60 s, and one more for every hundred transactions; or what the person says)
-  for (const [more, s, times] of [[{}, 131, 66], [{ waitS: 10 }, 10, 6]]) { const [never, , fails] = run('never', { release: r.c2, noAutoRollback: true, ...more }); assert.equal(never.failed, H); assert.equal(asked.length, times); assert.match(fails[0], new RegExp(`herald\\.service did not come back within ${s} s`)); assert.equal(rollback(ctxOf(root, { ...o, spawn: sd.spawn, portShift: 300 })).failed, null); }
+  // (60 s, and one more for every hundred transactions; or what the person says. A question that is taken and never answered lasts 5 s: they are part of the wait)
+  for (const [more, s, times, each = 0] of [[{}, 131, 66], [{ waitS: 10 }, 10, 6], [{ waitS: 10 }, 10, 2, 5]]) { lasts = each; const [never, , fails] = run('never', { release: r.c2, noAutoRollback: true, now: () => new Date(clock), ...more }); assert.equal(never.failed, H); assert.equal(asked.length, times); assert.match(fails[0], new RegExp(`herald\\.service did not come back within ${s} s`)); assert.equal(rollback(ctxOf(root, { ...o, spawn: sd.spawn, portShift: 300 })).failed, null); }
   const [dead] = run('ends', { release: r.c2, noAutoRollback: true }); assert.equal(dead.failed, H); assert.equal(asked.length, 1, 'it is not asked again when it does not run any more');
   // never the services of this machine
   sd.up.add(H); assert.throws(() => run(1, { release: r.c1, portShift: undefined }), /needs --port-shift/); for (const a of [['--port-shift', '300'], ['--root', '/', '--port-shift', '300'], ['--root', '/x', '--port-shift', '0']]) assert.throws(() => parseArgs(['activate', ...a]), /rehearsal under --root/);
@@ -805,8 +805,9 @@ test('cutover writers: what the herald says last must be there, and this server\
   });
   await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); }); const { port } = s.address();
   etc('world.env', `HERALD_PORT=${port - 1}\nWYLLS_PROGRAM=${world.program}\nWYLLS_SEASON=${world.world}\n`);
-  const go = async (state, { keeper, at = null, mute = false } = {}) => {
-    etc('move.json', JSON.stringify(state)); settled = at && Math.floor(Date.parse(at) / 1000); silent = mute; n = 0; sd.up.clear(); sd.waits.clear(); if (keeper) sd[keeper].add(K);
+  const feed = path.join(root, 'var/lib/wylls/keeper/keeper.journal.sqlite.feed'); fs.mkdirSync(feed, { recursive: true }); for (const f of ['manifest.json', 'seg-000001.log']) fs.writeFileSync(path.join(feed, f), '{}'); // (the manifest stays fresh: the real keeper writes a new one at every start)
+  const go = async (state, { keeper, at = null, mute = false, wrote = hours(0) } = {}) => {
+    fs.utimesSync(path.join(feed, 'seg-000001.log'), new Date(wrote), new Date(wrote)); etc('move.json', JSON.stringify(state)); settled = at && Math.floor(Date.parse(at) / 1000); silent = mute; n = 0; sd.up.clear(); sd.waits.clear(); if (keeper) sd[keeper].add(K);
     try { await move(['cutover', 'writers', '--old-machine-stopped', '--go', '--root', root, '--systemctl', 'x', '--port-shift', '1', '--wait-s', '1'], { spawn: sd.spawn, quiet: true }); return ''; } catch (e) { return e.message; }
   };
   try {
@@ -814,6 +815,9 @@ test('cutover writers: what the herald says last must be there, and this server\
     assert.match(await go(copy), on); assert.match(await go(copy, { at: hours(1) }), /a turn was settled at \S+, (?:59|60) minutes after the copy was taken/);
     assert.match(await go(copy, { at: hours(1), mute: true }), /the herald is not ready: \/h\/status answers nothing/);
     for (const keeper of ['up', 'waits']) assert.match(await go(copy, { at: hours(1), keeper }), on, keeper);
+    for (const done of [{ began: hours(1.9) }, { began: hours(1.9), writers: hours(1.9) }]) { // (`back` forgotten: the old machine went on after the keeper here had ended)
+      assert.match(await go({ ...copy, ...done }, { at: hours(1), wrote: hours(1.8) }), /minutes after the keeper here wrote down for the last time/); assert.match(await go({ ...copy, ...done }, { at: hours(1), wrote: hours(1) }), on);
+    }
     assert.match(await go(old, { keeper: 'up' }), on); assert.match(await go({ ...old, began: hours(29) }, { keeper: 'waits' }), /has died: systemd starts it again within minutes\. Did it settle turns here[^]*newer state[^]*old machine/);
   } finally { s.closeAllConnections(); await new Promise((ok) => { s.close(ok); }); }
 });
@@ -825,17 +829,25 @@ test('world-move settings (install.sh ends with it): a world.env without the wor
   for (const to of ['', 'HERALD_ORIGIN_ARGS=', 'HERALD_ORIGIN_ARGS=--origin another']) { fs.writeFileSync(file, whole.replace(line, to)); const [code, todo] = said(); assert.equal(code, 3, to); assert.equal(todo.length, 1, to); assert.ok(todo[0].endsWith(`: ${line}`), todo[0]); }
 });
 
-test('world-move: the tunnel\'s program lies in the release, on no PATH, and the tool is started out of the stage directory: settings and `cutover public` ask it there, and without it neither goes on', async () => {
+test('world-move: the tunnel\'s program lies in the release, on no PATH, and the tool is started out of the stage directory: settings and `cutover public` ask it there, and without it neither goes on. Then the door opens, and the first backup and the first look may take as long as their units allow', async () => {
   const { root, c3 } = readyHost(), at = (f) => path.join(root, f), [w, m] = ['world4.example.org', 'mcp.example.org'], asked = at('asked'), program = at(`opt/wylls/releases/${c3}/bin/cloudflared`), current = at('opt/wylls/current'), link = fs.readlinkSync(current);
   // (in the real one's words: `cloudflared tunnel --config F ingress validate`, and `… ingress rule URL`)
-  fs.writeFileSync(program, `#!/bin/sh\necho "\$*" >> '${asked}'\ncase "\$*" in *' ingress validate') echo OK ;; *' https://${m}/public/mcp') echo 'Matched rule #1' ;; *' https://${w}/'*) echo 'Matched rule #0' ;; *) echo 'Matched rule #2' ;; esac\n`, { mode: 0o755 });
-  const bare = mk('bare'), run = async (...a) => { fs.rmSync(asked, { force: true }); const was = process.env.PATH; process.env.PATH = bare; try { return (await move([...a, '--go', '--root', root, '--systemctl', 'x'], { spawn: fakeSystemd(root).spawn, quiet: true })).ok; } catch (e) { return e.message; } finally { process.env.PATH = was; } };
+  fs.writeFileSync(program, `#!/bin/sh\necho "$*" >> '${asked}'\ncase "$*" in *' ingress validate') echo OK ;; *' https://${m}/public/mcp') echo 'Matched rule #1' ;; *' https://${w}/'*) echo 'Matched rule #0' ;; *) echo 'Matched rule #2' ;; esac\n`, { mode: 0o755 });
+  const sd = fakeSystemd(root, { active: [...RESTART_ORDER, 'nginx.service', 'wylls-tunnel.service', 'wylls-status.timer', 'wylls-backup.timer'] }), limit = {}, units = ['wylls-backup.service', 'wylls-status.service'];
+  const spawn = (cmd, args, more) => { if (args[0] === 'start') { limit[args[1]] = more.timeout / 1000; if (args[1] === units[1]) fs.writeFileSync(at('var/lib/wylls/status/last.json'), '{"overall":"OK"}'); } return sd.spawn(cmd, args); };
+  const bare = mk('bare'), run = async (...a) => { fs.rmSync(asked, { force: true }); const was = process.env.PATH; process.env.PATH = bare; try { return (await move([...a, '--go', '--root', root, '--systemctl', 'x', '--port-shift', String(shift)], { spawn, quiet: true })).ok; } catch (e) { return e.message; } finally { process.env.PATH = was; } };
+  let shift = 9000 + (process.pid % 9000); const tunnel = http.createServer((q, a) => { a.writeHead(q.url === '/ready' ? 200 : 404).end(); });
   const settings = () => run('settings', '--commit', c3, '--world-host', w, '--mcp-host', m, '--tunnel-id', '00000000-0000-4000-8000-000000000000'), door = () => run('cutover', 'public'), times = () => fs.existsSync(asked) && fs.readFileSync(asked, 'utf8').trim().split('\n').length;
   // step 7 of a first install: there is no current release yet
   fs.rmSync(current); assert.equal(await settings(), true); assert.equal(times(), 7); fs.symlinkSync(link, current);
   // step 14 (as far as this made-up server can come)
   fs.writeFileSync(at('etc/wylls/move.json'), '{"writers":"2026-12-27T00:00:00.000Z"}'); assert.match(await door(), /cloudflared-tunnel\.json is missing/); assert.equal(times(), 7);
-  fs.rmSync(program); assert.equal(await settings(), false); assert.equal(await door(), 'the edge files are not right: the door stays closed');
+  fs.renameSync(program, `${program}.away`); assert.equal(await settings(), false); assert.equal(await door(), 'the edge files are not right: the door stays closed'); fs.renameSync(`${program}.away`, program);
+  // … and to its end
+  for (const [f, t] of [['credentials/cloudflared-tunnel.json', '{}'], ['backup-recipient.pem', 'made up'], ['backup.env', 'WYLLS_BACKUP_SEND=none\n']]) fs.writeFileSync(at(`etc/wylls/${f}`), t); fs.mkdirSync(at('var/lib/wylls/status'), { recursive: true });
+  while (!await new Promise((ok) => { tunnel.once('error', () => ok(false)).listen(41160 + shift, '127.0.0.1', () => ok(true)); })) shift += 1; // (its port is a fixed one: any distance that is free)
+  try { assert.equal(await door(), true); } finally { await new Promise((ok) => { tunnel.close(ok); }); }
+  for (const u of units) { const own = Number(/^TimeoutStartSec=(\d+)$/m.exec(fs.readFileSync(path.join(PROD, 'systemd', u), 'utf8'))[1]); assert.ok(limit[u] > own, `${u}: systemd gives it ${own} s, the tool ${limit[u]}`); }
 });
 
 test('the units follow the release: activate, an activate that fails, rollback; install leaves the running release\'s own alone', () => {

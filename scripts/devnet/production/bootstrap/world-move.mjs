@@ -285,6 +285,8 @@ async function state(o) {
 
 /** Does the keeper run here at this moment, or does it wait for its next start? (It alone: the judges of a first try may go on without one, and then nothing here is newer than the copy. Asked also without --go: it changes nothing.) */
 const keeperHere = (o) => { const a = context({ ...o, world: WORLD, dryRun: false, quiet: true }).sc('is-active', ORDER.writers[0]); return { runs: a.status === 0, waits: a.stdout === 'activating' }; };
+/** When the keeper here last wrote down what it reads of the chain (ms), or null. (Its segments only: a new manifest.json is written at every start, findex/src/archive.rs. Only the keeper writes there; a backup reads its journal, and that touches files beside it.) */
+const keeperWrote = (t) => { const d = t.ctx.p('/var/lib/wylls/keeper/keeper.journal.sqlite.feed'); try { return Math.max(...fs.readdirSync(d).filter((f) => f.startsWith('seg-')).map((f) => fs.statSync(path.join(d, f)).mtimeMs), 0) || null; } catch { return null; } };
 async function writers(o) {
   const t = tools(o), done = t.memory();
   if (!done.state && o.go) stop('first: cutover state');
@@ -295,7 +297,7 @@ async function writers(o) {
     let knows = null; // (its last word must be there: no answer is no "nothing was settled since")
     const ready = async () => { const no = await heraldProof(t, true); if (no) return no; const s = await t.ask(t.port('HERALD_PORT'), '/h/status'); knows = s.status === 200 ? s.body : null; return knows ? '' : `/h/status answers ${s.status || 'nothing'}`; };
     const why = await asked(Math.min(20, Number(o.waitS ?? 60)), ready); if (why) stop(`the herald is not ready: ${why}`);
-    const since = settledSince(done, knows, { restore: o.restore, here: keeper.runs || keeper.waits }); if (since) stop(since);
+    const since = settledSince(done, knows, { restore: o.restore, ...keeper, wrote: keeperWrote(t) }); if (since) stop(since);
     const p = await preflight({ ...t.ctx, o: { ...t.ctx.o, anyArch: o.anyArch, rpcGenesis: t.real } }); if (!p.ok) stop('the preflight is not clean: nothing was started');
   }
   for (const u of ORDER.writers) {
@@ -331,10 +333,11 @@ async function openDoor(o) {
   await bringUp(t, o, 'nginx.service', async () => ''); if (o.go) t.ctx.sc('reload', 'nginx.service');
   await bringUp(t, o, 'wylls-tunnel.service', async () => { const r = await t.ask(41160, '/ready'); return r.status === 200 ? '' : 'it is not connected to Cloudflare yet'; });
   await bringUp(t, o, 'wylls-status.timer', async () => '');
-  // (sending may take longer than other commands get: as long as the unit itself may take)
-  if (backup) { await bringUp(t, o, 'wylls-backup.timer', async () => ''); if (o.go && context({ ...o, world: WORLD, dryRun: false, scTimeoutS: 960 }).sc('start', 'wylls-backup.service').status !== 0) stop('the first backup failed: journalctl -u wylls-backup.service -n 50'); } else t.say('TODO', 'backup', '/etc/wylls/backup-recipient.pem is missing: NO BACKUP is made (state-backup.mjs says how to make the key)');
+  // (a backup that is sent away, and a look at a world that is down, take longer than other commands get. The unit's own limit ends them, never this one)
+  const first = (unit) => context({ ...o, world: WORLD, dryRun: false, scTimeoutS: 60 + Number(/^TimeoutStartSec=(\d+)$/m.exec(t.read(`/etc/systemd/system/${unit}`))?.[1] ?? 900) }).sc('start', unit).status;
+  if (backup) { await bringUp(t, o, 'wylls-backup.timer', async () => ''); if (o.go && first('wylls-backup.service') !== 0) stop('the first backup failed: journalctl -u wylls-backup.service -n 50'); } else t.say('TODO', 'backup', '/etc/wylls/backup-recipient.pem is missing: NO BACKUP is made (state-backup.mjs says how to make the key)');
   if (!o.go) return { ok: true };
-  t.ctx.sc('start', 'wylls-status.service'); // the first look now, not in five minutes
+  first('wylls-status.service'); // the first look now, not in five minutes
   let last = null; try { last = JSON.parse(t.read('/var/lib/wylls/status/last.json')); } catch { /* none */ }
   if (!last) stop('the watch has written nothing: journalctl -u wylls-status.service -n 50');
   t.remember('public');

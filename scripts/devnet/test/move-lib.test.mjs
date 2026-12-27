@@ -63,8 +63,10 @@ test('the chain says when a turn was settled last: a copy that a keeper has gone
   // (what the stopped keeper had sent may land a little later; a herald that was started after the last turn does not know)
   for (const s of [at(-600), at(0), at(4.9), null, {}, { settling: null }, { settling: { lastSettledAt: null } }]) assert.equal(since(s), '', JSON.stringify(s));
   assert.match(since(at(5)), /, 5 minutes after/); assert.match(since(at(21)), /a turn was settled at 2026-12-26T09:21:00\.000Z, 21 minutes after the copy was taken that lies here: .*what that did would be lost: .*--put-aside.*--restore/);
-  // a backup is old by nature; a person may know better; and once the keeper was started here, it may have been that one
-  for (const [done, o] of [[{}, { restore: true }], [{ state: { takenAt: taken, restored: true } }], [{ began: taken }], [{ writers: taken }], [{ state: undefined }], [{}, { here: true }]]) assert.equal(since(at(21), done, o), '');
+  // a backup is old by nature; a person may know better; and once the keeper was started here, it may have been that one: what it wrote down last says so
+  const wrote = (min) => ({ wrote: Date.parse(taken) + min * 60_000 });
+  for (const [done, o] of [[{}, { restore: true }], [{ state: { takenAt: taken, restored: true } }], [{ state: undefined }], [{}, { runs: true }], [{ began: taken }, wrote(17)], [{ writers: taken }, wrote(17)], [{}, { waits: true, ...wrote(17) }]]) assert.equal(since(at(21), done, o), '', JSON.stringify([done, o]));
+  for (const [done, o] of [[{ began: taken }, wrote(7)], [{ writers: taken }, wrote(7)], [{}, { waits: true, ...wrote(7) }]]) assert.match(since(at(21), done, o), /, 14 minutes after the keeper here wrote down for the last time what it reads: another one has run since\. .*--restore/);
 });
 
 /** A herald's store as frontier-node/crates/findex/src/archive.rs writes one: each record is its length, eight bytes of its sha256, its text. */
