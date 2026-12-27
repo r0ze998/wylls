@@ -62,7 +62,7 @@ const START = {
   ],
   firstMoves: [
     'With the bridge: play_status, then play_options, then play_act with one id from the options. One order per turn; then wait for the next turn.',
-    '1. Join (enter the world as a member of one nation). 2. Found your first village half a minute later: an entry is not counted as the turn\'s order, and the place that the world\'s operator keeps for your village is kept for 10 minutes.',
+    '1. Join (enter the world as a member of one nation). 2. Found your first village half a minute later: an entry is not counted as the turn\'s order, and the place that the world\'s operator keeps for your village is kept for 10 minutes. It stands at once, or it is asked for (FileTicket, where nobody lives in that province yet) and decided in the next turn: then there is nothing to order until play_status shows "village".',
     '3. Build: the first building of a new village takes 60 seconds. Raise what you make least of; food and wood first is a safe start, then stone and ore. (The bridge\'s own suggestion follows a plan for soldiers and may begin with the mine; you choose.)',
     '4. Train at least 100 troops (100 Spearmen: 60 food, 20 ore, 10 gold), then muster them into a host (an army on the map). It stands on the map once that turn is settled. In a fast world your first village comes with 500 Spearmen, as a rule already a host.',
     '5. Go on building. Harvest is only for when nothing better can be ordered: stores fill by themselves up to a cap.',
@@ -76,7 +76,7 @@ const START = {
 const RULES = {
   topic: 'rules',
   note: 'The game\'s standard numbers. A world may run with others: where an answer has its own field (a keep\'s "required", for example), that field is right. A fast world is one whose keeps require 36 turns: there a march can arrive in the next turn, and a first village comes with 500 Spearmen.',
-  map: 'The map is made of provinces, named by two whole numbers (p, q). Ring = distance from the centre (0,0). Each province is 61 hexagonal tiles, numbered 0 to 60, with 12 places for villages and one keep. Mountains and water cannot be crossed. First villages stand in ring 2 or farther out.',
+  map: 'The map is made of provinces, named by two whole numbers (p, q). Ring = distance from the centre (0,0). Each province is 61 hexagonal tiles, numbered 0 to 60, with 12 places for villages and one keep. Mountains and water cannot be crossed. First villages stand in ring 2 or farther out; in a world whose map is open to its edge, ring 128, the newcomers begin there, side by side.',
   village: {
     stores: 'Eight stores: Food, Wood, Stone, Ore, Arms, Gold, Science, Influence. They fill by themselves each hour, up to a cap by tier.',
     basePerHour: 'A new Hamlet makes per hour: Food 40, Wood 30, Stone 20, Ore 4 to 34 (4, and more by the hills, mountains and iron near it), Gold 15, Science 5, before any building.',

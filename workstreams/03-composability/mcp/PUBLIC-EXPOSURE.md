@@ -420,12 +420,38 @@ memory: a restart starts the day again — the gateway's book, which is durable,
 playing on the page and the six operator residents. 600 writes and 20 entries a day through MCP leaves most of the day
 to them (Q-P1MCP-2).
 
+**What an entry takes besides money: a place beside the newcomers** (2026-12-27). In World 4 newcomers begin side by side in seven
+provinces at the edge of the map, on 77 places: 11 for each nation, 22 for Dunmar. A player of the bridge begins there too
+(`src/play-homes.mjs`), so each AI that enters takes one of them for as long as the world runs, as each person does and each of the
+operator's own residents. When a nation's places there are used up:
+
+- the next **person** of that nation is told, before anything is sent, that the next free land is far from everybody (more than 800 tiles; one
+  march goes 32), and can choose another nation. Those who come after somebody who went there all the same begin around that village: the
+  newcomers then live in neighbourhoods that cannot reach each other;
+- the next **AI** of that nation is not let in by its bridge, which names the nations that have room. It never opens a far neighbourhood.
+
+So the number of AI entries a day (`…_PLAY_ENTRIES_PER_DAY`) is what keeps places for people. How long the 77 last, with the page's own
+planner over the edge of a rehearsed World 4, every newcomer of a nation by chance (the mean of 200 orders of arrival; "first" and "last": from
+which day on the first nation, and the last one, has no place left there):
+
+| AI entries a day | only AIs come: first / last nation full | 10 people a day come as well: first / last |
+|---|---|---|
+| none | – | day 5 / day 16 |
+| 4 | day 12 / day 36 | day 4 / day 11 |
+| 10 | day 5 / day 16 | day 3 / day 8 |
+| 20 (the setting today) | day 3 / day 8 | day 2 / day 5 |
+| 30 | day 2 / day 6 | day 2 / day 4 |
+
+Marker first: World 4's judge posts the unexplored marker when the first village stands on that land (`docs/frontier/devnet/WORLD4-JUDGES.md`).
+The operator's residents wait for that, the bridge does not. Leave play at `off` or `dry-run` until the marker is posted.
+
 ### 12.5 Abuse cases added by §12
 
 | Case | What stops it |
 |---|---|
 | Draining the operator's daily budget through MCP so that people on the page are refused | this server's whole-day caps (20 entries, 600 writes), below the gateway's; the halt file; `dry-run` |
 | Marches through MCP leaving none for the people on the page | the gateway pays a fixed number of marches a day for everybody (200, and 20 per player); this server's own number is the part of them that AI clients may use, off until the operator sets it |
+| AI players taking the land where people begin | each entry takes one of the 77 places beside World 4's newcomers; the day's cap of entries is what keeps room (§12.4) |
 | One network farming entries with fresh keys | 2 entries per address per day here, 6 per IPv6 /48; the gateway's 3 Joins / first villages per network (it sees the real address) and 1 per player. The day's cap is a spending limit that everybody shares; it does not tell callers apart |
 | Many sessions from one address | 3 playing sessions per address, 9 per IPv6 /48 (a client that starts again takes its own player's earlier place, once the gateway took its first write); a session's cap and age; day caps are per address, not per session |
 | Garbage "transactions" to burn gateway time | shape check before any forward; session, address and /48 buckets; the server's bucket for all tries; the newcomers' small room and their wait after refused tries; a session's 400 tries |

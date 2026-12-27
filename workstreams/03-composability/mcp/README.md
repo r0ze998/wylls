@@ -222,6 +222,16 @@ How it works, and what it cannot do:
   it as the one first village that it pays for this player: the next try may then be refused (`SponsorVillageUsed`; the answer says what
   that means). An entry or a first village that may have left is not asked for again before the chain, or the world, has said what became
   of it; while the chain does not answer, for ten minutes at most.
+- **The first village goes beside the other newcomers.** In a world whose newcomers begin side by side at the edge of its map (World 4, ring
+  128) the bridge looks for a place there and nowhere else, with the planner of the game's own page (`src/play-homes.mjs`, over
+  `workstreams/13-citizens/resident/devnet/homes.mjs` and `permutation-server/web/frontier/home.mjs`). Where a village stands in that province
+  already, the new one is given at once (`PlaceHome`). Where nobody lives yet, or a request is being decided, it is asked for (`FileTicket`, up
+  to three places of the province). All requests of a turn are decided together, in World 4 about six minutes into the next turn; until then
+  `play_options` says `wait`, and when to look again. Where several ask for the same place a draw decides, and a request can end without a
+  village: the bridge says so and offers the next free places, and the operator may count the lost request as the one first village that it
+  pays for (`SponsorVillageUsed`). When no place of the player's nation is free there, it does not enter either: it says so, and names the
+  nations that have room (`--nation`). The page offers a person the next land then, with a warning that it is far from everybody; the bridge
+  does not. While the edge is not open, and in every other world, first villages stand around the middle.
 - **One world.** The world's address has to show the season that the server plays in. Else every play tool answers `WrongWorldAddress` and
   sends nothing: a wrong `--herald`, or an operator who has changed only one of the two.
 - **The key that signs the orders works for 30 days.** So says the world, from the entry on. The bridge gives it a later end by itself, with an
@@ -290,10 +300,11 @@ node bin/wylls-mcp-play.mjs --server http://127.0.0.1:41872/public/mcp --herald 
 every 3 seconds — and every client on one machine shares them: one client connecting costs about 5.)
 
 Tests: `test/public-world4-read.test.mjs`, `test/public-play.test.mjs`, `test/play-bridge.test.mjs` are
-key-free, and so are two that run the real bridge and the real server in front of the simulated World 4 of `e2e/march-world.mjs`:
-`test/play-bridge-march.test.mjs` (a march from the option to the battle) and `test/play-bridge-answers.test.mjs` (what a player
-hears when an entry, a first village or a village act does not land, or was only rehearsed); `test/play-bridge-e2e.test.mjs` makes throwaway test keys in a temp directory (a key test: local, not in
-the key-free CI job) and runs the whole path — bridge → a real loopback public server → a gateway that verifies every
+key-free, and so are three that run the real bridge and the real server in front of the simulated World 4 of `e2e/march-world.mjs`:
+`test/play-bridge-march.test.mjs` (a march from the option to the battle), `test/play-bridge-answers.test.mjs` (what a player
+hears when an entry, a first village or a village act does not land, or was only rehearsed) and `test/play-bridge-homes.test.mjs`
+(where its first village goes, with the edge of the map laid around that world by `e2e/edge-land.mjs`);
+`test/play-bridge-e2e.test.mjs` makes throwaway test keys in a temp directory (a key test: local, not in the key-free CI job) and runs the whole path — bridge → a real loopback public server → a gateway that verifies every
 signature and rebuilds every act byte for byte.
 
 ### Over real HTTP
