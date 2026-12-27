@@ -307,7 +307,7 @@ async function sentAndLost(kind, { handedOut = true } = {}) {
   return { ...h, flow, post, ask, asked, next, signature, reads: () => asked.map(a => a[0]) };
 }
 const STATUS = 'getSignatureStatuses', FINAL = 'getLatestBlockhash', BLOCK = 'getBlock', LIST = 'getBlocksWithLimit', LATE_READS = [STATUS, FINAL, BLOCK, LIST, BLOCK, STATUS];
-const GONE = { sig: [[273, null]], final: [241, 301] }, GONE_LONG_AGO = { sig: [[9_000, null], [9_000, null, LATE, AFTER]], final: [8_960, 8_000] };
+const GONE = { sig: [[273, null]], final: [241, 301] }, GONE_LONG_AGO = { sig: [[9_000, null], [9_000, null, LATE, AFTER]], final: [8_960, 701] };
 
 test('an order that never reached the chain: `expired` once it can never land any more, never before; also from the next gateway, over the saved file', async () => {
   for (const kind of ['own', 'operator']) for (const again of [false, true]) {
@@ -322,7 +322,8 @@ test('an order that never reached the chain: `expired` once it can never land an
       ['the last slot at which every node still knows it', { sig: [[390, null]], final: [358, 418] }, 'expired', [STATUS, FINAL]],
       ['one more, and what it knows of back then could be from its short memory', { sig: [[391, null]], final: [358, 418] }, 'pending', [STATUS, FINAL]],
       ['the last slot at which it could', { ...GONE_LONG_AGO, final: [8_960, 700] }, 'pending', [STATUS, FINAL]],
-      ['and the first at which it is from its history', { ...GONE_LONG_AGO, final: [8_960, 701] }, 'expired', LATE_READS],
+      ['and the first at which it is from its history', GONE_LONG_AGO, 'expired', LATE_READS],
+      ['long ago, nobody has asked before, and a block is final two slots later', { ...GONE_LONG_AGO, final: [8_998, 8_000] }, 'expired', LATE_READS],
       ['the last look is answered by a node that is not so far', { ...GONE_LONG_AGO, sig: [[9_000, null], [8_000, null, LATE, AFTER]] }, 'pending', LATE_READS],
       ['long ago, and it does not know ONE of that block', { ...GONE_LONG_AGO, not: 'b' }, 'pending', LATE_READS],
       ['long ago, and it does not know ONE of the first block too late', { ...GONE_LONG_AGO, not: 'z1' }, 'pending', LATE_READS],
@@ -339,8 +340,10 @@ test('an order that never reached the chain: `expired` once it can never land an
       ['long ago, and four blocks in a row had nothing in them', { ...GONE_LONG_AGO, block: [], parents: [[], [], [], ['x']] }, 'pending', [STATUS, FINAL, BLOCK, BLOCK, BLOCK, BLOCK]],
       ['long ago, and the last look is answered by a node that is behind', { ...GONE_LONG_AGO, sig: [[9_000, null], [8_991, null, LATE, AFTER]] }, 'pending', LATE_READS],
       ['long ago, and it landed', { ...GONE_LONG_AGO, sig: [[9_000, null], [9_000, LANDED, LATE, AFTER]] }, 'confirmed', LATE_READS],
-      ['long ago', GONE_LONG_AGO, 'expired', LATE_READS],
       ['nobody can have it, now or later', GONE, 'expired', [STATUS, FINAL]],
+      ['the same, nobody has asked before, and a block is final two slots later', { ...GONE, final: [271, 331] }, 'expired', [STATUS, FINAL]],
+      ['and a slot was skipped: the first block too late for it may be the one at 242', { ...GONE, final: [271, 330] }, 'pending', [STATUS, FINAL]],
+      ['more blocks than slots, which cannot be', { sig: [[272, null]], final: [271, 9_000] }, 'pending', [STATUS, FINAL]],
     ]) {
       const h = await sentAndLost(kind), flow = again ? h.next() : h.flow, name = `${kind}${again ? ', after a restart' : ''}: ${what}`;
       const answer = await h.ask(say, flow);
@@ -408,7 +411,7 @@ test('an order that never reached the chain, and the gateway does not know since
     const h = await sentAndLost(kind), old = JSON.parse(h.store.file);
     const [[digest, { sponsored, ...entry }]] = Object.entries(old.playSent);
     assert.deepEqual([entry, sponsored === true], [{ signature: h.signature, name: kind === 'own' ? 'FileTicket' : 'Harvest', at: NOW, slot: 90, lastValid: 300 }, kind === 'operator']);
-    for (const broken of [{ slot: undefined, lastValid: undefined }, { lastValid: undefined }]) {
+    for (const broken of [{ slot: undefined, lastValid: undefined }, { lastValid: undefined }, { slot: undefined }]) {
       old.playSent = { [digest]: { ...entry, ...broken } };
       assert.deepEqual([(await h.ask(GONE, h.next(memStore(JSON.parse(JSON.stringify(old)))))).status, h.reads()], ['pending', [STATUS]]);
     }

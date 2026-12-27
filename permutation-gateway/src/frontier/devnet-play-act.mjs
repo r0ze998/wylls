@@ -430,8 +430,8 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
   /** What `status` needs to prove that an act never landed: the slot its blockhash is of, and the height of the last block it is good
    *  for. Kept with the act (play-sent.mjs), so the next gateway can prove it too. Nothing for a blockhash not handed out here. */
   const lifeOf = hash => ({ ...handed.get(hash) });
-  /** A sent act → how far its proof is (`status`): `{past, old: the slot of a final block past its last one, and of one OLD_BLOCKS past
-   *  that, before, after: the blocks around those it could be in (`blockAt`), next: not tried again before that, gone: the slot of the answer that proved it}`. */
+  /** A sent act → how far its proof is (`status`): `{past, old: a slot by which there is a final block past its last one, and one OLD_BLOCKS
+   *  past that, before, after: the blocks around those it could be in (`blockAt`), next: not tried again before that, gone: the slot of the answer that proved it}`. */
   const proofs = new WeakMap();
   const finalShare = shared(DEVNET_BLOCKHASH_SHARE_MS);
   /** The cluster's newest final block → `{slot, height}` (one read for everybody who asks, as `latestBlockhash`). */
@@ -916,14 +916,16 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
         return { word: { signature: body.signature, status: s.err !== null ? 'failed' : s.confirmationStatus, err: s.err, slot: s.slot, context_slot: slot }, slot, goesBack };
       };
       let { word, slot } = await look();
-      // (an act without `lastValid` ends here; and so does one that is too young for a proof, without a further read)
-      if (word.status !== 'pending' || entry.lastValid === undefined || slot < entry.slot + BLOCKHASH_BLOCKS) return word;
+      // (an act without `lifeOf` ends here; and so does one that is too young for a proof, without a further read)
+      if (word.status !== 'pending' || entry.lastValid === undefined || !(slot >= entry.slot + BLOCKHASH_BLOCKS)) return word;
       try {
         const late = slot > entry.slot + KNOWN_SLOTS, past = late ? 'old' : 'past';
         if (proof[past] === undefined) {
-          const final = await finalBlock(wait);
-          if (final.height <= entry.lastValid + (late ? OLD_BLOCKS : 0)) return word;
-          proof[past] = final.slot;
+          // (by the first such block, not by the newest one, which is `over` blocks and so at least as many slots after it: a block may be
+          //  final two slots later, and then the answer to a first question is never FINAL_SLOTS past the newest)
+          const final = await finalBlock(wait), need = BLOCKHASH_BLOCKS + (late ? OLD_BLOCKS : 0) + 1, over = final.height - (entry.lastValid - BLOCKHASH_BLOCKS) - need;
+          if (over < 0) return word;
+          proof[past] = Math.max(final.slot - over, entry.slot + need);
         }
         if (late) {
           if (now() < proof.next) return word;
