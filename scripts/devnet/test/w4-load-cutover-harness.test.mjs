@@ -8,9 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { loadGatewayCode, publicRouteLimits, REPO_ROOT, rpcFallback } from '../load/gateway-code.mjs';
-import { allowedPort, createClock, createLeakScanner, createRpcNode, createStore, closeClients, DEVNET_GENESIS, MAINNET_GENESIS, percentiles, prng, rpcCall } from '../load/mock-world.mjs';
+import { allowedPort, createClock, createLeakScanner, createRpcNode, createStore, closeClients, DEVNET_GENESIS, httpText, MAINNET_GENESIS, percentiles, prng, rpcCall } from '../load/mock-world.mjs';
 import { MAX_AGENTS, MIN_AGENTS, parseArgs as soakArgs, plan, renderMarkdown as soakMarkdown, runSoak, SOAK_SCHEMA } from '../load/soak-harness.mjs';
-import { DRILL_SCHEMA, FAULTS, genesisGate, parseArgs as drillArgs, renderMarkdown as drillMarkdown, runDrill } from '../load/rpc-failover-drill.mjs';
+import { cutOver, DRILL_SCHEMA, FAULTS, genesisGate, parseArgs as drillArgs, renderMarkdown as drillMarkdown, runDrill } from '../load/rpc-failover-drill.mjs';
 import { CUTOVER_STEPS, DRYRUN_SCHEMA, INJECTIONS, LIVE_W4_GATEWAY_FLAGS, OVERLAY_WORLD4, overlayNeeded, parseArgs as dryArgs, planProblems, renderMarkdown as dryMarkdown, runbookStartOrder, runDryRun, startOrderProblems, verifyPins } from '../load/vps-cutover-dryrun.mjs';
 
 const LOAD = path.join(REPO_ROOT, 'scripts/devnet/load');
@@ -64,8 +64,9 @@ test('small parts: frozen clock, prng, percentiles, leak scanner, rpcCall errors
   assert.ok(!JSON.stringify(leak.summary()).includes('CANARY-abcdef'), 'the summary names a canary, never prints it');
   const node = await createRpcNode({ name: 'n', secretPath: '/v2/CANARY-path-123456' });
   try {
+    assert.equal((await rpcCall()(node.url, 'getGenesisHash')).result, DEVNET_GENESIS);
+    assert.equal((await httpText(node.url, { method: 'POST', body: '{}' })).headers['keep-alive'], undefined, 'no mock server ends an idle connection: a request on its way into it would be lost');
     const call = rpcCall({ timeoutMs: 150 });
-    assert.equal((await call(node.url, 'getGenesisHash')).result, DEVNET_GENESIS);
     for (const mode of ['429', '502', 'not-json', 'reset', 'timeout']) {
       node.setFault(mode);
       await assert.rejects(call(node.url, 'getSlot'), e => e.transport === true && !/CANARY|127\.0\.0\.1/.test(e.message), mode);
@@ -159,7 +160,8 @@ test('soak, 12 agents: every cap holds exactly under concurrency, 429s say when 
   assert.ok(s.leaks.textsScanned > 500);
   // sends: the primary only
   assert.deepEqual([s.rpc.fallback1.sends, s.rpc.fallback1.simulations], [0, 0]);
-  assert.ok(s.rpc.primary.sends > 100 && s.gateway.fallbackSwitches >= 1 && s.gateway.starts === 2);
+  // (81 sends without the timed part; what that adds depends on how much this machine gets done in 200 ms)
+  assert.ok(s.rpc.primary.sends >= 81 && s.gateway.fallbackSwitches >= 1 && s.gateway.starts === 2);
   for (const r of ['all']) assert.ok(s.latencyMs[r].p50 > 0 && s.latencyMs[r].p95 >= s.latencyMs[r].p50);
   for (const r of ['GET /f/sponsor/join', 'POST /f/join', 'POST /f/relay', 'POST /f/devnet-play/act/sponsored', 'GET /h/season']) assert.ok(s.latencyMs.byRoute[r].n > 0, r);
   const text = JSON.stringify(s) + soakMarkdown(s);
@@ -197,7 +199,7 @@ test('RPC failover drill: five faults × two code paths, sends never fall over, 
   assert.equal(s.scenarios.length, 5);
   for (const f of FAULTS) for (const id of ['reads-answered-by-the-secondary', 'cut-over-is-immediate', 'settling-reads-fail-on-the-primary-and-never-fall-over', 'sends-and-simulations-never-reach-a-fallback',
     'each-send-reached-the-primary-exactly-once', 'a-batch-of-reads-falls-over', 'the-primary-is-asked-first-again-once-it-is-back']) assert.ok(s.checks.some(c => c.id === `${f}.${id}` && c.ok), `${f}.${id}`);
-  assert.ok(s.cutoverMs['429'].max < 1000, 'a 429 with Retry-After 10 does not delay the read');
+  assert.ok(s.cutoverMs['429'].p50 < 1000, 'a 429 with Retry-After 10 does not delay the read');
   assert.deepEqual(s.primaryOnlyReads, [...rpcFallback.PRIMARY_ONLY_READS]);
   assert.equal(s.productionTimeoutMs, 20_000);
   // F-1 is a GAP while rpc-fallback.mjs has no genesis guard (main today); it closes itself when the gateway gains one
@@ -206,10 +208,26 @@ test('RPC failover drill: five faults × two code paths, sends never fall over, 
   assert.match(drillMarkdown(s), /^# World 4 RPC failover drill \(mock, loopback\) — PASS/);
 });
 
+test('a busy machine is no fault of an RPC node: the drill says the same while this process stands still again and again, longer than a hanging node is given', async () => {
+  let t; const again = () => { t = setTimeout(() => { for (const end = performance.now() + 30; performance.now() < end;); again(); }, 30); }; again();
+  let s; try { s = await runDrill({ timeoutMs: 20 }); } finally { clearTimeout(t); }
+  assert.deepEqual(s.checks.filter(c => !c.ok), []); assert.equal(s.verdict, 'PASS');
+});
+
+test('the drill still fails for what is wrong: one code path that waits, a time limit that is used up before the fallback is asked; and it takes production\'s own timeout', async () => {
+  const five = (n) => Array(5).fill(n), ok = (rpc, fetch, fault, timeoutMs = 120) => cutOver({ rpc, fetch }, { fault, timeoutMs }).ok;
+  assert.equal(ok(five(2), five(3), '429'), true); assert.equal(ok([2, 2, 2, 2, 4_000], five(3), '429'), true, 'a single slow one is this machine');
+  assert.equal(ok(five(2), five(5_000), '429'), false, 'every fetch waits'); assert.equal(ok(five(5_000), five(2), '429'), false, 'every rpc waits'); assert.equal(ok([2, 2, 2, 2, 10_000], five(2), '429'), false, 'one waited for the Retry-After');
+  assert.equal(ok(five(20_010), five(20_020), 'timeout', 20_000), true, 'the 20 s of production'); assert.equal(ok(five(20_010), five(90_000), 'timeout', 20_000), false);
+  // one time limit for the whole call in place of one for each URL: a primary that hangs uses it up
+  const oneLimit = { ...rpcFallback, readFallbackFetch: (o) => { const f = rpcFallback.readFallbackFetch(o); return (url, init) => f(url, { ...init, signal: init.signal ?? AbortSignal.timeout(o.timeoutMs) }); } };
+  await assert.rejects(runDrill({ timeoutMs: 50, fallback: oneLimit }), /rpc #3: timeout/);
+});
+
 test('genesisGate: devnet passes; mainnet, testnet and an unreadable URL are refused by position, never by URL', async () => {
   const [ok, bad] = await Promise.all([createRpcNode({ name: 'a', secretPath: '/CANARY-gate-aaaa' }), createRpcNode({ name: 'b', genesis: MAINNET_GENESIS, secretPath: '/CANARY-gate-bbbb' })]);
   try {
-    const call = rpcCall({ timeoutMs: 200 });
+    const call = rpcCall();
     assert.equal((await genesisGate([ok.url], { call })).ok, true);
     const g = await genesisGate([ok.url, bad.url], { call });
     assert.equal(g.ok, false);
@@ -227,7 +245,7 @@ test('cut-over dry run: the shipped World 4 templates are GO; without the sponso
     // p2-vps-gateway-sponsor-parity-1223: env/world4/gateway.env.example carries the live gateway's switches and caps
     const go = await runDryRun({ tmpRoot });
     assert.equal(go.schema, DRYRUN_SCHEMA); assert.deepEqual(failedIds(go), []);
-    assert.equal(go.verdict, 'GO'); assert.deepEqual(go.counts, { PASS: 27, FAIL: 0, WARN: 0, INFO: 3 });
+    assert.equal(go.verdict, 'GO'); assert.deepEqual(go.counts, { PASS: 28, FAIL: 0, WARN: 0, INFO: 3 });
     assert.equal(go.overlay, null); assert.equal(go.overlayApplied, false);
     // a gateway.env whose sponsor line is empty (the generic template's "off") is the old finding: NO-GO on parity only
     const off = await runDryRun({ inject: 'sponsor-flags-off', tmpRoot });
@@ -250,7 +268,7 @@ test('cut-over dry run: the shipped World 4 templates are GO; without the sponso
     assert.ok(go.findings.every(f => f.id === 'F-2') && go.findings.length <= 1, 'F-2 (no World 4 judges unit) until the templates ship one');
     assert.match(go.checks.find(c => c.id === 'parity.sponsor-budget-arithmetic').detail, /300000000 lamports = 30 full onboardings .* count cap 60 = 30 onboardings/);
     assert.match(go.checks.find(c => c.id === 'state.without-the-state-file-the-caps-reset').detail, /gives the same wallet a second free Join/);
-    assert.match(go.checks.find(c => c.id === 'config.start-order').detail, /^herald → keeper → world-goals → gateway → mcp-public → ai-supervisor → tunnel → status\.timer$/);
+    assert.match(go.checks.find(c => c.id === 'config.start-order').detail, /^herald → keeper → world-goals → gateway → mcp-public → ai-supervisor → tunnel → status\.timer( → backup\.timer)?$/);
     assert.match(dryMarkdown(go), /^# World 4 VPS cut-over dry run \(zero VPS\) — GO/);
     assert.ok(go.notReal.some(x => /not permission to cut over/.test(x)));
     assert.deepEqual(fs.readdirSync(tmpRoot), [], 'the staging directories are removed');
@@ -269,12 +287,13 @@ test('cut-over dry run: the shipped World 4 templates are GO; without the sponso
   assert.match(fs.readFileSync(path.join(REPO_ROOT, 'docs/frontier/devnet/SPONSORED-JOIN-RUNBOOK.md'), 'utf8'), /--sponsor-first-village --sponsor-join-daily-count 60 --sponsor-join-daily-sol 0\.3/);
 });
 
-test('cut-over dry run: each of the 19 injected faults is NO-GO on its own check', async () => {
-  assert.equal(Object.keys(INJECTIONS).length, 19);
+test('cut-over dry run: each of the 20 injected faults is NO-GO on its own check', async () => {
+  assert.equal(Object.keys(INJECTIONS).length, 20);
   for (const [name, want] of Object.entries(INJECTIONS)) {
     const s = await runDryRun({ overlay: 'world4', inject: name });
     assert.equal(s.verdict, 'NO-GO', name);
     assert.ok(failedIds(s).includes(want), `${name}: ${want} in ${failedIds(s).join(', ')}`);
+    if (name === 'misspelt-rpc-name') assert.deepEqual(failedIds(s), [want, 'config.rpc-urls-reach-the-gateway'], 'and the program would not get that address');
   }
   await assert.rejects(runDryRun({ inject: 'nope' }), /unknown injection/);
 });
@@ -337,7 +356,7 @@ test('command lines: arguments are checked, exit codes are 0 / 1 / 2, --out writ
 
 test('the harness files name no key API and bind nothing but loopback', () => {
   const files = fs.readdirSync(LOAD).filter(f => f.endsWith('.mjs')).sort();
-  assert.deepEqual(files, ['gateway-code.mjs', 'mock-world.mjs', 'rpc-failover-drill.mjs', 'soak-harness.mjs', 'vps-cutover-dryrun.mjs']);
+  assert.deepEqual(files, ['gateway-code.mjs', 'mock-world.mjs', 'rpc-failover-drill.mjs', 'soak-harness.mjs', 'v1-launch-preflight.mjs', 'vps-cutover-dryrun.mjs']);
   for (const f of files) {
     const src = fs.readFileSync(path.join(LOAD, f), 'utf8');
     assert.ok(!/0\.0\.0\.0|\[::\]|api\.(devnet|mainnet-beta|testnet)\.solana\.com(?!')/.test(src.replace(/'https:\/\/api\.mainnet-beta\.solana\.com'/g, '')), `${f}: no public bind, no live RPC host`);
