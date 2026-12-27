@@ -372,6 +372,9 @@ test('strategy: choose — only a free offered id; first steps, then defence, th
   assert.equal(choose({ ...PLAY.play_options, suggested: 'not-offered' }, calm).choice, 'harvest:wood');
   assert.equal(choose({ canActNow: true, options: [{ id: 'z:9', kind: 'odd' }, { id: 'a:1', kind: 'odd' }] }).choice, 'a:1');
   assert.deepEqual(choose({ ...PLAY.play_options, canActNow: false, blocked: 'one order per turn' }), { choice: null, why: 'no order this turn: one order per turn' });
+  // (a reason that says what to do is printed to its end)
+  const full = 'no place for a village of Cinder is free beside the other newcomers of this world, and this bridge founds none far from everybody: so it does not enter either, and nothing is sent. There is room for Aster (--nation 0), Borealis (--nation 1), Dunmar (--nation 3), Ember (--nation 4), Fjordal (--nation 5): start this bridge with that --nation';
+  assert.equal(choose({ canActNow: false, blocked: full, options: [], suggested: 'wait' }).why, `no order this turn: ${full}`);
   assert.equal(choose({ canActNow: true, options: [{ id: 'build:2', kind: 'build', held: 'no stone' }] }).choice, null);
   // ids that could not be sent as a choice are never chosen, whatever they say
   assert.equal(choose({ canActNow: true, suggested: 'x y', options: [{ id: 'x y', kind: 'join' }, { id: 'a'.repeat(65), kind: 'join' }, { id: 5, kind: 'join' }, null, { id: '"}; drop', kind: 'home' }] }).choice, null);
