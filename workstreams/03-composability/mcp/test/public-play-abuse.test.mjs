@@ -211,7 +211,7 @@ test('J8 what the gateway\'s answer means: refused before its send, or perhaps s
 
 test('J9 refusals that are nobody\'s fault are not held against an honest AI', async () => {
   const old = { err: 'BlockhashNotFound', logs: [] };
-  for (const [status, code, detail] of [[503, 'RelayPending'], [409, 'Duplicate'], [429, 'SponsorActDailyCount'], [409, 'BlockhashExpired'], [422, 'LocalActRejected', old]]) {
+  for (const [status, code, detail] of [[503, 'RelayPending'], [409, 'Duplicate'], [429, 'SponsorActDailyCount'], [409, 'BlockhashExpired'], [409, 'UseFileTicket'], [422, 'LocalActRejected', old]]) {
     const s = stage(), c = s.from('203.0.113.5');
     s.gw.o.answer = () => ({ status, body: { error: 'x', code, ...(detail ? { detail } : {}) } });
     await c.open();
