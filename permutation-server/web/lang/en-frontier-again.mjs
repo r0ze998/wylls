@@ -38,6 +38,21 @@ export default {
   '画面を見直してから、もう一度押してください。': 'Look at the page once more, then press again.',
   'このページが古くなっているようです。': 'This page seems to be out of date.',
   '読み込み直してから、もう一度送ってください。': 'Reload it, then send again.',
+  // (fagain-text.mjs farHome: the first village would stand far from everybody)
+  'この国には、ほかの村に近い土地がいまは空いていません。': 'This nation has no free land near other villages right now.',
+  '最初の村は、ほかの村から遠く離れた土地に建ちます。1回の進軍では、どの村にも届きません。': 'Your first village will stand far from every other village: a single march reaches none of them.',
+  '近くで始めたい時は、ほかの国も見てください。': 'To start near others, look at the other nations too.',
+  // (fagain-text.mjs, its last part: a first village asked for again after a lost draw)
+  '今回は村をもらえませんでした': 'No village this time',
+  '同じ場所の申し込みが重なると、くじで決まります。無料で申し込めるのは、全部で{0}回までです。': 'When several people ask for the same place, a draw decides. You can ask {0} times in all, for free.',
+  'もう一度、無料で申し込む': 'Ask again for free',
+  '候補地は自分の国の土地から自動で選びました。場所を得られなかった時は、もう一度、無料で申し込めます（全部で{0}回まで）。': 'The places were chosen automatically in your own nation\'s land. If you get none of them, you can ask again for free ({0} times in all).',
+  '無料で申し込める{0}回を使い切りました。': 'You have used all {0} of your free village requests.',
+  '無料で申し込める{0}回を使い切りました。何も送っていません。': 'You have used all {0} of your free village requests. Nothing was sent.',
+  'もう一度押すと、自分の鍵から手数料と家賃を払って村を置きます。': 'Press again and your own key pays the fee and rent and places the village.',
+  '前に送った分を確かめています。終わるまで、押し直さなくて大丈夫です。': 'Checking what became of the one sent before. There is no need to press again meanwhile.',
+  '確かめる時間が終わりました。今回は何も送っていません。もう一度押してください。': 'The wait is over. Nothing was sent this time. Press again.',
+  '前の村の申し込みの預け金が残っているので、村をその場で置けませんでした。今回は何も送っていません。もう一度押すと、申し込みを送ります。': 'The deposit of your earlier village request is still there, so the village could not be placed at once. Nothing was sent this time. Press again and a request is sent.',
   // (fagain-text.mjs marchShut: this world does not pay marches yet)
   'この世界の進軍は、まだ開放されていません。開放されたら、ここからそのまま出せます。収穫・建設・訓練・編成は、いまもできます。': 'Marches are not open in this world yet. Once they open, you can send them from here. Harvesting, building, training and forming up all work now.',
 };

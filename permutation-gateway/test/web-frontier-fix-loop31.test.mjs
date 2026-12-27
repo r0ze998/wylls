@@ -90,11 +90,22 @@ test('LP31-2 a first village whose place was taken under the confirm (refused 45
     'const taken = homeSiteTaken(placed ?? (FS.notice?.ok === false ? FS.notice : null));', 'if (taken && tries < HOME_SITE_TRIES) {', 'const next = await nextFreeHome(FS.citizen.faction, site);', 'if (!mine()) return;',
     'if (next) { site = next; run.choice.selected = next; saveHomePatch({ selected: next }); pending(\'placing\'); continue; }',
     "if (!placed?.ok) { await refresh(); if (mine() && !FS.homeGrant) error(taken ? 'SiteUnavailable'", "pending('confirming');", 'break;');
+  // (launch-lane3, 2026-12-27: whether it is given at once or by a request is asked for each place tried — somebody else's request, filed in
+  //  the Province meanwhile, closes only the first way —, and a request names the places home.mjs requestSites gives)
+  inOrder(ch, "pending('placing');", 'for (let tries = 1; ; tries++) {', 'const there = pacingOf(FS.season).firstHomeAtOnce ? (await loadEnvelope(site.p, site.q).catch(() => null))?.province : null;',
+    'const atOnce = homeAtOnce(FS.season, there, nowBell());', 'if (!mine()) return;', 'if (!atOnce && wideHomes() && ', 'const fv = firstVillageVia();', 'const sites = requestSites(site, run.choice.candidates, !!fv);',
+    "const filed = await act('FileTicket', { v: { sites, ", 'fields: { sites }', "const placed = await act('PlaceHome', {");
+  assert.equal(ch.split('for (let tries').length - 1, 1);
+  // (launch-lane3: what the card had said of a far place counts for the whole press, also for one that makes the browser's key first)
+  assert.match(ch, /\n  if \(!guestJoining && !homeAgainNext\) homeTold = farSaid\(FS\.homeChoice\);\n/);
+  assert.match(CTL, /\n    guestJoining = true; homeTold = farSaid\(FS\.homeChoice\);/);
   // the next place: the page's own reading order (pair role included), read again, never the refused place
   const nf = fnOf('async function nextFreeHome(faction, not) {');
   assert.match(nf, /planHomes\(\{[\s\S]*pair: homePairRole\(\)/);
   assert.match(nf, /!sameHome\(h, not\)/);
   assert.match(nf, /h\.faction === faction/);
+  // (launch-lane3: nor, by itself, one that is far from everybody)
+  assert.match(nf, /&& !homeFar\(FS, h\)\) \?\? null;/);
   // the words, in both languages, no "season"
   setLang('en');
   try {

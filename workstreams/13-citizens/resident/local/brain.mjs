@@ -251,7 +251,7 @@ export function refusalHold(mem, obs, item) {
 
 const failKey = c => (c.kind === 'tile' ? TERRITORY_CLAIM : c.kind === 'build' ? `Build:${c.order.fields.item}` : c.kind === 'home' ? (c.order.name === WIDE_HOME_ORDER ? WIDE_HOME_ORDER : 'PlaceHome') : c.order.name);
 export { failKey };
-/** The site of a home order (PlaceHome `{p, q, site}`; FileTicket `{sites: [one]}`) as `"p,q,site"`. */
+/** The site of a home order (PlaceHome `{p, q, site}`; FileTicket `{sites}`: the first it names) as `"p,q,site"`. */
 const homeSiteKey = order => { const s = order.name === WIDE_HOME_ORDER ? order.fields.sites?.[0] ?? {} : order.fields; return `${s.p},${s.q},${s.site}`; };
 
 /** A held reason from the failure memory (the doubling hold), or null. */
@@ -382,6 +382,8 @@ export function localCandidates(obs, mem, { limits = LOCAL_LIMITS } = {}) {
   const out = [], why = [];
   const bell = obs?.bell;
   if (!obs || !Number.isInteger(bell)) return { candidates: [], assessment: null, why: ['no readable observation (turn unknown)'] };
+  // (launch-lane3: where no first village may be asked for now — observe.mjs `homeWait` — nothing is, not the Join before it either)
+  if (obs.homeWait) return { candidates: [], assessment: null, why: [obs.homeWait] };
   if (!obs.joined) {
     const held = [];
     if (!Number.isSafeInteger(obs.nowSecs) || obs.nowSecs <= 0) held.push('no chain clock yet for the Join expiry');
@@ -404,12 +406,13 @@ export function localCandidates(obs, mem, { limits = LOCAL_LIMITS } = {}) {
     const free = (obs.homes ?? []).filter(x => !tried.has(`${x.p},${x.q},${x.site}`));
     if (!free.length) why.push(obs.wide ? 'no untried free first-village site of my nation seen (outward, as the page reads them)' : 'no untried free home site of my nation seen');
     free.slice(0, 3).forEach((x, i) => {
-      const ticket = obs.wide === true && x.ticket === true, one = { p: x.p, q: x.q, site: x.site };
+      // (launch-lane3: `sites`, at the edge of a devnet world: what the request for this place names, the place first — ../devnet/homes.mjs)
+      const one = { p: x.p, q: x.q, site: x.site }, sites = x.sites ?? (obs.wide === true && x.ticket === true ? [one] : null), ticket = sites !== null;
       const held = [failureHold(mem, ticket ? WIDE_HOME_ORDER : 'PlaceHome', bell), waiting].filter(Boolean);
       out.push({ id: `home:${x.p},${x.q},${x.site}`, kind: 'home',
-        order: ticket ? { name: WIDE_HOME_ORDER, v: { sites: [one] }, fields: { sites: [one] } } : { name: 'PlaceHome', v: { holding: one, faction: obs.faction }, fields: { ...one } },
+        order: ticket ? { name: WIDE_HOME_ORDER, v: { sites }, fields: { sites } } : { name: 'PlaceHome', v: { holding: one, faction: obs.faction }, fields: { ...one } },
         ...(held.length ? { held } : {}), score: 1 - i * 0.01,
-        why: ticket ? 'a citizen with no village: request a rim site of my nation (outward, the page\'s first-village route in a wide world)' : 'a citizen with no village: the nearest free home site of my nation' });
+        why: ticket ? 'a citizen with no village: request a rim site of my nation (outward, the page\'s first-village route in a wide world)' : 'a citizen with no village: the first free home site of my nation, in the page\'s order' });
     });
     return { candidates: out, assessment: null, why };
   }

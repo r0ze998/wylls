@@ -47,13 +47,16 @@ const ring = (p, q) => Math.max(Math.abs(p), Math.abs(q), Math.abs(p + q));
 // province}, the same two answers as they came, so the march port (../devnet/march.mjs) reads neither again.
 // `orderKey` (launch-lane3, the devnet client): a joined resident's observation also carries `orderKey` = {key, at}: the
 // session key its Citizen names and when it ends (unix seconds), null when it names none (../devnet/orderkey.mjs).
-export function createObserver({ base, wallet, wide = false, identity = null, coexist = false, war = false, orderKey = false, deps = {} }) {
+// `firstHome` (launch-lane3, the devnet client): `({season, faction, bell, landStage, deposit})` → `{homes, wait}`, where the first villages of
+// this world go (../devnet/homes.mjs), asked while the resident has no village, before its Join too (`faction` null); null: a world
+// without such a place, its free home sites are read as above. `wait`: why no village may be asked for now: `homeWait` of the observation.
+export function createObserver({ base, wallet, wide = false, identity = null, coexist = false, war = false, orderKey = false, firstHome = null, deps = {} }) {
   const h = deps.herald ?? createHerald({ base, fetch: (...a) => globalThis.fetch(...a) });
   const caravanEyes = coexist && identity ? (deps.caravanEyes ?? createCaravanEyes({ herald: h, identity, wallet })) : null;
   const get = deps.getJson ?? getJson;
   const homesOf = deps.publicHomes ?? publicHomes;
   const wideHomesOf = deps.publicWideHomes ?? publicWideHomes;
-  let season = null, wideRead = null;   // (wideRead: {bell, homes} — the outward candidates, read once per turn)
+  let season = null, decoded = null, wideRead = null;   // (decoded: the Season itself, for `firstHome`; wideRead: {bell, homes} — the outward candidates, read once per turn)
   return async function observe() {
     const reads = [];
     if (!season) {
@@ -64,6 +67,7 @@ export function createObserver({ base, wallet, wide = false, identity = null, co
       if (!Number.isSafeInteger(g)) return { unreadable: 'season: no genesis', reads };
       setS1(s.season);
       season = { genesisTs: g, programVersion: Number(s.season.programVersion ?? 1), layoutVersion: Number(s.season.layoutVersion ?? 1), seasonId: String(s.season.seasonId), s1: s1On() };
+      decoded = s.season;
       h.pin?.(season.seasonId);
     }
     reads.push('/h/status');
@@ -75,14 +79,21 @@ export function createObserver({ base, wallet, wide = false, identity = null, co
     const me = await h.me(wallet);
     if (!me.ok) return { unreadable: `me: ${me.code ?? me.error ?? 'no answer'}`, reads };
     const base0 = { bell, nowSecs, ...season, reads, ...(wide ? { wide: true } : {}), ...(coexist ? { coexist: true } : {}) };
-    if (!me.citizen) return { ...base0, joined: false, faction: null, holding: null };
+    const waits = first => (first?.wait ? { homeWait: first.wait } : {});
+    if (!me.citizen) return { ...base0, joined: false, faction: null, holding: null, ...waits(await firstHome?.({ season: decoded, faction: null, bell })) };
     if (orderKey) { const k = registeredKey(me.citizen); base0.orderKey = k ? { key: k, at: Number(me.citizen.sessionExpiry) } : null; }
     const faction = Number(me.citizen.faction);
     // (a wide village, ring 129+, is another family of orders: not this resident's six)
     const raw = me.holdings.find(x => ring(Number(x.p), Number(x.q)) <= 128) ?? null;
     if (!raw) {
-      let homes = [];
-      if (wide) {
+      // (LP20-4: the citizen's own land stage — 'ticket' while a rim request is open, 'joined' once it has ended without a
+      //  village — read from the same /h/me answer as the holdings, so the two never disagree)
+      // (`deposit`: the rent of a request that ended without a village still lies in that record)
+      let landStage = null, deposit = false; try { const land = landState(me.citizen); landStage = land.stage; deposit = land.escrow > 0n; } catch { landStage = null; }
+      const first = await firstHome?.({ season: decoded, faction, bell, landStage, deposit });
+      let homes = first?.homes ?? [];
+      if (first) reads.push('/h/season + /h/overview2/128 + /h/province/* (where the newcomers of this world begin)');
+      else if (wide) {
         reads.push('/h/overview/* + /h/province/* (outward first-village candidates, once per turn)');
         if (wideRead?.bell !== bell) { try { wideRead = { bell, homes: await wideHomesOf(base, faction, { seed: wallet, nowBell: bell }) }; } catch { wideRead = null; } }
         homes = wideRead?.homes ?? [];
@@ -90,10 +101,7 @@ export function createObserver({ base, wallet, wide = false, identity = null, co
         reads.push('/h/province/* (own nation, home sites)');
         try { homes = await homesOf(base, faction); } catch { homes = []; }
       }
-      // (LP20-4: the citizen's own land stage — 'ticket' while a rim request is open, 'joined' once it has ended without a
-      //  village — read from the same /h/me answer as the holdings, so the two never disagree)
-      let landStage = null; try { landStage = landState(me.citizen).stage; } catch { landStage = null; }
-      return { ...base0, joined: true, faction, holding: null, homes, landStage };
+      return { ...base0, joined: true, faction, holding: null, homes, landStage, ...(deposit ? { deposit } : {}), ...waits(first) };
     }
     const tile = Number(raw.tile);
     const holding = { p: Number(raw.p), q: Number(raw.q), site: Number(raw.site), ...(Number.isInteger(tile) && tile >= 0 && tile <= 60 ? { tile } : {}) };

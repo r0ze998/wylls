@@ -61,5 +61,5 @@ export function askUntil(ask, { hidden = () => !!globalThis.document?.hidden, ra
   return { now: () => { pause = 0; return one(); }, open: () => open, long: () => open && first > 0 && Date.now() - first > LONG_MS };
 }
 
-/** What fagain-text.mjs says, once it is here (fagain-load.mjs); until then every text is the one the code had before. */
+/** What fagain-text.mjs says, once it is here (fagain-load.mjs); until then every text is the one the code had before. (And `pays`, from controller.mjs, for it.) */
 export const againTexts = {};
