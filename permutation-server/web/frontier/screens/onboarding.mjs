@@ -63,7 +63,7 @@ const DO = {
   // (walletless demo, demo-claim-1: a `landClaim` world takes no land on arrival — tiles are claimed with ore)
   claim: FS => (landClaimOn(FS) ? L`近くの州のマスを、村の画面の「1マス取る」で鉱石を払って1つずつ自分の土地にします。` : L`空き地は到着して確保します。敵の土地は戦いに勝って占領します。`),
   // (fix-loop32: the walletless demo's sixth step, onboarding.mjs GOAL_STEPS)
-  castle: () => L`ほかの国の旗の城へ軍勢を進軍させて取りましょう（目標カードの「ここへ進軍」）。城を取ると、勝利までの保持の時間が数え始めます。`,
+  castle: () => L`ほかの国の旗の城へ軍勢を進軍させて取りましょう（目標カードの「ここへ進軍」）。取った城を守り続けると、勝利に数えます。`,
   scout: () => L`斥候を訓練して軍勢に編成し、隣の2マスを探索します。`,
   practice: () => L`練習モードで蛮族の野営地を襲ってみます。チェーンには何も送りません。`,
   // (the seal in the one sentence the order card, the legend and the help say: hud/glossary.mjs sealLine)
@@ -164,7 +164,7 @@ export function arrivalObjective(FS, st = onboardingState(factsOf(FS), FS.ui?.di
     title = L`空き地へ最初の進軍`;
     text = L`軍勢を選び、届く範囲の空き地を押します。進軍の費用と到着するターンを確かめて出発しましょう。`;
     // (the walletless demo's goal, demo-solo-goal: the first march may go straight to a rival nation's flag castle)
-    if (demoGoal(FS)) text = L`軍勢を選び、届く範囲の空き地か、ほかの国の旗の城（目標カードの「ここへ進軍」）を選んで出発しましょう。城を取ると、勝利までの保持の時間が数え始めます。`;
+    if (demoGoal(FS)) text = L`軍勢を選び、届く範囲の空き地か、ほかの国の旗の城（目標カードの「ここへ進軍」）を選んで出発しましょう。取った城を守り続けると、勝利に数えます。`;
     go = marchObjective(FS);
     // (walletless demo, demo-npc-camps: the bandit camps on the map pay loot)
     if (campsOn(FS)) text += L`地図のテントは蛮族の野営地で、数は守り手です。倒すと食料・鉱石・金が手に入ります（見えているマスを押すと戦利品が出ます）。`;

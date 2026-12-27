@@ -86,11 +86,13 @@ export function createNews({ live, seat, posted, ways }) {
     return out;
   }
 
-  /** The seat's caravans, and those its armies took (`loot`: the rules' share of the load; the world drops what the stores have no room for and writes that down nowhere). */
+  /** What an army of the seat's takes from a caravan with the load `cargo`: the rules' share of it, in the War as food (demowar.mjs `lootAs`). */
+  const lootNamed = (rules, cargo) => { const k = lootOf(rules, cargo); return rules.lootAs === 'food' ? { food: k.reduce((a, n) => a + n, 0) } : named(k); };
+  /** The seat's caravans, and those its armies took (`loot`: lootNamed; the world drops what the stores have no room for and writes that down nowhere). */
   function caravan(x, s) {
     if (x.kind === 'delivered' && x.nation === seat) return { turn: T(x.bell), kind: 'caravan-delivered', goods: named(x.cargo) };
     if (x.kind !== 'taken' || !(x.nation === seat || x.mine)) return null;
-    return { turn: T(x.bell), kind: 'caravan-taken', a: x.nation, b: x.by, at: atHex(x.tile), goods: named(x.cargo), ...(x.mine ? { loot: named(lootOf(s.goal.economy.rules, x.cargo)) } : {}) };
+    return { turn: T(x.bell), kind: 'caravan-taken', a: x.nation, b: x.by, at: atHex(x.tile), goods: named(x.cargo), ...(x.mine ? { loot: lootNamed(s.goal.economy.rules, x.cargo) } : {}) };
   }
   /** The marker: who lost it and after how many turns, who holds it now. */
   function marker(x, before) {

@@ -252,7 +252,7 @@ export function nextSteps(g, page = {}) {
     if (r.nation === null || r.nation === me) continue;
     if (r.level === 'near' || r.level === 'check') near.add(r.nation);
     // (leader-countdown-words, Q-V775-1 (a): a nation in check that comes too late for this war — warvisuals.mjs lateToWin, the
-    //  strip's "cannot win this way" or "the final ranking decides" — is not raised as "close to winning")
+    //  strip's "cannot win this way" or "may win in the final ranking" — is not raised as "close to winning")
     if (r.level !== 'check' || r.late || out.some(s => s.sub === 'threat' && s.nation === r.nation)) continue;
     // (lane6: raised only with something to do about it — a council vote bought against it (the goal card's own button), or its
     //  pact card while an alliance (its win is shared) or a joint attack can be offered. From T60 on every button of that card
@@ -727,7 +727,9 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   doc.addEventListener('click', e => {
     const row = e.target?.closest?.('#nb-list [data-nb-i]');
     if (row) { e.preventDefault(); e.stopPropagation(); const s = listSteps[Number(row.dataset.nbI)]; closeList(false); run(s); return; }
-    if (list && !e.target?.closest?.('#nb-list, #war-next')) closeList(false);
+    // (lane6: a person's press only. On a phone the page itself presses the × of a notice after 4 s — hud/phonelines.mjs — and the
+    //  open list went with it. A `data-stable` control: the page gives a person's press once more there, app.mjs LP85-10)
+    if (list && (e.isTrusted || e.target?.closest?.('[data-stable]')) && !e.target?.closest?.('#nb-list, #war-next')) closeList(false);
   }, true);
   btn.addEventListener('click', e => {
     e.preventDefault();

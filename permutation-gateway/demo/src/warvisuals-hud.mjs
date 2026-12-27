@@ -316,7 +316,7 @@ export function toneMark(tone, statusSvg) {
  * (leader-countdown-words, owner r0ze 2026-12-16 18:31 Q-V775-1 (a)) A check whose turns left are longer than the war's
  * (`r.late`, warvisuals.mjs lateToWin) says its progress and words, not "about to win · N turns left". (r0ze 2026-12-27) When it
  * cannot be first on time by it either (`r.out`): "‼ Dunmar 3/3 · cannot win this way" / 「‼ ダンマール 3/3 · この道では勝てません」
- * (a dimmed badge); else "‼ Dunmar 3/3 · the final ranking decides" / 「… · 最後の順位で決まります」, not dimmed. (lane6) One castle
+ * (a dimmed badge); else "‼ Dunmar 3/3 · may win in the final ranking" / 「… · 最後の順位で勝つかも」, not dimmed. (lane6) One castle
  * short, when no hold can end before the war any more, it says the progress alone, dimmed: not "near a win", and no more than that.
  */
 export function stripBadge(r, { name = n => String(n), l = 'en' } = {}) {

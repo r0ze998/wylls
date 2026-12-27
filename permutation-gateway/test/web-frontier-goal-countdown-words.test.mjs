@@ -174,12 +174,12 @@ test('the notice of a rival that cannot complete the way but may still be first 
   const three = [FULL(9, false), HALF(9, false), plant];
   assert.deepEqual(EARLY, [[false, true], [true, false], [true, false], [true, false]], 'not told without its words; one that fits is');
   for (const a of three) assert.deepEqual([lateWin(a), cannotWin(a), cannotWin({ ...a, out: true })], [true, false, true]);
-  const en = ['Warning: Dunmar holds 3 of 3 flag castles. The war ends before 20 turns are up, but the nation furthest along then wins. Take a castle back.',
-    'Warning: Borealis has held the unexplored marker long. The war ends before the hold is complete, but the nation furthest along then wins. Take it from them.',
-    'Warning: Borealis planted a claim on the unexplored marker. The war ends before 20 turns are up, but the nation furthest along then wins. Take it from them.'];
-  const ja = ['警告：ダンマールが旗の城を3つすべて持っています。20ターン守る前に戦争が終わりますが、そのときいちばん進んだ国が勝ちます。城を1つ取り返しましょう。',
-    '警告：ボレアリスが未踏の印を長く守っています。守り切る前に戦争が終わりますが、そのときいちばん進んだ国が勝ちます。奪いに行きましょう。',
-    '警告：ボレアリスが未踏の印に旗を立てました。20ターン守る前に戦争が終わりますが、そのときいちばん進んだ国が勝ちます。奪いに行きましょう。'];
+  const en = ['Warning: Dunmar holds 3 of 3 flag castles. The war ends before 20 turns are up; if nobody wins first, the nation furthest along then wins. Take a castle back.',
+    'Warning: Borealis has held the unexplored marker long. The war ends before the hold is complete; if nobody wins first, the nation furthest along then wins. Take it from them.',
+    'Warning: Borealis planted a claim on the unexplored marker. The war ends before 20 turns are up; if nobody wins first, the nation furthest along then wins. Take it from them.'];
+  const ja = ['警告：ダンマールが旗の城を3つすべて持っています。20ターン守る前に戦争が終わります。だれも先に勝たなければ、そのときいちばん進んだ国が勝ちます。城を1つ取り返しましょう。',
+    '警告：ボレアリスが未踏の印を長く守っています。守り切る前に戦争が終わります。だれも先に勝たなければ、そのときいちばん進んだ国が勝ちます。奪いに行きましょう。',
+    '警告：ボレアリスが未踏の印に旗を立てました。20ターン守る前に戦争が終わります。だれも先に勝たなければ、そのときいちばん進んだ国が勝ちます。奪いに行きましょう。'];
   three.forEach((a, i) => {
     assert.equal(tellable(a), true);
     const n = alertNotice(a, CAN);
@@ -207,7 +207,7 @@ test('the card\'s rival line: "wins in 10 turns if nothing changes" with 10 left
   let html = cardHtml(cardModel(inWar(9, 0.95)), TEXT.en);
   assert.ok(html.includes(`Rival Dunmar: 3/3 — ${EN_LATE}`), html);
   // (two of the three are held long by the end: 2.5 of 3 — more than 0.8 of a great work, less than 0.95)
-  assert.ok(cardHtml(cardModel(inWar(9, 0.8)), TEXT.en).includes('Rival Dunmar: 3/3 — the final ranking decides'));
+  assert.ok(cardHtml(cardModel(inWar(9, 0.8)), TEXT.en).includes('Rival Dunmar: 3/3 — may win in the final ranking'));
   assert.doesNotMatch(html, /wins in 10 turns/);
   setLang('ja');
   war(10);
@@ -215,7 +215,7 @@ test('the card\'s rival line: "wins in 10 turns if nothing changes" with 10 left
   war(9);
   html = cardHtml(cardModel(inWar(9, 0.95)), TEXT.ja);
   assert.ok(html.includes(`ライバル ダンマール：3/3（${JA_LATE}）`), html);
-  assert.ok(cardHtml(cardModel(inWar(9, 0.8)), TEXT.ja).includes('ライバル ダンマール：3/3（最後の順位で決まります）'));
+  assert.ok(cardHtml(cardModel(inWar(9, 0.8)), TEXT.ja).includes('ライバル ダンマール：3/3（最後の順位で勝つかもしれません）'));
   // a rival being judged (all held long) stays "the result comes …", whatever the war has left
   war(0);
   const judged = { ...rec(), progress: [rec().progress[0], { ...rec().progress[1], capturedLong: 3, reachAt: 118 }] };

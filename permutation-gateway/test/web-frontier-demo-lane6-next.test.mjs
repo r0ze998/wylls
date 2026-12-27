@@ -6,7 +6,8 @@
 //   - when nothing is left, the button says what comes next, in how many turns and why, in both languages;
 //   - "X is close to winning" and "X betrayed you" only with an answer to give;
 //   - the same suggestion does not stand first for five turns;
-//   - the goal card's start buttons are greyed with their turns and reason instead of being refused.
+//   - the goal card's start buttons are greyed with their turns and reason instead of being refused;
+//   - (2026-12-27) the open list of what waits closes when a person presses, not when the page puts a notice away.
 // Keyless: the keyless viewer, no server, no browser (what a press does on the page is demo/war-next-check.mjs's).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -318,4 +319,30 @@ test('no room for even its header under that row: the goal card is away, stays a
     p.show(); p.frame(); p.frame();
     assert.equal(p.away(), true, 'folded again: away as before');
   } finally { p.done(); }
+});
+
+/** startNextButton on a stand-in page with one thing to do ("Pick a nation"), no browser: `press(on, byHand)` a click on what `on` names, a person's or the page's own; `up()` whether the list stands. */
+async function nextButton() {
+  const keep = globalThis.setInterval, heard = [], kids = new Set();
+  const make = () => { const e = { style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, setAttribute() {}, addEventListener() {}, focus() {}, contains: () => false, closest: () => null, querySelector: () => null,
+    getClientRects: () => [], getBoundingClientRect: () => ({ left: 0, right: 0, top: 0, bottom: 0 }), appendChild: c => kids.add(c), remove: () => kids.delete(e) }; return e; };
+  const doc = { defaultView: { innerWidth: 390, innerHeight: 844, addEventListener() {} }, head: make(), body: make(), createElement: make, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], addEventListener: (k, f) => { if (k === 'click') heard.push(f); } };
+  globalThis.setInterval = () => 0;
+  let hooks; try { hooks = N.startNextButton(doc, { lang: () => 'en' }); await new Promise(r => setImmediate(r)); } finally { globalThis.setInterval = keep; }
+  return { open: () => hooks.list(), up: () => [...kids].some(e => e.id === 'nb-list'),
+    press(on, isTrusted) { const target = { closest: q => (q.split(', ').includes(on) ? target : null) }; for (const f of heard) f({ isTrusted, target, preventDefault() {}, stopPropagation() {} }); } };
+}
+
+test('the open list of what waits: a notice that leaves by itself does not take it along, a person\'s press beside it closes it', async () => {
+  const p = await nextButton(), after = (on, byHand) => { p.open(); assert.equal(p.up(), true, 'the premise: it is open'); p.press(on, byHand); return p.up(); };
+  // on a phone the page presses the × of a notice after four seconds (hud/phonelines.mjs lineToasts): nobody pressed
+  assert.equal(after('.toast-x', false), true, 'the list stands');
+  assert.equal(after('.toast-x', true), false, 'the same × under a finger');
+  assert.equal(after('#map', true), false, 'the map');
+  assert.equal(after('#war-next', true), true, 'the button itself');
+  // a press that a redraw swallowed is a person's too: app.mjs (LP85-10) gives it once more, by the page, on a `data-stable` control only
+  assert.equal(after('[data-stable]', false), false, '"Send the army", given again');
+  const web = f => readFileSync(new URL(`../../permutation-server/web/frontier/${f}`, import.meta.url), 'utf8');
+  assert.match(web('hud/phonelines.mjs'), /first\.querySelector\('\.toast-x'\)\?\.click\(\);/, 'how the page puts a notice away');
+  assert.match(web('app.mjs'), /const stableOf = t => t\?\.closest\?\.\('\[data-stable\]\[data-act\]'\)/, 'what the page presses for a person');
 });

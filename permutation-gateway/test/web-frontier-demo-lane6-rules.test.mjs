@@ -11,7 +11,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as W from '../screens/world.mjs';
 import { createLive } from '../screens/liveworld.mjs';
-import { warWorldOptions } from '../mcp/headless-match.mjs';
+import { createHeadlessMatch, warWorldOptions } from '../mcp/headless-match.mjs';
+import { kernel } from '../screens/kernel.mjs';
+import { createSeatFacts } from '../demo/src/seatfacts.mjs';
 import { PAGE_HOMES } from '../demo/goal-playtest.mjs';
 import { DEMO_WAR, mostAtEnd, outOfReach } from '../screens/demowar.mjs';
 import { PERSONA_WAR } from '../screens/personaworld.mjs';
@@ -23,6 +25,7 @@ import * as WV from '../demo/src/warvisuals.mjs';
 import { startWarVisuals, stripBadge } from '../demo/src/warvisuals-hud.mjs';
 import { adviceOf } from '../demo/src/demoadvice.mjs';
 import { nextSteps } from '../demo/src/nextbtn.mjs';
+import { startExploreFx } from '../demo/src/pathexplore.mjs';
 import { failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
 import { setTurnTerms, setWarLeft } from '../../permutation-server/web/frontier/clock.mjs';
 import { setMatch } from '../../permutation-server/web/frontier/matchturn.mjs';
@@ -82,21 +85,29 @@ test('a marker planted on turn 3 counts from turn 20 and wins on turn 60, not be
   for (const rec of [x, { ...x, rules: DEMO_EXPLORATION }, { rules: { holdBells: 40 }, since: 5 }]) for (const since of [x.since, x.since + 30]) assert.equal(GOAL.markerAt({ ...rec, holder: 0, since, recent: [] }, since + 33).held, Math.min(rec.rules.holdBells, since + 33 - countStart(rec, since)), JSON.stringify(rec.rules));
 });
 
+/** The castles of nations `ns` taken on turn 3 with `troops` each: their marches for them before turn 45 that are larger than any other march may be then (100 + 3 a turn). */
+async function large(ns, troops, persona = null) {
+  const w = await world(persona ? { war: { persona } } : {});
+  w.turns(3);
+  for (const n of ns) stand(w, place(w, n), troops);
+  const { posted } = w.end();
+  return w.live.war.personas().log.filter(m => m.kind === 'march').filter(m => m.ok && m.what === 'retake' && ns.includes(m.nation) && m.bell - posted < 45 && m.troops > 100 + 3 * (m.bell - posted));
+}
+
 test('a nation whose castle was taken comes back with up to 400 troops, with up to 600 for a nation that took three; only before turn 45', async () => {
   assert.deepEqual([PERSONA_WAR.homeTroops, PERSONA_WAR.homeTroopsLeader, PERSONA_WAR.homeLeader, PERSONA_WAR.homeUntil], [400, 600, 3, 45]);
-  /** The marches of nations `ns` for their own castles before turn 45 that are larger than any other march may be then (100 + 3 a turn). */
-  const large = async (ns, troops) => {
-    const w = await world();
-    w.turns(3);
-    for (const n of ns) stand(w, place(w, n), troops);
-    const { posted } = w.end();
-    return w.live.war.personas().log.filter(m => m.kind === 'march').filter(m => m.ok && m.what === 'retake' && ns.includes(m.nation) && m.bell - posted < 45 && m.troops > 100 + 3 * (m.bell - posted));
-  };
   const one = await large([4], 250);
   assert.ok(one.length > 0 && one.every(m => m.troops > 300 && m.troops <= 400), JSON.stringify(one));
   assert.deepEqual(await large([4], 420), [], 'one castle, too well guarded for 400: nobody comes');
   const three = await large([3, 4, 5], 420);
   assert.ok(three.length > 0 && three.every(m => m.troops > 400 && m.troops <= 600), JSON.stringify(three));
+});
+
+test('the large army is 400 troops in all for one lost castle: beaten there, it does not come a second time', async () => {
+  // rulers who take 65 % of the defenders for enough are beaten at the castle every time
+  const weak = { overBps: 6_500, overAdd: 0 }, all = await large([4], 600, { ...weak, homeTroops: 4_000 }), one = await large([4], 600, weak);
+  assert.ok(all.length > 1 && all.reduce((a, m) => a + m.troops, 0) > 400, `the premise: it comes as often as it may (${JSON.stringify(all)})`);
+  assert.deepEqual(one.map(m => m.troops), [all[0].troops]);
 });
 
 test('rival nations come with pikemen against a nation that has pikemen, crossbowmen or knights — never against spearmen', async () => {
@@ -119,7 +130,8 @@ test('what a host takes from a rival caravan becomes food in the village, and th
   const raid = async lootAs => {
     const w = await world({ war: { economy: { lootAs } } }), taken = () => w.live.goal().economy.recent.find(x => x.kind === 'taken' && x.by === 0) ?? null;
     let took = null;
-    for (let k = 0; k < 40 && !w.live.economyLog().some(x => x.kind === 'send' && x.nation === 5); k++) w.turns(1);
+    // (a caravan with wood, stone and gold on it: the first ones carry one or two of them)
+    for (let k = 0; k < 40 && !w.live.economyLog().some(x => x.kind === 'send' && x.nation === 5 && x.cargo.every(c => c > 0)); k++) w.turns(1);
     stand(w, w.live.goal().economy.roads.find(r => r.nation === 5).mid, 400);
     for (let k = 0; k < 40 && !(took = taken()); k++) w.turns(1);
     assert.ok(took, 'the premise: a caravan was taken');
@@ -128,12 +140,12 @@ test('what a host takes from a rival caravan becomes food in the village, and th
   assert.equal(DEMO_WAR.economy.lootAs, 'food');
   const food = await raid('food'), goods = await raid(null), got = lootOf(food.g.economy.rules, food.took.cargo), all = got.reduce((a, k) => a + k, 0);
   assert.deepEqual([goods.T, goods.took.cargo], [food.T, food.took.cargo], 'the premise: the same raid in both');
-  assert.ok(all > 0);
+  assert.ok(got.every(k => k > 0), `the premise: all three were taken (${got})`);
   const more = food.stores.map((v, i) => Math.round(v - goods.stores[i]));
-  assert.deepEqual([more[0], -(more[1] + more[2] + more[3] + (more[4] ?? 0))], [all, all], `the same goods, as food: ${more}`);
+  assert.deepEqual([more[0], -more.slice(1).reduce((a, k) => a + k, 0)], [all, all], `the same goods, as food: ${more}`);
   const lines = (g, l) => inLang(l, () => plain(GOAL.economyRows(GOAL.economyModel(g), l === 'ja' ? JA : EN)));
-  assert.ok(lines(food.g, 'en').includes(`your host took a Fjordal caravan (+${all} food to your village).`), lines(food.g, 'en'));
-  assert.ok(lines(food.g, 'ja').includes(`あなたの軍勢がフィヨルダルの隊商を奪いました（村に食料 +${all}）。`), lines(food.g, 'ja'));
+  assert.ok(lines(food.g, 'en').includes(`your host took a Fjordal caravan (up to +${all} food to your village).`), lines(food.g, 'en'));
+  assert.ok(lines(food.g, 'ja').includes(`あなたの軍勢がフィヨルダルの隊商を奪いました（村に食料 最大 +${all}）。`), lines(food.g, 'ja'));
   assert.ok(lines(goods.g, 'en').includes(`(+${all} to your village).`), 'elsewhere the words are as they were');
 });
 
@@ -143,14 +155,14 @@ test('the goal card says each new rule in one sentence, as long as it holds, in 
   for (const T of [2, 44, 45, 59, 60]) { w.turns(T - at(w.live.goal())); for (const l of ['en', 'ja']) on[l][T] = rulesOnCard(w.live.goal(), l); }
   assert.deepEqual(on.en[2], {
     castlesFrom: 'Flag castles start counting at turn 40.',
-    armies: 'A nation that lost its castle comes back for it with a large army: up to 400 troops, up to 600 against a nation that took 3 castles. Against pikemen, crossbowmen or knights, rival nations come with pikemen too.',
+    armies: 'A nation that lost its castle may come back for it with a large army: up to 400 troops, up to 600 against a nation that took 3 castles. Against pikemen, crossbowmen or knights, rival nations come with pikemen too.',
     markerFrom: 'The marker starts counting at turn 20.',
     ruins: 'A ruin near the marker gives 20 wood, 20 stone, 40 gold.',
     loot: 'What your host takes from a rival caravan becomes food in your village.',
   });
   assert.deepEqual(on.ja[2], {
     castlesFrom: '旗の城は、ターン 40 から数え始めます。',
-    armies: '城を取られた国は、大きな軍（400兵まで。城を3つ取った国には600兵まで）で取り返しに来ます。強い兵（長槍兵・弩兵・騎士）で守る国には、ほかの国も長槍兵で来ます。',
+    armies: '城を取られた国は、大きな軍（400兵まで。城を3つ取った国には600兵まで）で取り返しに来ることがあります。強い兵（長槍兵・弩兵・騎士）で守る国には、ほかの国も長槍兵で来ます。',
     markerFrom: '未踏の印は、ターン 20 から数え始めます。',
     ruins: '印の近くの遺跡からは、木材20・石材20・金40が出ます。',
     loot: 'ほかの国の隊商から奪った荷は、村の食料になります。',
@@ -163,6 +175,17 @@ test('the goal card says each new rule in one sentence, as long as it holds, in 
   assert.equal(rulesOnCard({ ...w.live.goal(), war: undefined }, 'en').loot, undefined);
   const classic = await world({ war: false, pacts: null });
   assert.deepEqual(rulesOnCard(classic.live.goal(), 'en'), {});
+});
+
+test('the card\'s "best path at the start" is the War\'s own measurement, the same for every nation; the classic demo keeps its own', async () => {
+  GOAL.takeLateWords(lateWords);
+  const said = { en: 'Your best path at the start: science. In test games, going for it from the first turn won after about 63 turns, for every nation.', ja: 'はじめのおすすめの道：科学。試験対局では、はじめから力を入れると、どの国でもおよそ63ターンで勝てました。' };
+  const best = (g, l) => inLang(l, () => [...GOAL.cardHtml(GOAL.cardModel(g), l === 'ja' ? JA : EN).matchAll(/data-dg-best="start"([^>]*)>([^<]*)</g)].map(m => [m[1], m[2]]));
+  for (let n = 0; n < 6; n++) { const w = await world({ nation: n }); w.turns(2); for (const l of ['en', 'ja']) assert.deepEqual(best(w.live.goal(), l), [['', said[l]]], `${NAMES[n]} ${l}`); }
+  // the older demo, whose rules were measured then: the castles, and Ember's own line
+  const old = await world({ war: false, pacts: null }), ember = await world({ war: false, pacts: null, nation: 4 });
+  old.turns(2); ember.turns(2);
+  assert.deepEqual(best(old.live.goal(), 'en'), [['', EN.bestStart.replace(/'/g, '&#39;')]]); assert.match(best(ember.live.goal(), 'en')[0][0], /data-dg-castle-only="4"/);
 });
 
 test('a castle taken before turn 40: the notice and the card say from which turn it counts, and who may come back for it', async () => {
@@ -205,8 +228,8 @@ test('in a room with other people: only the built-in rulers are said to come bac
   const alone = [armies('en'), armies('ja'), taken().en, taken().ja];
   globalThis.__wyllsOnlineSeat = 0;
   try {
-    assert.equal(armies('en'), 'A built-in ruler whose castle was taken comes back for it with a large army: up to 400 troops, up to 600 against a nation that took 3 castles. Against pikemen, crossbowmen or knights, built-in rulers come with pikemen too.');
-    assert.equal(armies('ja'), '組み込みの君主は、城を取られると、大きな軍（400兵まで。城を3つ取った国には600兵まで）で取り返しに来ます。強い兵（長槍兵・弩兵・騎士）で守る国には、組み込みの君主も長槍兵で来ます。');
+    assert.equal(armies('en'), 'A built-in ruler whose castle was taken may come back for it with a large army: up to 400 troops, up to 600 against a nation that took 3 castles. Against pikemen, crossbowmen or knights, built-in rulers come with pikemen too.');
+    assert.equal(armies('ja'), '組み込みの君主は、城を取られると、大きな軍（400兵まで。城を3つ取った国には600兵まで）で取り返しに来ることがあります。強い兵（長槍兵・弩兵・騎士）で守る国には、組み込みの君主も長槍兵で来ます。');
     assert.match(taken().en, / Ember may come back for it with a large army\.$/);
     assert.match(taken().ja, /。エンバーが、大きな軍で取り返しに来ることがあります。$/);
   } finally { delete globalThis.__wyllsOnlineSeat; }
@@ -237,6 +260,29 @@ test('the marker planted before turn 20: "from turn 20 on" for the player and of
   assert.match(card(held(60, 0, 10)), /Marker held for 40 turns ✓ .*Not won yet/);
   assert.deepEqual(told(held(59, 0, 10), held(60, 0, 10)).map(x => x.kind), ['held']);
   assert.equal(GOAL.reachTurnOf(held(60, 0, 10), 0, 'exploration'), base.posted + 60);
+  // … and while its judgement is awaited, the turn after, the count stands at 40 ("held 41 / 40 turns" it said for one turn)
+  for (const who of [0, 3]) for (const l of ['en', 'ja']) {
+    const g = held(61, who, 10), said = inLang(l, () => plain(GOAL.cardHtml(GOAL.cardModel(g), l === 'ja' ? JA : EN)));
+    assert.equal(g.exploration.held, 41, 'the premise: the world counts on'); assert.match(said, /40 ?\/ ?40/, l); assert.doesNotMatch(said, /41/, l);
+    assert.deepEqual(WV.progressOf(g, who, 'exploration'), { held: 40, hold: 40 });
+  }
+});
+
+test('the banner on the map when the player plants the marker says from which turn the hold counts, and nothing of it once it does', async () => {
+  const banner = async (T, l) => {
+    const w = await world(), shown = [];
+    const fx = startExploreFx({ fx: { play: (n, a) => { if (n === 'banner') shown.push(a); return [{}]; }, shake: () => true }, on: () => () => {}, world: async () => w.live, every: 1e9, mode: () => 'full' });
+    try {
+      w.turns(T); await inLang(l, () => fx.poll(true));
+      for (let k = 0; k < 3; k++) stand(w, w.live.goal().exploration.marker, 29_000, 5);
+      w.turns(3);
+      const was = lang(); setLang(l); try { await fx.poll(true); } finally { setLang(was); }
+      const g = w.live.goal(); assert.equal(g.exploration.holder, 0, 'the premise: planted'); assert.equal(g.exploration.since - g.posted < 20, T < 20);
+      return shown.map(a => `${a.title}: ${a.sub}`);
+    } finally { fx.stop(); }
+  };
+  assert.deepEqual([await banner(3, 'en'), await banner(3, 'ja')], [['Marker planted: Hold it for 40 turns from turn 20 on'], ['未踏の印を立てた: ターン 20 から40ターン守り切れば勝利']]);
+  assert.deepEqual([await banner(22, 'en'), await banner(22, 'ja')], [['Marker planted: Hold it for 40 turns'], ['未踏の印を立てた: 40ターン守り切れば勝利']]);
 });
 
 test('what a claim that was lost, or one at a past turn, had counted; and the turns a rival one castle short still needs: from the turn the count begins', async () => {
@@ -267,6 +313,13 @@ test('a castle and the marker, taken before they count: the strip and the race l
   const b = seen();
   assert.deepEqual([b.card, b.castles, b.marker], [1, [1, 0], [5, 0]]);
   assert.deepEqual([b.you.path, b.you.held, b.you.left], ['exploration', 5, 35]);
+});
+
+test('an AI that plays from outside is told from which turn a castle and the marker count, by the match server and in the open tab; and of no count of orders', async () => {
+  const from = w => [w.territory.countsFrom, w.exploration.countsFrom], { live, port } = await createHeadlessMatch({ seed: 1, nation: 0 }), s = port.state('full');
+  assert.deepEqual(from(s.paths), [40, 20]);
+  assert.equal('quota' in s.you, false, 'the War counts none');
+  assert.deepEqual(from(createSeatFacts({ live, K: kernel(), seat: 1 }).facts().ways), [40, 20]);
 });
 
 // ------------------------------------------------------------------ 2: no limit of orders
@@ -331,7 +384,7 @@ test('no nation wins by a way it was out of reach by, neither before the war\'s 
   assert.ok(said > 100, `the premise: it is said (${said})`);
 });
 
-test('the marker that won after "cannot win": the page says that the final ranking decides, and "cannot win" of nobody who can', async () => {
+test('the marker that won after "cannot win": the page says that it may win in the final ranking, and "cannot win" of nobody who can', async () => {
   GOAL.takeLateWords(lateWords); setTurnTerms(true); setWarLeft(() => 999); globalThis.__wyllsWarFx = { out: outOfReach };
   try {
     // seed 17, Aster: Dunmar's hold is longer than the war, and it is first on time by it (the case of two of 36 matches)
@@ -341,14 +394,14 @@ test('the marker that won after "cannot win": the page says that the final ranki
     for (const [i, g] of war.entries()) {
       if (g.result) break;
       const row = WV.threatRows(g).find(r => r.path === 'exploration' && r.nation === DU);
-      if (row?.late) { open++; assert.equal(row.out, false, `turn ${at(g)}`); if (row.level === 'check') assert.equal(plain(stripBadge(row, { name, l: 'en' })).replace(/ /g, ''), `‼Dunmar${row.prog ? plain(WV.WAR_TEXT.en.prog(row.prog)).replace(/ /g, '') : ''}·thefinalrankingdecides`); }
-      for (const a of i ? GOAL.goalAlerts(war[i - 1], g) : []) if (a.nation === DU && (a.kind === 'expRival' || a.kind === 'expHalf')) { const said = words(a); assert.doesNotMatch(said.en + said.ja, /cannot win|勝てません/, `turn ${at(g)}`); if (GOAL.lateWin(a)) assert.match(said.en, /the nation furthest along then wins/); }
+      if (row?.late) { open++; assert.equal(row.out, false, `turn ${at(g)}`); if (row.level === 'check') assert.equal(plain(stripBadge(row, { name, l: 'en' })).replace(/ /g, ''), `‼Dunmar${row.prog ? plain(WV.WAR_TEXT.en.prog(row.prog)).replace(/ /g, '') : ''}·maywininthefinalranking`); }
+      for (const a of i ? GOAL.goalAlerts(war[i - 1], g) : []) if (a.nation === DU && (a.kind === 'expRival' || a.kind === 'expHalf')) { const said = words(a); assert.doesNotMatch(said.en + said.ja, /cannot win|勝てません/, `turn ${at(g)}`); if (GOAL.lateWin(a)) assert.match(said.en, /; if nobody wins first, the nation furthest along then wins\./); }
     }
     assert.ok(open > 0, 'the premise: its count was longer than the war');
   } finally { setTurnTerms(false); setWarLeft(null); delete globalThis.__wyllsWarFx; }
 });
 
-test('the card gets the calculation from the War\'s visuals and says what it answers; without them it says that the final ranking decides', async () => {
+test('the card gets the calculation from the War\'s visuals and says what it answers; without them it says no more than "may win in the final ranking"', async () => {
   // the page: what the War's visuals leave for the card when they start (every node of this page answers anything)
   const any = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : any), set: () => true, apply: () => any });
   const page = new Proxy({}, { get: (t, k) => (k === 'getElementById' ? () => null : any) }), fx = startWarVisuals(page, { world: () => null, lang: () => 'en', factionName: name });
@@ -364,8 +417,8 @@ test('the card gets the calculation from the War\'s visuals and says what it ans
       assert.equal(r.out === true, outOfReach(g, r.nation, 'territory'), `turn ${at(g)}`); assert.equal(bare[k].out, undefined);
       if (r.captured < g.need || !GOAL.cardPastWar(g, r.left)) continue;
       const line = m => inLang('en', () => plain(GOAL.cardHtml(m, GOAL.TEXT.en))), said = [line(asked(g, GOAL.cardModel)), line(GOAL.cardModel(g))];
-      assert.ok(said[0].includes(`Rival ${NAMES[r.nation]}: ${r.captured}/${g.need} — ${r.out ? 'cannot win this way' : 'the final ranking decides'}`), said[0]);
-      assert.ok(said[1].includes(`Rival ${NAMES[r.nation]}: ${r.captured}/${g.need} — the final ranking decides`), said[1]);
+      assert.ok(said[0].includes(`Rival ${NAMES[r.nation]}: ${r.captured}/${g.need} — ${r.out ? 'cannot win this way' : 'may win in the final ranking'}`), said[0]);
+      assert.ok(said[1].includes(`Rival ${NAMES[r.nation]}: ${r.captured}/${g.need} — may win in the final ranking`), said[1]);
       seen.row[r.out ? 'out' : 'open']++;
     }
     for (const a of i ? asked(g, x => GOAL.goalAlerts(war[i - 1], x)) : []) if (GOAL.lateWin(a)) {
@@ -393,4 +446,8 @@ test('the most a way can still give: a castle not judged yet counts from its arr
   assert.deepEqual([1, 2].map(n => mostAtEnd({ ...base, turn: 168, judgeNext: 168, diplomacy: d }, n, 'diplomacy')), [0.5, 0]);
   assert.equal(mostAtEnd({ ...base, diplomacy: { ...d, sessions: [{ bell: 145 }] } }, 2, 'diplomacy'), 1, 'the last council is not judged yet');
   assert.equal(mostAtEnd({ ...base, diplomacy: { ...d, nextSession: 165 } }, 2, 'diplomacy'), 1);
+  // two of three techs are for certain: who can have no more than half is out; who can come level is not (land decides then)
+  const tech = { ...base, judgeNext: 156, paths: ['territory', 'science'], science: { known: [2, 0, 0, 0, 0, 0], rules: { need: 3 } } }, one = { ...tech, progress: [{ nation: 1, captured: 1, capturedLong: 1, castles: [{ longAt: 170 }] }] };
+  assert.deepEqual([mostAtEnd(tech, 1, 'territory'), mostAtEnd(one, 1, 'territory')], [0.5, 2 / 3]);
+  assert.deepEqual([outOfReach(tech, 1, 'territory'), outOfReach(one, 1, 'territory')], [true, false]);
 });

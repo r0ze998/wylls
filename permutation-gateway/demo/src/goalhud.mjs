@@ -74,6 +74,7 @@ const num = n => (Number.isFinite(Number(n)) ? fmtNum(Number(n)) : String(n));
  * Ember 100 % · 56; §C / idle table: Ember's science, scilazy, eco, explore and dip players lose to Aster's castles at 73
  * (×40 of 40 since fix-vpr524; explore ×37), before science (≈ 91), the marker (≈ 81) or the council (80) can finish. Every other nation
  * wins some other path ≥ 28 % there. Which nation races it is NOT stored: it is the rule `leaderOf` (demogoal.mjs).
+ * Those are games of the classic demo (?classic=1). In the War of 2026-12-27 no nation is castle-only, and nothing here is said (bestStartRow, castlePick).
  */
 export const CASTLE_ONLY = Object.freeze({ 4: Object.freeze({ own: 56, rival: 73 }) });
 /** `CASTLE_ONLY` for a player of nation `n`, with its racing nation from the rule: `{nation, rival, own, rivalAt}` or null. Pure. */
@@ -264,7 +265,7 @@ export const TEXT = {
     ecoSent: (c, t) => `Caravan sent with ${[0, 1, 2].filter(i => c[i] > 0).map(i => `${num(c[i])} ${TEXT.en.mat[i]}`).join(', ')}. It arrives in ${turnsEn(t)}.`,
     // (fix-loop41, loop-play41 nit-4: two caravans taken in one turn read as the same line twice — the cargo tells them apart)
     ecoTakenLine: (who, turn, n) => `Turn ${turnNo(turn)}: your caravan (${num(n)}) was taken by ${who}.`,
-    ecoRaidLine: (who, turn, n, food) => `Turn ${turnNo(turn)}: your host took a ${who} caravan (+${num(n)}${food ? ' food' : ''} to your village).`,
+    ecoRaidLine: (who, turn, n, food) => `Turn ${turnNo(turn)}: your host took a ${who} caravan (${food ? 'up to ' : ''}+${num(n)}${food ? ' food' : ''} to your village).`,
     ecoArrivedLine: (turn, n) => `Turn ${turnNo(turn)}: your caravan delivered ${num(n)}.`,
     pillEco: pct => `Work ${pct}%`,
     wonEco: 'Your nation was the first in the world to complete its great work.',
@@ -399,7 +400,7 @@ export const TEXT = {
     raceWhatDip: (k, need) => `chosen ${k}/${need} councils in a row`,
     // (recs-lp41-43, owner r0ze 2026-12-02 omakase = each question's recommended option; basis reports/research-path-guidance.md)
     // Q-LP41-1 (a) "your best path" before any is begun (the race line itself is the one of Q-LP46-1 (a) below: fix-429 unified
-    //  the two PRs' lines into one): the measured fastest (paths-balance §1–2)
+    //  the two PRs' lines into one): the measured fastest (paths-balance §1–2) of the classic demo; the War's is `bestWar`, goalwords-late.mjs)
     bestStart: 'Your best path at the start: the flag castles. In test games it is the fastest win for every nation (about 56 turns; Dunmar about 58); science takes about 90.',
     // (Q-I21-1 (b), owner r0ze 2026-12-05 08:55: a nation that wins only by the flag castles in test games — CASTLE_ONLY —
     //  says so before it is chosen and on the card, in place of bestStart; `turn`: the world turn, once the village stands)
@@ -605,7 +606,7 @@ export const TEXT = {
     ecoRefused: { OnRoad: 'あなたの隊商がもう2つ道を行っています。どれかが着くまで待ちましょう。', Empty: '村に、建造物にまだ要る資材がありません。', NotStarted: '大建造物は、最初の村を置くと始まります。', NoVillage: '先に村を置いてください。', NotFinal: '村の準備がまだです。', NoPath: '村から敷地への道がありません。', Done: '大建造物は完成しました。', BadData: 'その隊商は出せません。' },
     ecoSent: (c, t) => `隊商を出しました：${[0, 1, 2].filter(i => c[i] > 0).map(i => `${TEXT.ja.mat[i]} ${num(c[i])}`).join('、')}。${t}ターン後に着きます。`,
     ecoTakenLine: (who, turn, n) => `ターン ${turnNo(turn)}：あなたの隊商（${num(n)}）が${who}に奪われました。`,
-    ecoRaidLine: (who, turn, n, food) => `ターン ${turnNo(turn)}：あなたの軍勢が${who}の隊商を奪いました（村に${food ? '食料' : ''} +${num(n)}）。`,
+    ecoRaidLine: (who, turn, n, food) => `ターン ${turnNo(turn)}：あなたの軍勢が${who}の隊商を奪いました（村に${food ? '食料 最大' : ''} +${num(n)}）。`,
     ecoArrivedLine: (turn, n) => `ターン ${turnNo(turn)}：あなたの隊商が ${num(n)} を届けました。`,
     pillEco: pct => `建造 ${pct}%`,
     wonEco: 'あなたの国が、世界で最初に大建造物を完成させました。',
@@ -958,7 +959,7 @@ export function explorationModel(g) {
   // (fix-loop46, loop-play46 nit-1 / D-loop-play46-1: after the result the marker's count kept running — "Dunmar holds the
   //  marker: 72 / 65 turns." after a science win, "119 / 65" on the marker winner's own card — so the part stands as it
   //  was at the result's turn, as the other parts stop offering orders there)
-  const at = g.result && Number.isInteger(g.result.bell) ? markerAt(x, g.result.bell) : { holder: x.holder ?? null, held: x.held ?? 0, recent: x.recent ?? [] };
+  const at = g.result && Number.isInteger(g.result.bell) ? markerAt(x, g.result.bell) : { holder: x.holder ?? null, held: Math.min(x.held ?? 0, x.rules.holdBells), recent: x.recent ?? [] };
   return { rules: x.rules, started: x.start !== null && x.start !== undefined, marker: x.marker ?? null, holder: at.holder, held: at.held, hold: x.rules.holdBells, min: x.rules.minTroops,
     mine: at.holder !== null && at.holder === g.player, legs, steps: legs.reduce((a, l) => a + (l.steps ?? 0), 0), recent: at.recent, reach: x.reach ?? null, player: g.player, over: !!g.result,
     // (recs-lp41-43, Q-LP43-2 (a): the rival hosts marching on the marker and the player's troops on it — liveworld exploreThreat)
@@ -1483,7 +1484,7 @@ export function sciRank(sm, n, at) {
  * forward play of the research from the record — or null (not started, no rate). The old count was (the cheapest open
  * techs' cost left at TODAY's price − its banked science) ÷ its village's rate, so every tech another nation learned first
  * later (−20 % each, demoscience.mjs costOf) made it fall in a step: loop-play52 a/e/g/n/s/ya/zg read t179 at t44–59, 145 at
- * t60–99, 136 at t100–133 — judged 134 (45 and 11 turns long), while the card's "science takes about 90" was right.
+ * t60–99, 136 at t100–133 — judged 134 (45 and 11 turns long), while the card's "science takes about 90" (of that demo, now ?classic=1) was right.
  * The play, turn by turn from `at`: the player's village grows `perHour` ÷ 6 a turn (a turn is 600 s) and all of it goes
  * to its open tech with the least left (ties: the lower id; its pledged totals are its own record) — learned when the total
  * reaches that tech's cost at that turn; each AI nation that favours science (the only ones that research, liveworld.mjs
@@ -1547,14 +1548,15 @@ export function ownSciJudged(g, at = Number(g?.turn)) {
  * the start" line — the measured fastest (the flag castles: reports/paths-balance.md §1–2, every nation's castle rush wins
  * in about 56 turns, Dunmar's in about 58 since fix-vpr524; science about 90) — while the race line under the header (raceModel/raceLine)
  * says "You: nothing started yet". The rival's race and the player's best path once begun are that one line. HTML. Pure.
+ * (lane 6, 2026-12-27: those are the classic demo's games. The War has its own rules and its own line, `bestWar` of the late words, and no castle-only nation.)
  */
 export function bestStartRow(m, t = T()) {
   // (recs-race, owner Q-LP54-2 (b): hidden too once the player has started a path, even one it lost since)
   if (!m?.posted || m.result || !(m.science || m.economy || m.exploration) || m.race?.you || m.race?.lost) return '';
   // (Q-I21-1 (b)) a castle-only nation (CASTLE_ONLY): its own line, the racing nation and its turn, in place of bestStart
-  const c = castleOnlyOf(m.player);
+  const c = m.war ? null : castleOnlyOf(m.player), best = m.war ? t.bestWar : t.bestStart;
   if (c) return `<p class="dg-me" data-dg-best="start" data-dg-castle-only="${c.nation}">${esc(castleOnlyCardLine(c, m.posted_, t))}</p>`;
-  return `<p class="dg-me" data-dg-best="start">${esc(t.bestStart)}</p>`;
+  return best ? `<p class="dg-me" data-dg-best="start">${esc(best)}</p>` : '';
 }
 /** (Q-I21-1 (b)) The card's castle-only line for `c` (castleOnlyOf); `posted`: the goal's posting turn (null: not known). Pure. */
 export function castleOnlyCardLine(c, posted, t = T()) {
@@ -1769,8 +1771,8 @@ export const attackersOf = (a, player) => [...new Set([].concat(a?.by ?? []).fil
 const dugBy = g => (g?.mapChanges?.finds ?? []).filter(f => f.kind === 'ruin' && f.taken !== null && f.taken !== undefined && f.by === g.player);
 /**
  * (r0ze 2026-12-27) `{out: true}` when nation `n` cannot win by `path` any more, not even on time; `{}` else. The War's own arithmetic (screens/demowar.mjs
- * outOfReach) is handed down by the War's visuals, like the strip's badges: this card reads no code of the War's world. Without it the page says "the
- * final ranking decides", which is always so; without the late words it says neither.
+ * outOfReach) is handed down by the War's visuals, like the strip's badges: this card reads no code of the War's world. Without it the page says "may
+ * win in the final ranking", which claims no more than it knows; without the late words it says neither.
  */
 const outOf = (g, n, path) => (late && globalThis.__wyllsWarFx?.out?.(g, n, path) ? { out: true } : {});
 export function goalAlerts(prev, g, attacked = [], { canMarch = false } = {}) {
@@ -4205,9 +4207,9 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   }
   // (Q-I21-1 (b), owner r0ze 2026-12-05 08:55) In the nation picker, a castle-only nation's (CASTLE_ONLY) own line under
   //  its doctrine pitch: shown wherever the page shows that nation's line (chosen, or the banner looked at — frontier.css
-  //  .nc-item), before Join only, in a world with more than the flag castles. Put back with the sheet's redraw (pickLine).
+  //  .nc-item), before Join only, in a world with more than the flag castles (not in the War: bestStartRow). Put back with the sheet's redraw (pickLine).
   function castlePick(g) {
-    const on = !!g && (g.posted === null || g.posted === undefined) && !!anyRuleOf(cardModel(g));
+    const on = !!g && !g.war && (g.posted === null || g.posted === undefined) && !!anyRuleOf(cardModel(g));
     for (const n of Object.keys(CASTLE_ONLY).map(Number)) {
       const box = doc.querySelector(`#panel .nc-item[data-n="${n}"] .nc-text`);
       let el = box?.querySelector('.dg-castle-only') ?? null;

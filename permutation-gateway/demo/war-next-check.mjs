@@ -12,7 +12,8 @@
 //     "harvest", every one is taken, and no word of a limit stands on the page; the match then goes on after a reload, all of them in it;
 //   - on a wide screen, a step that leads to a button in the goal card shows it also where the village's card leaves that card no room;
 //   - the button never covers the war strip, the village sheet or the result dialog (it waits behind the result screen),
-//     it has a name (aria-label), it is reachable with Tab, and its long press lists everything waiting.
+//     it has a name (aria-label), it is reachable with Tab, and its long press lists everything waiting; on a phone that list
+//     stands while a notice leaves by itself.
 // Every part: no console/page error, no request off the static host.
 //
 //   node war-next-check.mjs [--dir dist] [--port 0] [--lang en|ja] [--width 1440 --height 900] [--phone] [--nation 2] [--shots DIR]
@@ -97,13 +98,10 @@ async function pressOne(s, how) {
   const before = await sent();
   if (how === 'button') await btn.click();
   else {
-    // (on a phone the page puts a notice's line away by its own ×, and the open list closes with it: opened again, and said)
-    for (let i = 0; ; i++) {
-      await openList();
-      const row = page.locator(`#nb-list [data-nb-id="${s.id}"]`).first();
-      if (!(await row.count())) { say(`note ${keyOf(s)}: its row was gone before the press`); await page.keyboard.press('Escape'); return false; }
-      try { await row.click({ timeout: 4_000 }); break; } catch (e) { if (i > 1 || await page.locator('#nb-list').count()) throw e; say(`note ${keyOf(s)}: the list closed by itself before the press`); }
-    }
+    await openList();
+    const row = page.locator(`#nb-list [data-nb-id="${s.id}"]`).first();
+    if (!(await row.count())) { say(`note ${keyOf(s)}: its row was gone before the press`); await page.keyboard.press('Escape'); return false; }
+    await row.click();
   }
   await sleep(900);
   const after = await sent();
@@ -231,6 +229,25 @@ check(tabbed, 'reachable with Tab (a button, tabindex 0)');
 await openList();
 check(await page.locator('#nb-list').isVisible(), `${opt.phone ? 'a long press' : 'a right-click'} opens the list`);
 await page.keyboard.press('Escape'); await sleep(200);
+// (lane6: a phone's notice is one line and leaves by itself after 4 s — the page presses its ×. Nobody pressed: the open list stands.
+//  The notice is the check's own, and that press is waited for: a notice that gives way to the next one is not pressed away)
+if (opt.phone) {
+  await page.evaluate(() => { globalThis.__away = 0; document.addEventListener('click', e => { if (!e.isTrusted && e.target.closest?.('#feed .toast-x')) globalThis.__away++; }, true); });
+  const away = () => page.evaluate(() => globalThis.__away);
+  let gone = false, open = false;
+  for (let i = 0; i < 4 && !gone; i++) {
+    // (none is shown over an open sheet: the first village's page, which can open some time after joining, is put away)
+    await tidy();
+    await page.evaluate(n => { const { FS, invalidate } = globalThis.__wyllsDemo.modules['fstate.mjs']; FS.feed = [{ id: `check-${n}`, kind: 'check', text: 'A notice of the check', at: Date.now(), bell: FS.nowBell }, ...(FS.feed ?? [])]; invalidate('panel'); }, i);
+    await sleep(300);
+    await openList();
+    const was = await away();
+    for (let k = 0; k < 30 && !(gone = await away() > was); k++) await sleep(200);
+    open = await page.locator('#nb-list').isVisible();
+    await page.keyboard.press('Escape'); await sleep(200);
+  }
+  check(gone && open, gone ? `a notice left by itself: the open list ${open ? 'still stands' : 'went with it'}` : 'no notice left by itself while the list was open, in four openings');
+}
 
 // a ready army (the test's premise: one host of the player's at home — screens/liveworld testPlay.standHost — so the
 // "ready army's march" case is met in this match; nothing is sent by the page)

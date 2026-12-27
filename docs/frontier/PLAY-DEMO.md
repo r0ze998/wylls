@@ -173,8 +173,8 @@ owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 o
 **640 wood, 480 stone, 160 gold**, the marker held **40 turns, counted from turn 20 on**, and the world council meets at turns
 **25, 45 and 65** (the first 25 turns after the start, then one every 20). Only in the War, too (the goal card says each of the first four in one sentence):
 
-- A nation that lost its own flag castle comes back for it with a large army until turn 45: up to **400** troops for one
-  loss, up to **600** against a nation that took 3 castles.
+- A nation that lost its own flag castle may come back for it with a large army until turn 45 (in test games it did for about
+  half of them): up to **400** troops for one loss, up to **600** against a nation that took 3 castles.
 - Against a nation with pikemen, crossbowmen or knights the rival nations come with pikemen.
   (In an online war these two are true of the built-in rulers; a person decides for themselves, and the card says so.)
 - A ruin near the marker gives **20 wood, 20 stone and 40 gold** (the older demo's are in §2f).
@@ -263,9 +263,12 @@ owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 o
   ("You: science 1/3, about 40 turns"); your great work: its share, no turns; your
   council path: the same exact facts as a rival's, no turn estimate, with the next council's countdown ("You: council 1/2, 3 votes (3 needed), next council turn
   113 (in 12 turns)"; it counts as begun once the council has chosen you or a nation would vote for you now). "You: nothing started yet" (after you lost the marker or a council streak and have no other path: "You: marker lost at turn 120 (held 64/65)" — the turn the hold ended: the count you saw goes on for about 2 turns until the world judges the capture, so the held count is the one of that turn (fix-loop60, loop-play60 nit-3) — / "You: council streak lost (chosen 1/2)", and the start row stays hidden — owner Q-LP54-2 (b), recs-race) until you capture
-  a castle, give science, deliver to your work, hold the marker or have a council vote; then the card's body also drops its "Your best path at
+  a castle, give science, deliver to your work, hold the marker or have a council vote; then the card's body also drops its line on where to
+  begin. In the War it is "Your best path at the start: science. In test games, going for it from the first turn won after about 63
+  turns, for every nation." (measured 2026-12-27 for the War's rules: 234 of 240 and 135 of 144 games won, at turn 63 in the middle; going for
+  three castles from the start instead won none of 240). On the older demo (`?classic=1`), whose rules are others: "Your best path at
   the start: the flag castles. In test games it is the fastest win for every nation (about 56 turns; Dunmar about 58);
-  science takes about 90." (reports/paths-balance.md §1–2). Playing Ember, that row says instead "Your fastest path: the flag
+  science takes about 90." (reports/paths-balance.md §1–2). Playing Ember there, that row says instead "Your fastest path: the flag
   castles (about 56 turns in test games). Aster races you there: in test games it wins by them about 73 turns after your
   first village (about turn N), before any other path can finish." (N = your first village's turn + 73), and the nation
   picker shows "Fastest path for this nation: the flag castles. Aster races you there: …" under Ember's doctrine while
@@ -479,10 +482,10 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
       Dunmar: 3/3 — cannot win this way", and its warnings drop "take one back"; the strip: "‼ Dunmar 3/3 · cannot win this
       way" (a dimmed badge); the banner: "Dunmar cannot win by the flag castles" with its progress ("3/3"); the
       chronicle: "Dunmar cannot win by the flag castles (3/3)".
-    - **"the final ranking decides"** otherwise. The card: "Rival Dunmar: 3/3 — the final ranking decides", and its warning
-      says why ("… The war ends before 20 turns are up, but the nation furthest along then wins. Take a castle back."); the
-      strip: "‼ Dunmar 3/3 · the final ranking decides" (not dimmed); the banner: "Dunmar is closing in on a win by the flag
-      castles (3/3)" / "the final ranking decides"; the chronicle: "Dunmar came near to a win by the flag castles".
+    - **"may win in the final ranking"** otherwise. The card: "Rival Dunmar: 3/3 — may win in the final ranking", and its warning
+      says why ("… The war ends before 20 turns are up; if nobody wins first, the nation furthest along then wins. Take a castle back."); the
+      strip: "‼ Dunmar 3/3 · may win in the final ranking" (not dimmed); the banner: "Dunmar is closing in on a win by the flag
+      castles (3/3)" / "may win in the final ranking"; the chronicle: "Dunmar came near to a win by the flag castles".
 
     In both cases the banner wears the amber "near" dress and a betrayal's banner comes before it; the next-step button does
     not raise "Dunmar is close to winning"; the map's toothed ring over the rival's castles stays but its turns-left disc is
@@ -1082,11 +1085,11 @@ hand bar closes by itself, so the next step shows (Q-LP38-2 a). Its six steps:
    The cards still cap it at what your stores pay for and what your reserve holds. (Before: 200, which lost to the
    camp in a village's own province.)
 5. **"Your first march to empty land"**: "Select a host, then choose an empty tile within reach or another nation's
-   flag castle ("March here" on the goal card). Once you take a castle, its hold toward victory starts
-   counting." The same step also explains the camps: "The tents on the map are barbarian camps, with their defenders:
+   flag castle ("March here" on the goal card). Hold a castle you took, and it counts toward your
+   win." The same step also explains the camps: "The tents on the map are barbarian camps, with their defenders:
    beat one for food, ore and gold (press a camp in sight to see its loot)."
 6. **"Take a flag castle"** (#327): "March a host on another nation's flag castle and take it ("March here" on the goal
-   card). Once you take a castle, its hold time toward the win starts." The step is done while your nation
+   card). Hold a castle you took, and it counts toward your win." The step is done while your nation
    holds a flag castle of another nation, and it comes back if you lose that castle and hold no other. Claiming a tile
    is no longer a guide step: "Claim a tile" stays on the village screen (§5). When every host you have must rest more
    than 5 turns before it can march (a camp fight costs stamina) and your stores pay for at least 200 troops, the step's

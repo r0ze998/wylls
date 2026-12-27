@@ -116,8 +116,8 @@ export function turnsToWin(g, n, path) {
 /**
  * (leader-countdown-words, owner r0ze 2026-12-16 18:31 Q-V775-1 (a)) Whether `left` turns to a win (turnsToWin) is longer
  * than the war has left: the leader cannot complete this way any more. (r0ze 2026-12-27: the words are "cannot win this way",
- * and only when it cannot be first by it in the ranking at the war's end either — `out`, demowar.mjs outOfReach; else "the
- * final ranking decides". Of 36 matches the page had said "cannot win" in, two were won by that very way.) The rule is #773's (clock.mjs pastWarTurns: = turns
+ * and only when it cannot be first by it in the ranking at the war's end either — `out`, demowar.mjs outOfReach; else "may
+ * win in the final ranking". Of 36 matches the page had said "cannot win" in, two were won by that very way.) The rule is #773's (clock.mjs pastWarTurns: = turns
  * left → false, +1 → true; false outside the War), compared with the war's left of the SAME goal record (#775's source,
  * goalhud.mjs warLeftOf: the page's own clock runs behind the record while turns pass fast). The strip's badge, the top
  * banner, the map's turns-left disc and the next-step button all read it, so they never disagree with the goal card.
@@ -177,7 +177,7 @@ export function progressOf(g, n, path) {
   const x = pathFracs(g, n).find(p => p.path === path);
   if (!x) return null;
   if (path === 'economy') return { pct: Math.floor((x.frac ?? 0) * 100) };
-  if (path === 'exploration') return { held: x.held ?? 0, hold: x.hold ?? 0 };
+  if (path === 'exploration') return { held: Math.min(x.held ?? 0, x.hold ?? 0), hold: x.hold ?? 0 };
   return { k: Math.min(x.k ?? 0, x.need ?? 0), need: x.need ?? 0 };
 }
 
@@ -488,7 +488,7 @@ export const WAR_TEXT = {
     checkLate: (n, path) => `${n} cannot win by ${path}`,
     checkLateYou: path => `You cannot win by ${path}`,
     late: 'cannot win this way',
-    rank: 'the final ranking decides',
+    rank: 'may win in the final ranking',
     betray: (a, b) => `${a} betrayed ${b}!`,
     betraySub: m => `The pact is broken — the traitor's mark for ${m} turns`,
     betrayFree: 'The pact is broken — no mark: the betrayed nation is in exile',
@@ -521,7 +521,7 @@ export const WAR_TEXT = {
     checkLate: (n, path) => `${n}は、${path}の道では勝てません`,
     checkLateYou: path => `あなたは、${path}の道では勝てません`,
     late: 'この道では勝てません',
-    rank: '最後の順位で決まります',
+    rank: '最後の順位で勝つかも',
     betray: (a, b) => `${a}が${b}を裏切った！`,
     betraySub: m => `協定は破られた — 裏切り者の印が${m}ターン`,
     betrayFree: '協定は破られた — 相手が追放中のため印はつきません',
@@ -550,7 +550,7 @@ export function bannerWords(e, { name = n => String(n), l = 'en', matchT = null 
   switch (e?.kind) {
     // (leader-countdown-words, Q-V775-1 (a): a check whose turns to a win are longer than the war — `late` — says so in words,
     //  with its progress instead of "Stop the leader", in the near banner's dress. r0ze 2026-12-27: "cannot win" only when it
-    //  is `out`; else the near banner's own words, and that the final ranking decides)
+    //  is `out`; else the near banner's own words, and that it may win in the final ranking)
     case 'check': return e.late
       ? { title: e.out ? (e.own ? t.checkLateYou(t.path[e.path]) : t.checkLate(who(e.nation), t.path[e.path])) : e.own ? t.nearYou(t.path[e.path], t.prog(e.prog)) : t.near(who(e.nation), t.path[e.path], t.prog(e.prog)), sub: e.out ? t.prog(e.prog) : t.rank, tone: 'near', nation: e.nation }
       : { title: e.left === 0 ? (e.own ? t.checkNowYou(t.path[e.path]) : t.checkNow(who(e.nation), t.path[e.path])) : e.own ? t.checkYou(t.path[e.path], e.left) : t.check(who(e.nation), t.path[e.path], e.left), sub: e.own ? t.prog(e.prog) : t.stop, tone: 'check', nation: e.nation };
