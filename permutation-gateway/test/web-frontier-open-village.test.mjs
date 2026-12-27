@@ -135,14 +135,18 @@ test('lost while a practice battle or a report stands over the card: it is left 
   }
 });
 
-test('nothing is pulled up when a village came of it, when a press is under way its place stays its own, and where the operator pays for one request the page is as it was', async t => {
+test('nothing is pulled up when a village came of it, when a press is under way its place stays its own, and where nobody pays for the next request the page is as it was', async t => {
   await asker(t); readAsker(40); Object.assign(FS, { joinShut: true, tab: 'more' }); FS.homeChoice = { faction: 0, selected: ASKED[0], error: null, busy: true };
   readAsker(null); assert.equal(FS.homeChoice.selected, ASKED[0]);
   await asker(t); readAsker(40); Object.assign(FS, { joinShut: true, tab: 'more' }); const h = { ...village(3, 7), p: -128, q: 64 };
   applyMeResult({ ok: true, citizen: { ...citizen(), flags: 1 | 4 | 32, holding: [{ p: -128, q: 64, site: 3, gen: 1 }, NONE, NONE], ticketBell: NO_TICKET, ticketSites: ASKED, ticketEscrow: 0n }, holdings: [h], slots: [], record: { v: 1, citizen: {}, holdings: [], slots: [], hosts: [] } });
   assert.deepEqual([FS.tab, FS.lift, FS.joinShut], ['more', false, true]);
-  await asker(t, null); readAsker(40); FS.homeChoice = { faction: 0, selected: ASKED[0], error: { code: 'x' }, busy: false }; Object.assign(FS, { joinShut: true, tab: 'more' }); readAsker(null);
-  assert.deepEqual([FS.tab, FS.lift, FS.joinShut, FS.homeChoice.selected, FS.homeChoice.error], ['more', false, true, ASKED[0], { code: 'x' }]);
+  // a gateway that pays for one request: a player without a wallet has no other; one with a wallet asks again with it (launch-lane3, 2026-12-27), and the card says so
+  const own = Object.getOwnPropertyDescriptor(FS, 'guest'); t.after(() => Object.defineProperty(FS, 'guest', own));
+  for (const guest of [true, false]) {
+    await asker(t, null); Object.defineProperty(FS, 'guest', { ...own, get: () => guest }); readAsker(40); FS.homeChoice = { faction: 0, selected: ASKED[0], error: { code: 'x' }, busy: false }; Object.assign(FS, { joinShut: true, tab: 'more' }); readAsker(null);
+    assert.deepEqual([FS.tab, FS.lift, FS.joinShut, FS.homeChoice.selected, FS.homeChoice.error, !!againTexts.drawLost(FS)], guest ? ['more', false, true, ASKED[0], { code: 'x' }, false] : ['map', true, false, null, null, true]);
+  }
 });
 
 test('a phone: the lowered sheet comes up once when the card that is there already has something new to say, and stays where the player puts it otherwise', () => {

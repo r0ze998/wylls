@@ -35,7 +35,7 @@ import { EXPEDITION_POP, clearInspection } from './fexpedition.mjs';
 import { OUTBOUND_POP, clearOutbound } from './fexpedition-compose.mjs';
 import { inspectOriginalExpedition, prepareOriginalExpedition, reconcileExpedition, openOriginalOutbound, editOriginalOutbound, tapOriginalOutbound, originalOutboundMap, inspectOriginalOutboundRoute, inspectOriginalOutboundContext, useEarliestOriginalOutboundArrival, sendLocalPlayDeparture, reconcileLocalPlayDeparture, prepareDevnetPlayDeparture, sendDevnetPlayDeparture, reconcileDevnetPlayDeparture, clearDevnetPlayDeparture, checkLocalPlayReveal, sendLocalPlayReveal, reconcileLocalPlayReveal, clearLocalPlayReveal, prepareLocalPlayReturn, sendLocalPlayReturn, reconcileLocalPlayReturn, prepareLocalPlayConquest, sendLocalPlayConquest, reconcileLocalPlayConquest, readLocalPlayConquestOrders } from './controller.mjs';
 import { createHerald, nextPoll, staleness } from './herald.mjs';
-import { setTermsPace, realTail, realShort } from './seasonterms.mjs';
+import { setTermsPace, realTail, realShort, turnsLine } from './seasonterms.mjs';
 import { setPin, setRelay } from './fchainio.mjs';
 import { checkBeacon } from './seal.mjs';
 import { ChainClock, bellChip, bellAt, countdown, seasonClock, bellStart, pollCap, worldContinues, setTurnTerms, setWarLeft, setWarOver, pastWar } from './clock.mjs';
@@ -4564,7 +4564,7 @@ function notifyBackgroundSync() {
 const notifyNames = {
   village: (p, q, site) => { const h = (FS.holdings ?? []).find(o => o.p === p && o.q === q && o.site === site); return h ? holdingName(h) : holdingName({ p, q, site }, 0); },
   // (fix-loop24, BREAK-4: one form for a province in every notice — hud/place.mjs noticeProvince)
-  province: (p, q) => noticeProvince(p, q),
+  province: (p, q) => noticeProvince(p, q), stays: (a, line) => againTexts.homeStays?.(FS, turnsLine, a, line),
 };
 /** Every host of the viewer's villages the page holds: whether it can march now (the to-do rail's "idle" rule), or rests / is on the road. */
 function notifyHostRows() {

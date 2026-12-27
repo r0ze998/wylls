@@ -58,10 +58,13 @@ async function draw({ perm, ics, castles }) {
   invalidate('panel');
   await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)));
 }
-/** Put the module's own feed lines over the map, three at a time. */
+/** Put the module's own feed lines over the map, three at a time. (The village that is occupied is the player's first: the longest line of all, fagain-text.mjs homeStays.) */
 async function lines(from) {
+  const [{ againTexts }, { loadAgainTexts }, { turnsLine }] = await Promise.all(['fagain', 'fagain-load', 'seasonterms'].map(m => import(`/frontier/${m}.mjs`)));
+  loadAgainTexts(() => {}); for (let i = 0; i < 100 && !againTexts.homeStays; i++) await new Promise(ok => setTimeout(ok, 50));
   const { FS, invalidate } = await import('/frontier/fstate.mjs'), N = await import('/frontier/hud/notify.mjs'), { noticeProvince } = await import('/frontier/hud/place.mjs'), { holdingName } = await import('/frontier/names.mjs').catch(() => ({}));
-  const b = FS.nowBell, h = FS.holdings[0], names = { village: (p, q) => (holdingName ? holdingName({ ...h, p, q }) : noticeProvince(p, q)), province: noticeProvince };
+  const b = FS.nowBell, h = FS.holdings[0], names = { village: (p, q) => (holdingName ? holdingName({ ...h, p, q }) : noticeProvince(p, q)), province: noticeProvince,
+    stays: (a, line) => againTexts.homeStays({ holdings: [{ p: a.p, q: a.q, site: a.site, order: 1 }], season: { conquestParams: { occupationTenureBells: 72 } } }, turnsLine, a, line) };
   const w = N.createWatch(), row = (id, ready) => ({ id, ready, busy: !ready, village: names.village(-103, 104), p: h.p, q: h.q });
   w.hosts([row(1, false)], b); w.upkeep({ unpaid: false }, b);
   const w2 = N.createWatch(); w2.hosts([row(1, false), row(2, false)], b);
@@ -167,6 +170,7 @@ describe('the notices outside the page', { concurrency: 4 }, () => { for (const 
     if (part === 'the lines') for (let from = 0, n = 1; from < n; from += phone ? 1 : 3) {
       const r = await page.evaluate(lines, from); n = r.n;
       const card = '#feed > .toast[data-key^="n:"]'; await page.locator(card).first().waitFor();
+      if (phone && SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${lang}-lines-${from}-shut.png` });
       if (phone) { const f = page.locator(`${card}[data-dpl-line] .toast-icon`); if (await f.count()) await f.first().tap(); await page.locator(`${card}:not([data-dpl-line])`).first().waitFor(); }
       await look(`lines-${from}`, card);
     }

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { homeSites, planHomes, homeKey, loadHome, saveHome, homePlaceOf, homeRingsOf, homeAsked, homeAtOnce, homeFar, farSaid, requestSites, sameHome } from '../../permutation-server/web/frontier/home.mjs';
+import { homeSites, planHomes, homeKey, loadHome, saveHome, homePlaceOf, homeRingsOf, homeAsked, homeAtOnce, homeFar, farSaid, noFreeHome, requestSites, sameHome } from '../../permutation-server/web/frontier/home.mjs';
 import { ringProvinces, wedgeOf, homeNation, ringOf, tileHex, hexDistance, TILE_OFFSETS } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { hash32 } from '../../permutation-server/web/frontier/fjoin.mjs';
 import { MAX_PATH_PROVINCES, MAX_PATH_STEPS } from '../../permutation-server/web/frontier/fcaravan.mjs';
@@ -390,6 +390,32 @@ test('a far place kept from before the page was loaded again: a press waits for 
   } finally { ACTIONS.join = keep; useHerald(null); for (const k of Object.keys(FS)) if (!(k in saved)) delete FS[k]; Object.assign(FS, saved); }
 });
 
+test('devnet: whose nation has no free place now, for them the land is read again at every turn, and a press reads it at once and goes on with the place it finds; with a key of its own the page asks by itself, as before', async () => {
+  await loadAgainTexts(); const g = SEEDS[0], f = 1, saved = { ...FS }, keep = ACTIONS.session, went = []; ACTIONS.session = async () => { went.push(at(FS.homeChoice.selected)); };
+  const all = rimWorld(g), lands = [...ringProvinces(2), ...ringProvinces(3), ...RIM].filter(x => homeNation(x.p, x.q, all.place) === f), near = (await all.plan(f)).candidates[0];
+  // (every place of the nation is held; then somebody's request ends without one of them, and it is free again)
+  const full = rimWorld(g, { villages: Object.fromEntries(lands.map(x => [at(x), 12])) }), one = rimWorld(g, { villages: Object.fromEntries(lands.map(x => [at(x), at(x) === at(near) ? [...Array(12).keys()].filter(s => s !== near.site) : 12])) });
+  let w = full, reads = 0, turn = NOW;
+  const now = world => { w = world; FS.overviews = w.FS.overviews; }, page = more => {
+    now(full); reads = 0; turn = NOW; went.length = 0;
+    Object.assign(FS, { ...w.FS, mode: 'play', clock: { genesisTs: 0 }, chain: { now: () => turn * 600 + 60 }, nowBell: NOW, overviewsBell: undefined, provinces: new Map(), record: null, world: null, citizen: { faction: f, flags: 1 }, resident: null, holdings: [], homeGrant: null, homeChoice: null, homeDropped: null, joinDraft: null, wallet: { address: 'somebody' }, session: null, devnetPlay: { relay: 'x' }, land: { stage: 'joined' }, meStatus: 'ready', inFlight: 0, notice: null, ...more });
+    useHerald({ province: async (p, q) => { reads++; return { ok: true, province: await w.read(p, q) }; }, overview: async ring => (w.FS.overviews.has(ring) ? { ok: true, overview: w.FS.overviews.get(ring) } : { ok: false, code: 'NotFound' }), me: async () => ({ ok: false, code: 'Unavailable' }) });
+  };
+  /** Whether a call read any land. */
+  const readBy = async go => { const n = reads; FS.provinces.clear(); await go(); return reads > n; };
+  try {
+    page({}); assert.equal(await readBy(refreshHomes), true); assert.deepEqual([FS.homeChoice.error.code, FS.homeChoice.selected, FS.homeChoice.error.text], ['NoFreeHome', null, againTexts.noPlace(FS)]);
+    assert.equal(await readBy(refreshHomes), false, 'once a turn'); turn++; assert.equal(await readBy(refreshHomes), true, 'and again at the next one'); assert.equal(FS.homeChoice.error.code, 'NoFreeHome');
+    // pressed while there is none: read at once, nothing goes out, and the card still says why
+    assert.equal(await readBy(confirmHome), true); assert.deepEqual([went, FS.homeChoice.error?.code, !!FS.homeChoice.busy, FS.homeDropped, FS.homeConfirmWait], [[], 'NoFreeHome', false, null, false]);
+    // one is free: the same press finds it and goes on; without a press the next turn's reading offers it
+    now(one); await confirmHome(); assert.deepEqual(went, [at(near)]); assert.equal(FS.homeChoice.selected.site, near.site);
+    page({}); await refreshHomes(); now(one); turn++; await refreshHomes(); assert.deepEqual([FS.homeChoice.error, FS.homeChoice.selected?.site, went], [null, near.site, []]);
+    // a page that can send by itself: its request goes another way (autoTicket), and the reading stands
+    page({ session: {}, devnetPlay: null }); await refreshHomes({ force: true }); assert.equal(FS.homeChoice.error.code, 'NoFreeHome'); turn++; assert.equal(await readBy(() => refreshHomes({ force: true })), false);
+  } finally { ACTIONS.session = keep; useHerald(null); for (const k of Object.keys(FS)) if (!(k in saved)) delete FS[k]; Object.assign(FS, saved); }
+});
+
 /**
  * The rim as the program changes it: a first village is given at once only in a Province where one stands already, with no request of it
  * undecided, on a free place (45 else, before anything is sent); requests are taken side by side, and decided together at the turn's end,
@@ -428,6 +454,33 @@ function gatewayOf(chain, { tries = 3, old = false, unsettled = 0, clock = null 
 const CONTROLLER = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8');
 /** A piece of the controller's own source, run with stand-ins for what it uses. */
 const run = (from, to, before, after, use) => { const a = CONTROLLER.indexOf(from), b = CONTROLLER.indexOf(to, a); assert.ok(a > 0 && b > a, from); return new Function(...Object.keys(use), before + CONTROLLER.slice(a, b + to.length) + after)(...Object.values(use)); };
+test('a visitor\'s press for a nation without a free place joins it only where the page then asks by itself; on devnet they stay free to choose another nation', async () => {
+  // (the press's own head, up to where it is this confirm's: controller.mjs confirmHome)
+  const press = async (more, choice = { faction: 1, candidates: [], selected: null, error: { code: 'NoFreeHome', text: 'why' } }) => {
+    const FS = { season: {}, homeChoice: choice, citizen: null, resident: null, ...more.FS }; let reads = 0;
+    const went = await run('async function confirmHome() {', 'const run = { choice: FS.homeChoice, ctx: pressed, note: homeNoteNow(), sent: new Set() };', '', '\n  return { requestInstead }; }\nreturn confirmHome();', { gatewaySilent: () => false, afterAnswer: null, guestJoining: false, homeTold: false, homeAgainNext: false, homeAgainLeft: 0, HOME_CONFIRM_AGAIN: 2, farSaid, FS, instantHomeEnabled: () => true, contextSeq: 7, wantedHomeFaction: () => 1, viewerKey: () => 'v', providerWorld: () => 'w', homePlaceOf: () => null, HOME_READ_WAIT_MS: 0,
+      refreshHomes: async () => { reads++; }, invalidate: () => {}, noFreeHome, localPlay: null, devnetPlay: null, homeNoteNow: () => null, ...more.use });
+    return { goes: went ? (went.requestInstead ? 'joins, no place' : 'takes the place') : 'ends', reads, error: FS.homeChoice.error?.text ?? null, dropped: FS.homeDropped };
+  };
+  assert.deepEqual(await press({}), { goes: 'joins, no place', reads: 1, error: 'why', dropped: null });
+  assert.deepEqual(await press({ use: { devnetPlay: { relay: 'x' } } }), { goes: 'ends', reads: 1, error: 'why', dropped: null }, 'the land was read once more, and the card says why nothing is sent');
+  assert.deepEqual(await press({ use: { localPlay: {} } }), { goes: 'ends', reads: 1, error: 'why', dropped: null });
+  const place = { faction: 1, p: -128, q: 64, site: 3 }, found = { faction: 1, candidates: [place], selected: place, error: null, far: false };
+  for (const devnetPlay of [null, { relay: 'x' }]) assert.deepEqual(await press({ use: { devnetPlay } }, found), { goes: 'takes the place', reads: 0, error: null, dropped: null });
+});
+
+test('the notice of a provisional village that was pushed out: a new request is announced only by a page that sends one; else that the player can ask again, where a press can do it', async t => {
+  await loadAgainTexts(); const { pays, canAsk } = againTexts; t.after(() => { Object.assign(againTexts, { pays, canAsk }); }); againTexts.pays = () => ({ via: 'relay' });
+  const v = { p: 2, q: 0, site: 3, state: 1, tier: 0 }, second = { p: 3, q: 0, site: 1, state: 2, tier: 0 }, lane = (villageTries, guest = true) => ({ session: null, guest, wallet: { address: 'W' }, citizen: { faction: 2, flags: 1, ticketSites: [{ p: 2, q: 0, site: 3 }] }, devnetPlay: { relay: 'x', sponsoredVillage: true, villageTries } });
+  const told = (who, was = v, left = []) => diffFeed(snapshot({ nowBell: 41, holdings: [was, ...left], ...who }, 0), snapshot({ nowBell: 42, holdings: left, ...who }, 0)).filter(x => x.id.startsWith('hg:')).map(x => [x.words.ja, x.words.en, !!x.lost]);
+  const [[ja, en]] = told(lane(undefined)); assert.match(ja, /^仮の村（.+）は押し出されました$/); assert.match(en, /^Your provisional village \(.+\) was displaced$/);
+  for (const who of [{ session: {} }, { resident: { asset: 'A' } }]) assert.deepEqual(told(who), [[`${ja}。村の申し込みを自動でもう一度出します。`, `${en}. A new village request is sent automatically.`, false]]);
+  for (const who of [lane(3), lane(3, false), lane(undefined, false)]) assert.deepEqual(told(who), [[`${ja}。もう一度、村を申し込めます。`, `${en}. You can ask for a village again.`, false]]);
+  // a village is left, the words are not here yet, or there is no page of a player at all: what happened, and no more
+  assert.deepEqual(told(lane(3), v, [second]), [[ja, en, false]]); againTexts.canAsk = undefined; assert.deepEqual(told(lane(3)), [[ja, en, false]]); againTexts.canAsk = canAsk; assert.deepEqual(told({}), [[ja, en, false]]);
+  const [[gone, lost]] = told(lane(3), { ...v, state: 2 }); assert.match(gone, /を失いました$/); assert.deepEqual(told({ session: {} }, { ...v, state: 2 }), [[`${gone}。村の申し込みを自動でもう一度出します。`, `${lost}. A new village request is sent automatically.`, true]]);
+});
+
 /**
  * One newcomer's press from the moment the place is chosen (confirmHome's placing step, whole) → what was sent, and what the card says of a
  * failure. `meanwhile`: what somebody else does right before this one's village would be given; `gate`: what the gateway answers
