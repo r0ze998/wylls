@@ -156,6 +156,7 @@ up by making up ids is that address's own allowance (test R5). Off unless the fi
 | Case | What stops it |
 |---|---|
 | Request floods on one key | per-key bucket, daily quota, global bucket; revoke the key (live) |
+| Connections that are left open | a head within 10 s, a whole request within 15 s, 5 s between two requests, and 3 minutes for one on which nothing moves at all (`src/public-timeouts.mjs`; tests T1–T4) |
 | Many keys / many addresses | keys are issued by the operator (§9 Q4), global bucket with a quarter kept for key holders, /48 allowance; anonymous off |
 | Scraping the world | data is public by design (fog is client-side); per-tool cost; no whole-map tool; the herald's own limits at the proxy |
 | Enumerating villages by coordinates | public anyway; costs quota; audited per key |
