@@ -243,6 +243,7 @@ async fn fixture_conquest(a: &HashMap<String, String>) -> Result<(), String> {
     let txs = cqfixture::mini_season();
     let cfg = IngestCfg::new(&data, cqfixture::program(), cqfixture::SEASON_ID);
     let (diffs, _) = broadcast::channel(4_096);
+    let _lock = runner::lock(&data)?;
     let mut ing = Ingest::open(cfg.clone(), diffs.clone())?;
     let mut src = cqfixture::VecSource {
         txs,
@@ -441,6 +442,7 @@ async fn main_inner() -> Result<(), String> {
         }
     };
     let (diffs, _) = broadcast::channel(4_096);
+    let _lock = (!read_only).then(|| runner::lock(&data)).transpose()?;
     let mut refused = None;
     let ing = if read_only {
         None

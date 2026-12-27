@@ -8,6 +8,7 @@
 //! | `findex/archive/`, `findex/index.sqlite` | the transaction archive and its index (`findex`) |
 //! | `files/h/…` | the fold's files, served under `/h/` |
 //! | `herald.ckpt` | the fold checkpoint |
+//! | `<data>.lock` | beside the directory: one herald at a time ([`lock`]) |
 //!
 //! **Restart.** [`Ingest::open`] opens findex (the index catches up from
 //! the archive), loads the checkpoint (a checkpoint ahead of the archive
@@ -512,6 +513,28 @@ async fn ingest_loop<S: Source>(
         }
     }
     ing.checkpoint_async().await
+}
+
+/// One herald per data directory: the `flock` on `<data>.lock`, as the keeper has it for its journal. Take it before
+/// [`Ingest::open`], which cuts what a running herald wrote last, and keep the file while the process runs: the OS lets
+/// go of it at its end, `kill -9` too. (Beside the directory: `--output compact-v1` starts only in an empty one.)
+pub fn lock(data: &Path) -> Result<std::fs::File, String> {
+    let at = |e: std::io::Error| format!("{}: {e}", data.display());
+    std::fs::create_dir_all(data).map_err(at)?;
+    let mut p = data.canonicalize().map_err(at)?.into_os_string(); // (one name, however it was given)
+    p.push(".lock");
+    let p = Path::new(&p);
+    let f = std::fs::File::options().append(true).create(true).open(p);
+    let f = f.map_err(|e| format!("{}: {e}", p.display()))?;
+    match f.try_lock() {
+        Ok(()) => Ok(f),
+        Err(std::fs::TryLockError::WouldBlock) => Err(format!(
+            "another herald runs on this directory and holds {} (do not delete it): this one ends, \
+             nothing was changed",
+            p.display()
+        )),
+        Err(std::fs::TryLockError::Error(e)) => Err(format!("{}: {e}", p.display())),
+    }
 }
 
 /// Whether a data directory holds a herald store.

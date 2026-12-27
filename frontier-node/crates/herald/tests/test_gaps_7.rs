@@ -409,6 +409,73 @@ async fn a_damaged_archive_does_not_take_the_page_down() {
     child.wait().unwrap();
     assert_eq!(common::tree(&archive), before);
     let _ = std::fs::remove_dir_all(&data);
+    let _ = std::fs::remove_file(data.with_extension("lock"));
+}
+
+/// A second herald on one data directory (here by another name of it) says so and ends before it opens the store: that
+/// would cut what the running one has written and its manifest does not name yet. The lock goes with its process. Two
+/// worlds side by side have a lock each; one of them has `--cluster devnet`, as all the real ones have.
+#[test]
+fn a_second_herald_leaves_the_running_ones_store_alone() {
+    struct Herald(std::process::Child);
+    impl Drop for Herald {
+        fn drop(&mut self) {
+            let _ = self.0.kill().and_then(|()| self.0.wait());
+        }
+    }
+    let root = tmp("tg7-two-bin");
+    std::fs::create_dir_all(&root).unwrap();
+    // Until it serves or has ended, a minute at most: the herald, its exit code, what it said.
+    let start = |data: &std::path::Path, cluster: &str, listen: &str| {
+        let log = root.join(format!("{cluster} {listen}"));
+        let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_frontier-herald"));
+        c.arg("--data").arg(data);
+        c.args(["--program", &recipient().to_string(), "--season", "1"]);
+        c.args(["--rpc", "http://127.0.0.1:9", "--source", "rpc"]);
+        c.args(["--cluster", cluster, "--listen", listen]);
+        c.stderr(std::fs::File::create(&log).unwrap());
+        let mut herald = Herald(c.spawn().unwrap());
+        let t0 = Instant::now();
+        loop {
+            let ended = herald.0.try_wait().unwrap();
+            let said = std::fs::read_to_string(&log).unwrap();
+            if ended.is_some() || said.contains(" on http://") {
+                return (herald, ended.and_then(|s| s.code()), said);
+            }
+            let late = t0.elapsed() > Duration::from_secs(60);
+            assert!(!late, "{cluster}: neither serves nor ends: {said}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let worlds = [("x.v3", "localnet"), ("x.v4", "devnet")].map(|(name, cluster)| {
+        let data = root.join(name);
+        let (first, _, said) = start(&data, cluster, "127.0.0.1:0");
+        assert!(said.contains(" on http://"), "{name}: {said}");
+        (data, cluster, first)
+    });
+    for (data, cluster, mut first) in worlds {
+        let batch = data.join("findex/archive/seg-000001.log");
+        std::fs::write(&batch, "written, not named yet").unwrap();
+        // (there is no such address: a herald that opens the store ends right after that)
+        let next = |data: &std::path::Path| {
+            let (_, code, said) = start(data, cluster, "203.0.113.1:0");
+            (code, said, batch.exists())
+        };
+        let lock = format!("{}.lock", data.canonicalize().unwrap().display());
+        let line = format!(
+            "frontier-herald: another herald runs on this directory and holds {lock} (do not \
+             delete it): this one ends, nothing was changed\n"
+        );
+        assert_eq!(next(&data.join(".")), (Some(2), line, true), "{cluster}");
+        assert!(first.0.try_wait().unwrap().is_none(), "{cluster}: it ended");
+        first.0.kill().unwrap(); // SIGKILL
+        first.0.wait().unwrap();
+        let (_, third, uncut) = next(&data);
+        assert!(third.contains("203.0.113.1:0: ") && !uncut, "{third}");
+        // (it stays: whoever deletes it lets two in, one on the old file and one on the new)
+        assert!(std::path::Path::new(&lock).is_file(), "{lock}");
+    }
+    std::fs::remove_dir_all(&root).unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -490,4 +557,5 @@ async fn a_failing_clock_is_logged_once_a_minute_by_the_herald_binary() {
     );
     assert_eq!(records(&data).len(), TOTAL as usize);
     let _ = std::fs::remove_dir_all(&data);
+    let _ = std::fs::remove_file(data.with_extension("lock"));
 }
