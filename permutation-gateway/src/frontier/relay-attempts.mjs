@@ -19,8 +19,10 @@ export const CLOSED_KEEP_BLOCKS = 216_000;
 export const isOpen = attempt => attempt.status !== 'finalized';
 /** The records whose outcome is not known yet. */
 export const openAttempts = attempts => Object.values(attempts ?? {}).filter(isOpen);
+/** A village: placed, or asked for. */
+export const isVillage = a => a.kind === 'PlaceHome' || a.kind === 'FileTicket';
 /** A village whose rent this relay's payer paid (what a first village costs; an act moves nothing beyond its fee). */
-export const isPaidVillage = a => (a.kind === 'PlaceHome' || a.kind === 'FileTicket') && a.moved !== '0';
+export const isPaidVillage = a => isVillage(a) && a.moved !== '0';
 /**
  * Such a village, sent by a gateway that kept no receipt of it (before 2026-12-26): not closed yet, or closed as never landed
  * with nothing given back. The operator pays a wallet's first village once, so its player had it paid zero times, for good.

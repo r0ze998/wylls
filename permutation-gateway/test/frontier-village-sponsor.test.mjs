@@ -1,11 +1,11 @@
 // item25-1-village (r0ze 2026-12-07 Q-I25-1-2 = b): the operator-paid FIRST village, key-free — the book's `kind:
-// 'village'` (the same daily caps as the Joins, once per wallet and per guest key EVER, per network per day, fail-closed
-// writes of both records), its config switch and resume check, the relay's first-village test (firstVillageOf) over a
+// 'village'` (the same daily caps as the Joins, one per wallet and per guest key EVER, asked for a few times at most, per
+// network per day, fail-closed writes of its records), its config switch and resume check, the relay's first-village test (firstVillageOf) over a
 // stub chain, the devnet play info and the page's flag, routing and texts. No key is made, nothing is signed or sent.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DEVNET_WORST, giveBack, giveOldVillageBack, JoinSponsorBook, SPONSOR_VILLAGE_CODES, sponsorJoinConfigProblems, sponsorJoinLimits } from '../src/frontier/join-sponsor.mjs';
+import { DEVNET_WORST, giveBack, giveOldVillageBack, JoinSponsorBook, SPONSOR_VILLAGE_CODES, sponsorJoinConfigProblems, sponsorJoinLimits, VILLAGE_ROOM_SECS } from '../src/frontier/join-sponsor.mjs';
 import { checkFrontierConfig, loadFrontierConfig, validateRelayRecords } from '../src/frontier/config.mjs';
 import { clusterCitizenRentExtra, clusterHoldingRentExtra, firstVillageOf, relayRoutes } from '../src/frontier/routes/relay.mjs';
 import { CITIZEN_RENT, HOLDING_RENT } from '../src/frontier/shapes.mjs';
@@ -16,7 +16,7 @@ import { FILE_TICKET_TAG, JOIN_TAG, PLACE_HOME_TAG, relayLoadedLimit, shapeMessa
 import { FrontierAddresses } from '../client/src/frontier/addresses.mjs';
 import { toBase64 } from '../client/src/bytes.mjs';
 import { wireTransaction } from '../client/src/solana-tx.mjs';
-import { createDevnetPlayAct } from '../src/frontier/devnet-play-act.mjs';
+import { createDevnetPlayAct, DEVNET_ACT_INFO_SCHEMA } from '../src/frontier/devnet-play-act.mjs';
 import { devnetPlayOf } from '../../permutation-server/web/frontier/fdevnetplay.mjs';
 import { failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
@@ -156,6 +156,80 @@ test('giveOldVillageBack: only the marks of that wallet, and of its own key as t
   for (const none of [{}, { sponsorVillageDone: { wallets: {}, guests: { [W1]: '2026-12-05' } } }]) assert.equal(giveOldVillageBack(none, W1), null);
 });
 
+// launch lane 2, 2026-12-27: used is what the wallet HAS, not what it asked for. That it has nothing is for the relay to show
+// (routes/relay.mjs `reserveVillage`, tested in frontier-test-gaps-61-sponsor-off.test.mjs); the book only counts.
+const refusal = f => { try { f(); } catch (e) { return [e.status, e.code, e.extra]; } return null; };
+const ROOM = { dailyCount: 50, dailyLamports: 10_000_000, perIp: 50 };
+
+test('a further request says how many there were when the wallet was shown to hold nothing (`again`); an older or missing number is no proof; three in all, a wallet and a device', () => {
+  const { b, store, logs } = book({ limits: ROOM }), ask = (again, who = {}) => b.reserve({ kind: 'village', wallet: W1, guest: G1, worstLamports: 1, again, ...who });
+  assert.deepEqual(b.villagesPaid({ wallet: W1, guest: G1 }), { wallet: 0, guest: 0, open: false });
+  ask().commit();
+  assert.equal(store.state.sponsorVillageTries, undefined, 'one request: the file is as every gateway writes it');
+  for (const again of [undefined, null, 0, 2, '1', true]) assert.deepEqual(refusal(() => ask(again)), [429, 'SponsorVillageUsed', {}], String(again));
+  const two = ask(1);
+  assert.deepEqual(b.villagesPaid({ wallet: W1, guest: G1 }), { wallet: 1, guest: 1, open: true });
+  assert.deepEqual([refusal(() => ask(1, { guest: null })), refusal(() => ask(undefined, { wallet: W2 }))].map(r => r[1]), ['SponsorVillageUsed', 'SponsorVillageGuestUsed'], 'one on its way holds the wallet and the device');
+  two.release(); const again = ask(1); again.commit(); again.settle(1);
+  assert.deepEqual([store.state.sponsorVillageTries, b.villagesPaid({ wallet: W1 }).open], [{ wallets: { [W1]: 2 }, guests: { [G1]: 2 } }, false]);
+  assert.deepEqual(refusal(() => ask(1)), [429, 'SponsorVillageUsed', {}], 'what was shown before that request is no proof any more');
+  ask(2).commit();
+  for (const n of [3, 4, undefined]) assert.deepEqual(refusal(() => ask(n)), [429, 'SponsorVillageUsed', n === 3 ? { tries: 3 } : {}]);
+  assert.deepEqual([b.snapshot().used.villageWalletsEver, b.snapshot().used.villageWalletsAgain, b.snapshot().used.villages, store.state.sponsorJoin.count], [1, 1, 3, 3], 'each of them is one of the day\'s');
+  assert.ok(logs.some(l => /^f\/relay first village sponsored \(wallet 1111…1112, request 2 of 3; day /.test(l)), logs.join('\n'));
+  // the device: another wallet's first request is refused as ever, and a wallet that may ask again meets the device's three too
+  assert.deepEqual(refusal(() => ask(undefined, { wallet: W2 })), [429, 'SponsorVillageGuestUsed', {}]);
+  ask(undefined, { wallet: W2, guest: null }).commit(); assert.deepEqual(refusal(() => ask(1, { wallet: W2 })), [429, 'SponsorVillageGuestUsed', {}]);
+  ask(1, { wallet: W2, guest: null }).commit(); assert.deepEqual(store.state.sponsorVillageTries, { wallets: { [W1]: 3, [W2]: 2 }, guests: { [G1]: 3 } });
+  // one in all (--sponsor-village-tries 1): the number is no help
+  const once = book({ limits: { ...ROOM, villageTries: 1 } }).b; once.reserve({ kind: 'village', wallet: W1, worstLamports: 1 }).commit();
+  assert.deepEqual(refusal(() => once.reserve({ kind: 'village', wallet: W1, worstLamports: 1, again: 1 })), [429, 'SponsorVillageUsed', { tries: 1 }]);
+});
+
+test('a further request that cannot be written, or never landed, leaves the number as it was before; a mark that an older gateway took away is read on the safe side', () => {
+  let fail = false, at = T0;
+  const { b, store } = book({ limits: ROOM, now: () => at, save: () => { if (fail) throw new Error('disk full'); } });
+  const ask = again => b.reserve({ kind: 'village', wallet: W1, guest: G1, worstLamports: 5, again }), sent = again => { const k = ask(again); k.commit(); return k.receipt; };
+  const one = sent(), before = structuredClone(store.state), k = ask(1);
+  fail = true; assert.equal(code(() => k.commit()), 'SponsorVillageBookUnavailable'); assert.deepEqual(store.state, before); k.release(); fail = false;
+  at += 86_400_000; const two = sent(1); const both = structuredClone(store.state);
+  assert.deepEqual([both.sponsorVillageDone.wallets, both.sponsorVillageTries.wallets], [{ [W1]: '2026-12-08' }, { [W1]: 2 }]);
+  // whichever of them it was: the other one stays counted
+  for (const [gone, count] of [[two, 0], [one, 1]]) {
+    const undo = giveBack(store.state, gone);
+    assert.deepEqual([b.villagesPaid({ wallet: W1, guest: G1 }), store.state.sponsorVillageTries, store.state.sponsorVillageDone, store.state.sponsorJoin.count],
+      [{ wallet: 1, guest: 1, open: false }, { wallets: {}, guests: {} }, both.sponsorVillageDone, count]);
+    undo(); assert.deepEqual(store.state, both);
+  }
+  // an older gateway knows the mark only: it takes the mark, and leaves the number (two were paid for, and one of them came back)
+  delete store.state.sponsorVillageDone.wallets[W1];
+  assert.equal(b.villagesPaid({ wallet: W1 }).wallet, 2); sent(2); assert.deepEqual([store.state.sponsorVillageDone.wallets, store.state.sponsorVillageTries.wallets], [{ [W1]: '2026-12-08' }, { [W1]: 3 }]);
+  delete store.state.sponsorVillageDone.wallets[W1]; store.state.sponsorVillageTries.wallets[W1] = 2;
+  giveBack(store.state, structuredClone(one)); assert.deepEqual(b.villagesPaid({ wallet: W1 }).wallet, 1, 'one of two came back: the other is not forgotten with the number');
+  // a village sent before receipts were kept: only what is certain
+  const old = { sponsorVillageDone: { wallets: { [W1]: '2026-12-05' }, guests: { [W1]: '2026-12-06' } }, sponsorVillageTries: { wallets: { [W1]: 2 }, guests: { [W1]: 2 } } };
+  giveOldVillageBack(old, W1); assert.deepEqual(old, { sponsorVillageDone: { wallets: { [W1]: '2026-12-05' }, guests: { [W1]: '2026-12-06' } }, sponsorVillageTries: { wallets: {}, guests: { [W1]: 2 } } });
+});
+
+test('a further request leaves the network\'s first villages of the day to those behind the same address who have just joined and have not asked: ten minutes, and the refusal names the end', () => {
+  let at = T0; const IP = '198.51.100.7', shares = { from: 50, perNetwork: 1 };
+  const { b, store } = book({ limits: { dailyCount: 500, dailyLamports: 1_000_000_000_000, perIp: 3, shares }, now: () => at }), join = (wallet, ip = IP) => b.reserve({ wallet, ip, worstLamports: 1 }), ask = (wallet, again, ip = IP) => b.reserve({ kind: 'village', wallet, ip, worstLamports: 1, again });
+  for (const w of ['A', 'B', 'C']) join(w).commit();
+  join('D', '203.0.113.9').commit();   // (of another network: its village takes nothing from this one)
+  ask('A').commit();
+  const ends = Math.floor(T0 / 1000) + VILLAGE_ROOM_SECS;
+  assert.deepEqual(refusal(() => ask('A', 1)), [429, 'SponsorVillageIpLimit', { retryAt: ends }], 'one used, two waited for');
+  ask('A', 1, '192.0.2.4').release();   // (another network has nobody to wait for)
+  ask('B').commit(); ask('C').commit();
+  assert.equal(refusal(() => ask('A', 1))[1], 'SponsorVillageIpLimit', 'three used');
+  assert.equal(store.state.sponsorJoin.villages.count, 3);
+  // B never asks: after its ten minutes the place is anybody's, and A's further request takes it
+  at += 86_400_000; const E = 'E', F = 'F'; join(E).commit(); join(F).commit(); ask(E).commit();
+  ask(E, 1).commit();   // (one used, one waited for, one free)
+  assert.equal(refusal(() => ask(E, 2))[1], 'SponsorVillageIpLimit', 'the last one is F\'s');
+  at += VILLAGE_ROOM_SECS * 1000; ask(E, 2).commit();
+});
+
 test('per network per day: the first villages\' own count beside the Joins\'', () => {
   const { b } = book({ limits: { dailyCount: 50, dailyLamports: 10_000_000, perIp: 1 } });
   b.reserve({ wallet: W1, ip: '198.51.100.1', worstLamports: 1 }).commit();
@@ -216,6 +290,14 @@ test('config: --sponsor-first-village (or FRONTIER_SPONSOR_FIRST_VILLAGE=1) need
   assert.equal('firstVillage' in sponsorJoinLimits({ cluster: 'localnet', sponsorJoin: true }), false);
 });
 
+test('config: --sponsor-village-tries (or FRONTIER_SPONSOR_VILLAGE_TRIES), 1 to 10, three when it is not stated; needs --sponsor-first-village', () => {
+  const PIN = ['--program', W1, '--season', '7'], ON = [...PIN, '--sponsor-join', '--sponsor-first-village'], tries = (argv, env = {}) => sponsorJoinLimits(loadFrontierConfig(argv, env)).villageTries;
+  assert.deepEqual([tries(ON), tries([...ON, '--sponsor-village-tries', '1']), tries(ON, { FRONTIER_SPONSOR_VILLAGE_TRIES: '10' }), tries([...PIN, '--sponsor-join'])], [3, 1, 10, undefined]);
+  assert.equal(book().b.villageTries, 3);
+  for (const n of ['0', '11', '1.5', '-1', 'three']) assert.throws(() => loadFrontierConfig([...ON, '--sponsor-village-tries', n], {}), /--sponsor-village-tries must be an integer in \[1, 10\]/, n);
+  for (const flags of [['--sponsor-join'], []]) assert.throws(() => loadFrontierConfig([...PIN, ...flags, '--sponsor-village-tries', '2'], {}), /--sponsor-village-tries needs .*--sponsor-first-village/, flags.join());
+});
+
 test('resume: the day\'s first villages and the once-ever record are checked; a broken one refuses resume', () => {
   const ok = { quota: {}, invitesUsed: {}, relayPending: {}, sponsorJoin: { day: '2026-12-07', count: 2, lamports: 5, wallets: {}, ips: {}, guests: {}, villages: { count: 1, ips: { '0123456789abcdef': 1 } } },
     sponsorVillageDone: { wallets: { [W1]: '2026-12-07' }, guests: {} } };
@@ -227,7 +309,9 @@ test('resume: the day\'s first villages and the once-ever record are checked; a 
     { ...ok, sponsorVillageDone: { wallets: { [W1]: 'yesterday' }, guests: {} } },
     { ...ok, sponsorVillageDone: { wallets: {} } },
     { ...ok, sponsorVillageDone: [] },
+    ...[[], 3, { wallets: {} }, { wallets: { [W1]: 0 }, guests: {} }, { wallets: {}, guests: { [G1]: '2' } }, { wallets: { [W1]: 1.5 }, guests: {} }].map(sponsorVillageTries => ({ ...ok, sponsorVillageTries })),
   ]) assert.match(v(bad) ?? '', /sponsored/);
+  assert.equal(v({ ...ok, sponsorVillageTries: { wallets: { [W1]: 2 }, guests: { [G1]: 3 } } }), null);
 });
 
 test('firstVillageOf: PlaceHome / FileTicket of this wallet\'s canonical Citizen holding no village; anything else that is known → null', async () => {
@@ -324,6 +408,20 @@ test('the page reads sponsoredVillage from the gateway info: only with the spons
   assert.equal(devnetPlayOf(older, pinned).sponsoredVillage, false, 'a gateway from before this change: wallet-paid village');
   assert.equal(devnetPlayOf({ ...older, first_village: { sponsored: 1 } }, pinned).sponsoredVillage, false);
   assert.equal(devnetPlayOf({ ...older, join: { sponsored: false }, first_village: { sponsored: true } }, pinned).sponsoredVillage, false, 'never without the sponsored Join');
+});
+
+test('the gateway\'s public answer says how many requests for the first village it pays for in all: three, or what --sponsor-village-tries says; no number when it pays for none', async () => {
+  const PLAY = ['--cluster', 'devnet', '--rpc', cfg.rpc, '--public-proxy', 'xff', '--program', PROGRAM, '--season', SEASON_ID, '--devnet-play', '--devnet-play-ruleset-hash', HASH];
+  const JOINS = [...PLAY, '--sponsor-join', '--sponsor-join-daily-count', '60', '--sponsor-join-daily-sol', '0.3'], PAYS = [...JOINS, '--sponsor-first-village'];
+  // (asked as the page asks: from the gateway's start options to the answer of POST /f/devnet-play/act/context)
+  const says = async options => (await createDevnetPlayAct({ cfg: options, rpc: noRpc }).context({ schema: DEVNET_ACT_INFO_SCHEMA })).first_village;
+  for (const [flags, tries] of [[[], 3], [['--sponsor-village-tries', '5'], 5], [['--sponsor-village-tries', '1'], 1]]) {
+    const options = loadFrontierConfig([...PAYS, ...flags], {});
+    assert.deepEqual(await says(options), { sponsored: true, route: 'POST /f/relay', tries }, flags.join(' '));
+    assert.equal(sponsorJoinLimits(options).villageTries, tries, 'and that is the number its book goes by');
+  }
+  for (const flags of [PLAY, JOINS]) assert.deepEqual(await says(loadFrontierConfig(flags, {})), { sponsored: false, route: 'act' });
+  assert.deepEqual(await says({ ...cfg, sponsorFirstVillage: true, sponsorVillageTries: 5 }), { sponsored: false, route: 'act' }, 'never without the sponsored Join');
 });
 
 test('every refusal of the first village has its own Japanese and English text; "already used" and the day\'s caps offer the wallet-paid press', () => {
