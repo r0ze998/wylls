@@ -12,7 +12,7 @@
 import { fileURLToPath } from 'node:url';
 import { realpathSync } from 'node:fs';
 import { createMcpClient, McpError } from './mcp-client.mjs';
-import { capabilities, readPlan, overview, inspectTargets, advise, choose } from './strategy.mjs';
+import { capabilities, readPlan, overview, inspectTargets, advise, choose, againIn } from './strategy.mjs';
 
 export const MODES = Object.freeze(['observe', 'advisor', 'play']);
 export const DEFAULT_INTERVAL_MS = 600_000;   // one turn of the world is 10 minutes
@@ -124,14 +124,15 @@ export async function tick({ client, caps, opts, first = true }) {
   if (!options.ok) { play.error = options.error; return report; }
   play.offered = (Array.isArray(options.value?.options) ? options.value.options : []).slice(0, 50).map(o => ({ id: String(o?.id ?? '').slice(0, 64), kind: String(o?.kind ?? '').slice(0, 24), held: !!o?.held }));
   const picked = choose(options.value, report.advice);
-  Object.assign(play, { choice: picked.choice, why: picked.why });
+  Object.assign(play, { choice: picked.choice, why: picked.why, ...(picked.againSecs ? { againSecs: picked.againSecs } : {}) });
   if (picked.choice === null) return report;
   if (opts.dryRun) { play.wouldAsk = { tool: 'play_act', arguments: { choice: picked.choice } }; return report; }
   // (an order: never repeated by the client after it may have reached the server)
   const acted = await read('play_act', { choice: picked.choice }, { idempotent: false });
   if (!acted.ok) { play.error = acted.error; return report; }
   const v = acted.value ?? {};
-  Object.assign(play, { sent: v.sent === true, ...(v.dryRun === true ? { rehearsed: true } : {}), did: String(v.did ?? '').slice(0, 24), outcome: v.outcome === undefined ? null : String(v.outcome).slice(0, 40), ...(v.why ? { result: String(v.why).slice(0, 200) } : {}) });
+  // (`null`: no answer came back, so it may have been sent)
+  Object.assign(play, { sent: v.sent === null ? null : v.sent === true, ...(v.dryRun === true ? { rehearsed: true } : {}), did: String(v.did ?? '').slice(0, 24), outcome: v.outcome === undefined ? null : String(v.outcome).slice(0, 40), ...(v.why ? { result: String(v.why).slice(0, 200) } : {}), ...(againIn(v) === null ? {} : { againSecs: againIn(v) }) });
   return report;
 }
 
@@ -164,7 +165,7 @@ export function render(r) {
     else if (p.dryRun) L.push(`  play (dry run): would ask for ${p.choice} — ${p.why}`);
     else if (p.rehearsed && !p.sent) L.push(`  play: asked for ${p.choice} — checked, not sent: the server is in dry-run mode`);
     // (a refusal's code — the leading word of the bridge's answer, e.g. SessionCap — is shown; its free text is not)
-    else L.push(`  play: asked for ${p.choice} — ${p.sent ? 'sent' : 'not sent'}${p.outcome ? ` (${p.outcome})` : ''}${!p.sent && /^[A-Za-z][A-Za-z0-9]{1,39}:/.test(p.result ?? '') ? ` — ${p.result.slice(0, p.result.indexOf(':'))}` : ''}`);
+    else L.push(`  play: asked for ${p.choice} — ${p.sent === null ? 'no answer: it may have been sent, and is not asked for again' : p.sent ? 'sent' : 'not sent'}${p.outcome ? ` (${p.outcome})` : ''}${p.sent === false && /^[A-Za-z][A-Za-z0-9]{1,39}:/.test(p.result ?? '') ? ` — ${p.result.slice(0, p.result.indexOf(':'))}` : ''}`);
   }
   return L;
 }
@@ -187,7 +188,7 @@ export async function main(argv, { out = s => process.stdout.write(`${s}\n`), er
     err(`could not open the MCP session at ${client?.endpoint ?? 'the given address'}: ${x.code} — ${x.message}`);
     return e instanceof McpError && e.code === 'BadUrl' ? 2 : 1;
   }
-  let last = null;
+  let last = null, soon = 0;
   for (let n = 0; !signal?.aborted; n++) {
     last = await tick({ client, caps, opts, first: n === 0 });
     if (opts.json) out(JSON.stringify({ at: new Date().toISOString(), tick: n + 1, ...last }));
@@ -196,7 +197,11 @@ export async function main(argv, { out = s => process.stdout.write(`${s}\n`), er
     if (!last.ok && (last.error?.code === 'QuotaExceeded' || last.error?.code === 'NotAllowed')) { err(`stopping: ${last.error.code} — ${last.error.message}`); break; }
     // (stopped during the tick: an abort that has already happened would not end the wait)
     if (signal?.aborted) break;
-    await sleep(opts.intervalMs, signal);
+    // (something comes within this turn, the first village after an entry or an army that can leave: the next look comes sooner, and the turns after it are looked at from there on.
+    //  Of several such looks in a row each one waits twice as long as the one before, so that a server that says "soon" all day is not asked all day)
+    const again = last.play?.againSecs ?? null;
+    soon = again === null ? 0 : soon + 1;
+    await sleep(Math.min(opts.intervalMs, again === null ? Infinity : Math.max(again, 15 * 2 ** soon) * 1000), signal);
   }
   return last?.ok ? 0 : 1;
 }

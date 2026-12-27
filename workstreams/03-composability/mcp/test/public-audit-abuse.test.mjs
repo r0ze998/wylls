@@ -7,6 +7,7 @@
 //   A7 a crowd without keys does not keep a key holder's lines out
 //   A8 the people behind one listed shared address have their own lines, by session; no session id is written
 //   A9 a caller that hangs up before the answer has its line too (a real socket on this machine)
+//   A14 so has each of several requests that it sent at once
 //   A10 a few callers with many refused requests do not keep the refused lines of others out
 //   A11 a full disk: the operator reads it in the server's own log, once, with the number of lines lost
 //   A12 rehearsed writes are counted like any other request
@@ -17,6 +18,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { audited, createAudit, PUBLIC_AUDIT_BUDGET } from '../src/audit.mjs';
@@ -178,6 +180,27 @@ test('A9 a caller that hangs up before the answer has its line too', async () =>
   } finally { srv.closeAllConnections(); srv.close(); }
 });
 
+test('A14 each of several requests that a caller sends at once has its line, also when it hangs up; and that writes nothing into the server\'s own log', async () => {
+  const N = 20, out = [], warned = [], hear = w => warned.push(w.name), until = async (ok, what) => { for (const t0 = Date.now(); !ok(); await new Promise(r => setTimeout(r, 2))) assert.ok(Date.now() - t0 < 60_000, `a minute without ${what}`); };
+  let begun = 0, shut = 0, go = null; const audit = createAudit({ write: l => out.push(JSON.parse(l)), salt: 's', server: 'public' });
+  const srv = http.createServer(audited(async (r, res) => {
+    const slow = r.url.startsWith('/slow') ? new Promise(done => { go = done; }) : null; begun++; await slow;
+    r.wyllsAudit.outcome = 'ok'; res.writeHead(200); res.end('{}');
+  }, audit));
+  srv.on('connection', s => s.once('close', () => { shut++; })); await new Promise(r => srv.listen(0, '127.0.0.1', r)); process.on('warning', hear);
+  try {
+    const routes = first => [first, ...Array.from({ length: N - 1 }, (_, i) => `/${i + 1}`)], send = first => { const c = net.connect(srv.address().port, '127.0.0.1'); let text = ''; c.on('data', d => { text += d; }).on('error', () => {}); c.write(routes(first).map(u => `POST ${u} HTTP/1.1\r\nHost: a\r\nContent-Length: 0\r\n\r\n`).join('')); return Object.assign(c, { heard: () => text.split('HTTP/1.1 200').length - 1 }); };
+    const seen = () => out.splice(0).map(l => [l.route, l.outcome, l.gone]).sort((a, b) => a[0].localeCompare(b[0])), all = (first, gone) => routes(first).map(u => [`POST ${u}`, 'ok', gone]).sort((a, b) => a[0].localeCompare(b[0]));
+    // the first one is still at work, and the answers of the others wait behind it, when the caller hangs up
+    const gone = send('/slow'); await until(() => begun === N, 'all of them at the handler'); gone.destroy();
+    await until(() => out.length === N - 1, 'the lines of the answers that wait'); go(); await until(() => out.length === N, 'the line of the first one');
+    assert.deepEqual(seen(), all('/slow', true));
+    const stays = send('/0'); await until(() => stays.heard() === N, 'all the answers'); await until(() => out.length >= N, 'their lines'); stays.destroy(); await until(() => shut === 2, 'the end of its connection');
+    assert.deepEqual(seen(), all('/0', undefined), 'a caller that hears them all: one line each, as before');
+    assert.deepEqual(warned.filter(n => n === 'MaxListenersExceededWarning'), []);
+  } finally { process.off('warning', hear); srv.closeAllConnections(); srv.close(); }
+});
+
 test('A10 ten callers with 200 refused requests each do not keep the refused lines of others out', () => {
   let t = T0; const out = [];
   const a = createAudit({ write: l => out.push(JSON.parse(l)), salt: 's', server: 'public', now: () => t, budget: PUBLIC_AUDIT_BUDGET });
@@ -232,6 +255,9 @@ test('A13 the server\'s own log on the same full disk: its lines are lost and no
   assert.deepEqual(got, ['[wylls-mcp-public] audit: lines are written again; 5 were lost\n']);
   // (a node older than 20.4 throws at once instead)
   assert.doesNotThrow(() => serverLog({ stream: Object.assign(new EventEmitter(), { write() { throw noRoom; } }) })('lost'));
+  // (nothing is written to standard output today; a line there that fails would end the server in the same way)
+  const output = new EventEmitter(); serverLog({ stream: new EventEmitter(), output }); assert.doesNotThrow(() => output.emit('error', noRoom));
+  const heard = () => [process.stderr, process.stdout].map(s => s.listenerCount('error')), had = heard(); serverLog(); assert.deepEqual(heard(), had.map(n => n + 1));
   // the start file hands this log on, and writes to standard error in no other way (`console.error` before it ends is safe: node's console bears a failed write)
   const bin = readFileSync(new URL('../bin/wylls-mcp-public.mjs', import.meta.url), 'utf8');
   assert.match(bin, /^const log = serverLog\(\);$/m);

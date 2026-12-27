@@ -5,8 +5,8 @@
 import { limitedLog } from './rate-limit.mjs';
 
 /** `log(message)`; how many lines there can be is limited (`limitedLog`; `limits` is for the tests). */
-export function serverLog({ stream = process.stderr, limits } = {}) {
-  stream.on('error', () => {});
+export function serverLog({ stream = process.stderr, output = process.stdout, limits } = {}) {
+  for (const s of [stream, output]) s.on('error', () => {});
   // (a node older than 20.4 does not tell the listener: it throws here)
   return limitedLog(m => { try { stream.write(`[wylls-mcp-public] ${m}\n`); } catch { /* lost, like the others */ } }, limits);
 }

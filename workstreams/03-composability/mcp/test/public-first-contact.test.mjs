@@ -11,16 +11,20 @@
 //   F8 wars in words; the chronicle's default day is the newest settled one; "before the first turn" is not turn 4294967295
 //   F10 a province where nothing happens: one date in the answer, and what runs by itself is counted at that date
 //   F9 the guide needs no herald; a wrong topic is refused with the right ones
+//   F11 what a player through the bridge cannot do is said: the world's goals, a village of the web page; no recovery file is asked for
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as publicTools from '../src/public-tools.mjs';
 import { GUIDE, GUIDE_TOPICS, NATION_NAMES, TERRAIN_NAMES, TILE_RESOURCE_NAMES, RESOURCE_NAMES, UNITS, TIER_NAMES, BUILDINGS, TECH_NAMES, HOST_STANCES, STRUCTURE_NAMES } from '../src/world-guide.mjs';
 import { PLAY_INSTRUCTIONS } from '../src/public-play.mjs';
+import { NEVER_OFFERED } from '../src/play-march.mjs';
 import { scriptedGateway, playServer, worldRecord, fakeHerald, HERALD } from './play-fixture.mjs';
 import { factionName } from '../../../../permutation-server/web/frontier/fi18n.mjs';
 import { BUILD_ITEMS, BASE_PROD } from '../../../../permutation-server/web/frontier/fland.mjs';
 import { WORKSHOP, TRAIN_ARMS_PER_100, ORE_BASE_PER_HOUR } from '../../../../permutation-server/web/frontier/fs1.mjs';
 import { QUEUE_SLOTS, STORE_CAP, TIER_UP, UNIT_STATS, WALLS, HOST_TROOPS, TRANSIT_SLOTS, BEATS, trainCost, duplicateCost, buildSecs } from '../../../../permutation-server/web/frontier/hud/rulebook.mjs';
+import { DEPART_STAMINA_LEGACY, LEGACY } from '../../../../permutation-server/web/frontier/fpacing.mjs';
 import { RESOURCE_ORDER } from '../../../../permutation-server/web/frontier/resources.mjs';
 import { TERRAIN } from '../../../../permutation-server/web/frontier/wasm.mjs';
 import { TECHS } from '../../../../permutation-server/web/frontier/flocalplay-research.mjs';
@@ -98,6 +102,7 @@ test('F2 the guide\'s names and numbers are the game\'s own tables', () => {
   }
   const R = GUIDE.rules, has = (text, ...parts) => { for (const p of parts) assert.ok(text.includes(String(p)), `${p} in: ${text}`); };
   has(R.village.basePerHour, `Food ${BASE_PROD[0]}`, `Wood ${BASE_PROD[1]}`, `Stone ${BASE_PROD[2]}`, `Gold ${BASE_PROD[5]}`, `Science ${BASE_PROD[6]}`, `${ORE_BASE_PER_HOUR} to ${ORE_BASE_PER_HOUR + 30}`);
+  has(R.keep, '72 as standard', '36 in a fast world'); assert.match(R.keep, /What is left of the garrison fights on but does not stop the count/);
   assert.match(R.siege, /first village/); assert.match(R.march, /bridge/); assert.match(R.camp, /bridge/); assert.match(GUIDE.start.whatYouCanDo.play, /attack/);
   has(R.village.tiers, QUEUE_SLOTS.join(', '), STORE_CAP.map(n => n.toLocaleString('en-US')).join(', '));
   for (const up of TIER_UP.filter(Boolean)) has(R.village.tiers.replace(/ (Wood|Stone|Gold)/g, ''), `${[up.cost[1], up.cost[2], up.cost[5]].map(n => n.toLocaleString('en-US')).join(' + ')} (${up.secs / 3600} h)`);
@@ -108,7 +113,19 @@ test('F2 the guide\'s names and numbers are the game\'s own tables', () => {
   has(R.troops.train, [3, 4, 5].map(u => TRAIN_ARMS_PER_100[u]).join(', '));
   has(R.troops.host, HOST_TROOPS.min, HOST_TROOPS.max.toLocaleString('en-US'), `${TRANSIT_SLOTS} marches`);
   for (const [a, b] of Object.entries(BEATS)) has(R.troops.beats, `${a} beats ${b}`);
+  // (every march costs the same, because its way is sealed; a fast world: the program's own preset)
+  has(R.march, `takes ${DEPART_STAMINA_LEGACY} stamina, near or far`, `rests ${2 * DEPART_STAMINA_LEGACY - 120} turns or more`, `${LEGACY.minLead} turns after it leaves at the earliest, in a fast world in the next turn`);
+  const preset = readFileSync(new URL('../../../../frontier-abi/src/v2/presets.rs', import.meta.url), 'utf8'), fast = name => Number(new RegExp(`${name} = (\\d+);`).exec(preset)[1]);
+  assert.deepEqual([fast('KEEP_BELLS_FAST: u16'), fast('q.base.min_lead'), fast('STARTER_HOST_FAST: u16')], [36, 1, 500]);
+  has(R.note, 'require 36 turns', 'in the next turn', '500 Spearmen'); has(GUIDE.start.firstMoves.join(' '), '500 Spearmen');
   assert.doesNotMatch(JSON.stringify(GUIDE), /World 4|season S1|devnet/, 'no single world is named: the next one is told the same');
+});
+
+test('F11 the guide says what a player through the bridge cannot do: no world goal, no village of the web page; and it asks for no recovery file', () => {
+  const { start, rules } = GUIDE;
+  assert.match(start.whatYouCanDo.neverAskForAKey, /private key, a seed phrase or a recovery file/); assert.match(start.whatYouCanDo.play, /cannot play a village that somebody started on the game's web page/);
+  assert.match(rules.goals, /without a wallet can work on the marker at most/); assert.match(rules.goals, /through the bridge on none of them/);
+  for (const what of [/marker/, /wide land/, /pledge/]) { assert.match(rules.goals, what); assert.match(NEVER_OFFERED, what, 'play_options says the same'); }
 });
 
 test('F3 one province: names, only what is there, a fraction of the size; the whole record on request', async () => {

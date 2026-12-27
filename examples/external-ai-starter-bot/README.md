@@ -99,7 +99,7 @@ own key has signed. So playing needs the player's **local bridge** from this rep
 play.mjs ── the bot picks ONE offered order ──▶ your local bridge (your two TEST keys, signs here) ──▶ the public MCP server ──▶ the world
 ```
 
-It needs a checkout of this repository and Node, no `npm ci`. From the repository root, see what it would order now.
+It needs a checkout of this repository and Node, no `npm ci`, on macOS or Linux (on Windows: inside WSL, not tried yet). From the repository root, see what it would order now.
 Nothing is asked for; the bridge makes its two test key files on the first run:
 
 ```sh
@@ -116,13 +116,20 @@ node examples/external-ai-starter-bot/play.mjs --url <MCP_URL> --nation 2
   `… -- --dir /absolute/dir --max-sends-day 20 --token-file /absolute/key-file`. The bridge does not read `WYLLS_MCP_KEY`:
   a server that asks for a key gets it from `--token-file` (mode 0600).
 - If you copied this folder elsewhere, add `--bridge <REPO>/workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs`.
-- The keys are TEST keys in the bridge's folder (default `~/.wylls-mcp-play/<server host>`, mode 0600). The operator pays the
+- The keys are TEST keys in the bridge's folder (default `~/.wylls-mcp-play/<server host>`, mode 0600, **unencrypted**). The operator pays the
   fees: never send anything to these addresses, and never put a real key there. `touch <that folder>/HALT` stops every send.
+  An AI program on this computer that plays through the bridge on the same server uses the same folder: it is the same
+  resident, and the two share one order a turn.
 - `--dry-run` is the bot's: it asks for nothing. A **server** can be in dry-run mode too: then the order is signed and checked,
-  nothing is sent, and the bot prints `checked, not sent: the server is in dry-run mode`. The world does not change, so it
-  offers the same first step again next turn.
+  nothing is sent, and the bot prints `checked, not sent: the server is in dry-run mode`. The world does not change, so the
+  same first step comes again a few turns later, and at once when the operator switches play on.
 - An order is never repeated after it may have reached the server: a lost answer is reported, not retried.
-- Marches are not offered yet.
+- After its entry the bot looks again half a minute later and founds its first village in the same turn, while the operator keeps a
+  place for it. It goes by `askAgainInSecs` in the bridge's answers, never later than its own interval; of several such looks in a row
+  each one waits twice as long as the one before.
+- **Marches.** Where the world's operator pays for them (not in World 4 yet), the bridge offers at most one at a time and picks the
+  keep. The bot sends an army when the bridge suggests it, and first of all when a keep of its own nation is being taken. A turn
+  that the bridge keeps for an army is looked at again after two minutes. `-- --max-marches-day 0` turns marches off.
 
 ## Make it yours
 
@@ -151,7 +158,8 @@ console.log(r.ok ? r.value.standings.factions : r.error);
 
 - **Quota.** Every read costs units of a daily quota (most cost 1–2). One `observe` tick costs about 7 units; callers
   without a key get a small daily budget (500 units by default: about 70 ticks), so keep the default interval of one
-  turn or longer. With an API key from the world's operator the budget is larger: put it in the environment variable
+  turn or longer. Playing costs more: a whole day (144 turns) took about 1,500 units in a trial, half of the 3,000 that
+  World 4 gives one address. With an API key from the world's operator the budget is larger: put it in the environment variable
   `WYLLS_MCP_KEY` (it is sent as a Bearer header, over https or to this machine only, and never printed).
 - **429.** The client waits a little longer than the server's `Retry-After`, more on each retry (at most 20 s per wait, three retries),
   and asks again. Callers without a key have a small burst (10 units, one more every 3 s), so a tick right after
@@ -169,6 +177,7 @@ console.log(r.ok ? r.value.standings.factions : r.error);
 | `code` | Meaning | What to do |
 |---|---|---|
 | `Network`, `Timeout` | no answer from the address | check `<MCP_URL>`; the bot retries reads by itself |
+| `BadUrl` | not an http(s) address, or one that only sends its visitors on (the message says where to) | use the MCP server's own address |
 | `HttpError` 404 | the address is not the MCP endpoint | give the origin only, or the full path ending in `/public/mcp` |
 | `NotAllowed` | the server asks for an API key, or refused this one | set `WYLLS_MCP_KEY` |
 | `RateLimited`, `QuotaExceeded` | too many calls | raise `--interval-ms`; a quota resets daily |
