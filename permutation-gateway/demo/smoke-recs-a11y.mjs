@@ -100,13 +100,14 @@ async function tabTo(page, sel, max = 160) {
   return -1;
 }
 /**
- * The same for something that comes and goes (a traveler's marker walks off the map). `{n}`: reached after n Tabs. Not reached,
+ * The same for something that comes and goes (a traveler's marker walks off the map). `{n, id}`: reached after n Tabs, the one
+ * with that data-id. Not reached,
  * `{n: -1, stayed}`: `stayed` says whether one of those on the map as the walk began was there to its end, which no Tab found.
  */
 async function tabToOne(page, sel, max) {
-  const look = () => page.evaluate(s => ({ on: !!document.activeElement?.matches?.(s), here: [...document.querySelectorAll(s)].filter(e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden').map(e => e.dataset.id) }), sel);
+  const look = () => page.evaluate(s => ({ on: document.activeElement?.matches?.(s) ? document.activeElement.dataset.id : null, here: [...document.querySelectorAll(s)].filter(e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden').map(e => e.dataset.id) }), sel);
   let stay = (await look()).here;
-  for (let i = 0; i < max && stay.length; i++) { await page.keyboard.press('Tab'); const l = await look(); if (l.on) return { n: i + 1 }; stay = stay.filter(id => l.here.includes(id)); }
+  for (let i = 0; i < max && stay.length; i++) { await page.keyboard.press('Tab'); const l = await look(); if (l.on) return { n: i + 1, id: l.on }; stay = stay.filter(id => l.here.includes(id)); }
   return { n: -1, stayed: stay.length > 0 };
 }
 const drawerOpen = page => page.evaluate(() => document.getElementById('panel')?.dataset.drawer === 'open');
@@ -149,7 +150,8 @@ async function a2(TAG, page) {
     // (A traveler's marker walks. The one on the map as the walk by Tab begins can leave it before the focus comes round — 20
     //  to 57 Tabs, half a second to a second and a half on a runner —, or in the half second before its ring is read; no Tab
     //  finds one then until the next traveler comes. That is no fault of the ring: the walk begins again with the next one.
-    //  A marker that stood there from the first Tab to the last and was not reached is one, and ends it at once.)
+    //  A marker that stood there from the first Tab to the last and was not reached is one, and so is one that was reached
+    //  and lost the focus where it stood — `stood`: on the map at every frame of that half second. Each ends it at once.)
     for (; ; tries++) {
       // (a traveler's marker stands on the map only while one is on the road in sight: the clock is skipped until one is)
       for (let i = 0; i < 40 && walker && !(await shows(sel)); i++) { await page.evaluate(() => globalThis.__wyllsDemo.skip(12_000)); await sleep(400); }
@@ -157,9 +159,18 @@ async function a2(TAG, page) {
       await page.evaluate(() => document.activeElement?.blur?.());
       const walk = walker ? await tabToOne(page, sel, 300) : { n: await tabTo(page, sel, 300) };
       n = walk.n;
-      await sleep(500);   // (the controls' own transitions: read the ring once it has settled)
-      st = await page.evaluate(s => { const a = document.activeElement, c = getComputedStyle(a); return { on: a.matches(s), fv: a.matches(':focus-visible'), oc: c.outlineColor, ow: c.outlineWidth, os: c.outlineStyle, bs: c.boxShadow }; }, sel);
-      if (!walker || walk.stayed || (n > 0 && st.on) || tries === 8) break;
+      // (half a second for the controls' own transitions: the ring is read once it has settled)
+      st = await page.evaluate(([s, id]) => new Promise(done => {
+        const from = performance.now(); let stood = true;
+        const look = () => {
+          stood &&= [...document.querySelectorAll(s)].some(e => e.dataset.id === id && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden');
+          if (performance.now() - from < 500) { requestAnimationFrame(look); return; }
+          const a = document.activeElement, c = getComputedStyle(a);
+          done({ on: a.matches(s), stood, fv: a.matches(':focus-visible'), oc: c.outlineColor, ow: c.outlineWidth, os: c.outlineStyle, bs: c.boxShadow });
+        };
+        look();
+      }), [sel, walk.id ?? null]);
+      if (!walker || walk.stayed || (n > 0 && (st.on || st.stood)) || tries === 8) break;
     }
     if (st === null) { say(`  (skip ${sel}: not on screen in this view)`); continue; }
     const rgb = t => (t.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).map(Number);
@@ -168,7 +179,7 @@ async function a2(TAG, page) {
     // (the halo as it shows on white map ground: its colour at its alpha over #fff)
     const halo = rgb(hc).map(c => Math.round(c * alpha + 255 * (1 - alpha))), brass = rgb(st.oc);
     const ok = n > 0 && st.on && st.fv && st.os === 'solid' && parseFloat(st.ow) >= 2 && brass.join() === '240,212,138' && rgb(hc).join() === '8,18,16' && alpha >= 0.8 && spread >= parseFloat(st.ow) + 2 && ratio(brass, halo) >= 3;
-    check(ok, `${TAG} A2 ${sel} by Tab (×${n}${tries > 1 ? `, try ${tries}: the marker before it walked off the map` : ''}): ring ${st.ow} ${st.os} ${st.oc}, halo ${st.bs}${brass.length === 3 && halo.length === 3 ? ` (brass vs halo ${ratio(brass, halo).toFixed(1)}:1)` : ''}`);
+    check(ok, `${TAG} A2 ${sel} by Tab (×${n}${tries > 1 ? `, try ${tries}: the marker before it walked off the map` : ''}${walker && n > 0 && !st.on && st.stood ? ', and it lost the focus where it stood' : ''}): ring ${st.ow} ${st.os} ${st.oc}, halo ${st.bs}${brass.length === 3 && halo.length === 3 ? ` (brass vs halo ${ratio(brass, halo).toFixed(1)}:1)` : ''}`);
   }
 }
 

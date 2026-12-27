@@ -116,14 +116,18 @@ async function run(browser, { name, lang, w, h, touch }) {
   // (playwright-core 1.58.2, server/dom.js _performPointerAction → setupHitTargetInterceptor). The guard then stops the next raw
   // press at the window, before the board hears it. A locator's press puts its own guard in that place and takes it out. While
   // something lies over the board at that point it waits (≤ 10 s); the line says what lay there, and how long the press took.
+  // A press that never came to the board is red by itself: the player's own village is selected before its figure is pressed,
+  // so the checks after that press would not miss it. (The board's own ear: a listener on the board. The page's list is the
+  // window's, which hears a press first, also one that something in the page stops on its way down.)
   const board = page.locator('#frontier-map');
   const press = async at => {
     const r = await board.boundingBox(), how = { position: { x: at.x - r.x, y: at.y - r.y }, timeout: 10_000 };
-    const over = await page.evaluate(([x, y]) => { globalThis.__tgHeard = []; const e = document.elementFromPoint(x, y); return e?.id === 'frontier-map' ? '' : `under ${e?.tagName}#${e?.id} "${(e?.innerText ?? '').replace(/\s+/g, ' ').slice(0, 40)}" at first, `; }, [at.x, at.y]), t0 = Date.now();
+    const over = await page.evaluate(([x, y]) => { globalThis.__tgHeard = []; document.getElementById('frontier-map').addEventListener('pointerdown', () => globalThis.__tgHeard.push('BOARD'), { capture: true, once: true }); const e = document.elementFromPoint(x, y); return e?.id === 'frontier-map' ? '' : `under ${e?.tagName}#${e?.id} "${(e?.innerText ?? '').replace(/\s+/g, ' ').slice(0, 40)}" at first, `; }, [at.x, at.y]), t0 = Date.now();
     const failed = await (touch ? board.tap(how) : board.click(how)).then(() => '', e => { const m = String(e.message).split('\n').map(x => x.trim()); return `; ${m[0]} ${m.findLast(x => x.endsWith('intercepts pointer events')) ?? ''}`; });
     const took = Date.now() - t0;
     await sleep(200);
-    say(`a press at ${Math.round(at.x)},${Math.round(at.y)} (${over}${took} ms): the page heard ${(await page.evaluate(() => globalThis.__tgHeard)).join(' ') || 'nothing'}${failed}`);
+    const heard = await page.evaluate(() => globalThis.__tgHeard);
+    check(heard.includes('BOARD'), `the board heard the press at ${Math.round(at.x)},${Math.round(at.y)} (${over}${took} ms; the page heard ${heard.join(' ') || 'nothing'}${failed})`);
   };
   const tidy = async () => {
     await page.keyboard.press('Escape').catch(() => {});

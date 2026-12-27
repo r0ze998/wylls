@@ -2,12 +2,13 @@
 // (server.mjs: a FIXTURE herald, no chain; ws07/nokey-page.mjs: no key). The banner first comes by the page's own way
 // (a milestone missing from the seen record, app.mjs checkMilestones) and its ✕ closes it; then every kind of milestone,
 // the first few for all six nations, is drawn into that same banner by hud/milestones.mjs. The timeline (More → 世界の年表) is drawn by the
-// page from a record of every kind. Measured at 390 x 844 and 1440 x 900 in both languages: nothing is cut, leaves the
-// screen or its box, or lies over other words; no word is broken; every key is large enough and in reach; contrast is
-// 4.5:1 or more. Muted; nothing is sent.
-// One fault stands today, a `todo` below: on a phone with the sheet at its full height a tall banner (the first host's)
-// begins above the top of the screen. Its place is set in app.mjs showMilestone, which another open change holds: --foot
-// must be no more than innerHeight - the banner's own height - 8. Drop the `todo` with it.
+// page from a record of every kind. Measured at 390 x 844, 360 x 640 and 1440 x 900 in both languages: nothing is cut,
+// leaves the screen or its box, or lies over other words; no word is broken; every key is large enough and in reach;
+// contrast is 4.5:1 or more. Muted; nothing is sent.
+// On a phone the banner has its place from what stands at the foot (app.mjs placeMilestone): the tallest one, the first
+// host's, is told over the sheet at half and at its full height, with a village in hand (its bar up, the sheet put away: the
+// banner stood above the top of the screen then) and with a card of that bar open. It is whole on the screen each time and
+// stands clear of the bar, or of the card's words and keys.
 //   PORT=<port> (default: any free one)   SHOTS=<directory>   APP_FILE=<app.mjs to try instead>
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -80,7 +81,7 @@ function measure({ sel, min, scroll }) {
   return { out, broken, low: Math.round(low * 100) / 100, least: Math.round(least), height: Math.round(B.height), text: say(root.innerText) };
 }
 
-describe('milestones', { concurrency: 4 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) {
+describe('milestones', { concurrency: 4 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['low-phone', 360, 640, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) {
   test(`${name}, ${lang}: every banner and the timeline can be read, every key pressed`, async t => {
     const phone = min === 44, ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', reducedMotion: 'reduce' });
     try {
@@ -110,14 +111,13 @@ describe('milestones', { concurrency: 4 }, () => { for (const [name, width, heig
       await page.evaluate(() => { document.getElementById('mile-banner').hidden = true; });
 
       // the sheet raised: the banner stands over its head
-      let high = 0;
       if (phone) for (const [to, id] of [['half', 'tier:'], ['full', 'first-march']]) {
         const h = page.locator('[data-sheet-handle]');
-        for (let i = 0; i < 3 && (await page.locator('#panel').getAttribute('data-sheet')) !== to; i++) { await h.tap({ position: { x: 195, y: 8 } }); await page.waitForTimeout(400); }
+        for (let i = 0; i < 3 && (await page.locator('#panel').getAttribute('data-sheet')) !== to; i++) { await h.tap({ position: { x: width / 2, y: 8 } }); await page.waitForTimeout(400); }
         await page.evaluate(async ({ id, first }) => { const { FS } = await import('/frontier/fstate.mjs'); const k = Object.keys(FS.mileRecord.seen).find(x => x.startsWith(id)), { [k]: gone, ...seen } = FS.mileRecord.seen; if (!gone) throw new Error(`no ${id}`); FS.mileQueue = first; FS.mileRecord = { v: 1, seen }; }, { id, first: to === 'full' ? [{ id: 'first-host', ...BANNERS.find(m => m.next === 'camp') }] : [] });
         await page.locator('#mile-banner:not([hidden])').waitFor({ timeout: 15_000 });
         if (to === 'full') {   // (the first host's, the tallest, then the first march's, as the page queues them)
-          high = await page.evaluate(() => Math.round(document.getElementById('mile-banner').getBoundingClientRect().top)); await shot('sheet-full-host');
+          keep('sheet-full-host', await page.evaluate(measure, { sel: '#mile-banner', min })); await shot('sheet-full-host');
           await page.locator('#mile-banner .mile-next').waitFor({ state: 'detached', timeout: 15_000 }); await page.locator('#mile-banner:not([hidden])').waitFor({ timeout: 5000 });
         }
         keep(`sheet-${to}`, await page.evaluate(measure, { sel: '#mile-banner', min })); await shot(`sheet-${to}`);
@@ -125,6 +125,20 @@ describe('milestones', { concurrency: 4 }, () => { for (const [name, width, heig
       }
       if (phone) { await page.locator('[data-sheet-handle]').focus(); await page.keyboard.press('Escape'); await page.waitForTimeout(400); }
 
+      // a village in hand: the sheet is away and the bar stands at the foot; then a card of that bar over it
+      if (phone) for (const pop of [null, 'build']) {
+        const at = pop ? 'card' : 'bar';
+        await page.evaluate(async pop => { const { FS, invalidate } = await import('/frontier/fstate.mjs'), h = FS.holdings[0]; FS.selected = { p: h.p, q: h.q, idx: h.tile }; FS.hand = pop ? { pop } : {}; invalidate('all'); }, pop);
+        await page.locator(pop ? '#hand-pop[data-mode="card"]' : '#hand').waitFor(); await page.locator('#panel').waitFor({ state: 'hidden' }); await page.waitForTimeout(500);
+        await page.evaluate(async ({ first, id }) => { const { FS } = await import('/frontier/fstate.mjs'), { confirmed, ...seen } = FS.mileRecord.seen; FS.mileQueue = [{ ...first, id }]; FS.mileRecord = { v: 1, seen }; }, { first: BANNERS.find(m => m.next === 'camp'), id: `first-host-${at}` });
+        await page.locator('#mile-banner:not([hidden])').waitFor({ timeout: 15_000 });
+        keep(at, await page.evaluate(measure, { sel: '#mile-banner', min })); await shot(at);
+        const over = await page.evaluate(q => { const [a, b] = ['#mile-banner', q].map(s => document.querySelector(s).getBoundingClientRect()); return Math.round(Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)); }, pop ? '#hand-pop' : '#hand');
+        // (the tallest one in English is as high as the bar it lies on: with the 8 px it keeps from the tabs it may reach that far into the card's foot, no more)
+        if (over > (pop ? 8 : 0)) found.push(`${at}: the banner lies over the ${at}: ${over} px`);
+        await press(page.locator('#mile-banner [data-act="mile-close"]')); await page.locator('#mile-banner').waitFor({ state: 'hidden', timeout: 3000 });
+      }
+      if (phone) { await page.evaluate(async () => { const { FS, invalidate } = await import('/frontier/fstate.mjs'); FS.selected = null; FS.hand = null; invalidate('all'); }); await page.locator('#hand').waitFor({ state: 'hidden' }); }
 
       // the timeline: More, its fold
       await page.evaluate(async list => {
@@ -146,7 +160,6 @@ describe('milestones', { concurrency: 4 }, () => { for (const [name, width, heig
       t.diagnostic(`${all.length} views; lowest contrast ${Math.min(...all.map(m => m.low))}; smallest key ${Math.min(...all.map(m => m.least))} px; tallest banner ${Math.max(...Object.entries(log).filter(([k]) => k !== 'timeline').map(([, m]) => m.height))} px`);
       assert.deepEqual({ found, broken, errors }, { found: [], broken: [], errors: [] });
       await NK.assertKeyless(ctx, assert);
-      if (phone) await t.test('the first host over the full sheet stays on the screen', { todo: 'a line for app.mjs: see the head of this file' }, () => assert.ok(high >= 0, `its top is at ${high} px`));
     } finally { await ctx.close(); }
   });
 } });
