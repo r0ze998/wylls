@@ -2,6 +2,7 @@
 // records; no chain, no herald process, no key, no network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { mkdir, mkdtemp, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -281,6 +282,7 @@ test('the marker: a look is three calls, and the marker is posted once the first
   assert.deepEqual(next.marker.posted, posted.marker.posted);
   // (the record keeps the land only with the look that posts the marker, and tells the same)
   assert.deepEqual((await linesOf(dir)).map(l => l.reading.facts.length), [0, 7, 1]);
+  assert.deepEqual((await linesOf(dir)).map(l => l.marker ?? null), [null, posted.marker.posted, posted.marker.posted], 'from the look that posts it on every line names its place');
   assert.deepEqual((await replayArchive(path.join(dir, ARCHIVE_FILE))).answer, next.answer);
 }));
 
@@ -336,12 +338,15 @@ async function twoLooks(dir) {
   const { posted } = (await look()).marker;
   return { file, posted, lines: (await readFile(file, 'utf8')).trimEnd().split('\n') };
 }
-test('the record: a start keeps what its lines come to, never the lines, however long it is', () => inDir(async dir => {
+test('the record: a start reads its lines once and keeps what they come to, never the lines, however long it is', () => inDir(async dir => {
   const { file, posted, lines } = await twoLooks(dir), last = JSON.parse(lines[1]), h = await open(file, 'a'), LOOKS = 2500;   // (100 MB)
   for (let n = 3; n <= LOOKS; n++) await h.appendFile(`${JSON.stringify({ ...last, n, readAt: 'T'.repeat(40_000) })}\n`);
   await h.close();
-  const peak = () => process.resourceUsage().maxRSS / 1024, before = peak(), r = await replayArchive(file), more = Math.round(peak() - before);
-  assert.deepEqual([r.n, r.answer.marker.posted], [LOOKS, posted]);
+  const peak = () => process.resourceUsage().maxRSS / 1024, before = peak(), { open: real } = fs, opened = [];
+  fs.open = (at, ...more) => { opened.push(at); return real(at, ...more); };
+  let r; try { r = await replayArchive(file); } finally { fs.open = real; }
+  const more = Math.round(peak() - before);
+  assert.deepEqual([r.n, r.answer.marker.posted, opened], [LOOKS, posted, [file]]);
   const size = Math.round((await stat(file)).size / 2 ** 20);
   assert.ok(more < size, `a record of ${size} MB took ${more} MB of memory`);
 }));
@@ -391,6 +396,24 @@ test('the record: whichever of its lines has to be left out, the marker stays wh
   assert.deepEqual(await without(1), answer.marker);
   const anew = (await (await judgeOn(n, path.join(dir, 'anew')))()).marker.posted;
   assert.notDeepEqual([anew.q, anew.tile], [posted.q, posted.tile], 'whoever chose now would choose another place');
+}));
+
+test('the record: the marker stands where the record says first, and every look from its posting on counts there, whatever the rule would choose today', () => inDir(async dir => {
+  const { file, posted, lines } = await twoLooks(dir), [one, two] = lines.map(l => JSON.parse(l)), { postedBell, tile } = posted;
+  // (where the rule would put it today; and where a judge had put it whose rule was another one: on another of the seven, on a Province that is none of them)
+  for (const at of [`${posted.p},${posted.q}`, '-128,62', '-128,61']) {
+    const [p, q] = pq(at), there = { ...posted, p, q, hex: tileHex(p, q, tile) }, real = SEVEN.includes(at) ? at : '-128,62';
+    const own = turn => ({ ...provinceFacts(provinceAt(real, { turn, standing: [{ at: real, tile, nation: 2, troops: 150 }] })), p, q }), all = turn => [...factsAt({ turn, homes: [HOME] }).filter(f => f.q !== q), own(turn)];
+    // (every line from the posting on names it; or the first two of them are of the judge of 24 December, which keeps all of the land and names nothing)
+    for (const nameless of [0, 2]) {
+      const looks = [postedBell, postedBell + 2, postedBell + 100, postedBell + 144].map((bell, i) => ({ ...two, marker: i < nameless ? undefined : i < 3 ? there : { ...there, q: 68 }, reading: { ...two.reading, facts: i < 2 ? all(bell + 1) : [own(bell + 1)] } }));
+      await writeFile(file, [one, ...looks].map((l, i) => `${JSON.stringify({ ...l, n: i + 1 })}\n`).join(''));
+      const { marker } = (await replayArchive(file)).answer;
+      assert.deepEqual([marker.posted, marker.founded], [there, { bell: postedBell + 144, nations: [2] }], `at ${at}, ${nameless} lines that do not name it`);
+    }
+    const world = chainOf(), look = await judgeOn(madeUpNode(() => world), dir), { marker, asked } = await look();
+    assert.deepEqual([marker.posted, asked.at(-1).keys, (await linesOf(dir)).at(-1).marker], [there, [A.frontier, addressOf(at)], there], 'and the judge goes on there');
+  }
 }));
 
 test('the record: a judge whose record another one has written to, or somebody has cut or taken away, adds nothing and ends', () => inDir(async dir => {

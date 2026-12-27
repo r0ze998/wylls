@@ -72,7 +72,8 @@ chain; a host naming mainnet or testnet is refused at start. A later `--rpc` wit
 - The RPC caller refuses any method that is not a read before sending it. No key, no signature, no transaction.
 - `--replay D/archive-w4.jsonl --print` rebuilds the served answer from the archive alone. A look counts once its
   line is in the archive: what a full disk took of a line is no line, and the look is taken again. (The marker's land is in the archive
-  once, with the look that posts the marker, and then its own Province with every look.)
+  once, with the look that posts the marker, and then its own Province with every look. From that look on every line names the marker's
+  place, and a start puts it there, whatever the rule would choose by then.)
 
 ## How the chain is read
 
@@ -92,8 +93,8 @@ marker goes", below), all in one call and so of one moment; once the marker is p
 
 The rule is that of the local worlds (`local-play-marker.mjs`): a Province of the world's outermost ring with no village and no flag
 keep, as near as can be to one long march (24 tiles) from the nearest village. It is chosen once and stays there for good, also when a
-village is founded beside it later. Three things are settled for World 4 alone, in its judge (owner, 2026-12-27; the answer still names
-the rule as in the local worlds, `unexplored-marker-local-v1`):
+village is founded beside it later or this rule is changed. Three things are settled for World 4 alone, in its judge (owner, 2026-12-27;
+the answer still names the rule as in the local worlds, `unexplored-marker-local-v1`):
 
 - **A neutral town does not rule a Province out.** World 4 opens every Province from ring 4 on with one (`free_city_min_ring` 4), so
   there would be no marker at all. The marker never stands on a site's tile, the town's neither.
@@ -122,20 +123,21 @@ of its 7 Provinces … is free` in the log). It is posted when one of them is fr
 At every start the judge reads its whole record, `archive-w4.jsonl`, line by line. When the file cannot be read, or one of its lines
 cannot be used, it ends with one line in its log, `the judge does not start: …`, that says which line and why. It changes nothing. (No
 such file: no look was taken yet. A piece without a line break at the very end, from a full disk or a power cut, is no line, and does no
-harm.) Its loop or its unit starts it again and again. Meanwhile the page shows the last answer, and `goals.judge` of
-`scripts/devnet/health.mjs` fails once the last line is older than half an hour.
+harm.) Its loop or its unit starts it again and again. Meanwhile the page shows the last answer. On the server `goals.judge` of
+`scripts/devnet/health.mjs` fails once the last line is older than half an hour; on a Mac it does not know World 4's judge (it looks for
+`run-world-goals.sh`) and says `not installed`.
 
 **Do not delete the record and do not begin a new one.** The posted marker, the world firsts and the holds that are running are in it. A
 judge that began anew would post the marker anew: elsewhere, or not at all.
 
 | In the brackets | What it is |
 |---|---|
-| `it is look 8: did two judges write here at the same time?` | Two ran side by side, one started by hand and one by launchd, say, and at least one of them was the version of 2026-12-24. Stop both, number the lines anew (below, with 0 in place of 412: no line is left out), and start the new one |
+| `it is look 8: did two judges write here at the same time?` | Two ran side by side, one started by hand and one by launchd, say, and most likely one of them was the version of 2026-12-24. Stop both, number the lines anew (below, with 0 in place of 412: no line is left out), and start the new one |
 | `it is of another world` | The record is another world's, or `--dir` names the wrong directory. There is nothing to mend |
 | `EACCES`, `EISDIR`, `EIO` and the like | Not what is in the file, but its owner, its rights, or the disk |
-| anything else | This line is damaged. Go on without it (below). One look is lost, as when the node does not answer: a hold that began with it counts from the next one. The marker's place is not lost, every later line names it |
+| anything else | This line is damaged. Go on without it (below). One look is lost, as when the node does not answer: a hold that began with it counts from the next one. The marker's place is not lost: every line names it, from the one that posted it on |
 
-To go on without line 412, in the judge's directory, while no judge runs:
+To go on without line 412, first stop the judge's loop or unit, which would start it again. Then, in the judge's directory:
 
 ```sh
 [ -e archive-w4.damaged-$(date +%F) ] || cp -p archive-w4.jsonl archive-w4.damaged-$(date +%F)

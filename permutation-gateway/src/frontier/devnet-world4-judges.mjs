@@ -43,8 +43,7 @@ import { answerOf, initialState, observationOf, SITE_STATE_FREE_CITY, stepFlags,
 import { readHerald, DEFAULT_EVERY_MS } from './devnet-world-goals.mjs';
 import { retryAfterMs } from './rpc-fallback.mjs';
 import { RESEARCH_RULESET, researchStep, viewOf } from './world-research.mjs';
-import { LOCAL_MARKER_DEFAULTS, MARKER_RULESET, markerAnswerOf, markerStep, provinceFacts, villagesOf } from './local-play-marker.mjs';
-import { createExploration } from '../../screens/demoexplore.mjs';
+import { LOCAL_MARKER_DEFAULTS, MARKER_RULESET, markerAnswerOf, markerAt, markerStep, provinceFacts, villagesOf } from './local-play-marker.mjs';
 
 export const ARCHIVE_FILE = 'archive-w4.jsonl';
 export const ANSWER_FILE = 'answer.json';
@@ -301,8 +300,9 @@ export function stepJudges(st, r) {
     // (`bell` comes from the wide land; before that is open, the turn the land read is resolved to)
     const postedBell = r.bell ?? Math.max(0, ...r.facts.map(f => f.resolvedNext - 1));
     // (not before all of its land is open and the first village stands there. The rule takes the Province that is nearest to one long march
-    //  from a village, so that village has it within reach. One that is founded there later may be farther away.)
-    const land = markerLandOf(r.facts), facts = state.marker?.posted || land.length === MARKER_LAND.length ? land.map(townsAside) : [];
+    //  from a village, so that village has it within reach. One that is founded there later may be farther away. Once it is posted only its
+    //  own Province counts, wherever that is.)
+    const posted = state.marker?.posted, land = posted ? r.facts : markerLandOf(r.facts), facts = posted || land.length === MARKER_LAND.length ? land.map(townsAside) : [];
     state.marker = markerStep(state.marker, { facts, rings: R_MAX_HARD + 1, flags, seed: r.seed, postedBell }, LOCAL_MARKER_DEFAULTS).state;
     marker = { rules: { holdBells: LOCAL_MARKER_DEFAULTS.holdBells, minTroops: LOCAL_MARKER_DEFAULTS.minTroops }, ruleset: MARKER_RULESET, ...markerAnswerOf(state.marker) };
     if (!state.marker.posted) marker.why = 'it is posted on ring ' + R_MAX_HARD + ', once the first village stands on ' + ITS_LAND;
@@ -322,9 +322,6 @@ export function world4Answer(flagState, season, { research, marker }) {
   ];
   return { ...a, goals, world4: { judges: WORLD4_JUDGES, research: !!research, marker: !!marker, economy: 'not-built', council: 'not-built' }, research: research ?? null, ...(marker ? { marker } : {}) };
 }
-
-/** A posted marker that nobody was judged at yet, as markerStep makes it, from the place that a line of the record names. */
-const markerAt = m => ({ posted: m, ex: { ...createExploration({ holdBells: m.holdBells, minTroops: m.minTroops }, { p: m.p, q: m.q, tile: m.tile, hex: m.hex }), start: m.postedBell }, history: [], judgedBell: null });
 
 /**
  * Add a line to the record, which is `bytes` long as this judge knows it, and say how long it is then. A full disk takes what fits of a line,
@@ -372,15 +369,16 @@ const noStart = (what, why) => new Error('the judge does not start: ' + what + '
  * Replay the archive alone and rebuild the served answer (anyone can check the judge this way). It is read line by line, and only what the lines
  * come to is kept: with the wide land open a look is a line of 43 KB. No such file: no look was taken yet. Whatever else does not read is an error
  * that says where: a judge that began anew instead would forget the marker, and might post it elsewhere.
+ * The marker stands where the record says first, whatever the rule would choose today: when that is not what the lines came to, the reading
+ * begins again with `marker` there. So every look from its posting on counts, also one of a judge that names nothing.
  */
-export async function replayArchive(file) {
-  let n = 0, bytes = 0, season = null, flags = null, judges = initialJudges(), served = null;
+export async function replayArchive(file, marker = null) {
+  let n = 0, bytes = 0, season = null, flags = null, judges = { ...initialJudges(), marker }, served = null, named = marker;
   const take = l => {
     if (l.n !== n + 1) throw new Error('it is look ' + l.n + (l.n <= n ? ': did two judges write here at the same time?' : ''));
     if (JSON.stringify(l.season) !== JSON.stringify(season ??= l.season)) throw new Error('it is of another world');
     flags = stepFlags(flags ?? initialState(l.rules ?? WIDE_FLAGS_DEFAULTS), l.flags).state;
-    // (the line that posted the marker may be one that was damaged and had to be left out)
-    if (l.marker && !judges.marker?.posted) judges = { ...judges, marker: markerAt(l.marker) };
+    if (l.marker) named ??= markerAt(l.marker);
     const s = stepJudges(judges, l.reading);
     judges = s.state;
     served = { research: l.reading.research || !served ? s.research : served.research, marker: Array.isArray(l.reading.facts) || !served ? s.marker : served.marker };
@@ -389,6 +387,7 @@ export async function replayArchive(file) {
   try {
     for await (const l of wholeLines(file)) {
       try { take(JSON.parse(l.line)); } catch (e) { throw noStart('line ' + (n + 1) + ' of ' + file + ' cannot be used', e.message); }
+      if (named && !marker && JSON.stringify(judges.marker?.posted) !== JSON.stringify(named.posted)) return replayArchive(file, named);
       bytes = l.bytes;
     }
   } catch (e) {
@@ -427,9 +426,10 @@ export async function openJudge({ herald, dir, program = null, deps = {}, log = 
         marker: Array.isArray(reading.facts) || !lastServed ? stepped.marker : lastServed.marker,
       };
       // (a land that no marker was chosen from is not kept, every look would add all of it: a replay comes to the same answer without.
-      //  Once the marker is posted every line names it: its place must not hang on the one line that has the land it was chosen from)
+      //  From the look that posts the marker on every line names it: its place must not hang on the one line that has the land it was chosen
+      //  from, nor on the rule of the day)
       const recorded = reading.facts && !stepped.state.marker?.posted ? { ...reading, facts: [] } : reading;
-      bytes = await addLine(archive, JSON.stringify({ n: n + 1, season, rules: WIDE_FLAGS_DEFAULTS, readAt: now(), flags: obs, reading: plain(recorded), ...(judges.marker?.posted ? { marker: judges.marker.posted } : {}), ...(Object.keys(errors).length ? { errors } : {}) }) + '\n', bytes);
+      bytes = await addLine(archive, JSON.stringify({ n: n + 1, season, rules: WIDE_FLAGS_DEFAULTS, readAt: now(), flags: obs, reading: plain(recorded), ...(stepped.state.marker?.posted ? { marker: stepped.state.marker.posted } : {}), ...(Object.keys(errors).length ? { errors } : {}) }) + '\n', bytes);
       // (only what the record has counts: a look that could not be written is taken again whole)
       n += 1;
       judges = stepped.state;
