@@ -35,10 +35,10 @@ export async function createResident({ name, wallet, session, base, gateway, dir
   const look = createObserver({ base, wallet: wallet.address, identity: world.identity, war: marches !== null, firstHome, orderKey: true, deps: { getJson: heraldGetJson(base) } });
   let last = null;
   const observe = async () => { const x = await look(); if (!x.unreadable) last = x; return x; };
-  const transport = createDevnetTransport({ gateway, world, wallet, session, budget, sigs: createSigMap(dir), hasHolding: () => !!last?.holding, marches, log: say, now, followTries: tries, followEveryMs: every });
+  const transport = createDevnetTransport({ gateway, world, wallet, session, budget, sigs: createSigMap(dir), hasHolding: () => !!last?.holding, hasRent: () => last?.deposit === true, marches, log: say, now, followTries: tries, followEveryMs: every });
   const orderKey = createOrderKey({ session: session.address, observe, seen: () => last, renew: renew ?? transport.renewKey, log: say, now });
   const guarded = orderKey.guard((order, x) => (act && order.name !== 'Depart' ? act(order, x, world) : transport.send(order, x)));
-  const send = async (order, x) => { const r = await guarded(order, x); if (r.code) say('send', { order: order.name, outcome: r.outcome, code: r.code, detail: r.detail ?? null }); return r; };
+  const send = async (order, x) => { const r = await guarded(order, x); if (r.code) say('send', { order: order.name, outcome: r.outcome, code: r.code, detail: r.detail ?? null }); return firstHome.heard(r); };
   const step = async () => (!await orderKey.keep() ? { did: 'key' } : localStep({ store, observe, send, follow: (s, n) => transport.follow(s, n), bellNow, log: say, limits: devnetLimits(maxSends), war: marches, nowMs: now }));
   return { name, address: wallet.address, session: session.address, nation, dir, log, store, budget, marches, transport, observe, step };
 }

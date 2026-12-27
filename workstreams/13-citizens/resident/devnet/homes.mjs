@@ -4,7 +4,9 @@
 // newcomer with its address: the page's own planner says where (web/frontier/home.mjs), in its order and with its word on a
 // request that is not decided yet, a place that was taken, a full Province and one that cannot be read. Where a village stands
 // already it is given at once (PlaceHome); elsewhere it is asked for, up to three places of the Province in one request
-// (FileTicket), as the page does for a player whose first village the operator pays for.
+// (FileTicket), as the page does for a player whose first village the operator pays for. Everywhere it is asked for by a resident
+// whose request before that ended without a village: its rent still lies in the resident's record, only a request uses it, and the
+// operator does not pay a second one (permutation-gateway routes/relay.mjs: UseFileTicket).
 //
 // Until it may, the resident waits, before its Join too: observe.mjs `homeWait`, runner.mjs `home-wait`. Why is said once here,
 // and again only when the reason is another one:
@@ -45,7 +47,7 @@ const wait = why => ({ homes: [], wait: why });
 export const beginsAtEdge = season => pacingOf(season).firstHomeAtOnce && Number(season?.conquestParams?.rMaxCeiling) === RIM_RING;
 
 /**
- * → `firstHome({season, faction, bell, landStage})` for observe.mjs: null in every other world, else `{homes, wait}`: the places
+ * → `firstHome({season, faction, bell, landStage, deposit})` for observe.mjs, with `firstHome.heard(answer)` for the gateway's answers: null in every other world, else `{homes, wait}`: the places
  * `[{p, q, site, sites?}]` in the page's order (`sites`: what the request names, where it is asked for and not given at once), or none
  * and why. `season`: the decoded Season; `faction` null: not in the world yet, then `nation` counts, the one it is to join.
  * `world`: transport.mjs discoverDevnet's answer; `wallet`: the resident's address. `afterMarker` false (somebody else's player, not a
@@ -55,9 +57,9 @@ export function createDevnetHomes({ herald: base, gateway, world, wallet, nation
   const { identity, lane } = world, herald = deps.herald ?? createHerald({ base, fetch: f, seasonId: lane.seasonId });
   const devnetPlay = devnetPlayOf(world.info, { origin: gateway, programId: identity.programId, season: identity.seasonAddress, seasonId: lane.seasonId, rulesetHash: world.rulesetHash });
   const judge = (url, init) => f(url, { ...init, signal: AbortSignal.timeout(12_000), redirect: 'error', credentials: 'omit' });
-  let posted = !afterMarker, last = null, said = null;   // (a marker once posted stays: it is not asked for again)
+  let posted = !afterMarker, last = null, said = null, asks = false;   // (a marker once posted stays: it is not asked for again; `asks`: `heard`)
 
-  async function look({ season, faction, bell, landStage }) {
+  async function look({ season, faction, bell, landStage, deposit }) {
     if (landStage === 'ticket') return wait(WAITS.asked);
     if (!posted) {
       const b = await probeGoals({ base: `${gateway}/f`, fetch: judge });
@@ -77,19 +79,30 @@ export function createDevnetHomes({ herald: base, gateway, world, wallet, nation
       read: async (p, q) => { const e = await herald.province(p, q), pv = e.ok ? e.province ?? null : null; provinces.set(`${p},${q}`, pv); return pv; } });
     if (error === 'Unavailable') return wait(WAITS.unread);
     if (!candidates.length || homeFar(FS, candidates[0])) return wait(WAITS.full);
-    const atOnce = homeAtOnce(s.season, provinces.get(`${candidates[0].p},${candidates[0].q}`), bell);
+    const atOnce = !deposit && homeAtOnce(s.season, provinces.get(`${candidates[0].p},${candidates[0].q}`), bell);
     return { homes: candidates.map(h => ({ p: h.p, q: h.q, site: h.site, ...(atOnce ? {} : { sites: requestSites(h, candidates, true) }) })), wait: null };
   }
 
-  return async function firstHome({ season, faction = null, bell, landStage = null }) {
+  async function firstHome({ season, faction = null, bell, landStage = null, deposit = false }) {
     if (!beginsAtEdge(season)) return null;
+    deposit ||= asks;
     const of = faction ?? nation, at = now();
-    if (last?.of === of && last.bell === bell && last.landStage === landStage && at - last.at < LOOK_EVERY_MS) return last.answer;
+    if (last?.of === of && last.bell === bell && last.landStage === landStage && last.deposit === deposit && at - last.at < LOOK_EVERY_MS) return last.answer;
     let answer;
-    try { answer = await look({ season, faction: of, bell, landStage }); } catch { answer = wait(WAITS.unread); }
-    last = { of, bell, landStage, at, answer };
+    try { answer = await look({ season, faction: of, bell, landStage, deposit }); } catch { answer = wait(WAITS.unread); }
+    last = { of, bell, landStage, deposit, at, answer };
     const why = answer?.wait ?? null;
     if (why !== said) { said = why; if (said) log('home', { what: 'waits', bell, why }); }
     return answer;
-  };
+  }
+  /**
+   * The gateway's answer to an order (transport.mjs `send`) → what the runner is told. "Ask for it" (UseFileTicket), to a place that could be given at once: that rent lies in the resident's
+   * record on the chain, and the record read here is late. Nothing was sent and the place is free, so it is no refusal (runner.mjs `passing`): it is asked for in the same turn, and so is every place after it.
+   */
+  function heard(r) {
+    if (r.code !== 'UseFileTicket' || asks || !last?.answer) return r;
+    asks = true; log('home', { what: 'asks', why: 'the rent of my last request still lies in my record and only a request uses it: every place is asked for from now on, also one that could be given at once' });
+    return { ...r, passing: true };
+  }
+  return Object.assign(firstHome, { heard });
 }

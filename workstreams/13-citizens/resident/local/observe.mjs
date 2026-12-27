@@ -47,7 +47,7 @@ const ring = (p, q) => Math.max(Math.abs(p), Math.abs(q), Math.abs(p + q));
 // province}, the same two answers as they came, so the march port (../devnet/march.mjs) reads neither again.
 // `orderKey` (launch-lane3, the devnet client): a joined resident's observation also carries `orderKey` = {key, at}: the
 // session key its Citizen names and when it ends (unix seconds), null when it names none (../devnet/orderkey.mjs).
-// `firstHome` (launch-lane3, the devnet client): `({season, faction, bell, landStage})` → `{homes, wait}`, where the first villages of
+// `firstHome` (launch-lane3, the devnet client): `({season, faction, bell, landStage, deposit})` → `{homes, wait}`, where the first villages of
 // this world go (../devnet/homes.mjs), asked while the resident has no village, before its Join too (`faction` null); null: a world
 // without such a place, its free home sites are read as above. `wait`: why no village may be asked for now: `homeWait` of the observation.
 export function createObserver({ base, wallet, wide = false, identity = null, coexist = false, war = false, orderKey = false, firstHome = null, deps = {} }) {
@@ -88,8 +88,9 @@ export function createObserver({ base, wallet, wide = false, identity = null, co
     if (!raw) {
       // (LP20-4: the citizen's own land stage — 'ticket' while a rim request is open, 'joined' once it has ended without a
       //  village — read from the same /h/me answer as the holdings, so the two never disagree)
-      let landStage = null; try { landStage = landState(me.citizen).stage; } catch { landStage = null; }
-      const first = await firstHome?.({ season: decoded, faction, bell, landStage });
+      // (`deposit`: the rent of a request that ended without a village still lies in that record)
+      let landStage = null, deposit = false; try { const land = landState(me.citizen); landStage = land.stage; deposit = land.escrow > 0n; } catch { landStage = null; }
+      const first = await firstHome?.({ season: decoded, faction, bell, landStage, deposit });
       let homes = first?.homes ?? [];
       if (first) reads.push('/h/season + /h/overview2/128 + /h/province/* (where the newcomers of this world begin)');
       else if (wide) {
@@ -100,7 +101,7 @@ export function createObserver({ base, wallet, wide = false, identity = null, co
         reads.push('/h/province/* (own nation, home sites)');
         try { homes = await homesOf(base, faction); } catch { homes = []; }
       }
-      return { ...base0, joined: true, faction, holding: null, homes, landStage, ...waits(first) };
+      return { ...base0, joined: true, faction, holding: null, homes, landStage, ...(deposit ? { deposit } : {}), ...waits(first) };
     }
     const tile = Number(raw.tile);
     const holding = { p: Number(raw.p), q: Number(raw.q), site: Number(raw.site), ...(Number.isInteger(tile) && tile >= 0 && tile <= 60 ? { tile } : {}) };

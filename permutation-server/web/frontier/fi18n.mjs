@@ -280,6 +280,7 @@ const CLIENT_TEXT = {
   BrowserKeyFailed: () => L`このブラウザの鍵を用意できませんでした。読み込み直してから、もう一度押してください。何も送っていません。`,
   // (launch-lane3: a file of the page that was lost on the way, flate.mjs)
   PagePart: () => L`ページの一部を読み込めませんでした。電波のよいところで読み込み直してから、もう一度押してください。`,
+  UseFileTicket: () => CLIENT_TEXT.PagePart(),   // (launch-lane3: its own sentence is fagain-text.mjs's, which has not come where this one is read)
   BrowserKeyScope: () => L`このブラウザの鍵は、この世界のものではありません。何も送っていません。`,
   BrowserKeyCluster: () => L`このブラウザの鍵は、devnet の世界でだけ使えます。何も送っていません。`,
   BrowserKeyAccount: () => L`このブラウザの鍵のものではない署名を求められたので、署名しませんでした。`,

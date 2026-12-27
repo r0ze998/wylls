@@ -2466,6 +2466,7 @@ export function applyMeResult(me) {
     fwide.adoptWide(FS, me.record, { seasonAddress: FS.record?.seasonAddress, programId: FS.record?.programId,
       seasonId: io.pinned()?.seasonId ?? FS.record?.season ?? null, citizen: viewerCitizenPin(), citizenRecord: me.citizen ?? null, viewerKey: viewerKey() ?? null });
     FS.land = landState(me.citizen);
+    againTexts.meRead?.(FS, me, before);   // (launch-lane3, 2026-12-27: a draw that was lost is said when it is seen)
     // why the last holding or ticket ended, kept with its bell for the next cards (review finding 7)
     const after = FS.land.stage, gone = after === 'joined' || after === 'refugee';
     const lr = readLand();
@@ -3219,6 +3220,7 @@ function villageRefusal(r) {
 }
 /** Once the card says it, the notice with the same refusal goes (one live region, as autoTicket does). */
 const onceOnly = kept => { if (kept && FS.homeChoice?.error?.code === kept.code && FS.notice?.ok === false && FS.notice.code === kept.code) setNotice(null); };
+againTexts.pays = firstVillageVia;   // (launch-lane3: whether the operator pays the next first village, for fagain-text.mjs drawLost)
 
 export async function confirmHome() {
   if (gatewaySilent()) return afterAnswer(confirmHome);   // (launch-lane3: who pays the start, and which key signs it, is the gateway's to say)
@@ -3311,6 +3313,7 @@ export async function confirmHome() {
     if (FS.meStatus !== 'ready') { await refresh(); if (FS.meStatus !== 'ready') return; }
     if (!mine()) return;
     const saved = readHome();
+    await againTexts.noteOver?.(FS, saved, io.txStatus);   // (launch-lane3, 2026-12-27: a noted request that the chain has settled meanwhile, without a village, is not waited for)
     if (saved.pending && playLane() && saved.pending.via !== 'relay') {
       // LOCAL PLAY: the note is of a page-signed Join or PlaceHome. It is asked about as every local order is — ONCE, at
       // the relay of this scope (wallet, world, relay), only while the page is still that scope (flocalplay-act.mjs
@@ -3435,6 +3438,8 @@ export async function confirmHome() {
     //  at most HOME_SITE_TRIES places in all; the person is told why, and nothing is sent twice for one place)
     // (launch-lane3, 2026-12-27: whether a place is given at once or by a request is asked again for each: another player's request,
     //  filed in the Province meanwhile, closes the first way until it is decided, not the second)
+    // (launch-lane3, 2026-12-27: and a refusal that says "not yet" is waited out by the same press, fagain-text.mjs goOn)
+    const goOn = no => againTexts.goOn?.(no, FS, run, mine, pending, refresh);
     for (let tries = 1; ; tries++) {
     // (TEST-ONLY wide play, local wide-land worlds: a first village past the heartland — a settled rim province — is a
     //  one-site village REQUEST (FileTicket), because the program's PlaceHome names no province past the Season's base
@@ -3448,7 +3453,9 @@ export async function confirmHome() {
     const there = pacingOf(FS.season).firstHomeAtOnce ? (await loadEnvelope(site.p, site.q).catch(() => null))?.province : null;
     const atOnce = homeAtOnce(FS.season, there, nowBell());
     if (!mine()) return;
-    if (!atOnce && wideHomes() && ringOf(site.p, site.q) > Number(FS.season?.conquestParams?.heartlandMaxRing ?? 3)) {
+    // (launch-lane3, 2026-12-27: who lost a draw has the rent of a village in their record. Only a request uses it; for one placed at once the
+    //  operator would pay a second time, and refuses: so the next one is asked for too, wherever it is to stand)
+    if (!atOnce && wideHomes() && ringOf(site.p, site.q) > Number(FS.season?.conquestParams?.heartlandMaxRing ?? 3) || (FS.land?.escrow && firstVillageVia())) {
       // (item25-1-village: the first village the operator pays for — through the relay, signed by the wallet, noted as such)
       const fv = firstVillageVia();
       // (launch-lane3, 2026-12-27: the operator pays one request for a key, so it names more than one place; a wallet's own way takes one)
@@ -3462,7 +3469,8 @@ export async function confirmHome() {
       if (fv && !filed?.ok) noteVillageRefusal(filed);
       if (!mine()) return;
       const no = villageRefusal(filed);
-      if (!filed?.ok) { await refresh(); if (mine()) error(filed?.code ?? FS.notice?.code ?? 'PlaceFailed', no ? null : L`村の申し込みを送れませんでした。候補を更新してください。`, no); onceOnly(no); return; }
+      if (await goOn(no)) { tries--; continue; }
+      if (!filed?.ok) { await refresh(); if (mine() && !ticketShown()) error(filed?.code ?? FS.notice?.code ?? 'PlaceFailed', no ? null : L`村の申し込みを送れませんでした。候補を更新してください。`, no); onceOnly(no); return; }
       // (fix-loop6, LP6-9: a rim ticket is settled by the world's runner at a turn's end; under load that took ~60 turns
       //  in loop-play6 with only 「村の受け取りを確認しています…」 on the card. The card now says the ticket's turn and how
       //  many turns have gone by: screens/join.mjs renderInstantPlacing, pending 'ticket')
@@ -3496,6 +3504,7 @@ export async function confirmHome() {
     }
     // (fix-loop31: every place tried was taken under this confirm — said as that, not as an unconfirmed grant)
     const no = taken ? null : villageRefusal(placed);
+    if (await goOn(no)) { tries--; continue; }
     if (!placed?.ok) { await refresh(); if (mine() && !FS.homeGrant) error(taken ? 'SiteUnavailable' : placed?.code ?? FS.notice?.code ?? 'PlaceFailed', taken ? L`空いている土地が、確定のあいだに別の村で埋まりました。候補を更新して、もう一度押してください。` : no ? null : L`土地の確定を確認できませんでした。再確認するか、候補を更新してください。`, no); onceOnly(no); return; }
     pending('confirming');
     if (!await waitForOwn(() => !!FS.homeGrant, { what: 'home', still: mine })) notShown('home');

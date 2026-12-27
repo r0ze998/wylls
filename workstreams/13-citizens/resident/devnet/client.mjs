@@ -179,10 +179,10 @@ async function play(o, { out, stop, deps }) {
   const observeRaw = (deps.createObserver ?? createObserver)({ base: o.herald, wallet: wallet.address, wide: false, identity: world.identity, war: marches !== null, firstHome, orderKey: true, deps: { getJson } });
   const observe = async () => { const x = await observeRaw(); if (!x.unreadable) lastObs = x; return x; };
   let stopWhy = null;
-  const transport = createDevnetTransport({ gateway: o.gateway, world, wallet, session, budget, sigs: createSigMap(o.dir), hasHolding: () => !!lastObs?.holding, marches, log: out, fetch: deps.fetch,
+  const transport = createDevnetTransport({ gateway: o.gateway, world, wallet, session, budget, sigs: createSigMap(o.dir), hasHolding: () => !!lastObs?.holding, hasRent: () => lastObs?.deposit === true, marches, log: out, fetch: deps.fetch,
     ...(deps.followTries !== undefined ? { followTries: deps.followTries, followEveryMs: 0 } : {}), ...(deps.relayPendingWaitMs !== undefined ? { relayPendingWaitMs: deps.relayPendingWaitMs } : {}) });
   const orderKey = createOrderKey({ session: session.address, observe, seen: () => lastObs, renew: transport.renewKey, log: out, now: deps.now }), guarded = orderKey.guard(transport.send);
-  const send = async (order, opts) => { const r = await guarded(order, opts); if (r.stop) stopWhy = r.stop; if (r.code) out('send', { order: order.name, outcome: r.outcome, code: r.code, detail: r.detail ?? null }); return r; };
+  const send = async (order, opts) => { const r = await guarded(order, opts); if (r.stop) stopWhy = r.stop; if (r.code) out('send', { order: order.name, outcome: r.outcome, code: r.code, detail: r.detail ?? null }); return firstHome.heard(r); };
   const bellNow = async () => bellOf(lastObs?.genesisTs, chainSecondsOf(await getJson(`${o.herald}/h/status`)));
   const halted = () => existsSync(path.join(o.dir, 'HALT'));
   const limits = devnetLimits(o.maxSendsDay);

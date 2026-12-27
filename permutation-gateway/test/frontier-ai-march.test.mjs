@@ -22,7 +22,7 @@ import { sponsoredMarchWorst } from '../../permutation-server/web/frontier/fspon
 import { provinceDistance, REACH_PROVINCES } from '../src/frontier/local-play-operator-march.mjs';
 import { MUSTER_MIN } from '../src/frontier/local-play-operator-war.mjs';
 import { MARCH_WORST_LAMPORTS, SWITCH_EVERY_MS } from '../../workstreams/13-citizens/resident/devnet/march.mjs';
-import { createBudget, createDevnetTransport, createSigMap, discoverDevnet } from '../../workstreams/13-citizens/resident/devnet/transport.mjs';
+import { createBudget, createDevnetTransport, createSigMap, discoverDevnet, worstOf } from '../../workstreams/13-citizens/resident/devnet/transport.mjs';
 import { encode } from '../../permutation-server/web/sdk/base58.mjs';
 import { fromBase64 } from '../../permutation-server/web/sdk/bytes.mjs';
 import { MARCH_LIMITS, SETTLE_WAIT_SECS, WAR_SCORES, marchHolds, turnKeptFor, wakesForMarch, warCandidates } from '../../workstreams/13-citizens/resident/local/war.mjs';
@@ -303,9 +303,16 @@ test('an order of the village: the gateway\'s wait is kept, the longest or the s
   assert.equal((await send({ status: 422, code: 'SimulationFailed' }, FILE, { wallet: signing, relayInfo: info })).x.code, 'SimulationFailed'); assert.deepEqual(sites.map(s => s.site), [4, 2, 9]);
   assert.deepEqual(Buffer.from(parseTransaction(posted).message), Buffer.from(buildShape({ programId: w.program, name: 'FileTicket', accounts: accountsFor('FileTicket', { addresses: w.A, wallet: r.wallet, actor: r.wallet, sites, profile: 2 }), fields: { sites }, feePayer: info.feePayer, blockhash: info.blockhash, profile: 2, loadedLimit: relayLoadedLimit('devnet') }).message));
   const HOME = { name: 'PlaceHome', v: { holding: r.home, faction: 0 }, fields: {} }, own = { wallet: signing, relayInfo: info }, soon = { status: 503, code: 'Unavailable', error: 'the player\'s record is not there yet (a village comes after the Join); nothing was sent, try again shortly', retryIn: 5 };
-  for (const [a, order, wait] of [[{ status: 409, code: 'BlockhashExpired' }, JOIN, 0], [{ status: 409, code: 'BlockhashExpired' }, HOME, 0], [soon, HOME, 5]]) {
+  // (… and what became of its own request before is not known for good yet: the wait that the answer names)
+  for (const [a, order, wait] of [[{ status: 409, code: 'BlockhashExpired' }, JOIN, 0], [{ status: 409, code: 'BlockhashExpired' }, HOME, 0], [soon, HOME, 5], [{ status: 503, code: 'RelayPending', retryIn: 15 }, FILE, 15]]) {
     const s = await send(a, order, own); assert.deepEqual([s.x.outcome, s.x.code, s.x.notSent, s.x.passing ?? false, s.wait, s.sends], ['refused', a.code, true, true, wait, 0], order.name);
   }
+  // (a pending send that names neither itself nor a wait is a refusal, as before; "ask for it" is for the chooser of the place, devnet/homes.mjs `heard`; the operator's last word ends the resident, with its reason)
+  const told = [], ends = more => `the operator does not pay this for my wallet (SponsorVillageUsed${more}); a devnet resident never pays from its own wallet`;
+  for (const a of [{ status: 503, code: 'RelayPending' }, { status: 409, code: 'UseFileTicket' }, { status: 429, code: 'SponsorVillageUsed', tries: 3 }, { status: 429, code: 'SponsorVillageUsed' }]) { const { x, wait, sends } = await send(a, FILE, own); told.push([x.code, x.outcome, x.passing ?? false, wait, sends, x.stop ?? null]); }
+  assert.deepEqual(told, [['RelayPending', 'refused', false, 0, 0, null], ['UseFileTicket', 'refused', false, 0, 0, null], ['SponsorVillageUsed', 'refused', false, 0, 0, ends(', all 3 requests for a first village are used')], ['SponsorVillageUsed', 'refused', false, 0, 0, ends('')]]);
+  // (what the operator pays of the next request while that rent lies in the record: the fee)
+  assert.deepEqual(['FileTicket', 'PlaceHome'].map(name => [worstOf({ name }), worstOf({ name }, { rent: true }), worstOf({ name }, { rent: true, holding: true })]), [[7_162_640, 10_000, null], [7_162_640, 7_162_640, null]]);
   // (a server in between that names a wait of its own knows nothing of the order)
   const between = await send({ status: 503, html: 'no backend', headers: { 'Retry-After': '5' } }, HOME, own); assert.deepEqual([between.x.outcome, between.sends], ['unknown', 1]);
   // (the later end of its key: the wallet's SetSession for the resident's own session key, its fee the pool payer's — the
@@ -563,6 +570,8 @@ test('a new resident, put together as the client puts it together: outside the w
   r = await make(); await looks(r, 3); assert.deepEqual(waits(), [['waits', WAITS.closed]]);
   // the client's own lines (it reads key files, so it is read here and not run)
   const client = readFileSync(new URL('../../workstreams/13-citizens/resident/devnet/client.mjs', import.meta.url), 'utf8');
-  for (const line of ['  const firstHome = createDevnetHomes({ herald: o.herald, gateway: o.gateway, world, wallet: wallet.address, nation: o.nation, log: out, now: deps.now, fetch: deps.fetch });\n', 'war: marches !== null, firstHome, orderKey: true, deps: { getJson } });\n', "import { createDevnetHomes } from './homes.mjs';\n"]) assert.equal(client.split(line).length, 2, line);
+  for (const line of ['  const firstHome = createDevnetHomes({ herald: o.herald, gateway: o.gateway, world, wallet: wallet.address, nation: o.nation, log: out, now: deps.now, fetch: deps.fetch });\n', 'war: marches !== null, firstHome, orderKey: true, deps: { getJson } });\n', "import { createDevnetHomes } from './homes.mjs';\n",
+    // (the gateway's answers: its last word ends the resident with one line, the others go to the chooser of the place)
+    'if (r.stop) stopWhy = r.stop;', 'return firstHome.heard(r); };\n', "    if (stopWhy) { out('stop', { why: stopWhy }); break; }\n", 'hasHolding: () => !!lastObs?.holding, hasRent: () => lastObs?.deposit === true,']) assert.equal(client.split(line).length, 2, line);
   assert.ok(!client.includes("'home-wait'"), 'no line of its own for each look or turn that it waits');
 });

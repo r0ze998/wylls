@@ -13,12 +13,21 @@ import { panelMarkup } from '../../permutation-server/web/frontier/app.mjs';
 import { NO_TICKET } from '../../permutation-server/web/frontier/fland.mjs';
 import { DEVNET_ACT_INFO_SCHEMA, DEVNET_ACT_NAMES } from '../../permutation-server/web/frontier/flocalplay-act.mjs';
 import { createDevnetHomes, beginsAtEdge, WAITS, LOOK_EVERY_MS } from '../../workstreams/13-citizens/resident/devnet/homes.mjs';
+import { createBudget, createDevnetTransport, WORST_LAMPORTS } from '../../workstreams/13-citizens/resident/devnet/transport.mjs';
 import { devnetLimits } from '../../workstreams/13-citizens/resident/devnet/limits.mjs';
 import { createObserver } from '../../workstreams/13-citizens/resident/local/observe.mjs';
 import { freshState } from '../../workstreams/13-citizens/resident/local/journal.mjs';
 import { localCandidates } from '../../workstreams/13-citizens/resident/local/brain.mjs';
 import { localStep } from '../../workstreams/13-citizens/resident/local/runner.mjs';
 import { snapshot, diffFeed } from '../../permutation-server/web/frontier/hud/feed.mjs';
+import { againTexts, keptRefusal, waitNamed } from '../../permutation-server/web/frontier/fagain.mjs';
+import { devnetPlayOf } from '../../permutation-server/web/frontier/fdevnetplay.mjs';
+import { loadAgainTexts } from '../../permutation-server/web/frontier/fagain-load.mjs';
+import { failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
+import { setLang } from '../../permutation-server/web/lang.mjs';
+import { seasonAddresses } from '../../permutation-server/web/frontier/faddr.mjs';
+import { address, noKey } from '../screens/w4/operator.mjs';
+import { RULESET_HASH } from '../screens/w4/world.mjs';
 
 const province = (p = 2, q = 0) => ({ p, q, siteCount: 2, sites: [5, 14], siteMirror: [{ state: 0, gen: 0 }, { state: 3, gen: 2 }], ticketCohorts: [] });
 const overviews = () => new Map([2, 3, 4].map(ring => [ring, { ring, provinces: ringProvinces(ring).map(p => ({ ...p, sites: [0, 3], owners: [7, 7] })) }]));
@@ -387,33 +396,69 @@ test('a far place kept from before the page was loaded again: a press waits for 
  * one after the other (here in the order they came; the program draws it), each its first place that is still free.
  */
 function rimChain(genesis) {
-  const villages = {}, requests = [], held = k => villages[k] ??= [];
+  const villages = {}, requests = [], has = {}, rent = {}, held = k => villages[k] ??= [];
   const world = () => rimWorld(genesis, { villages, asked: requests.reduce((o, r) => ({ ...o, [r.at]: (o[r.at] ?? 0) + 1 }), {}) });
-  return { villages, requests, world,
-    place(h) { const v = held(at(h)); assert.ok(v.length, 'no first village at once where none stands'); if (requests.some(r => r.at === at(h)) || v.includes(h.site)) return false; v.push(h.site); return true; },
-    file(who, sites) { assert.ok(sites.length >= 1 && sites.length <= 3 && sites.every(s => at(s) === at(sites[0]))); requests.push({ at: at(sites[0]), who, sites }); },
-    turnEnds: () => Object.fromEntries(requests.splice(0).map(r => { const v = held(r.at), s = r.sites.find(x => !v.includes(x.site)); if (s) v.push(s.site); return [r.who, s ? `${r.at},${s.site}` : null]; })) };
+  return { villages, requests, has, rent, world,
+    place(h, who = 'somebody') { const v = held(at(h)); assert.ok(v.length, 'no first village at once where none stands'); if (requests.some(r => r.at === at(h)) || v.includes(h.site)) return false; v.push(h.site); has[who] = h; return true; },
+    // (the rent of a village goes into the player's record with the request; who gets no place keeps it there, and only another request uses it)
+    file(who, sites) { assert.ok(sites.length >= 1 && sites.length <= 3 && sites.every(s => at(s) === at(sites[0]))); requests.push({ at: at(sites[0]), who, sites }); rent[who] = true; },
+    turnEnds: () => Object.fromEntries(requests.splice(0).map(r => { const v = held(r.at), s = r.sites.find(x => !v.includes(x.site)); if (s) { v.push(s.site); has[r.who] = s; delete rent[r.who]; } return [r.who, s ? `${r.at},${s.site}` : null]; })) };
+}
+/**
+ * What the gateway answers about a first village that the operator pays for (lane 2, routes/relay.mjs `reserveVillage`): one village each, and
+ * who holds none by the chain's record may ask again, `tries` times in all; what it cannot know yet it answers with a wait; the rent it paid
+ * for an earlier request is used by a request alone. `old`: the gateway before that, which counts what was asked for. `unsettled`: for
+ * how long after a request what became of it is not known for good (seconds of `clock`). → `gate(who, name)`: null when it goes through.
+ */
+function gatewayOf(chain, { tries = 3, old = false, unsettled = 0, clock = null } = {}) {
+  const asked = {}, answers = [];
+  const gate = (who, name) => {
+    const n = asked[who]?.n ?? 0, say = a => { answers.push(a); return a; };
+    if (n && old) return say({ code: 'SponsorVillageUsed', httpStatus: 429 });
+    if (n && !chain.has[who]) {
+      if (clock && clock.now() < asked[who].at + unsettled * 1000) return say({ code: 'RelayPending', httpStatus: 503, retryIn: 15 });
+      if (chain.requests.some(r => r.who === who)) return say({ code: 'RelayPending', httpStatus: 503, retryIn: 60 });
+      if (n < tries && name === 'PlaceHome' && chain.rent[who]) return say({ code: 'UseFileTicket', httpStatus: 409 });
+    }
+    if (n && (chain.has[who] || n >= tries)) return say({ code: 'SponsorVillageUsed', httpStatus: 429, ...(chain.has[who] ? {} : { tries }) });
+    asked[who] = { n: n + 1, at: clock?.now() ?? 0 }; answers.push(null); return null;
+  };
+  return Object.assign(gate, { answers, asked });
 }
 const CONTROLLER = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8');
 /** A piece of the controller's own source, run with stand-ins for what it uses. */
 const run = (from, to, before, after, use) => { const a = CONTROLLER.indexOf(from), b = CONTROLLER.indexOf(to, a); assert.ok(a > 0 && b > a, from); return new Function(...Object.keys(use), before + CONTROLLER.slice(a, b + to.length) + after)(...Object.values(use)); };
-/** One newcomer's press from the moment the place is chosen (confirmHome's placing step, whole) → what was sent, and what the card says of a failure. `meanwhile`: what somebody else does right before this one's village would be given. */
-async function placeFirst(chain, faction, who, { paid = true, meanwhile = null } = {}) {
-  const w = chain.world(), choice = await w.plan(faction, who), site = choice.selected = choice.candidates[0], sent = [], said = [], nothing = () => null;
-  const FS = { ...w.FS, citizen: { faction }, notice: null, homeGrant: null, homeChoice: choice }, loadEnvelope = async (p, q) => ({ province: await chain.world().read(p, q) });
-  const act = async (name, { v, fields }) => {
+/**
+ * One newcomer's press from the moment the place is chosen (confirmHome's placing step, whole) → what was sent, and what the card says of a
+ * failure. `meanwhile`: what somebody else does right before this one's village would be given; `gate`: what the gateway answers
+ * (gatewayOf); `guest` false: a player with a wallet, whose first village the operator pays for all the same; `behind`: what the page's
+ * own reading of the player's record still shows, until it returns null; `clock`: for the waits.
+ */
+async function placeFirst(chain, faction, who, { paid = true, guest = paid, meanwhile = null, gate = null, behind = () => null, clock = null } = {}) {
+  const w = chain.world(), choice = await w.plan(faction, who), site = choice.selected = choice.candidates[0], sent = [], said = [], shown = [], nothing = () => null;
+  const record = () => Object.assign(FS, { land: { stage: chain.requests.some(r => r.who === who) ? 'ticket' : 'joined', escrow: chain.rent[who] ? 7_162_640n : 0n }, holdings: chain.has[who] ? [chain.has[who]] : [], ...behind() });
+  const FS = { ...w.FS, citizen: { faction }, wallet: { address: who }, guest, resident: null, notice: null, homeGrant: null, homeChoice: choice }, loadEnvelope = async (p, q) => ({ province: await chain.world().read(p, q) });
+  record();
+  const act = async (name, { v, fields, via }) => {
+    const no = via === 'relay' ? gate?.(who, name) : null;
+    if (no) { FS.notice = { ok: false, ...no, ...(guest ? { guest } : {}), text: null }; return undefined; }
     if (name === 'FileTicket') { assert.deepEqual(v.sites, fields.sites); chain.file(who, fields.sites); sent.push(`asks for ${fields.sites.map(s => `${at(s)},${s.site}`).join(' or ')}`); return { ok: true, signature: 's' }; }
     assert.equal(name, 'PlaceHome'); assert.deepEqual(fields, { p: v.holding.p, q: v.holding.q, site: v.holding.site });
     meanwhile?.(v.holding); meanwhile = null;
-    if (!chain.place(v.holding)) { FS.notice = { ok: false, programCode: 45 }; return undefined; }
+    if (!chain.place(v.holding, who)) { FS.notice = { ok: false, programCode: 45 }; return undefined; }
     FS.homeGrant = v.holding; sent.push(`is given ${at(v.holding)},${v.holding.site}`); return { ok: true, signature: 's' };
   };
-  const page = { FS, homeAtOnce, homeFar, homePlaceOf, homeRingsOf, planHomes, sameHome, requestSites, ringOf, homeSiteTaken, HOME_SITE_TRIES, loadEnvelope, act, nowBell: () => NOW, L: s => s.join(''), pacingOf, wideHomes: () => true,
-    refreshOverviews: async () => { FS.overviews = chain.world().FS.overviews; }, homeSeed: () => who, homePairRole: nothing, contiguousRings: nothing, worldOf: nothing, firstVillageVia: () => (paid ? { via: 'relay', actor: who, signer: who } : null), PLACE_HOME_BUSY: nothing,
-    mine: () => true, pending: nothing, busy: nothing, saveHomePatch: nothing, dropHomeNote: nothing, noteVillageRefusal: nothing, villageRefusal: nothing, onceOnly: nothing, refresh: async () => {}, waitForOwn: async () => true, ticketShown: nothing, notShown: nothing, error: code => { said.push(code); } };
+  // (who pays, and what a refusal does to that and to the card: the page's own)
+  const { firstVillageVia, noteVillageRefusal, SPONSOR_VILLAGE_REFUSALS } = new Function('FS', 'localPlay', 'devnetPlay', `${CONTROLLER.slice(CONTROLLER.indexOf('const sponsorVillageRefused = new Map();'), CONTROLLER.indexOf("/** Local play's orders that were sent and are not confirmed yet")).replace('export const', 'const')}\nreturn { firstVillageVia, noteVillageRefusal, SPONSOR_VILLAGE_REFUSALS };`)(FS, false, { sponsoredVillage: paid });
+  const { villageRefusal, onceOnly } = run('function villageRefusal(r) {', '\nagainTexts.pays = firstVillageVia;', '', '\nreturn { villageRefusal, onceOnly };', { FS, SPONSOR_VILLAGE_REFUSALS, waitNamed, keptRefusal, setNotice: n => { FS.notice = n; }, againTexts, firstVillageVia });
+  const mine = () => FS.homeChoice === choice, texts = clock && againTexts.goOn ? { ...againTexts, goOn: (...x) => againTexts.goOn(...x, clock) } : againTexts;
+  const page = { FS, homeAtOnce, homeFar, homePlaceOf, homeRingsOf, planHomes, sameHome, requestSites, ringOf, homeSiteTaken, HOME_SITE_TRIES, loadEnvelope, act, nowBell: () => NOW, L: s => s.join(''), pacingOf, wideHomes: () => true, againTexts: texts,
+    refreshOverviews: async () => { FS.overviews = chain.world().FS.overviews; }, homeSeed: () => who, homePairRole: nothing, contiguousRings: nothing, worldOf: nothing, firstVillageVia, PLACE_HOME_BUSY: nothing,
+    mine, pending: x => { if (mine()) { choice.pending = x; shown.push(x); } }, busy: nothing, saveHomePatch: nothing, dropHomeNote: nothing, noteVillageRefusal, villageRefusal, onceOnly, refresh: async () => { record(); }, waitForOwn: async () => { record(); return true; }, ticketShown: () => FS.land.stage === 'ticket' || FS.holdings.length > 0, notShown: nothing,
+    error: (code, text, more) => { if (mine()) { choice.error = { code, text, ...(more ?? {}) }; said.push(choice.error.code); } } };
   const nextFreeHome = run('async function nextFreeHome(faction, not) {', '\n}\n', '', 'return nextFreeHome;', page);
-  await run('    for (let tries = 1; ; tries++) {\n', '\n    break;\n    }\n', 'return (async () => {', '})();', { ...page, nextFreeHome, site, run: { choice, note: null, sent: new Set() } });
-  return { sent, said, wants: choice.candidates.map(c => `${at(c)},${c.site}`) };
+  await run('    const goOn = no =>', '\n    break;\n    }\n', 'return (async () => {', '})();', { ...page, nextFreeHome, site, run: { choice, note: null, sent: new Set() } });
+  return { sent, said, wants: choice.candidates.map(c => `${at(c)},${c.site}`), card: choice.error ?? null, shown, FS };
 }
 
 test('the rim, played: two of one nation in the same turn both get a village in the same Province; the next one gets theirs at once', async () => {
@@ -449,6 +494,140 @@ test('the rim, played: the last near place taken in the same seconds is said, an
   assert.equal(homeFar(chain.world().FS, (await chain.world().plan(2)).candidates[0]), true, 'what is left is far: the card says that before the next press');
 });
 
+// ---- (launch-lane3, 2026-12-27) who lost the draw asks again, free of charge, `tries` times in all (lane 2's gateway)
+/** Somebody whose request, the first one, got no place: others named the same three and were drawn first. */
+async function drawLost(chain, faction, who, opts) {
+  const r = await (async () => { for (const [i, h] of (await chain.world().plan(faction, who)).candidates.entries()) chain.file(`other ${i} ${chain.requests.length}`, [{ p: h.p, q: h.q, site: h.site }]); return placeFirst(chain, faction, who, opts); })();
+  assert.match(r.sent.join(), /^asks for [^ ]+ or [^ ]+ or [^ ]+$/); assert.equal(chain.turnEnds()[who], null, 'no place in the draw'); assert.deepEqual([chain.rent[who], chain.has[who]], [true, undefined]);
+  return r;
+}
+/** A clock that only the waits move, from now on (the page's other parts read the real one: a named moment must be near both). */
+const ticking = () => { let t = Date.now(); const slept = []; return { now: () => t, sleep: async ms => { slept.push(ms); t += ms; }, slept, secs: () => slept.reduce((a, b) => a + b, 0) / 1000 }; };
+
+test('a lost draw: the next press asks again with a request, also where a village could be given at once (only a request uses the rent that is left in the record), and gets a village', async () => {
+  await loadAgainTexts();
+  const chain = rimChain(SEEDS[1]), gate = gatewayOf(chain); await drawLost(chain, 1, 'me', { gate });
+  const w = chain.world(), next = (await w.plan(1, 'me')).candidates[0]; assert.equal(homeAtOnce(w.FS.season, await w.read(next.p, next.q), NOW), true, 'a village stands there and no request is undecided: at once for anybody else');
+  const r = await placeFirst(chain, 1, 'me', { gate });
+  assert.deepEqual([r.sent, r.said, gate.answers], [[`asks for ${r.wants.join(' or ')}`], [], [null, null]]);
+  assert.equal(chain.turnEnds().me, r.wants[0]);
+  // the page's reading of the record is behind the chain's: the gateway says what to do, and the same press does it
+  const late = rimChain(SEEDS[1]), g2 = gatewayOf(late); await drawLost(late, 1, 'me', { gate: g2 });
+  const r2 = await placeFirst(late, 1, 'me', { gate: g2, behind: () => ({ land: { stage: 'joined', escrow: 0n } }) });
+  assert.deepEqual([r2.sent, r2.said, g2.answers.map(a => a?.code ?? null)], [[`asks for ${r2.wants.join(' or ')}`], [], [null, 'UseFileTicket', null]]);
+  // it says so of a request as well (it never should): said once, and that is all
+  let told = 0; const odd = rimChain(SEEDS[1]); await drawLost(odd, 1, 'me', { gate: gatewayOf(odd) }); const r4 = await placeFirst(odd, 1, 'me', { gate: () => { assert.ok(++told < 9, 'for ever'); return { code: 'UseFileTicket', httpStatus: 409 }; } });
+  assert.deepEqual([r4.sent, r4.said, told], [[], ['UseFileTicket'], 2]);
+  // a wallet whose own money the village costs: at once, as before
+  const own = rimChain(SEEDS[1]); await drawLost(own, 1, 'me', { gate: gatewayOf(own) });
+  const r3 = await placeFirst(own, 1, 'me', { paid: false }); assert.deepEqual([r3.sent, r3.said], [[`is given ${r3.wants[0]}`], []]);
+});
+
+test('in the middle of the map too: with that rent in the record the village is asked for, not placed', async () => {
+  const chain = rimChain(SEEDS[1]), gate = gatewayOf(chain); await drawLost(chain, 1, 'me', { gate });
+  // (the edge has no free place of this nation left: what is offered lies in the middle)
+  const world = chain.world; chain.world = () => { const w = world(); w.FS.overviews.set(128, { ring: 128, provinces: [] }); return w; };
+  const r = await placeFirst(chain, 1, 'me', { gate }); assert.ok(r.wants.every(x => ringOf(...x.split(',').map(Number)) <= 3), r.wants.join(' '));
+  assert.match(r.sent.join(), /^asks for /); assert.deepEqual([r.said, gate.answers], [[], [null, null]]);
+  // who asks for the first time there gets it at once, as before
+  const first = await placeFirst(Object.assign(chain, { place: () => true }), 1, 'new', { gate }); assert.match(first.sent.join(), /^is given /);
+});
+
+test('a gateway from before that (World 4 today): one request, whatever became of it, and the page says so in the words it had', async () => {
+  await loadAgainTexts();
+  for (const guest of [true, false]) {
+    const chain = rimChain(SEEDS[1]), gate = gatewayOf(chain, { old: true }); await drawLost(chain, 1, 'me', { gate, guest });
+    const r = await placeFirst(chain, 1, 'me', { gate, guest });
+    assert.deepEqual([r.sent, r.said, gate.answers.length], [[], ['SponsorVillageUsed'], 2]); assert.equal('tries' in r.card, false);
+    assert.equal(failureText(r.card), guest ? '無料で置ける最初の村は、一人に一つです。この鍵ではもう使いました。何も送っていません。' : 'この鍵は、運営が立て替える最初の村をすでに使いました。もう一度押すと、自分の鍵から手数料と家賃を払って村を置きます。');
+  }
+});
+
+test('the gateway names a wait because it cannot know yet what became of the one sent before: the same press waits and asks again by itself, three minutes at most', async () => {
+  await loadAgainTexts();
+  const clock = ticking(), chain = rimChain(SEEDS[1]), gate = gatewayOf(chain, { unsettled: 40, clock }); await drawLost(chain, 1, 'me', { gate });
+  const r = await placeFirst(chain, 1, 'me', { gate, clock });
+  assert.deepEqual([r.sent, r.said, gate.answers.map(a => a?.retryIn ?? null)], [[`asks for ${r.wants.join(' or ')}`], [], [null, 15, 15, 15, null]]);
+  assert.ok(clock.secs() >= 45 && clock.secs() < 50, `never before the named time: ${clock.secs()} s`); assert.ok(clock.slept.every(ms => ms <= 5_000), 'and it looks at the record meanwhile');
+  assert.equal(r.shown.filter(x => x === 'checking').length, 3, 'the card says that nothing has to be pressed'); assert.equal(r.shown.at(-1), 'ticket');
+  // the village at once that never arrived: the same, and a place that is taken meanwhile is still replaced by the next one
+  const c2 = ticking(), two = rimChain(SEEDS[3]); await placeFirst(two, 3, 'founder'); two.turnEnds();
+  const g2 = gatewayOf(two, { unsettled: 60, clock: c2 }); g2('me', 'PlaceHome'); g2.answers.length = 0;
+  const p = await placeFirst(two, 3, 'me', { gate: g2, clock: c2, meanwhile: h => { two.villages[at(h)].push(h.site); g2.asked.me = { n: 1, at: 0 }; } });   // (refused before it left: the gateway's book is as it was)
+  assert.match(p.sent.join(), /^is given /); assert.notEqual(p.sent[0], `is given ${p.wants[0]}`); assert.deepEqual([p.said, g2.answers.map(a => a?.retryIn ?? null)], [[], [15, 15, 15, 15, null, null]]);
+  // it never becomes known: the press ends after three minutes, the card says why, and a time that is over is not named again
+  const c3 = ticking(), never = rimChain(SEEDS[1]), g3 = gatewayOf(never, { unsettled: 1e6, clock: c3 }); await drawLost(never, 1, 'me', { gate: g3 });
+  const q = await placeFirst(never, 1, 'me', { gate: g3, clock: c3 });
+  assert.deepEqual([q.sent, q.said, c3.secs(), g3.answers.length], [[], ['RelayPending'], 180, 13]); assert.equal(q.FS.notice, null, 'said once');
+  assert.equal(q.card.text ?? failureText(q.card), '前に送った分の結果を、まだ確かめています。今回は何も送っていません。少し待ってから、もう一度押してください。');
+  // a wallet: its window is never opened by the page itself. The press ends when the time is over, and the button is back
+  const c4 = ticking(), wal = rimChain(SEEDS[1]), g4 = gatewayOf(wal, { unsettled: 40, clock: c4 }); await drawLost(wal, 1, 'me', { gate: g4, guest: false });
+  const z = await placeFirst(wal, 1, 'me', { gate: g4, clock: c4, guest: false });
+  assert.deepEqual([z.sent, z.said, c4.secs(), g4.answers.length], [[], ['RelayPending'], 15, 2]); assert.equal(z.card.text ?? failureText(z.card), '確かめる時間が終わりました。今回は何も送っていません。もう一度押してください。');
+  // a time further away than that is not waited for: the card names it
+  const c6 = ticking(), far = rimChain(SEEDS[1]), at6 = Math.floor(c6.now() / 1000) + 600; await drawLost(far, 1, 'me', { gate: gatewayOf(far) });
+  const v = await placeFirst(far, 1, 'me', { clock: c6, gate: () => ({ code: 'RelayPending', httpStatus: 503, retryAt: at6 }) }); assert.deepEqual([v.sent, v.said, c6.secs(), v.card.retryAt], [[], ['RelayPending'], 0, at6]); assert.match(failureText(v.card), /を過ぎたら、もう一度押してください。$/);
+  // a time that is over by this device's clock (it runs two hours ahead) is no leave to ask without a pause: five seconds each time at least
+  const c5 = ticking(), ahead = rimChain(SEEDS[1]); await drawLost(ahead, 1, 'me', { gate: gatewayOf(ahead) }); let asks = 0;
+  const y = await placeFirst(ahead, 1, 'me', { clock: c5, gate: () => { asks++; return { code: 'RelayPending', httpStatus: 503, retryAt: Math.floor(c5.now() / 1000) - 7_200 }; } });
+  assert.deepEqual([y.sent, y.said, c5.secs(), asks], [[], ['RelayPending'], 180, 36]);
+});
+
+test('a request waits for its draw and the page has not seen it yet: the press ends as soon as the record shows it, says nothing of a failure and sends nothing', async () => {
+  await loadAgainTexts();
+  const clock = ticking(), chain = rimChain(SEEDS[1]), gate = gatewayOf(chain, { clock }), t0 = clock.now(); await placeFirst(chain, 1, 'me', { gate }); assert.equal(chain.requests.length, 1);
+  const r = await placeFirst(chain, 1, 'me', { gate, clock, behind: () => (clock.now() < t0 + 20_000 ? { land: { stage: 'joined', escrow: 0n } } : null) });
+  assert.deepEqual([r.sent, r.said, gate.answers.map(a => a?.retryIn ?? null), clock.secs()], [[], [], [null, 60], 20]); assert.equal(r.FS.land.stage, 'ticket'); assert.equal(r.FS.notice, null); assert.equal(chain.requests.length, 1);
+});
+
+test('all the free requests used: the number is the gateway\'s; for a player without a wallet there is nothing left to press for, a wallet hears that the next one is its own', async () => {
+  await loadAgainTexts();
+  for (const guest of [true, false]) {
+    const chain = rimChain(SEEDS[1]), gate = gatewayOf(chain); for (let i = 0; i < 3; i++) await drawLost(chain, 1, 'me', { gate, guest });
+    const r = await placeFirst(chain, 1, 'me', { gate, guest });
+    assert.deepEqual([r.sent, r.said, gate.answers.map(a => a?.code ?? null)], [[], ['SponsorVillageUsed'], [null, null, null, 'SponsorVillageUsed']]);
+    assert.equal(r.card.tries, 3); assert.equal(failureText(r.card), `無料で申し込める3回を使い切りました。何も送っていません。${guest ? '' : 'もう一度押すと、自分の鍵から手数料と家賃を払って村を置きます。'}`);
+    setLang('en'); try { assert.equal(failureText(r.card), `You have used all 3 of your free village requests. Nothing was sent.${guest ? '' : ' Press again and your own key pays the fee and rent and places the village.'}`); } finally { setLang('ja'); }
+  }
+});
+
+/**
+ * A press that finds the note of a request sent earlier (confirmHome, from the note to the place that is chosen) → what it did: 'goes on' (to
+ * ask again), 'waits' (for the request to show), 'known' (it shows), or the error's code. `slot`: where the chain wrote the player's record last, as
+ * the herald names it; `tx`: what the gateway says of the signature; `texts`: what has come of the page's later parts.
+ */
+async function pressAgain({ note = { kind: 'FileTicket', signature: 'sig', via: 'relay' }, stage = 'joined', slot = 900, tx = { ok: true, state: 'landed', slot: 500 }, lane = null, texts = againTexts } = {}) {
+  const FS = { wallet: { address: 'me' }, citizen: { flags: 1 }, holdings: [], land: { stage }, homeGrant: null, homeChoice: {} }, did = [], asked = [];
+  againTexts.meRead(FS, { citizen: FS.citizen, record: { citizen: { slot } } }, 'joined');
+  const nothing = () => null, saved = { pending: note };
+  const end = await run('    const saved = readHome();', '    let site = run.choice.selected;', 'return (async () => {', "\nreturn 'goes on'; })();", { FS, readHome: () => saved, againTexts: texts, io: { txStatus: async sig => { asked.push(sig); if (tx instanceof Error) throw tx; return tx; } },
+    playLane: () => lane, localAct: { localActScope: () => 'scope', recheckLocalPending: async () => ({ state: 'landed', slot: 500 }) }, localActScopeNow: () => 'scope', localActLedger: null, L: s => s.join(''), pending: nothing, refresh: async () => {}, mine: () => true,
+    error: code => { did.push(code); }, notShown: what => { did.push(`no ${what} shown`); }, ticketShown: () => FS.land.stage === 'ticket', waitForOwn: async (_, { what }) => { did.push(`waits for ${what}`); return false; }, saveHomePatch: p => { did.push(p); }, tx: { track: async () => ({ ok: tx?.state === 'landed', state: tx?.state ?? 'unknown' }) }, run: { choice: { selected: null } } });
+  return { end: end ?? null, did, asked, left: saved.pending };
+}
+
+test('a press that finds the note of a request whose draw was lost while the page was closed (or the phone asleep) asks again; it waited three minutes, at every press, for a request that was over', async () => {
+  await loadAgainTexts();
+  const over = { end: 'goes on', did: [], asked: ['sig'], left: null }, waits = r => { assert.equal(r.end, null); assert.deepEqual(r.did, ['waits for ticket', 'no ticket shown']); assert.ok(r.left); };
+  assert.deepEqual(await pressAgain(), over); assert.deepEqual(await pressAgain({ slot: 500 }), over, 'the record is as new as the request');
+  // the record is older than the request (the herald lags), or nobody can say in which slot that landed: it is waited for, as before
+  waits(await pressAgain({ slot: 499 })); waits(await pressAgain({ slot: null })); waits(await pressAgain({ tx: { ok: true, state: 'landed' } }));
+  for (const tx of [{ ok: true, state: 'unknown' }, { ok: true, state: 'unknown', slot: null }, { ok: false, code: 'network' }, new Error('x'), null]) { const r = await pressAgain({ tx }); assert.deepEqual([r.end, r.did, !!r.left], [null, ['PendingHome'], true], JSON.stringify(tx)); }
+  // it still shows, or it is no request: nobody is asked, and nothing is changed
+  const shows = await pressAgain({ stage: 'ticket' }); assert.deepEqual([shows.end, shows.did, shows.asked], [null, [{ pending: null }], []]);
+  for (const kind of ['PlaceHome', 'Join']) assert.deepEqual((await pressAgain({ note: { kind, signature: 'sig', via: 'relay' } })).asked, []);
+  // a request that the player's own wallet sent (another way to ask what became of it): the same
+  const wallet = { note: { kind: 'FileTicket', signature: 'sig', scope: 'scope' }, lane: { gate: () => ({ ok: true, relay: 'r' }), identity: {}, lane: {} } };
+  assert.deepEqual(await pressAgain(wallet), over); waits(await pressAgain({ ...wallet, slot: 499 }));
+  // the page's later part has not come: as before
+  waits(await pressAgain({ texts: {} }));
+});
+
+test('how many requests the operator pays for is the gateway\'s to say, and the page hands it on', () => {
+  const info = first_village => devnetPlayOf({ ...INFO, first_village }, { origin: 'https://w4.example/gw', programId: 'P', season: 'S', seasonId: '4', rulesetHash: 'ab' });
+  assert.deepEqual([info({ sponsored: true, route: 'POST /f/relay', tries: 3 }), info({ sponsored: true, route: 'POST /f/relay' }), info(undefined)].map(p => [p.sponsoredVillage, p.villageTries]), [[true, 3], [true, undefined], [false, undefined]]);
+});
+
 // ---------------------------------------------------------------- (launch-lane3, 2026-12-27) the AI residents of that world begin beside its newcomers
 // workstreams/13-citizens/resident/devnet/homes.mjs: the page's own planner, once the world's judge has posted its marker. What runs is
 // the resident's own observer, rule brain and step over the rim above; its orders change that rim. No key, no network.
@@ -458,13 +637,16 @@ const WORLD = { identity: { programId: 'P', seasonAddress: 'S' }, rulesetHash: '
 const judged = (marker, more = {}) => ({ ok: true, v: 1, kind: 'world-goals', ruleset: 'wide-flags-v1', effects: { money: 'none', chain: 'none' }, season: { seasonId: '4', programId: 'P' }, bell: NOW, goals: [], wideFlags: { holdBells: 144, flags: [], standings: [] }, achievements: [], world4: { judges: 'world4-judges-v1' }, ...(marker === undefined ? {} : { marker }), ...more });
 const POSTED = { posted: { p: -128, q: 60, tile: 30, ring: 128, holdBells: 144, minTroops: 100 } };
 const answers = body => async () => new Response(JSON.stringify(body), { status: 200 });
-/** One AI resident on `chain`: `turn`, `judge` (the answer to its question, a function) and `over` (parts of the herald) may change; `sent`: its orders, in the words of `placeFirst`. */
-function residentOn(chain, nation, who, { judge = answers(judged(POSTED)), record = {}, params = {}, joined = false, over = {}, deps = {}, afterMarker = undefined, meanwhile = null } = {}) {
-  const r = { chain, turn: NOW, ms: 0, judge, over, sent: [], log: [], asked: 0, reads: [], joined, village: null, ticket: null, state: freshState({ wallet: who, goal: 'village-first', nation }) }, says = f => (...a) => { r.reads.push(f); return (r.over[f] ?? herald[f])(...a); };
+/**
+ * One AI resident on `chain`: `turn`, `judge` (the answer to its question, a function) and `over` (parts of the herald) may change; `sent`: its orders, in the words of `placeFirst`.
+ * `gate` (gatewayOf): what the gateway answers, over the resident's own transport and its day's limits; what it takes lands (that transport calls it unknown: it wants the payer's real signature, and here is none).
+ */
+function residentOn(chain, nation, who, { judge = answers(judged(POSTED)), record = {}, params = {}, joined = false, over = {}, deps = {}, afterMarker = undefined, meanwhile = null, gate = null } = {}) {
+  const r = { chain, turn: NOW, ms: gate ? Date.now() : 0, judge, over, sent: [], log: [], asked: 0, reads: [], joined, village: null, ticket: null, state: freshState({ wallet: who, goal: 'village-first', nation }) }, says = f => (...a) => { r.reads.push(f); return (r.over[f] ?? herald[f])(...a); };
   const season = { ...chain.world().FS.season, seasonId: 4n, genesisTs: BigInt(T0) }; season.conquestParams = { ...season.conquestParams, ...params };
   const herald = {
     season: async () => ({ ok: true, season, record: { rMax: 128, rMaxCeiling: 128, ringsOpened: 129, rings: [0, 1, 2, 3, 4, 5, 128].map(d => ({ d })), ...record } }),
-    me: async () => ({ ok: true, record: {}, holdings: r.village ? [r.village] : [], citizen: r.joined ? { faction: nation, flags: 1, ticketEscrow: '0', ticketBell: r.ticket ?? NO_TICKET, ticketNext: 0, ticketSites: [], holding: r.village ? [{ ...r.village, gen: 1 }] : [] } : null }),
+    me: async () => ({ ok: true, record: {}, holdings: r.village ? [r.village] : [], citizen: r.joined ? { faction: nation, flags: 1, ticketEscrow: chain.rent[who] ? '7162640' : '0', ticketBell: r.ticket ?? NO_TICKET, ticketNext: 0, ticketSites: [], holding: r.village ? [{ ...r.village, gen: 1 }] : [] } : null }),
     overview2: async ring => ({ ok: true, ...chain.world().FS.overviews.get(ring) }),
     province: async (p, q) => { const province = await chain.world().read(p, q); return province ? { ok: true, province } : { ok: false, code: 'NotFound' }; },
   };
@@ -472,17 +654,33 @@ function residentOn(chain, nation, who, { judge = answers(judged(POSTED)), recor
   const fetch = async (url, init) => { assert.equal(url, 'https://w4.example/gw/f/goals/state'); assert.equal(init.credentials, 'omit'); r.asked++; return r.judge(); };
   const log = (step, x) => { r.log.push({ step, ...x }); };
   const firstHome = createDevnetHomes({ herald: 'https://w4.example', gateway: 'https://w4.example/gw', world: WORLD, wallet: who, nation, afterMarker, log, now: () => r.ms, fetch, deps: { herald: h } });
-  const observe = createObserver({ base: 'https://w4.example', wallet: who, firstHome, deps: { herald: h, getJson: async () => ({ v: 1, live: [9, T0 + 600 * r.turn + 60], finalized: [8, T0] }), publicHomes: async () => { r.reads.push('publicHomes'); return [{ p: 2, q: 1, site: 0 }]; }, ...deps } });
+  const look = createObserver({ base: 'https://w4.example', wallet: who, firstHome, deps: { herald: h, getJson: async () => ({ v: 1, live: [9, T0 + 600 * r.turn + 60], finalized: [8, T0] }), publicHomes: async () => { r.reads.push('publicHomes'); return [{ p: 2, q: 1, site: 0 }]; }, ...deps } });
+  const observe = async () => (r.last = await look());
+  const budget = createBudget({ minGapMs: 0, now: () => r.ms }), program = address('that program'), transport = gate && createDevnetTransport({ gateway: 'https://w4.example/gw', world: { identity: { programId: program, seasonAddress: seasonAddresses(program, '4').season }, rulesetHash: RULESET_HASH, lane: { seasonId: '4' }, acts: [] },
+    wallet: noKey(address(who), who), session: noKey(address(`${who}: its session key`)), budget, sigs: new Map(), hasHolding: () => !!r.last?.holding, hasRent: () => r.last?.deposit === true, log, now: () => r.ms });
+  const ask = async (order, o) => {
+    let no;   // (undefined: nothing was posted)
+    globalThis.fetch = async (url, init) => {
+      assert.match(url, /^https:\/\/w4\.example\/gw\/f\/(relay|join)$/); if (init?.method === 'POST') { no = order.name === 'Join' ? null : gate(who, order.name); if (no) r.sent.push(`${order.name}: ${no.code}`); }
+      const { httpStatus, ...body } = init?.method !== 'POST' ? { httpStatus: 200, feePayer: address('the payer'), blockhash: address('a blockhash'), lastValidBlockHeight: 100, programId: program } : no ?? { httpStatus: 200, signature: address('no signature') };
+      return new Response(JSON.stringify(body), { status: httpStatus, headers: { 'content-type': 'application/json' } });
+    };
+    const x = await transport.send(order, o); r.stop ??= x.stop;
+    if (no !== null) return firstHome.heard?.(x) ?? x;   // (the client's lines: devnet/client.mjs `send`)
+    assert.equal(x.outcome, 'unknown'); return { ...await send(order, { onSigned: async () => {} }), signature: x.signature };
+  };
   const send = async (order, { onSigned }) => {
     await onSigned(`s${r.sent.length}`);
     if (order.name === 'Join') { r.joined = true; r.sent.push(`joins ${order.fields.faction}`); }
     else if (order.name === 'FileTicket') { assert.deepEqual(order.v.sites, order.fields.sites); chain.file(who, order.fields.sites); r.ticket = r.turn; r.sent.push(`asks for ${order.fields.sites.map(s => `${at(s)},${s.site}`).join(' or ')}`); }
+    else if (order.name === 'PlaceHome' && chain.rent[who]) { r.sent.push('is told to ask'); return { outcome: 'refused', code: 'UseFileTicket', signature: `s${r.sent.length - 1}` }; }   // (gatewayOf)
     else if (order.name === 'PlaceHome') { const x = order.v.holding; assert.deepEqual(order.fields, x); meanwhile?.(x); meanwhile = null; if (!chain.place(x)) { r.sent.push(`is refused ${at(x)},${x.site}`); return { outcome: 'refused', code: 'TicketState', signature: `s${r.sent.length - 1}` }; } r.village = { ...x }; r.sent.push(`is given ${at(x)},${x.site}`); }
     else assert.fail(`nothing but the village is asked for: ${order.name}`);
     return { outcome: 'landed', code: null, signature: `s${r.sent.length - 1}` };
   };
-  r.observe = observe; r.firstHome = firstHome; r.season = season;
-  r.step = () => localStep({ store: { state: r.state, save() {} }, observe, send, follow: async () => null, bellNow: async () => r.turn, log, limits: devnetLimits(48), nowMs: () => r.ms });
+  r.observe = observe; r.firstHome = firstHome; r.season = season; r.budget = budget;
+  // (as the client's loop: it ends with a last word, and rests while its budget waits)
+  r.step = async () => (r.stop ? { did: 'over' } : budget.check(WORST_LAMPORTS.act) ? { did: 'rests' } : localStep({ store: { state: r.state, save() {} }, observe, send: gate ? ask : send, follow: async () => null, bellNow: async () => r.turn, log, limits: devnetLimits(48), nowMs: () => r.ms }));
   /** The next turn: `drawn` (chain.turnEnds) decides the requests; then one look a minute, ten times. */
   r.next = async ({ drawn = null } = {}) => { r.turn++; if (drawn) { const got = drawn[who]; r.ticket = null; if (got) { const [p, q, site] = got.split(',').map(Number); r.village = { p, q, site }; } } const did = []; for (let i = 0; i < 10; i++) { r.ms += 60_000; did.push((await r.step()).did); } return did; };
   /** Turns until it has sent `n` orders (one a turn), forty at most. */
@@ -567,9 +765,11 @@ test('the land of its beginning not open, not readable or full: a resident waits
 test('a request that is not decided is waited for and never filed twice; one that was lost, or a place that was taken in the same seconds, is followed by the next', async () => {
   const chain = rimChain(SEEDS[4]), r = residentOn(chain, 5, 'me'); const [, first] = await r.until(2); assert.match(first, /^asks for .+ or .+ or /);
   for (let i = 0; i < 80; i++) await r.next(); assert.equal(r.sent.length, 2, 'eighty turns later: still the one request'); assert.deepEqual(r.waits(), [WAITS.asked]); assert.equal(chain.requests.length, 1);
-  // lost at the draw: all three went to others; it asks again, there where the villages stand now
+  // lost at the draw: all three went to others. It asks again, there where the villages stand now, and by a request although a village could be
+  // given at once: the rent of the first request lies in its record, only a request uses it, and the operator pays no second one
   const places = chain.requests[0].sites, home = at(places[0]); chain.villages[home] = places.map(x => x.site); const drawn = chain.turnEnds(); assert.equal(drawn.me, null); await r.next({ drawn });
-  const got = (await r.until(3))[2]; assert.match(got, new RegExp(`^is given ${home},`)); assert.ok(!places.some(x => got.endsWith(`,${x.site}`)));
+  const got = (await r.until(3))[2]; assert.match(got, new RegExp(`^asks for ${home},\\d+ or ${home},\\d+ or ${home},\\d+$`)); assert.ok(!places.some(x => got.includes(`${home},${x.site} `) || got.endsWith(`${home},${x.site}`)));
+  await r.next({ drawn: chain.turnEnds() }); assert.equal(at(r.village), home); for (let i = 0; i < 20; i++) await r.next(); assert.equal(r.sent.length, 3, 'a village stands: nothing more is asked for');
   // a village at once, and somebody is there first: refused, nothing sent again in that turn, and later another place
   const busy = rimChain(SEEDS[4]); busy.villages[home] = [0]; const b = residentOn(busy, 5, 'b', { meanwhile: x => busy.villages[at(x)].push(x.site) }); await b.until(2); assert.match(b.sent[1], /^is refused /); await b.next(); assert.equal(b.sent.length, 2, 'not in the next turn');
   await b.until(3); assert.match(b.sent[2], /^is given /); assert.notEqual(b.sent[2].split(' ')[2], b.sent[1].split(' ')[2]);
@@ -594,6 +794,17 @@ test('the answer is asked for again when the turn, the nation or the resident\'s
   assert.deepEqual([[S(1), v(1)], [S(0), v(1)], [S(1), v(0)], [S(1), null], [S(1), v(1, { bell: 9, filed: 2, settled: 1 })], [S(1), v(1, { bell: 9, filed: 2, settled: 2 })], [S(1), v(1, { bell: 0, filed: 1, settled: 0 })]].map(([s, p]) => homeAtOnce(s, p, 30)), [true, false, false, false, false, true, true]);
 });
 
+test('"ask for it", the gateway\'s word, holds from the next look on, for every place, and is logged once; where this chooser has no say it stays the refusal it is', async () => {
+  const chain = rimChain(SEEDS[4]), no = { outcome: 'refused', code: 'UseFileTicket', signature: null, notSent: true }; chain.villages[at((await rimWorld(SEEDS[4]).plan(5)).candidates[0])] = [0];
+  const r = residentOn(chain, 5, 'r'), look = () => r.firstHome({ season: r.season, faction: 5, bell: NOW, landStage: 'joined' }), asks = () => r.log.filter(l => l.what === 'asks').length;
+  assert.equal(r.firstHome.heard(no), no, 'nothing was looked at yet'); const first = await look(); assert.equal('sites' in first.homes[0], false, 'a village can be given at once');
+  for (const x of [{ ...no, code: 'TicketState' }, { ...no, code: 'SponsorVillageUsed' }, { outcome: 'landed', code: null }]) assert.equal(r.firstHome.heard(x), x);
+  assert.equal(await look(), first); assert.equal(asks(), 0);
+  assert.deepEqual(r.firstHome.heard(no), { ...no, passing: true }); const next = await look(); assert.deepEqual(next.homes.map(h => at(h)), first.homes.map(h => at(h))); assert.ok(next.homes.every(h => h.sites.length >= 1)); assert.equal(next.homes[0].sites.length, 3);
+  assert.equal(r.firstHome.heard(no), no, 'told a second time, of a request: a refusal'); assert.equal(asks(), 1);
+  const w3 = residentOn(rimChain(SEEDS[4]), 5, 'r', { params: { pacing: 0 } }); assert.equal(await w3.firstHome({ season: w3.season, faction: 5, bell: NOW, landStage: 'joined' }), null); assert.equal(w3.firstHome.heard(no), no);
+});
+
 test('every other world: a resident begins where it did before, and nobody is asked for a marker', async () => {
   for (const [what, params, first] of [['no village at once (World 3)', { pacing: 0 }, false], ['a map that never grows to that edge', { rMaxCeiling: 36 }, false], ['no such number at all', { rMaxCeiling: undefined }, false], ['World 4', {}, true]]) {
     const r = residentOn(rimChain(SEEDS[0]), 1, 'r', { params, joined: true, judge: async () => new Response('{}', { status: 404 }) }), obs = await r.observe();
@@ -603,4 +814,29 @@ test('every other world: a resident begins where it did before, and nobody is as
   // the observer without that part (a local world's resident): as before
   const r = residentOn(rimChain(SEEDS[0]), 1, 'r', { joined: true, deps: {} }), plain = createObserver({ base: 'https://w4.example', wallet: 'r', deps: { herald: { season: async () => ({ ok: true, season: r.season, record: {} }), me: async () => ({ ok: true, record: {}, holdings: [], citizen: { faction: 1, flags: 1, ticketEscrow: '0', ticketBell: NO_TICKET, ticketNext: 0, ticketSites: [], holding: [] } }) }, getJson: async () => ({ v: 1, live: [9, T0 + 660], finalized: [8, T0] }), publicHomes: async () => [{ p: 1, q: 1, site: 1 }] } });
   const o = await plain(); assert.deepEqual([o.homes, 'homeWait' in o, o.landStage], [[{ p: 1, q: 1, site: 1 }], false, 'joined']);
+});
+
+test('an AI resident whose request was lost, and the gateway\'s own answers: a wait, or "ask for it" while its record is late, uses nothing up; after its last request, and at a gateway that counts the first one alone, it gives up with one reason', async () => {
+  const was = { fetch: globalThis.fetch, now: Date.now }; let n = 0;
+  /** The turn's draw: all the places of the request went to others. */
+  const lost = chain => { const { at: home, sites } = chain.requests.find(q => q.who === 'me'); chain.requests.unshift(...sites.map(s => ({ at: home, who: `other ${n++}`, sites: [s] }))); const drawn = chain.turnEnds(); assert.equal(drawn.me, null); return drawn; };
+  try {
+    const chain = rimChain(SEEDS[4]), r = residentOn(chain, 5, 'me', { gate: gatewayOf(chain) }); Date.now = () => r.ms;
+    const used = () => [r.state.triedHomes.length, r.state.failures, r.state.day.acts, r.budget.view().sends], since = k => r.sent.slice(k);
+    await r.until(2); assert.match(r.sent[1], /^asks for /); const before = used(); assert.deepEqual(before, [1, {}, 1, 2]);
+    // the herald is late: its record is from before the request, which waits for its draw. The gateway knows better: a minute, and nothing was sent
+    r.over.me = async () => ({ ok: true, record: {}, holdings: [], citizen: { faction: 5, flags: 1, ticketEscrow: '0', ticketBell: NO_TICKET, ticketNext: 0, ticketSites: [], holding: [] } });
+    await r.next(); await r.next(); await r.next(); assert.deepEqual([[...new Set(since(2))], used()], [['FileTicket: RelayPending'], before]); assert.ok(since(2).length <= 6, 'three times a turn at most');
+    // the draw is lost, and the record is still late: a place that could be given at once is asked for, in the same turn
+    const drawn = lost(chain); r.ticket = null; r.turn++; const k = r.sent.length, turn = r.turn; for (let i = 0; i < 3; i++) { r.ms += 60_000; await r.step(); }
+    assert.equal(since(k)[0], 'PlaceHome: UseFileTicket'); assert.match(since(k)[1] ?? '', /^asks for [^ ]+ or [^ ]+ or [^ ]+$/); assert.equal(since(k).length, 2); assert.equal(chain.requests[0].at, Object.values(drawn).find(Boolean).split(',').slice(0, 2).join());
+    assert.deepEqual([r.turn, used()], [turn, [2, {}, 2, 3]]);
+    // the record has caught up; the third request on the same day, lost as well; then the gateway's last word
+    delete r.over.me; await r.next({ drawn: lost(chain) }); await r.until(r.sent.length + 1); assert.match(r.sent.at(-1), /^asks for /); await r.next({ drawn: lost(chain) });
+    await r.until(r.sent.length + 1); assert.equal(r.sent.at(-1), 'FileTicket: SponsorVillageUsed'); assert.match(r.stop, /SponsorVillageUsed, all 3 requests for a first village are used/);
+    const end = r.sent.length; for (let i = 0; i < 20; i++) await r.next(); assert.equal(r.sent.length, end, 'the same order is not sent again');
+    // the gateway of before counts the first request alone: the same end, and no number is made up
+    const old = rimChain(SEEDS[4]), o = residentOn(old, 5, 'me', { gate: gatewayOf(old, { old: true }) }); o.ms = r.ms; Date.now = () => o.ms; await o.until(2); await o.next({ drawn: lost(old) }); for (let i = 0; i < 20; i++) await o.next();
+    assert.deepEqual(o.sent.slice(2), ['FileTicket: SponsorVillageUsed']); assert.match(o.stop, /\(SponsorVillageUsed\)/);
+  } finally { globalThis.fetch = was.fetch; Date.now = was.now; }
 });

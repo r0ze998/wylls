@@ -77,7 +77,8 @@ export function devnetPlayOf(v, { origin, programId, season, seasonId, rulesetHa
   //  its own — `--sponsor-marches`, off by default —; empty when it is off, and for a gateway from before the switch)
   const sponsoredMarches = Object.freeze(object(v.marches) && v.marches.sponsored === true && Array.isArray(v.marches.commands)
     ? v.marches.commands.filter(n => DEVNET_SPONSORED_MARCH_COMMANDS.includes(n)) : []);
-  return Object.freeze({ relay: origin, programId, seasonAddress: season, seasonId, rulesetHash, lane, sponsoredJoin, sponsoredVillage, sponsoredActs, sponsoredMarches, feeds });
+  // (launch-lane3, 2026-12-27, `villageTries`: how many requests for it the operator pays for while the player holds none; a gateway that names no number pays for one)
+  return Object.freeze({ relay: origin, programId, seasonAddress: season, seasonId, rulesetHash, lane, sponsoredJoin, sponsoredVillage, villageTries: v.first_village?.tries, sponsoredActs, sponsoredMarches, feeds });
 }
 
 /**

@@ -3,7 +3,7 @@
 import { FAR_S, againAt, againTexts } from './fagain.mjs';
 import { latePart } from './flate.mjs';
 
-const texts = latePart('what a refusal says of the time', m => { m.use(FAR_S, againAt); Object.assign(againTexts, m); },
+const texts = latePart('what a refusal says of the time', m => { m.use(FAR_S, againAt, againTexts); Object.assign(againTexts, m); },
   () => Promise.all([import('./fagain-text.mjs'), import('../lang/en-frontier-again.mjs')]),
   () => Promise.all([import('./fagain-text.mjs?retry=1'), import('../lang/en-frontier-again.mjs?retry=1')]),
   () => Promise.all([import('./fagain-text.mjs?retry=2'), import('../lang/en-frontier-again.mjs?retry=2')]));

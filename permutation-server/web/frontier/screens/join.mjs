@@ -421,7 +421,7 @@ function renderTicket(FS) {
     <ol class="doc-rows site-rows">${t.sites.map((s, i) => html`<li ${raw(i < t.next ? 'class="done"' : '')}><button type="button" class="doc-row site-row" data-act="site-go" data-i="${i}" data-p="${s.p}" data-q="${s.q}" data-site="${s.site}" aria-label="${L`${siteText(s)}を地図で見る`}"><span class="site-n" aria-hidden="true">${i + 1}</span><span class="doc-row-t">${siteText(s)}${i < t.next ? html` <span class="muted">${L`（ふさがっていた）`}</span>` : ''}</span>${icon('pin', 'doc-row-go')}</button></li>`)}</ol>
     ${endLine(FS)}
     ${practiceOffer()}
-    ${howFold(html`<p class="muted">${FS.landRec?.ticketSource === 'overflow' ? L`自分の国の土地に空きがなかったため、候補地は隣の国の土地のいちばん外の輪から自動で選びました。場所を得られなければ、自動でもう一度申し込みます。` : L`候補地は自分の国の土地から自動で選びました。場所を得られなければ、自動でもう一度申し込みます。`}</p>
+    ${howFold(html`<p class="muted">${againTexts.ifNone?.(FS) ?? (FS.landRec?.ticketSource === 'overflow' ? L`自分の国の土地に空きがなかったため、候補地は隣の国の土地のいちばん外の輪から自動で選びました。場所を得られなければ、自動でもう一度申し込みます。` : L`候補地は自分の国の土地から自動で選びました。場所を得られなければ、自動でもう一度申し込みます。`)}</p>
       <p class="muted">${L`同じターンの申し込みは、そのターンのくじでまとめて公平に決まります（申し込んでから約11〜21分）。`}</p>`)}</section>`;
 }
 
@@ -471,14 +471,18 @@ function renderInstantPlacing(FS) {
         : L`辺境の村の申し込みを送りました（ターン ${fmtNum(at)}、${fmtNum(gone)} ターン前）。世界の進行役がターンの終わりに決めます。マシンの負荷が高いと数十ターン（×60 で数分）かかることがあります。このページは待ち続けます。押し直す必要はありません。`;
     },
   };
-  const title = busy ? L`村を準備しています…` : L`最初の村を置いています`;
+  // (launch-lane3, 2026-12-27: after a lost draw, where the operator pays for another request: what happened, and the press that asks again;
+  //  with none left, `other` press)
+  const [name, lost, start, other] = againTexts.drawLost?.(FS) ?? [L`最初の村を置いています`, '', L`村を築いて始める`];
+  const title = busy ? L`村を準備しています…` : name;
   return html`<section class="vcard wait-card" aria-labelledby="join-sites" aria-busy="${busy ? 'true' : 'false'}">
     ${waitHead(FS, title, 'instant')}
-    ${busy ? html`<p class="home-status" role="status">${(pending[choice.pending] ?? pending.confirming)()}</p>${ownWaitLine(FS)}` : ''}
-    ${choice.error ? html`<p class="notice error" role="alert">${choice.error.text ?? failureText(choice.error)}</p>${homeErrorActions(FS, busy)}` : ''}
+    ${busy ? html`<p class="home-status" role="status">${(pending[choice.pending] ?? againTexts[choice.pending] ?? pending.confirming)()}</p>${ownWaitLine(FS)}` : ''}
+    ${choice.error ? html`<p class="notice error" role="alert">${choice.error.text ?? failureText(choice.error)}</p>${other ? '' : homeErrorActions(FS, busy)}` : ''}
+    ${lost ? html`<p>${lost}</p>` : ''}
     ${homesLoadingLine(choice) ? html`<p class="muted" role="status" data-homes="loading">${L`土地の候補を読み込んでいます…`}</p>` : ''}
     ${!FS.citizen ? renderJoinTerms(FS) : ''}${farLine(FS)}
-    ${!busy && !choice.error?.retry ? html`<div class="actions"><button type="button" class="btn primary" data-act="home-confirm">${icon('home')}${L`村を築いて始める`}</button></div>` : ''}
+    ${!busy && !choice.error?.retry ? html`<div class="actions"><button type="button" class="btn primary" data-act="${other ?? 'home-confirm'}">${icon(other ? 'swords' : 'home')}${start}</button></div>` : ''}
   </section>`;
 }
 
