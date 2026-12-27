@@ -1773,14 +1773,14 @@ changes (`demo/src/bgmhud.mjs`):
   resource bump, the card's warning flash, a visiting traveler's bob), as the system's "reduce motion" setting does
   (Q-A11Y-5).
 
-Code: `permutation-server/web/frontier/app.mjs:5629`–`5633` (the keys), `hud/minimap.mjs:24`–`25` (the four views),
-`app.mjs:4332` (the number in the tooltip), `app.mjs:5607`–`5627` (Escape), `app.mjs:3545`–`3546` (the speaker's name),
-`app.mjs:4705` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3848`
+Code: `permutation-server/web/frontier/app.mjs:5655`–`5659` (the keys), `hud/minimap.mjs:24`–`25` (the four views),
+`app.mjs:4358` (the number in the tooltip), `app.mjs:5633`–`5653` (Escape), `app.mjs:3571`–`3572` (the speaker's name),
+`app.mjs:4731` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3874`
 (`sayFeed`) and `hud/feed.mjs:527` (`said`), `app.mjs:925` (`syncMotionClass`) and `frontier.css:943`,
-`permutation-gateway/demo/src/goalhud.mjs:3122`–`3197` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:3242` (`revealInCard`), `goalhud.mjs:3390` (`resultClosedFocus`), `goalhud.mjs:3429` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:3117`–`3192` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:3237` (`revealInCard`), `goalhud.mjs:3385` (`resultClosedFocus`), `goalhud.mjs:3424` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:308` (`uprightFence`),
-`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`129` (`landFocus` / `nameRest`), `app.mjs:1070`–`1074` (the drawer
+`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`129` (`landFocus` / `nameRest`), `app.mjs:1087`–`1091` (the drawer
 write that calls them).
 
 ## 8. Saving, Start over, Play again (#308)
