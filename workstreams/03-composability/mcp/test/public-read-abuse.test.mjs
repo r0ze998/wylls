@@ -18,16 +18,27 @@
 //   R14 a caller that hangs up in the middle of its request writes nothing into the server's own log, and that log has an end
 //   R15 when the server is crowded, those who asked for little are served before those who ask without pause
 //   R17 a mistake in that file costs its own line only, also when the server starts; an empty list is a list
+//   R18 a body that is too large, over real sockets: its caller hears so, also while it is still sending, and nothing waits behind it
+//   R19 nothing of the rest of such a body is kept, however much comes
+//   R20 a body costs its bytes, however small the pieces are in which it comes, and nobody is given what another caller sent
+//   R21 what comes behind such a body on the same connection is not carried out, and it does not pile up
+//   R22 a connection that lives on (a tunnel keeps a few for everybody) holds nothing of the calls it has had
+//   R23 nor of the bodies that its early answers left unread, while those answers wait behind a call that is still at work
 //   R16 an office of thirty AIs behind one address: listed, all of them go on reading; unlisted, most reads are refused
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import v8 from 'node:v8';
+import vm from 'node:vm';
 import { virtualTime, socketlessServer } from './junk-sim.mjs';
 import { parseRanges, rangeMatcher, sharedRanges } from '../src/shared-ranges.mjs';
 import { publicSettings } from '../bin/public-settings.mjs';
 import { PUBLIC_SCOPE } from '../src/api-keys.mjs';
+import { createPublicHandler, PUBLIC_PATH } from '../src/public-mcp.mjs';
+import { createPublicServer } from '../src/public-timeouts.mjs';
 import { limitedLog } from '../src/rate-limit.mjs';
 
 const MIN = 60_000;
@@ -347,4 +358,178 @@ test('R16 thirty AIs in one office all go on reading once the operator has liste
   assert.deepEqual(await office(rangeMatcher(parseRanges('203.0.113.7/32   # the office, until January'))), { answered: 360, refused: 0, noTools: 0 });
   const unlisted = await office();
   assert.ok(unlisted.refused > unlisted.answered, `unlisted: ${JSON.stringify(unlisted)}`);
+});
+
+test('R18 a body that is too large: the answer comes whole, also to a caller that is still sending; the connection ends with it, so that no request waits behind the rest of the body', () => Promise.all([
+  ['too large', {}, 413, 'the request body is too large'],
+  ['too large, from a caller that is over its reads', { anonRate: { burst: 1, everySecs: 60 } }, 429, 'rate limited: wait 60 s, then ask again'],
+].map(async ([what, limits, status, message]) => {
+  const SIZE = 3_000_000, FIRST = 100_000, body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: { x: 'y'.repeat(SIZE) } }).slice(0, SIZE), ping = '{"jsonrpc":"2.0","id":2,"method":"ping"}';
+  const head = n => `POST ${PUBLIC_PATH} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: ${n}\r\n\r\n`;
+  const lines = [], s = stage({ limits, audit: { record: e => lines.push(e) } }), srv = createPublicServer(s.handler);
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  /** One connection: what came back on it, `send` (→ null once all of it is taken, or the error), `heard` (a wait for that text) and `ended` (→ how long until the server ends it). */
+  const connection = () => {
+    const c = net.connect(srv.address().port, '127.0.0.1'), o = { text: '', error: null }, t0 = Date.now(); let over = null;
+    const until = (ok, why) => new Promise((resolve, reject) => { const look = setInterval(() => { const late = Date.now() - t0 > 10_000; if (!ok() && !late) return; clearInterval(look); if (ok()) resolve(); else reject(new Error(`${what}: ${why} did not come within 10 s: ${o.text}`)); }, 5); });
+    c.on('data', d => { o.text += d; }); c.on('end', () => { over = Date.now(); }); c.on('error', e => { o.error = e.code; });
+    return Object.assign(o, { send: x => new Promise(r => { c.write(x, e => r(e?.code ?? null)); }), heard: re => until(() => re.test(o.text), `${re}`), ended: async () => { const from = Date.now(); await until(() => over !== null, 'its end'); return over - from; }, close: () => c.destroy() });
+  };
+  try {
+    if (status === 429) { const c = connection(); await c.send(head(ping.length) + ping); await c.heard(/"result"/); c.close(); }
+    // both hear it in the middle of their bodies; one sends the rest all the same, the other one never does
+    const [goesOn, stops] = [connection(), connection()];
+    for (const c of [goesOn, stops]) { await c.send(head(SIZE) + body.slice(0, FIRST)); await c.heard(/\r\n\r\n.*\}$/s); }
+    const later = stops.ended(), taken = await goesOn.send(body.slice(FIRST)), soon = await goesOn.ended();
+    assert.deepEqual([taken, goesOn.error, soon < 1_500, await later < 8_000, stops.error], [null, null, true, true, null], `${what}: the rest is taken, then the connection ends (${soon} ms), and without the rest a moment later; none is reset`);
+    for (const { text } of [goesOn, stops]) {
+      const [top, says] = text.split('\r\n\r\n'); assert.match(top, new RegExp(`^HTTP/1\\.1 ${status} `)); assert.match(top, /\r\nconnection: close(\r\n|$)/i); if (status === 429) assert.match(top, /\r\nretry-after: 60\r\n/i);
+      assert.deepEqual([JSON.parse(says).error.message, Number(/content-length: (\d+)/i.exec(top)[1])], [message, says.length], 'one answer, and all of it');
+    }
+    assert.deepEqual(lines.slice(-2).map(l => [l.status, l.bytes, l.gone]), Array(2).fill([status, goesOn.text.split('\r\n\r\n')[1].length, false]), 'the audit log has its status and its length');
+  } finally { srv.closeAllConnections(); await new Promise(r => srv.close(r)); }
+})));
+
+/** What this program holds, in bytes, once everything that nobody holds any more is taken away: `buffers`, and `all`. */
+const held = (() => {
+  v8.setFlagsFromString('--expose-gc');
+  const collect = vm.runInNewContext('gc');
+  return () => { collect(); collect(); const m = process.memoryUsage(); return { buffers: m.arrayBuffers, all: m.heapUsed + m.external }; };
+})();
+/**
+ * The server over real sockets and without its time limits: a slow machine measures the same. `dial()` -> a caller. Its `send(x)` ends when the
+ * server has read that (`write(x)` does not wait); `text`: what it was answered; `over`: the server has ended the connection; `there`: the server's
+ * end of it, and `shut()`: that one is closed, and everything that waited for this has happened.
+ * `call(length)` -> one whose head the server has read (null: its body comes in chunks). `until(ok, what)` waits, and gives up after a minute.
+ */
+async function overSockets(s) {
+  const srv = createPublicServer(s.handler, { requestTimeout: 0, headersTimeout: 0 }), there = [], shut = new Set();
+  srv.on('connection', x => { there.push(x); x.once('close', () => shut.add(x)); });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const until = (ok, what) => new Promise((resolve, reject) => { const t0 = Date.now(), look = setInterval(() => { const yes = ok(); if (!yes && Date.now() - t0 < 60_000) return; clearInterval(look); if (yes) resolve(); else reject(new Error(`a minute without ${what}`)); }, 1); });
+  async function dial() {
+    const c = net.connect(srv.address().port, '127.0.0.1').setEncoding('utf8'), o = { text: '', over: false };
+    c.on('data', d => { o.text += d; }).on('end', () => { o.over = true; }).on('error', () => {});
+    await new Promise(r => c.once('connect', r));
+    let ours; const port = c.localPort;
+    await until(() => (ours = there.find(x => x.remotePort === port)), 'the connection');
+    Object.assign(o, { there: ours, shut: () => shut.has(ours) });
+    o.write = x => { c.write(x); };
+    o.send = x => { o.write(x); return until(() => ours.bytesRead === c.bytesWritten, 'the server reading on'); };
+    o.close = () => c.destroy();
+    return o;
+  }
+  async function call(length) { const o = await dial(); await o.send(head(length)); return o; }
+  return { until, dial, call, close: () => { srv.closeAllConnections(); return new Promise(r => srv.close(r)); } };
+}
+const head = length => `POST ${PUBLIC_PATH} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n${length === null ? 'Transfer-Encoding: chunked' : `Content-Length: ${length}`}\r\n\r\n`, post = b => head(b.length) + b;
+
+/** A chunk of its own for each byte. */
+const ones = b => Buffer.concat([...b].map(x => Buffer.from([0x31, 13, 10, x, 13, 10])));
+
+test('R19 nothing of the rest of a body that is too large is kept; the wait for it is over with its end, or when its caller hangs up, which writes no line into the log', async t => {
+  // (the server's two seconds stand still: all of this happens within them, on any machine)
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const lines = [], said = [], srv = await overSockets(stage({ audit: { record: e => lines.push(e) }, more: { log: l => said.push(l) } }));
+  try {
+    const first = Buffer.alloc(20_000, 'y'), piece = Buffer.alloc(1_000_000, 'y'), crumbs = ones(piece.subarray(0, 100_000));
+    const whole = await srv.call(first.length), a = await srv.call(first.length + 50 * piece.length + 1), b = await srv.call(null);
+    for (const [c, x] of [[whole, first], [a, first], [b, Buffer.concat([Buffer.from('4e20\r\n'), first, Buffer.from('\r\n')])]]) { await c.send(x); await srv.until(() => /^HTTP\/1\.1 413 .*too large"\}\}$/s.test(c.text), 'the 413'); }
+    await srv.until(() => whole.over && lines.length === 1, 'the end of a connection whose body was there at once');
+    let before = held().buffers;
+    for (let i = 0; i < 50; i++) await a.send(piece);
+    const kept = held().buffers - before;
+    assert.ok(kept < 5_000_000, `50,000,000 bytes were thrown away, and ${kept} of them are still there`);
+    before = held().all; await b.send(crumbs);
+    const each = (held().all - before) / 100_000;
+    assert.ok(each < 50, `of a rest in pieces of one byte, ${Math.round(each)} bytes are kept for each`);
+    assert.deepEqual([a.over, b.over, lines.length], [false, false, 1], 'all of it within the two seconds');
+    await a.send('y'); await srv.until(() => a.over && lines.length === 2, 'the end of the connection with the last byte');
+    b.close(); await srv.until(() => lines.length === 3, 'the end of the wait for a caller that has hung up');
+    assert.deepEqual([lines.map(l => [l.status, l.gone]), said], [[[413, false], [413, false], [413, true]], []]);
+  } finally { await srv.close(); }
+});
+
+test('R20 a body that comes in pieces of one byte costs no more than its bytes; each caller\'s own is put together right, up to the last byte of the limit; one that is cut off is not carried out', async () => {
+  const LIMIT = 16 * 1024, N = 10, ANSWER = /\{.*\}\}/s, lines = [], srv = await overSockets(stage({ audit: { record: e => lines.push(e) } }));
+  try {
+    // (each caller asks for something of its own: what one sent must not stand in the answer of another)
+    const says = (i, x) => Buffer.from(JSON.stringify({ jsonrpc: '2.0', id: 1, method: `道を行く${i}`, params: { x } })), bodies = Array.from({ length: N }, (_, i) => says(i, 'y'.repeat(LIMIT - says(i, '').length))), pieces = bodies.map(ones);
+    const callers = []; for (let i = 0; i < N; i++) callers.push(await srv.call(null));
+    const before = held().all;
+    for (const [i, c] of callers.entries()) await c.send(pieces[i].subarray(0, -6));
+    const each = (held().all - before) / (N * (LIMIT - 1));
+    assert.ok(each < 50, `${Math.round(each)} bytes are kept for each piece of one byte`);
+    for (const [i, c] of callers.entries()) { await c.send(Buffer.concat([pieces[i].subarray(-6), Buffer.from('0\r\n\r\n')])); await srv.until(() => ANSWER.test(c.text), 'the answer'); }
+    assert.deepEqual(callers.map(c => `${c.text.slice(0, 12)} ${JSON.parse(ANSWER.exec(c.text)[0]).error.message}`), callers.map((_, i) => `HTTP/1.1 200 method not found: 道を行く${i}`));
+    const more = await srv.call(null); await more.send(Buffer.concat([pieces[0], ones(Buffer.from('y'))])); await srv.until(() => ANSWER.test(more.text), 'the answer');
+    assert.match(more.text, /^HTTP\/1\.1 413 /, 'one byte more');
+    // (all of a message is there, but not all that was announced, or not its end: the caller hung up in the middle of something longer)
+    for (const [length, x] of [[LIMIT + 1, bodies[0]], [null, pieces[0]]]) {
+      const n = lines.length, c = await srv.call(length); await c.send(x); c.close();
+      await srv.until(() => lines.length > n, 'the line of a body that was cut off');
+      assert.deepEqual([lines[n].outcome, lines[n].rpc], ['ClientGone', undefined]);
+    }
+  } finally { await srv.close(); }
+});
+
+test('R21 a call that comes behind a body that is too large, on the same connection, is not carried out and has its line; one that came before is answered; and such calls do not pile up', async () => {
+  let go; const slow = new Promise(r => { go = r; }), done = [], lines = [], said = [];
+  const mcp = { tools: [], play: null, handle: async m => { done.push(m.id); await slow; return { outcome: 'ok', rpc: { jsonrpc: '2.0', id: m.id, result: {} } }; } };
+  const srv = await overSockets({ handler: createPublicHandler({ mcp, anonymous: true, audit: { record: e => lines.push(e) }, log: l => said.push(l) }) });
+  const call = id => post(JSON.stringify({ jsonrpc: '2.0', id, method: 'ping' })), large = post('y'.repeat(16 * 1024 + 1));
+  try {
+    const few = await srv.dial(), many = await srv.dial(), behind = call('behind'), SENT = 5_000_000;
+    await few.send(call('first') + large + behind + behind);
+    many.write(call('second') + large + behind.repeat(SENT / behind.length));
+    await srv.until(() => many.there.isPaused() || many.there.bytesRead > SENT, 'the server\'s end of reading');
+    assert.ok(many.there.bytesRead < 1_000_000, `while the first call is at work the server has read ${many.there.bytesRead} bytes of calls that it will not carry out`);
+    assert.deepEqual([few.text, many.text, lines.length], ['', '', 0], 'the first call is still at work');
+    // (the second one is still sending when its connection ends: that is a reset, and it may hear nothing)
+    go(); await srv.until(() => few.over && few.shut() && many.shut(), 'the end of both connections');
+    assert.deepEqual([done, said], [['first', 'second'], []]);
+    const heard = few.text.split('HTTP/1.1 ').slice(1).map(x => { const a = JSON.parse(/\{.*\}/s.exec(x)[0]); return [x.slice(0, 3), a.id, a.error?.message]; });
+    assert.deepEqual(heard, [['200', 'first', undefined], ['413', null, 'the request body is too large']], 'the call before is answered, then the body that is too large, and nothing else');
+    const by = {}; for (const l of lines) { const k = `${l.status} ${l.outcome} ${l.gone}`; by[k] = (by[k] ?? 0) + 1; }
+    const { '400 AfterClose true': refused, ...others } = by; assert.deepEqual(others, { '200 ok false': 2, '413 undefined false': 2 }); assert.ok(refused > 2, `each call behind it has its line: ${refused}`);
+  } finally { await srv.close(); }
+});
+
+test('R22 a connection that lives on holds nothing of the calls that it has had', async () => {
+  const N = 2_000, lots = { burst: 1e6, everySecs: 1 }, lines = [], limits = { anonRate: lots, lightRate: lots, globalRate: lots, anonPerDay: 1e6 };
+  const srv = await overSockets(stage({ limits, audit: { record: e => { lines.push(e.status); } } })), ping = post('{"jsonrpc":"2.0","id":1,"method":"ping"}');
+  try {
+    const c = await srv.dial(), round = async () => { lines.length = 0; c.write(ping.repeat(N)); await srv.until(() => lines.length === N, 'the lines of all calls'); await srv.until(() => c.text.split('"result"').length === N + 1, 'all answers'); c.text = ''; };
+    await round(); const before = held().all; await round(); await round();
+    const each = (held().all - before) / (2 * N);
+    assert.deepEqual([[...new Set(lines)], c.over], [[200], false]);
+    assert.ok(each < 2_000, `${Math.round(each)} bytes are kept for each call that was answered`);
+  } finally { await srv.close(); }
+});
+
+test('R23 what an early answer leaves unread of a body is not kept while that answer waits behind a call that is still at work', async () => {
+  let go; const slow = new Promise(r => { go = r; }), mcp = { tools: [], play: null, handle: async m => { await slow; return { outcome: 'ok', rpc: { jsonrpc: '2.0', id: m.id, result: {} } }; } };
+  const srv = await overSockets({ handler: createPublicHandler({ mcp, anonymous: true }) }), first = post('{"jsonrpc":"2.0","id":1,"method":"ping"}');
+  try {
+    for (const [what, before, path] of [['another path', '', '/nowhere'], ['behind a body that is too large', post('y'.repeat(16 * 1024 + 1)), PUBLIC_PATH]]) {
+      const SIZE = 10_000, N = 20, c = await srv.dial(), one = Buffer.concat([Buffer.from(head(null).replace(PUBLIC_PATH, path)), ones(Buffer.alloc(SIZE, 'y')), Buffer.from('0\r\n\r\n')]);
+      await c.send(first + before); const has = held().all;
+      for (let i = 0; i < N; i++) await c.send(one);
+      const each = (held().all - has) / (N * SIZE);
+      assert.ok(each < 20, `${what}: ${Math.round(each)} bytes are kept for each piece of one byte that nobody reads`);
+      assert.equal(c.text, '', 'the first call is still at work');
+    }
+    go();
+  } finally { await srv.close(); }
+});
+
+test('R24 an answer that does not end its connection refuses nothing that comes behind it; one that does (a 413, or a 429 to a body that is too large) refuses all of it, and that costs its caller nothing', async () => {
+  const lines = [], srv = await overSockets(stage({ limits: { anonRate: { burst: 3, everySecs: 1e6 } }, audit: { record: e => lines.push(e) } }));
+  const call = post('{"jsonrpc":"2.0","id":1,"method":"ping"}'), lost = call.replace(PUBLIC_PATH, '/nowhere'), large = post('y'.repeat(16 * 1024 + 1));
+  try {
+    for (const [sent, heard] of [[lost + call + large, [404, 200, 413]], [call + call + call + large, [200, 429, 429, 429]]]) {
+      const c = await srv.dial(); lines.length = 0; await c.send(sent + call + call); await srv.until(() => c.over && lines.length === heard.length + 2, 'the end of the connection');
+      assert.deepEqual([c.text.match(/(?<=HTTP\/1\.1 )\d+/g).map(Number), lines.filter(l => l.outcome === 'AfterClose').length], [heard, 2]);
+    }
+  } finally { await srv.close(); }
 });

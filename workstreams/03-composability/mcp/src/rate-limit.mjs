@@ -4,8 +4,8 @@
 // older per-address limiter clears the whole table at 10 000 addresses; it is left as it was, see PUBLIC-EXPOSURE.md).
 //
 // TokenBuckets: `burst` calls at once, then one every `everySecs` per key (the same shape as http.mjs and server.mjs).
-// `giveBack` returns what a caller took for something that did not count (never above the burst); `left` and `wait` only
-// look.
+// `giveBack` returns what a caller took for something that did not count (never above the burst); `drain` counts something
+// that has happened already; `left` and `wait` only look.
 // DailyQuota: at most `perDay` units per key per UTC day.
 // Both take a `cost` (whole units ≥ 1): a heavier tool spends more of the allowance.
 
@@ -57,6 +57,13 @@ export class TokenBuckets {
   /** What `key` could spend now, and the seconds until it could spend `cost` (0: now). Nothing is spent or remembered. */
   left(key) { return this.#now(key).tokens; }
   wait(key, cost = 1) { return this.#wait(this.#now(key), unitCost(cost)); }
+
+  /** Takes `cost` from `key`, or what there is of it: whoever goes on gets nothing back meanwhile. */
+  drain(key, cost = 1) {
+    const b = this.#now(key);
+    b.tokens = Math.max(0, b.tokens - unitCost(cost));
+    this.keys.set(key, b);
+  }
 
   /** Returns `cost` to `key`, never above the burst (a forgotten key has it all already). */
   giveBack(key, cost = 1) {

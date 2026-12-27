@@ -25,6 +25,7 @@ import http from 'node:http';
 import { mkdtempSync, readFileSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { KeyRing, newKey, parseKeyFile, writeKeyFile, KeyFileError } from '../src/api-keys.mjs';
@@ -419,8 +420,7 @@ test('V13 one key over its own rate cannot drain the global bucket for other key
   const call = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_world_season', arguments: {} } };
   const send = async token => {
     const buf = Buffer.from(JSON.stringify(call));
-    const req = { method: 'POST', url: PUBLIC_PATH, headers: { host: '127.0.0.1:41641', authorization: `Bearer ${token}` }, socket: { remoteAddress: '127.0.0.1' },
-      async *[Symbol.asyncIterator]() { yield buf; } };
+    const req = Object.assign(Readable.from([buf]), { method: 'POST', url: PUBLIC_PATH, headers: { host: '127.0.0.1:41641', authorization: `Bearer ${token}` }, socket: { remoteAddress: '127.0.0.1' } });
     const res = { status: 0, body: '', writeHead(s) { res.status = s; }, end(c) { res.body += c ?? ''; }, setHeader() {}, once() {}, on() {} };
     await h(req, res);
     return res;
