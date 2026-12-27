@@ -121,8 +121,10 @@ export const FRONTIER_DEFAULTS = Object.freeze({
   sponsorJoinPerGuest: null,
   sponsorJoinRequireGuest: false,
   sponsorJoinDayOffsetMinutes: null,
-  /** item25-1-village: the player's first village too, once per wallet / guest key, in the same daily caps. Needs --sponsor-join. */
+  /** item25-1-village: the player's first village too, in the same daily caps, until the wallet has had one. Needs --sponsor-join. */
   sponsorFirstVillage: false,
+  /** launch lane 2: how many requests for it are paid for in all while the wallet holds nothing (null: join-sponsor.mjs; 1: only the first). */
+  sponsorVillageTries: null,
   /** item25-actions: the relay also pays the FEE of the device session key's acts (same book and SOL cap). Off by default. */
   sponsorActs: false,
   sponsorActsDailyCount: null,
@@ -285,6 +287,7 @@ export function loadFrontierConfig(argv = [], env = {}) {
     sponsorJoinRequireGuest: flags.sponsorJoinRequireGuest === true || env.FRONTIER_SPONSOR_JOIN_REQUIRE_GUEST === '1' || d.sponsorJoinRequireGuest,
     sponsorJoinDayOffsetMinutes: optNum(pick('sponsor-join-day-offset-min', 'FRONTIER_SPONSOR_JOIN_DAY_OFFSET_MIN', d.sponsorJoinDayOffsetMinutes)),
     sponsorFirstVillage: flags.sponsorFirstVillage === true || env.FRONTIER_SPONSOR_FIRST_VILLAGE === '1' || d.sponsorFirstVillage,
+    sponsorVillageTries: optNum(pick('sponsor-village-tries', 'FRONTIER_SPONSOR_VILLAGE_TRIES', d.sponsorVillageTries)),
     sponsorActs: flags.sponsorActs === true || env.FRONTIER_SPONSOR_ACTS === '1' || d.sponsorActs,
     sponsorActsDailyCount: optNum(pick('sponsor-acts-daily-count', 'FRONTIER_SPONSOR_ACTS_DAILY_COUNT', d.sponsorActsDailyCount)),
     sponsorActsPerWallet: optNum(pick('sponsor-acts-per-wallet', 'FRONTIER_SPONSOR_ACTS_PER_WALLET', d.sponsorActsPerWallet)),
@@ -426,10 +429,10 @@ export function validateRelayRecords(state, { prize = false } = {}) {
       || (state.claimPending != null && !isObject(state.claimPending))) {
     throw new Error('relay quota/invite/faucet records or claim records are invalid; refusing resume');
   }
+  const counts = o => isObject(o) && Object.entries(o).every(([k, v]) => k.length >= 1 && k.length <= 64 && Number.isSafeInteger(v) && v > 0);
   // item25-1: the sponsored-Join day ledger (optional; join-sponsor.mjs)
   if (state.sponsorJoin != null) {
     const j = state.sponsorJoin;
-    const counts = o => isObject(o) && Object.entries(o).every(([k, v]) => k.length >= 1 && k.length <= 64 && Number.isSafeInteger(v) && v > 0);
     if (!isObject(j) || typeof j.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(j.day) || !nonnegative(j.count) || !nonnegative(j.lamports)
         || !counts(j.wallets) || !counts(j.ips) || !counts(j.guests)
         // (the fair shares: what networks and providers had, and the rooms kept for villages; absent in older files)
@@ -448,11 +451,16 @@ export function validateRelayRecords(state, { prize = false } = {}) {
       throw new Error('relay sponsored-act record is invalid; refusing resume');
     }
   }
-  // item25-1-village: the wallets and guest keys that ever had their one operator-paid first village (key → the day)
+  // item25-1-village: the wallets and guest keys that ever asked for their one operator-paid first village (key → the day), and
+  // how many times, from the second time on (key → the number; absent in older files)
   if (state.sponsorVillageDone != null) {
     const v = state.sponsorVillageDone;
     const days = o => isObject(o) && Object.entries(o).every(([k, d]) => k.length >= 1 && k.length <= 64 && typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d));
     if (!isObject(v) || !days(v.wallets) || !days(v.guests)) throw new Error('relay sponsored first-village record is invalid; refusing resume');
+  }
+  if (state.sponsorVillageTries != null) {
+    const v = state.sponsorVillageTries;
+    if (!isObject(v) || !counts(v.wallets) || !counts(v.guests)) throw new Error('relay sponsored first-village requests record is invalid; refusing resume');
   }
   for (const [key, attempt] of Object.entries(state.relayPending)) {
     const validReplayKey = key.startsWith('sig:') ? signature64(key.slice(4)) : /^msg:[0-9a-f]{64}$/.test(key);
