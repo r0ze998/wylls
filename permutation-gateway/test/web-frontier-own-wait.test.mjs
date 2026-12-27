@@ -198,9 +198,14 @@ test('after a lost draw the card says what happened and how it goes on, and its 
 
 test('while a request waits for its draw its view no longer promises that the page asks again by itself, where only a press does', async t => {
   await loadAgainTexts(); const pays = againTexts.pays; t.after(() => { againTexts.pays = pays; setLang('ja'); }); againTexts.pays = () => ({ via: 'relay' });
-  const at = tries => String(render({ ...base, devnetPlay: { relay: 'x', sponsoredVillage: true, villageTries: tries }, guest: true, land: { stage: 'ticket', ticket: { sites: [{ p: -128, q: 66, site: 10 }], next: 0, bell: 6 } }, citizen: { faction: 2, flags: 1 }, session: null, nowBell: 6 }));
+  const at = (tries, landRec) => String(render({ ...base, devnetPlay: { relay: 'x', sponsoredVillage: true, villageTries: tries }, guest: true, land: { stage: 'ticket', ticket: { sites: [{ p: -128, q: 66, site: 10 }], next: 0, bell: 6 } }, citizen: { faction: 2, flags: 1 }, session: null, nowBell: 6, landRec }));
   assert.match(at(3), /場所を得られなかった時は、もう一度、無料で申し込めます（全部で3回まで）。/); assert.doesNotMatch(at(3), /自動でもう一度/); assert.match(at(undefined), /場所を得られなければ、自動でもう一度申し込みます。/);
   setLang('en'); assert.match(at(3), /If you get none of them, you can ask again for free \(3 times in all\)\./); assert.doesNotMatch(at(3), /automatically\.|[぀-ヿ]/);
+  // the page saw the one before lose its draw (the second and the third request's card): the line says how that ended, and no more
+  for (const [l, ended, itself, sent] of [['ja', 'ターン 5：前の申し込みは場所を得られずに終わりました。', '空いた場所に、村の申し込みを自動でもう一度出します。', '新しい村の申し込みを自動で出しました。'], ['en', 'Turn 5: your last request did not win a site.', 'A new village request for a free site is sent automatically.', 'A new village request was sent automatically.']]) {
+    setLang(l); const line = (tries, refiled = false) => /<p class="callout">(.*?)<\/p>/s.exec(at(tries, { landEnd: { why: 'ended', bell: 5, refiled } }))[1].trim();
+    assert.deepEqual([line(3), line(undefined), line(3, true)], [ended, `${ended} ${itself}`, `${ended} ${sent}`]); assert.doesNotMatch(at(3, { landEnd: { why: 'ended', bell: 5, refiled: false } }), /自動で(もう一度|出)|automatically\./);
+  }
 });
 
 test('when the card of a lost draw has something new to say it stands with its button in sight: no further down than that takes, not past the heading for the button\'s edge alone, never past the words', async t => {

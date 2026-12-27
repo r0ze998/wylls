@@ -594,25 +594,28 @@ test('all the free requests used: the number is the gateway\'s; for a player wit
 /**
  * A press that finds the note of a request sent earlier (confirmHome, from the note to the place that is chosen) → what it did: 'goes on' (to
  * ask again), 'waits' (for the request to show), 'known' (it shows), or the error's code. `slot`: where the chain wrote the player's record last, as
- * the herald names it; `tx`: what the gateway says of the signature; `texts`: what has come of the page's later parts.
+ * the herald names it; `tx`: what the gateway says of the signature; `texts`: what has come of the page's later parts. `followed`: how often the
+ * page then asked for it as it always did (`track`, a minute).
  */
 async function pressAgain({ note = { kind: 'FileTicket', signature: 'sig', via: 'relay' }, stage = 'joined', slot = 900, tx = { ok: true, state: 'landed', slot: 500 }, lane = null, texts = againTexts } = {}) {
-  const FS = { wallet: { address: 'me' }, citizen: { flags: 1 }, holdings: [], land: { stage }, homeGrant: null, homeChoice: {} }, did = [], asked = [];
+  const FS = { wallet: { address: 'me' }, citizen: { flags: 1 }, holdings: [], land: { stage }, homeGrant: null, homeChoice: {} }, did = [], asked = []; let followed = 0;
   againTexts.meRead(FS, { citizen: FS.citizen, record: { citizen: { slot } } }, 'joined');
   const nothing = () => null, saved = { pending: note };
   const end = await run('    const saved = readHome();', '    let site = run.choice.selected;', 'return (async () => {', "\nreturn 'goes on'; })();", { FS, readHome: () => saved, againTexts: texts, io: { txStatus: async sig => { asked.push(sig); if (tx instanceof Error) throw tx; return tx; } },
     playLane: () => lane, localAct: { localActScope: () => 'scope', recheckLocalPending: async () => ({ state: 'landed', slot: 500 }) }, localActScopeNow: () => 'scope', localActLedger: null, L: s => s.join(''), pending: nothing, refresh: async () => {}, mine: () => true,
-    error: code => { did.push(code); }, notShown: what => { did.push(`no ${what} shown`); }, ticketShown: () => FS.land.stage === 'ticket', waitForOwn: async (_, { what }) => { did.push(`waits for ${what}`); return false; }, saveHomePatch: p => { did.push(p); }, tx: { track: async () => ({ ok: tx?.state === 'landed', state: tx?.state ?? 'unknown' }) }, run: { choice: { selected: null } } });
-  return { end: end ?? null, did, asked, left: saved.pending };
+    error: code => { did.push(code); }, notShown: what => { did.push(`no ${what} shown`); }, ticketShown: () => FS.land.stage === 'ticket', waitForOwn: async (_, { what }) => { did.push(`waits for ${what}`); return false; }, saveHomePatch: p => { did.push(p); }, tx: { track: async () => { followed++; return { ok: tx?.state === 'landed', state: tx?.ok ? tx.state : 'unqueryable' }; } }, run: { choice: { selected: null } } });
+  return { end: end ?? null, did, asked, followed, left: saved.pending };
 }
 
 test('a press that finds the note of a request whose draw was lost while the page was closed (or the phone asleep) asks again; it waited three minutes, at every press, for a request that was over', async () => {
   await loadAgainTexts();
-  const over = { end: 'goes on', did: [], asked: ['sig'], left: null }, waits = r => { assert.equal(r.end, null); assert.deepEqual(r.did, ['waits for ticket', 'no ticket shown']); assert.ok(r.left); };
+  const over = { end: 'goes on', did: [], asked: ['sig'], followed: 0, left: null }, waits = r => { assert.equal(r.end, null); assert.deepEqual(r.did, ['waits for ticket', 'no ticket shown']); assert.ok(r.left); };
   assert.deepEqual(await pressAgain(), over); assert.deepEqual(await pressAgain({ slot: 500 }), over, 'the record is as new as the request');
   // the record is older than the request (the herald lags), or nobody can say in which slot that landed: it is waited for, as before
   waits(await pressAgain({ slot: 499 })); waits(await pressAgain({ slot: null })); waits(await pressAgain({ tx: { ok: true, state: 'landed' } }));
-  for (const tx of [{ ok: true, state: 'unknown' }, { ok: true, state: 'unknown', slot: null }, { ok: false, code: 'network' }, new Error('x'), null]) { const r = await pressAgain({ tx }); assert.deepEqual([r.end, r.did, !!r.left], [null, ['PendingHome'], true], JSON.stringify(tx)); }
+  for (const tx of [{ ok: false, code: 'network' }, new Error('x'), null]) { const r = await pressAgain({ tx }); assert.deepEqual([r.end, r.did, !!r.left], [null, ['PendingHome'], true], JSON.stringify(tx)); }
+  // the gateway cannot say yet: it is not taken for over, and is asked for as before
+  for (const tx of [{ ok: true, state: 'unknown' }, { ok: true, state: 'unknown', slot: null }]) { const r = await pressAgain({ tx }); assert.deepEqual([r.asked, r.followed, !!r.left], [['sig'], 1, true], JSON.stringify(tx)); }
   // it still shows, or it is no request: nobody is asked, and nothing is changed
   const shows = await pressAgain({ stage: 'ticket' }); assert.deepEqual([shows.end, shows.did, shows.asked], [null, [{ pending: null }], []]);
   for (const kind of ['PlaceHome', 'Join']) assert.deepEqual((await pressAgain({ note: { kind, signature: 'sig', via: 'relay' } })).asked, []);

@@ -276,7 +276,8 @@ function endLine(FS) {
     lost: () => L`ターン ${fmtNum(e.bell)}：村を失いました。`,
     ended: () => L`ターン ${fmtNum(e.bell)}：前の申し込みは場所を得られずに終わりました。` }[e.why];
   // once the new request has left, the line says so in the past (re-check 7)
-  return t ? html`<p class="callout">${t()} ${e.refiled ? L`新しい村の申し込みを自動で出しました。` : L`空いた場所に、村の申し込みを自動でもう一度出します。`}</p>` : '';
+  // (launch-lane3, 2026-12-27: where only a press asks again, fagain-text.mjs `ifNone`, no request leaves by itself: the line says how the last one ended, no more)
+  return t ? html`<p class="callout">${t()} ${e.refiled ? L`新しい村の申し込みを自動で出しました。` : againTexts.ifNone?.(FS) ? '' : L`空いた場所に、村の申し込みを自動でもう一度出します。`}</p>` : '';
 }
 
 /**
