@@ -776,6 +776,13 @@ pub async fn run(c: Ctx<'_>) -> Value {
     r.lock().airdrop(&payer.pubkey(), 50 * SOL).unwrap();
 
     // 1. Declared: the map grown to the rim.
+    // (Not in the middle of a fold of keeper A's: one whose part 0 read the shards before the first home was placed, and
+    //  whose part 1 lands after this patch, writes `wedge_occupied` = 0 over it. No wedge is at θ then, and the program
+    //  refuses ring 129, Capacity. Every fold that begins from here on counts that home.)
+    r.run_until(1.0, 240, "keeper A ends the fold it is in", |r| {
+        r.data(&a.frontier()).is_some_and(|d| d[FR::FOLD_PART] == 0)
+    })
+    .await;
     let rs3 = r
         .lock()
         .account(&adr(ctx.ring_seed(cq.heartland_max_ring as u16)))
