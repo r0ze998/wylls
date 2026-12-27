@@ -31,6 +31,8 @@ import { TECHS } from '../../../../permutation-server/web/frontier/flocalplay-re
 import { RESOURCE } from '../../../../permutation-server/web/frontier/fplots.mjs';
 import { STRUCTURE_KIND } from '../../../../permutation-server/web/frontier/herald.mjs';
 import { DIRECTIONS } from '../../../../permutation-server/web/frontier/fgeo.mjs';
+import { RULES as MARCH, staminaAt } from '../../../../permutation-server/web/frontier/fmarch.mjs';
+import { MAX_PATH_STEPS, MAX_PATH_PROVINCES, FLAT_HEX_SECS, ROUGH_HEX_SECS, ROAD_BPS, BPS_ONE } from '../../../../permutation-server/web/frontier/fcaravan.mjs';
 
 const { PUBLIC_TOOLS, WORLD_TOOLS, PublicReader, MAX_RESULT_BYTES } = publicTools;
 const GENESIS = 1_800_000_000;
@@ -118,6 +120,8 @@ test('F2 the guide\'s names and numbers are the game\'s own tables', () => {
   const preset = readFileSync(new URL('../../../../frontier-abi/src/v2/presets.rs', import.meta.url), 'utf8'), fast = name => Number(new RegExp(`${name} = (\\d+);`).exec(preset)[1]);
   assert.deepEqual([fast('KEEP_BELLS_FAST: u16'), fast('q.base.min_lead'), fast('STARTER_HOST_FAST: u16')], [36, 1, 500]);
   has(R.note, 'require 36 turns', 'in the next turn', '500 Spearmen'); has(GUIDE.start.firstMoves.join(' '), '500 Spearmen');
+  has(R.march, `holds ${MARCH.STAMINA_CAP} at most and gains ${staminaAt({ staminaBell: 0, staminaValue: 0 }, 1)} per turn`, `At most ${MAX_PATH_STEPS} tiles through ${MAX_PATH_PROVINCES} provinces`, `A tile takes ${FLAT_HEX_SECS / 60} minutes, ${ROUGH_HEX_SECS / 60} in forest or hills`);
+  assert.equal(ROAD_BPS * 2, BPS_ONE); has(R.march, 'half of that for mounted units, half on roads'); has(R.goals, '(beyond ring 128) for a day', 'The first two need SOL', 'only where the operator pays for marches');
   assert.doesNotMatch(JSON.stringify(GUIDE), /World 4|season S1|devnet/, 'no single world is named: the next one is told the same');
 });
 
