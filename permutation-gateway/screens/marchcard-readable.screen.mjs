@@ -6,8 +6,10 @@
 // sight, a camp that sits out, a retreat ratio, the sending steps, not sent, and the two waiting feet (local test world, devnet).
 // Measured: nothing is cut, runs out of the sheet or lies over other words; no word is on two lines; words stand out from
 // their ground (4.5:1); keys are large enough; every line and key can be brought clear of the bars; the main key is in
-// sight without scrolling. Muted; the seal is never pressed, nothing is sent. Not run in CI. (The plain order and the
-// marches: march-readable.screen.mjs; every answer of the forecast: forecast-readable.screen.mjs.)
+// sight without scrolling. And in small and low windows every key stands still while the forecast and its words over the keys
+// come and go, from the first draw on, and those words are not cut (2026-12-28). Muted; the seal is never pressed, nothing is
+// sent. Not run in CI. (The plain order and the marches: march-readable.screen.mjs; every answer of the forecast:
+// forecast-readable.screen.mjs.)
 //   PORT=<port> (default: any free one)   SHOTS=<directory for pictures and measurements>
 //   HUD_FILE=<another marchcard.mjs to try instead: main's before this task shows the faults>
 import { describe, test, before, after } from 'node:test';
@@ -150,6 +152,23 @@ function measure(min) {
   return { out: [...new Set(out)], broken: [...new Set(broken)], room, low, keys: sizes, text: root.innerText };
 }
 
+/** Before there is a forecast, with one, while the next is made and with that one: where the order's keys stand, and whether the words over them (what the attack would leave) are whole. */
+async function stand() {
+  const { FS, invalidate } = await import('/frontier/fstate.mjs'), c = FS.compose, made = c.forecast, out = {}, seen = e => !!e?.getClientRects().length;
+  for (const [name, f] of [['first', null], ['made', made], ['being made', { key: 'another order' }], ['made again', made]]) {
+    Object.defineProperty(c, 'forecast', { configurable: true, enumerable: true, get: () => f, set() {} });
+    // (the first order of a visit: the page has not yet looked where the outlook's words stand)
+    if (name === 'first') delete document.getElementById('panel').dataset.low;
+    invalidate('panel'); for (let i = 0; i < 8; i++) await new Promise(r => requestAnimationFrame(r));
+    const keys = [...document.querySelectorAll('#panel-body .order-acts button')].filter(seen), foot = document.querySelector('.order-foot').getBoundingClientRect(), top = keys[0].getBoundingClientRect().top;
+    const words = [...document.querySelectorAll('.order-foot :is(.order-left, .os-left)')].filter(seen).flatMap(e => [...e.children]).map(e => e.getBoundingClientRect());
+    out[name] = { keys: keys.map(b => { const r = b.getBoundingClientRect(); return [b.dataset.act, ...[r.left, r.top, r.width, r.height].map(Math.round)].join(' '); }), words: words.length, whole: words.every(r => r.bottom < top + 2 && r.right < foot.right + 1) };
+  }
+  Object.defineProperty(c, 'forecast', { configurable: true, enumerable: true, writable: true, value: made }); return out;
+}
+/** Windows too low for the outlook: phones held sideways, with their browser's bars and without; a small one; a folded sheet. `true`: the words over the keys have their room there; 'devnet': in World 4's foot only (this world's plain order cannot be sent, and on the small phone the reason stands above its words, where they had their place). */
+const LOW = [[480, 320], [653, 280], [667, 331, true], [667, 375, true], [760, 304], [812, 331, true], [844, 340, true], [844, 390, true], [320, 480, 'devnet'], [375, 667, true]];
+
 // (each view's states in three parts, looked at side by side: each part has its own page, and the server only answers reads)
 describe('the sealed order card', { concurrency: 12 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) for (const k of [0, 1, 2]) test(`${name}, ${lang}, part ${k + 1} of 3`, { timeout: 600_000 }, async () => {
   const phone = min === 44, ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
@@ -188,6 +207,18 @@ describe('the sealed order card', { concurrency: 12 }, () => { for (const [name,
         all[id] = await page.evaluate(measure, min);
         assert.ok(await page.locator(`#panel-body ${STATES[state]}`).count(), `${id}: the state still stands`);
       }
+    }
+    // (the words come and go with every forecast: the keys stepped up to 54 px with them, and a press meant for "Cancel" sent the order. The plain order and World 4's three keys)
+    if (phone && k === 0) for (const [w, h, fits] of LOW) for (const foot of ['order', 'devnet']) for (const at of w > 759 ? ['drawer'] : h > 480 ? ['peek'] : ['half', 'full']) {
+      await page.setViewportSize({ width: w, height: h }); await page.evaluate(put, foot); if (at !== 'drawer') await sheet(at); await page.waitForTimeout(350);
+      const { made, ...others } = await page.evaluate(stand), id = `${w} x ${h}, ${at}, ${foot}`; assert.equal(made.keys.length, foot === 'order' ? 2 : 3, id); assert.equal(made.words, 3, `${id}: the foot says what the attack would leave, and the word for it`);
+      if (fits === true || fits === foot) assert.deepEqual([made.whole, others['made again'].whole], [true, true], `${id}: its words are whole`);
+      for (const [when, x] of Object.entries(others)) assert.deepEqual(x.keys, made.keys, `${id}: the keys where they stand with the words, ${when}`);
+    }
+    // (World 4's long rule under the words: in a drawer lower than its lines the words' second line lay over it)
+    if (!phone && k === 0) for (const [w, h] of [[1024, 600], [1280, 600], [1366, 657]]) {
+      await page.setViewportSize({ width: w, height: h }); await page.evaluate(put, 'devnet'); await page.waitForTimeout(350);
+      assert.deepEqual((await page.evaluate(measure, min)).out.filter(x => x.startsWith('words over words')), [], `${w} x ${h}`);
     }
     if (SHOTS) await writeFile(`${SHOTS}/${name}-${lang}-${k + 1}.json`, JSON.stringify(all, null, 1));
     assert.deepEqual([errors, posts], [[], []]);
