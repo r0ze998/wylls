@@ -903,7 +903,7 @@ test('A41 a first village whose place another player took a moment ago: nothing 
     if (n === 3) { b.close(); b = g.bridge(p); }   // (also for a client that starts again)
     const o = await tell(b, 'play_options'), at = g.clock.t; assert.deepEqual([o.turn, o.canActNow, o.options.some(x => x.held), tried.includes(o.suggested)], [turn, true, false, false], JSON.stringify(o)); tried.push(o.suggested);
     g.says = placeTaken; const r = await tell(b, 'play_act', { choice: 'suggested' });
-    assert.deepEqual([r.order, r.outcome, r.sent, r.code, r.until, r.askAgainInSecs], ['PlaceHome', 'refused', false, 'TicketState', iso(at + 20), 20], JSON.stringify(r)); assert.match(r.next, /another village took this place.*in this same turn/i);
+    assert.deepEqual([r.order, r.outcome, r.sent, r.code, r.until, r.askAgainInSecs], ['PlaceHome', 'refused', false, 'TicketState', iso(at + 20), 20], JSON.stringify(r)); assert.match(r.next, /not free any more: another village took it.*in this same turn/i);
     assert.equal((await tell(b, 'play_status')).lastOrders[0].state, 'not-sent'); g.clock.t += 20;
   }
   g.says = sentSomewhere; const next = (await tell(b, 'play_options')).suggested; assert.ok(!tried.includes(next)); assert.equal((await tell(b, 'play_act', { choice: next })).outcome, 'unknown'); assert.equal(g.handed.length, 6);

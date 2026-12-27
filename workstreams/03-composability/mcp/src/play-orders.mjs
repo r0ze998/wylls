@@ -6,6 +6,7 @@
 // KEY-FREE, and nothing here is asked of anybody.
 import { enterWorld, openLines, OPEN_STATES, OPEN_LINE_MS } from '../../../13-citizens/resident/local/journal.mjs';
 import { MARCH_ORDER } from '../../../13-citizens/resident/local/war.mjs';
+import { FIRST_VILLAGE_ORDERS } from '../../../13-citizens/resident/devnet/transport.mjs';
 
 /** What landed is in the world's record within that many seconds, as a rule: look again then. */
 export const LOOK_AGAIN_SECS = 30;
@@ -18,9 +19,13 @@ export const isFirst = line => ['join', 'home'].includes(line?.kind);
 export const UNHEARD_MS = 600_000;
 
 const hasEntered = obs => obs.joined === true;
-/** Whether the world itself shows that the order of a journal line landed: the player is in, or its first village stands there. */
-export const shows = (line, obs) => (line?.kind === 'join' && hasEntered(obs))
-  || (line?.order === 'PlaceHome' && !!obs.holding && ['p', 'q', 'site'].every(k => Number(line.fields?.[k]) === Number(obs.holding[k])));
+/** The places that a first village's order names: one that is given at once (PlaceHome), or up to three that are asked for (FileTicket). */
+const placesIn = line => (line?.order === 'PlaceHome' ? [line.fields] : line?.order === 'FileTicket' ? line.fields?.sites ?? [] : []);
+/** The player has asked for a first village, and that is not decided yet: the world's own record says so. */
+const hasAsked = obs => obs.landStage === 'ticket';
+/** Whether the world itself shows that the order of a journal line landed: the player is in, or its first village stands there, or is asked for. */
+export const shows = (line, obs) => (line?.kind === 'join' && hasEntered(obs)) || (line?.order === 'FileTicket' && hasAsked(obs))
+  || (!!obs.holding && placesIn(line).some(at => ['p', 'q', 'site'].every(k => Number(at?.[k]) === Number(obs.holding[k]))));
 
 /**
  * The player's state `st` as an order finds it that somebody asks for now (changed in place, with the observation `obs`):
@@ -29,7 +34,9 @@ export const shows = (line, obs) => (line?.kind === 'join' && hasEntered(obs))
  *   * an entry has used up no turn. The world counts none as the turn's order, and the runner leaves the turn open after one that
  *     landed at once: so is it after one that is seen to have landed later. (It is a player's first order: nothing else went before);
  *   * nor have tries that never left. A resident that decides by itself lets a turn go after three of them; here somebody asked,
- *     and what kept the order back has its own wait.
+ *     and what kept the order back has its own wait;
+ *   * a place for a first village that was tried comes after the others, and again once every free one was tried: beside the
+ *     newcomers a nation has few of them. (What holds back an order that was refused stays as it is.)
  */
 export function asItIs(st, obs) {
   enterWorld(st, `${obs.seasonId}:${obs.genesisTs}`);   // (the runner's own word for a world)
@@ -41,15 +48,23 @@ export function asItIs(st, obs) {
     if (lost && !its.some(l => l.state === 'landed' || OPEN_STATES.includes(l.state))) lost.state = 'landed';
   }
   if (hasEntered(obs) && lines.every(l => l.kind === 'join')) st.lastActBell = -1;
+  if (obs.homes?.length && obs.homes.every(x => st.triedHomes?.includes(`${x.p},${x.q},${x.site}`))) st.triedHomes = [];   // (brain.mjs homeSiteKey)
   return st;
 }
 
-/** An entry or a first village that landed and that the world's record does not show yet, in words; null when there is none. */
+/** An entry, a first village or a request for one that landed and that the world's record does not show yet, in words; null when there is none. (What became of a request is told from the second turn after its own on: 13-citizens brain.mjs TICKET_DECIDED_BELLS.) */
 export function notShownYet(st, obs) {
   const l = Object.values(st.journal).find(x => x.state === 'landed' && obs.bell - x.bell < LATE_TURNS
-    && ((x.kind === 'join' && !hasEntered(obs)) || (x.order === 'PlaceHome' && hasEntered(obs) && !obs.holding)));
+    && ((x.kind === 'join' && !hasEntered(obs)) || (FIRST_VILLAGE_ORDERS.includes(x.order) && hasEntered(obs) && !obs.holding && !hasAsked(obs))));
   if (!l) return null;
-  return `${l.kind === 'join' ? 'your entry landed' : 'your first village was founded'} in turn ${l.bell}; the world's record does not show it yet: look again in half a minute`;
+  return `${l.kind === 'join' ? 'your entry landed' : l.order === 'FileTicket' ? 'your request for a first village landed' : 'your first village was founded'} in turn ${l.bell}; the world's record ${l.order === 'FileTicket' ? 'shows neither the request nor a village now' : 'does not show it yet'}: look again in half a minute`;
+}
+
+/** A request for a first village that was decided, and this player has none: what that means; null when there is no such request, or a later order. */
+export function lostRequest(st, obs) {
+  const l = Object.values(st.journal).findLast(isFirst);
+  if (l?.order !== 'FileTicket' || l.state !== 'landed' || !hasEntered(obs) || obs.holding || obs.landStage !== 'joined' || obs.bell - l.bell < LATE_TURNS) return null;
+  return `your request of turn ${l.bell} ended without a village: as a rule others asked for the same places, and the draw went to them. Another place can be asked for. The operator pays one first village for each player, though, and may count this one: then it says SponsorVillageUsed`;
 }
 
 /** An entry or a first village that can land no more, and of which the chain, asked just now, said nothing: why no order goes yet; null when there is none. */
@@ -70,38 +85,44 @@ export function entryNext(outcome, taken = false) {
   return {};
 }
 
-/** What comes after a first village that may have left (`taken`: the relay took it), and when to look; nothing after another answer. */
-export function villageNext(outcome, taken = false) {
+/**
+ * What comes after a first village that may have left (`taken`: the relay took it), and when to look; nothing after another answer. One that was asked for is decided later:
+ * `decidedIn`, in about so many seconds.
+ */
+export function villageNext(outcome, taken = false, decidedIn = null) {
+  if (outcome === 'landed' && decidedIn !== null) return { next: `Your request is in. It is decided in about ${Math.max(1, Math.ceil(decidedIn / 60))} minutes. Where others asked for the same places a draw decides, and a request can end without a village. play_status shows "village" once yours stands.`, askAgainInSecs: LOOK_AGAIN_SECS };
   if (outcome !== 'unknown') return {};
   return { next: `${taken ? 'The operator\'s relay took it, and the chain has not confirmed it yet' : 'Whether it left is not known yet'}: play_status shows "village" once it stands. No other order goes before that is known.`, askAgainInSecs: LOOK_AGAIN_SECS };
 }
 
 /** The operator's word that it has counted a first village for this player already, as long as the world shows none, and what that means; null when it said no such thing, or when the village stands. */
 export function oneVillage(st, obs) {
-  if (obs.holding || !['SponsorVillageUsed', 'SponsorVillageGuestUsed'].includes(st.failures.PlaceHome?.code)) return null;
-  return 'The operator pays one first village for each player, and has counted yours already. If it stands, play_status shows it within a minute or two. If it failed on the chain, this player gets no other one from the operator. A new player can begin: this bridge, started with another --dir, enters anew (within the operator\'s limits of the day).';
+  if (obs.holding || hasAsked(obs) || !FIRST_VILLAGE_ORDERS.some(o => ['SponsorVillageUsed', 'SponsorVillageGuestUsed'].includes(st.failures[o]?.code))) return null;
+  return 'The operator pays one first village for each player, and has counted yours already. If it stands, play_status shows it within a minute or two. If it failed on the chain, or was asked for and went to others, this player gets no other one from the operator. A new player can begin: this bridge, started with another --dir, enters anew (within the operator\'s limits of the day).';
 }
 
 /** The program's word on a first village whose place is not free any more (permutation-frontier proc/citizen.rs `home_site`). The gateway hears it in its simulation: nothing is sent. */
 const PLACE_GONE = 'TicketState';
 /**
- * A first village that was refused because another player took its place a moment ago (the world's record shows a village some seconds late, and two newcomers of one
- * nation are shown the same place first). A resident lets such a turn go, and more turns after it; the page goes on to the next free place (controller.mjs
+ * A first village that was refused because its place is not free any more: another player took it a moment ago (the world's record shows a village some seconds late), or somebody's
+ * request in the same province is not decided yet (none is given at once there before that: the next look asks for one). A resident lets such a turn go, and more turns after it; the page goes on to the next free place (controller.mjs
  * `homeSiteTaken`), and so may this player: its own place among the day's first villages is kept for ten minutes only. The place that was tried is not offered again.
  * (Both left in the same second: one fails on the chain. That turn is over; once, the next place can go in the turn after it. The operator's
  * book counts the failed one, though: permutation-gateway relay-attempts.mjs. So it may refuse the next: `oneVillage`.)
  * Changes `st`; `before`: its `lastActBell` before this order. → what the player is told; null for any other order or answer.
  */
 export function placeGone(st, { order, outcome, bell }, code = null, before = null) {
-  const line = st.journal[`b${bell}`], hold = st.failures.PlaceHome;
-  if (order !== 'PlaceHome' || !line || !hold) return null;
+  const line = st.journal[`b${bell}`], hold = st.failures[order];
+  if (!FIRST_VILLAGE_ORDERS.includes(order) || !line || !hold) return null;
   if (outcome === 'failed' && hold.count === 1) {
     hold.until = bell;
-    return { next: 'It failed on the chain: as a rule another village took this place in the same second. Another free place can be asked for in the next turn. The operator pays one first village for each player, though, and may count this one: then it says SponsorVillageUsed.' };
+    return { next: `It failed on the chain${order === 'PlaceHome' ? ': as a rule another village took this place in the same second' : ''}. Another free place can be asked for in the next turn. The operator pays one first village for each player, though, and may count this one: then it says SponsorVillageUsed.` };
   }
   if (outcome !== 'refused' || code !== PLACE_GONE) return null;
+  // (the program refuses no request because of its places: it has one of this player's already, or a village, and the world's record is late)
+  if (order === 'FileTicket') return { next: 'The world has a request of yours already, or a village: play_status shows it in a minute or two.' };
   line.state = 'not-sent'; st.lastActBell = before; st.day.acts -= 1; delete st.failures.PlaceHome;
-  return { next: 'Another village took this place a moment ago. Nothing was used up: look again (play_options) and choose the next free place, in this same turn.' };
+  return { next: 'This place is not free any more: another village took it a moment ago, or a request in its province is being decided. Nothing was used up: look again (play_options) and choose the next free place, in this same turn.' };
 }
 
 /**
