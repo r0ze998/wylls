@@ -8,9 +8,9 @@ import { createPacedRpc, paceOf, rpcOnce, RpcBusy, RPC_PACE, RPC_PUBLIC_PACE } f
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 /**
  * A clock moved by hand, and an RPC that answers after 100 ms and allows `allow` calls of one method (and `allowAll` in all) per
- * 10 s window. `all`: it says the whole address is over; `vague`: it does not say what is. `w.mute(method, params)`: no answer.
+ * window of `per` ms. `all`: it says the whole address is over; `vague`: it does not say what is. `w.mute(method, params)`: no answer.
  */
-function world({ allow = Infinity, allowAll = Infinity, all = false, vague = false, pace = {} } = {}) {
+function world({ allow = Infinity, allowAll = Infinity, per = 10_000, all = false, vague = false, pace = {} } = {}) {
   const w = { t: 1_000_000, timers: [], calls: [], fail: null, seen: {}, win: -1, refused: 0, mute: null };
   const later = (f, ms) => { const x = { at: w.t + ms, f }; w.timers.push(x); return () => { x.f = null; }; };
   w.pass = async ms => {
@@ -25,12 +25,12 @@ function world({ allow = Infinity, allowAll = Infinity, all = false, vague = fal
   };
   const call = (method, params, opts) => {
     w.calls.push({ method, params, t: w.t, opts });
-    const win = Math.floor(w.t / 10_000); if (win !== w.win) { w.win = win; w.seen = {}; }
+    const win = Math.floor(w.t / per); if (win !== w.win) { w.win = win; w.seen = {}; }
     if (w.mute?.(method, params)) return new Promise((ok, no) => later(() => no(new Error('timeout')), opts.timeoutMs));
     const n = w.seen[method] = (w.seen[method] ?? 0) + 1, whole = (w.seen.all = (w.seen.all ?? 0) + 1) > allowAll;
     return new Promise((ok, no) => later(() => {
       if (w.fail) return no(w.fail);
-      if (n > allow || whole) { w.refused++; return no(Object.assign(new Error('429'), { limited: { ms: 10_000, all: vague ? undefined : all || whole } })); }
+      if (n > allow || whole) { w.refused++; return no(Object.assign(new Error('429'), { limited: { ms: per, all: vague ? undefined : all || whole } })); }
       if (method === 'getMultipleAccounts') return ok({ result: { context: { slot: 7 }, value: params[0].map(a => (a === 'none' ? null : { owner: 'x', lamports: a.length, data: [a, 'base64'] })) } });
       if (method === 'getSignatureStatuses') return ok({ result: { context: { slot: 7 }, value: params[0].map(s => ({ slot: s.length })) } });
       return ok({ result: method });
@@ -241,6 +241,36 @@ test('a refusal that does not say what is over closes everything, and teaches on
   await w.pass(30_000); w.calls.length = 0;
   for (let i = 0; i < 60; i++) ask(['getEpochInfo', 'getBlockHeight', 'getVersion'][i % 3]);
   await w.pass(3_000); assert.equal(w.calls.length, 60, 'the others go on without a pace');
+});
+
+test('a refused read of a block closes that method only, whatever the refusal leaves open; only one that names the address closes everything', async () => {
+  for (const [vague, all, others] of [[true, false, 1], [false, false, 1], [false, true, 0]]) for (const dear of ['getBlock', 'getBlocksWithLimit']) {
+    const w = world({ allow: 0, all, vague }), told = w.rpc(dear, [1], { deadline: w.t + 5_000 }).catch(e => e);
+    await w.pass(200); assert.deepEqual([(await told).code, w.refused], ['RpcBusy', 1], dear);
+    w.open(); const got = []; w.rpc('getAccountInfo', []).then(r => got.push(r), () => {}); w.rpc.permit({ who: 'a' }).then(p => p.send(['tx'])).then(r => got.push(r), () => {});
+    await w.pass(300); assert.equal(got.length, others * 2, `${dear}, vague ${vague}, all ${all}`);
+  }
+  // (and on the public RPC they are kept few, so that it does not come to a refusal)
+  const w = world({ allow: 6, pace: RPC_PUBLIC_PACE }); let n = 0;
+  for (let i = 0; i < 30; i++) w.rpc('getBlock', [i], { deadline: w.t + 60_000, priority: 2 }).then(() => n++, () => {});
+  await w.pass(60_000); assert.ok(n >= 15 && w.refused === 0 && w.most('getBlock') <= RPC_PUBLIC_PACE.perDear, `${n} answered, ${w.refused} refused, ${w.most('getBlock')} in 10 s`);
+});
+
+test('a provider that names no limits: many reads of blocks at once hold up no order, and all of them are answered', async () => {
+  // (it allows 50 calls a second, and does not say of a refusal what is over)
+  const w = world({ allowAll: 50, per: 1_000, vague: true, pace: paceOf('https://rpc.example/key') }), waited = []; let blocks = 0;
+  for (let i = 0; i < 200; i++) w.rpc(['getBlock', 'getBlocksWithLimit'][i % 2], [i], { deadline: w.t + 60_000, priority: 2 }).then(() => blocks++, () => {});
+  for (let i = 0; i < 20; i++) {
+    const t = w.t, deadline = t + 60_000;
+    w.rpc.permit({ deadline, priority: 1, who: `p${i}`, needs: ['simulateTransaction'] }).then(async place => {
+      await w.rpc('simulateTransaction', [i], { deadline, priority: 3 }); await place.send([i]); waited.push(w.t - t);
+    }).catch(() => {});
+    await w.pass(500);
+  }
+  await w.pass(50_000);
+  assert.ok(waited.length === 20 && Math.max(...waited) <= 1_000, `${waited.length} of 20 orders left, the slowest after ${Math.max(...waited)} ms`);
+  assert.deepEqual([blocks, w.refused], [200, 0]);
+  for (const m of ['getBlock', 'getBlocksWithLimit']) assert.ok(w.most(m) <= RPC_PACE.perDear, `${w.most(m)} ${m} in 10 s`);
 });
 
 test('a learned limit is tried again step by step, and rarely once a try was refused: the provider is hardly ever over its limit', async () => {
