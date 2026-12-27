@@ -47,6 +47,35 @@ test('LP88-7: the goal card is in the bottom-left corner on a wide screen, so th
   assert.match(GOAL, /#demo-goal\.dg-auto-fold \.dg-body,#demo-goal\.dg-off\{display:none\}/);
 });
 
+test('a phone\'s milestone stands above what is there: the sheet, else the bar, else the tabs — and never leaves the screen', () => {
+  // the page's own functions, run with boxes [top, height] in place of a page. A village or a host in hand puts the sheet away
+  // (frontier.css `display: none`: a box of zeros), and the notice stood above the TOP of the screen: read by nobody
+  const text = name => { const from = APP.indexOf(`\nfunction ${name}() {`), code = from < 0 ? '' : APP.slice(from, APP.indexOf('\n}\n', from) + 2); assert.ok(code.length < 4000, `app.mjs ${name}`); return code; };
+  assert.ok(text('showMilestone') && text('measureHand'), 'app.mjs showMilestone, measureHand');
+  const placed = (screen, own, boxes, grown) => {
+    const style = {}, body = { style: { getPropertyValue: () => '', setProperty() {} } }, now = { ...boxes };
+    const box = id => ({ id, get hidden() { return !now[id]; }, get offsetHeight() { return now[id]?.[1] ?? 0; }, getBoundingClientRect: () => { const [top, height] = now[id] ?? [0, 0]; return { top, height, bottom: top + height, left: 0 }; } });
+    const line = { id: 'mile-banner', hidden: true, offsetHeight: own, style: { setProperty: (k, v) => { style[k] = v; } } };
+    const page = { document: { querySelector: () => null, body }, innerHeight: screen };
+    const env = { _G: page, $: id => (id === 'mile-banner' ? line : box(id)), phone: () => true, FS: { mileQueue: [{ id: 'first-host' }] }, mileShown: new Set(), milestones: { renderBanner: () => '', BANNER_MS: 7000 }, handEl: box('hand'),
+      setHtml() {}, publishNoGo() {}, closeMilestone() {}, setTimeout: () => 1, MILE_PHONE_MS: 4200, TOLL_BANNER_AT, TOLL_BANNER_SECS: 1.6, TOLL_MS: 1900, mileTimer: null, mileNow: null, mileAt: 0, mileEnd: 0 };
+    const where = () => { const foot = screen - parseFloat(style['--foot']); return { top: foot - own, foot }; };   // (the notice's lower edge: `bottom: var(--foot)`)
+    const { show, measure } = new Function('env', `with (env) { ${['showMilestone', 'placeMilestone', 'measureHand'].map(text).join('\n')}\n return { show: showMilestone, measure: measureHand }; }`)(env);
+    show(); assert.equal(line.hidden, false);
+    if (grown) { Object.assign(now, grown); measure(); }
+    return where();
+  };
+  // (390x844, as the page stands: the sheet at its head, the village's bar, a card of it, the tabs; the first host's line is 156 px high)
+  const tabs = [785, 59], sheet = [639, 147], hand = [556, 230];
+  assert.deepEqual(placed(844, 156, { panel: sheet, tabs }), { top: 475, foot: 631 }, 'the sheet: 8 px above it, as before');
+  assert.deepEqual(placed(844, 156, { hand, tabs }), { top: 392, foot: 548 }, 'the sheet away for a village in hand: above its bar');
+  assert.deepEqual(placed(844, 156, { hand: [594, 192], tabs }, { hand }), { top: 392, foot: 548 }, 'the bar grows after the line came (its words change at the same toll): the line goes up with it');
+  assert.deepEqual(placed(844, 156, { 'hand-pop': [104, 452], hand, tabs }), { top: 621, foot: 777 }, 'a card of the bar open: over the bar, the card stays whole');
+  assert.deepEqual(placed(375, 110, { 'hand-pop': [244, 73], tabs: [316, 59] }), { top: 126, foot: 236 }, 'a phone held sideways, the bar folded for a pick on the map: above the pick\'s strip');
+  assert.deepEqual(placed(844, 156, { tabs }), { top: 621, foot: 777 }, 'neither: above the tabs');
+  assert.deepEqual(placed(640, 152, { panel: [90, 492], tabs: [581, 59] }), { top: 8, foot: 160 }, 'a sheet at its full height: from the top of the screen down');
+});
+
 test('D-merge-train-13: the milestone gets the banner\'s time back only when the banner really starts (not at the result\'s turn)', () => {
   const bell = APP.indexOf("    fxEmit('bell', { turn: bell, home:");
   const line = '    if (tollBanner(FS) && !quiet) setTimeout(() => { if (tollBanner(FS) && !demoEnded(FS)) mileTollBack(); }, Math.round(TOLL_BANNER_AT * 1000));';
