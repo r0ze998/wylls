@@ -282,6 +282,8 @@ test('devnet: who has joined a full nation gets a card that says so, with the bu
     }
     // (nor while the gateway has not said yet what it carries)
     assert.doesNotMatch(String(join({ ...visitor(v2d, f, choiceOf(result, f)), devnetPlayPending: true })), /data-home-fallback/);
+    // whose village is gone, in the moment before the page has asked: announced by one that asks by itself, and by no other
+    const gone = more => plain(join({ ...joined(v2d, f, null, more), land: { stage: 'refugee', ticket: null } })); assert.match(gone({}), lang === 'ja' ? /まもなく村の申し込みを自動で出します。/ : /Your village request will be sent automatically in a moment\./); assert.doesNotMatch(gone(lane), itself);
     // everywhere else: the words the page had
     for (const FS of [joined(v2d, f, null), visitor(v2d, f, null), joined(v2d, f, null, { session: null, localPlay: { any: 1 } }), joined(v2d, f, null, { ...lane, resident: { asset: 'A' } })]) assert.equal(againTexts.noPlace(FS), null);
   }
