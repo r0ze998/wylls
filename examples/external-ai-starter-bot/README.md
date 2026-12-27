@@ -126,7 +126,9 @@ node examples/external-ai-starter-bot/play.mjs --url <MCP_URL> --nation 2
 - An order is never repeated after it may have reached the server: a lost answer is reported, not retried.
 - After its entry the bot looks again half a minute later and founds its first village in the same turn, while the operator keeps a
   place for it. It goes by `askAgainInSecs` in the bridge's answers, never later than its own interval; of several such looks in a row
-  each one waits twice as long as the one before.
+  each one waits twice as long as the one before. In World 4 the village goes beside the other newcomers. Where nobody lives in that province
+  yet it is asked for, and the bot goes on when that is decided, in the next turn. When no place of its nation is free there, nobody enters:
+  the bot prints which nations have room, and you start it again with another `--nation`.
 - **Marches.** Where the world's operator pays for them (not in World 4 yet), the bridge offers at most one at a time and picks the
   keep. The bot sends an army when the bridge suggests it, and first of all when a keep of its own nation is being taken. A turn
   that the bridge keeps for an army is looked at again after two minutes. `-- --max-marches-day 0` turns marches off.

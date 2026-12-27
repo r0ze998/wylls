@@ -124,16 +124,33 @@ async function train(page, n) {
   return (await orders(page)).slice(before).find(o => o.name === 'Train') ?? null;
 }
 /** What must be the same after a reload: the village, its hosts, reserve, queue and marches, every province's land, the orders taken, the turn. */
-const snap = async page => {
-  const s = await summary(page), me = s.me;
+const taken = live => {   // (in the page)
+  const s = live.summary(), me = s.me;
   return {
-    turn: s.turn,
+    turn: s.turn, into: Math.round(s.into),
     me: me && { village: me.village, nation: me.nation, state: me.state, tier: me.tier, reserve: me.reserve, hosts: me.hosts.map(h => `${h.id}:${h.troops}:${h.tile}:${h.state}`).sort(), queue: me.queue.map(q => `${q.kind}:${q.arg}`), marches: me.marches, works: me.works },
     neighbours: s.neighbours.map(n => `${n.village}:${n.hosts.length}`),
     territory: s.territory, records: s.records,
-    orders: (await orders(page)).map(o => `${o.name}:${o.ok}:${o.code}`),
+    orders: live.orders.map(o => `${o.name}:${o.ok}:${o.code ?? null}`),
   };
 };
+const snap = page => page.evaluate(`globalThis.__wyllsDemo.world().then(${taken})`);
+/**
+ * Reload, and read the world three times: just before (`before`), at the moment the new page has it back (`after`, taken in
+ * the page), and once the page shows the village (`later`). The world's clock stands still while the page is away and runs on
+ * as soon as the save is replayed, while the page is still loading — 3 to 6 seconds of a turn's 12, on a runner —: what
+ * `later` finds can be the next turn, with nothing wrong in the save. So the save is judged by `after`. `before` is read a
+ * moment before the page goes, so a reload begins where the world moves nothing by itself: a turn's battles are fought and the
+ * other nations have marched and claimed by 160 of its 600, the next turn is at least five seconds off.
+ */
+async function reload(page) {
+  const s = await summary(page);
+  if (s.into < 180 || s.into > 360) await untilTurn(page, s.into > 360 ? s.turn + 1 : s.turn, 0.3);
+  const before = await snap(page), t0 = Date.now();
+  await page.reload();
+  const shown = await villageShown(page), after = await page.evaluate(() => Promise.race([globalThis.__back, new Promise(r => setTimeout(r, 30_000, null))])).catch(() => null);
+  return { before, after, later: await snap(page).catch(() => null), shown, ms: Date.now() - t0 };
+}
 const keyOf = page => page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('ps-fsession') || k === 'ps-dev-wallet').sort());
 const villageShown = page => page.locator('#tabs [data-tab="holding"]').first().waitFor({ state: 'visible', timeout: 30_000 }).then(() => true, () => false);
 
@@ -159,17 +176,14 @@ if (PARTS.has('save')) {
   check(!!tr2?.ok, `a second order in the next turn accepted (${JSON.stringify(tr2)})`);
   await sleep(1500);
   await shot(page, '01-before-reload');
-  const before = await snap(page), keyBefore = await keyOf(page);
+  const keyBefore = await keyOf(page);
   const blob = await savedBlob(page);
   check(!!blob && blob.events.filter(e => e.k === 'post').length >= 3, `the save holds the join and the orders (${blob?.events.length} inputs, ${JSON.stringify(blob ?? '').length} chars)`);
   result.saveChars = JSON.stringify(blob ?? '').length;
   // reload 1
-  const t1 = Date.now();
-  await page.reload();
-  const shown = await villageShown(page);
-  let after = null;
-  for (let i = 0; i < 80; i++) { after = await snap(page).catch(() => null); if (after?.me) break; await sleep(100); }
-  const warm = Date.now() - t1;
+  // (every page from here on keeps the world as it is when it first has it: reload())
+  await w.context.addInitScript(`{ const t = setInterval(() => { const d = globalThis.__wyllsDemo; if (d?.world) { clearInterval(t); globalThis.__back = d.world().then(${taken}); } }, 5); }`);
+  const { before, after, later, shown, ms: warm } = await reload(page);
   result.coldMs = cold; result.resumeMs = warm;
   check(shown && !!after?.me, `reload → own village again in ${warm} ms (cold load to village was ${cold} ms)`);
   check(warm <= Math.max(cold, Number(opt.budget)), `the reload resumes no slower than a cold load reaches the village (${warm} ≤ ${Math.max(cold, Number(opt.budget))} ms)`);
@@ -180,7 +194,9 @@ if (PARTS.has('save')) {
   check(JSON.stringify(after.territory) === JSON.stringify(before.territory), 'the same land in every province');
   check(JSON.stringify(after.neighbours) === JSON.stringify(before.neighbours), 'the same neighbour villages and hosts');
   check(JSON.stringify(after.orders) === JSON.stringify(before.orders), `the same orders taken (${after.orders.length})`);
-  check(after.turn === before.turn, `the same turn (${before.turn} → ${after.turn})`);
+  // (and no order was made by the page itself while it came up; the rest may have changed by then, by the world's own steps)
+  check(!!later && JSON.stringify(later.orders) === JSON.stringify(before.orders), `still the same orders once the page shows the village (${later?.orders.length}; turn ${later?.turn}, ${later?.into} of 600 by then)`);
+  check(after.turn === before.turn && after.into >= before.into, `the same turn, no earlier in it (${before.turn}, ${before.into} of 600 → ${after.turn}, ${after.into} of 600)`);
   check(after.records >= before.records, `the world's log continues (${before.records} → ${after.records} records)`);
   check(JSON.stringify(await keyOf(page)) === JSON.stringify(keyBefore), 'the same guest wallet and in-game key in this browser');
   await sleep(1500);
@@ -188,11 +204,7 @@ if (PARTS.has('save')) {
   const tr3 = await train(page, 30);
   check(!!tr3?.ok, `an order after the reload is accepted (signed by the kept key: ${JSON.stringify(tr3)})`);
   await untilTurn(page, (await summary(page)).turn + 1, 0.3);
-  const before2 = await snap(page);
-  await page.reload();
-  await villageShown(page);
-  let after2 = null;
-  for (let i = 0; i < 80; i++) { after2 = await snap(page).catch(() => null); if (after2?.me) break; await sleep(100); }
+  const { before: before2, after: after2 } = await reload(page);
   check(JSON.stringify(after2?.me) === JSON.stringify(before2.me) && after2?.turn === before2.turn && JSON.stringify(after2?.territory) === JSON.stringify(before2.territory), `a second reload: the same world again (turn ${before2.turn} → ${after2?.turn}, ${after2?.orders.length} orders)`);
   // the clock runs on after a resume
   const tA = (await summary(page)).turn;

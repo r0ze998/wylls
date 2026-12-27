@@ -106,8 +106,9 @@ Faucets limit how often they pay and may refuse; wait a while and try again.
 ## 4. What each act costs
 
 With your own wallet, you sign each command once and pay its fee and its rent (a deposit for keeping a record on the chain)
-yourself. World 4's settings make one exception: the operator pays your Join and your first village, once each, within a
-daily limit. The nation card says which of the two applies before you press.
+yourself. World 4's settings make one exception: the operator pays your Join and your first village, within a daily limit. If
+the draw for a place goes to somebody else, you may ask for another place, three requests in all. The nation card says
+who pays before you press.
 
 | Act | Devnet SOL | What it is |
 |---|---|---|
@@ -159,6 +160,8 @@ Good to know:
   as usual.
 - **A new first village cannot be attacked for its first 24 hours.** In that time it cannot attack another nation's
   village either. After that it can be attacked, whether you are there or not.
+- **Nobody can take your first village.** A siege can end in an occupation, but that is over after 72 turns (12 hours) at
+  the latest, and the village and its resources stay yours. A second or third village can be taken.
 - **You join a world that is already running.** Its clock has gone on since 2026-12-20, 144 turns a day, also while the
   world is closed, so the turn number is high when you arrive. The number alone costs you nothing: whenever you join, your
   first village gets the same stores (300 food, 300 wood, 200 stone, 100 ore and 100 gold) and the same 24 hours in which

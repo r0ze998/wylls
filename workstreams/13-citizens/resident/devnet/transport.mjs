@@ -88,7 +88,9 @@ export const operatorsReason = code => [NODE_BUSY_CODES, OPERATOR_WAIT_CODES, DA
  * few seconds old. When the signature it names is NOT the fee payer's signature of this resident's own message, nothing of
  * this resident's was sent: no refusal, no hold; the next send waits `RELAY_PENDING_WAIT_MS` (a finality is ~15–30 s on
  * devnet) and the order is asked again. When it IS ours (the gateway could not record its own submission, relay.mjs after
- * sendRawTransaction), the transaction may be on its way: `unknown`, followed by that signature, never re-sent.
+ * sendRawTransaction), the transaction may be on its way: `unknown`, followed by that signature, never re-sent. One that names no
+ * signature but says when to ask again is about this resident's own first village: its request before waits for the draw, or what
+ * became of it is not known for good yet. Nothing was sent now: no hold either, and that wait.
  */
 export const RELAY_PENDING_WAIT_MS = 30_000;
 /** Whether `signature` (base58) is the fee payer's (the message's first key) signature of `message`. */
@@ -211,10 +213,13 @@ export async function txWord(signature) {
   return r.ok && r.state === 'landed' ? 'landed' : r.state === 'failed' ? 'failed' : null;
 }
 
-/** The worst-case lamports the operator counts for `order` (null: not an operator-paid order of a resident; a march's: march.mjs `worst`). */
-export function worstOf(order, { holding = false } = {}) {
+/**
+ * The worst-case lamports the operator counts for `order` (null: not an operator-paid order of a resident; a march's: march.mjs `worst`).
+ * `rent`: that of a request which ended without a village lies in the resident's record; the next request uses it and costs the fee alone.
+ */
+export function worstOf(order, { holding = false, rent = false } = {}) {
   if (order.name === 'Join') return WORST_LAMPORTS.Join;
-  if (FIRST_VILLAGE_ORDERS.includes(order.name)) return holding ? null : WORST_LAMPORTS.village;
+  if (FIRST_VILLAGE_ORDERS.includes(order.name)) return holding ? null : rent && order.name === 'FileTicket' ? WORST_LAMPORTS.act : WORST_LAMPORTS.village;
   if (OPERATOR_PAID_ACTS.includes(order.name)) return WORST_LAMPORTS.act;
   return null;
 }
@@ -223,10 +228,10 @@ export function worstOf(order, { holding = false } = {}) {
  * The devnet write path for ONE resident: `{send, follow}` in the runner's contract (runner.mjs `localStep`).
  * `wallet`: `{address, signMessage}` (the Join authority and first village's actor; holds no SOL);
  * `session`: `{address, signMessage}` (the session key the Join names; signs every act).
- * `world`: discoverDevnet's answer. `hasHolding()`: whether the resident holds a village now (its first is sponsored once).
+ * `world`: discoverDevnet's answer. `hasHolding()`: whether the resident holds a village now (its first is sponsored once); `hasRent()`: `worstOf`'s `rent`.
  * `marches`: the march port (march.mjs createDevnetMarches), or null (the default): then a march is refused here.
  */
-export function createDevnetTransport({ gateway, world, wallet, session, budget, sigs, hasHolding = () => false, marches = null, log = () => {}, followTries = 12, followEveryMs = 2500, relayPendingWaitMs = RELAY_PENDING_WAIT_MS, now = () => Date.now(), fetch: f = (...a) => globalThis.fetch(...a) }) {
+export function createDevnetTransport({ gateway, world, wallet, session, budget, sigs, hasHolding = () => false, hasRent = () => false, marches = null, log = () => {}, followTries = 12, followEveryMs = 2500, relayPendingWaitMs = RELAY_PENDING_WAIT_MS, now = () => Date.now(), fetch: f = (...a) => globalThis.fetch(...a) }) {
   if (wallet.address === session.address) throw new Error('the session key must not be the wallet (a sponsored act is signed by the session key)');
   const { identity, rulesetHash, lane } = world;
   io.setRelay(gateway);
@@ -278,7 +283,8 @@ export function createDevnetTransport({ gateway, world, wallet, session, budget,
         if (tx) sigs.set(provisional, tx);
         return { outcome: 'unknown', code: r.code ?? 'RelayNoAnswer', signature: provisional, ...(tx ? { txSignature: tx } : {}), detail: r.error ? String(r.error).slice(0, 300) : null };
       }
-      return { outcome: 'refused', code: r.code ?? 'RelayRefused', signature: provisional, detail: r.error ? String(r.error).slice(0, 300) : null, holdNotSent: !provisional && !operatorsReason(r.code), notSent: true, ...(tooOld(r) ? { passing: true } : {}), ...againPart(r) };
+      const again = againPart(r), notYet = r.code === 'RelayPending' && Object.keys(again).length > 0;
+      return { outcome: 'refused', code: r.code ?? 'RelayRefused', signature: provisional, detail: r.error ? String(r.error).slice(0, 300) : null, holdNotSent: !provisional && !operatorsReason(r.code), notSent: true, ...(tooOld(r) || notYet ? { passing: true } : {}), ...(r.tries > 1 ? { tries: r.tries } : {}), ...again };
     }
     sigs.set(provisional, r.signature);
     return { outcome: 'sent', code: null, signature: provisional, txSignature: r.signature, detail: null };
@@ -334,7 +340,7 @@ export function createDevnetTransport({ gateway, world, wallet, session, budget,
    */
   const send = async (order, { onSigned }) => {
     const march = order.name === MARCH_ORDER && marches !== null;
-    const worst = march ? marches.worst() : worstOf(order, { holding: hasHolding() });
+    const worst = march ? marches.worst() : worstOf(order, { holding: hasHolding(), rent: hasRent() });
     if (worst === null) return no('ResidentNotOperatorPaid', march ? 'the operator pays no march of mine now' : `${order.name} is not operator-paid on devnet (Join, the first village and ${OPERATOR_PAID_ACTS.join(' / ')} are): a devnet resident never sends it from its own wallet`);
     if (!march && !FIRST_VILLAGE_ORDERS.includes(order.name) && order.name !== 'Join' && !world.acts.includes(order.name)) return no('ResidentNotOperatorPaid', `this gateway pays no fee for ${order.name}`);
     return paid(worst, march ? marches.check : null, () => (march ? marches.send(order, { onSigned, onSent: (own, tx) => sigs.set(own, tx) })
@@ -380,12 +386,12 @@ export function createDevnetTransport({ gateway, world, wallet, session, budget,
       r.passing = true;
       log('budget', { what: 'paused', code: r.code, until: new Date(until).toISOString(), why: 'the gateway\'s own node did not answer it (nothing was sent): the order is asked again after this wait, no hold' });
     }
-    if (r.outcome === 'refused' && r.passing === true && Number.isSafeInteger(r.waitMs)) {
-      const until = now() + r.waitMs;
-      budget.pause(until, `the operator's relay waits for another send's finality: ${r.code}`);
-      log('budget', { what: 'paused', code: r.code, until: new Date(until).toISOString(), why: 'another relay send is not finalized yet (nothing of mine was sent): the order is asked again after this short wait, no hold' });
+    const until = Number.isSafeInteger(r.waitMs) ? now() + r.waitMs : r.code === 'RelayPending' ? named : null;
+    if (r.outcome === 'refused' && r.passing === true && until !== null) {
+      budget.pause(until, `the operator's relay waits for an earlier send's end: ${r.code}`);
+      log('budget', { what: 'paused', code: r.code, until: new Date(until).toISOString(), why: 'what became of an earlier send is not known for good yet (nothing of mine was sent now): the order is asked again after this short wait, no hold' });
     }
-    if (r.outcome === 'refused' && NEVER_PAID_CODES.includes(r.code)) r.stop = `the operator does not pay this for my wallet (${r.code}); a devnet resident never pays from its own wallet`;
+    if (r.outcome === 'refused' && NEVER_PAID_CODES.includes(r.code)) r.stop = `the operator does not pay this for my wallet (${r.code}${r.tries ? `, all ${r.tries} requests for a first village are used` : ''}); a devnet resident never pays from its own wallet`;
     if (r.outcome !== 'sent') return r;
     let st = null;
     for (let i = 0; i < followTries && st === null; i++) { if (i) await new Promise(res => setTimeout(res, followEveryMs)); st = await follow(r.signature).catch(() => null); }

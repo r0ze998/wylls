@@ -105,8 +105,8 @@ the answer still names the rule as in the local worlds, `unexplored-marker-local
   founded there later may be farther away.
 
 **Only one place of ring 128 counts, for the village and for the marker:** the seven Provinces -128,62 to -128,68 (`MARKER_LAND`). Ring
-128 has Provinces in six places, 850 tiles apart and more. The page offers a newcomer three first places: the first is in this one place
-for all six nations, the third never is, and a tap on the map, or anybody's own ticket, may choose any other. The marker is posted once,
+128 has Provinces in six places, 850 tiles apart and more. The page offers a newcomer up to three first places, all of them in one
+Province of this one place, for all six nations. A tap on the map, or anybody's own ticket, may choose any other. The marker is posted once,
 so one village elsewhere would draw it out of reach of nearly everybody, for good. A village elsewhere is as good as any other; only the
 marker does not follow it.
 

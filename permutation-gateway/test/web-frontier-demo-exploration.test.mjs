@@ -13,7 +13,8 @@ import * as WP from '../screens/demowin.mjs';
 import * as G from '../screens/demogoal.mjs';
 import { hexDistance, ringOf, tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { SIGHT } from '../../permutation-server/web/frontier/map/survey.mjs';
-import { TEXT, explorationModel, explorationRows, resultWords, goalAlerts, alertNotice, WARNING } from '../demo/src/goalhud.mjs';
+import { TEXT, explorationModel, explorationRows, resultWords, goalAlerts, alertNotice, WARNING, takeLateWords } from '../demo/src/goalhud.mjs';
+import { lateWords } from '../demo/src/goalwords-late.mjs';
 import { game } from '../demo/goal-playtest.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
@@ -121,6 +122,7 @@ test('games: the player wins by exploration (Borealis, Dunmar; deterministic); i
 });
 
 test('the card and the result: EN + JA words, no "AI" in the new words; the alerts; the boot pin', () => {
+  takeLateWords(lateWords);   // (lane6: the player's own claim is told with the words of the page's late chunk)
   const keys = ['anyRule4', 'expTitle', 'expRule', 'expFar', 'expYours', 'expNone', 'expHeld', 'expYouHold', 'expGo', 'expStop', 'expTake', 'expReinforce', 'expPlantedLine', 'expLostLine', 'demoNote', 'pillExp', 'wonExp', 'lostExp', 'warnExpPlanted', 'warnExpHalf', 'warnExpLost', 'warnExpLeft', 'expPlantedOwn', 'markerLabel'];
   for (const l of ['en', 'ja']) for (const k of keys) {
     const v = TEXT[l][k];

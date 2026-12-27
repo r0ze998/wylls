@@ -120,10 +120,10 @@ const sponsorState = r => r.store.state.sponsorJoin ?? { count: 0, lamports: 0 }
 
 
 const HOME = { p: -3, q: 7, site: 11 };
-/** A Citizen of `w` on the scripted chain: `holdings` villages so far, `escrow` in its ticket escrow. */
-function citizenOf(r, w, { holdings = 0, escrow = 0n } = {}) {
+/** A Citizen of `w` on the scripted chain: `holdings` villages so far, `escrow` in its ticket escrow, no ticket; `flags` 4: its first village stood, whatever became of it. */
+function citizenOf(r, w, { holdings = 0, escrow = 0n, flags = 1 } = {}) {
   r.chain.set(A.citizen(w.publicKey.toBase58()), { data: encodeAccount('Citizen', { SEASON_ID, WALLET: w.publicKey.toBytes(), SESSION: w.publicKey.toBytes(),
-    SESSION_EXPIRY: BigInt(GENESIS + 86_400), FACTION: 2, HOLDINGS_N: holdings, TICKET_ESCROW: escrow }) });
+    SESSION_EXPIRY: BigInt(GENESIS + 86_400), FACTION: 2, HOLDINGS_N: holdings, FLAGS: flags, TICKET_BELL: 0xffff_ffff, TICKET_ESCROW: escrow }) });
 }
 /** A wallet-signed first village paid by `feePayer` (the devnet page's: the wallet is actor and session key). */
 // (`cluster`: the relay's — devnet-relay-loaded-limit: a devnet relay takes the village at LOADED_MAX)
@@ -157,7 +157,8 @@ test('a sponsored first village (PlaceHome): pool payer pays fee + Holding rent;
   assert.equal(done(r).wallets[w.publicKey.toBase58()], '2026-12-07');
   assert.ok(r.logs.some(l => /f\/relay first village sponsored/.test(l)));
   assert.ok(r.logs.every(l => !l.includes('203.0.113')), 'no client address in a log line');
-  // the same wallet again (another blockhash: a new transaction): its one sponsored first village is used
+  // the same wallet again (another blockhash: a new transaction), when it had its village: its one sponsored first village is used
+  citizenOf(r, w, { flags: 1 | 4 });
   const again = await place(r, villageBody(w, await feePayerOf(r), { blockhash: Keypair.generate().publicKey.toBase58() }));
   assert.equal(again.status, 429);
   assert.equal(again.json.code, 'SponsorVillageUsed');
@@ -165,7 +166,7 @@ test('a sponsored first village (PlaceHome): pool payer pays fee + Holding rent;
   // ... and on the next operator day too: once ever, not once a day
   let t = T0 + 86_400_000;
   const r2 = relay({ chain: holdingChain(), store: r.store, now: () => t });
-  citizenOf(r2, w);
+  citizenOf(r2, w, { flags: 1 | 4 });
   const later = await place(r2, villageBody(w, await feePayerOf(r2), { blockhash: Keypair.generate().publicKey.toBase58() }));
   assert.equal(later.json.code, 'SponsorVillageUsed');
   assert.equal(sponsorState(r2).count, 0, 'a new day, nothing counted for the refusal');
@@ -347,7 +348,7 @@ test('metrics and the page\'s view: first villages counted, no addresses; devnet
   assert.deepEqual(pub.json.firstVillage, { on: true, available: true });
   const cfg = { cluster: 'devnet', rpc: 'https://rpc.devnet.example', programId: PROGRAM, seasonId: String(SEASON_ID), devnetPlay: true, devnetPlayRulesetHash: 'c3'.repeat(32) };
   const info = createDevnetPlayAct({ cfg: { ...cfg, sponsorJoin: true, sponsorFirstVillage: true }, rpc: async () => { throw new Error('no rpc'); } }).info();
-  assert.deepEqual(info.first_village, { sponsored: true, route: 'POST /f/relay' });
+  assert.deepEqual(info.first_village, { sponsored: true, route: 'POST /f/relay', tries: 3 });
   assert.deepEqual(createDevnetPlayAct({ cfg: { ...cfg, sponsorFirstVillage: true }, rpc: async () => { throw new Error('no rpc'); } }).info().first_village, { sponsored: false, route: 'act' });
   void DEVNET_ACT_INFO_SCHEMA;
 });

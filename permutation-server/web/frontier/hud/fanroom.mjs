@@ -32,12 +32,12 @@ const shown = (el, view) => {
   return !s || (s.display !== 'none' && s.visibility !== 'hidden');
 };
 
-/** The map's free rectangle (client px) for the fan: under the top bar and the dial, right of the left column, left of the drawer, above the bar. */
+/** The map's free rectangle (client px) for the fan: under the top bar and the dial, right of the left column, clear of the drawer, above the bar. */
 export function fanRoom(doc = globalThis.document, ins = hudInsets(doc)) {
   const c = rectOf(doc?.getElementById?.('frontier-map'));
   if (!c || !c.width || !c.height) return null;
   const view = doc.defaultView;
-  const room = { left: c.left, top: c.top + ins.top, right: c.right - ins.right, bottom: c.bottom - ins.bottom };
+  const room = { left: c.left + ins.left, top: c.top + ins.top, right: c.right - ins.right, bottom: c.bottom - ins.bottom };
   const mid = (room.left + room.right) / 2;
   for (const sel of LEFT_COLUMN) {
     for (const el of doc.querySelectorAll?.(sel) ?? []) {
@@ -100,12 +100,12 @@ export const RIGHT_COLUMN = Object.freeze(['.map-tools', '.minimap']);
 /** Least width the card is narrowed to (px): below it the strip is not used, and the card keeps its usual place. */
 export const CARD_MIN_W = 420;
 
-/** The map's free strip across at the height of `band` (client px): right of any piece of the left column met there, left of the drawer and (unless `right` is false) of any piece of the right column. */
+/** The map's free strip across at the height of `band` (client px): right of any piece of the left column met there, clear of the drawer and (unless `right` is false) left of any piece of the right column. */
 export function cardRoom(doc = globalThis.document, band = null, { right = true } = {}, ins = hudInsets(doc)) {
   const c = rectOf(doc?.getElementById?.('frontier-map'));
   if (!c || !c.width || !band) return null;
   const view = doc.defaultView;
-  const room = { left: c.left, right: c.right - ins.right };
+  const room = { left: c.left + ins.left, right: c.right - ins.right };
   const mid = (room.left + room.right) / 2;
   for (const sel of LEFT_COLUMN) {
     for (const el of doc.querySelectorAll?.(sel) ?? []) {

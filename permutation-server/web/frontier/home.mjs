@@ -2,7 +2,8 @@
 // program rechecks occupancy and ownership when PlaceHome lands.
 import { candidateProvinces, freeSitesOf, COHORT_BELLS } from './fland.mjs';
 import { ringOf, homeNation } from './fgeo.mjs';
-import { hash32 } from './fjoin.mjs';
+import { hash32, cohortRoom } from './fjoin.mjs';
+import { pacingOf } from './fpacing.mjs';
 
 export const HOME_GRANTED = 32;
 export const INTRO_BUILD_AVAILABLE = 2;
@@ -18,9 +19,12 @@ export const instantHomeEnabled = season => ((Number(season?.layoutVersion ?? 1)
  * this holds the page files requests (controller autoTicket) and shows the request's wait view instead of the
  * planner's "no land found yet". Not in local play: its relay step serves no FileTicket (flocalplay-act.mjs
  * LOCAL_ACT_NAMES), so nothing could be filed there and the planner's own sentence stays.
+ * (launch-lane3, 2026-12-27: nor where the page has no key of its own to send with, as on devnet: every request there is a press. That view
+ * said a request was on its way, had no button, and the land was never read again. The planner's card reads it at each turn, and its button
+ * asks for a place as soon as there is one.)
  */
 export const noFreeHome = (choice, faction) => Number.isInteger(faction) && choice?.error?.code === 'NoFreeHome' && choice.faction === faction;
-export const heartlandFull = FS => instantHomeEnabled(FS?.season) && !FS?.localPlay && !!FS?.citizen && !FS?.holdings?.length && noFreeHome(FS.homeChoice, FS.citizen.faction);
+export const heartlandFull = FS => instantHomeEnabled(FS?.season) && !FS?.localPlay && !!FS?.citizen && !!(FS.session || FS.resident) && !FS?.holdings?.length && noFreeHome(FS.homeChoice, FS.citizen.faction);
 // (fix-flicker, D-merge-queue-1-2 / D-live-check-390-1: the candidates are read again at every turn, and once when a nation
 //  is pressed; such a reading takes a frame or two, and its 「土地の候補を読み込んでいます…」 line came and went in that time
 //  — the picker sheet jumped 36–40 px for one painted frame, before Join. The line is told only for a reading that has
@@ -104,6 +108,34 @@ function outwardCandidates(overviews, faction, place) {
   }
   return out.sort((a, b) => b.ring - a.ring || a.p - b.p || a.q - b.q);
 }
+/**
+ * (launch-lane3, 2026-12-27) The same list as a wide devnet season goes through it: of each ring the middle of its sides first, as
+ * wide as keeper A opens it on the rim. There the six nations' Provinces lie side by side.
+ */
+const midSide = x => { const [a, b] = [x.p, x.q, x.p + x.q].map(Math.abs).sort((m, n) => m - n); return b - a <= 8; };
+const homeLands = (overviews, faction, place) => { const out = outwardCandidates(overviews, faction, place); return place.anyOpen ? out.sort((a, b) => b.ring - a.ring || midSide(b) - midSide(a)) : out; };
+/** How many Provinces the steps of one march may enter (fcaravan.mjs MAX_PATH_PROVINCES, held by the test): what lies further off is out of its reach. */
+const MARCH_REACH = 4;
+/**
+ * (launch-lane3, 2026-12-27) Whether a first village at `site` would stand alone on a wide devnet season: no single march reaches a
+ * village from there, nor the Province where the next newcomers of another nation are put. The card says it before the press
+ * (`far` on the choice, screens/join.mjs farLine), and no press takes such a place before that (controller confirmHome).
+ */
+export function homeFar(FS, site) {
+  const place = homePlaceOf(FS);
+  if (!place?.anyOpen || !site || !FS.overviews) return false;
+  const near = x => !!x && ringOf(x.p - site.p, x.q - site.q) <= MARCH_REACH;
+  return ![...FS.overviews.values()].some(ov => ov?.provinces?.some(pr => near(pr) && settledSites(pr.sites)))
+    && ![0, 1, 2, 3, 4, 5].some(f => f !== site.faction && near(homeLands(FS.overviews, f, place)[0]));
+}
+/** Whether the card says so now. */
+export const farSaid = choice => !!choice?.selected && choice.far === true;
+/**
+ * (launch-lane3, 2026-12-27) The places one village request names: `site`, then (`several`) up to two more of the same Province in
+ * the person's own order. The turn's draw gives a place that several asked for to one of them; whoever finds a place taken goes on
+ * to the next one they named. (Who held one and is outdrawn there by another of the same turn ends without a village.)
+ */
+export const requestSites = (site, candidates, several) => [site, ...(several ? candidates ?? [] : []).filter(h => h.p === site.p && h.q === site.q && !sameHome(h, site))].slice(0, 3).map(h => ({ p: h.p, q: h.q, site: h.site }));
 
 /**
  * The rings a first village may be placed in, as a count like `ringsOpen` (rings 0 .. n−1): the season's open
@@ -119,6 +151,13 @@ export function homeRingsOpen(season, ringsOpen) {
   return Number.isInteger(hmr) && hmr >= 0 ? Math.min(open, hmr + 1) : open;
 }
 
+/** The village requests of a Province that no turn's end has decided yet (each counts for COHORT_BELLS turns at most). */
+export const homeAsked = (province, nowBell) => (province?.ticketCohorts ?? []).reduce((n, c) => n + (nowBell < c.bell + COHORT_BELLS ? Math.max(0, c.filed - c.settled) : 0), 0);
+/**
+ * (world4-pacing-impl, owner Q-PM2-2 (a)) Whether a first village in `province` (its record as just read, null when it was not) is given at once
+ * (PlaceHome): a Season with `pacing` 1, a village standing there, and no request of it undecided. Past the heartland every other one is asked for (FileTicket).
+ */
+export const homeAtOnce = (season, province, nowBell) => pacingOf(season).firstHomeAtOnce && Number(province?.nSitesUsed ?? 0) > 0 && !homeAsked(province, nowBell);
 /** Unsettled legacy tickets retain their claim on a whole Province. */
 /** `place` = {placement, heartlandMaxRing, genesisSeed} (fgeo `homeNation`); absent: the wedge rule. */
 export function homeSites(province, { faction = null, nowBell = 0, ringsOpen = Infinity, place = undefined } = {}) {
@@ -127,8 +166,11 @@ export function homeSites(province, { faction = null, nowBell = 0, ringsOpen = I
   if (place?.outward && !place.anyOpen && ringOf(province.p, province.q) > Number(place.heartlandMaxRing) && !(province.siteMirror ?? []).some(m => m?.state === 1)) return [];
   const f = homeNation(province.p, province.q, place);
   if (f === null || (faction !== null && f !== faction)) return [];
-  if ((province.ticketCohorts ?? []).some(c => c.filed > c.settled && nowBell < c.bell + COHORT_BELLS)) return [];
-  return freeSitesOf(province).map(s => ({ ...s, faction: f, gen: province.siteMirror[s.site].gen ?? 0 }));
+  const asked = homeAsked(province, nowBell), free = freeSitesOf(province);
+  // (launch-lane3, 2026-12-27: not on the rim of a wide devnet season. The program takes further requests there while one is
+  //  undecided, and draws place by place: the Province stays open to its nation as long as they are fewer than its free places)
+  if (asked > 0 && !(place?.anyOpen && ringOf(province.p, province.q) > Number(place.heartlandMaxRing) && asked < free.length && cohortRoom(province, nowBell))) return [];
+  return free.map(s => ({ ...s, faction: f, gen: province.siteMirror[s.site].gen ?? 0 }));
 }
 
 /** At most 24 reads, different nations before joining, different places after. */
@@ -140,11 +182,18 @@ export function homeSites(province, { faction = null, nowBell = 0, ringsOpen = I
  */
 export async function planHomes({ overviews, read, faction = null, nowBell = 0, ringsOpen = Infinity, seed = '', rotation = 0, max = 3, place = undefined, pair = null }) {
   if (place && ((Number(place.placement) !== 1 && !(place.outward && Number(place.placement) === 2)) || !place.genesisSeed || place.genesisSeed.length !== 32)) return { candidates: [], error: 'Unavailable', reads: 0 };
+  // (launch-lane3, 2026-12-27) A wide devnet season whose list of the edge was not read: nothing is known of the land beside the
+  // newcomers then, and a place in the middle of the map, hundreds of tiles from them, is no answer to that.
+  if (place?.anyOpen && !overviews.has(PAST_RIM - 1)) return { candidates: [], error: 'Unavailable', reads: 0 };
   const factions = faction === null ? Array.from({ length: 6 }, (_, i) => (i + rotation) % 6) : [faction];
-  const lists = factions.map(f => (place?.outward ? outwardCandidates(overviews, f, place) : candidateProvinces(overviews, f, place).sort((a, b) => a.ring - b.ring || hash32(`${seed}|${a.p},${a.q}`) - hash32(`${seed}|${b.p},${b.q}`))));
+  const lists = factions.map(f => (place?.outward ? homeLands(overviews, f, place) : candidateProvinces(overviews, f, place).sort((a, b) => a.ring - b.ring || hash32(`${seed}|${a.p},${a.q}`) - hash32(`${seed}|${b.p},${b.q}`))));
   const candidates = [];
   let reads = 0, failures = 0;
-  for (let round = 0; reads < 24 && lists.some(l => l[round]); round++) {
+  // (launch-lane3, 2026-12-27) One nation on a wide devnet season: its places are those of ONE Province, the first in the order that
+  // has any. The nation's next Province lies on another side of the map, hundreds of tiles from everybody: it is no second choice
+  // beside them, and not to be offered because the first could not be read either.
+  const together = place?.anyOpen === true && faction !== null;
+  for (let round = 0; reads < 24 && !(together && (candidates.length || failures)) && lists.some(l => l[round]); round++) {
     const batch = lists.map(l => l[round]).filter(Boolean).slice(0, 24 - reads);
     const results = await Promise.allSettled(batch.map(p => read(p.p, p.q)));
     reads += batch.length;
@@ -153,7 +202,9 @@ export async function planHomes({ overviews, read, faction = null, nowBell = 0, 
       if (r.status !== 'fulfilled' || !r.value) { failures++; continue; }
       const sites = homeSites(r.value, { faction, nowBell, ringsOpen, place }).sort((a, b) => hash32(`${seed}|${a.p},${a.q},${a.site}`) - hash32(`${seed}|${b.p},${b.q},${b.site}`));
       if (pair === 'first' || pair === 'second') { if (sites.length >= 2) candidates.push(sites[pair === 'second' ? 1 : 0]); }
-      else if (sites.length) candidates.push(sites[0]);
+      // (together: the first place is the person's own as ever. Of the others each is as likely as the next: there the place's number stands
+      //  first in what is hashed, since the last character hardly moves the order, and people of the same turn named the same three)
+      else candidates.push(...sites.slice(0, 1), ...(together ? sites.slice(1).sort((a, b) => hash32(`${a.site}|${seed}`) - hash32(`${b.site}|${seed}`)).slice(0, max - 1) : []));
       if (candidates.length >= max) return { candidates, error: null, reads };
     }
   }

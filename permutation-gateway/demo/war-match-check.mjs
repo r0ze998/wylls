@@ -6,7 +6,8 @@
 // join (as postjoin-landing-check.mjs) and plays by the script agent's simple rules (test/wylls-mcp.test.mjs): build, train,
 // muster, march on the nearest rival castle, offer alliances — every order one that needs no signature. The page shows the
 // match meanwhile; the turns are skipped ahead, --pace ms each, not waited for.
-//   M1  joined without a signature, the match is posted at turn 0 of 75
+//   M1  joined without a signature, the match is posted at the turn it was joined in: its own count, of 75, starts there,
+//       and the join takes no turn of its own
 //   M2  turn by turn to a result, at turn 75 at the latest; the page's own turn dial catches up at every tenth turn and
 //       stands at the last one at the end
 //   M3  the player took part: orders of every kind were taken, and the world's log has battles
@@ -98,8 +99,19 @@ async function match(browser, lang, width, height) {
       await page.waitForFunction(() => { const c = document.getElementById('demo-cover'); return !c || c.hidden || getComputedStyle(c).visibility === 'hidden' || getComputedStyle(c).display === 'none'; }, null, { timeout: 60_000 });
     };
     await page.goto(`${o}${pre}?lang=${lang}`); await open();
-    const joined = await page.evaluate(async n => { const w = await globalThis.__wyllsDemo.world(), j = w.testPlay.join(n), g = w.goal(); return { ok: !!j?.ok, code: j?.code ?? null, war: globalThis.__wyllsDemo.war, posted: g.posted, player: g.player, T: g.war?.T ?? null }; }, ME);
-    if (!check(joined.ok && joined.war === true && joined.player === ME && Number.isInteger(joined.posted) && joined.T === 0, `${tag} M1 joined nation ${ME} without a signature, the match is posted (${JSON.stringify(joined)})`)) return;
+    // (The world's first turn ends three seconds after the page first looks at it (build.mjs --delay), and a runner comes to
+    //  this line at about that moment: the turn may end between the join and the reading behind it, and the match then stands
+    //  at turn 1 with nothing wrong. So "turn 0" is not asked. The world's turn is read before the join (`was`) and after it
+    //  (`is`): the match is posted at one of the two, and its count is exactly the turns since then. A turn may end there only
+    //  because its time came: the world's clock ran no further meanwhile (`ran`, ms) than the real one (`real`), or the join
+    //  itself took a turn. For a player the turn of the join is the shorter, the later in it the join comes, and nothing else
+    //  changes: the rivals' moves, the castle guards and the end are all counted from `posted`.)
+    const joined = await page.evaluate(async n => {
+      const w = await globalThis.__wyllsDemo.world(), t0 = performance.now(), a = w.summary(), j = w.testPlay.join(n), g = w.goal(), b = w.summary(), real = Math.round(performance.now() - t0);
+      return { ok: !!j?.ok, code: j?.code ?? null, war: globalThis.__wyllsDemo.war, player: g.player, was: a.turn, posted: g.posted, is: g.turn, T: g.war?.T ?? null, ran: Math.round(((b.turn - a.turn) * 600 + b.into - a.into) / 600 * a.turnSecs * 1000), real };
+    }, ME);
+    if (!check(joined.ok && joined.war === true && joined.player === ME && Number.isInteger(joined.posted) && joined.was <= joined.posted && joined.posted <= joined.is && joined.ran <= joined.real + 50 && joined.T === joined.is - joined.posted,
+      `${tag} M1 joined nation ${ME} without a signature, the match is posted at the turn of the join (${JSON.stringify(joined)})`)) return;
     await sleep(2500); await shot('T00');
 
     const taken = {}, refused = {}, behind = []; let last = null, tens = 10;

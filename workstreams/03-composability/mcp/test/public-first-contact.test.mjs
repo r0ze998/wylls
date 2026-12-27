@@ -25,12 +25,15 @@ import { BUILD_ITEMS, BASE_PROD } from '../../../../permutation-server/web/front
 import { WORKSHOP, TRAIN_ARMS_PER_100, ORE_BASE_PER_HOUR } from '../../../../permutation-server/web/frontier/fs1.mjs';
 import { QUEUE_SLOTS, STORE_CAP, TIER_UP, UNIT_STATS, WALLS, HOST_TROOPS, TRANSIT_SLOTS, BEATS, trainCost, duplicateCost, buildSecs } from '../../../../permutation-server/web/frontier/hud/rulebook.mjs';
 import { DEPART_STAMINA_LEGACY, LEGACY } from '../../../../permutation-server/web/frontier/fpacing.mjs';
+import { RIM_RING } from '../../../../permutation-server/web/frontier/fdevnetplay.mjs';
 import { RESOURCE_ORDER } from '../../../../permutation-server/web/frontier/resources.mjs';
 import { TERRAIN } from '../../../../permutation-server/web/frontier/wasm.mjs';
 import { TECHS } from '../../../../permutation-server/web/frontier/flocalplay-research.mjs';
 import { RESOURCE } from '../../../../permutation-server/web/frontier/fplots.mjs';
 import { STRUCTURE_KIND } from '../../../../permutation-server/web/frontier/herald.mjs';
 import { DIRECTIONS } from '../../../../permutation-server/web/frontier/fgeo.mjs';
+import { RULES as MARCH, staminaAt } from '../../../../permutation-server/web/frontier/fmarch.mjs';
+import { MAX_PATH_STEPS, MAX_PATH_PROVINCES, FLAT_HEX_SECS, ROUGH_HEX_SECS, ROAD_BPS, BPS_ONE } from '../../../../permutation-server/web/frontier/fcaravan.mjs';
 
 const { PUBLIC_TOOLS, WORLD_TOOLS, PublicReader, MAX_RESULT_BYTES } = publicTools;
 const GENESIS = 1_800_000_000;
@@ -117,7 +120,10 @@ test('F2 the guide\'s names and numbers are the game\'s own tables', () => {
   has(R.march, `takes ${DEPART_STAMINA_LEGACY} stamina, near or far`, `rests ${2 * DEPART_STAMINA_LEGACY - 120} turns or more`, `${LEGACY.minLead} turns after it leaves at the earliest, in a fast world in the next turn`);
   const preset = readFileSync(new URL('../../../../frontier-abi/src/v2/presets.rs', import.meta.url), 'utf8'), fast = name => Number(new RegExp(`${name} = (\\d+);`).exec(preset)[1]);
   assert.deepEqual([fast('KEEP_BELLS_FAST: u16'), fast('q.base.min_lead'), fast('STARTER_HOST_FAST: u16')], [36, 1, 500]);
+  has(R.map, `open to its edge, ring ${RIM_RING}, the newcomers begin there`); has(GUIDE.start.firstMoves[1], 'It stands at once, or it is asked for (FileTicket', 'decided in the next turn');
   has(R.note, 'require 36 turns', 'in the next turn', '500 Spearmen'); has(GUIDE.start.firstMoves.join(' '), '500 Spearmen');
+  has(R.march, `holds ${MARCH.STAMINA_CAP} at most and gains ${staminaAt({ staminaBell: 0, staminaValue: 0 }, 1)} per turn`, `At most ${MAX_PATH_STEPS} tiles through ${MAX_PATH_PROVINCES} provinces`, `A tile takes ${FLAT_HEX_SECS / 60} minutes, ${ROUGH_HEX_SECS / 60} in forest or hills`);
+  assert.equal(ROAD_BPS * 2, BPS_ONE); has(R.march, 'half of that for mounted units, half on roads'); has(R.goals, '(beyond ring 128) for a day', 'The first two need SOL', 'only where the operator pays for marches');
   assert.doesNotMatch(JSON.stringify(GUIDE), /World 4|season S1|devnet/, 'no single world is named: the next one is told the same');
 });
 

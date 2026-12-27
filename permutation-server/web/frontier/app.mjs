@@ -35,7 +35,7 @@ import { EXPEDITION_POP, clearInspection } from './fexpedition.mjs';
 import { OUTBOUND_POP, clearOutbound } from './fexpedition-compose.mjs';
 import { inspectOriginalExpedition, prepareOriginalExpedition, reconcileExpedition, openOriginalOutbound, editOriginalOutbound, tapOriginalOutbound, originalOutboundMap, inspectOriginalOutboundRoute, inspectOriginalOutboundContext, useEarliestOriginalOutboundArrival, sendLocalPlayDeparture, reconcileLocalPlayDeparture, prepareDevnetPlayDeparture, sendDevnetPlayDeparture, reconcileDevnetPlayDeparture, clearDevnetPlayDeparture, checkLocalPlayReveal, sendLocalPlayReveal, reconcileLocalPlayReveal, clearLocalPlayReveal, prepareLocalPlayReturn, sendLocalPlayReturn, reconcileLocalPlayReturn, prepareLocalPlayConquest, sendLocalPlayConquest, reconcileLocalPlayConquest, readLocalPlayConquestOrders } from './controller.mjs';
 import { createHerald, nextPoll, staleness } from './herald.mjs';
-import { setTermsPace, realTail, realShort } from './seasonterms.mjs';
+import { setTermsPace, realTail, realShort, turnsLine } from './seasonterms.mjs';
 import { setPin, setRelay } from './fchainio.mjs';
 import { checkBeacon } from './seal.mjs';
 import { ChainClock, bellChip, bellAt, countdown, seasonClock, bellStart, pollCap, worldContinues, setTurnTerms, setWarLeft, setWarOver, pastWar } from './clock.mjs';
@@ -877,7 +877,7 @@ export function keepState(el, render, scroller = el) {
 let settleAt = null, scrollGen = 0;
 function settleSoon() {
   if (settleAt !== null || !_G.requestAnimationFrame) return;
-  settleAt = _G.requestAnimationFrame(() => { settleAt = null; try { settleRows(); paintVillagePics(); } catch { /* a page without the drawer */ } });
+  settleAt = _G.requestAnimationFrame(() => { settleAt = null; try { marchCard.settleForecast($('panel'), settleRows); paintVillagePics(); } catch { /* a page without the drawer */ } });
 }
 _G.addEventListener?.('resize', settleSoon);
 /** The phone sheet (screens/shell.mjs `mountSheet`): `{set, state}` or null. */
@@ -952,13 +952,13 @@ function applyDrawer(d) {
   //  report does not come back over the drawer that the report's closing left)
   nationChatSide(d);
   nationChatPlace();
-  if (kind === drawerKind) return false;
+  if (kind === drawerKind && !FS.lift) return false;   // (launch-lane3, `lift`: the card that is there already has something new to say, fagain-text.mjs meRead)
   // the camera comes back when the drawer closes (hud/camkeep.mjs): where it was when the drawer opened, unless the
   // player moved it in between. (An order card is not a drawer in this sense: its route frames the picture on purpose.)
   if (kind && !drawerKind && kind !== 'march') camKeep.keep('drawer');
   else if (!kind && drawerKind !== undefined) { if (drawerKind === 'march' || FS.departed?.fresh) camKeep.drop('drawer'); else camKeep.back('drawer', { ms: calm() ? 0 : 260 }); }
   if (FS.departed) FS.departed.fresh = false;
-  drawerKind = kind;
+  drawerKind = kind; FS.lift = false;
   // what the drawer covers changes while it slides: the map frames its subject again (a camera nobody moved follows)
   for (const ms of [0, 130, 260, 420]) setTimeout(() => { mapRef?.tick(); if (ms >= 260) publishNoGo(); }, ms);
   if (d?.kind === 'home' && sideways() && FS.openingLow === undefined) FS.openingLow = true;
@@ -1001,6 +1001,23 @@ export function makePressGate({ maxHoldMs = 2000, now = () => Date.now() } = {})
     /** True when `redraw` is kept for the release instead of running now. */
     hold(redraw) { if (downAt !== null && now() - downAt < maxHoldMs) { pending = redraw; return true; } if (downAt !== null) { downAt = null; pending = null; } return false; },
   };
+}
+/**
+ * (lane6, verify 2026-12-27) A double tap on a button that opens a card: the second press fell on what the card had put under
+ * the finger — on a phone "Train 100 Spearmen", which was ordered and paid for. The function given back is called as such a
+ * card opens: from then until `ms` after the card's first picture no press is taken, wherever it lands, nor the click it ends
+ * in. The keys and the page's own click() (`detail` 0) are. A press counts from when it was made, not from when a slow phone
+ * comes to it; one a second old or older as a second old, one still to come (WebKit, a mouse that a program moves) as made
+ * now, so that a clock read wrongly neither leaves the page deaf nor lets the second press through.
+ */
+export function makeDeafness(win, ms) {
+  let until = 0, deaf = false;
+  const now = () => win.performance.now(), hear = e => {
+    if (e.type === 'pointerdown') deaf = Math.min(now(), Math.max(e.timeStamp, now() - 1e3)) < until; else if (!e.detail) return;
+    if (deaf) { e.preventDefault(); e.stopImmediatePropagation(); }
+  };
+  for (const k of ['pointerdown', 'click']) win.addEventListener?.(k, hear, true);
+  return () => { until = Infinity; (win.requestAnimationFrame ?? setTimeout)(() => setTimeout(() => { until = now() + ms; })); };
 }
 const drawerPress = makePressGate();
 // (fix-kb2: the name of the drawer control the keyboard was on, carried across a write — hud/kbfocus.mjs)
@@ -1572,9 +1589,9 @@ function showMilestone() {
   mileNow = m;
   setHtml(el, milestones.renderBanner(m, FS.citizen?.faction));
   el.hidden = false;
-  // a phone: the line stands just above the sheet (never over the map's buttons) and leaves after about four seconds or at the first touch
+  // a phone: the line stands just above the sheet (placeMilestone) and leaves after about four seconds or at the first touch
   const small = phone();
-  if (small) { const top = $('panel')?.getBoundingClientRect?.().top; if (Number.isFinite(top)) el.style.setProperty('--foot', `${Math.max(0, Math.round((_G.innerHeight ?? 0) - top + 8))}px`); }
+  placeMilestone();
   mileAt = Date.now();
   // (fix-lp87, LP87-9: while the turn's banner plays the milestone steps back — frontier.css —; one that opens under it
   //  gets that time back, so a phone's 4.2 s line is read whole)
@@ -1582,6 +1599,19 @@ function showMilestone() {
   mileTimer = setTimeout(closeMilestone, (small ? MILE_PHONE_MS : milestones.BANNER_MS) + (underToll ? Math.round((TOLL_BANNER_AT + TOLL_BANNER_SECS) * 1000) : 0));
   mileEnd = mileAt + (small ? MILE_PHONE_MS : milestones.BANNER_MS) + (underToll ? TOLL_MS : 0);
   publishNoGo();
+}
+/**
+ * A phone's line of a milestone stands just above the sheet. A village or a host in hand puts the sheet away, its box all zeros:
+ * the line stood above the TOP of the screen then, read by nobody. So: no sheet, then above the bar, or above a pick's own strip
+ * when the bar is folded; with a card of the bar open over the bar, the card whole; else above the tabs. A line taller than the
+ * room left begins at the top of the screen. (measureHand asks again: the bar grows at the very toll that brings the line)
+ */
+function placeMilestone() {
+  const el = $('mile-banner');
+  if (!el || el.hidden || !phone()) return;
+  const at = id => { const r = $(id)?.getBoundingClientRect?.(); return r?.height > 0 ? r.top : 0; };
+  const bar = at('hand'), card = at('hand-pop'), top = at('panel') || (bar && card ? 0 : bar || card) || at('tabs');
+  if (top) el.style.setProperty('--foot', `${Math.round(_G.innerHeight - Math.max(top, el.offsetHeight + 16)) + 8}px`);
 }
 /** How many tokens the resource strip has room for at the width it was last measured at (renderHudTick). */
 let stripFit = { w: 0, max: 8 };
@@ -2129,6 +2159,7 @@ function measureHand() {
   set('--hand-h', `${Math.round(handEl.offsetHeight || 0)}px`);
   set('--hand-l', `${Math.round(r.left)}px`);
   set('--hand-t', `${Math.round(r.top)}px`);
+  placeMilestone();
 }
 _G.addEventListener?.('resize', () => { measureHand(); setTimeout(measureHand, 260); });
 /** The fan's seven places on an arc over the village (degrees from the right, counter-clockwise; px from the village). */
@@ -2274,7 +2305,7 @@ function clearOfCard(at) {
   // the room a banner's land takes round its tile on screen (a tile and a half each way, the board is flattened), and the box it must lie in
   const rx = RADIUS * 2.7 * zoom, ry = RADIUS * 2.0 * zoom;
   const top = cv.top + (ins.top ?? 0) + (narrow ? 100 : 40), bottom = Math.min(k.top, cv.bottom - (ins.bottom ?? 0)) - 24;
-  const left = cv.left + (narrow ? 8 : (ins.left ?? 0) + 240), right = cv.left + size.width - (narrow ? 8 : (ins.right ?? 0) + 340);
+  const left = cv.left + (narrow ? 8 : Math.max(ins.left ?? 0, 240)), right = cv.left + size.width - (narrow ? 8 : Math.max(ins.right ?? 0, 340));
   const p = mapRef.project(c.x, c.y);
   const fits = zoom === mapRef.view.zoom && p.x - rx >= left && p.x + rx <= right && p.y - ry >= top && p.y + ry <= bottom;
   if (fits) return;
@@ -2317,7 +2348,7 @@ function selectHost(row, { fly = false } = {}) {
   if (fly && mapRef) {
     // (only when it is not in the picture already: a host that is in sight is not flown to)
     const c = (x => project(x.q, x.r))(tileHex(row.p, row.q, row.tile)), at = mapRef.project(c.x, c.y, { logical: true }), size = mapRef.size(), ins = hudInsets();
-    const seen = FS.view.lod === 'tile' && at.x > 80 && at.x < size.width - ins.right - 80 && at.y > ins.top + 80 && at.y < size.height - ins.bottom - 120;
+    const seen = FS.view.lod === 'tile' && at.x > ins.left + 80 && at.x < size.width - ins.right - 80 && at.y > ins.top + 80 && at.y < size.height - ins.bottom - 120;
     if (!seen) { camKeep.touch(); mapRef.flyTo({ p: row.p, q: row.q, tile: row.tile, zoom: Math.max(mapRef.view.zoom, 1.0) }); }
   }
   wantProvince(row.p, row.q, () => { mapRef?.invalidate(); invalidate('panel'); });
@@ -2325,23 +2356,32 @@ function selectHost(row, { fly = false } = {}) {
   invalidate('map', 'panel', 'tabs', 'rail');
   return true;
 }
+const deafen = makeDeafness(_G, GHOST_CLICK_MS);
 /** Select one of the viewer's own villages on the board (it has the hand), with a card of its bar open when `pop` names one. */
 function selectVillage(i, pop = null) {
   const h = (FS.holdings ?? [])[i >= 0 ? i : FS.activeHolding ?? 0];
   if (!h || !Number.isInteger(h.tile)) return false;
+  // (lane6, verify 2026-12-27: a card whose button orders and pays takes no second press of the same tap; asked for again while it
+  //  stands open for this village, it stays as it is — the kind, the number and the place chosen on it were gone)
+  const pays = !!pop && pop !== 'build', stands = pays && hand.cardStands(FS, h, pop);
+  // (2026-12-28) on a phone the first village's welcome has the foot of the screen and no card is drawn while it stands (handNow): a
+  //  newcomer's first golden button opened nothing. A card asked for puts it away for good, as its own button and its × do; the card
+  //  comes up under the finger, so here the card of buildings too takes no second press of the same tap
+  const met = !!pop && phone() && ackHomeGrant();
+  if (pays || met) deafen();
   clearInspection(FS); clearOutbound(FS);
-  endPick();
+  if (!stands) endPick();
   clearWideSelect(FS);   // (a legacy village chosen: the wide card leaves the village screen)
   FS.activeHolding = FS.holdings.indexOf(h);
   FS.selected = { kind: 'tile', p: h.p, q: h.q, idx: h.tile };
-  FS.hand = { host: null, pop: null };
+  if (!stands) FS.hand = { host: null, pop: null };
   FS.inspectOpen = false; FS.explore = null; FS.mapNote = null; FS.actor = null; FS.tab = 'map'; FS.report = null; FS.practice = null; FS.guideOpen = false; FS.todoOpen = false;
-  if (mapRef) {
+  if (mapRef && !stands) {
     const c = (x => project(x.q, x.r))(tileHex(h.p, h.q, h.tile)), at = mapRef.project(c.x, c.y, { logical: true }), size = mapRef.size(), ins = hudInsets();
-    const seen = FS.view.lod === 'tile' && at.x > 320 && at.x < size.width - ins.right - 320 && at.y > ins.top + 240 && at.y < size.height - ins.bottom - 240;
+    const seen = FS.view.lod === 'tile' && at.x > ins.left + 320 && at.x < size.width - ins.right - 320 && at.y > ins.top + 240 && at.y < size.height - ins.bottom - 240;
     if (!seen) { camKeep.touch(); mapRef.flyTo({ p: h.p, q: h.q, tile: h.tile, zoom: Math.max(mapRef.view.zoom, 1.0) }); }
   }
-  if (pop) setPop(pop); else invalidate('map', 'panel', 'tabs', 'rail');
+  if (pop && !stands) setPop(pop); else invalidate('map', 'panel', 'tabs', 'rail');
   return true;
 }
 /** The next (dir +1) or previous (−1) of the viewer's hosts, those that can act this turn first (Civ's "next unit"). */
@@ -4550,7 +4590,7 @@ function notifyBackgroundSync() {
 const notifyNames = {
   village: (p, q, site) => { const h = (FS.holdings ?? []).find(o => o.p === p && o.q === q && o.site === site); return h ? holdingName(h) : holdingName({ p, q, site }, 0); },
   // (fix-loop24, BREAK-4: one form for a province in every notice — hud/place.mjs noticeProvince)
-  province: (p, q) => noticeProvince(p, q),
+  province: (p, q) => noticeProvince(p, q), stays: (a, line) => againTexts.homeStays?.(FS, turnsLine, a, line),
 };
 /** Every host of the viewer's villages the page holds: whether it can march now (the to-do rail's "idle" rule), or rests / is on the road. */
 function notifyHostRows() {

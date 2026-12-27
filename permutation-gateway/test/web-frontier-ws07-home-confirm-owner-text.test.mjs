@@ -152,7 +152,10 @@ test('K10 an unknown outcome is never a leave to send again', () => {
   // (fix-devnet-join-wait adds two, both on what the page SEES: a rim village request's ticket or village shown — on the
   //  re-check of its note, and after this confirm's own request; a landed send not shown yet is waited for, never cleared)
   // (item25-1-village: + the ordinary re-check of a relay-sent rim request whose ticket is seen)
-  assert.equal(chc.split('saveHomePatch({ pending: null })').length - 1, 8, 'local: landed-and-seen, request-seen, failed; ordinary: the same two + a relay-sent request seen; after this confirm\'s own Join is seen; after its own request is seen');
+  // (launch-lane3, 2026-12-27: + the ordinary re-check of a send the relay PAID for, asked about for a minute with nothing known. It is still no leave to send
+  //  again: the relay's book says "wait" until the first is lost for certain, frontier-test-gaps-61-sponsor-off.test.mjs. No other note goes that way)
+  assert.equal(chc.split('saveHomePatch({ pending: null })').length - 1, 9, 'local: landed-and-seen, request-seen, failed; ordinary: the same two + a relay-sent request seen + a relay-paid send that is the relay\'s to answer for; after this confirm\'s own Join is seen; after its own request is seen');
+  assert.equal(chc.split("'unknown'").length - 1, 1); assert.ok(chc.includes("else if (saved.pending.via === 'relay' && tracked.state === 'unknown') saveHomePatch({ pending: null });"));
   assert.equal(chc.split("return error('PendingHome', L`参加の結果を確認しています。土地を重ねて申請せず、しばらくしてから再確認してください。`);").length - 1, 4);
   assert.doesNotMatch(chc.slice(chc.indexOf('const run = {')), /saveHomeAt\(run\.note, \{ pending: null \}\)|storage\.set|localHomeMemory/);
   // (one Join and one PlaceHome asked for per confirm, as before)

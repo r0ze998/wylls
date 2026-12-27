@@ -38,6 +38,41 @@ export default {
   '画面を見直してから、もう一度押してください。': 'Look at the page once more, then press again.',
   'このページが古くなっているようです。': 'This page seems to be out of date.',
   '読み込み直してから、もう一度送ってください。': 'Reload it, then send again.',
+  // (fagain-text.mjs farHome: the first village would stand far from everybody)
+  'この国には、ほかの村に近い土地がいまは空いていません。': 'This nation has no free land near other villages right now.',
+  '最初の村は、ほかの村から遠く離れた土地に建ちます。1回の進軍では、どの村にも届きません。': 'Your first village will stand far from every other village: a single march reaches none of them.',
+  '近くで始めたい時は、ほかの国も見てください。': 'To start near others, look at the other nations too.',
+  // (fagain-text.mjs, its last part: a first village asked for again after a lost draw)
+  '今回は村をもらえませんでした': 'No village this time',
+  '同じ場所の申し込みが重なると、くじで決まります。無料で申し込めるのは、全部で{0}回までです。': 'When several people ask for the same place, a draw decides. You can ask {0} times in all, for free.',
+  'もう一度、無料で申し込む': 'Ask again for free',
+  '候補地は自分の国の土地から自動で選びました。場所を得られなかった時は、もう一度、無料で申し込めます（全部で{0}回まで）。': 'The places were chosen automatically in your own nation\'s land. If you get none of them, you can ask again for free ({0} times in all).',
+  '無料で申し込める{0}回を使い切りました。': 'You have used all {0} of your free village requests.',
+  '無料で申し込める{0}回を使い切りました。何も送っていません。': 'You have used all {0} of your free village requests. Nothing was sent.',
+  'もう一度押すと、自分の鍵から手数料と家賃を払って村を置きます。': 'Press again and your own key pays the fee and rent and places the village.',
+  '前に送った分を確かめています。終わるまで、押し直さなくて大丈夫です。': 'Checking what became of the one sent before. There is no need to press again meanwhile.',
+  '確かめる時間が終わりました。今回は何も送っていません。もう一度押してください。': 'The wait is over. Nothing was sent this time. Press again.',
+  '前の村の申し込みの預け金が残っているので、村をその場で置けませんでした。今回は何も送っていません。もう一度押すと、申し込みを送ります。': 'The deposit of your earlier village request is still there, so the village could not be placed at once. Nothing was sent this time. Press again and a request is sent.',
+  '同じ場所の申し込みが重なると、くじで決まります。下のボタンで、もう一度申し込めます。': 'When several people ask for the same place, a draw decides. The button below asks again.',
+  // (fagain-text.mjs ownPay: the next press costs the player's own wallet)
+  '手数料と家賃は、自分のウォレットから払います。': 'Your own wallet pays the fee and rent.',
+  '手数料と家賃は、自分のウォレットから払います。{0} を過ぎると、また運営が払えます。': 'Your own wallet pays the fee and rent. After {0} the operator can pay again.',
+  // (fagain-text.mjs sentOnce: an order of the start that this wallet paid for)
+  'この命令は送信済みですが、まだ確認できていません。もう一度押すと、まず結果を確認し、通らなかったと分かった時だけ送り直します。署名 {0}': 'This order was sent, but it is not confirmed yet. Press again to check its outcome first; it is sent again only when it is known not to have gone through. Signature {0}',
+  // (fagain-text.mjs noPlace, drawLost: the nation has no free land now)
+  'あなたの国では、いま村を置ける土地が見つかりません。このページは、ターンごとに探し直します。': 'No free land for a village was found in your nation right now. This page looks again every turn.',
+  'この国では、いま村を置ける土地が見つかりません。ほかの国を選ぶか、少したってから下のボタンを押してください。': 'No free land for a village was found in this nation right now. Choose another nation, or press the button below later.',
+  '村を置ける土地が空くのを待っています': 'Waiting for free land for your village',
+  '下のボタンでも、すぐに探し直せます。見つかれば、村を申し込めます。': 'The button below looks again at once. If it finds a place, you can ask for a village.',
+  // (fagain-text.mjs ifNone: the places of a request, and what follows when none of them is given)
+  '候補地は自分の国の土地から自動で選びました。場所を得られなければ、自動でもう一度申し込みます。': 'The candidate sites were chosen for you on your nation\'s land. If none of them becomes yours, a new request is sent automatically.',
+  '自分の国の土地に空きがなかったため、候補地は隣の国の土地のいちばん外の輪から自動で選びました。場所を得られなければ、自動でもう一度申し込みます。': 'Your nation\'s land had no free site, so the candidate sites were chosen on the outermost ring of a neighbouring nation\'s land. If none of them becomes yours, a new request is sent automatically.',
+  '候補地は自分の国の土地です。場所を得られなかった時は、もう一度申し込めます。': 'The places are in your own nation\'s land. If you get none of them, you can ask again.',
+  '候補地は自分の国の土地です。': 'The places are in your own nation\'s land.',
+  // (fagain-text.mjs pushedOut: {0} is "Your provisional village (…) was displaced")
+  '{0}。もう一度、村を申し込めます。': '{0}. You can ask for a village again.',
+  // (fagain-text.mjs homeStays: {0} is "… was occupied by … (turn …)", of the player's first village)
+  '{0}。最初の村は、だれにも取られません。村も資源もあなたのもののままです。この占領は長くても {1} ターン（{2}）で終わります。': '{0}. Nobody can take your first village. The village and its resources stay yours. This occupation ends after {1} turns ({2}) at the latest.',
   // (fagain-text.mjs marchShut: this world does not pay marches yet)
   'この世界の進軍は、まだ開放されていません。開放されたら、ここからそのまま出せます。収穫・建設・訓練・編成は、いまもできます。': 'Marches are not open in this world yet. Once they open, you can send them from here. Harvesting, building, training and forming up all work now.',
 };

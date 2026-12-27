@@ -34,7 +34,7 @@ const STATES = {
   waits: ['.conquest-reach .kh-wait-stamina'],
   'keep-none': ['.conquest-panel > .muted'], 'keep-unread': ['.conquest-keep > .muted'], 'keep-heartland': ['.kp-state-safe'], 'keep-protected': ['.kp-state-safe'],
   'keep-foe': ['.kp-go:nth-child(2)', '.kp-contest progress', '.kp-h-taken .kh-copy', '.kp-h-contest'], 'keep-far': ['.kp-orders .blocked [data-act="tab"]'], 'keep-mine': ['.kp-mine .kp-go', '.kp-h-taken .kh-copy'],
-  'keep-here': ['.kp-here'], 'keep-waits': ['.kp-orders .kh-wait', '.kp-orders [data-tab="hosts"]'], 'keep-no-host': ['.kp-orders [data-tab="holding"]'], 'keep-marches': ['.kp-marches [data-act="keep-track"]'],
+  'keep-here': ['.kp-here'], 'keep-waits': ['.kp-orders .kh-wait', '.kp-orders [data-tab="hosts"]'], 'keep-no-host': ['.kp-orders [data-act="next-army"]'], 'keep-marches': ['.kp-marches [data-act="keep-track"]'],
   outpost: ['.conquest-outpost [data-act="cq-outpost"]'], 'outpost-blocked': ['.conquest-outpost .blocked'],
 };
 /** Put one state in the page's store, in the shapes the controller writes, and draw it. */

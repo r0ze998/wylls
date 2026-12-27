@@ -116,6 +116,7 @@ async fn h1_dead_primary_archives_everything_from_the_fallback() {
     assert!(moved[0].contains("on RPC #0 (http://") && moved[0].contains("(transport error)"));
     let _ = std::fs::remove_file(&hdr);
     let _ = std::fs::remove_dir_all(&data);
+    let _ = std::fs::remove_file(data.with_extension("lock"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -243,6 +244,7 @@ async fn h3_blank_fallback_is_no_fallback() {
         assert_eq!(chain.count("getTransaction"), TOTAL, "{case:?}\n{log}");
         assert!(!log.contains(", fallback "), "{case:?}: {log}");
         let _ = std::fs::remove_dir_all(&data);
+        let _ = std::fs::remove_file(data.with_extension("lock"));
     }
 }
 
@@ -287,6 +289,7 @@ async fn h4_another_chain_stops_the_herald() {
         );
         assert!(!log.contains("h4-secret"), "{log}");
         let _ = std::fs::remove_dir_all(&data);
+        let _ = std::fs::remove_file(data.with_extension("lock"));
     }
     assert!(main.used().is_empty(), "{:?}", main.methods());
     // A hash that is not `--cluster devnet`'s is refused before anything opens.

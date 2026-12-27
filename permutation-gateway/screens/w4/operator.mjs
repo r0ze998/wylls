@@ -23,9 +23,9 @@ export const standIn = (who, bytes) => Uint8Array.from([...sha256(text(who), byt
 /** What the residents' transport.mjs takes for a wallet or a session key, and is none: `address`, and those 64 bytes for a message — without `who` nothing at all, it must not be asked. */
 export const noKey = (address, who = null) => ({ address, signMessage: bytes => (who === null ? assert.fail(`${address} is asked for a signature`) : standIn(who, bytes)) });
 
-/** `over` (changed by a test): `marches`, `perWallet`, `perDay`, `refuse(body)` and `context(body)` (the read before a send) → `{status, code, headers?, …}`, `lose`: 'after' | 'before' the send. */
+/** `over` (changed by a test): `marches`, `perWallet`, `perDay`, `refuse(body)` and `context(body)` (the read before a send) → `{status, code, headers?, …}`, `lose`: 'after' | 'before' the send, `goals`: the judge's answer (null: no such route). */
 export function operatorOf(w, clock) {
-  const over = { marches: true, perWallet: 20, perDay: 200, refuse: null, context: null, lose: null }, payer = address('the operator\'s pool payer'), seen = { info: 0, contexts: 0, marches: [], tx: [], herald: [] }, used = new Set(), landed = new Map();
+  const over = { marches: true, perWallet: 20, perDay: 200, refuse: null, context: null, lose: null, goals: null }, payer = address('the operator\'s pool payer'), seen = { info: 0, contexts: 0, goals: 0, marches: [], tx: [], herald: [] }, used = new Set(), landed = new Map();
   let n = 0;
   const height = () => 1_000_000 + Math.floor((clock.t - GENESIS_TS) * 2.5), day = () => operatorDay(clock.t * 1000);
   const json = (status, body, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } }), no = (status, code, { headers, ...more } = {}) => json(status, { code, error: code, ...more }, headers);
@@ -79,6 +79,7 @@ export function operatorOf(w, clock) {
     if (g === '/f/devnet-play/march/sponsored' && init.method === 'POST') return march(body);
     if (g.startsWith('/f/tx/')) { const s = decodeURIComponent(g.slice(6)); seen.tx.push(s); return json(200, { state: landed.get(s) ?? 'pending', slot: 9 }); }
     if (g === '/f/sponsor/join') return json(200, { on: true, available: true });
+    if (g === '/f/goals/state') { seen.goals++; return over.goals ? json(200, over.goals) : no(404, 'NotFound'); }
     return no(404, 'NotFound');
   }
   return { over, seen, payer, nextHash, fetch };

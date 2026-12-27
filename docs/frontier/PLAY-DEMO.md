@@ -168,9 +168,18 @@ You win when your nation reaches **any one** of five goals before any rival nati
 item ㉑; `screens/demowin.mjs`). All five are on in the demo:
 
 The numbers in this table are the older demo's (`?classic=1`; `screens/demogoal.mjs`, `demoscience.mjs`, `demoeconomy.mjs`,
-`demoexplore.mjs`, `demodiplo.mjs`). The War (the plain address) uses its own (`screens/demowar.mjs` `DEMO_WAR`, readme-refresh-1217):
-each flag castle held **24 turns**, a tech costs **54** science, the great work **600 wood, 450 stone, 150 gold**, the marker held
-**40 turns**, and the world council meets at turns **25, 45 and 65** (the first 25 turns after the start, then one every 20).
+`demoexplore.mjs`, `demodiplo.mjs`). The War (the plain address) uses its own (`screens/demowar.mjs` `DEMO_WAR`, readme-refresh-1217;
+owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 on**, a tech costs **54** science, the great work
+**640 wood, 480 stone, 160 gold**, the marker held **40 turns, counted from turn 20 on**, and the world council meets at turns
+**25, 45 and 65** (the first 25 turns after the start, then one every 20). Only in the War, too (the goal card says each of the first four in one sentence):
+
+- A nation that lost its own flag castle may come back for it with a large army until turn 45 (in test games it did for about
+  half of them): up to **400** troops for one loss, up to **600** against a nation that took 3 castles.
+- Against a nation with pikemen, crossbowmen or knights the rival nations come with pikemen.
+  (In an online war these two are true of the built-in rulers; a person decides for themselves, and the card says so.)
+- A ruin near the marker gives **20 wood, 20 stone and 40 gold** (the older demo's are in §2f).
+- What your host takes from a rival caravan reaches your village as **food**.
+- A pact holds through the battle of its last turn: while the page says "1 turn left", the two nations' hosts still do not fight.
 
 | path | the goal (the first nation to …) | section |
 |---|---|---|
@@ -254,9 +263,12 @@ each flag castle held **24 turns**, a tech costs **54** science, the great work 
   ("You: science 1/3, about 40 turns"); your great work: its share, no turns; your
   council path: the same exact facts as a rival's, no turn estimate, with the next council's countdown ("You: council 1/2, 3 votes (3 needed), next council turn
   113 (in 12 turns)"; it counts as begun once the council has chosen you or a nation would vote for you now). "You: nothing started yet" (after you lost the marker or a council streak and have no other path: "You: marker lost at turn 120 (held 64/65)" — the turn the hold ended: the count you saw goes on for about 2 turns until the world judges the capture, so the held count is the one of that turn (fix-loop60, loop-play60 nit-3) — / "You: council streak lost (chosen 1/2)", and the start row stays hidden — owner Q-LP54-2 (b), recs-race) until you capture
-  a castle, give science, deliver to your work, hold the marker or have a council vote; then the card's body also drops its "Your best path at
+  a castle, give science, deliver to your work, hold the marker or have a council vote; then the card's body also drops its line on where to
+  begin. In the War it is "Your best path at the start: science. In test games, going for it from the first turn won after about 63
+  turns, for every nation." (measured 2026-12-27 for the War's rules: 234 of 240 and 135 of 144 games won, at turn 63 in the middle; going for
+  three castles from the start instead won none of 240). On the older demo (`?classic=1`), whose rules are others: "Your best path at
   the start: the flag castles. In test games it is the fastest win for every nation (about 56 turns; Dunmar about 58);
-  science takes about 90." (reports/paths-balance.md §1–2). Playing Ember, that row says instead "Your fastest path: the flag
+  science takes about 90." (reports/paths-balance.md §1–2). Playing Ember there, that row says instead "Your fastest path: the flag
   castles (about 56 turns in test games). Aster races you there: in test games it wins by them about 73 turns after your
   first village (about turn N), before any other path can finish." (N = your first village's turn + 73), and the nation
   picker shows "Fastest path for this nation: the flag castles. Aster races you there: …" under Ember's doctrine while
@@ -460,21 +472,29 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     the result comes in 2 turns" ("next turn", "this turn") until the result screen, about 3 turns later (the old "in a
     few turns" only when the world does not say its judgement's turn);
   - **In the War, a count longer than the war says words** (#773 vln-followups, #775 goal-countdown-words,
-    leader-countdown-words; owner Q-VLN-4 (a), Q-V773-1 (a), Q-V775-1 (a)): when a rival's turns to a win are more than the
-    turns the war has left (read from the same goal record, not the page's turn chip, which can run a few turns behind),
-    the card says "Rival Dunmar: 3/3 — cannot win this way before the war ends" and its warnings drop "take one back".
-    The same rule holds on the rest of the War screen: the card's "Who is close to a win" strip says "‼ Dunmar 3/3 · cannot
-    win this war" (a dimmed badge) instead of "about to win · 21 turns left"; the top banner says "Dunmar cannot win by the
-    flag castles before the war ends" with its progress ("3/3") instead of "wins by the flag castles in 21 turns / Stop the
-    leader", in the amber "near" dress, and a betrayal's banner comes before it; the next-step button does not raise
-    "Dunmar is close to winning"; the map's toothed ring over the rival's castles stays but its turns-left disc is not
-    drawn (no number, no "!"). A count equal to the turns left stays a number and keeps its push ("Stop the leader",
+    leader-countdown-words; owner Q-VLN-4 (a), Q-V773-1 (a), Q-V775-1 (a); the words changed by r0ze 2026-12-27): when a
+    rival's turns to a win are more than the turns the war has left (read from the same goal record, not the page's turn
+    chip, which can run a few turns behind), it can no longer finish that way — but the ranking at turn 75 may still make
+    it the winner by the same way. So the page says one of two things, on the card, its "Who is close to a win" strip, the
+    top banner and the chronicle alike:
+    - **"cannot win this way"**, only when it cannot come first by that way in the ranking either (`screens/demowar.mjs`
+      `outOfReach`: the most it can still have there is less than what some nation has for certain). The card: "Rival
+      Dunmar: 3/3 — cannot win this way", and its warnings drop "take one back"; the strip: "‼ Dunmar 3/3 · cannot win this
+      way" (a dimmed badge); the banner: "Dunmar cannot win by the flag castles" with its progress ("3/3"); the
+      chronicle: "Dunmar cannot win by the flag castles (3/3)".
+    - **"may win in the final ranking"** otherwise. The card: "Rival Dunmar: 3/3 — may win in the final ranking", and its warning
+      says why ("… The war ends before 20 turns are up; if nobody wins first, the nation furthest along then wins. Take a castle back."); the
+      strip: "‼ Dunmar 3/3 · may win in the final ranking" (not dimmed); the banner: "Dunmar is closing in on a win by the flag
+      castles (3/3)" / "may win in the final ranking"; the chronicle: "Dunmar came near to a win by the flag castles".
+
+    In both cases the banner wears the amber "near" dress and a betrayal's banner comes before it; the next-step button does
+    not raise "Dunmar is close to winning"; the map's toothed ring over the rival's castles stays but its turns-left disc is
+    not drawn (no number, no "!"). A count equal to the turns left stays a number and keeps its push ("Stop the leader",
     the urgent next step). Your own "You win by … in N turns" follows the same rule. An AI's chat stamp "Stop the leader"
     over its flag (and in its Diplomacy card) reads "The leader is out of time" while every other nation about to win
-    (in check) cannot win before the war ends; one that still can keeps "Stop the leader" (ai-stamp-words, owner
-    Q-LCW-2 (a): only the words — what the AI says and does is unchanged). The chronicle's "Dunmar is one step from a win
-    by the flag castles" becomes "Dunmar cannot win by the flag castles before the war ends (3/3)". Outside the War
-    nothing changes. One castle short of the need, from turn 52 on (lane6): no hold that begins then ends before the war does, so the strip says "◆ Dunmar 2/3" (dimmed), not "near a win", and neither a notice nor the banner tells it;
+    (in check) cannot win this way; one that still can keeps "Stop the leader" (ai-stamp-words, owner
+    Q-LCW-2 (a): only the words — what the AI says and does is unchanged). Outside the War
+    nothing changes. One castle short of the need, from turn 56 on (lane6): no hold that begins then ends before the war does, so the strip says "◆ Dunmar 2/3" (dimmed), not "near a win", and neither a notice nor the banner tells it;
   - "Next rival attack wave in N turns (rival hosts about 100; their leader about 120)" ("in 1 turn"; "this turn" when the
     wave is due now): the other nations' hosts of that wave and your rival leader's, which marches 20 % more (owner
     Q-BH7-2 (b), fix-bh7). Once both are at the 30,000 cap it reads "(about 30,000 troops a host)".
@@ -857,8 +877,8 @@ question as recommended: Q-DIP2-1..10, Q-VDIP-1..3, Q-FDIP-1..3, Q-V392B-1 (b), 
 Civ V's United Nations vote, Twilight Imperium's agenda phase.)
 
 - **The council banner** (fix-rwp, owner Q-RWP-3 (a)): each council that chooses a nation shows a banner over the map for
-  about 6 s (a click closes it): "Turn 93 · World council: your nation chosen (1/2) · Chosen once more in a row, and you
-  win." / "World council: Aster chosen (2/2) · Aster's diplomacy win is being confirmed." — also at the deciding council,
+  about 6 s (a click closes it): "Turn 93 · World council: your nation chosen (1/2) · Chosen once more at the next
+  council (turn 123), you win." (a rival chosen: "…, Aster wins. Vote against it in the goal card, under Diplomacy (20 favour).") / "World council: Aster chosen (2/2) · Aster's diplomacy win is being confirmed." — also at the deciding council,
   whose result screen comes about 2 turns later (when both come in the same look, the banner stands above the dimmed
   screen, at the top). A council that chose nobody: on a desktop the effects layer shows its own short banner, "World
   council — nobody chosen (3 nations needed)", and the notice says what it counted (fix-rwp's banner does not tell it;
@@ -948,7 +968,7 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   council chose Aster last time (1/2). Chosen once more, it wins." The last councils stay listed ("Turn 80: the council
   chose Aster." / "… chose nobody."). Notices: your nation chosen is a success notice ("The world council chose your
   nation (1/2)."); a rival chosen is a warning with the card's flash ("Warning: the world council chose Aster (1/2).
-  Chosen once more, it wins. Win its voters over, or vote against it."). It has no "what you can do now" tail (that
+  Chosen once more at the next council (turn 123), it wins. Win its voters over, or vote against it in the goal card, under Diplomacy (it takes 20 favour)."; at 2/2: "Aster's diplomacy win is being confirmed."). It has no "what you can do now" tail (that
   tail is for the warnings that ask for troops, §2a); when your own council count stands at 1/2, the tails of the other
   warnings name it ("Your own race goes on: council 1/2.").
 - **In the race line** (§2) the council gives exact facts and never a turn estimate: "Race: Aster (council 1/2) — wins if
@@ -1065,11 +1085,11 @@ hand bar closes by itself, so the next step shows (Q-LP38-2 a). Its six steps:
    The cards still cap it at what your stores pay for and what your reserve holds. (Before: 200, which lost to the
    camp in a village's own province.)
 5. **"Your first march to empty land"**: "Select a host, then choose an empty tile within reach or another nation's
-   flag castle ("March here" on the goal card). Once you take a castle, its hold toward victory starts
-   counting." The same step also explains the camps: "The tents on the map are barbarian camps, with their defenders:
+   flag castle ("March here" on the goal card). Hold a castle you took, and it counts toward your
+   win." The same step also explains the camps: "The tents on the map are barbarian camps, with their defenders:
    beat one for food, ore and gold (press a camp in sight to see its loot)."
 6. **"Take a flag castle"** (#327): "March a host on another nation's flag castle and take it ("March here" on the goal
-   card). Once you take a castle, its hold time toward the win starts." The step is done while your nation
+   card). Hold a castle you took, and it counts toward your win." The step is done while your nation
    holds a flag castle of another nation, and it comes back if you lose that castle and hold no other. Claiming a tile
    is no longer a guide step: "Claim a tile" stays on the village screen (§5). When every host you have must rest more
    than 5 turns before it can march (a camp fight costs stamina) and your stores pay for at least 200 troops, the step's
@@ -1753,14 +1773,14 @@ changes (`demo/src/bgmhud.mjs`):
   resource bump, the card's warning flash, a visiting traveler's bob), as the system's "reduce motion" setting does
   (Q-A11Y-5).
 
-Code: `permutation-server/web/frontier/app.mjs:5615`–`5619` (the keys), `hud/minimap.mjs:24`–`25` (the four views),
-`app.mjs:4318` (the number in the tooltip), `app.mjs:5593`–`5613` (Escape), `app.mjs:3531`–`3532` (the speaker's name),
-`app.mjs:4691` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3834`
-(`sayFeed`) and `hud/feed.mjs:527` (`said`), `app.mjs:925` (`syncMotionClass`) and `frontier.css:930`,
-`permutation-gateway/demo/src/goalhud.mjs:3101`–`3176` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:3221` (`revealInCard`), `goalhud.mjs:3369` (`resultClosedFocus`), `goalhud.mjs:3408` (`resultKeys`),
+Code: `permutation-server/web/frontier/app.mjs:5655`–`5659` (the keys), `hud/minimap.mjs:24`–`25` (the four views),
+`app.mjs:4358` (the number in the tooltip), `app.mjs:5633`–`5653` (Escape), `app.mjs:3571`–`3572` (the speaker's name),
+`app.mjs:4731` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3874`
+(`sayFeed`) and `hud/feed.mjs:527` (`said`), `app.mjs:925` (`syncMotionClass`) and `frontier.css:943`,
+`permutation-gateway/demo/src/goalhud.mjs:3117`–`3192` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:3237` (`revealInCard`), `goalhud.mjs:3385` (`resultClosedFocus`), `goalhud.mjs:3424` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:308` (`uprightFence`),
-`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`129` (`landFocus` / `nameRest`), `app.mjs:1070`–`1074` (the drawer
+`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`129` (`landFocus` / `nameRest`), `app.mjs:1087`–`1091` (the drawer
 write that calls them).
 
 ## 8. Saving, Start over, Play again (#308)

@@ -4,6 +4,9 @@
 //   2  after the last army had been thrown back the next step stayed "Check your host's readiness" for 4 to 14 turns: the
 //      page went on holding the copy of a province the army had left, and listed it there (controller.mjs refresh)
 //   3  a march that met nobody, or was not let in, is no fight: no battle music, no place in the lists of battles
+//   4  without an army the guide's "Prepare troops in my village" opened the village's drawer, whose head repeats that very
+//      button; pressed there it closed the drawer (14 turns of 14 in three matches led nowhere: lane 5, 2026-12-27). The
+//      castle's card of a shared world has the same button: it opened the village's drawer too, with no order in sight
 // Keyless: the wallet is a name, the herald a stand-in that answers with fixed objects; nothing is signed or sent.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,12 +18,17 @@ import { baseProduction } from '../../permutation-server/web/frontier/fland.mjs'
 import { DEPART_STAMINA } from '../../permutation-server/web/frontier/fmarch.mjs';
 import { FS } from '../../permutation-server/web/frontier/fstate.mjs';
 import { hostRows } from '../../permutation-server/web/frontier/screens/host.mjs';
-import { marchObjective } from '../../permutation-server/web/frontier/screens/onboarding.mjs';
+import { renderKeep } from '../../permutation-server/web/frontier/screens/conquest.mjs';
+import { KEEP_4_M1, keepAt } from '../../permutation-server/web/frontier/hud/handdemo-data.mjs';
+import { guideStepNow, marchObjective, renderGuideRepeat } from '../../permutation-server/web/frontier/screens/onboarding.mjs';
+import { FLAG } from '../../permutation-server/web/frontier/onboarding.mjs';
+import { drawerOf } from '../../permutation-server/web/frontier/hud/drawer.mjs';
+import { handModel, renderPop } from '../../permutation-server/web/frontier/hud/hand.mjs';
 import { hostWaits, waitOf } from '../../permutation-server/web/frontier/hud/keephand.mjs';
 import { marchCheck } from '../../permutation-server/web/frontier/hud/subject.mjs';
 import { combatTracker } from '../../permutation-server/web/frontier/fx/musicbed.mjs';
 import * as C from '../../permutation-server/web/frontier/controller.mjs';
-import { recentClashes } from '../../permutation-server/web/frontier/app.mjs';
+import { HUD_ACTIONS, recentClashes } from '../../permutation-server/web/frontier/app.mjs';
 
 afterEach(() => setLang('ja'));
 const HOME = (extra = {}) => ({ p: 2, q: 0, site: 2, gen: 0, tile: 20, faction: 0, state: 2, order: 1, tier: 0, flags: 0, production: baseProduction(0), upkeep: Array(8).fill(0n), stores: [], reserve: [111, 0, 0, 0, 0, 0, 0, 0], queue: [],
@@ -65,7 +73,7 @@ test('an army that is gone leaves no copy behind: the province it stood in is re
     await C.refresh();
     assert.deepEqual(asked, ['2,0', '1,0'], 'the village\'s province as always, and the one the page still showed the army in');
     assert.deepEqual(hostRows(FS), [], 'no army is listed');
-    assert.deepEqual(marchObjective(FS).data, { tab: 'holding' }, 'the next step is to make a new one, not "Check your host\'s readiness"');
+    assert.deepEqual([marchObjective(FS).act, marchObjective(FS).data], ['next-army', { holding: 0 }], 'the next step is to make a new one, not "Check your host\'s readiness"');
     // the new copy lists nobody: nothing is asked for again
     asked.length = 0; await C.refresh();
     assert.deepEqual(asked, ['2,0']);
@@ -97,4 +105,52 @@ test('a march that met nobody, or was not let in, is no fight: no battle music, 
   } finally { for (const k of Object.keys(FS)) if (!Object.hasOwn(saved, k)) delete FS[k]; Object.assign(FS, saved); }
   const app = readFileSync(new URL('../../permutation-server/web/frontier/app.mjs', import.meta.url), 'utf8');
   assert.ok(app.includes('reportScreen.renderLinks(myReports(FS).filter(c => ownEngagements(FS, c.p, c.q, c.bell) !== 0), L`あなたの衝突の報告`, { FS })'), 'the marches drawer\'s list too');
+});
+
+// The page's own actions are pressed (app.mjs HUD_ACTIONS), with a button's data as the page reads them: words. Nothing is sent.
+test('without an army the guide\'s button opens the troops\' card — training, or forming when a host\'s worth waits — and a second press leaves it open', () => {
+  const saved = { ...FS }, store = n => ({ value: BigInt(n) * 1000n, rate: 0n, cap: 100_000_000n, t0: 0n, frac: 0n }), rich = [900, 900, 400, 400, 0, 400, 0, 0], none = Array(8).fill(0), men = n => [n, ...none.slice(1)];
+  const press = go => HUD_ACTIONS[go.act](Object.fromEntries(Object.entries(go.data).map(([k, v]) => [k, String(v)])));
+  const VILLAGES = { 'no troops': { reserve: none }, 'fewer than a host': { reserve: men(50) }, 'an order under way': { reserve: none, page: { inFlight: 1 } }, 'empty stores': { reserve: none, stores: none }, 'a host\'s worth': { reserve: men(100), card: 'muster' }, 'a host\'s worth, empty stores': { reserve: men(100), stores: none, card: 'muster' } };
+  try {
+    for (const [what, { reserve, stores = rich, card = 'train', page: more = {} }] of Object.entries(VILLAGES)) for (const step of ['march', 'castle']) for (const tab of ['map', 'holding']) {
+      // two villages, the second chosen; its province read, and no army in it; the steps before this one skipped
+      Object.assign(FS, { mode: 'play', tab, season: { programVersion: 2 }, clock: { genesisTs: 0 }, chain: { now: () => 60_060 }, nowBell: 100, wallet: { address: 'x' }, citizen: { faction: 0, explores: 0, arrivals: 0 }, land: { stage: 'final' }, homeGrant: null, inFlight: 0, marches: [], orders: [],
+        sample: { demo: {}, territory: { mode: 'arrival-control', authority: 'local-preview' }, goal: { kind: 'flag-castles', need: 3, holdBells: 20, castles: [{ nation: 1, p: 0, q: 1, tile: 30, holder: 1 }] } }, demoEnded: null, ui: { dismissed: ['build', 'train', 'muster', ...(step === 'castle' ? ['march'] : [])].map(FLAG.skip) },
+        holdings: [HOME({ p: 1, q: 0, reserve: none }), HOME({ reserve, stores: stores.map(store) })], activeHolding: 1, provinces: new Map([['2,0', { province: { p: 2, q: 0, resolvedNext: 100, entries: [], ticketCohorts: [] } }]]), selected: null, hand: null, compose: null, report: null, practice: null, guideOpen: false, inspectOpen: false, ...more });
+      const at = `${what}, the ${step} step, pressed ${tab === 'map' ? 'on the map' : 'at the head of the village\'s drawer'}`, o = guideStepNow(FS);
+      assert.deepEqual([o.id, o.go.label], [step, '村で兵を準備する'], at);
+      if (tab === 'holding') { assert.equal(drawerOf(FS).kind, 'holding'); assert.ok(String(renderGuideRepeat(FS)).includes(`data-act="${o.go.act}"`), at); }
+      for (const nth of ['once', 'twice']) {
+        press(o.go);
+        assert.deepEqual([drawerOf(FS), FS.hand?.pop, FS.activeHolding], [null, card, 1], `${at}, ${nth}: the card of the chosen village is open, no drawer over it`);
+        const m = handModel(FS), html = String(renderPop(FS, m));
+        assert.ok(html.includes(`data-act="${card}"`), `${at}, ${nth}: the order can be read there`);
+        if (stores === none && card === 'train') assert.match(html, /足りない：/, `${at}, ${nth}: and what is missing`);
+      }
+    }
+    // no village at all (every step skipped before one was founded): the village's screen, which says so — not a button that does nothing
+    Object.assign(FS, { holdings: [], activeHolding: 0, provinces: new Map() });
+    assert.deepEqual([marchObjective(FS).act, marchObjective(FS).data], ['tab', { tab: 'holding' }]);
+  } finally { for (const k of Object.keys(FS)) if (!Object.hasOwn(saved, k)) delete FS[k]; Object.assign(FS, saved); }
+});
+
+test('the castle\'s card of a shared world: without an army its button opens the troops\' card of the chosen village too, and stays open', () => {
+  const saved = { ...FS }, none = Array(8).fill(0), keep = keepAt(KEEP_4_M1, 10);
+  // the button as the card draws it, pressed with the page's own action
+  const button = () => /<button[^>]*>村で兵を準備する<\/button>/.exec(String(renderKeep(FS, keep)))?.[0], data = tag => Object.fromEntries([...tag.matchAll(/ data-([a-z]+)="([^"]*)"/g)].map(m => [m[1], m[2]]));
+  try {
+    Object.assign(FS, { mode: 'play', sample: null, season: { programVersion: 3, layoutVersion: 2, endBell: 96, bellSecs: 600, dormantAfterSecs: 86400, releaseAfterSecs: 172800, minLead: 2, maxLead: 72, conquestParams: { keepBells: 72 } }, clock: { genesisTs: 0 }, chain: { now: () => 1000 }, nowBell: 10, wallet: { address: 'x' }, citizen: { faction: 0 },
+      land: { stage: 'final' }, inFlight: 0, marches: [], orders: [], conquest: { status: 'ready', keeps: new Map([['4,-1', keep]]), history: new Map(), final: null, events: [] }, provinces: new Map([['2,0', { province: { p: 2, q: 0, resolvedNext: 10, entries: [], ticketCohorts: [] } }]]), selected: null, compose: null, report: null, practice: null, guideOpen: false, inspectOpen: false });
+    for (const [n, card] of [[0, 'train'], [50, 'train'], [100, 'muster']]) {
+      Object.assign(FS, { tab: 'territory', hand: null, holdings: [HOME({ p: 1, q: 0, reserve: none }), HOME({ reserve: [n, ...none.slice(1)] })], activeHolding: 1 });
+      for (const nth of ['once', 'twice']) {
+        const d = data(button()); HUD_ACTIONS[d.act](d);
+        assert.deepEqual([drawerOf(FS), FS.hand?.pop, FS.activeHolding], [null, card, 1], `${n} troops, pressed ${nth}`);
+      }
+    }
+    // a citizen without a village: the village's screen, which says so — not a button that does nothing
+    Object.assign(FS, { tab: 'territory', holdings: [], activeHolding: 0 });
+    assert.deepEqual(data(button()), { act: 'tab', tab: 'holding' });
+  } finally { for (const k of Object.keys(FS)) if (!Object.hasOwn(saved, k)) delete FS[k]; Object.assign(FS, saved); }
 });

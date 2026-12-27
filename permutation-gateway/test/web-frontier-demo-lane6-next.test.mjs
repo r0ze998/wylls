@@ -6,7 +6,8 @@
 //   - when nothing is left, the button says what comes next, in how many turns and why, in both languages;
 //   - "X is close to winning" and "X betrayed you" only with an answer to give;
 //   - the same suggestion does not stand first for five turns;
-//   - the goal card's start buttons are greyed with their turns and reason instead of being refused.
+//   - the goal card's start buttons are greyed with their turns and reason instead of being refused;
+//   - (2026-12-27) the open list of what waits closes when a person presses, not when the page puts a notice away.
 // Keyless: the keyless viewer, no server, no browser (what a press does on the page is demo/war-next-check.mjs's).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,11 +15,10 @@ import { readFileSync } from 'node:fs';
 import { createHeadlessMatch } from '../mcp/headless-match.mjs';
 import { adviceOf } from '../demo/src/demoadvice.mjs';
 import { createGuess } from '../demo/src/guesspin.mjs';
-import { openGap, ordersBackOf, startCan, startGoalHud, startRow, TEXT } from '../demo/src/goalhud.mjs';
+import { openGap, startCan, startGoalHud, startRow, TEXT } from '../demo/src/goalhud.mjs';
 import * as N from '../demo/src/nextbtn.mjs';
 import { pactCardModel } from '../demo/src/warpact-hud.mjs';
 import { setTurnTerms, setWarLeft } from '../../permutation-server/web/frontier/clock.mjs';
-import { failureText, setOrdersBack } from '../../permutation-server/web/frontier/fi18n.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 
 const NAMES = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'], name = n => NAMES[n] ?? String(n);
@@ -36,7 +36,7 @@ const GUIDES = {
   muster: { guide: { act: 'ob-go', data: {}, short: 'Form a host' }, guideKind: 'muster' },
   march: { guide: { act: 'compose', data: { host: '7', stay: 'map' }, short: 'Choose land to march to' } },
   ready: { guide: { act: 'tab', data: { tab: 'hosts' }, short: "Check your host's readiness" } },
-  troops: { guide: { act: 'tab', data: { tab: 'holding' }, short: 'Prepare troops in my village' } },
+  troops: { guide: { act: 'next-army', data: { holding: 0 }, short: 'Prepare troops in my village' } },
 };
 const ITEMS = [{ kind: 'build', short: 'Build queue empty', p: 0, q: 0 }, { kind: 'muster', short: 'Troops to form 100', p: 0, q: 0 }, { kind: 'idle', short: 'Hosts ready to march 1', p: 0, q: 0, host: '7' }, { kind: 'draft', short: 'Unsent order', p: 0, q: 0 }];
 const PATHS = [{ dg: 'start', path: 'science', text: 'Build a Library (best tile)' }, { dg: 'start', path: 'economy', text: 'Build a Lumber camp or Quarry' }];
@@ -93,61 +93,6 @@ test('"hosts ready" opens the order card of the strongest host that can leave, w
   assert.match(src, /const list = el\.closest\?\.\('\.quick-dest'\), box = list\?\.closest\('\[data-scroll\]'\);/);
   // without the advice (an older world, or its part not fetched yet): the item's own host in hand, as before
   assert.deepEqual(N.nextSteps(G, page({ items: idle })).find(x => x.sub === 'idle').open, { do: 'attn', kind: 'idle', p: 0, q: 0, i: 0 });
-});
-
-test('the page\'s orders are used up: nothing that needs one is asked for, the button says so, and what needs none stays (EN + JA)', () => {
-  const spent = o => none({ builds: [0, 5].map(i => build(i, { turns: null, why: 'orders' })), train: { ok: false, n: 0, turns: null, why: 'orders', res: null }, march: { ok: false, host: null, turns: null, why: 'orders', hosts: 3 }, hosts: { 7: { ok: false, turns: null, why: 'orders' } }, sends: { left: 0, turns: null }, ...o });
-  for (const k of Object.keys(GUIDES)) {
-    const s = N.nextSteps(G, page({ ...GUIDES[k], items: ITEMS, paths: PATHS, draftHost: '7', holding: 1, advice: spent() }));
-    assert.deepEqual(ids(s), ['wait:orders', 'watch'], k);
-    assert.deepEqual([s[0].label, s[0].kind, s[0].open], [{ en: 'No actions left to send in this war', ja: 'この戦争で送れる操作は、もうありません' }, 'watch', { do: 'home' }]);
-  }
-  // science, caravans and votes go another way: they are still asked for first
-  const paths = [{ dg: 'sci', path: 'science', text: 'Contribute 6' }, { dg: 'eco', path: 'economy', text: 'Send caravan' }];
-  assert.deepEqual(ids(N.nextSteps(G, page({ paths, advice: spent() }))), ['path:science:sci', 'path:economy:eco', 'wait:orders', 'watch']);
-  // (some left: as always)
-  assert.ok(!ids(N.nextSteps(G, page({ advice: none({ sends: { left: 1, turns: null } }) }))).includes('wait:orders'));
-  // a host on the road still arrives
-  assert.deepEqual(ids(N.nextSteps(G, page({ advice: spent({ march: { ok: false, host: '9', turns: 3, why: 'road', hosts: 0 }, hosts: {} }) }))), ['wait:orders', 'wait:road', 'watch']);
-  // a game day that turns before the match is over: how long, and why
-  assert.equal(N.nextSteps(G, page({ advice: none({ builds: [build(0, { turns: 3, why: 'orders' })], march: { ok: false, host: null, turns: null, why: 'orders', hosts: 0 }, hosts: {}, train: { ok: false, n: 0, turns: 3, why: 'orders', res: null }, sends: { left: 0, turns: 3 } }) }))[0].label.en, 'Next build in 3 turns (order limit)');
-  for (const l of ['en', 'ja']) assert.ok(N.NEXT_TEXT[l].spent.length <= (l === 'ja' ? 20 : 38), N.NEXT_TEXT[l].spent);
-});
-
-test('a refused order says the truth in the War: no more come in this match; elsewhere the next game day, as before (EN + JA)', () => {
-  const r = { ok: false, code: 'QuotaExceeded', turns: 101 };
-  try {
-    setTurnTerms(true); setWarLeft(() => 17);
-    assert.equal(failureText(r), 'この戦争で送れる操作の回数を使い切りました。科学・隊商・協定・投票は、まだできます。');
-    setLang('en');
-    assert.equal(failureText(r), 'You have used up the actions you can send in this war. Science, caravans, pacts and votes still work.');
-    const day = 'You have used up the actions you can send today. You can send more when the game day rolls over.';
-    assert.equal(failureText({ ...r, turns: 9 }), day, 'a day that turns within the war');
-    assert.equal(failureText({ ok: false, code: 'QuotaExceeded' }), day, 'a relay that says no turns');
-    setTurnTerms(false);
-    assert.equal(failureText(r), day, 'no war');
-  } finally { setTurnTerms(false); setWarLeft(() => null); setLang('ja'); }
-});
-
-test('a refused march says it too: its answer comes without the turns, so the page asks what the relay last said of its allowance', () => {
-  // (seen on the built page, 2026-12-26: "Not sent yet. … You can send more when the game day rolls over." on the order card, of a war the day outlasts)
-  const G = 1_700_000_000, FS = { quota: { left: 0, resetsAt: G + 86_400 }, clock: { genesisTs: G }, nowBell: 95 };
-  assert.equal(ordersBackOf(FS), 49, 'the game day has 144 turns');
-  for (const no of [null, {}, { ...FS, quota: null }, { ...FS, quota: { left: 0 } }, { ...FS, clock: null }, { ...FS, nowBell: null }]) assert.equal(ordersBackOf(no), null, JSON.stringify(no));
-  const march = { ok: false, step: 'sent', code: 'QuotaExceeded', error: 'used up', attempts: 1 }, war = 'この戦争で送れる操作の回数を使い切りました。科学・隊商・協定・投票は、まだできます。', day = '今日送れる操作の回数を使い切りました。ゲーム内の日付が変わると、また送れます。';
-  try {
-    setTurnTerms(true); setWarLeft(() => 23);
-    assert.equal(failureText(march), day, 'a page that was told nothing');
-    setOrdersBack(() => ordersBackOf(FS));
-    assert.equal(failureText(march), war);
-    assert.equal(failureText({ ...march, turns: 9 }), day, 'the answer\'s own turns come first');
-    setWarLeft(() => 60);
-    assert.equal(failureText(march), day, 'a day that turns within the war');
-    setWarLeft(() => 23); setTurnTerms(false);
-    assert.equal(failureText(march), day, 'no war');
-  } finally { setTurnTerms(false); setWarLeft(() => null); setOrdersBack(() => null); }
-  // the demo's page tells it, and nothing else does
-  assert.match(readFileSync(new URL('../demo/src/goalhud.mjs', import.meta.url), 'utf8'), /setOrdersBack\(\(\) => ordersBackOf\(FS\)\);/);
 });
 
 test('the words fit a phone\'s two lines in both languages, for every reason', () => {
@@ -374,4 +319,30 @@ test('no room for even its header under that row: the goal card is away, stays a
     p.show(); p.frame(); p.frame();
     assert.equal(p.away(), true, 'folded again: away as before');
   } finally { p.done(); }
+});
+
+/** startNextButton on a stand-in page with one thing to do ("Pick a nation"), no browser: `press(on, byHand)` a click on what `on` names, a person's or the page's own; `up()` whether the list stands. */
+async function nextButton() {
+  const keep = globalThis.setInterval, heard = [], kids = new Set();
+  const make = () => { const e = { style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, setAttribute() {}, addEventListener() {}, focus() {}, contains: () => false, closest: () => null, querySelector: () => null,
+    getClientRects: () => [], getBoundingClientRect: () => ({ left: 0, right: 0, top: 0, bottom: 0 }), appendChild: c => kids.add(c), remove: () => kids.delete(e) }; return e; };
+  const doc = { defaultView: { innerWidth: 390, innerHeight: 844, addEventListener() {} }, head: make(), body: make(), createElement: make, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], addEventListener: (k, f) => { if (k === 'click') heard.push(f); } };
+  globalThis.setInterval = () => 0;
+  let hooks; try { hooks = N.startNextButton(doc, { lang: () => 'en' }); await new Promise(r => setImmediate(r)); } finally { globalThis.setInterval = keep; }
+  return { open: () => hooks.list(), up: () => [...kids].some(e => e.id === 'nb-list'),
+    press(on, isTrusted) { const target = { closest: q => (q.split(', ').includes(on) ? target : null) }; for (const f of heard) f({ isTrusted, target, preventDefault() {}, stopPropagation() {} }); } };
+}
+
+test('the open list of what waits: a notice that leaves by itself does not take it along, a person\'s press beside it closes it', async () => {
+  const p = await nextButton(), after = (on, byHand) => { p.open(); assert.equal(p.up(), true, 'the premise: it is open'); p.press(on, byHand); return p.up(); };
+  // on a phone the page presses the × of a notice after four seconds (hud/phonelines.mjs lineToasts): nobody pressed
+  assert.equal(after('.toast-x', false), true, 'the list stands');
+  assert.equal(after('.toast-x', true), false, 'the same × under a finger');
+  assert.equal(after('#map', true), false, 'the map');
+  assert.equal(after('#war-next', true), true, 'the button itself');
+  // a press that a redraw swallowed is a person's too: app.mjs (LP85-10) gives it once more, by the page, on a `data-stable` control only
+  assert.equal(after('[data-stable]', false), false, '"Send the army", given again');
+  const web = f => readFileSync(new URL(`../../permutation-server/web/frontier/${f}`, import.meta.url), 'utf8');
+  assert.match(web('hud/phonelines.mjs'), /first\.querySelector\('\.toast-x'\)\?\.click\(\);/, 'how the page puts a notice away');
+  assert.match(web('app.mjs'), /const stableOf = t => t\?\.closest\?\.\('\[data-stable\]\[data-act\]'\)/, 'what the page presses for a person');
 });

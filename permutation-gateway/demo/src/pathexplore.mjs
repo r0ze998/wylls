@@ -30,6 +30,7 @@ import { hexPoints, project, RADIUS } from '../../../permutation-server/web/map.
 import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { keyHex, hexKey, L3 } from '../../../permutation-server/web/frontier/map/survey.mjs';
 import { NATION_FILL, NATION_DARK } from '../../../permutation-server/web/frontier/palette.mjs';
+import { turnNo } from '../../../permutation-server/web/frontier/matchturn.mjs';
 import { CIV_NAMES } from '../../../permutation-server/web/i18n.mjs';
 import { lang } from '../../../permutation-server/web/lang.mjs';
 import { markSigil } from './marksigil.mjs';
@@ -57,7 +58,8 @@ const BANNER_AFTER_TOLL = 1.7;
 /** The words (EN / JA): tags and banners only; the card's own lines stay in goalhud.mjs TEXT. */
 export const EXPLORE_TEXT = {
   en: {
-    plantedYou: 'Marker planted', plantedYouSub: hold => `Hold it for ${hold} turns`,
+    plantedYou: 'Marker planted', plantedYouSub: (hold, from) => `Hold it for ${hold} turns${from ? ` from turn ${from} on` : ''}`,
+    plantedYouLate: hold => `The war ends before ${hold} turns are up`,
     planted: who => `${who} planted the marker`,
     lostYou: 'Marker lost', lostYouSub: (by, held) => (by ? `${by} drove you off after ${held} turns` : `Your hold ended after ${held} turns`),
     lost: who => `${who} lost the marker`,
@@ -69,7 +71,8 @@ export const EXPLORE_TEXT = {
     marker: 'Unexplored marker',
   },
   ja: {
-    plantedYou: '未踏の印を立てた', plantedYouSub: hold => `${hold}ターン守り切れば勝利`,
+    plantedYou: '未踏の印を立てた', plantedYouSub: (hold, from) => `${from ? `ターン ${from} から` : ''}${hold}ターン守り切れば勝利`,
+    plantedYouLate: hold => `${hold}ターン守る前に戦争が終わる`,
     planted: who => `${who}が未踏の印を立てた`,
     lostYou: '未踏の印を失った', lostYouSub: (by, held) => (by ? `${by}に${held}ターンで追い払われた` : `${held}ターンで守りが途切れた`),
     lost: who => `${who}が未踏の印を失った`,
@@ -148,11 +151,15 @@ export function holdBeat(prev, held, hold, mine, finalTurns = EXPLORE_FX.finalTu
   return 'tick';
 }
 
+/** Whether turn `bell` of the world comes after record `g`'s War is over (goalhud.mjs lateWin says it of the notices; this part does not import that file). Pure. */
+export const pastEnd = (g, bell) => Number.isInteger(g?.war?.left) && bell - g.turn > g.war.left;
+
 /**
  * What the page plays for a moment (pure: the tests read it; `startExploreFx` hands each entry to fx.play / fx.shake).
  * `m`: an exploreMoments entry, `at`: the marker `{p, q, tile}`, `hold`: the hold. → `[{play, args} | {shake: [px, ms]}]`
+ * (lane6, verify 2026-12-27) `late`: the war ends before the hold does (`pastEnd`): "hold it for 40 turns" to win is not said then.
  */
-export function momentPlan(m, at, hold, t = T()) {
+export function momentPlan(m, at, hold, t = T(), from = null, late = false) {
   if (!m || !at) return [];
   const pos = { p: at.p, q: at.q, tile: at.tile };
   const seed = `explore|${m.kind}|${m.bell}|${m.nation}`;
@@ -164,7 +171,7 @@ export function momentPlan(m, at, hold, t = T()) {
     if (m.own) {
       out.push({ play: 'dust', args: { ...pos, ring: true, seed: `${seed}|d` } });
       out.push({ shake: [3, 160, { seed }] });
-      out.push({ play: 'banner', args: { title: t.plantedYou, sub: t.plantedYouSub(hold), tone: 'win', dur: 2.6, seed, delay: BANNER_AFTER_TOLL } });
+      out.push({ play: 'banner', args: { title: t.plantedYou, sub: late ? t.plantedYouLate(hold) : t.plantedYouSub(hold, from), tone: 'win', dur: 2.6, seed, delay: BANNER_AFTER_TOLL } });
     } else out.push({ play: 'tag', args: { ...pos, text: t.planted(nationName(m.nation)), tone: m.against ? 'ember' : 'brass', lift: 1.6, dur: 2.6, seed } });
   } else if (m.kind === 'lost') {
     out.push({ play: 'ripple', args: { ...pos, color: m.own ? '#e2553d' : col, radius: 2.2, seed } });
@@ -318,8 +325,10 @@ export function startExploreFx({ fx = pageFx, on = busOn, world = () => globalTh
         marker = x.marker; hold = x.rules?.holdBells ?? 0; player = g.player ?? null;
         // (after the result nothing more: the result screen speaks)
         const over = !!g.result;
+        // (r0ze 2026-12-27, F2: the turn the War's holds count from — screens/demoexplore.mjs countStart, which this part of the goal card does not import)
+        const from = (x.start ?? 0) + (x.rules?.countFrom ?? 0);
         if (seen === null) seen = log.length;   // a reload tells nothing old
-        if (!over) for (const m of exploreMoments(log, seen, player)) note(m.kind, { own: m.own, bell: m.bell, played: playPlan(fx, momentPlan(m, marker, hold)) });
+        if (!over) for (const m of exploreMoments(log, seen, player)) note(m.kind, { own: m.own, bell: m.bell, played: playPlan(fx, momentPlan(m, marker, hold, T(), from > m.bell ? turnNo(from) : null, pastEnd(g, Math.max(from, m.bell) + hold))) });
         seen = log.length;
         const nowHeld = x.holder === player ? x.held : null;
         if (!over && held !== null && nowHeld !== null && holder === player) {

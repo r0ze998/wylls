@@ -2,7 +2,7 @@
 //   #515 fix-lp63 (owner Q-LP63-1 (a)): the player's own science 3/3 reached a turn AFTER a rival's shows the count only
 //        (raceModel `you.late`, LATE_PATHS);
 //   #502 recs-i21-ui (owner Q-I21-1 (b)): Ember's castle-only line on the card (bestStartRow) and in the nation picker
-//        (castlePick, run from pickLine); (owner Q-BHG-2 (a)) "Your council streak ended" stays a warning.
+//        (castlePick, run from pickLine) — of the classic demo; the War has its own line for every nation; (owner Q-BHG-2 (a)) "Your council streak ended" stays a warning.
 // Breaks and results: ~/Projects/wylls-grok-state/reports/test-gaps-51.md (evidence/test-gaps-51/scripts/muts.mjs).
 // Same-path science only. NOT asserted here: the player's own half after a rival reached ANOTHER path earlier (open owner
 // question Q-LP65-1), any race-line wording other than the merged count-only / "being confirmed" forms.
@@ -17,6 +17,7 @@ import * as GL from '../screens/demogoal.mjs';
 import * as WP from '../screens/demowin.mjs';
 import * as DD from '../screens/demodiplo.mjs';
 import * as H from '../demo/src/goalhud.mjs';
+import { lateWords } from '../demo/src/goalwords-late.mjs';
 
 afterEach(() => setLang('ja'));
 const { raceModel, raceLine, ownReachTurn, TEXT } = H;
@@ -121,6 +122,16 @@ function fakeDoc() {
   return { boxes, createElement: mk,
     querySelector(sel) { const m = /^#panel \.nc-item\[data-n="(\d+)"\] \.nc-text$/.exec(sel); return m ? boxes[m[1]] ?? null : null; } };
 }
+
+// (lane 6 and lane 5, 2026-12-27: with the War's new rules going for the castles from the start won none of 240 test games, and going for science 234 of 240, with every nation)
+test('in a War no nation is castle-only: its own best path on the card, for every nation, and nothing under any nation in the picker', () => {
+  const war = { rules: { matchBells: 75 }, left: 70, T: 5 }, row = (player, l) => { const m = H.cardModel({ ...record(), player, war }); assert.ok(m.war, 'the card knows the war'); return H.bestStartRow(m, TEXT[l]); };
+  const each = f => { for (const l of ['en', 'ja']) { setLang(l); for (let n = 0; n < 6; n++) f(n, l); } };
+  each((n, l) => assert.equal(row(n, l), '', `${l} ${n}: before the page's late words are here, not the classic demo's advice`));
+  H.takeLateWords(lateWords);
+  each((n, l) => { assert.match(row(n, l), l === 'en' ? /data-dg-best="start">Your best path at the start: science\./ : /data-dg-best="start">はじめのおすすめの道：科学。/); assert.doesNotMatch(row(n, l), /data-dg-castle-only|56|58|73|90/, `${l} ${n}`); });
+  for (const l of ['en', 'ja']) { setLang(l); const doc = fakeDoc(), pick = castlePickOf(doc); pick({ ...record({ posted: null }), war }); for (let n = 0; n < 6; n++) assert.equal(doc.boxes[n].kids.length, 0, `${l} ${n}`); }
+});
 
 test('#502: the picker line — in Ember\'s own line box with the pitch style, before Join, never in a castles-only world, gone after Join', () => {
   assert.ok(at0 > 0, 'castlePick is in goalhud.mjs');

@@ -156,7 +156,7 @@ export function createSeatFacts({ live, K, seat, marches: before = [] }) {
         territory: w.territory,
         ...(g.science ? { science: { need: g.science.rules.need, known: [...g.science.known] } } : {}),
         ...(g.economy ? { economy: { share: NATIONS.map(n => g.economy.sites.find(y => y.nation === n)?.share ?? 0) } } : {}),
-        ...(x ? { exploration: { marker: x.marker, holdTurns: x.holdTurns, arriveBy: x.arriveBy, minTroops: x.minTroops, holder: x.holder, heldTurns: x.heldTurns, ...(x.standing ? { standing: x.standing } : {}) } } : {}),
+        ...(x ? { exploration: { marker: x.marker, holdTurns: x.holdTurns, ...(x.countsFrom ? { countsFrom: x.countsFrom } : {}), arriveBy: x.arriveBy, minTroops: x.minTroops, holder: x.holder, heldTurns: x.heldTurns, ...(x.standing ? { standing: x.standing } : {}) } } : {}),
         ...(d ? { diplomacy: { needVotes: d.needVotes, needInRow: d.needInRow, meetings: d.meetings, chosen: d.chosen, ...(d.last ? { last: d.last } : {}) } } : {}),
       },
     };

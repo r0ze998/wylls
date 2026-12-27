@@ -197,13 +197,14 @@ export async function withLocalActSlot(ledger, scope, key, work) {
  * A NOTE OF A SENT ORDER, ASKED ABOUT AGAIN (the home choice's "pending" Join or PlaceHome, when the player comes
  * back to it): the same rule as every local order — asked ONCE, at the relay of this scope, only while the page is
  * still this scope; nothing is sent.
- *   'landed' | 'failed'  the chain's own word: the ledger lets go of the order that holds this signature under THIS
- *                        scope (and only then may the caller clear its note)
+ *   'landed' | 'failed'  the chain's own word, or the gateway's proof that it can no longer land (localActRead): the
+ *                        ledger lets go of the order that holds this signature under THIS scope (and only then may the
+ *                        caller clear its note)
  *   'unconfirmed'        pending, processed only, or no answer: the note and the held order STAY — it is not a
  *                        failure, and nothing may be sent in its place
  *   'left'               the page is not this scope (any more): nothing was asked or, if it was, nothing of it is used;
  *                        nothing is released and the caller must not touch its note
- * There is no "expired" here: this path never settles a transaction as "did not take effect" by time.
+ * By time this path never settles a transaction as "did not take effect": it waits for one of these two words.
  */
 // `note` = `{signature, scope}`: the note as it was written when the order was SENT — with the scope (wallet, world AND
 // relay) it was sent under. The home record's own key has no relay in it, so the note itself must say where its
@@ -472,20 +473,23 @@ export async function submitLocalAct({ name, v, fields }, { allowed, identity, r
 /**
  * The status read fplay.mjs `track` follows a signature with (`track(signature, {read})`): the relay's word, as
  * `{ok: true, state: 'landed' | 'failed' | 'pending', slot?, code?}`, or `{ok: false}` when no answer came.
- * `pending` is not a failure and not an expiry: this path has no "did not take effect" settlement, so a command that
- * never lands stays "not confirmed" — never "failed", never "done".
+ * `pending` is not a failure and not an expiry: a command that never lands stays "not confirmed" — never "failed", never
+ * "done" — until the gateway itself says `expired`.
+ * (launch-lane3, 2026-12-27: that word is its proof that the send can no longer reach the chain — as a march's status has it,
+ * devnet-play-act.mjs marchStatus —, so it is over as one that the chain refused. Before, a player whose own wallet had paid was held by
+ * that send in this browser for good. A gateway that does not say it leaves everything as it was; no answer and no other word count as it.)
  */
 export function localActRead({ allowed, post = postLocalAct, lane = LOCAL_LANE } = {}) {
   return async signature => {
     try {
       const a = allowed(); if (!a?.ok) return { ok: false, code: a?.code ?? 'LocalActNotAllowed' };
       const v = await post(a.relay, lane.paths.status, { schema: lane.schemas.status, signature });
-      check(object(v) && v.signature === signature && ['pending', 'processed', 'confirmed', 'finalized', 'failed'].includes(v.status), 'BadLocalActStatus');
+      check(object(v) && v.signature === signature && ['pending', 'processed', 'confirmed', 'finalized', 'failed', 'expired'].includes(v.status), 'BadLocalActStatus');
       if (v.status === 'confirmed' || v.status === 'finalized') return { ok: true, state: 'landed', slot: Number.isSafeInteger(v.slot) ? v.slot : null };
       // (fix-loop11, LP11-1 audit: with the program's error number when the chain's error carries one — the page then says
       //  the program's reason, and the W2 card waits a turn after NotResident as it does for one refused before sending)
       if (v.status === 'failed') { check(v.err !== null && v.err !== undefined, 'BadLocalActStatus'); const pc = Array.isArray(v.err?.InstructionError) ? v.err.InstructionError[1]?.Custom : undefined; return { ok: true, state: 'failed', code: 'TransactionFailed', ...(Number.isInteger(pc) && pc >= 0 && pc <= 0xffffffff ? { programCode: pc } : {}) }; }
-      return { ok: true, state: 'pending' };
+      return v.status === 'expired' ? { ok: true, state: 'failed', code: 'Expired' } : { ok: true, state: 'pending' };
     } catch (e) { return { ok: false, code: codeOf(e, 'LocalActNoAnswer') }; }
   };
 }

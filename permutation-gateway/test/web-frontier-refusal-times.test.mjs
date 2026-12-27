@@ -22,7 +22,7 @@ import { renderNameForm } from '../../permutation-server/web/frontier/people/ui.
 import { guestJoin, render as joinScreen } from '../../permutation-server/web/frontier/screens/join.mjs';
 import { renderVillageOrders } from '../../permutation-server/web/frontier/screens/villageorders.mjs';
 import { turnModel } from '../../permutation-server/web/frontier/hud/turnlist.mjs';
-import { setLang } from '../../permutation-server/web/lang.mjs';
+import { L, setLang } from '../../permutation-server/web/lang.mjs';
 import { scanForbidden } from '../../scripts/ci/first5-audit-lib.mjs';
 
 const { headText, confirmedText } = returnWords;
@@ -49,6 +49,8 @@ const DAY = /今日の|日本時間|0時|日付が変わ|明日|midnight|today|t
 
 test('before the sentences are here (their file comes after the first load, or failed to come): nothing false, no way to pay for a player without a wallet; then they come once, and never in the demo', async () => {
   assert.equal(againTexts.refusedNow, undefined, 'fi18n.mjs, the join screen and the orders do not bring them along');
+  // (a gateway that wants a request where this page would place at once: what helps is the part that is missing)
+  assert.equal(ja(() => failureText({ code: 'UseFileTicket' })), ja(() => failureText({ code: 'PagePart' }))); assert.match(ja(() => failureText({ code: 'UseFileTicket', guest: true })), /^ページの一部を読み込めませんでした。/);
   for (const say of [ja, en]) for (const code of ['SponsorActNotAllowed', 'SponsorActPaysRent', 'SponsorActPayer', 'SponsorActNotSession', 'SponsorActSessionExpired', 'SponsorActOff', 'SponsorMarchOff', 'SponsorMarchOverCost']) assert.doesNotMatch(say(() => failureText({ code, guest: true })), /ウォレット|自分で払|wallet|yourself|undefined/i, code);
   const limits = ['SponsorVillageDailyCount', 'SponsorVillageIpLimit', 'SponsorVillageUsed', 'SponsorVillageGuestUsed', 'SponsorActDailyCount', 'SponsorActWalletLimit', 'SponsorActIpLimit', 'SponsorMarchDailyCount', 'SponsorMarchWalletLimit'];
   for (const say of [ja, en]) {
@@ -289,6 +291,20 @@ test('a refused first village: a player without a wallet asks the operator again
   } finally { Date.now = was; }
 });
 
+test('a first village refused because it is to be asked for, and the last free request used: said to a player without a wallet and to one with a wallet', () => {
+  for (const guest of [{ guest: true }, {}]) {
+    assert.equal(ja(() => failureText({ code: 'UseFileTicket', ...guest })), '前の村の申し込みの預け金が残っているので、村をその場で置けませんでした。今回は何も送っていません。もう一度押すと、申し込みを送ります。');
+    assert.equal(en(() => failureText({ code: 'UseFileTicket', ...guest })), 'The deposit of your earlier village request is still there, so the village could not be placed at once. Nothing was sent this time. Press again and a request is sent.');
+  }
+  const used = { code: 'SponsorVillageUsed', tries: 3 };
+  assert.equal(ja(() => failureText({ ...used, guest: true })), '無料で申し込める3回を使い切りました。何も送っていません。'); assert.equal(en(() => failureText({ ...used, guest: true })), 'You have used all 3 of your free village requests. Nothing was sent.');
+  assert.equal(ja(() => failureText(used)), '無料で申し込める3回を使い切りました。何も送っていません。もう一度押すと、自分の鍵から手数料と家賃を払って村を置きます。');
+  assert.equal(en(() => failureText(used)), 'You have used all 3 of your free village requests. Nothing was sent. Press again and your own key pays the fee and rent and places the village.');
+  // (one request in all, or a gateway that names no number: the one gift is used, as before)
+  for (const say of [ja, en]) for (const g of [{ guest: true }, {}]) for (const tries of [1, undefined]) assert.equal(say(() => failureText({ code: 'SponsorVillageUsed', tries, ...g })), say(() => failureText({ code: 'SponsorVillageUsed', ...g })));
+  assert.equal(againTexts.pressHelps({ code: 'SponsorVillageUsed', tries: 3, guest: true }), false); assert.equal(againTexts.pressHelps({ code: 'SponsorVillageUsed', tries: 3 }), true); assert.equal(againTexts.pressHelps({ code: 'UseFileTicket', guest: true }), true);
+});
+
 test('the words of a refused first village: without a wallet the wait; with a wallet the next press pays, and when the operator can pay again', () => {
   const codes = ['SponsorVillageDailyCount', 'SponsorVillageDailySol', 'SponsorVillageIpLimit'];
   for (const code of codes) {
@@ -327,12 +343,26 @@ test('the first village\'s card keeps the refusal itself, and the notice that sa
   onceOnly(null); assert.equal(said.length, 1);
 });
 
+// (launch-lane3, 2026-12-28) Such an order of the start is asked about at the next press, and that press goes on to the next one when it is over (confirmHome, frontier-test-gaps-61-sponsor-off.test.mjs).
+test('sent, paid by the player\'s own wallet, and not confirmed: at the start the next press asks first and sends again only what did not go through; every other order\'s next press only asks', async () => {
+  await loadAgainTexts();
+  const from = CTL.indexOf('const localActUnconfirmedText = '), line = CTL.slice(from, CTL.indexOf('\n', from)), said = (name, texts = againTexts, guest = false) => new Function('FS', 'failureText', 'againTexts', 'L', `${line}\nreturn localActUnconfirmedText;`)({ guest }, failureText, texts, L)('SIG1', name)();
+  const W = { ja: { start: 'この命令は送信済みですが、まだ確認できていません。もう一度押すと、まず結果を確認し、通らなかったと分かった時だけ送り直します。署名 SIG1', other: 'この命令は送信済みですが、まだ確認できていません。同じ命令は送り直しません。もう一度押すと結果を確認します。署名 SIG1' },
+    en: { start: 'This order was sent, but it is not confirmed yet. Press again to check its outcome first; it is sent again only when it is known not to have gone through. Signature SIG1', other: 'This order was sent, but it is not confirmed yet. The same order is not sent again. Press again to check its outcome. Signature SIG1' } };
+  for (const [l, f] of [['ja', ja], ['en', en]]) {
+    for (const name of ['Join', 'FileTicket', 'PlaceHome']) { assert.equal(f(() => said(name)), W[l].start); assert.equal(f(() => said(name, {})), W[l].other, 'until the words are here'); }
+    for (const name of ['Harvest', 'Build', 'PlaceHoldingWide', undefined]) assert.equal(f(() => said(name)), W[l].other, String(name));
+    // a player without a wallet: no transaction's name, as before
+    for (const name of ['PlaceHome', 'Harvest']) assert.equal(f(() => said(name, againTexts, true)), f(() => failureText({ code: 'LocalActUnconfirmed' })));
+  }
+});
+
 test('the controller tells who the refusal is for, and the village card says the refusal itself — not "could not confirm" — with its time', () => {
   assert.match(CTL, /Object\.defineProperty\(FS, 'guest', \{ configurable: true, enumerable: false, get: \(\) => \{ const k = currentBrowserKey\(\); return !!k && !localPlay && FS\.wallet\?\.address === k\.address; \} \}\);/);
   const failed = CTL.slice(CTL.indexOf('const failed = r => {'), CTL.indexOf('\n};', CTL.indexOf('const failed = r => {')));
   assert.match(failed, /FS\.guest/);
   // an order that was sent and is not known yet: no transaction's name for them, nor "press again to confirm"
-  assert.match(CTL, /const localActUnconfirmedText = signature => \(\) => FS\.guest \? failureText\(\{ code: 'LocalActUnconfirmed' \}\) : L`/);
+  assert.match(CTL, /const localActUnconfirmedText = \(signature, name\) => \(\) => FS\.guest \? failureText\(\{ code: 'LocalActUnconfirmed' \}\) : againTexts\.sentOnce\?\.\(name, signature\) \?\? L`/);
   // both ways a first village goes out, and the request made by itself
   assert.equal((CTL.match(/villageRefusal\((placed|filed)\)/g) ?? []).length, 2);
   assert.match(CTL, /FS\.autoTicket = \{ state: 'failed', bell: b, \.\.\.keptRefusal\(/);

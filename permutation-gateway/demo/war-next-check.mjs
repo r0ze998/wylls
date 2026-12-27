@@ -8,11 +8,12 @@
 //     strip's Accept / Extend focused, the exile vote's nation list; the guess pin's list; the result screen;
 //   - NOTHING IS SENT by a press: the page's own requests (POST) and the world's orders are counted around every press and
 //     never move — the choice is the player's own second press (the check makes some of them itself, to move the match on);
-//   - from T46 on, with the page's orders of the day used up (the check sends them itself): nothing that needs one is asked for,
-//     the button says that none are left, and a refused order says so too;
+//   - the demo counts no orders (r0ze 2026-12-27; about 38 a match before): on T46 the check sends 45 in a row with the page's own
+//     "harvest", every one is taken, and no word of a limit stands on the page; the match then goes on after a reload, all of them in it;
 //   - on a wide screen, a step that leads to a button in the goal card shows it also where the village's card leaves that card no room;
 //   - the button never covers the war strip, the village sheet or the result dialog (it waits behind the result screen),
-//     it has a name (aria-label), it is reachable with Tab, and its long press lists everything waiting.
+//     it has a name (aria-label), it is reachable with Tab, and its long press lists everything waiting; on a phone that list
+//     stands while a notice leaves by itself.
 // Every part: no console/page error, no request off the static host.
 //
 //   node war-next-check.mjs [--dir dist] [--port 0] [--lang en|ja] [--width 1440 --height 900] [--phone] [--nation 2] [--shots DIR]
@@ -83,7 +84,7 @@ const own = act => page.evaluate(a => { const b = document.createElement('button
 
 // ------------------------------------------------------------------ the button pressed, checked: nothing sent, the right thing open
 const covered = new Map();
-const keyOf = s => (s.id === 'wait:orders' ? 'watch/orders' : (s.kind === 'urgent' || s.kind === 'village' || s.kind === 'march' || s.kind === 'todo' ? `${s.kind}/${s.sub}` : s.kind));
+const keyOf = s => (s.kind === 'urgent' || s.kind === 'village' || s.kind === 'march' || s.kind === 'todo' ? `${s.kind}/${s.sub}` : s.kind);
 /** Press step `s` (the button when it is first, else the list's row) and check what opened. */
 async function pressStep(s, how) {
   if (await btn.isHidden()) { await tidy(); if (await btn.isHidden()) { say(`note ${keyOf(s)}: the button is hidden now (something it must not cover stands there)`); return false; } }
@@ -228,6 +229,25 @@ check(tabbed, 'reachable with Tab (a button, tabindex 0)');
 await openList();
 check(await page.locator('#nb-list').isVisible(), `${opt.phone ? 'a long press' : 'a right-click'} opens the list`);
 await page.keyboard.press('Escape'); await sleep(200);
+// (lane6: a phone's notice is one line and leaves by itself after 4 s — the page presses its ×. Nobody pressed: the open list stands.
+//  The notice is the check's own, and that press is waited for: a notice that gives way to the next one is not pressed away)
+if (opt.phone) {
+  await page.evaluate(() => { globalThis.__away = 0; document.addEventListener('click', e => { if (!e.isTrusted && e.target.closest?.('#feed .toast-x')) globalThis.__away++; }, true); });
+  const away = () => page.evaluate(() => globalThis.__away);
+  let gone = false, open = false;
+  for (let i = 0; i < 4 && !gone; i++) {
+    // (none is shown over an open sheet: the first village's page, which can open some time after joining, is put away)
+    await tidy();
+    await page.evaluate(n => { const { FS, invalidate } = globalThis.__wyllsDemo.modules['fstate.mjs']; FS.feed = [{ id: `check-${n}`, kind: 'check', text: 'A notice of the check', at: Date.now(), bell: FS.nowBell }, ...(FS.feed ?? [])]; invalidate('panel'); }, i);
+    await sleep(300);
+    await openList();
+    const was = await away();
+    for (let k = 0; k < 30 && !(gone = await away() > was); k++) await sleep(200);
+    open = await page.locator('#nb-list').isVisible();
+    await page.keyboard.press('Escape'); await sleep(200);
+  }
+  check(gone && open, gone ? `a notice left by itself: the open list ${open ? 'still stands' : 'went with it'}` : 'no notice left by itself while the list was open, in four openings');
+}
 
 // a ready army (the test's premise: one host of the player's at home — screens/liveworld testPlay.standHost — so the
 // "ready army's march" case is met in this match; nothing is sent by the page)
@@ -237,23 +257,37 @@ check(host?.ok, `a host of the player's stands at home (${JSON.stringify(host)})
 
 // ------------------------------------------------------------------ the match: press what is first, and each new case from the list
 const order = ['pick', 'urgent', 'guide', 'village', 'march', 'todo', 'path', 'pact', 'pin', 'watch', 'result'];
-let lastT = -1, g = await goal(), spent = false, low = opt.phone;
-/** What a step asks the player to ORDER (nextbtn.mjs ITEM_ASKS and the guide): none of these with no order left. */
-const asks = x => x.kind === 'guide' || ['build', 'muster', 'idle', 'draft', 'slot', 'train'].includes(x.sub) || x.id.endsWith(':start');
+let lastT = -1, g = await goal(), many = false, low = opt.phone;
+/** Words of a used-up count of orders, in either language: nowhere on the page. */
+const LIMIT = /used up the actions|orders? (?:is|are) used up|\d+ (?:sends?|actions?|orders?) left|left to send|送れる操作|命令を使い切りました。/i;
 for (let k = 0; k < 110 && !g.result; k++) {
-  // (lane6: the page may send so many orders a game day, and no day turns within a match: every one of them sent, by the page's own
-  //  "harvest", which costs nothing)
-  if (!spent && g.war.T >= 46) {
-    const count = () => live(w => ({ n: w.orders.length, last: w.orders.at(-1) ?? null }));
+  if (!many && g.war.T >= 46) {
+    many = true;
+    const world = () => live(w => ({ sent: w.orders.filter(o => o.ok).length, no: w.orders.filter(o => !o.ok).map(o => `${o.name}:${o.code}`), T: w.goal().war.T })), words = () => page.evaluate(() => document.body.innerText.replace(/\s+/g, ' '));
     // (an unsent march is put away first: a phone holds its notices back while the order card is up — phonelayout.mjs, owner Q-LP37-5 (a))
     if (await FS('compose')) { await own('compose-close'); await sleep(400); }
     // (a press while an order is on its way does nothing)
-    let c = await count();
-    for (let i = 0; i < 600 && c.last?.code !== 'QuotaExceeded' && !(await goal()).result; i++) { await own('harvest'); await sleep(200); c = await count(); }
-    spent = c.last?.code === 'QuotaExceeded'; await sleep(1500);
-    const told = await page.evaluate(() => document.body.innerText.replace(/\s+/g, ' '));
-    check(spent && told.includes(JA ? 'この戦争で送れる操作の回数を使い切りました。' : 'You have used up the actions you can send in this war.'), `T${g.war.T}: every order of the match is sent, and the refused one says so`);
-    await shot('8-spent');
+    const from = await world();
+    let c = from;
+    for (let i = 0; i < 900 && c.sent < from.sent + 45 && c.no.length === from.no.length && !(await goal()).result; i++) { await own('harvest'); await sleep(200); c = await world(); }
+    check(c.sent >= from.sent + 45 && c.no.length === from.no.length, `T${g.war.T}: ${c.sent} orders sent in this match, 45 of them in a row, and none refused (${c.no.slice(from.no.length).join() || '-'})`);
+    await sleep(1500);
+    let told = (await words()).match(LIMIT);
+    check(!told, `no word of a limit of orders on the page${told ? `: "${told[0]}"` : ''}`);
+    await shot('8-many');
+    // the same match after a reload: every order in it, no turn lost, and it takes the next one
+    await page.reload();
+    await page.waitForFunction(() => !!globalThis.__wyllsDemo?.save, null, { timeout: 60_000 });
+    await upright();
+    await page.waitForFunction(() => (globalThis.__wyllsNext?.steps() ?? []).length > 0, null, { timeout: 60_000 }).catch(() => {});
+    const again = await world(), restore = await page.evaluate(() => globalThis.__wyllsDemo.save().restore);
+    check(restore === 'resume' && again.sent === c.sent && again.T >= c.T && again.T <= c.T + 3, `a reload: the match goes on (${restore}, T${c.T}→${again.T}, ${again.sent} of ${c.sent} orders in it)`);
+    check(await muteOk(), 'still muted after the reload');
+    let more = again;
+    for (let i = 0; i < 30 && more.sent === again.sent && more.no.length === again.no.length; i++) { await own('harvest'); await sleep(300); more = await world(); }
+    told = (await words()).match(LIMIT);
+    check(more.sent > again.sent && more.no.length === again.no.length && !told, `and it takes the next order (${more.sent} sent)${told ? `, but says "${told[0]}"` : ''}`);
+    await shot('8-many-reloaded');
     g = await goal();
     if (g.result) break;
   }
@@ -263,12 +297,27 @@ for (let k = 0; k < 110 && !g.result; k++) {
   const inCard = low ? null : s.find(x => x.open?.do === 'path');
   if (inCard) {
     low = true;
-    await page.setViewportSize({ width: W, height: 640 }); await own('village-build'); await sleep(700); await page.keyboard.press('Escape'); await sleep(900);
-    check(!!(await rect('#hand')) && await page.evaluate(() => document.getElementById('demo-goal').classList.contains('dg-short')), `${W}x640, the village's card up: no room above it for the goal card`);
+    // (the state this step is about: the village's card up, "While you wait" below it, nothing else. Two things can still stand there, and with
+    //  either of them up there is room for the goal card, so this check failed now and then on the same page: the first village's page, which can
+    //  open after the tidying above and takes the village's card with it when it closes, and the build list, which Escape closes only while the
+    //  focus is in the village's card. Each is put away by its own ✕, and the village's card is opened again when it went)
+    await page.setViewportSize({ width: W, height: 640 }); await sleep(300);
+    let at = '';
+    for (let i = 0; i < 30 && at !== 'short'; i++) {
+      at = await page.evaluate(() => {
+        const up = sel => [...document.querySelectorAll(sel)].find(e => e.checkVisibility({ visibilityProperty: true }));
+        const drawer = up('#panel [data-act="drawer-close"]'), list = up('#hand-pop .pop-x');
+        if (drawer) { drawer.click(); return 'page'; }
+        if (list) { list.click(); return 'list'; }
+        return !up('#hand') ? 'down' : document.getElementById('demo-goal').classList.contains('dg-short') ? 'short' : 'room';
+      });
+      if (at === 'down') await own('village-build');
+      await sleep(200);
+    }
+    check(at === 'short', `${W}x640, the village's card up: no room above it for the goal card${at === 'short' ? '' : ` (${at})`}`);
     await shot('low-0'); await pressStep(inCard, 'row'); await shot('low-1'); await tidy();
     await page.setViewportSize({ width: W, height: H }); await sleep(700); s = await steps();
   }
-  if (spent) { const x = s.filter(asks), w = s.find(y => y.id === 'wait:orders'); if (x.length || !w) check(false, `T${g.war.T}: no order is left, and ${x.length ? `the button asks for ${x.map(y => y.label[opt.lang]).join(', ')}` : 'nothing says so'}`); }
   // (lane6: a suggestion that stood first for four turns and was not followed stands behind the others for three — nextbtn.mjs
   //  standDown — so the list is at most TWO runs, each of them in r0ze's order; a march being written that can be sent stands before both)
   const ranks = (s[0]?.sub === 'draft' ? s.slice(1) : s).map(x => order.indexOf(x.kind)), falls = ranks.filter((x, i) => i > 0 && x < ranks[i - 1]).length;
@@ -289,7 +338,7 @@ for (let k = 0; k < 110 && !g.result; k++) {
 }
 // "watch": the last line before the result, pressed from the list (camera only)
 check(covered.size >= 6, `cases pressed: ${[...covered.keys()].join(', ')}`);
-check(spent && covered.has('watch/orders'), 'the last turns were played with no order left, and the button said so');
+check(many, 'the match reached T46 (the 45 orders in a row and the reload)');
 
 // ------------------------------------------------------------------ the result
 g = await goal();

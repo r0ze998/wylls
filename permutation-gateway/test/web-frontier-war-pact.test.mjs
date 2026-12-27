@@ -264,6 +264,9 @@ test('world: T60 (the last bell) ends every pact; no pact after it', async () =>
   assert.equal(g.result, null, 'the match is still on');
   assert.equal(g.pact.pacts.length, 0);
   assert.ok(g.pact.lastBellRung - g.posted === 60);
+  // (lane 6: the pacts held on turn 59, whose battles are resolved later than the bell: the land keeps their bits until the next turn's step)
+  assert.notEqual(BigInt(w.live.province(-2, 2).relations), 0n);
+  w.turns(1);
   assert.equal(BigInt(w.live.province(-2, 2).relations), 0n);
   assert.ok(w.live.pactLog().some(x => x.kind === 'last-bell'));
   // (solo-war-p3: the persona AIs may betray before the bell — the bell itself betrays nobody and marks nobody)

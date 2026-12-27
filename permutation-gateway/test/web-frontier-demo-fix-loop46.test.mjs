@@ -51,12 +51,16 @@ test('nit-1: after a science Victory a rival\'s marker count stands at the resul
     assert.doesNotMatch(explorationRows(xm, t, { composing: true }), /dest-quick/, `${l}: no march buttons after the result`);
   }
   // before the result: unchanged — the live count, the rival line and the buttons ((ui-trim-1217, owner r0ze 2026-12-17: no "To march: …" how-to line)
-  const live = explorationModel(record());
-  assert.equal(live.held, 72);
+  const live = explorationModel(record({ turn: 150 }));
+  assert.equal(live.held, 53);
   const rows = explorationRows(live, TEXT.en);
-  assert.match(rows, /class="dg-rival"[^>]*>\S+ holds the marker: 72 \/ 65 turns\./);
+  assert.match(rows, /class="dg-rival"[^>]*>\S+ holds the marker: 53 \/ 65 turns\./);
   assert.doesNotMatch(rows, /To march:/);
   assert.match(explorationRows(live, TEXT.en, { composing: true }), /data-dg-exp-go="1"/);
+  // (lane 6, 2026-12-27: a finished hold waits a turn for its judgement, and the card said "66 / 65 turns" then: the count stands at the hold)
+  const full = explorationModel(record({ turn: 97 + HOLD + 1 }));
+  assert.equal(full.held, HOLD);
+  assert.match(explorationRows(full, TEXT.en), /class="dg-rival"[^>]*>\S+ holds the marker: 65 \/ 65 turns\./);
 });
 
 test('nit-1: the marker winner\'s own card says 65 / 65 at the end — not "119 / 65 · keep sending troops" (EN + JA)', () => {

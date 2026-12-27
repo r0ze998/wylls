@@ -87,7 +87,7 @@ export const PROTO_POPS = Object.freeze(['banner']);
 export const CONQUEST_POPS = Object.freeze(['keeps']);
 export const INSPECTION_POPS = Object.freeze([EXPEDITION_POP]);
 
-export { ownHostsAt, ownHosts, marchCheck, exploreCheck, dissolveCheck, canAct, subjectOf, popOf } from './subject.mjs';
+export { ownHostsAt, ownHosts, marchCheck, exploreCheck, dissolveCheck, canAct, subjectOf, popOf, cardStands } from './subject.mjs';
 import { ownHosts, marchCheck, exploreCheck, dissolveCheck, canAct, subjectOf, popOf } from './subject.mjs';
 import { returnCard } from './returncard.mjs';
 
@@ -163,8 +163,9 @@ function villageModel(FS, sub) {
     { id: 'muster', icon: 'ranks', word: L`編成`, act: 'hand-pop', data: { pop: 'muster' }, figure: L`最大 ${fmtNum(musterable)}人`, opens: true,
       why: musterBlock ? (musterBlock === 'NotFinal' ? whyText('NotFinal') : musterBlock === 'NoReserve' && allFormed ? allFormedShort() : whyText(musterBlock)) : null, hint: L`控えの兵を軍勢にして、州のマスに集めます` },
     { id: 'harvest', icon: 'grain', word: L`収穫`, act: 'harvest', data: {},
-      // (nothing has grown since the last settling — any order settles the stores —: the figure says what an hour brings, not a dead "+0")
-      figure: hv.full.length ? L`満杯 ${fmtNum(hv.full.length)}` : hv.total > 0 ? L`+${fmtNum(hv.total)}` : hv.perHour > 0 ? (turnTermsOn() ? L`毎ターン +${fmtNum(rateShown(hv.perHour))}` : L`毎時 +${fmtNum(hv.perHour)}`) : L`+${fmtNum(0)}`, tone: hv.full.length ? 'bad' : '',
+      // (what an hour, or a turn, brings. (lane6, playtest 2026-12-27) Not what has grown since the last settling: the stores above count it
+      //  already, and "+144" read as goods the press would add; the hint says it, with that)
+      figure: hv.full.length ? L`満杯 ${fmtNum(hv.full.length)}` : hv.perHour > 0 ? (turnTermsOn() ? L`毎ターン +${fmtNum(rateShown(hv.perHour))}` : L`毎時 +${fmtNum(hv.perHour)}`) : L`+${fmtNum(hv.total)}`, tone: hv.full.length ? 'bad' : '',
       why: m.blocks.Harvest.length ? whyText(m.blocks.Harvest[0]) : null,
       hint: hv.full.length ? L`${hv.full.map(r => RESOURCES[r]).join(' / ')}が満杯：これ以上は増えません。使いましょう` : harvestHint(hv) },
     promo ? { id: 'promote', icon: 'tierup', word: L`昇格`, act: 'hand-pop', data: { pop: 'promote' },

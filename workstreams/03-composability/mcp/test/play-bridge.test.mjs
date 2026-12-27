@@ -289,10 +289,13 @@ test('P7 the gateway\'s answer to an entry or a village passes in its own words,
   const post = p => shim(`${SHIM_BASE}${p}`, { method: 'POST', body: JSON.stringify({ tx: 'AAAA' }) });
   // (what a player hears after each of the first four: play-bridge-answers.test.mjs A4)
   for (const [status, body] of [[500, { error: 'boom' }], [502, { code: 'Bad' }], [504, { code: 'RelayOutcomeUnknown', error: 'unknown', signature: 'its name' }], [503, { error: 'no code' }],
-    [503, { code: 'SponsorBookUnavailable', error: 'x' }], [429, { code: 'SponsorDailyCount', error: 'x' }], [409, { code: 'RelayPending', error: 'x' }], [400, { code: 'BadRequest', error: 'x' }]]) {
+    [503, { code: 'SponsorBookUnavailable', error: 'x' }], [429, { code: 'SponsorDailyCount', error: 'x' }], [409, { code: 'RelayPending', error: 'x' }], [503, { code: 'RelayPending', error: 'x', signature: 'its name', retryIn: 15 }], [503, { code: 'RelayPending', error: 'x' }], [400, { code: 'BadRequest', error: 'x' }]]) {
     answer = { ok: true, value: { status, body } };
     for (const p of ['/f/join', '/f/relay']) { const r = await post(p); assert.deepEqual([r.status, await r.json()], [status, body], p); }
   }
+  // (its "not yet" about an earlier order of this player, which names no transaction and says how long to wait: none about this one)
+  answer = { ok: true, value: { status: 503, body: { code: 'RelayPending', error: 'the request sent before waits for its draw', retryIn: 60 } } };
+  for (const p of ['/f/join', '/f/relay']) { const r = await post(p); assert.deepEqual([r.status, await r.json()], [429, { code: 'RateLimited', error: 'RelayPending: the request sent before waits for its draw', retryIn: 60 }], p); }
   answer = { ok: false, error: { code: 'GatewayUnavailable', message: 'x', sent: null } };
   for (const p of ['/f/join', '/f/relay']) await assert.rejects(post(p), TypeError, p);
   // a read that failed at the gateway is no word on the order either; what the gateway says of itself passes as it is

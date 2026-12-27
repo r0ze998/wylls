@@ -59,8 +59,8 @@ export const chainSecondsOf = s => { const t = Array.isArray(s?.live) ? Number(s
  * heartland province of that nation (rings 2..heartlandMaxRing) from `/h/province/P,Q/latest`, its free sites by the
  * page's own `homeSites`. → `[{p, q, site}]`, nearest ring first. A province the herald does not serve is skipped, and
  * told to `onUnread` (its `P,Q`, or 'season'): nothing found is then no word on whether a place is free.
- * `seed` (the page: the player's own address): the page's order of provinces and of their sites, one site of each province
- * first (home.mjs planHomes), so that newcomers of one nation do not all ask for the same place.
+ * `seed` (the player's own address): an order of provinces and of their sites of its own for each address, one site of each province
+ * first (home.mjs planHomes, which the page asks with a seed of its own), so that newcomers of one nation do not all ask for the same place.
  */
 export async function publicHomes(heraldBase, faction, { fetch: f = globalThis.fetch, max = 12, seed = null, onUnread = () => {} } = {}) {
   const h = createHerald({ base: heraldBase, fetch: (...a) => f(...a) });

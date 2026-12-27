@@ -295,7 +295,9 @@ export function stripRowHtml(g, { name = n => String(n), l = 'en', fill = [], si
   }).join('');
   const lines = [];
   // (Pot PR 2: an alliance offer says its share; war-seat-row, owner Q-WSR-1 (c) 12-13 23:32: the proposer's record — rate and matches — stands only under its flag in the row above, so the line is one or two rows, not three)
-  for (const o of rec.offers.filter(x => x.to === me)) lines.push(`<p class="wp-line" data-wp-offer="${o.id}"${o.kind === 'ally' && o.share ? ` data-wp-share="${o.share}"` : ''}>${esc(t.offerIn(name(o.from), o.kind, o.share))} <button type="button" data-wp="accept" data-wp-offer="${o.id}">${esc(t.accept)}</button> <button type="button" data-wp="decline" data-wp-offer="${o.id}">${esc(t.decline)}</button></p>`);
+  // (lane6, playtest 2026-12-27: an alliance taken on turn 58 was gone on turn 60) every pact ends then: said beside an offer that would run half its length or less
+  const endIn = pactsEndIn(rec, bell), short = o => endIn !== null && endIn * 2 <= ((o.kind === 'ally' ? rec.rules?.allyBells : o.kind === 'truce' ? rec.rules?.truceBells : 0) ?? 0);
+  for (const o of rec.offers.filter(x => x.to === me)) lines.push(`<p class="wp-line" data-wp-offer="${o.id}"${o.kind === 'ally' && o.share ? ` data-wp-share="${o.share}"` : ''}>${esc(t.offerIn(name(o.from), o.kind, o.share))} <button type="button" data-wp="accept" data-wp-offer="${o.id}">${esc(t.accept)}</button> <button type="button" data-wp="decline" data-wp-offer="${o.id}">${esc(t.decline)}</button>${short(o) ? ` <span class="wp-need">${esc(t.allEnd(rec.lastBell, endIn))}</span>` : ''}</p>`);
   for (const p of rec.pacts.filter(x => (x.a === me || x.b === me) && x.kind === 'ally' && x.left <= (rec.rules?.extendAsk ?? 3) && !(x.extend ?? []).includes(me) && x.end - (rec.posted ?? 0) < rec.lastBell)) {
     const n = p.a === me ? p.b : p.a;
     lines.push(`<p class="wp-line" data-wp-ask="${p.id}">${esc(t.extendAsk(name(n), p.left))} <button type="button" data-wp="extend" data-wp-pact="${p.id}">${esc(t.extend)}</button> <span class="wp-need">${esc(t.extendNeed(name(n), (p.extend ?? []).includes(n)))}</span></p>`);
@@ -321,9 +323,10 @@ export function stripRowHtml(g, { name = n => String(n), l = 'en', fill = [], si
     }
   }
   // (lane6: one side's yes is no extension — `done` is; and a nation that asks again while the end of its older offer is still news:
-  //  "has run out" under its Accept and Decline read as the end of the offer that stands)
-  const asksNow = n => rec.offers.some(o => o.from === n && o.to === me);
-  const recent = (rec.log ?? []).filter(x => bell - x.bell <= 2 && (x.a === me || x.b === me || x.kind === 'last-bell') && t.log[x.kind] && !(x.kind === 'decline' && x.a === me) && !(x.kind === 'extend' && !x.done) && !(x.kind === 'expire' && asksNow(x.a) && endWord(rec.log, x, me) === 'lapseTheirs'));
+  //  "has run out" under its Accept and Decline read as the end of the offer that stands; playtest 2026-12-27: nor the end of an offer, or
+  //  of a pact, beside the pact the two have made since)
+  const asksNow = n => rec.offers.some(o => o.from === n && o.to === me), oldNews = x => x.kind === 'expire' && (!!pactWith(x.a === me ? x.b : x.a) || (asksNow(x.a) && endWord(rec.log, x, me) === 'lapseTheirs'));
+  const recent = (rec.log ?? []).filter(x => bell - x.bell <= 2 && (x.a === me || x.b === me || x.kind === 'last-bell') && t.log[x.kind] && !(x.kind === 'decline' && x.a === me) && !(x.kind === 'extend' && !x.done) && !oldNews(x));
   for (const x of recent.slice(-2)) { const other = x.a === me ? x.b : x.a, mine = x.kind === 'betray' && x.a === me, k = mine ? 'betrayMine' : x.kind === 'expire' ? endWord(rec.log, x, me) : x.kind, share = x.share ?? rec.pacts.find(p => p.id === x.pact)?.share ?? null; lines.push(`<p class="wp-line wp-news" data-wp-news="${esc(k)}"${share ? ` data-wp-share="${share}"` : ''}>${esc(t.log[k](other === null || other === undefined ? '' : name(other), { share }))}</p>`); }   // (Q-VSW4-1: the player's own betrayal stays in the strip once the card is put away)
   // (war-seat-row, owner Q-VPOTS-1 (a) 12-13: the five masked seats on ONE row — a 5-column grid, no "Nations" word in
   //  sight (it is the row's name for a screen reader); two rows of seats pushed the offers and the vote under the card's edge)

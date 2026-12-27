@@ -99,6 +99,17 @@ async function tabTo(page, sel, max = 160) {
   for (let i = 0; i < max; i++) { await page.keyboard.press('Tab'); if (await page.evaluate(s => !!document.activeElement?.matches?.(s), sel)) return i + 1; }
   return -1;
 }
+/**
+ * The same for something that comes and goes (a traveler's marker walks off the map). `{n, id}`: reached after n Tabs, the one
+ * with that data-id. Not reached,
+ * `{n: -1, stayed}`: `stayed` says whether one of those on the map as the walk began was there to its end, which no Tab found.
+ */
+async function tabToOne(page, sel, max) {
+  const look = () => page.evaluate(s => ({ on: document.activeElement?.matches?.(s) ? document.activeElement.dataset.id : null, here: [...document.querySelectorAll(s)].filter(e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden').map(e => e.dataset.id) }), sel);
+  let stay = (await look()).here;
+  for (let i = 0; i < max && stay.length; i++) { await page.keyboard.press('Tab'); const l = await look(); if (l.on) return { n: i + 1, id: l.on }; stay = stay.filter(id => l.here.includes(id)); }
+  return { n: -1, stayed: stay.length > 0 };
+}
 const drawerOpen = page => page.evaluate(() => document.getElementById('panel')?.dataset.drawer === 'open');
 
 /** A4: the drawer's opener gets the focus back. */
@@ -134,20 +145,41 @@ async function a2(TAG, page) {
   const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
   const shows = sel => page.evaluate(s => [...document.querySelectorAll(s)].some(e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden'), sel);
   for (const sel of SELS) {
-    // (a traveler's marker stands on the map only while one is on the road in sight: the clock is skipped until one is)
-    for (let i = 0; i < 40 && sel.includes('.demo-trav') && !(await shows(sel)); i++) { await page.evaluate(() => globalThis.__wyllsDemo.skip(12_000)); await sleep(400); }
-    if (!(await page.evaluate(s => [...document.querySelectorAll(s)].some(e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden'), sel))) { say(`  (skip ${sel}: not on screen in this view)`); continue; }
-    await page.evaluate(() => document.activeElement?.blur?.());
-    const n = await tabTo(page, `${sel}`, 300);
-    await sleep(500);   // (the controls' own transitions: read the ring once it has settled)
-    const st = await page.evaluate(() => { const a = document.activeElement, c = getComputedStyle(a); return { fv: a.matches(':focus-visible'), oc: c.outlineColor, ow: c.outlineWidth, os: c.outlineStyle, bs: c.boxShadow }; });
+    const walker = sel.includes('.demo-trav');
+    let n = -1, st = null, tries = 1;
+    // (A traveler's marker walks. The one on the map as the walk by Tab begins can leave it before the focus comes round — 20
+    //  to 57 Tabs, half a second to a second and a half on a runner —, or in the half second before its ring is read; no Tab
+    //  finds one then until the next traveler comes. That is no fault of the ring: the walk begins again with the next one.
+    //  A marker that stood there from the first Tab to the last and was not reached is one, and so is one that was reached
+    //  and lost the focus where it stood — `stood`: on the map at every frame of that half second. Each ends it at once.)
+    for (; ; tries++) {
+      // (a traveler's marker stands on the map only while one is on the road in sight: the clock is skipped until one is)
+      for (let i = 0; i < 40 && walker && !(await shows(sel)); i++) { await page.evaluate(() => globalThis.__wyllsDemo.skip(12_000)); await sleep(400); }
+      if (!(await shows(sel))) break;   // (never there: said below. Gone and none came again: the line of the try before stands, red)
+      await page.evaluate(() => document.activeElement?.blur?.());
+      const walk = walker ? await tabToOne(page, sel, 300) : { n: await tabTo(page, sel, 300) };
+      n = walk.n;
+      // (half a second for the controls' own transitions: the ring is read once it has settled)
+      st = await page.evaluate(([s, id]) => new Promise(done => {
+        const from = performance.now(); let stood = true;
+        const look = () => {
+          stood &&= [...document.querySelectorAll(s)].some(e => e.dataset.id === id && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden');
+          if (performance.now() - from < 500) { requestAnimationFrame(look); return; }
+          const a = document.activeElement, c = getComputedStyle(a);
+          done({ on: a.matches(s), stood, fv: a.matches(':focus-visible'), oc: c.outlineColor, ow: c.outlineWidth, os: c.outlineStyle, bs: c.boxShadow });
+        };
+        look();
+      }), [sel, walk.id ?? null]);
+      if (!walker || walk.stayed || (n > 0 && (st.on || st.stood)) || tries === 8) break;
+    }
+    if (st === null) { say(`  (skip ${sel}: not on screen in this view)`); continue; }
     const rgb = t => (t.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).map(Number);
     const hc = st.bs.match(/rgba?\([^)]*\)/)?.[0] ?? '', alpha = Number((hc.match(/[\d.]+/g) ?? [])[3] ?? 1);
     const spread = Number(st.bs.match(/0px 0px 0px (\d+)px/)?.[1] ?? 0);
     // (the halo as it shows on white map ground: its colour at its alpha over #fff)
     const halo = rgb(hc).map(c => Math.round(c * alpha + 255 * (1 - alpha))), brass = rgb(st.oc);
-    const ok = n > 0 && st.fv && st.os === 'solid' && parseFloat(st.ow) >= 2 && brass.join() === '240,212,138' && rgb(hc).join() === '8,18,16' && alpha >= 0.8 && spread >= parseFloat(st.ow) + 2 && ratio(brass, halo) >= 3;
-    check(ok, `${TAG} A2 ${sel} by Tab (×${n}): ring ${st.ow} ${st.os} ${st.oc}, halo ${st.bs}${brass.length === 3 && halo.length === 3 ? ` (brass vs halo ${ratio(brass, halo).toFixed(1)}:1)` : ''}`);
+    const ok = n > 0 && st.on && st.fv && st.os === 'solid' && parseFloat(st.ow) >= 2 && brass.join() === '240,212,138' && rgb(hc).join() === '8,18,16' && alpha >= 0.8 && spread >= parseFloat(st.ow) + 2 && ratio(brass, halo) >= 3;
+    check(ok, `${TAG} A2 ${sel} by Tab (×${n}${tries > 1 ? `, try ${tries}: the marker before it walked off the map` : ''}${walker && n > 0 && !st.on && st.stood ? ', and it lost the focus where it stood' : ''}): ring ${st.ow} ${st.os} ${st.oc}, halo ${st.bs}${brass.length === 3 && halo.length === 3 ? ` (brass vs halo ${ratio(brass, halo).toFixed(1)}:1)` : ''}`);
   }
 }
 
@@ -218,9 +250,13 @@ async function a5(TAG, page) {
   //  dial — come and go; the clock is skipped until one runs)
   let before = await running();
   for (let i = 0; i < 60 && !before.length; i++) { await page.evaluate(() => globalThis.__wyllsDemo.skip(3_000)); await sleep(300); before = await running(); }
+  // (The key is found and pressed in ONE step in the page. Playwright's own `locator.evaluate` is two: the element, then the
+  //  press on it — and the drawer, which is written anew as the world goes on, can put a new key in its place between them:
+  //  the press then falls on a key that is no longer on the page, and the setting stays as it was. A person's press is not
+  //  lost so: from its first touch to its release, for two seconds, the drawer waits with its writing, app.mjs `drawerPress`.)
   const set = async v => {
     for (let i = 0; i < 3 && !(await page.locator(`[data-act="fx-level"][data-v="${v}"]`).count()); i++) { await page.locator('#tabs [data-act="tab"][data-tab="more"]').evaluate(e => e.click()).catch(() => {}); await sleep(700); }
-    await page.locator(`[data-act="fx-level"][data-v="${v}"]`).first().evaluate(e => e.click());
+    await page.waitForFunction(v => { const b = document.querySelector(`[data-act="fx-level"][data-v="${v}"]`); b?.click(); return !!b; }, v, { timeout: 30_000 });
     await sleep(500);
     await page.evaluate(() => globalThis.__wyllsDemo.skip(3_000)); await sleep(800);
   };

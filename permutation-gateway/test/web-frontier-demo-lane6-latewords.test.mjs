@@ -21,14 +21,15 @@ async function moments() {
   const { live, port } = await createHeadlessMatch({ seed: 2, nation: ME }), war = [live.goal()]; let seq = 0;
   while (!live.goal().result && war.length < 90) { await port.submit({ requestId: `lane6-late-${String(++seq).padStart(6, '0')}`, turn: port.state().match.turn, orders: [], commit: true }); war.push(live.goal()); }
   const at = T => war.find(g => g.turn - g.posted === T), out = war.filter((g, k) => k % 3 === 0 || g.turn - g.posted > 48);
-  /** `at(T)` with nation `n` holding three castles of others, long since turn 50 of the match. */
-  const holding = (T, n) => {
-    const r = structuredClone(at(T)), xs = r.castles.filter(c => c.nation !== n).slice(0, NEED), hold = r.rules.holdBells, longAt = r.posted + 50;
+  /** `at(T)` with nation `n` holding three castles of others, long since turn 50 of the match (`from`: taken on that turn). */
+  const holding = (T, n, from = null) => {
+    const r = structuredClone(at(T)), xs = r.castles.filter(c => c.nation !== n).slice(0, NEED), hold = r.rules.holdBells, longAt = r.posted + (from === null ? 50 : from + hold);
     for (const c of xs) { c.holder = n; c.since = longAt - hold; }
     Object.assign(r.progress.find(y => y.nation === n), { captured: NEED, capturedLong: r.turn >= longAt ? NEED : 0, reachAt: longAt, castles: xs.map(c => ({ ...c, from: c.since, longAt, held: Math.min(hold, r.turn - c.since), long: r.turn >= longAt })) });
     return Object.assign(r, { arriving: [] });
   };
   for (const n of [ME, 4]) for (const T of [49, 50, 51]) out.push(holding(T, n));
+  out.push(holding(61, 4, 60));   // (a rival that needs more turns than the war has left)
   // (a castle taken when it can no longer be held long enough)
   const after = at(60), theirs = after.castles.find(x => x.nation !== ME && x.holder !== ME);
   out.push(at(59), { ...after, castles: after.castles.map(x => (x === theirs ? { ...x, holder: ME, since: after.turn } : x)) });
@@ -54,6 +55,10 @@ test('without the late words the card is whole and says nothing false, and no no
     assert.doesNotMatch(x.card, /Not won yet|まだ勝ちは|No council meets again|会議はもう開かれません/);
     for (const a of x.alerts) if (a.told) { assert.ok(a.words); assert.doesNotMatch(a.words, broken, a.a.kind); assert.ok(!(a.a.kind === 'captured' && a.a.late), 'no promise that the castle will count'); }
   }
+  // (the War's visuals may be here before the words: what they answer of a way that is lost, warvisuals-hud.mjs `out`, waits for the words too)
+  globalThis.__wyllsWarFx = { out: () => true };
+  try { for (const l of ['en', 'ja']) assert.deepEqual(look(l), bare[l]); } finally { delete globalThis.__wyllsWarFx; }
+  assert.ok(records.some(g => GOAL.cardModel(g).rivals.slice(0, 3).some(r => r.long < g.need && r.left > g.war.left)), 'the premise: a rival whose castles count longer than the war');
   // the looks that missed something: an army sets out for the castle, and another host was turned away; then the words come
   const base = records.find(g => g.turn - g.posted === 30), castle = { nation: ME, p: base.castles[ME].p, q: base.castles[ME].q, tile: base.castles[ME].tile }, none = { inbound: [], stood: [], routs: [] };
   const later = (k, x) => ({ ...base, ...none, turn: base.turn + k, ...x }), army = arrive => ({ host: '5', castle, nation: 0, troops: 183, arrive, guard: 110 });
@@ -121,4 +126,19 @@ test('the page has them from its one late chunk: no part of the first load, ther
   assert.match(g, /const pathModsOf = x => \{\n  if \(x\.lateWords\) takeLateWords\(x\.lateWords\);/);
   assert.ok(poll.indexOf('await pathFxReady()') > 0 && poll.indexOf('await pathFxReady()') < poll.indexOf('last = live?.goal'), 'the chunk before the first record');
   assert.match(poll, /\n      if \(last\) \{ await warn\(live, last\);/, 'every record is looked at, from the first');
+});
+
+// (2026-12-27: goalwords-late.mjs read one function of the War's world; every one of these checks was red, and only a browser showed it)
+test('the card and its late words read no source file but those the page checks of the card serve (their SRC_OK): none of the War\'s world', () => {
+  const demo = new URL('../demo/', import.meta.url), served = readdirSync(demo).filter(f => f.endsWith('.mjs')).map(f => [f, readFileSync(new URL(f, demo), 'utf8')]).filter(([, text]) => text.includes('SRC_OK'));
+  const checks = served.map(([f, text]) => [f, /^const SRC_OK = (\[[^\]]*\])/m.exec(text)?.[1]]);
+  assert.ok(checks.length > 0 && checks.every(([, list]) => list), `the premise: every check that serves the card from its source says which files: ${checks.filter(([, list]) => !list).map(([f]) => f)}`);
+  const repo = new URL('../../', import.meta.url).href, seen = new Set(), todo = [new URL('src/goalhud.mjs', demo).href, new URL('src/pathfx-lazy.mjs', demo).href];
+  while (todo.length) {
+    const url = todo.pop(); if (seen.has(url)) continue; seen.add(url);
+    for (const [, to] of readFileSync(new URL(url), 'utf8').matchAll(/^(?:import|export)\s(?:[^;'"]*\sfrom\s)?['"](\.[^'"]+)['"]/gm)) todo.push(new URL(to, url).href);
+  }
+  const files = [...seen].map(u => u.slice(repo.length));
+  assert.ok(files.includes('permutation-gateway/demo/src/goalwords-late.mjs') && files.includes('permutation-gateway/screens/demogoal.mjs') && files.length > 40, `the premise: the walk (${files.length} files)`);
+  for (const [f, list] of checks) { const ok = list.match(/'[^']+'/g).map(x => x.slice(1, -1)); assert.deepEqual(files.filter(x => !ok.some(d => x.startsWith(d))), [], f); }
 });

@@ -122,3 +122,9 @@ export function popOf(FS, sub = subjectOf(FS)) {
   if (!FS.sample && !FS.proto && Number.isInteger(FS.season?.programVersion) && FS.season.programVersion >= 0 && FS.season.programVersion <= 65535 && (FS.season.programVersion & 0x4000)) { mine.push('expedition-inspect'); if (sub.kind === 'host') mine.push('expedition-compose'); }
   return mine.includes(pop) ? pop : null;
 }
+
+/** (lane6) Does card `pop` of village `h` (a row of `FS.holdings`) stand open in the bar now? */
+export function cardStands(FS, h, pop) {
+  const sub = subjectOf(FS);
+  return sub?.holding === h && popOf(FS, sub) === pop;
+}
