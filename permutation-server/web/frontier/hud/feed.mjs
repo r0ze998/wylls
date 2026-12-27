@@ -209,10 +209,9 @@ export function snapshot(FS, now = FS.chain?.now?.() ?? 0, prev = null) {
     // (verify-pr117: a keep event's place is its keep tile — map/fog.mjs clashSeen —, not any tile of its province)
     .filter(([, e]) => !Number.isInteger(e.p) || !Number.isInteger(e.q) || viewClash({ p: e.p, q: e.q, keepTile: keepTileIn(FS.overviews, e.p, e.q), mine: !!e.side }))) : null;
   // B18: the returns home of the viewer's own keep-capture donors (controller refreshKeepEvents; K-19), by seq.
-  // null until the season's days are read, as `keeps`
+  // null until the season's days are read, as `keeps`   (launch-lane3, 2026-12-27: `byHand`: this page sends no village request by itself, screens/join.mjs byItself; `asks`: there a press can, fagain-text.mjs)
   const mine = new Map((FS.holdings ?? []).map(h => [`${h.p},${h.q},${h.site}`, h]));
   const returns = Array.isArray(FS.conquest?.events) ? new Map((FS.conquest.returns ?? []).filter(e => mine.has(`${e.p},${e.q},${e.site}`)).map(e => [String(e.seq), e])) : null;
-  // (launch-lane3, 2026-12-27: `byHand`: this page sends no village request by itself, screens/join.mjs byItself; `asks`: there a press can, fagain-text.mjs)
   return { bell: FS.nowBell ?? null, now, byHand: !(FS.session || FS.resident), asks: againTexts.canAsk?.(FS), keeps, returns, territory, territoryKnown, territorySeen, marches, builds, pendingBuilds, holdings, clashes, fights, sentHome, still, arrivers, present, explored, incoming: new Set((FS.incoming ?? []).map(w => `${w.bell},${w.holding.p},${w.holding.q}`)) };
 }
 
@@ -395,8 +394,7 @@ function diffFeedNow(prev, next) {
   // a village that is gone: displaced while provisional, or lost (a new village request is sent automatically, where the page has a key to send it with)
   for (const [k, was] of prev.holdings) {
     if (next.holdings.has(k)) continue;
-    // a new request follows only when no village is left (re-check 6)
-    const none = next.holdings.size === 0, last = none && !next.byHand, pushed = () => L`仮の村（${village(was)}）は押し出されました`;
+    const none = next.holdings.size === 0, last = none && !next.byHand, pushed = () => L`仮の村（${village(was)}）は押し出されました`;   // a new request follows only when no village is left (re-check 6)
     // (`lost`: a final village taken — an attack, hud/notify.mjs —; a provisional one pushed out is not)
     out.push({ id: `hg:${k}:${bell}`, kind: 'holding', bell, p: was.p, q: was.q, ...(was.state === 2 ? { lost: true } : {}), text: was.state === 2
       ? (last ? L`${village(was)}を失いました。村の申し込みを自動でもう一度出します。` : L`${village(was)}を失いました`)
