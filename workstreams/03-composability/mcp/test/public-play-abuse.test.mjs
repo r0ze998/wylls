@@ -10,7 +10,7 @@
 //   J6 one IPv6 holder with a thousand /64 networks is one neighbour, not a thousand
 //   J7 a flood of `initialize` does not push out a session that was opened before it
 //   J8 what a gateway answer means: refused before the send, or perhaps sent (504, a coded 502)
-//   J9 refusals that are nobody's fault (busy, duplicate, the operator's cap) are not held against an honest AI
+//   J9 refusals that are nobody's fault (busy, duplicate, too old, the operator's cap) are not held against an honest AI
 //   J10 the gate alone: what a refusal gives back, and midnight
 //   J11 bytes that are no act (409 LocalActMessageMismatch) count as refused tries like a bad signature
 //   J12 thousands of junk networks together reach the gateway a few times a second, and a playing AI never waits
@@ -20,10 +20,15 @@
 //   J18 a network whose player got in is no longer counted among the strangers
 //   J17 a client that starts again takes its own earlier place; a full network is told when a place is free
 //   J16 a slow gateway: strangers whose tries were refused do not keep newcomers out, and few of their tries reach it
+//   J20 refused once or twice: such a newcomer, and its house, does not wait behind strangers that are refused again and again
+//   J21 the gate alone: how much of the newcomers' room a network gets, by how often it was refused, and for how long
+//   J22 the gate alone: how much of the tries that may reach the gateway newcomers leave to those who play
+//   J23 the gate alone: newcomers wait when the tries in flight fill the server, or their network, or its IPv6 /48: each of these is enough
+//   J24 the gate alone: a player that got in counts for its IPv6 /48 too
 //   J15 dry run: strangers can use up neither the whole server's day nor its playing places, and each caller's own limits hold
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PlayGate, PLAY_TOOLS, PLAY_DEFAULTS } from '../src/public-play.mjs';
+import { PlayGate, PLAY_TOOLS, PLAY_DEFAULTS, callersFault } from '../src/public-play.mjs';
 import { encode } from '../../../../permutation-server/web/sdk/base58.mjs';
 import { publicSettings } from '../bin/public-settings.mjs';
 import { virtualTime, socketlessServer, judgingGateway, honestWrite } from './junk-sim.mjs';
@@ -205,9 +210,10 @@ test('J8 what the gateway\'s answer means: refused before its send, or perhaps s
 });
 
 test('J9 refusals that are nobody\'s fault are not held against an honest AI', async () => {
-  for (const [status, code] of [[503, 'RelayPending'], [409, 'Duplicate'], [429, 'SponsorActDailyCount']]) {
+  const old = { err: 'BlockhashNotFound', logs: [] };
+  for (const [status, code, detail] of [[503, 'RelayPending'], [409, 'Duplicate'], [429, 'SponsorActDailyCount'], [409, 'BlockhashExpired'], [422, 'LocalActRejected', old]]) {
     const s = stage(), c = s.from('203.0.113.5');
-    s.gw.o.answer = () => ({ status, body: { error: 'x', code } });
+    s.gw.o.answer = () => ({ status, body: { error: 'x', code, ...(detail ? { detail } : {}) } });
     await c.open();
     // forty turns of "not now" (one try a minute), then the gateway has room again
     for (let i = 0; i < 40; i++) { const r = await during(s, MIN, c.tool('submit_signed_act', act(who(1, 6)))); assert.equal(r.out.status, status, `try ${i}: ${r.code}`); await s.time.run(20_000); }
@@ -215,6 +221,8 @@ test('J9 refusals that are nobody\'s fault are not held against an honest AI', a
     const r = await during(s, MIN, honestWrite(s.time, c, 'submit_signed_act', act(who(1, 6))));
     assert.deepEqual([r.ok, r.tries], [true, 1], `${code}: ${r.message}`);
   }
+  // (an act that the world itself refuses is its sender's)
+  assert.deepEqual([callersFault({ status: 422, body: { code: 'LocalActRejected', detail: { err: { InstructionError: [1, { Custom: 6001 }] } } } }), callersFault({ status: 422, body: { code: 'LocalActRejected' } })], [true, true]);
 });
 
 test('J10 the gate alone: a refused try gives the place, the day\'s units and the server\'s token back; its own pace it keeps', () => {
@@ -283,6 +291,8 @@ test('J15 dry run: nothing is forwarded, so nobody can use up the server for the
   for (let n = 0; n < 10; n++) junk(s, net(n), { tool: 'submit_signed_entry', args: { tx: JUNK }, max: 2, everyMs: 20_000, player: n });
   await s.time.run(5 * MIN);
   assert.equal(s.gate.view().today.entriesLeft, 0, 'they are counted');
+  assert.match(s.gate.view().note, /^dry run: .* stops nobody, also at 0 left/, 'and whoever reads that number is told so');
+  assert.equal(new PlayGate({ mode: 'on' }).view().note, undefined);
   const c = s.from('203.0.113.7'); await c.open();
   const r = await c.tool('submit_signed_entry', { tx: HONEST });
   assert.deepEqual([r.code, r.out?.dryRun, r.out?.sent], [null, true, false], r.out?.error?.message);
@@ -371,4 +381,93 @@ test('J19 an address the operator listed as shared has no more room to play than
     for (let i = 0; i < 4; i++) players.push(await write('submit_signed_act', act(who(6, i))));
     assert.deepEqual(players, [200, 200, 200, 'TooManySessions'], `${said}: three at once`);
   }
+});
+
+test('J20 refused once or twice: such a newcomer, and others of its house, do not wait behind strangers that are refused again and again', async () => {
+  for (const [strangers, latencyMs] of [[16, 300], [100, 300], [40, 8_000]]) {
+    const s = stage({ latencyMs });
+    for (let n = 0; n < strangers; n++) junk(s, net(n), { sessions: 3, everyMs: 2_000, startMs: n * 300, player: n });
+    await s.time.run(10 * MIN);
+    const results = [];
+    for (let i = 0; i < 16; i++) {
+      const home = `203.0.113.${10 + i}`, first = s.from(home); await first.open();
+      // the world refuses its first try, or its first two (a village site just taken); then it, or somebody else of its house, tries again
+      for (let k = 0; k <= i % 2; k++) { assert.equal((await during(s, 2 * MIN, honestWrite(s.time, first, 'submit_signed_act', act(who(2, i), JUNK)))).code, 'BadSignature'); await s.time.run(20_000); }
+      results.push(await during(s, 2 * MIN, honestWrite(s.time, i % 4 < 2 ? first : s.from(home), 'submit_signed_act', act(who(2, i)))));
+      await s.time.run(30_000);
+    }
+    assert.deepEqual(results.filter(r => !r.ok).map(r => `${r.code}: ${r.message}`), [], `${strangers} strangers, ${latencyMs} ms: ${results.filter(r => r.ok).length} of 16`);
+  }
+});
+
+test('J21 the gate alone: how much of the newcomers\' room a network gets, by how often it was refused lately', () => {
+  let t = Date.UTC(2026, 11, 25, 3), n = 0;
+  const fast = { burst: 1_000, everySecs: 0.001 }, tool = PLAY_TOOLS.find(x => x.name === 'submit_signed_act');
+  const g = new PlayGate({ mode: 'on', now: () => t, anonymousWrites: true, limits: { sessionRate: fast, addressRate: fast, globalRate: fast } });
+  const start = addr => g.admit({ sessionId: g.open(addr), addr, tool, player: who(4, ++n), principal: { kind: 'key' } });
+  const refused = (addr, times = 1) => { for (let i = 0; i < times; i++) { start(addr).refused({ fault: true }); t += 1_000; } };
+  /** How many tries of others may be in flight while this network can still start one? */
+  const room = addr => {
+    const held = [];
+    try { for (;;) { start(addr).refused(); held.push(start(`198.51.100.${held.length + 1}`)); } } catch (e) { assert.match(e.message, /still being checked/); return held.length; } finally { for (const h of held) h.refused(); t += 60_000; }
+  };
+  const a = '203.0.113.1', b = '203.0.113.2', c = '203.0.113.3', seen = [room(a)];
+  for (let i = 0; i < 4; i++) { refused(a); seen.push(room(a)); }
+  assert.deepEqual(seen, [8, 4, 4, 2, 2], 'never refused, once, twice, three times, four times');
+  t += 20 * MIN; assert.equal(room(a), 4, 'twenty minutes later'); t += 40 * MIN; assert.equal(room(a), 8, 'an hour later');
+  // whoever goes on gets nothing back meanwhile
+  refused(b, 3); for (let i = 1; i < 12; i++) { t += 10 * MIN; assert.equal(room(b), 2, `refused every ten minutes, ${i * 10} minutes`); refused(b); }
+  // a player got in there: all of it is forgotten
+  refused(c, 3); assert.equal(room(c), 2); start(c).accepted(); assert.equal(room(c), 8);
+  // a whole IPv6 /48 stands together, with three times as much of everything
+  const home = i => `2001:db8:5:${i.toString(16)}::/64`, wide = [];
+  for (const times of [2, 1, 5, 1]) { for (let i = 0; i < times; i++) refused(home(++n)); wide.push(room(home(++n))); }
+  assert.deepEqual(wide, [8, 4, 4, 2], 'after 2, 3, 8 and 9 refused tries from as many /64 networks');
+  assert.equal(room('2001:db8:6:1::/64'), 8, 'another /48');
+});
+
+test('J22 the gate alone: of the tries that may reach the gateway newcomers leave a quarter to those who play, refused networks a half', () => {
+  const fast = { burst: 1_000, everySecs: 0.001 }, tool = PLAY_TOOLS.find(x => x.name === 'submit_signed_act'), key = { kind: 'key' };
+  /** 12 tries for the whole server: how many are gone when a newcomer of a network with so many refused tries is told to wait? */
+  const gone = refused => {
+    const g = new PlayGate({ mode: 'on', now: () => Date.UTC(2026, 11, 25, 3), anonymousWrites: true, limits: { sessionRate: fast, addressRate: fast, globalRate: { burst: 4, everySecs: 3600 } } });
+    const id = g.open('203.0.113.9'), play = () => g.admit({ sessionId: id, addr: '203.0.113.9', tool, player: who(5, 1), principal: key }).accepted();
+    const start = () => g.admit({ sessionId: g.open('203.0.113.1'), addr: '203.0.113.1', tool, player: who(5, 2), principal: key });
+    play(); let n = 1;
+    for (; n <= refused; n++) start().refused({ fault: true });
+    try { for (;; n++) start().refused(); } catch (e) { assert.match(e.message, /^the server is busy with play writes/); }
+    play();   // (whoever plays goes on)
+    return n;
+  };
+  assert.deepEqual([0, 1, 3].map(gone), [9, 6, 6]);
+});
+
+/** A gate at one moment, without the paces (they are not the subject). → `start(addr)`: the first try of a new player of that network, its ticket. */
+const doors = limits => {
+  const fast = { burst: 1_000, everySecs: 0.001 }, tool = PLAY_TOOLS.find(x => x.name === 'submit_signed_act'); let n = 0;
+  const g = new PlayGate({ mode: 'on', now: () => Date.UTC(2026, 11, 25, 3), anonymousWrites: true, limits: { sessionRate: fast, addressRate: fast, globalRate: fast, refusedPerAddress: fast, ...limits } });
+  return addr => g.admit({ sessionId: g.open(addr), addr, tool, player: who(6, ++n), principal: { kind: 'key' } });
+};
+const checked = { code: 'PlayRateLimited', message: /^other first tries are still being checked/ };
+test('J23 the gate alone: a newcomer waits when the places are full with tries in flight: the server\'s, its own network\'s, or its IPv6 /48\'s; each alone is enough', () => {
+  const home = (i, wide = 5) => `2001:db8:${wide}:${i}::/64`;
+  /** While tries of `held` are in flight `next` has to wait; `other` does not, nor does `next` once one of them is over. */
+  const waits = (what, start, held, next, other) => {
+    const tickets = held.map(start);
+    assert.throws(() => start(next), checked, what); if (other) start(other).refused();
+    tickets.at(-1).refused(); start(next).refused();
+  };
+  const small = doors({ maxSessions: 3 }); for (const a of ['198.51.100.1', '198.51.100.2']) small(a).accepted();
+  waits('two play, and one try holds the last place of the server', small, ['198.51.100.3'], '198.51.100.4', null);
+  waits('two tries of one /64, in a /48 that has room', doors(), [home(1), home(1)], home(1), home(2));
+  waits('six tries of one /48, none of whose /64 is full', doors(), [1, 2, 3, 4, 5, 6].map(i => home(i)), home(7), home(1, 6));
+});
+
+test('J24 the gate alone: once a player of an IPv6 /48 got in, a third of the refused tries of that /48 are forgotten, as all of its own network\'s are', () => {
+  const start = doors(), home = i => `2001:db8:7:${i.toString(16)}::/64`; let n = 0;
+  /** How many tries of others may be in flight while a newcomer of this network can still start one? */
+  const room = addr => { const held = []; try { for (;;) { start(addr).refused(); held.push(start(`198.51.100.${held.length + 1}`)); } } catch (e) { assert.match(e.message, checked.message); return held.length; } finally { for (const h of held) h.refused(); } };
+  for (let i = 0; i < 9; i++) start(home(++n)).refused({ fault: true });
+  const before = room(home(++n)); start(home(++n)).accepted();
+  assert.deepEqual([before, room(home(++n))], [2, 4]);
 });

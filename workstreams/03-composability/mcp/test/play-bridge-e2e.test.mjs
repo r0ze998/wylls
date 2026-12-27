@@ -114,7 +114,7 @@ const serverFor = (gw, o = {}) => playServer(gw, { state: { record: worldRecord(
 
 test('B1 an MCP client enters the world, places its first village and builds: three orders, each signed on its own machine, each through one play tool', async () => {
   const gw = checkingGateway();
-  const s = await serverFor(gw, { worldUrl: 'https://world.example' });
+  const s = await serverFor(gw, { worldUrl: 'https://world4.example' });
   const p = await player(gw, s);
   try {
     const init = await p.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-desktop', version: '1' } });
