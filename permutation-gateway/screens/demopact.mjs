@@ -109,10 +109,10 @@ export function defenceBps(st, n, bell) {
   if (exileLeft(st, n, bell)) bps = Math.min(bps, st.rules.exileDefBps);
   return bps;
 }
-/** The provinces' relations bits of every pact standing at `bell`: bit a*8+b and b*8+a (Relations::bit). → BigInt. */
-export function peaceBits(st, bell) {
+/** The provinces' relations bits of every pact standing at `bell` and of those in `over`: bit a*8+b and b*8+a (Relations::bit). → BigInt. */
+export function peaceBits(st, bell, over = []) {
   let bits = 0n;
-  for (const p of st.pacts) if (bell < p.end) bits |= (1n << BigInt(p.a * 8 + p.b)) | (1n << BigInt(p.b * 8 + p.a));
+  for (const p of [...st.pacts.filter(x => bell < x.end), ...over]) bits |= (1n << BigInt(p.a * 8 + p.b)) | (1n << BigInt(p.b * 8 + p.a));
   return bits;
 }
 /** The joint attacks of nation n still pending. */

@@ -5,6 +5,9 @@
 // chat stamp "Stop the leader" / 「首位を止めよう」 (screens/demopersona.mjs phrase 11) and the chronicle line "X is one step
 // from a win by …" (pactchron.mjs). They now follow the same rule — TEXT ONLY: the AI says the stamp as before, its threat
 // levels and choices are the same (the playtests are byte-identical).
+// (r0ze 2026-12-27: "out of time" and "cannot win by …" only when it is true — a count longer than the war, AND the ranking at its
+// end cannot make that nation the winner by the same way either: demowar.mjs outOfReach. Else the stamp stays, and the
+// chronicle says that it came near.)
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../screens/world.mjs';
@@ -41,7 +44,10 @@ async function played() {
   for (let k = 0; k < 100; k++) { step(TURN * 1000); const g = JSON.parse(JSON.stringify(live.goal())); recs.push(g); if (g.result) break; }
   return (M = recs);
 }
-const atLeft = (g, left) => ({ ...g, war: { ...g.war, left } });
+/** Record `g` with `left` turns still to play, and (`share`) as the only thing nobody can lose any more that part of nation `by`'s great work: what decides demowar.mjs outOfReach. */
+const atLeft = (g, left, share = null, by = null) => ({ ...g, war: { ...g.war, left, rules: { ...g.war.rules, matchBells: g.turn - g.posted + left } },
+  ...(share === null ? {} : { science: { ...g.science, known: g.science.known.map(() => 0) }, economy: { ...g.economy, sites: g.economy.sites.map(s => ({ ...s, share: s.nation === by ? share : 0 })) } }) });
+const SURE = 0.999;   // (more than any way gives that was not completed)
 const keysOf = g => (Array.isArray(g.paths) && g.paths.length ? g.paths : ['territory']).filter(p => WV.AXES.includes(p));
 /**
  * The nations about to win in record g other than `speaker` (every path the war plays in 'check' — the stamp's "leader",
@@ -77,9 +83,10 @@ test('stopLate: = the smallest count left → false (a leader can still win), �
   const { g, speaker, min } = await stampRec();
   warOn();
   for (const left of [min, min + 5]) assert.equal(WV.stopLate(atLeft(g, left), speaker), false, `${min} to the nearest win, ${left} left`);
-  for (const left of [min - 1, 0]) assert.equal(WV.stopLate(atLeft(g, left), speaker), true, `${min} to the nearest win, ${left} left`);
+  for (const left of [min - 1, 0]) assert.equal(WV.stopLate(atLeft(g, left, SURE, speaker), speaker), true, `${min} to the nearest win, ${left} left`);
+  assert.equal(WV.stopLate(atLeft(g, min - 1, 0, speaker), speaker), false, 'the final ranking can still make it the winner: there is something to stop');
   C.setTurnTerms(false);
-  assert.equal(WV.stopLate(atLeft(g, 0), speaker), false, 'outside the War: as it was');
+  assert.equal(WV.stopLate(atLeft(g, 0, SURE, speaker), speaker), false, 'outside the War: as it was');
   warOn();
   // synthetic threats: a check with no count (science: never late) keeps the stamp; a 'near' (no count) does not decide it;
   // nobody in check → as it was (a stale stamp)
@@ -87,25 +94,26 @@ test('stopLate: = the smallest count left → false (a leader can still win), �
   const withLevel = (lv, path) => base.map(t => (t.nation === others[0].nation ? { ...t, paths: t.paths.map(x => (x.path === path ? { ...x, level: lv } : x)) } : t));
   if (keysOf(g).includes('science')) {
     assert.equal(WV.stopLate(atLeft(g, 0), speaker, withLevel('check', 'science')), false, 'a check by science (no count) keeps "Stop the leader"');
-    assert.equal(WV.stopLate(atLeft(g, 0), speaker, withLevel('near', 'science')), true, 'a near by science does not decide it');
+    assert.equal(WV.stopLate(atLeft(g, 0, SURE, speaker), speaker, withLevel('near', 'science')), true, 'a near by science does not decide it');
   }
   const calm = base.map(t => ({ ...t, paths: t.paths.map(x => ({ ...x, level: x.level === 'check' ? 'near' : x.level })) }));
   assert.equal(WV.stopLate(atLeft(g, 0), speaker, calm), false, 'nobody in check: as it was');
   // the speaker's own check does not count (it does not stop itself)
   const self = hot(g, -1).filter(x => x.nation === speaker);
-  if (self.length) assert.equal(WV.stopLate(atLeft(g, min - 1), speaker), true);
+  if (self.length) assert.equal(WV.stopLate(atLeft(g, min - 1, SURE, speaker), speaker), true);
 });
 
 test('the stamp over the flag (stripRowHtml): = left → "Stop the leader" / 「首位を止めよう」; +1 past → "The leader is out of time" / 「首位はもう間に合わない」', async () => {
   const { g, speaker, min } = await stampRec();
   warOn();
-  const rec = left => withStop(atLeft(g, left), speaker);
+  const rec = left => withStop(atLeft(g, left, SURE, speaker), speaker);
   const bubble = (h, n) => { const m = h.match(new RegExp(`data-wp-bubble="${n}">([^<]*)<`)); return m ? m[1] : null; };
   assert.equal(bubble(stripRowHtml(rec(min), { name, l: 'en' }), speaker), 'Stop the leader');
   assert.equal(bubble(stripRowHtml(rec(min), { name, l: 'ja' }), speaker), '首位を止めよう');
   assert.equal(bubble(stripRowHtml(rec(min - 1), { name, l: 'en' }), speaker), 'The leader is out of time');
   assert.equal(bubble(stripRowHtml(rec(min - 1), { name, l: 'ja' }), speaker), '首位はもう間に合わない');
   for (const h of [stripRowHtml(rec(min - 1), { name, l: 'en' }), stripRowHtml(rec(min - 1), { name, l: 'ja' })]) assert.doesNotMatch(txt(h), /Stop the leader|首位を止めよう/);
+  assert.equal(bubble(stripRowHtml(withStop(atLeft(g, min - 1, 0, speaker), speaker), { name, l: 'en' }), speaker), 'Stop the leader', 'the final ranking can still make it the winner');
   // every other phrase is as it was, late or not
   for (const ph of [P.ally, P.hit, P.help, P.next, P.thanks, '👍']) {
     const r = { ...atLeft(g, min - 1), pact: { ...g.pact, says: [{ kind: 'say', bell: g.turn, a: speaker, b: null, phrase: ph }] } };
@@ -118,18 +126,18 @@ test('the stamp over the flag (stripRowHtml): = left → "Stop the leader" / 「
 test('the pact card\'s heard line: "Dunmar: “Stop the leader”" at = left, "…: “The leader is out of time”" one past (EN + JA)', async () => {
   const { g, speaker, min } = await stampRec();
   warOn();
-  const heard = (left, l) => { const h = pactCardHtml(pactCardModel(withStop(atLeft(g, left), speaker), speaker, { name, l }), l); const m = h.match(/class="wp-heard">([^<]*)</); return m ? m[1] : null; };
+  const heard = (left, l) => { const h = pactCardHtml(pactCardModel(withStop(atLeft(g, left, SURE, speaker), speaker), speaker, { name, l }), l); const m = h.match(/class="wp-heard">([^<]*)</); return m ? m[1] : null; };
   assert.equal(heard(min, 'en'), `${name(speaker)}: “Stop the leader”`);
   assert.equal(heard(min - 1, 'en'), `${name(speaker)}: “The leader is out of time”`);
   assert.equal(heard(min, 'ja'), `${name(speaker)}：「首位を止めよう」`);
   assert.equal(heard(min - 1, 'ja'), `${name(speaker)}：「首位はもう間に合わない」`);
   // sayWords: the one place both read
-  assert.equal(H.sayWords(withStop(atLeft(g, min - 1), speaker), { a: speaker, phrase: P.stop }, 'en'), 'The leader is out of time');
+  assert.equal(H.sayWords(withStop(atLeft(g, min - 1, SURE, speaker), speaker), { a: speaker, phrase: P.stop }, 'en'), 'The leader is out of time');
   assert.equal(H.sayWords(withStop(atLeft(g, min), speaker), { a: speaker, phrase: P.stop }, 'en'), 'Stop the leader');
   assert.equal(H.sayWords(g, null, 'en'), '');
 });
 
-test('the chronicle line: = left → "X is one step from a win by …"; +1 → "X cannot win by … before the war ends (3/3)" (EN + JA); other lines unchanged', async () => {
+test('the chronicle line: = left → "X is one step from a win by …"; +1 → "X cannot win by … (3/3)", or "X came near …" while the final ranking can still make it win (EN + JA); other lines unchanged', async () => {
   const recs = await played();
   warOn();
   // the turn a rival first came into check on the flag castles with a countdown (warEvents' check moment)
@@ -142,9 +150,9 @@ test('the chronicle line: = left → "X is one step from a win by …"; +1 → "
   }
   assert.ok(hit, 'a rival came into check with a countdown');
   const { prev, g, e } = hit, L = e.left, who = name(e.nation);
-  const line = (left, l) => {
+  const line = (left, l, share = SURE) => {
     setLang(l);
-    const gg = atLeft(g, left), evs = WV.warEvents(prev, gg, WV.livingStages(prev), WV.livingStages(gg));
+    const gg = atLeft(g, left, share, e.nation === 0 ? 1 : 0), evs = WV.warEvents(prev, gg, WV.livingStages(prev), WV.livingStages(gg));
     const x = pactEvents(prev, gg, evs).find(y => y.key === `threat:${evs.find(v => v.kind === 'check' && v.nation === e.nation && v.path === e.path).key}`);
     return x.words;
   };
@@ -152,10 +160,13 @@ test('the chronicle line: = left → "X is one step from a win by …"; +1 → "
   const prog = WV.WAR_TEXT.en.prog(e.prog), progJa = WV.WAR_TEXT.ja.prog(e.prog);
   const pathEn = WV.WAR_TEXT.en.path[e.path], pathJa = WV.WAR_TEXT.ja.path[e.path];
   assert.equal(fit.en, `${who} is one step from a win by ${pathEn}`);
-  assert.equal(late.en, `${who} cannot win by ${pathEn} before the war ends (${prog})`);
+  assert.equal(late.en, `${who} cannot win by ${pathEn} (${prog})`);
   assert.match(fit.ja, /勝利まであと一歩になった$/);
-  assert.equal(late.ja.endsWith(`は${pathJa}では、この戦争のあいだには勝てない（${progJa}）`), true, late.ja);
-  assert.doesNotMatch(late.en + late.ja, /one step|あと一歩/);
+  assert.equal(late.ja.endsWith(`は、${pathJa}の道では勝てない（${progJa}）`), true, late.ja);
+  const open = line(L - 1, 'en', 0);
+  assert.equal(open.en, `${who} came near to a win by ${pathEn}`);
+  assert.equal(open.ja.endsWith(`が${pathJa}で勝利に近づいた`), true, open.ja);
+  assert.doesNotMatch(late.en + late.ja + open.en + open.ja, /one step|あと一歩/);
   // a 'near' line and the pact lines are the same either way
   const near = { key: 'n', kind: 'near', bell: g.turn, nation: e.nation, path: e.path, late: true };
   const words = left => pactEvents(null, atLeft(g, left), [near]).map(x => x.words.en).join('|');

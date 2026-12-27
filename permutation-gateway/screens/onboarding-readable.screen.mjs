@@ -38,13 +38,13 @@ function quiet() {
 const act = a => `[data-act="${a}"].primary`, order = (o, p = 'tile') => `[data-guide-order="${o}"][data-place="${p}"]`;
 const STATES = {
   'd-build': [act('ob-go'), 'map', 'village'], 'd-build-waits': [act('ob-go'), 'map'], 'd-train': [act('ob-go'), 'map'], 'd-muster': [act('ob-go'), 'map'],
-  'd-march-none': [`${act('tab')}[data-tab="holding"]`, 'map'], 'd-march-tired': [`${act('tab')}[data-tab="hosts"]`, 'map'], 'd-march-unread': [act('guide-open'), 'map'], 'd-march': [act('compose'), 'map', 'village'], 'd-march-plain': [act('compose'), 'map'],
+  'd-march-none': [`${act('next-army')}[data-holding="0"]`, 'map'], 'd-march-tired': [`${act('tab')}[data-tab="hosts"]`, 'map'], 'd-march-unread': [act('guide-open'), 'map'], 'd-march': [act('compose'), 'map', 'village'], 'd-march-plain': [act('compose'), 'map'],
   'd-castle': [act('compose'), 'map', 'village'], 'd-castle-tired': [act('ob-go'), 'map'], 'd-claim': [`${act('tab')}[data-tab="territory"]`, 'map'], 'd-claim-arrival': [`${act('tab')}[data-tab="territory"]`, 'map'],
   'd-goal': ['[data-demo-goal-guide]:not([data-demo-ended])'], 'd-claimed': [act('ob-dismiss')], 'd-won-march': [act('demo-again'), 'map'], 'd-lost': ['[data-demo-ended="lost"]', 'map'], 'd-won': ['[data-demo-ended="won"]', 'map'],
   'h-build': [`${act('tab')}[data-tab="holding"]`, 'map'], 'h-build-waits': ['.guide-build-clock', 'map'], 'h-scout-train': [act('home-scout-train'), 'map'], 'h-scout-muster': [act('home-scout-muster'), 'map'],
   'h-order-accepted': [order('accepted')], 'h-order-unknown': [order('unknown'), 'map'], 'h-order-held': [order('held')], 'h-order-failed': [order('sentFailed')], 'h-order-notsent': [order('notSent')], 'h-order-earlier': [`${order('unknown')}[data-carried="1"]`], 'h-order-place': [order('accepted', 'unknown')], 'h-order-place-open': [order('unknown', 'unknown')],
   'h-forming': ['.home-status + p + p.muted'], 'h-resting': ['.home-status'], 'h-ready': [act('explore-open'), 'map'], 'h-exploring': ['.home-status + p.muted', 'map'], 'h-explored': [act('settle-explore'), 'map'], 'h-explore-seen': [act('ob-seen'), 'map'], 'h-unread': ['.home-status'], 'h-busy': ['.home-status'],
-  'h-march': [act('tab'), 'map'], 'h-report-waits': ['.home-status'], 'h-report': [act('report-open'), 'map'], 'h-done': [act('ob-dismiss')],
+  'h-march': [act('next-army'), 'map'], 'h-report-waits': ['.home-status'], 'h-report': [act('report-open'), 'map'], 'h-done': [act('ob-dismiss')],
   'b-welcome': [act('ob-seen')], 'b-join': [act('join-open')], 'b-join-waits': ['.ck-now .muted'], 'b-build': [act('ob-go'), 'map'], 'b-scout': [act('ob-go'), 'map'], 'b-practice': [act('practice-open'), 'map'], 'b-march': [act('ob-go'), 'map'], 'b-report-waits': ['.ck-now .muted', 'map'], 'b-report': [act('report-open'), 'map'], 'b-done': ['.ck-now'],
 };
 /** Put one state in the page's store, in the shapes the controller writes, and draw it at `where`: card | map | village. */

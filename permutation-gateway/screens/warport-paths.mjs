@@ -40,9 +40,11 @@ export function createPaths({ live, seat, posted }) {
     }
     return [...by].sort((a, b) => a[0] - b[0]).map(([nation, troops]) => ({ nation, troops }));
   }
-  /** `heldTurns`: how long a nation has held a castle that is not its own (its own never counts). */
+  /** The turn of the match a place counts from at the earliest (`countFrom` of its rules: the War's castles 40, its marker 20), as `countsFrom`; nothing where it counts from the capture on. */
+  const countsFrom = rules => (rules.countFrom > 0 ? { countsFrom: rules.countFrom } : {});
+  /** `heldTurns`: the turns that count toward `holdTurns` for a nation that holds a castle not its own (its own never counts; none counts before `countsFrom`). */
   const castles = s => s.goal.castles.map(c => ({ nation: c.nation, p: c.p, q: c.q, tile: c.tile, holder: c.holder,
-    ...(isNation(c.holder) && c.holder !== c.nation ? { heldTurns: Math.max(0, s.turn - Math.max(c.since, posted)) } : {}), standing: standing(c, s, c.holder) }));
+    ...(isNation(c.holder) && c.holder !== c.nation ? { heldTurns: Math.max(0, s.turn - Math.max(c.since, posted + (s.goal.rules.countFrom ?? 0))) } : {}), standing: standing(c, s, c.holder) }));
 
   /** The armies on the march to the marker the seat holds, as the page warns its holder of them; nobody else is told, and none that has not left. */
   const inbound = x => (x.inbound ?? []).filter(i => i.moving !== false).map(i => ({ nation: i.nation, troops: i.troops, ...(Number.isInteger(i.arrive) ? { arriveTurn: T(i.arrive) } : {}) }));
@@ -56,11 +58,11 @@ export function createPaths({ live, seat, posted }) {
     // (`arriveBy`: an army that arrives later cannot hold the place long enough before the last turn; a castle is held from the turn of the arrival, the marker from the turn after it)
     const last = g.war.rules.matchBells;
     return {
-      territory: { need: g.need, holdTurns: g.rules.holdBells, arriveBy: last - g.rules.holdBells, heldLong: NATIONS.map(n => g.progress.find(p => p.nation === n)?.capturedLong ?? 0) },
+      territory: { need: g.need, holdTurns: g.rules.holdBells, ...countsFrom(g.rules), arriveBy: last - g.rules.holdBells, heldLong: NATIONS.map(n => g.progress.find(p => p.nation === n)?.capturedLong ?? 0) },
       ...(g.science ? { science: { need: g.science.rules.need, techs: g.science.techs.map(t => ({ tech: t.id, name: t.key, cost: t.cost, given: t.pledged, known: t.known, knownBy: [...t.knownBy] })) } } : {}),
       ...(e ? { economy: { need: named(e.rules.cost), delivered: named(e.delivered), lack: named(e.lack), load: e.rules.capacity, onRoad: e.onRoad, onRoadMax: e.rules.maxOnRoad,
         roadTurns: road?.turns ?? null, blocked: (road?.blocked ?? []).map(b => ({ nation: b.nation, troops: b.troops, p: b.p, q: b.q, tile: b.tile })), ...(road && !road.blocked.length ? { risk: risky(road.risk ?? []) } : {}) } } : {}),
-      ...(x ? { exploration: { marker: at(x.marker), holdTurns: x.rules.holdBells, arriveBy: last - x.rules.holdBells - 1, minTroops: x.rules.minTroops, holder: x.holder, heldTurns: x.held, ...(x.marker ? { standing: standing(x.marker, s) } : {}),
+      ...(x ? { exploration: { marker: at(x.marker), holdTurns: x.rules.holdBells, ...countsFrom(x.rules), arriveBy: last - x.rules.holdBells - 1, minTroops: x.rules.minTroops, holder: x.holder, heldTurns: x.held, ...(x.marker ? { standing: standing(x.marker, s) } : {}),
         ...(stops.length > 1 ? { stops: stops.map(at) } : {}), ...(x.holder === seat ? { inbound: inbound(x) } : {}),
         // (what the page's map draws near the marker once a nation has held it)
         ...(found.length ? { finds: found.map(f => ({ what: f.kind, ...at(f), ...(f.kind === 'vein' ? { holder: f.owner ?? null } : { taken: f.taken !== null }) })) } : {}) } } : {}),

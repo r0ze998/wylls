@@ -95,7 +95,7 @@ export const NEXT_TEXT = {
     watch: s => (int(s) ? `Next turn in ${s} s` : 'Watch the next turn'), result: 'Result · Play again',
     build: 'Build: a slot is free', train: n => `Train ${n} troops`,
     wait: (what, k, why) => (what === 'road' ? `Your host arrives in ${k} turn${k === 1 ? '' : 's'}` : `Next ${{ march: 'march', build: 'build', train: 'training' }[what]} in ${k} turn${k === 1 ? '' : 's'}${why ? ` (${why})` : ''}`),
-    why: { queue: () => 'queue full', stores: r => `needs ${['food', 'wood', 'stone', 'ore', 'horses', 'gold', 'science', 'influence'][r]}`, stamina: () => 'stamina low', resting: () => 'host resting', forming: () => 'host forming', result: () => 'result due', slots: () => '4 on the road', orders: () => 'order limit' }, spent: 'No actions left to send in this war',
+    why: { queue: () => 'queue full', stores: r => `needs ${['food', 'wood', 'stone', 'ore', 'horses', 'gold', 'science', 'influence'][r]}`, stamina: () => 'stamina low', resting: () => 'host resting', forming: () => 'host forming', result: () => 'result due', slots: () => '4 on the road', orders: () => 'order limit' },
     more: k => `${k} more`, name: 'Next step', all: 'Everything waiting', how: 'long press: everything waiting',
     label: (s, k) => `Next step: ${s}${k > 0 ? ` (${k} more waiting)` : ''}`,
   },
@@ -107,7 +107,7 @@ export const NEXT_TEXT = {
     watch: s => (int(s) ? `次のターンまで${s}秒` : '次のターンを待つ'), result: '結果 · もう一度',
     build: '建物を建てる（空きあり）', train: n => `${n}兵を訓練する`,
     wait: (what, k, why) => (what === 'road' ? `軍勢の到着まであと${k}ターン` : `次の${{ march: '進軍', build: '建設', train: '訓練' }[what]}まであと${k}ターン${why ? `（${why}）` : ''}`),
-    why: { queue: () => '列が満杯', stores: r => `${['食料', '木材', '石材', '鉱石', '馬', '金', '科学', '影響力'][r]}不足`, stamina: () => '体力不足', resting: () => '休息中', forming: () => '編成中', result: () => '結果待ち', slots: () => '枠が満杯', orders: () => '命令の上限' }, spent: 'この戦争で送れる操作は、もうありません',
+    why: { queue: () => '列が満杯', stores: r => `${['食料', '木材', '石材', '鉱石', '馬', '金', '科学', '影響力'][r]}不足`, stamina: () => '体力不足', resting: () => '休息中', forming: () => '編成中', result: () => '結果待ち', slots: () => '枠が満杯', orders: () => '命令の上限' },
     more: k => `ほか ${k}`, name: '次にやること', all: '待っていること', how: '長押し：待っていることの一覧',
     label: (s, k) => `次にやること：${s}${k > 0 ? `（ほか ${k}）` : ''}`,
   },
@@ -132,8 +132,8 @@ const START_ITEMS = Object.freeze({ library: [5], works: [1, 2] });
 export function guideAsks(guide, kind = null) {
   if (guide?.act === 'ob-go') return ['build', 'train', 'muster'].includes(kind) ? kind : null;
   if (guide?.act === 'compose') return 'march';
-  if (guide?.act === 'tab') return { hosts: 'march', holding: 'troops' }[guide.data?.tab] ?? null;
-  return null;
+  if (guide?.act === 'next-army') return 'troops';
+  return guide?.act === 'tab' && guide.data?.tab === 'hosts' ? 'march' : null;
 }
 /** Whether the order `ask` can be given now, by the world's advice `a` (liveworld.mjs `advice`; null: a world that has none — nothing is passed over). `host`: of this host. Pure. */
 export function canAsk(a, ask, host = null) {
@@ -251,8 +251,8 @@ export function nextSteps(g, page = {}) {
   for (const r of threats) {
     if (r.nation === null || r.nation === me) continue;
     if (r.level === 'near' || r.level === 'check') near.add(r.nation);
-    // (leader-countdown-words, Q-V775-1 (a): a nation in check that cannot win before the war ends — warvisuals.mjs lateToWin,
-    //  the strip's "cannot win this war" — is not raised as "close to winning")
+    // (leader-countdown-words, Q-V775-1 (a): a nation in check that comes too late for this war — warvisuals.mjs lateToWin, the
+    //  strip's "cannot win this way" or "may win in the final ranking" — is not raised as "close to winning")
     if (r.level !== 'check' || r.late || out.some(s => s.sub === 'threat' && s.nation === r.nation)) continue;
     // (lane6: raised only with something to do about it — a council vote bought against it (the goal card's own button), or its
     //  pact card while an alliance (its win is shared) or a joint attack can be offered. From T60 on every button of that card
@@ -314,9 +314,7 @@ export function nextSteps(g, page = {}) {
   }
 
   // ---- (lane6) what can be ordered next, in how many turns and why
-  // (…or that nothing can be any more: this page's orders are used up for the rest of the match)
   const w = waitLine(a, passed), eye = { camera: page.home ?? seatOf(g, me) };
-  if (a?.sends && a.sends.left < 1 && a.sends.turns === null) add('watch', { id: 'wait:orders', sub: 'wait', label: both(l => words(l).spent), target: eye, open: { do: 'home' } });
   if (w) add('watch', { id: `wait:${w.what}`, sub: 'wait', label: both(l => words(l).wait(w.what, w.turns, words(l).why[w.why]?.(w.res) ?? '')), target: eye, open: { do: 'home' } });
 
   // ---- watch until the next turn (it passes by itself)
@@ -729,7 +727,9 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   doc.addEventListener('click', e => {
     const row = e.target?.closest?.('#nb-list [data-nb-i]');
     if (row) { e.preventDefault(); e.stopPropagation(); const s = listSteps[Number(row.dataset.nbI)]; closeList(false); run(s); return; }
-    if (list && !e.target?.closest?.('#nb-list, #war-next')) closeList(false);
+    // (lane6: a person's press only. On a phone the page itself presses the × of a notice after 4 s — hud/phonelines.mjs — and the
+    //  open list went with it. A `data-stable` control: the page gives a person's press once more there, app.mjs LP85-10)
+    if (list && (e.isTrusted || e.target?.closest?.('[data-stable]')) && !e.target?.closest?.('#nb-list, #war-next')) closeList(false);
   }, true);
   btn.addEventListener('click', e => {
     e.preventDefault();
