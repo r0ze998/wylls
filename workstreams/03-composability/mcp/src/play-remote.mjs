@@ -199,8 +199,8 @@ export function marchRefusal({ code, message = '' }) {
  * on its own); a dry-run as `BadRequest` (403: refused, nothing sent); an answer that never came for a write as a network
  * failure (the transport: unknown, never sent again); a gateway's answer that does not say whether the order was sent (an
  * uncoded 500, a 504) as that answer: the transport knows it, and follows the transaction that it may name. A march has
- * its own words (marchRefusal). A read that failed, and an order the gateway cannot look at just now, are told as `RateLimited`
- * too: the transport would take it for a word on the order, and hold that for turns. An order that got too old on its way
+ * its own words (marchRefusal). A read that failed, and an order the gateway cannot look at just now, or not before an earlier
+ * one of this player is settled, are told as `RateLimited` too: the transport would take it for a word on the order, and hold that for turns. An order that got too old on its way
  * (`TOO_OLD`, told to `onRefused`) was not sent and can be signed anew at once. Any other URL: refused (the bridge sends nothing anywhere else here).
  * `onRefused(name, {code, message})`: what the server refused, and what the world's gateway refused of a march or by one of
  * `RESTS`, in their own words (the transport and the march flow pass on a code alone).
@@ -211,8 +211,12 @@ export function marchRefusal({ code, message = '' }) {
 export function gatewayShim(remote, { onDryRun = () => {}, onRefused = () => {}, onTx = () => {}, stopped = () => false, wait = sleep, maxWaitSecs = 30, now = () => Date.now() } = {}) {
   const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   let infoCache = null;
-  /** The gateway answered, for a reason of its own that is none of the order's: a read that failed, or a write it refused before its send. */
-  const notNow = ({ status, body }, write) => (write ? status === 503 : status >= 500) && (AWAY.includes(body?.code) || (!write && !body?.code));
+  /**
+   * The gateway answered, for a reason of its own that is none of the order's: a read that failed, or a write it refused before its send. So it does while what became of this player's
+   * earlier request for a first village is not known for good (`RelayPending`, with the seconds to wait). One that names a transaction is told as it is: the transport knows whose it is.
+   */
+  const notNow = ({ status, body }, write) => (write ? status === 503 : status >= 500) && (AWAY.includes(body?.code) || (!write && !body?.code)
+    || (write && body?.code === 'RelayPending' && typeof body.signature !== 'string' && body.retryIn > 0));
   async function via(name, args, { write = false, march = false } = {}) {
     const since = now(), old = () => write && now() - since > FRESH_MS, noRoom = e => e?.sent === false && ['RateLimited', 'PlayRateLimited'].includes(e.code);
     let r;

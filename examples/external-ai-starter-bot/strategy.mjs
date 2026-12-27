@@ -212,7 +212,7 @@ export function choose(options, advice = null) {
   if (!isObj(options)) return { choice: null, why: 'the server offered nothing readable' };
   // (something comes within this turn: an entry that the world is about to show, a province that an army waits for)
   const again = againIn(options), soon = again === null ? {} : { againSecs: again };
-  if (options.canActNow === false) return { choice: null, why: `no order ${again === null ? 'this turn' : 'now'}: ${text(typeof options.blocked === 'string' ? options.blocked : options.blocked?.why ?? options.myLimit?.why, 80) ?? 'wait for the next turn'}`, ...soon };
+  if (options.canActNow === false) return { choice: null, why: `no order ${again === null ? 'this turn' : 'now'}: ${text(typeof options.blocked === 'string' ? options.blocked : options.blocked?.why ?? options.myLimit?.why, 400) ?? 'wait for the next turn'}`, ...soon };
   const free = list(options.options).filter(o => isObj(o) && typeof o.id === 'string' && CHOICE.test(o.id) && !o.held)
     .map(o => ({ id: o.id, kind: text(o.kind, 24) ?? '' }));
   const first = kinds => kinds.map(k => free.filter(o => o.kind === k).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0]).find(Boolean);

@@ -560,10 +560,11 @@ export function writeEnd({ status, body }) {
   return status < 500 || (status === 503 && typeof body?.code === 'string') ? 'refused' : 'unknown';
 }
 /** The refusals that say the write itself was wrong (a bad signature, a wrong shape, an act this player may not make): not
- *  a rate, a cap or a busy relay, and of the 409s not the ones an honest AI meets when it was late or sent twice (the act
- *  route answers 409 LocalActMessageMismatch to bytes that are no act at all). */
+ *  a rate, a cap or a busy relay, and of the 409s not the ones an honest AI meets when it was late or sent twice, or asked for a
+ *  first village in the way that its record, read a moment ago, did not rule out yet (UseFileTicket). (The act route answers 409
+ *  LocalActMessageMismatch to bytes that are no act at all.) */
 const CALLERS_FAULT = new Set([400, 401, 403, 404, 409, 413, 422]);
-const NOBODYS_FAULT = new Set(['Duplicate', 'AlreadyProcessed', 'BlockhashExpired', 'LocalActMessageUsed', 'LocalMarchMessageUsed', 'ResidentAlreadyActed']);
+const NOBODYS_FAULT = new Set(['Duplicate', 'AlreadyProcessed', 'BlockhashExpired', 'LocalActMessageUsed', 'LocalMarchMessageUsed', 'ResidentAlreadyActed', 'UseFileTicket']);
 export const callersFault = ({ status, body }) => CALLERS_FAULT.has(status) && !(status === 409 && NOBODYS_FAULT.has(body?.code)) && !tooOld(body);
 /**
  * The gateway refused a signed write because its blockhash is over: it waited too long on its way, nothing was sent, and it is
