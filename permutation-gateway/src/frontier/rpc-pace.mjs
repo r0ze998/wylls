@@ -4,7 +4,7 @@
 //
 // createPacedRpc keeps ONE queue for everything these routes ask:
 //   * it counts its calls of the last 10 s, for each method and in all, and stays under a limit: the published one of the
-//     public RPC (`paceOf`), or what was seen to pass before a 429. Without either nothing is slowed;
+//     public RPC (`paceOf`), or what was seen to pass before a 429. Without either only reads of blocks are slowed;
 //   * a 429 closes that method (or everything, when the provider says the address is over) for the time it names; reads wait
 //     and are asked again. The limit it taught is raised step by step when no 429 came for a while;
 //   * account and balance reads that wait together become ONE getMultipleAccounts, and status reads one
@@ -36,8 +36,9 @@ export const RPC_PACE = Object.freeze({
   catchUpMs: 1_000,
   /** The span the providers count in. */
   windowMs: 10_000,
-  /** Calls per window known from the start (null: none known): of one method, and of all together. */
-  perMethod: null, perAll: null,
+  /** Calls per window known from the start (null: none known): of one method, of one that reads blocks (`DEAR`), and of all together.
+   *  Those of blocks have a limit of ours with every provider: they can wait, and many of them at once would hold up the orders. */
+  perMethod: null, perDear: 20, perAll: null,
   /** A 429 sets the limit to this part of what passed in the last window, never below `least` or half of the present one. */
   keep: 0.9, least: 20,
   /** How long without a 429 before a learned limit is raised by a quarter: at least this, and this many times as long as the 429
@@ -53,12 +54,15 @@ export const RPC_PACE = Object.freeze({
   maxAway: 2_000, maxWaiting: 5_000,
 });
 /** The public Solana RPC's published limits (40 requests per 10 s for one method, 100 in all, per address), a part of them kept
- *  free: the relay's own Connection and the operator's other programs use the same address and do not stand in this queue. */
-export const RPC_PUBLIC_PACE = Object.freeze({ perMethod: 34, perAll: 80 });
+ *  free: the relay's own Connection and the operator's other programs use the same address and do not stand in this queue.
+ *  (`perDear` is not published: it refused about the seventh `getBlock` in a row, 2026-12-27.) */
+export const RPC_PUBLIC_PACE = Object.freeze({ perMethod: 34, perDear: 4, perAll: 80 });
 export function paceOf(url) {
   let host = ''; try { host = new URL(url).hostname; } catch { /* no URL: nothing known */ }
   return /^api\.(devnet|testnet|mainnet-beta)\.solana\.com$/.test(host) ? RPC_PUBLIC_PACE : {};
 }
+/** Reads of blocks: a provider allows far fewer of these. So a refusal of one closes that method only, unless it names the address. */
+const DEAR = new Set(['getBlock', 'getBlocksWithLimit']);
 const MAX_BYTES = 2 * 1024 * 1024;
 const MERGE_KEYS = 100;   // (the protocol's own limit of getMultipleAccounts)
 
@@ -124,7 +128,7 @@ export function createPacedRpc({ call, now = Date.now, later = (f, ms) => { cons
   // `before`: the limit before the last raise (since `quiet`), `relax`: how long until the next one
   const lane = most => ({ most, cap: most, at: [], until: 0, next: 0, quiet: now(), before: null, relax: P.relaxMs });
   const all = lane(P.perAll), lanes = new Map();
-  const laneOf = m => { if (!lanes.has(m)) lanes.set(m, lane(P.perMethod)); return lanes.get(m); };
+  const laneOf = m => { if (!lanes.has(m)) lanes.set(m, lane((DEAR.has(m) ? P.perDear : null) ?? P.perMethod)); return lanes.get(m); };
   const recent = l => { const t = now() - P.windowMs; while (l.at.length && l.at[0] <= t) l.at.shift(); return l.at.length; };
   /** The time between two calls: as many per window as the limit allows, and fewer when a burst used up most of this one. */
   const spread = (l, first, left, t) => Math.max(P.windowMs / l.cap, left > 0 ? (first - t) / left : 0);
@@ -192,7 +196,8 @@ export function createPacedRpc({ call, now = Date.now, later = (f, ms) => { cons
     return Math.max(...own.map(l => after(l, n + 1)), after(all, Math.ceil(n * own.length * (most === Infinity ? 1 : most / Math.max(most / 2, most - beside))) + 1));
   };
 
-  const limit = (method, { ms, all: whole }) => {
+  const limit = (method, { ms, all: said }) => {
+    const whole = DEAR.has(method) ? said === true : said;
     const own = laneOf(method), t = now(), closed = Math.min(P.maxLimitedMs, Math.max(P.limitedMs, ms ?? 0));
     stats.limited++;
     for (const l of [own, all]) l.at.pop();
