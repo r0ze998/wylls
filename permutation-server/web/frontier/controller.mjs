@@ -6109,7 +6109,7 @@ async function fileTicket(sites, source = null, bell = nowBell()) {
   if (gatewaySilent()) return afterAnswer(() => fileTicket(sites, source, bell));   // (launch-lane3: who pays it is the gateway's to say)
   // the "on its way" lock: written once the transaction left this browser, cleared when the chain says it failed or
   // expired (review finding 1, re-check major); an unknown outcome keeps it
-  // (item25-1-village: a first village by request — the heartland full — is the operator's to pay too, once per wallet)
+  // (item25-1-village: a first village by request — the heartland full — is the operator's to pay too, for one village per wallet)
   const fv = firstVillageVia();
   const out = await act('FileTicket', { v: { sites, ...(fv ? { actor: fv.actor } : {}) }, fields: { sites }, ...(fv ? { via: fv.via, signer: fv.signer } : {}),
     onSent: () => saveLandPatch({ lastTicket: sites, ticketSeen: false, lastTicketBell: bell, ticketSource: source,

@@ -106,8 +106,9 @@ Faucets limit how often they pay and may refuse; wait a while and try again.
 ## 4. What each act costs
 
 With your own wallet, you sign each command once and pay its fee and its rent (a deposit for keeping a record on the chain)
-yourself. World 4's settings make one exception: the operator pays your Join and your first village, once each, within a
-daily limit. The nation card says which of the two applies before you press.
+yourself. World 4's settings make one exception: the operator pays your Join and your first village, within a daily limit. If
+the draw for a place goes to somebody else, you may ask for another place, three requests in all. The nation card says
+who pays before you press.
 
 | Act | Devnet SOL | What it is |
 |---|---|---|
