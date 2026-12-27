@@ -14,7 +14,7 @@ import { L, Lh, fmtNum, lang } from '../../lang.mjs';
 import { factionName, DOCTRINE_NAMES, HOLDING_STATES, failureText } from '../fi18n.mjs';
 import { doctrineBonusLine } from '../hud/doctrinetext.mjs';
 import { freeByNation, ticketTimes, accrualAt } from '../fland.mjs';
-import { heartlandFull, noFreeHome, homeRingsOpen, seasonPlace, homesLoadingLine } from '../home.mjs';
+import { heartlandFull, noFreeHome, homeRingsOpen, seasonPlace, homesLoadingLine, farSaid, sameHome } from '../home.mjs';
 import { contiguousRings, worldOf } from '../map/world.mjs';
 import { dueHtml } from './shell.mjs';
 import { leaderFigure, leaderHex, leaderSvg, DOCTRINE_PITCH } from '../people/leaders.mjs';
@@ -120,6 +120,13 @@ const homeErrorActions = (FS, busy) => (FS.homeChoice?.error?.retry
  */
 const fallbackLine = () => html`<p class="muted" data-home-fallback="request">${L`すぐに村を置ける本国の土地は、いま空いていません。代わりに、空いている土地へ村の申し込みを出します。`}</p>`;
 const fallbackNation = (FS, busy) => { const again = homeReread(FS, busy); return html`<p class="nc-early" role="status" data-home-fallback="nation">${L`この国は、すぐに村を置ける本国の土地がいま空いていません。この国で始めると、代わりに空いている土地へ村の申し込みを出します（村が決まるまで約11〜21分）。本国に空きのある国なら、すぐに村を置けます。`}</p>${again}`; };
+/**
+ * (launch-lane3, 2026-12-27) The first village would stand far from everybody (home.mjs homeFar): said before the press, on both
+ * cards, right above the start: whoever can press the one has the other in sight, also on a small phone or one held sideways, where
+ * what stands below is off the screen (a guest reads it within their own lines: join-readable.screen.mjs measures it).
+ * The sentences come after the first load (fagain-text.mjs farHome); without them the line says that a part of the page is missing.
+ */
+const farLine = (FS, cls = 'home-status') => { const c = FS.homeChoice; return farSaid(c) ? html`<p class="${cls}" role="status" data-home-far="1">${againTexts.farHome?.(sameHome(c.selected, c.candidates?.[0]), !!FS.citizen) ?? failureText({ code: 'PagePart' })}</p>` : ''; };
 /** Whether the nation choice says that line: a wallet that has not joined, in play (not local play: no FileTicket there), the chosen nation full. */
 const nationFull = FS => { const f = FS.joinDraft?.faction; return Number(FS.season?.programVersion ?? 1) >= 2 && FS.mode === 'play' && !FS.localPlay && !FS.citizen && !FS.resident && (noFreeHome(FS.homeChoice, f) || (Number.isInteger(f) && FS.homeChoice?.full === f)); };
 
@@ -156,6 +163,7 @@ export function renderNations(FS) {
       <span class="nc-pitch">${DOCTRINE_PITCH[c.faction]()}</span><span class="nc-pitch nc-bonus">${doctrineBonusLine(c.faction)}</span>${c.ai ? html`<span class="nc-pitch nc-ai">${L`この国にはAIの住民がいます。選ぶと、そのAIは同じ国の仲間になります。`}</span>` : ''}</div></div>`);
   const confirm = html`<div class="nation-confirm${pick ? '' : ' nc-empty'}">
     <div class="nc-what" data-stable="join-says">${says}${pick ? '' : html`<div class="nc-item nc-def"><span class="nc-hint">${icon('banner')}</span><div class="nc-text"><strong class="nc-name">${L`旗を一つ選んでください`}</strong></div></div>`}</div>
+    ${!FS.wallet && guest.show ? '' : farLine(FS, 'nc-early')}
     <div class="nc-go">${FS.recovery?.panel?.() ?? html`
       ${gated ? html`<label class="field nc-invite">${L`招待コード`}<input name="invite" autocomplete="off" data-bind="invite" value="${FS.joinDraft?.invite ?? ''}"></label>` : ''}
       ${demoCrypto ? demoCryptoNotice(demoCrypto) : FS.wallet ? html`<button type="button" class="btn primary nc-btn" data-stable="join-go" data-act="${instant ? 'home-confirm' : 'join'}" ${raw(pick && !busy && !early && !closed ? '' : 'disabled')}>${icon('banner')}${busy ? L`村を準備しています…` : early ? L`最初のターンの始まりを待っています` : pick ? L`${pick.name}で始める` : L`国を選んで始める`}</button>${early ? html`<p class="nc-early" role="status">${L`最初のターンが始まると参加できます（あと約 ${early} 分）。国はいま選んでおけます。`}</p>` : ''}${closed ? html`<p class="nc-early" role="status">${closed}</p>` : ''}`
@@ -216,6 +224,7 @@ export function guestJoin(FS, g, pick, busy = false) {
   const hi = g.arrived === false ? null : g.nation !== null && pick?.faction === g.nation ? L`体験版からようこそ。体験版と同じ${pick.name}を選んであります。ほかの旗を押せば変えられます。` : pick ? L`体験版からようこそ。` : L`体験版からようこそ。旗を一つ選んでください。`;
   return html`<div class="nc-guest" data-guest-entry="${FS.devnetPlayPending ? 'pending' : g.asking ? 'asking' : g.open ? 'open' : 'closed'}" data-guest-why="${g.why ?? ''}">
     ${hi === null ? '' : html`<p class="nc-guest-hi">${hi}</p>`}
+    ${farLine(FS, 'nc-early')}
     <button type="button" class="btn primary nc-btn" data-stable="join-go" data-act="guest-join" ${raw(go ? '' : 'disabled')}>${icon('banner')}${pick ? L`${pick.name}で始める` : L`国を選んで始める`}</button>
     <p class="nc-early" role="status">${status}</p>
     ${keepNotes.html ? keepNotes.html(g) : g.open ? html`<p class="nc-early nc-guest-key">${L`あなたの鍵は、このブラウザが作って覚えておきます。同じブラウザで開けば、続きから遊べます。`}</p>` : ''}
@@ -468,7 +477,7 @@ function renderInstantPlacing(FS) {
     ${busy ? html`<p class="home-status" role="status">${(pending[choice.pending] ?? pending.confirming)()}</p>${ownWaitLine(FS)}` : ''}
     ${choice.error ? html`<p class="notice error" role="alert">${choice.error.text ?? failureText(choice.error)}</p>${homeErrorActions(FS, busy)}` : ''}
     ${homesLoadingLine(choice) ? html`<p class="muted" role="status" data-homes="loading">${L`土地の候補を読み込んでいます…`}</p>` : ''}
-    ${!FS.citizen ? renderJoinTerms(FS) : ''}
+    ${!FS.citizen ? renderJoinTerms(FS) : ''}${farLine(FS)}
     ${!busy && !choice.error?.retry ? html`<div class="actions"><button type="button" class="btn primary" data-act="home-confirm">${icon('home')}${L`村を築いて始める`}</button></div>` : ''}
   </section>`;
 }

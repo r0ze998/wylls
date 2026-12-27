@@ -29,6 +29,15 @@ import { MARCH_LIMITS, SETTLE_WAIT_SECS, WAR_SCORES, marchHolds, turnKeptFor, wa
 import { localCandidates } from '../../workstreams/13-citizens/resident/local/brain.mjs';
 import { ARCHETYPE_NAMES } from '../../workstreams/13-citizens/resident/personality.mjs';
 import { noteEvents } from '../../workstreams/13-citizens/resident/diplomacy.mjs';
+import { WAITS, beginsAtEdge } from '../../workstreams/13-citizens/resident/devnet/homes.mjs';
+import { world4Answer } from '../src/frontier/devnet-world4-judges.mjs';
+import { decodeAccount } from '../client/src/frontier/codec.mjs';
+import { initialState } from '../src/frontier/wide-flags.mjs';
+import { LOCAL_MARKER_DEFAULTS, markerAnswerOf, markerStep, provinceFacts } from '../src/frontier/local-play-marker.mjs';
+import { requestSites } from '../../permutation-server/web/frontier/home.mjs';
+import { accountsFor, buildShape } from '../../permutation-server/web/frontier/fplay.mjs';
+import { relayLoadedLimit } from '../../permutation-server/web/sdk/frontier/budgets.mjs';
+import { parseTransaction } from '../../permutation-server/web/sdk/solana-tx.mjs';
 
 // ------------------------------------------------------------------ a world with residents
 let realFetch, dir, made = 0;
@@ -259,7 +268,7 @@ test('an order of the village: the gateway\'s wait is kept, the longest or the s
   const send = async (a, order = HARVEST, o = {}) => {
     answer = a; relayInfo = o.relayInfo ?? null; const folder = join(dir, `act-${++n}`); mkdirSync(folder);
     const now = () => clock.t * 1000, budget = createBudget({ dir: folder, minGapMs: 0, now }), world = await discoverDevnet({ gateway: GATEWAY, wallet: r.wallet });
-    const t = createDevnetTransport({ gateway: GATEWAY, world, wallet: o.wallet ?? wallet, session, budget, sigs: createSigMap(folder), hasHolding: () => order.name !== 'PlaceHome', marches: o.marches ?? null, now, followTries: 1, followEveryMs: 0 });
+    const t = createDevnetTransport({ gateway: GATEWAY, world, wallet: o.wallet ?? wallet, session, budget, sigs: createSigMap(folder), hasHolding: () => !['PlaceHome', 'FileTicket'].includes(order.name), marches: o.marches ?? null, now, followTries: 1, followEveryMs: 0 });
     const x = o.renew ? await t.renewKey(o.renew) : await t.send(order, { onSigned: async () => {} });
     return { x, wait: ((budget.check(10_000)?.untilMs ?? now()) - now()) / 1000, sends: budget.view().sends, lamports: budget.view().lamports, follow: () => t.follow(x.signature) };
   };
@@ -289,6 +298,10 @@ test('an order of the village: the gateway\'s wait is kept, the longest or the s
     if (outcome === 'unknown') assert.deepEqual([s.x.txSignature, await s.follow()], [undefined, null], 'a name that is not the payer\'s signature of this very message is not followed');
   }
   // (… an entry or a first village on an old blockhash; and the first village asked for before the gateway's node has seen the Join: it says when to come back)
+  // (a first village at the edge: one request that names three places of a Province; what is posted is the very message the page builds)
+  const sites = requestSites({ p: -128, q: 65, site: 4 }, [2, 4, 9, 11].map(site => ({ p: -128, q: 65, site })), true), FILE = { name: 'FileTicket', v: { sites }, fields: { sites } };
+  assert.equal((await send({ status: 422, code: 'SimulationFailed' }, FILE, { wallet: signing, relayInfo: info })).x.code, 'SimulationFailed'); assert.deepEqual(sites.map(s => s.site), [4, 2, 9]);
+  assert.deepEqual(Buffer.from(parseTransaction(posted).message), Buffer.from(buildShape({ programId: w.program, name: 'FileTicket', accounts: accountsFor('FileTicket', { addresses: w.A, wallet: r.wallet, actor: r.wallet, sites, profile: 2 }), fields: { sites }, feePayer: info.feePayer, blockhash: info.blockhash, profile: 2, loadedLimit: relayLoadedLimit('devnet') }).message));
   const HOME = { name: 'PlaceHome', v: { holding: r.home, faction: 0 }, fields: {} }, own = { wallet: signing, relayInfo: info }, soon = { status: 503, code: 'Unavailable', error: 'the player\'s record is not there yet (a village comes after the Join); nothing was sent, try again shortly', retryIn: 5 };
   for (const [a, order, wait] of [[{ status: 409, code: 'BlockhashExpired' }, JOIN, 0], [{ status: 409, code: 'BlockhashExpired' }, HOME, 0], [soon, HOME, 5]]) {
     const s = await send(a, order, own); assert.deepEqual([s.x.outcome, s.x.code, s.x.notSent, s.x.passing ?? false, s.wait, s.sends], ['refused', a.code, true, true, wait, 0], order.name);
@@ -530,4 +543,26 @@ test('pure: a resident that sleeps wakes for a march it can order now or in a mo
   const wakes = (over, o, mem = {}) => wakesForMarch(OBS(WAR(over), o), mem, 34);
   assert.equal(wakes(), true); assert.equal(wakes({ march: { lag: 1 } }), true); assert.equal(wakes({ march: { lag: 1 } }, { into: SETTLE_WAIT_SECS }), false); assert.equal(wakes({ march: { lag: 2 } }), false);
   assert.equal(wakes({ march: null }), false); assert.equal(wakes({ left: 0 }), false); assert.equal(wakes({}, {}, { failures: { Depart: { until: 40 } } }), false); assert.equal(wakesForMarch(OBS({ on: false }), {}, 34), false);
+});
+
+test('a new resident, put together as the client puts it together: outside the world until the judge\'s own answer says the marker is posted, then until the edge is open; nothing is sent and nothing counted', async () => {
+  const g = await start(), { w, op, clock } = g, name = `r${++made}`, wallet = { address: address(`${name}: its wallet`) }, session = { address: address(`${name}: its session key`) }, sent = [];
+  assert.equal(beginsAtEdge(w.SEASON), true, 'World 4\'s own season');
+  const make = () => createResident({ name, wallet, session, base: HOST, gateway: GATEWAY, dir: join(dir, name), now: () => clock.t * 1000, bellNow: async () => w.turn(), nation: 1, act: async order => { sent.push(order.name); return { outcome: 'refused', code: 'x', signature: null }; } });
+  const says = marker => world4Answer(initialState(), { seasonId: w.seasonId, programId: w.program, seasonAddress: w.address }, { research: null, marker }), looks = async (r, n) => { const did = []; for (let i = 0; i < n; i++) { did.push((await r.step()).did); clock.t += 60; } return [...new Set(did)]; };
+  let r = await make(), waits = () => r.log.filter(l => l.step === 'home').map(l => [l.what, l.why]);
+  assert.deepEqual(await looks(r, 12), ['home-wait']); op.over.goals = says(null); assert.deepEqual(await looks(r, 12), ['home-wait']); assert.deepEqual(waits(), [['waits', WAITS.judge]]);
+  const answer = st => ({ rules: LOCAL_MARKER_DEFAULTS, ...JSON.parse(JSON.stringify(markerAnswerOf(st))) }); op.over.goals = says(answer(null)); await looks(r, 12);
+  assert.deepEqual(waits(), [['waits', WAITS.judge], ['waits', WAITS.marker]]);
+  // (the judge posts it when a first village stands on its land: here the outermost ring of the simulated land)
+  const home = homeFor(w, 0); w.join({ wallet: address('a person'), session: address('its browser key'), nation: 0 }); w.found({ wallet: address('a person'), ...home });
+  const { state } = markerStep(null, { facts: w.provinces().map(v => provinceFacts(decodeAccount('Province', fromBase64(w.account(w.A.of('Province', v)).data[0]), { profile: 2 }))), rings: 5, flags: [], seed: '07'.repeat(32), postedBell: w.turn() }); assert.ok(state.posted); op.over.goals = says(answer(state)); await looks(r, 12);
+  assert.deepEqual(waits().at(-1), ['waits', WAITS.closed]); const asked = op.seen.goals; await looks(r, 12); assert.equal(op.seen.goals, asked, 'posted once: not asked for again'); assert.equal(waits().length, 3);
+  assert.deepEqual([sent, r.store.state.decisions, r.store.state.acted, r.budget.view().sends, w.player(wallet.address)], [[], 0, 0, 0, null]); assert.ok(!op.seen.herald.some(p => p.startsWith('/h/overview')));
+  // started again: it says once more why it waits
+  r = await make(); await looks(r, 3); assert.deepEqual(waits(), [['waits', WAITS.closed]]);
+  // the client's own lines (it reads key files, so it is read here and not run)
+  const client = readFileSync(new URL('../../workstreams/13-citizens/resident/devnet/client.mjs', import.meta.url), 'utf8');
+  for (const line of ['  const firstHome = createDevnetHomes({ herald: o.herald, gateway: o.gateway, world, wallet: wallet.address, nation: o.nation, log: out, now: deps.now, fetch: deps.fetch });\n', 'war: marches !== null, firstHome, orderKey: true, deps: { getJson } });\n', "import { createDevnetHomes } from './homes.mjs';\n"]) assert.equal(client.split(line).length, 2, line);
+  assert.ok(!client.includes("'home-wait'"), 'no line of its own for each look or turn that it waits');
 });

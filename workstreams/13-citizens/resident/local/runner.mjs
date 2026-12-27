@@ -144,6 +144,9 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
   if (st.decisions >= limits.maxTurns) { log('stop', { why: 'max-turns', decisions: st.decisions }); return { did: 'max-turns' }; }
   const blocked = blockedWhy(st, obs.bell, nowMs());
   if (blocked) return { did: 'blocked', why: blocked, bell: obs.bell };
+  // (launch-lane3, a devnet world whose newcomers begin at its edge: no first village may be asked for now, so it does not enter the world
+  //  either. No decision is counted and nothing sleeps: the next look asks again. ../devnet/homes.mjs says why, once)
+  if (obs.homeWait) return { did: 'home-wait', bell: obs.bell, why: obs.homeWait };
   // (a plan in progress is looked at every turn; the brain's idle back-off is for the brain's own waits)
   // (nor does it keep a march waiting that can be ordered now: one look a turn is taken up for that)
   const wakes = !!war && st.warWoke !== obs.bell && wakesForMarch(obs, st, obs.bell);

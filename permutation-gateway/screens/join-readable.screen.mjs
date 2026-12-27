@@ -4,6 +4,7 @@
 // drawn by the page's own screen. Measured in the browser at 390 x 844 and 1440 x 900 in both languages: nothing is cut,
 // runs out of the sheet or lies over other words, no Japanese word is broken over two lines, the words stand out from what
 // is painted behind them (4.5 : 1), every key is large enough, and every line and key can be brought clear of the bars.
+// And in seven sizes of window: when the start can be pressed, the line that says "far from everybody" is in sight.
 // Muted; nothing is sent. Not drawn here: the entry-fee card (screens/prize.mjs) and the provisional village
 // (renderProvisional: the drawer opens the village itself once land is held).
 //   PORT=<first of three ports> (default: any free ones)   SHOTS=<directory>   CSS_FILE=<people/leaders.css to try instead>
@@ -30,13 +31,13 @@ function quiet() {
 }
 
 const STATES = {
-  none: ['choose', 'pick-0', 'pick-1', 'pick-2', 'pick-3', 'pick-4', 'pick-5', 'ai', 'closed', 'early', 'busy', 'loading', 'refused', 'dropped', 'full', 'invite', 'no-app', 'apps', 'guest', 'guest-key', 'guest-closed', 'demo', 'demo-old', 'demo-browser', 'nft'],
-  joined: ['searching', 'sent', 'waiting', 'room', 'failed', 'nofree', 'lost', 'placing', 'placing-ticket', 'placing-error', 'granted', 'key', 'key-other', 'key-app', 'key-none'],
+  none: ['choose', 'pick-0', 'pick-1', 'pick-2', 'pick-3', 'pick-4', 'pick-5', 'ai', 'closed', 'early', 'busy', 'loading', 'refused', 'dropped', 'full', 'far', 'far-guest', 'far-demo', 'invite', 'no-app', 'apps', 'guest', 'guest-key', 'guest-closed', 'demo', 'demo-old', 'demo-browser', 'nft'],
+  joined: ['searching', 'sent', 'waiting', 'room', 'failed', 'nofree', 'lost', 'placing', 'placing-far', 'placing-ticket', 'placing-error', 'granted', 'key', 'key-other', 'key-app', 'key-none'],
   ticket: ['ticket', 'ticket-taken'],
 };
 /** What only that state shows: it was drawn, and still is after the measuring. */
-const SHOWS = { ai: '.nc-ai', closed: '.nc-early', early: '.nc-early', busy: '[data-own-wait]', loading: '[data-homes]', refused: '.notice.error', dropped: '[data-home-dropped]', full: '[data-home-fallback="nation"]', invite: '.nc-invite', 'no-app': '.wallet-get', apps: '.nc-wallet li', guest: '.nc-guest', 'guest-key': '.nc-guest .nc-wallet', 'guest-closed': '.nc-guest-alt', demo: '.nc-deadline', 'demo-old': '[data-demo-restore]', 'demo-browser': '[data-demo-crypto]', nft: '#join-nft',
-  searching: '.wait-state', sent: '.wait-state', waiting: '.wait-acts', room: '.wait-state', failed: '.wait-stuck', nofree: '.wait-stuck', lost: '.wait-card > .callout', placing: '[data-act="home-confirm"]', 'placing-ticket': '[data-own-wait="ticket"]', 'placing-error': '[data-own-retry]', granted: '.home-supplies', key: '#join-key', 'key-other': '[data-key-held]', 'key-app': '[data-agent-link]', 'key-none': '#join-wallet', ticket: '.site-rows', 'ticket-taken': '.site-rows .done' };
+const SHOWS = { ai: '.nc-ai', closed: '.nc-early', early: '.nc-early', busy: '[data-own-wait]', loading: '[data-homes]', refused: '.notice.error', dropped: '[data-home-dropped]', full: '[data-home-fallback="nation"]', far: '[data-home-far]', 'far-guest': '.nation-confirm:has(.nc-guest) [data-home-far]', 'far-demo': '.nation-confirm:has(.nc-guest-hi) [data-home-far]', invite: '.nc-invite', 'no-app': '.wallet-get', apps: '.nc-wallet li', guest: '.nc-guest', 'guest-key': '.nc-guest .nc-wallet', 'guest-closed': '.nc-guest-alt', demo: '.nc-deadline', 'demo-old': '[data-demo-restore]', 'demo-browser': '[data-demo-crypto]', nft: '#join-nft',
+  searching: '.wait-state', sent: '.wait-state', waiting: '.wait-acts', room: '.wait-state', failed: '.wait-stuck', nofree: '.wait-stuck', lost: '.wait-card > .callout', placing: '[data-act="home-confirm"]', 'placing-far': '[data-home-far]', 'placing-ticket': '[data-own-wait="ticket"]', 'placing-error': '[data-own-retry]', granted: '.home-supplies', key: '#join-key', 'key-other': '[data-key-held]', 'key-app': '[data-agent-link]', 'key-none': '#join-wallet', ticket: '.site-rows', 'ticket-taken': '.site-rows .done' };
 /** One state of the screen, in the page's own store. */
 async function put(state) {
   const { FS, invalidate } = await import('/frontier/fstate.mjs');
@@ -46,7 +47,7 @@ async function put(state) {
   const v2 = () => { FS.season = { ...FS.season, programVersion: 2 }; }, pick = f => { FS.joinDraft = { ...(FS.joinDraft ?? {}), faction: f }; };
   const f = /^pick-(\d)$/.exec(state); if (f) pick(Number(f[1]));
   const apps = [{ name: 'Phantom', why: null }, { name: 'Solflare', why: 'Solana localnet ' }, { name: 'Backpack', why: null }];
-  const guest = (o = {}) => { FS.wallet = null; FS.walletList = o.apps ?? []; FS.arrival = { from: 'demo', nation: 3 }; FS.devnetPlay = { sponsoredVillage: true }; FS.sponsor = o.sponsor ?? { open: true }; FS.guestWallet = !!o.shown; pick(3); };
+  const guest = (o = {}) => { FS.wallet = null; FS.walletList = o.apps ?? []; FS.arrival = o.direct ? null : { from: 'demo', nation: 3 }; FS.devnetPlay = { sponsoredVillage: true }; FS.sponsor = o.sponsor ?? { open: true }; FS.guestWallet = !!o.shown; pick(3); };
   const now = FS.chain.now(), key = 'So11111111111111111111111111111111111111112';
   if (FS.citizen) { FS.session = { publicKey: key }; FS.sessionProblem = null; FS.delegation = null; FS.homeChoice = null; }
   if (['searching', 'sent', 'waiting', 'room', 'failed', 'nofree', 'lost'].includes(state)) FS.season = { ...FS.season, programVersion: 1 };
@@ -59,6 +60,14 @@ async function put(state) {
   if (state === 'refused') { v2(); pick(5); FS.homeChoice = { error: { code: 'HeraldUnreachable' } }; }
   if (state === 'dropped') { v2(); pick(5); FS.homeDropped = { why: 'unread' }; }
   if (state === 'full') { v2(); pick(1); FS.homeChoice = { faction: 1, error: { code: 'NoFreeHome' } }; }
+  // (the first village would stand far from everybody: home.mjs homeFar)
+  if (state.startsWith('far') || state === 'placing-far') {
+    const f = state === 'placing-far' ? FS.citizen.faction : state === 'far' ? 1 : 3, h = { p: -67, q: -61, site: 2, tile: 10, faction: f, gen: 0 };
+    v2(); if (state === 'far') pick(1); else if (!FS.citizen) guest({ direct: state === 'far-guest' }); FS.homeChoice = { faction: f, selected: h, candidates: [h], far: true };
+    // (with the sentences that come after the first load: this line's, and the guest's own under the start)
+    const [{ againTexts }, { loadAgainTexts }, { keepNotes, loadKeepNotes }] = await Promise.all(['fagain', 'fagain-load', 'fkeepvillage'].map(m => import(`/frontier/${m}.mjs`)));
+    loadAgainTexts(() => {}); loadKeepNotes(() => {}); for (let i = 0; i < 100 && !(againTexts.farHome && keepNotes.html); i++) await new Promise(ok => setTimeout(ok, 50));
+  }
   if (state === 'invite') { FS.inviteRequired = true; pick(0); }
   if (state === 'no-app') { FS.wallet = null; FS.walletList = []; pick(0); }
   if (state === 'apps') { FS.wallet = null; FS.walletList = apps; pick(0); }
@@ -150,5 +159,34 @@ describe('the join screen', { concurrency: 6 }, () => { for (const [name, width,
       assert.deepEqual({ found, broken, errors }, { found: [], broken: [], errors: [] });
       await NK.assertKeyless(ctx, assert);
     } finally { await ctx.close(); }
+  });
+} });
+
+/** The sheet scrolled no further than it takes to press the start: how many of the far line's lines of text are in sight, of how many. */
+function sight() {
+  const line = document.querySelector('#panel-body [data-home-far]'), go = document.querySelector('#panel-body :is([data-stable="join-go"], .wait-card [data-act="home-confirm"])');
+  const on = (e, x, y) => { const at = document.elementFromPoint(x, y); return !!at && e.contains(at); };
+  const pressed = () => { const r = go.getBoundingClientRect(); return on(go, (r.left + r.right) / 2, (r.top + r.bottom) / 2); };
+  let box = go.parentElement; while (box !== document.body && !(box.scrollHeight > box.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+  const most = box === document.body ? 0 : box.scrollHeight - box.clientHeight; let down = 0; if (most) box.scrollTop = 0;
+  while (!pressed() && down < most) box.scrollTop = down += 4;
+  const words = document.createRange(); words.selectNodeContents(line); const rows = [...words.getClientRects()].filter(r => r.width > 1);
+  return { start: pressed(), rows: rows.length, seen: rows.filter(r => [r.top + 3, r.bottom - 3].every(y => on(line, r.left + 4, y) && on(line, r.right - 4, y))).length };
+}
+// (launch-lane3, 2026-12-27) A phone, the same under the browser's own bars, a small one so, two held sideways, a tablet, a desktop.
+describe('a first village far from everybody is said where the start is', { concurrency: 6 }, () => { for (const [width, height] of [[390, 844], [390, 664], [375, 553], [667, 375], [844, 390], [768, 1024], [1440, 900]]) for (const lang of ['ja', 'en']) {
+  test(`${width} x ${height}, ${lang}: whoever can press the start sees the whole line`, async () => {
+    const phone = Math.min(width, height) < 600, out = {};
+    for (const [stage, states] of [['none', ['far', 'far-guest', 'far-demo']], ['joined', ['placing-far']]]) {
+      const ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', reducedMotion: 'reduce' });
+      try {
+        await NK.prepare(ctx, srv[stage].viewer, { lang }); await ctx.addInitScript(quiet); const page = await ctx.newPage(); await page.goto(`${NK.pageBase(port[stage])}/frontier/index.html`);
+        await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 }); await page.waitForTimeout(1500);
+        for (const state of states) for (let i = 0; i < 8 && !out[state]; i++) { await page.evaluate(put, state); await page.waitForTimeout(120); if (await page.locator(`#panel-body ${SHOWS[state]}`).count()) out[state] = await page.evaluate(sight); }
+        await NK.assertKeyless(ctx, assert);
+      } finally { await ctx.close(); }
+    }
+    assert.deepEqual(Object.keys(out), ['far', 'far-guest', 'far-demo', 'placing-far']);
+    for (const [state, s] of Object.entries(out)) assert.ok(s.start && s.rows > 0 && s.seen === s.rows, `${state}: ${JSON.stringify(s)}`);
   });
 } });

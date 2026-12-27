@@ -22,6 +22,7 @@ import { classify } from '../client/src/frontier/shapes.mjs';
 import { rulesetFor } from '../client/src/frontier/profile.mjs';
 import { decode } from '../client/src/base58.mjs';
 import { parseAndClassify } from '../src/frontier/routes/relay.mjs';
+import { allowanceFor, feeOf } from '../src/frontier/shapes.mjs';
 
 const PROGRAM = 'GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr';
 const SEASON_ID = '4';
@@ -148,4 +149,19 @@ test('LL6 the page: messageProblems on a devnet pin wants 64 MiB, on a localnet 
   const p = io.messageProblems(built.message, { feePayer: FEE, blockhash: BLOCKHASH, tag: built.expected.data[0], signers: [WALLET],
     cuLimit: built.budget.cuLimit, loadedLimit: LOADED_MAX, expected: built.expected });
   assert.ok(p.includes('loaded-data limit differs from L(kind)'), String(p));
+});
+
+// (launch-lane3, 2026-12-27: the page's own first village request names up to three places of one Province, home.mjs requestSites)
+test('LL7 a village request with three places of one Province is to the relay what one with a single place is: its accounts, its fee, the one village\'s rent', async () => {
+  const seen = [];
+  for (const sites of [RIM, [{ ...RIM[0] }, { ...RIM[0], site: 4 }, { ...RIM[0], site: 9 }]]) {
+    const accounts = accountsFor('FileTicket', { addresses: A, wallet: WALLET, actor: WALLET, sites, profile: PROFILE });
+    const { message } = buildShape({ programId: PROGRAM, name: 'FileTicket', accounts, fields: { sites }, feePayer: FEE, blockhash: BLOCKHASH, profile: PROFILE, loadedLimit: relayLoadedLimit('devnet') });
+    const { shape } = await parseAndClassify(ctxFor('devnet'), bodyOf(message));
+    assert.equal(shape.name, 'FileTicket');
+    assert.equal(message.at(-1), sites.at(-1).site, 'the last byte of the message is the last place named');
+    seen.push({ accounts: shape.accounts, fee: feeOf(shape), budget: shape.budget, rent: [0n, 1n, 10n ** 12n].map(TICKET_ESCROW => allowanceFor(shape, { season: {}, citizen: { TICKET_ESCROW } })) });
+  }
+  assert.deepEqual(seen[1], seen[0]);
+  assert.ok(seen[0].rent[0] > 0n && seen[0].rent[2] === 0n);
 });

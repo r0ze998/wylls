@@ -16,7 +16,9 @@
 //      Only public addresses and signatures leave this process. `--new-key` makes both when their paths are free.
 //   2. discovers the world from the gateway (devnet-play info): devnet only; the operator must pay the Join, the first
 //      village and the village acts (item25 #554 / #562 / #561), else it does not start (DevnetNotOperatorPaid).
-//   3. observes the public herald (`/h/season`, `/h/status`, `/h/me/<own>`, `/h/province/*`), as the page does.
+//   3. observes the public herald (`/h/season`, `/h/status`, `/h/me/<own>`, `/h/province/*`), as the page does. Without a
+//      village in World 4 it also asks where that world's newcomers begin and whether the world's judge has posted the
+//      unexplored marker, and until then it waits outside the world (homes.mjs).
 //   4. decides with the local resident's rule brain (no model, no paid API), one decision a turn for as long as the
 //      world runs (limits.mjs).
 //   5. sends through transport.mjs: only operator-paid orders, inside its OWN daily limits (sends, lamports at the
@@ -56,6 +58,7 @@ import { discoverDevnet, createDevnetTransport, createBudget, createSigMap, hera
 import { createOrderKey, ENDED_LOOK_MS } from './orderkey.mjs';
 import { lockFolder } from './lock.mjs';
 import { devnetLimits } from './limits.mjs';
+import { createDevnetHomes } from './homes.mjs';
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
 /** The resident's own ceiling on its limits (a typo cannot make it spend more of the operator's money than this a day). */
@@ -172,7 +175,8 @@ async function play(o, { out, stop, deps }) {
     out('march', { what: 'on', ...marches.view(), why: marches.view().paidNow ? 'the operator pays marches in this world' : 'the operator pays no march in this world now: it plays on without, and asks again' });
   }
   const getJson = heraldGetJson(o.herald);
-  const observeRaw = (deps.createObserver ?? createObserver)({ base: o.herald, wallet: wallet.address, wide: false, identity: world.identity, war: marches !== null, orderKey: true, deps: { getJson } });
+  const firstHome = createDevnetHomes({ herald: o.herald, gateway: o.gateway, world, wallet: wallet.address, nation: o.nation, log: out, now: deps.now, fetch: deps.fetch });
+  const observeRaw = (deps.createObserver ?? createObserver)({ base: o.herald, wallet: wallet.address, wide: false, identity: world.identity, war: marches !== null, firstHome, orderKey: true, deps: { getJson } });
   const observe = async () => { const x = await observeRaw(); if (!x.unreadable) lastObs = x; return x; };
   let stopWhy = null;
   const transport = createDevnetTransport({ gateway: o.gateway, world, wallet, session, budget, sigs: createSigMap(o.dir), hasHolding: () => !!lastObs?.holding, marches, log: out, fetch: deps.fetch,
