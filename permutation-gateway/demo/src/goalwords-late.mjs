@@ -36,7 +36,7 @@ export function stoodGroups(list) {
  * `k`: goalhud.mjs's small helpers (how a number, a wait, a nation is said). → `{words: {en, ja}, notWon, sentence, there, army, taken, rules, unjudged, alerts}`: the same entries in both
  * languages; the functions speak the page's current language, `t` is goalhud.mjs's words for it with these beside them. Pure.
  */
-export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, confirmIn, tooLateToHold, cardPastWar, dugBy, countStart = (x, since) => since }) {
+export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, confirmIn, tooLateToHold, cardPastWar, dugBy, countStart = (x, since) => since, lateWin, fromEn, fromJa }) {
   const words = {
     en: {
       // (lane6, playtest problem 6: "Victory is being confirmed" stood while an army that would take a castle back had already
@@ -108,6 +108,15 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
       rankPlanted: (n, hold) => `Warning: ${n} planted a claim on the unexplored marker. The war ends before ${hold} turns are up; if nobody wins first, the nation furthest along then wins.`,
       rankHalf: n => `Warning: ${n} has held the unexplored marker long. The war ends before the hold is complete; if nobody wins first, the nation furthest along then wins.`,
       rankAct: { full: 'Take a castle back.', exp: 'Take it from them.' },
+      // (lane6, verify 2026-12-27) the player's own claim; planted when the war ends before the hold, it is told of as a rival's is
+      expPlantedOwn: (turn, hold, from) => `Your host planted your claim on the unexplored marker (turn ${turnNo(turn)}). Hold it ${hold} turns${fromEn(from)}.`,
+      ownMarkRank: (turn, hold) => `Your host planted your claim on the unexplored marker (turn ${turnNo(turn)}). The war ends before ${hold} turns are up; if nobody wins first, the nation furthest along then wins.`,
+      ownMarkLate: turn => `Your host planted your claim on the unexplored marker (turn ${turnNo(turn)}), but you cannot win this way.`,
+      // (lane6, playtest 2026-12-27: "chosen once more, it wins" — a player lost to it and never learned when, nor where to vote against it)
+      warnDipRival: (n, k, need) => `Warning: the world council chose ${n} (${k}/${need}).`,
+      // (verify 2026-12-28: … but the button for that vote is on the card only while the player's favour pays for it — 6 of 182 warnings: the price is said)
+      dipAgain: (n, next, per) => `Chosen once more at the next council (turn ${turnNo(next)}), it wins. Win its voters over, or vote against it in the goal card, under Diplomacy (it takes ${per} favour).`,
+      cbNext: (b, who) => (b.need - b.k === 1 && Number.isInteger(b.next) ? `Chosen once more at the next council (turn ${turnNo(b.next)}), ${b.mine ? 'you win.' : `${who} wins. Vote against it in the goal card, under Diplomacy (${b.per} favour).`}` : null),
     },
     ja: {
       notWon: {
@@ -164,6 +173,13 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
       rankPlanted: (n, hold) => `警告：${n}が未踏の印に旗を立てました。${hold}ターン守る前に戦争が終わります。だれも先に勝たなければ、そのときいちばん進んだ国が勝ちます。`,
       rankHalf: n => `警告：${n}が未踏の印を長く守っています。守り切る前に戦争が終わります。だれも先に勝たなければ、そのときいちばん進んだ国が勝ちます。`,
       rankAct: { full: '城を1つ取り返しましょう。', exp: '奪いに行きましょう。' },
+      expPlantedOwn: (turn, hold, from) => `あなたの軍勢が未踏の印に旗を立てました（ターン ${turnNo(turn)}）。${hold}ターン守りましょう${fromJa(from)}。`,
+      ownMarkRank: (turn, hold) => `あなたの軍勢が未踏の印に旗を立てました（ターン ${turnNo(turn)}）。${hold}ターン守る前に戦争が終わります。だれも先に勝たなければ、そのときいちばん進んだ国が勝ちます。`,
+      ownMarkLate: turn => `あなたの軍勢が未踏の印に旗を立てました（ターン ${turnNo(turn)}）。ただ、この道では勝てません。`,
+      warnDipRival: (n, k, need) => `警告：世界会議が${n}を選びました（${k}/${need}）。`,
+      dipAgain: (n, next, per) => `次の会議（ターン ${turnNo(next)}）でもう1回選ばれると${n}の勝ちです。${n}に票を入れる国を味方につけるか、目標カードの「外交」で反対票を入れましょう（名声${per}が要ります）。`,
+      // (two lines on a phone: with 「次の会議（ターン N）で … 目標カードの」 the price took a third)
+      cbNext: (b, who) => (b.need - b.k !== 1 || !Number.isInteger(b.next) ? null : b.mine ? `次の会議（ターン ${turnNo(b.next)}）でもう1回選ばれると勝ちです。` : `ターン ${turnNo(b.next)} の会議でもう1回選ばれると${who}の勝ち。反対票は目標の「外交」で（名声${b.per}）。`),
     },
   };
   /** What an unjudged win `u` (goalhud.mjs unjudged) is still open to. */
@@ -187,6 +203,9 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
       const said = a.kind === 'full' ? t.rankFull(n, a.need, a.hold) : a.kind === 'expRival' ? t.rankPlanted(n, a.hold) : t.rankHalf(n);
       return fact ? said : `${said}${gap}${a.kind === 'full' ? t.rankAct.full : t.rankAct.exp}`;
     }
+    if (a.kind === 'expPlanted') return !lateWin(a) ? t.expPlantedOwn(a.bell, a.hold, a.from) : a.out ? t.ownMarkLate(a.bell) : t.ownMarkRank(a.bell, a.hold);
+    // (… and the council that completes the streak: it has won — "chosen once more" stood there too, for the turns until the result)
+    if (a.kind === 'dipRival' && !a.last) { const n = nationName(a.nation); return `${t.warnDipRival(n, a.k, a.need)}${gap}${a.need - a.k === 1 ? t.dipAgain(n, a.next, a.per) : t.cbSub(n, a.k, a.need)}`; }
     if ((a.kind === 'dipRival' || a.kind === 'dipChosen') && a.last) return `${t.dipLast(a.kind === 'dipChosen' ? null : nationName(a.nation), a.k, a.need)}${gap}${t.dipNoMore}`;
     if (a.kind === 'held') return `${t.heldNow.result(a.open.left)}${gap}${a.open.path === 'exploration' ? t.heldNow.marker(a.hold) : t.heldNow.castles(a.need)} ${notWon(a.open, t)}`;
     if (a.kind === 'decides') return notWon(a.open, t);

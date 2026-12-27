@@ -35,7 +35,7 @@
 // NextTurnAction, the first whose condition holds names the button); freeciv-web's "Turn done" button (one fixed control,
 // no list). Taken: Unciv's shape — an ordered list of (condition, label, action) read every refresh, the first one shown —
 // with Civ's "N more" and a list on a long press. Not taken: the end-turn press itself — turns here pass by themselves.
-import { pactCardModel, TEXT as PACT_TEXT } from './warpact-hud.mjs';
+import { pactCardModel, pactsEndIn, TEXT as PACT_TEXT } from './warpact-hud.mjs';
 import { threatRows } from './warvisuals.mjs';
 import { pinOf } from './guesspin.mjs';
 import { pathFxChunk } from './pathfx-load.mjs';
@@ -79,7 +79,7 @@ export const OPENERS = Object.freeze(['attn-go', 'join-open', 'guide-open', 'ob-
 /** What a step's `open.do` may be: every one opens or focuses; none presses a control that sends. */
 export const OPEN_DO = Object.freeze(['join', 'act', 'attn', 'focus', 'pact', 'pin', 'path', 'home', 'result']);
 /** The only controls a step may PRESS on the page (besides OPENERS): toggles that show a choice. */
-export const TOGGLES = Object.freeze(['[data-wp="vote-open"]', '#demo-goal [data-dg="fold"]', '#demo-goal [data-dg="result"]', '#war-pact-card [data-wp="close"]']);
+export const TOGGLES = Object.freeze(['[data-wp="vote-open"]', '#demo-goal [data-dg="fold"]', '#demo-goal [data-dg="result"]', '#war-pact-card [data-wp="close"]', '#demo-rel-panel:not([hidden]) [data-rel-act="close"]']);
 
 const PATH_WORD = {
   en: { territory: 'Castles', science: 'Science', economy: 'Great Work', exploration: 'Marker', diplomacy: 'Council' },
@@ -91,6 +91,9 @@ export const NEXT_TEXT = {
     pick: 'Pick a nation', found: 'Found your village', founding: 'Your village is being founded',
     betrayed: n => `${n} betrayed you`, threat: (n, p) => `${n} is close to winning (${p})`,
     vote: k => (k > 0 ? `Exile vote in ${k} turn${k === 1 ? '' : 's'}` : 'Exile vote now'),
+    // (lane6, playtest 2026-12-27: an offer is gone after three turns — the button turned into another thing under the press.
+    // An ally's joint attack is named without the ally: with it "Borealis" and "Dunmar" took a third line on a phone; the strip the press opens names it)
+    offer: (n, kind, k) => `${{ ally: `Ally with ${n}`, truce: `Truce with ${n}` }[kind] ?? 'Joint attack'}? (${k} turn${k === 1 ? '' : 's'} left)`,
     pact: n => `Ally with ${n}?`, pin: (n, k) => `Guess ${n}'s ruler${k > 1 ? ` (${k} left)` : ''}`,
     watch: s => (int(s) ? `Next turn in ${s} s` : 'Watch the next turn'), result: 'Result · Play again',
     build: 'Build: a slot is free', train: n => `Train ${n} troops`,
@@ -103,6 +106,7 @@ export const NEXT_TEXT = {
     pick: '国を選ぶ', found: '村を置く', founding: '村をつくっています',
     betrayed: n => `${n}が裏切りました`, threat: (n, p) => `${n}が勝利目前（${p}）`,
     vote: k => (k > 0 ? `追放投票まであと${k}ターン` : '追放投票'),
+    offer: (n, kind, k) => `${{ ally: `${n}と同盟`, truce: `${n}と停戦` }[kind] ?? '共同攻撃'}？（あと${k}ターン）`,
     pact: n => `${n}と同盟する？`, pin: (n, k) => `${n}の君主を推理${k > 1 ? `（あと${k}国）` : ''}`,
     watch: s => (int(s) ? `次のターンまで${s}秒` : '次のターンを待つ'), result: '結果 · もう一度',
     build: '建物を建てる（空きあり）', train: n => `${n}兵を訓練する`,
@@ -227,7 +231,9 @@ export function nextSteps(g, page = {}) {
 
   // ---- urgent: a pact offer (and an alliance asking to be extended) / the exile vote / a betrayal or a threat
   if (rec && int(me)) {
-    for (const o of (rec.offers ?? []).filter(x => x.to === me)) add('urgent', { id: `offer:${o.id}`, sub: 'offer', nation: o.from, label: both(l => PACT_TEXT[l].offerIn(name(o.from), o.kind)), target: { camera: seatOf(g, o.from), card: 'strip' }, open: { do: 'focus', sel: `#demo-goal [data-wp="accept"][data-wp-offer="${o.id}"]` } });
+    // (verify 2026-12-28: an open offer ends with every pact on turn 60 — on turns 58 and 59 the button still said "3 turns left")
+    const end = pactsEndIn(rec, bell) ?? Infinity;
+    for (const o of (rec.offers ?? []).filter(x => x.to === me)) add('urgent', { id: `offer:${o.id}`, sub: 'offer', nation: o.from, label: both(l => (int(o.left) ? words(l).offer(name(o.from), o.kind, Math.min(o.left, end)) : PACT_TEXT[l].offerIn(name(o.from), o.kind))), target: { camera: seatOf(g, o.from), card: 'strip' }, open: { do: 'focus', sel: `#demo-goal [data-wp="accept"][data-wp-offer="${o.id}"]` } });
     // (as the strip asks it: stripRowHtml's "Extend?" line)
     for (const p of (rec.pacts ?? []).filter(x => (x.a === me || x.b === me) && x.kind === 'ally' && x.left <= (rec.rules?.extendAsk ?? 3) && !(x.extend ?? []).includes(me) && x.end - (rec.posted ?? 0) < rec.lastBell)) {
       const n = p.a === me ? p.b : p.a;
@@ -632,14 +638,22 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   const unfold = () => { const c = q('#demo-goal'); if (c && (c.classList.contains('folded') || (c.classList.contains('dg-short') && !c.classList.contains('dg-forced')))) q('#demo-goal [data-dg="fold"]')?.click(); };
   const later = f => (win.requestAnimationFrame ?? (x => setTimeout(x, 16)))(() => setTimeout(f, 30));
   /**
+   * (lane6) The two cards that lie over what a press opens, put away as their own "Close" does it: the pact card, and the relations
+   * card — on a phone it covered nine tenths of the troops' card, and the press seemed to do nothing (verify 2026-12-27).
+   */
+  function uncover() { q('#war-pact-card [data-wp="close"]')?.click(); q('#demo-rel-panel:not([hidden]) [data-rel-act="close"]')?.click(); }
+  // (… and for the same cards opened by a hand elsewhere: the guide's own button, the head of the village's drawer, the bar, the to-do list)
+  // (a card's own × is a `hand-pop` with no card named: it opens nothing)
+  doc.addEventListener('click', e => { const b = e.target?.closest?.('[data-act]')?.dataset; if (b?.pop !== '' && ['next-army', 'ob-go', 'village-build', 'hand-pop', 'attn-go', 'compose'].includes(b?.act)) uncover(); }, true);
+  /**
    * (lane6) What lies over the card a step opens is put away first, as its own button does it — nothing is sent: the pact card
-   * an earlier step opened (it covered the march card, the building list and an offer's Accept), and, for a card of the
+   * an earlier step opened (it covered the march card, the building list and an offer's Accept) and the relations card, and, for a card of the
    * village or another host's march, an unsent march (its card took the place of the one asked for: 57 presses on "Train a new
    * host for the castle" opened nothing). The march that is being written keeps its card.
    */
   function putAway(s) {
     const o = s.open ?? {}, fs = FS();
-    if (o.do !== 'pact') q('#war-pact-card [data-wp="close"]')?.click();
+    if (o.do !== 'pact') uncover();
     // (and a goal card opened over the left column, there being no room above it: goalhud.mjs openGap — a sheet opens there now)
     if (['act', 'attn'].includes(o.do) && q('#demo-goal')?.classList.contains('dg-forced')) q('#demo-goal [data-dg="fold"]')?.click();
     if (!fs?.compose || fs.compose.sending || s.sub === 'draft') return;

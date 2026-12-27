@@ -699,7 +699,7 @@ export default {
   '国と村': 'Nation and village',
   '新しい村の場所を探しています': 'Finding a site for a new village',
   '待つあいだに練習で戦ってみる': 'Try a practice clash while you wait',
-  '六つの国から一つを選び、ゲーム内の鍵を作って参加します。選ぶのは国だけです。': 'Choose one of the six nations and create your in-game key to join. The nation is all you choose.',
+  '六つの国から一つを選んで参加します。選ぶのは国だけです。': 'Choose one of the six nations to join. The nation is all you choose.',
 
   // ---- the drawer as cards (UX design sections 1 and 6): village, hosts and explore, the sealed order, marches, the inspector, More and its details
   '1ターン早く': 'One turn earlier',
@@ -853,6 +853,7 @@ export default {
   '村の申し込みは済んでいます。次のターンに変わったあと（約11〜21分後）に村が決まります。待つあいだに練習で戦ってみましょう。': 'Your village request is in. Your village is decided after the next turn begins (in about 11 to 21 minutes). Try a practice clash while you wait.',
   '空いた場所が見つかりません。ターンごとに自動で探し直します。': 'No free site was found. The search runs again automatically every turn.',
   '空いた場所に、村の申し込みを自動で出しています。': 'Automatically sending your village request for a free site.',
+  '村はまだありません。「様子を見る」に、いまの様子と、次にできることが出ます。': 'You have no village yet. "See how it\'s going" shows where things stand and what you can do next.',
   // ---- hud-4 (the words, UX design 11.13): turn N for every number; names before coordinates; the seal in one sentence; one outcome vocabulary
   // ---- places in words (hud/place.mjs): a province by the viewer's village in it, else by the nation on whose side it lies
   '{0}のある州': '{0}\'s province',

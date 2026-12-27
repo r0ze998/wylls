@@ -304,7 +304,6 @@ export const TEXT = {
     //  goalwords-late.mjs `warn…Late` and `rank…`)
     warnExpLost: (n, turn) => `Your host lost the unexplored marker to ${n} (turn ${turnNo(turn)}). Its count starts again.`,
     warnExpLeft: turn => `No host of yours holds the unexplored marker any more (turn ${turnNo(turn)}). Its count starts again.`,
-    expPlantedOwn: (turn, hold, from) => `Your host planted your claim on the unexplored marker (turn ${turnNo(turn)}). Hold it ${hold} turns${fromEn(from)}.`,
     markerLabel: 'Unexplored marker',
     // item ㉑ diplomacy (screens/demodiplo.mjs): the world council
     anyRule5: 'Win by ONE path before any rival nation does: the flag castles, science, the great work, the unexplored marker, or the world council.',
@@ -364,7 +363,6 @@ export const TEXT = {
     pillDip: (k, need) => `Council ${k}/${need}`,
     wonDip: 'The world council chose your nation, again and again: the other nations made you their leader.',
     lostDip: who => `The world council chose ${who} again and again: the other nations made ${manyEn(who) ? 'them their leaders' : 'it their leader'}.`,
-    warnDipRival: (n, k, need) => `Warning: the world council chose ${n} (${k}/${need}). Chosen once more, it wins. Win its voters over, or vote against it.`,
     dipChosenOwn: (k, need) => `The world council chose your nation (${k}/${need}).`,
     // (fix-rwp, owner Q-RWP-3 (a): the council banner over the map — councilBanners)
     cbTitle: (who, k, need, mine) => (mine ? `World council: your nation chosen (${k}/${need})` : `World council: ${who} chosen (${k}/${need})`),
@@ -639,7 +637,6 @@ export const TEXT = {
     warnExpHalf: (n, left) => `警告：${n}が未踏の印を長く守っています。あと${left}ターンで${n}の勝ちです。`,
     warnExpLost: (n, turn) => `あなたの軍勢が未踏の印を${n}に奪われました（ターン ${turnNo(turn)}）。数え直しです。`,
     warnExpLeft: turn => `未踏の印を守るあなたの軍勢がいなくなりました（ターン ${turnNo(turn)}）。数え直しです。`,
-    expPlantedOwn: (turn, hold, from) => `あなたの軍勢が未踏の印に旗を立てました（ターン ${turnNo(turn)}）。${hold}ターン守りましょう${fromJa(from)}。`,
     markerLabel: '未踏の印',
     anyRule5: 'ほかの国より先に、どれか一つの道で勝てば勝利です：旗の城、科学、大建造物、未踏の印、または世界会議。',
     dipTitle: '外交：世界会議に選ばれる',
@@ -692,7 +689,6 @@ export const TEXT = {
     pillDip: (k, need) => `会議 ${k}/${need}`,
     wonDip: '世界会議が続けてあなたの国を選びました。ほかの国々が、あなたの国を盟主に選んだのです。',
     lostDip: who => `世界会議が続けて${who}を選びました。ほかの国々が${who}を盟主に選びました。`,
-    warnDipRival: (n, k, need) => `警告：世界会議が${n}を選びました（${k}/${need}）。もう1回選ばれると${n}の勝ちです。${n}に票を入れる国を味方につけるか、反対票を入れましょう。`,
     dipChosenOwn: (k, need) => `世界会議があなたの国を選びました（${k}/${need}）。`,
     cbTitle: (who, k, need, mine) => (mine ? `世界会議：あなたの国が選ばれました（${k}/${need}）` : `世界会議：${who}が選ばれました（${k}/${need}）`),
     cbSub: (who, k, need, mine) => (k >= need ? (mine ? 'あなたの国の外交の勝利を確かめています。' : `${who}の外交の勝利を確かめています。`)
@@ -769,12 +765,12 @@ export const TEXT = {
  */
 let late = null;
 export function takeLateWords(make) {
-  const x = make({ turnsEn, whenEn, whenJa, manyEn, num, nationName, confirmIn, tooLateToHold, cardPastWar, dugBy, countStart });
+  const x = make({ turnsEn, whenEn, whenJa, manyEn, num, nationName, confirmIn, tooLateToHold, cardPastWar, dugBy, countStart, lateWin, fromEn, fromJa });
   for (const l of ['en', 'ja']) Object.assign(TEXT[l], x.words[l]);
   return (late = x);
 }
 /** Whether alert `a` is said with the late words only. */
-const needsLate = a => ['held', 'decides', 'endgame', 'ruin', 'castleIn', 'stoodLost', 'stoodHeld', 'routed'].includes(a.kind) || (a.kind === 'captured' && !!a.late) || lateWin(a) || ((a.kind === 'dipRival' || a.kind === 'dipChosen') && !!a.last);
+const needsLate = a => ['held', 'decides', 'endgame', 'ruin', 'castleIn', 'stoodLost', 'stoodHeld', 'routed', 'expPlanted', 'dipRival'].includes(a.kind) || (a.kind === 'captured' && !!a.late) || lateWin(a) || (a.kind === 'dipChosen' && !!a.last);
 /** Whether alert `a` can be told now: it needs none of the late words, or they are here. */
 export const tellable = a => !!late || !needsLate(a);
 /**
@@ -1704,14 +1700,14 @@ export function castleRows(m, t = T(), composing = false, alertAt = new Map(), n
  * session of record `g` that chose a nation and that the previous record `prev` did not have — also the one the result
  * comes from (goalAlerts tells nothing once the record has a result; rec-winpaths: the deciding council had no on-screen
  * moment, only a line on the card, and the Victory screen 2 turns later). `prev` null (a reload), another world or player:
- * none — what happened before is not news. Pure. → `[{key, nation, k, need, bell, mine}]`, oldest first.
+ * none — what happened before is not news. Pure. → `[{key, nation, k, need, bell, next, per, mine}]`, oldest first (`next`: the next council's turn; `per`: the favour one vote costs).
  */
 export function councilBanners(prev, g) {
   if (!g?.diplomacy?.rules || !prev?.diplomacy || g.posted === null || g.posted === undefined || prev.posted !== g.posted || prev.player !== g.player) return [];
-  const seen = new Set((prev.diplomacy.sessions ?? []).map(x => x.bell)), need = g.diplomacy.rules.needStreak;
+  const seen = new Set((prev.diplomacy.sessions ?? []).map(x => x.bell)), { needStreak: need, sessionEvery, favourPerVote: per } = g.diplomacy.rules;
   return (g.diplomacy.sessions ?? []).filter(x => !seen.has(x.bell) && Number.isInteger(x.chosen))
     .sort((a, b) => a.bell - b.bell)
-    .map(x => ({ key: `cb:${x.bell}`, nation: x.chosen, k: Number.isInteger(x.streak) ? x.streak : 1, need, bell: x.bell, mine: x.chosen === g.player, ...((Number.isInteger(x.streak) ? x.streak : 1) < need && lastCouncil(g, x.bell) ? { last: true } : {}) }));
+    .map(x => ({ key: `cb:${x.bell}`, nation: x.chosen, k: Number.isInteger(x.streak) ? x.streak : 1, need, bell: x.bell, next: x.bell + sessionEvery, per, mine: x.chosen === g.player, ...((Number.isInteger(x.streak) ? x.streak : 1) < need && lastCouncil(g, x.bell) ? { last: true } : {}) }));
 }
 /**
  * (fix-lp81, loop-play81 LP81-1; owner 07:30 item 16 = Q-LP77-2 ★a, Q-LP81-1 ★a) A phone's banner for every session of
@@ -1731,7 +1727,7 @@ export function councilNobody(prev, g) {
 export function councilBannerHtml(b, t = T()) {
   if (b.nobody) return `<span class="dcb-turn">${esc(t.cbTurn(b.bell))}</span> <strong class="dcb-title">${esc(t.cbNobodyTitle)}</strong><span class="dcb-sub">${esc(t.cbNobodySub(b.needVotes, b.why))}</span>`;
   const who = nationName(b.nation);
-  return `<span class="dcb-turn">${esc(t.cbTurn(b.bell))}</span> <span class="dcb-flag" style="background:${NATION_FILL[b.nation]}"></span><strong class="dcb-title">${esc(t.cbTitle(who, b.k, b.need, b.mine))}</strong><span class="dcb-sub">${esc(b.last ? t.dipNoMore ?? '' : t.cbSub(who, b.k, b.need, b.mine))}</span>`;
+  return `<span class="dcb-turn">${esc(t.cbTurn(b.bell))}</span> <span class="dcb-flag" style="background:${NATION_FILL[b.nation]}"></span><strong class="dcb-title">${esc(t.cbTitle(who, b.k, b.need, b.mine))}</strong><span class="dcb-sub">${esc(b.last ? t.dipNoMore ?? '' : t.cbNext?.(b, who) ?? t.cbSub(who, b.k, b.need, b.mine))}</span>`;
 }
 /** How long the council banner stands (wall ms; a click closes it sooner). */
 export const COUNCIL_BANNER_MS = 6_000;
@@ -1847,7 +1843,7 @@ export function goalAlerts(prev, g, attacked = [], { canMarch = false } = {}) {
     const x = g.exploration, w = prev.exploration, hold = x.rules.holdBells;
     if (x.holder !== null && x.holder !== undefined && x.holder !== w.holder) {
       const bell = Number.isInteger(x.since) ? x.since : g.turn, start = countStart(x, bell), from = start > bell ? { from: start } : {};
-      out.push(x.holder === g.player ? { key: `expP:${bell}`, kind: 'expPlanted', bell, hold, ...from, castle: null } : { key: `expR:${x.holder}:${bell}`, kind: 'expRival', nation: x.holder, bell, hold, ...from, left: Math.max(0, start + hold - g.turn), warLeft: warLeftOf(g), ...outOf(g, x.holder, 'exploration'), castle: null });
+      out.push({ ...(x.holder === g.player ? { key: `expP:${bell}`, kind: 'expPlanted' } : { key: `expR:${x.holder}:${bell}`, kind: 'expRival', nation: x.holder }), bell, hold, ...from, left: Math.max(0, start + hold - g.turn), warLeft: warLeftOf(g), ...outOf(g, x.holder, 'exploration'), castle: null });
     }
     // (Q-LP64-1 (a), owner r0ze 2026-12-06 00:01: the notice names the turn the RECORD says the hold ended — its own
     //  `lost` entry for the player — not the turn the page noticed it (the judge runs ~2 turns behind), so it reads, and
@@ -1877,7 +1873,7 @@ export function goalAlerts(prev, g, attacked = [], { canMarch = false } = {}) {
   }
   // (item ㉑ diplomacy: a council session — a rival chosen (a warning), the player's nation chosen (a success))
   if (g.diplomacy && prev.diplomacy && g.diplomacy.rules) {
-    const seen = new Set((prev.diplomacy.sessions ?? []).map(x => x.bell)), need = g.diplomacy.rules.needStreak;
+    const seen = new Set((prev.diplomacy.sessions ?? []).map(x => x.bell)), { needStreak: need, sessionEvery, favourPerVote: per } = g.diplomacy.rules;
     const all = g.diplomacy.sessions ?? [];
     for (const [i, x] of all.entries()) {
       if (seen.has(x.bell)) continue;
@@ -1889,7 +1885,7 @@ export function goalAlerts(prev, g, attacked = [], { canMarch = false } = {}) {
       if (x.chosen === null || x.chosen === undefined) continue;
       // (lane6: chosen by the war's last council, short of the need: "chosen once more, it wins" can no longer happen)
       const last = x.streak < need && lastCouncil(g, x.bell) ? { last: true } : {};
-      out.push(x.chosen === g.player ? { key: `dipC:${x.bell}`, kind: 'dipChosen', bell: x.bell, k: x.streak, need, castle: null, ...last } : { key: `dipR:${x.bell}`, kind: 'dipRival', nation: x.chosen, bell: x.bell, k: x.streak, need, castle: null, ...last });
+      out.push(x.chosen === g.player ? { key: `dipC:${x.bell}`, kind: 'dipChosen', bell: x.bell, k: x.streak, need, castle: null, ...last } : { key: `dipR:${x.bell}`, kind: 'dipRival', nation: x.chosen, bell: x.bell, next: x.bell + sessionEvery, per, k: x.streak, need, castle: null, ...last });
     }
   }
   // (fix-loop47, loop-play47 nit-2: the result comes a few turns after the turn a path is reached — the judge runs after
@@ -2143,8 +2139,9 @@ export const RACES = new Set([...ASKS, 'expHalf']);
  * (r0ze 2026-12-27) It is then said "cannot win this way" — without the push to take it back and without the "what you can do
  * now" tail — only when it cannot be the nation furthest along at the war's end either (`cannotWin`); else (`openEnd`) that the
  * final ranking can still make it the winner, with the push. Of 36 matches 2 were won by the marker after the page had said no.
+ * (lane6, verify 2026-12-27) The player's own claim ('expPlanted') too: planted after turn 35 it was told to hold 40 turns.
  */
-export const lateWin = a => !!a && (a.kind === 'full' || a.kind === 'expHalf' || a.kind === 'expRival') && pastWarTurns(a.left, a.warLeft);
+export const lateWin = a => !!a && ['full', 'expHalf', 'expRival', 'expPlanted'].includes(a.kind) && pastWarTurns(a.left, a.warLeft);
 export const cannotWin = a => lateWin(a) && a.out === true;
 /** See lateWin. (Both are said with the late words, goalwords-late.mjs.) */
 const openEnd = a => lateWin(a) && !a.out;
@@ -2234,9 +2231,7 @@ function alertWords(a, fact = false) {
   if (a.kind === 'expRival') return t.warnExpPlanted(nationName(a.nation), a.hold, a.from);
   if (a.kind === 'expHalf') return t.warnExpHalf(nationName(a.nation), a.left);
   if (a.kind === 'expLost') return a.nation === null || a.nation === undefined ? t.warnExpLeft(a.bell) : t.warnExpLost(nationName(a.nation), a.bell);
-  if (a.kind === 'expPlanted') return t.expPlantedOwn(a.bell, a.hold, a.from);
   if (needsLate(a)) return late ? late.sentence(a, t, cn) : '';
-  if (a.kind === 'dipRival') return t.warnDipRival(nationName(a.nation), a.k, a.need);
   if (a.kind === 'dipChosen') return t.dipChosenOwn(a.k, a.need);
   if (a.kind === 'dipEnded') return t.dipStreakEnded(a.need);
   // (fix-loop60, loop-play60 nit-1: the notice carries its own turn stamp — "World goals · Turn 123 ·" — so the line drops
