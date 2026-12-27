@@ -93,7 +93,7 @@ test('LP31-2 a first village whose place was taken under the confirm (refused 45
   // (launch-lane3, 2026-12-27: whether it is given at once or by a request is asked for each place tried — somebody else's request, filed in
   //  the Province meanwhile, closes only the first way —, and a request names the places home.mjs requestSites gives)
   inOrder(ch, "pending('placing');", 'for (let tries = 1; ; tries++) {', 'const there = pacingOf(FS.season).firstHomeAtOnce ? (await loadEnvelope(site.p, site.q).catch(() => null))?.province : null;',
-    'const atOnce = Number(there?.nSitesUsed ?? 0) > 0 && !homeAsked(there, nowBell());', 'if (!mine()) return;', 'if (!atOnce && wideHomes() && ', 'const fv = firstVillageVia();', 'const sites = requestSites(site, run.choice.candidates, !!fv);',
+    'const atOnce = homeAtOnce(FS.season, there, nowBell());', 'if (!mine()) return;', 'if (!atOnce && wideHomes() && ', 'const fv = firstVillageVia();', 'const sites = requestSites(site, run.choice.candidates, !!fv);',
     "const filed = await act('FileTicket', { v: { sites, ", 'fields: { sites }', "const placed = await act('PlaceHome', {");
   assert.equal(ch.split('for (let tries').length - 1, 1);
   // (launch-lane3: what the card had said of a far place counts for the whole press, also for one that makes the browser's key first)

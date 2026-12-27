@@ -7,6 +7,7 @@
 4. 上限は二重です。運営の帳簿（1日の件数と SOL、ウォレットごと、ネットワークごと）に加えて、住民自身の上限（既定で1日 48 回、0.02 SOL、送る間隔 20 秒。上限の上限は 200 回・0.1 SOL・5 秒）があります。運営の上限に当たったら、運営の次の日（JST 0 時）まで止まります。
 5. 前提：#554・#561・#562 とこの住民のコード（#570）は main にあります（#562 は 2026-12-19 にマージ）。残りは、生きたゲートウェイのフラグと中継 payer への入金（Q-I25-1-1）です。三つを払わないゲートウェイに対しては、住民は `DevnetNotOperatorPaid` で始まりません。
 6. 命令に署名する鍵の期限は、参加から最長30日です。住民は期限の1週間前から、同じ鍵の期限を自分で延ばします（POST /f/relay の SetSession。手数料は村の命令と同じく運営が払い、その日の1回に数えます）。止めているあいだに期限が過ぎた住民も、次に動かすと最初に延ばします。**2026-12-26 より前の版で動いている住民は延ばさないので、参加から30日がたつ前に新しい版で動かし直してください**（過ぎると `SponsorActSessionExpired` で止まります。新しい版で動かし直せば、同じ村で続けられます）。
+7. World 4 では、村をまだ持たない住民は、新しい人が始めるのと同じ場所（世界の端、リング128）に最初の村を建てます。世界の判定役が「未踏の印」を立てたと答えるまでは、参加もせずに待ちます（§10）。すでに村を持つ住民と、ほかの世界の住民は、これまでと同じです。
 
 ## 1. What it is
 - Program: `workstreams/13-citizens/resident/devnet/client.mjs`, with its write path in `transport.mjs`.
@@ -122,7 +123,7 @@ node workstreams/13-citizens/resident/devnet/client.mjs \
   - Once the key has ended, nothing is signed with it: the resident waits, looks once a minute, and asks for the renewal again. The program takes a SetSession after the end too, so a resident that was stopped for longer is renewed at its next start.
   - A resident that runs an older version does not do this. It stops for good 30 days after its Join (`SponsorActSessionExpired`, and the supervisor does not start it again). Start it again with this version, before or after that day: the wallet, the village and the state folder stay as they are.
   - A Citizen that names another key than this resident's is left alone: the resident stops, as before.
-- The resident plays the heartland only (`wide: false`): no wide-land eyes, territory eyes, goals or plans on devnet yet.
+- The resident plays its own village and the land around it (`wide: false`): no wide-land eyes, territory eyes, goals or plans on devnet yet. Its first village goes to the middle of the map; in World 4, beside the newcomers at the edge (§10).
 - A crash between a POST and its answer leaves the line without a transaction signature. The runner expires it after 120 s and never sends it again; the order may still have landed.
 
 ## 8. 24/7 multi-resident supervisor (World 4)
@@ -182,3 +183,29 @@ node workstreams/13-citizens/resident/devnet/client.mjs \
 - **Files:** `<dir>/devnet-marches.json` (mode 0600: the marches on their way, with their destinations, and today's count). It is not a key, but it tells where armies go before they arrive: do not publish it. Delete it only while no army is on its way.
 - **Log** (`decisions.jsonl`): `war` (armies ready, castles it could take, whether one of its nation's is under attack), `march` with `on`, `open` (whether the operator pays now, when that changes), `answered`, `ended` (how it ended, how many are left), `taken` / `not-taken`. A destination is written only after the arrival.
 - **Seen in a simulated World 4 only** (`permutation-gateway/test/frontier-ai-march.test.mjs`: World 4's preset, the real rules module, routes, seals and battles; a stand-in for the chain, the keeper and the gateway). No resident has marched on devnet.
+
+## 10. World 4: the first village beside the newcomers (launch-lane3, 2026-12-27)
+**日本語の要約**：World 4 で村をまだ持たない住民は、ページが新しい人に見せるのと同じ場所に最初の村を建てます（世界の端、リング128。同じ国の人が始める州）。場所はページの部品がそのまま選びます。その前に、World 4 の判定役が「未踏の印」を立てたと答えるのを待ちます。印の場所は、そこに最初の村が建った時に決まるので、最初の1つは人の村であってほしいからです。答えが読めない間も待ちます。待っている間は何も送らず、費用もかかりません。理由は記録に1回だけ書きます。
+
+- **Which world:** one whose first villages are given at once and whose map grows to ring 128 (`pacing` 1 and `r_max_ceiling` 128: World 4). In every other world a resident begins around the middle, as before.
+- **Which resident:** one without a village. A resident that has one stays where it is and never asks for another, so residents beside the newcomers are new ones: new names, new folders, new keys.
+- **Where** (`resident/devnet/homes.mjs`): the page's own planner (`permutation-server/web/frontier/home.mjs` `planHomes`) with the resident's address, so exactly the place that the page would show a newcomer with that address.
+  - A village stands in that Province already, and no request of it is undecided: the village is given at once (`PlaceHome`).
+  - Otherwise one request that names up to three places of the Province (`FileTicket`). It is decided at the end of a turn. Until then the resident waits and files no second one. When all three went to others, it asks again.
+  - It never takes a place far from everybody, which the page offers with a warning when a nation's places beside the newcomers are full: it waits.
+- **It waits before its Join**, so a resident that waits has cost nothing and is not in the world yet:
+
+| `why` in the log (`home`, `waits`) | what it waits for |
+|---|---|
+| `the unexplored marker of this world is not posted yet …` | the first village on that land. The judge posts the marker when it stands (WORLD4-JUDGES.md), at its next look, five minutes at most |
+| `the judge of this world does not say now …` | an answer of World 4's judge: `GET <gateway>/f/goals/state` gives none, or one that says nothing of a marker. Look at the judge |
+| `the edge of this world … is not open yet` | the opening of ring 128 |
+| `the land where the newcomers of this world begin is not readable now` | the herald |
+| `no place of my nation is free beside the newcomers …` | a free place there |
+| `my request for a village is not decided yet` | the end of the turn, or the keeper that settles the requests |
+
+  The reason is written once, and again only when it is another one or the resident is started again. It looks once a minute. A marker that was seen once is not asked for again, also when it is won later.
+- **Limits that count on the day new residents start:** from one network the operator pays 3 Joins and 3 first villages a day (§3), and a person who starts from the same network is one of the three. Six new residents from one machine therefore take two days: the others wait for the operator's next day by themselves (`SponsorIpLimit`). All residents of a machine share its 400 acts a day: twelve have 33 each.
+- **In the supervisor's settings (§8)** a new resident is one more entry with a name of its own. Write `"enabled": false` until it is to start: a resident that is not enabled is never started and makes no key. The supervisor reads its settings once, when it starts. The total of the day (`fleetCaps.maxTotalSendsDay`) is for all of them together: once it is reached, all rest until the next day.
+- **A resident that waits is not ill:** in the health summary it is `running` with 0 sends, and its log says why. When all residents wait, nobody's order comes through: whoever watches for that hears of it.
+- **Seen on the land of a made-up rim only** (`permutation-gateway/test/web-frontier-home.test.mjs`, `permutation-gateway/test/frontier-ai-march.test.mjs`: the page's planner and its own press beside the resident's, the resident's observer, brain and step; stand-ins for the chain, the herald and the judge). No resident has begun there on devnet.

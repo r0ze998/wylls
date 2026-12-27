@@ -120,7 +120,7 @@ import { fogNow, viewTile, guideKeeps } from './map/fog.mjs';
 // (fix-lp29-fog-fort, Q-LP29-1 (b): the TEST-ONLY capture demo's prepared fort, once its launcher named it: the lists ask again)
 import { onDemoFort } from './fdemofort.mjs';
 import * as fprize from './fprize.mjs';
-import { instantHomeEnabled, heartlandFull, noFreeHome, HOME_GRANTED, planHomes, homeSites, homeAsked, homeFar, farSaid, requestSites, homeRingsOpen, seasonPlace, homePlaceOf, homeRingsOf, sameHome, homeKey, loadHome, saveHome, grantId, HOME_LOADING_LINE_MS, homesLoadingLine } from './home.mjs';
+import { instantHomeEnabled, heartlandFull, noFreeHome, HOME_GRANTED, planHomes, homeSites, homeAtOnce, homeFar, farSaid, requestSites, homeRingsOpen, seasonPlace, homePlaceOf, homeRingsOf, sameHome, homeKey, loadHome, saveHome, grantId, HOME_LOADING_LINE_MS, homesLoadingLine } from './home.mjs';
 // the prototype rule "banners" (a design tried in the sample world, never sent to a chain): its routes and the reading of its records
 import * as protoIo from './proto/orders.mjs';
 import * as pm from './proto/hand-model.mjs';
@@ -3443,7 +3443,7 @@ export async function confirmHome() {
     //  province settled, with no request of it undecided; any other rim province, and every world before the byte (world 3),
     //  keeps the request lottery)
     const there = pacingOf(FS.season).firstHomeAtOnce ? (await loadEnvelope(site.p, site.q).catch(() => null))?.province : null;
-    const atOnce = Number(there?.nSitesUsed ?? 0) > 0 && !homeAsked(there, nowBell());
+    const atOnce = homeAtOnce(FS.season, there, nowBell());
     if (!mine()) return;
     if (!atOnce && wideHomes() && ringOf(site.p, site.q) > Number(FS.season?.conquestParams?.heartlandMaxRing ?? 3)) {
       // (item25-1-village: the first village the operator pays for — through the relay, signed by the wallet, noted as such)

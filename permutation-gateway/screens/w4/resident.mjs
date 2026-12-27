@@ -12,6 +12,7 @@ import { discoverDevnet, createDevnetTransport, createBudget, createSigMap, hera
 import { createDevnetMarches } from '../../../workstreams/13-citizens/resident/devnet/march.mjs';
 import { createOrderKey } from '../../../workstreams/13-citizens/resident/devnet/orderkey.mjs';
 import { devnetLimits } from '../../../workstreams/13-citizens/resident/devnet/limits.mjs';
+import { createDevnetHomes } from '../../../workstreams/13-citizens/resident/devnet/homes.mjs';
 
 /**
  * → `{name, address, session, dir, log, store, budget, marches, transport, step()}`; `step()` is one look of the client's
@@ -30,7 +31,8 @@ export async function createResident({ name, wallet, session, base, gateway, dir
   store.save();
   const budget = createBudget({ dir, maxSends, minGapMs: 0, now });
   const marches = perDay === null ? null : createDevnetMarches({ herald: base, gateway, world, wallet, session, dir, perDay, log: say, now, deps: { tries, every, ...(sign ? { sign } : {}) } });
-  const look = createObserver({ base, wallet: wallet.address, identity: world.identity, war: marches !== null, orderKey: true, deps: { getJson: heraldGetJson(base) } });
+  const firstHome = createDevnetHomes({ herald: base, gateway, world, wallet: wallet.address, nation, log: say, now });
+  const look = createObserver({ base, wallet: wallet.address, identity: world.identity, war: marches !== null, firstHome, orderKey: true, deps: { getJson: heraldGetJson(base) } });
   let last = null;
   const observe = async () => { const x = await look(); if (!x.unreadable) last = x; return x; };
   const transport = createDevnetTransport({ gateway, world, wallet, session, budget, sigs: createSigMap(dir), hasHolding: () => !!last?.holding, marches, log: say, now, followTries: tries, followEveryMs: every });

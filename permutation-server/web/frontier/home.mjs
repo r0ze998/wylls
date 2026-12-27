@@ -3,6 +3,7 @@
 import { candidateProvinces, freeSitesOf, COHORT_BELLS } from './fland.mjs';
 import { ringOf, homeNation } from './fgeo.mjs';
 import { hash32, cohortRoom } from './fjoin.mjs';
+import { pacingOf } from './fpacing.mjs';
 
 export const HOME_GRANTED = 32;
 export const INTRO_BUILD_AVAILABLE = 2;
@@ -148,6 +149,11 @@ export function homeRingsOpen(season, ringsOpen) {
 
 /** The village requests of a Province that no turn's end has decided yet (each counts for COHORT_BELLS turns at most). */
 export const homeAsked = (province, nowBell) => (province?.ticketCohorts ?? []).reduce((n, c) => n + (nowBell < c.bell + COHORT_BELLS ? Math.max(0, c.filed - c.settled) : 0), 0);
+/**
+ * (world4-pacing-impl, owner Q-PM2-2 (a)) Whether a first village in `province` (its record as just read, null when it was not) is given at once
+ * (PlaceHome): a Season with `pacing` 1, a village standing there, and no request of it undecided. Past the heartland every other one is asked for (FileTicket).
+ */
+export const homeAtOnce = (season, province, nowBell) => pacingOf(season).firstHomeAtOnce && Number(province?.nSitesUsed ?? 0) > 0 && !homeAsked(province, nowBell);
 /** Unsettled legacy tickets retain their claim on a whole Province. */
 /** `place` = {placement, heartlandMaxRing, genesisSeed} (fgeo `homeNation`); absent: the wedge rule. */
 export function homeSites(province, { faction = null, nowBell = 0, ringsOpen = Infinity, place = undefined } = {}) {
