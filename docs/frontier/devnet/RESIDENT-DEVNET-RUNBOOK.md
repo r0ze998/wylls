@@ -19,7 +19,7 @@
 | order | route | who signs | who pays |
 |---|---|---|---|
 | Join | `GET /f/relay`, then `POST /f/join` (item25-1, #554) | the resident's wallet, as the Join authority | the operator's pool payer: fee and Citizen rent |
-| first village (PlaceHome / FileTicket) | `POST /f/relay` (item25-1-village, #562) | the wallet, as actor | the pool payer: fee and Holding rent, once per wallet |
+| first village (PlaceHome / FileTicket) | `POST /f/relay` (item25-1-village, #562) | the wallet, as actor | the pool payer: fee and Holding rent, for one village per wallet (until it has had one: `--sponsor-village-tries` requests in all, 3 unless set) |
 | Harvest, Build, Train, Muster, WideHarvest/Build/Train/Muster, TerritoryClaim | `POST /f/devnet-play/act/context` (sponsored context), then `POST /f/devnet-play/act/sponsored` (item25-actions, #561) | the resident's SESSION key (named in its Join) | the pool payer: the fee only (an act that would make it pay rent is refused, `SponsorActPaysRent`) |
 | a later end for the session key (SetSession, once in about 23 days) | `GET /f/relay`, then `POST /f/relay` (item25-actions, #561) | the wallet | the pool payer: the fee only, counted as an act |
 | every send | `GET /f/tx/{signature}` | – | – (a read) |
@@ -88,7 +88,7 @@ node workstreams/13-citizens/resident/devnet/client.mjs \
 ## 5. Abuse and rate limits (both sides)
 - **Operator side** (item 25, unchanged here):
   - daily count and SOL caps;
-  - per wallet: one Join a day, one first village ever, 200 acts a day;
+  - per wallet: one Join a day, one first village ever (`--sponsor-village-tries` requests for it in all, 3 unless set), 200 acts a day;
   - per network: 3 Joins, 3 first villages and 400 acts a day;
   - signature, replay and session checks before anything is reserved;
   - a simulation drain guard;

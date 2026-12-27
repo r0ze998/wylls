@@ -231,7 +231,7 @@ How it works, and what it cannot do:
   it says so, and names the nations that have room (`--nation`). The page offers a person the next land then, with a warning that it is far
   from everybody; the bridge does not. While the edge is not open, and in every other world, first villages stand around the middle.
 - **A first village that failed on the chain, or went to others, can be asked for again**, as often as the operator's gateway pays for it
-  (`--sponsor-village-tries`: three requests of one player in all; a gateway from before 2026-12-27 pays for one). No answer of the gateway
+  (`--sponsor-village-tries`: three requests of one player in all; a gateway that does not know that option pays for one). No answer of the gateway
   names that number beforehand. When it pays for no more it says `SponsorVillageUsed`: nothing is sent, and the answer says what that means.
   The rent that the operator paid for a lost request stays in the player's record, and only a request (`FileTicket`) uses it: as long as it
   lies there the bridge asks for every place, also where one would be given at once (the gateway says `UseFileTicket` where the record is

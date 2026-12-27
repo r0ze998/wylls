@@ -7,7 +7,7 @@
 //   H7 the edge cannot be read just now                                                        H8 while the edge is not open: the middle, as before
 //   H9 a player of the bridge and one of the page begin side by side                           H10 the rules about an order, for a request
 //   H11 the documents name the same minutes                                                    H12 the last places of a nation are not lost to one refusal
-// Who has no village after a request may ask again, as often as the operator's gateway pays for it (permutation-gateway `--sponsor-village-tries`; one from before 2026-12-27 pays for one request):
+// Who has no village after a request may ask again, as often as the operator's gateway pays for it (permutation-gateway `--sponsor-village-tries`; one that does not know that option pays for one request):
 //   H13 the relay cannot say yet what became of the earlier one                               H14 the rent of a lost request, and what uses it
 //   H15 three requests in one day, up to the operator's last word                             H16 that word from an older gateway
 import test from 'node:test';

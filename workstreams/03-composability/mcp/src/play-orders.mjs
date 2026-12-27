@@ -62,7 +62,7 @@ export function notShownYet(st, obs) {
   return `${l.kind === 'join' ? 'your entry landed' : l.order === 'FileTicket' ? 'your request for a first village landed' : 'your first village was founded'} in turn ${l.bell}; the world's record ${l.order === 'FileTicket' ? 'shows neither the request nor a village now' : 'does not show it yet'}: look again in half a minute`;
 }
 
-/** How often: that is the operator's own rule, and no answer of its gateway says it beforehand (permutation-gateway `--sponsor-village-tries`; a gateway from before 2026-12-27 pays for one). */
+/** How often: that is the operator's own rule, and no answer of its gateway says it beforehand (permutation-gateway `--sponsor-village-tries`; a gateway that does not know that option pays for one). */
 const HOW_OFTEN = 'The operator decides how many requests of one player it pays for: when it pays for no more of yours it says SponsorVillageUsed, and nothing is sent';
 /** A request for a first village that was decided, and this player has none: what that means; null when there is no such request, or a later order. */
 export function lostRequest(st, obs) {
@@ -103,7 +103,7 @@ export function villageNext(outcome, taken = false, decidedIn = null) {
 export const NO_MORE = ['SponsorVillageUsed', 'SponsorVillageGuestUsed'];
 /**
  * The operator's word that it pays for no more first villages of this player, as long as the world shows none, and what that means; null when it said no such thing, when the village
- * stands, and when it has paid for a later one. While such an order is held back that is the last word. Afterwards it was one: a gateway from before 2026-12-27 says it after the first
+ * stands, and when it has paid for a later one. While such an order is held back that is the last word. Afterwards it was one: a gateway that does not know that option says it after the first
  * request, and the one that takes its place may pay for another.
  */
 export function oneVillage(st, obs) {
