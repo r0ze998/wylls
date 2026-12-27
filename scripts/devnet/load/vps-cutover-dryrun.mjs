@@ -20,7 +20,7 @@
 //   parity    the gateway unit against the flags the LIVE World 4 gateway runs with (LIVE_W4_GATEWAY_FLAGS below)
 //   release   SHA256SUMS pin check, atomic `current` switch, a corrupted release is refused (§4, §12)
 //   state     keeper journal + gateway state backup with digests, upgrade, rollback restores the journal; the
-//             sponsor book's caps move with the gateway state file (§10, §11 step 3, §12)
+//             sponsor book's caps move with the gateway state file (§10, §11, §12)
 //   plan      the §11 order as a step model: never two keepers or two gateways on one seed, the tunnel last
 //   health    post-cut-over checks against loopback mocks: /h/season names World 4, keeper API 401 without a token,
 //             the gateway through /gw, the genesis gate on every RPC URL, a read survives a primary 429 storm,
@@ -42,6 +42,7 @@ import { loadGatewayCode, publicRouteLimits, REPO_ROOT, rpcFallback } from './ga
 import { closeClients, createClock, createMockGateway, createMockHerald, createRpcCluster, createStore, exchange, MAINNET_GENESIS, TESTNET_GENESIS, createRpcNode, rpcCall } from './mock-world.mjs';
 import { genesisGate } from './rpc-failover-drill.mjs';
 import { lintDir, parseUnit } from '../production/unit-lint.mjs';
+import { fromEnv } from '../production/args-from-env.mjs';
 import { fromUnits, merge, parseSystemctlShow } from '../production/status-view.mjs';
 
 export const DRYRUN_SCHEMA = 'wylls-w4-vps-cutover-dryrun-v1';
@@ -77,6 +78,7 @@ export const INJECTIONS = Object.freeze({
   'keeper-port-mismatch': 'config.files-agree',
   'mainnet-rpc-host': 'config.rpc-urls',
   'undefined-env-var': 'config.unit-variables-defined',
+  'misspelt-rpc-name': 'config.unit-variables-defined',
   'missing-credential': 'config.credentials-present-and-0400',
   'loose-credential-mode': 'config.credentials-present-and-0400',
   'sponsor-flags-off': 'parity.gateway-switches-of-live-world4',
@@ -154,7 +156,7 @@ export function planProblems(steps) {
   });
   return [...new Set(out)];
 }
-/** Runbook §11 steps 1-4. */
+/** The order of the move (production/bootstrap/README.md, steps 9 to 14; runbook §11). */
 export const CUTOVER_STEPS = Object.freeze([
   { do: 'start', host: 'vps', services: ['herald', 'world-goals', 'mcp-public'] },
   { do: 'stop', host: 'mac', services: ['gateway', 'keeper'] },
@@ -224,8 +226,8 @@ export async function runDryRun({ overlay = null, inject = null, keep = false, t
       'world.env': t => t.replace('CHANGE-ME-program-id-from-the-profile', profile.programId).replace(/^WYLLS_PROGRAM=.*$/m, l => (inject === 'world3-program' ? `WYLLS_PROGRAM=${world3.programId}` : l)).replace('CHANGE-ME-season-id', String(profile.operator.seasonId))
         .replace('CHANGE-ME-64-hex-ruleset-hash', 'ab'.repeat(32)).replace(/^(HERALD_PORT|GATEWAY_PORT|GATEWAY_PUBLIC_PORT|KEEPER_API_PORT)=.*$/gm, (_, k) => `${k}=${inject === 'port-41920' && k === 'HERALD_PORT' ? '41920' : ports[k]}`),
       'rpc.env': t => t.replace('https://CHANGE-ME-devnet-provider.example/CHANGE-ME-path', inject === 'mainnet-rpc-host' ? 'https://api.mainnet-beta.solana.com' : stagingPrimary),
-      'herald.env': t => (inject === 'placeholder-left' ? t : t.replace('world.CHANGE-ME.example', 'world.staging.invalid')),
-      'status.env': t => t.replace('--public-host CHANGE-ME.example', '--public-host world.staging.invalid'),
+      'herald.env': t => (inject === 'placeholder-left' ? t : t.replace('world4.CHANGE-ME.example', 'world4.staging.invalid')),
+      'status.env': t => t.replace('--public-host world4.CHANGE-ME.example', '--public-host world4.staging.invalid'),
       'mcp-public.env': t => t.replace('CHANGE-ME-program-id-from-the-profile', profile.programId).replace('CHANGE-ME-world-id', String(profile.operator.seasonId)).replace('https://mcp.CHANGE-ME.example', 'https://mcp.staging.invalid')
         .replace(/^WYLLS_MCP_PUBLIC_HERALD=.*$/m, `WYLLS_MCP_PUBLIC_HERALD=http://127.0.0.1:${ports.HERALD_PORT}`),
       'gateway.env': t => { let x = inject === 'undefined-env-var' ? t.replace(/^GATEWAY_POOL_SIZE=.*$/m, '') : t; if (inject === 'sponsor-flags-off') x = x.replace(/^GATEWAY_SPONSOR_ARGS=.*$/m, 'GATEWAY_SPONSOR_ARGS='); if (applyOverlay) x += `${Object.entries(OVERLAY_WORLD4.env).map(([k, v]) => `${k}=${v}`).join('\n')}\n`; return x; },
@@ -256,6 +258,7 @@ export async function runDryRun({ overlay = null, inject = null, keep = false, t
     for (const f of fs.readdirSync(path.join(PROD, 'systemd'))) {
       let t = fs.readFileSync(path.join(PROD, 'systemd', f), 'utf8');
       if (f === 'wylls-gateway.service' && applyOverlay) t = t.replace(/^(ExecStart=.*)$/m, `$1${OVERLAY_WORLD4.execStartSuffix}`);
+      if (f === 'wylls-gateway.service' && inject === 'misspelt-rpc-name') t = t.replace(' env:WYLLS_RPC_FALLBACK ', ' env:WYLLS_RPC_FALBACK ');
       if (f === 'wylls-keeper.service' && inject === 'root-user-unit') t = t.replace(/^User=.*$/m, 'User=root');
       fs.writeFileSync(S('etc/systemd/system', f), t);
     }
@@ -305,7 +308,7 @@ export async function runDryRun({ overlay = null, inject = null, keep = false, t
         else if (!optional) missingFiles.push(`${file}: EnvironmentFile ${f} is missing`);
       }
       for (const line of ['ExecStartPre', 'ExecStart', 'ExecStartPost', 'ExecStopPost'].flatMap(k => sec[k] ?? [])) {
-        for (const m of line.matchAll(/\$\$?\{?([A-Z][A-Z0-9_]+)\}?/g)) if (!defined.has(m[1])) undefinedVars.push(`${file}: \${${m[1]}} is used but no EnvironmentFile= of the unit defines it`);
+        for (const m of line.matchAll(/(?:\$\$?\{?|\senv:)([A-Z][A-Z0-9_]+)\}?/g)) if (!defined.has(m[1])) undefinedVars.push(`${file}: \${${m[1]}} is used but no EnvironmentFile= of the unit defines it`);
         for (const m of line.matchAll(/(?<![\w.])(\/etc\/wylls\/[\w./-]+)/g)) if (!fs.existsSync(S(m[1]))) missingFiles.push(`${file}: ${m[1]} is missing`);
       }
       for (const c of sec.LoadCredential ?? []) {
@@ -324,8 +327,9 @@ export async function runDryRun({ overlay = null, inject = null, keep = false, t
 
     // ---- parity with the live World 4 gateway -------------------------------------------------------------------------
     const exec = (units['wylls-gateway.service'].sections.Service.ExecStart ?? []).join(' ');
-    const argv = execWords(exec, { ...W, ...R, ...G });
+    const argv = fromEnv(execWords(exec, { ...W, ...R, ...G }), R);
     const has = f => argv.includes(f), valueOf = f => (argv.includes(f) ? argv[argv.indexOf(f) + 1] : undefined);
+    add('config.rpc-urls-reach-the-gateway', 'MUST', '§5 / args-from-env.mjs', [['--rpc', R.WYLLS_RPC_PRIMARY], ['--rpc-fallback', R.WYLLS_RPC_FALLBACK ?? '']].filter(([f, v]) => valueOf(f) !== v).map(([f]) => `${f}: the program does not get the address that rpc.env names`), 'the unit names the variables, the program gets the addresses');
     const missing = LIVE_W4_GATEWAY_FLAGS.switches.filter(f => !has(f));
     const capDiff = Object.entries(LIVE_W4_GATEWAY_FLAGS.caps).filter(([f, v]) => valueOf(f) !== v).map(([f, v]) => `${f} ${valueOf(f) ?? '(absent)'} (live: ${v})`);
     add('parity.gateway-switches-of-live-world4', 'MUST', 'wylls-gateway.service', missing.map(f => `${f} is on the live World 4 gateway and absent from the VPS unit`), LIVE_W4_GATEWAY_FLAGS.switches.join(' '));
@@ -363,7 +367,7 @@ export async function runDryRun({ overlay = null, inject = null, keep = false, t
     fs.cpSync(relA, tampered, { recursive: true }); fs.appendFileSync(path.join(tampered, 'bin/frontier-herald'), 'x');
     add('release.a-changed-file-is-refused', 'MUST', '§4', verifyPins(tampered).length ? [] : ['a release with a changed binary passed the pin check'], 'one changed byte fails the pin check, so the unit would not start');
 
-    // ---- state: backup, cut-over copy, upgrade, rollback (§10, §11.3, §12) ------------------------------------------------
+    // ---- state: backup, cut-over copy, upgrade, rollback (§10, §11, §12) ------------------------------------------------
     const clock = createClock();
     const macStore = createStore();
     const liveLimits = sponsorCfg.sponsorJoin && !gw.sponsorJoinConfigProblems(sponsorCfg).length ? gw.sponsorJoinLimits(sponsorCfg) : gw.sponsorJoinLimits({ sponsorJoin: true, cluster: 'localnet' });
@@ -384,11 +388,11 @@ export async function runDryRun({ overlay = null, inject = null, keep = false, t
     const vpsStore = createStore(); vpsStore.state = JSON.parse(fs.readFileSync(state, 'utf8'));
     const vpsBook = new gw.JoinSponsorBook({ limits: liveLimits, store: vpsStore, now: clock.now, log() {} });
     let moved = null; try { vpsBook.reserve({ kind: 'join', wallet: 'SIMCUTOVERWALLET1', ip: '203.0.113.50', worstLamports: gw.DEVNET_WORST.join }); } catch (e) { moved = e.code; }
-    add('state.sponsor-caps-move-with-the-gateway-state', 'MUST', '§11 step 3', [moved !== 'SponsorWalletLimit' && `a wallet that had its free Join on the Mac was answered ${moved ?? 'a new reservation'} on the VPS`, vpsBook.snapshot().used.count !== 1 && 'the day\'s count did not move'],
+    add('state.sponsor-caps-move-with-the-gateway-state', 'MUST', '§11', [moved !== 'SponsorWalletLimit' && `a wallet that had its free Join on the Mac was answered ${moved ?? 'a new reservation'} on the VPS`, vpsBook.snapshot().used.count !== 1 && 'the day\'s count did not move'],
       'the wallet that joined before the move is still refused after it (the real JoinSponsorBook on the copied state file)');
     const fresh = new gw.JoinSponsorBook({ limits: liveLimits, store: createStore(), now: clock.now, log() {} });
     let reset = 'refused'; try { fresh.reserve({ kind: 'join', wallet: 'SIMCUTOVERWALLET1', ip: '203.0.113.50', worstLamports: gw.DEVNET_WORST.join }).release(); reset = 'admitted'; } catch { /* refused */ }
-    add('state.without-the-state-file-the-caps-reset', 'INFO', '§11 step 3', [], `a gateway started on an EMPTY state file ${reset === 'admitted' ? 'gives the same wallet a second free Join that day' : 'still refuses'}: copy relay-state.json before the first start`);
+    add('state.without-the-state-file-the-caps-reset', 'INFO', '§11', [], `a gateway started on an EMPTY state file ${reset === 'admitted' ? 'gives the same wallet a second free Join that day' : 'still refuses'}: copy relay-state.json before the first start`);
     // upgrade to B, the newer keeper rewrites the journal, then roll back
     point(relB);
     fs.writeFileSync(journal, 'journal rewritten by release B (unreadable by A)\n');
@@ -404,6 +408,8 @@ export async function runDryRun({ overlay = null, inject = null, keep = false, t
     add('plan.never-two-keepers-or-gateways', 'MUST', '§11', planProblems(steps), `${steps.length} steps: Mac gateway + keeper stop → journal backup → copy → VPS keeper → gateway → tunnel last`);
 
     // ---- post-cut-over health against loopback mocks (§6 "checks before the tunnel", §9) ----------------------------------
+    // (no short time limits here: the mocks are this process, so a machine that is busy for a second would look like a dead service;
+    //  a service that is really down refuses the connection at once)
     const world = { cluster: 'devnet', program: W.WYLLS_PROGRAM, season: Number(W.WYLLS_SEASON) };
     const cluster = await createRpcCluster({ fallbacks: Math.max(1, fallbacks.length) });
     servers.push(cluster);
@@ -412,7 +418,7 @@ export async function runDryRun({ overlay = null, inject = null, keep = false, t
       const bad = await createRpcNode({ name: 'wrong-cluster', genesis: inject === 'mainnet-genesis' ? MAINNET_GENESIS : TESTNET_GENESIS, secretPath: '/v2/STAGING-other' });
       servers.push(bad); rpcUrls = [cluster.urls[0], bad.url];
     }
-    const gate = await genesisGate(rpcUrls, { call: rpcCall({ timeoutMs: 2_000 }) });
+    const gate = await genesisGate(rpcUrls, { call: rpcCall() });
     add('health.genesis-gate', 'MUST', '§5, §13', gate.ok ? [] : gate.urls.filter(u => !u.ok).map(u => u.why), `${gate.urls.length} RPC URLs answer devnet's genesis hash (mock nodes stand in for rpc.env's URLs: no real RPC is called)`);
     const gateway = await createMockGateway({ gw, limits: liveLimits, routeLimits: publicRouteLimits(), clock, rpcUrls: cluster.urls, store: vpsStore, world });
     servers.push(gateway);
@@ -425,7 +431,7 @@ export async function runDryRun({ overlay = null, inject = null, keep = false, t
     if (inject === 'keeper-down') await servers.at(-1).close();
     const season = await exchange(`${herald.url}/h/season`);
     add('health.herald-names-world4', 'MUST', '§6 checks', [season.status !== 200 && `/h/season answered ${season.status}`, season.body?.program !== profile.programId && '/h/season names another program', season.body?.season !== profile.operator.seasonId && `/h/season names season ${season.body?.season}`, season.body?.cluster !== 'devnet' && 'not devnet'], `/h/season: program ${profile.programId.slice(0, 8)}…, season ${profile.operator.seasonId}, devnet`);
-    let ks = null; try { ks = (await exchange(`${keeperUrl}/v1/status`, { timeoutMs: 1_000 })).status; } catch { ks = 'no answer'; }
+    let ks = null; try { ks = (await exchange(`${keeperUrl}/v1/status`)).status; } catch { ks = 'no answer'; }
     add('health.keeper-api-up-and-closed', 'MUST', '§6 checks', ks === 401 ? [] : [`the keeper API answered ${ks} without a token (expected 401: up, token required)`], 'GET /v1/status without a token → 401');
     const viaGw = await exchange(`${herald.url}/gw/f/season`, { headers: { 'X-Sim-Peer': '203.0.113.60' } });
     add('health.gateway-through-the-herald', 'MUST', '§6 checks', viaGw.status === 200 && viaGw.body?.program === W.WYLLS_PROGRAM ? [] : [`/gw/f/season answered ${viaGw.status}`], 'GET /gw/f/season → 200, the same program');
