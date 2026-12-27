@@ -107,9 +107,11 @@ With `--sponsor-first-village` (env `FRONTIER_SPONSOR_FIRST_VILLAGE=1`; refused 
   `--sponsor-join-per-ip` first villages a day (their own count beside the Joins').
 - **It is used when the wallet HAS a village, or had one, not when it asked for one.** Newcomers of one nation who ask in the
   same turn are drawn for their places; who loses the draw, or whose transaction failed, holds nothing and may ask again:
-  `--sponsor-village-tries` requests in all (`FRONTIER_SPONSOR_VILLAGE_TRIES`, default 3, 1 to 10; 1: the first request is the
-  only one), each of them one more unit of the same daily caps and of its network's first villages. What a wallet that asked
-  before holds is read from its own Citizen on the chain, never taken from the page (`routes/relay.mjs` `reserveVillage`):
+  `--sponsor-village-tries` requests in all (`FRONTIER_SPONSOR_VILLAGE_TRIES`, default 3, 1 to 10), each of them one more unit
+  of the same daily caps and of its network's first villages. With 1 the first request is the only one: the relay pays what it
+  paid before further requests existed, but it does not answer word for word as then (`tries` in the answer, and 503 while a
+  draw is to come). What a wallet that asked before holds is read from its own Citizen on the chain, never taken from the page
+  (`routes/relay.mjs` `reserveVillage`):
   - the program's mark of a village it had: 429 `SponsorVillageUsed` (one that holds a village now is not asking for its first);
   - a request that waits for its draw: 503 `RelayPending`, `Retry-After: 60`;
   - nothing: the request goes, if the finalized record says the same, read from a node that is past the last block of every
@@ -121,9 +123,11 @@ With `--sponsor-first-village` (env `FRONTIER_SPONSOR_FIRST_VILLAGE=1`; refused 
 - **The rent is paid once.** After a lost draw the rent stays in the player's Citizen (`TICKET_ESCROW`), and the next FileTicket
   uses it: that request costs the operator the fee alone. A PlaceHome would pay a second rent beside it, so while a rent that
   this relay paid lies there it is refused before anything is reserved: 409 `UseFileTicket` (ask with a FileTicket: the
-  program takes one for every heartland place that a PlaceHome may have). Whoever was pushed out within the draw (`DISPLACE`)
-  has no rent to use: the program returned it to the pool payer at once. What lies in a Citizen goes back to who paid it when
-  the season is over (`CloseCitizen`), never to the player.
+  program takes one for every heartland place that a PlaceHome may have). Who has no request left hears `SponsorVillageUsed`
+  for either of the two. Whoever was pushed out within the draw (`DISPLACE`) has no rent to use: the program returned it to
+  the pool payer at once. What still lies in a Citizen when the season is over goes to the account the Citizen names for it
+  (`CloseCitizen`): the pool payer, as long as nobody else paid. Do not count on that for a player who also spends SOL of their
+  own: there it can go to the player, one rent a wallet at most (the same without further requests).
 - What a further request costs, two signatures each, at the relay's model rent (5,080 lamports a byte): **10,000 lamports**
   after a lost draw; 7,162,640 after a failed transaction (that one had cost its fee only) or after being pushed out (the first
   rent is back). The day's book counts the second kind in full, and so does the relay's own quota of a Citizen and game day
@@ -182,6 +186,8 @@ cannot use up what others are waiting for. No cap number changes.
   one place is free. The same for who asks again on the day of the Join (§2a): no room is kept for that, and its network's share
   does not hold it up. It does wait for the rooms of others behind the same address: they get their first villages of the
   network's `--sponsor-join-per-ip` before it takes one more (`SponsorVillageIpLimit`; `retryAt`: when the last such room ends).
+  It cannot wait for somebody who joins behind that address later. The room kept for that player is one of the day's places, not
+  one of the network's first villages: when further requests have used those up, the player waits for the operator's midnight.
 - **Acts and marches** follow the same rule: when the acts go too fast, a player's give way to those who had fewer, and a
   provider's to other networks. A march can fund an escrow hundreds of times an act's fee: when the SOL goes too fast, all
   marches together take no more of it than they leave.

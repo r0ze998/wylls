@@ -999,6 +999,25 @@ test('a further request that never landed is taken back like the first; what the
   assert.deepEqual(Object.values(r.onFile().relayPending).filter(a => a.signature === r.world.sent[1]).map(a => [a.outcome, a.gaveBack, 'sponsored' in a]), [['expired', false, false]]);
 });
 
+test('who has no request left hears "used" for a village at once too, not how to send another request; but first what became of the last one is looked at, for one that never landed leaves it', async t => {
+  /** The wallet has sent all its `times` requests. It lost every draw but the last one's, which has not landed yet; the rent of the first lies in its record. */
+  const sentAll = async (times, caps) => { const r = newcomer(t, OTHERS(), caps); for (let i = 0; i < times; i++) { if (i) became(LOST_DRAW)(r); await r.ask(i); } return r; };
+  for (const [times, caps] of [[3, {}], [1, { sponsorVillageTries: 1 }]]) {
+    // that one is lost too: used, whatever it asks for, and no node is asked for its record
+    const r = await sentAll(times, caps); became(LOST_DRAW)(r); r.world.reads.length = 0;
+    const all = r.book(); for (const press of [r.home, r.ask, r.home]) await assert.rejects(press(times), e => usedUp(e) && e.extra.tries === times, `after ${times}`);
+    assert.deepEqual([r.world.sent.length, r.world.reads, r.book()], [times, [], all]);
+    // that one is not decided yet: it waits for it, and is not sent away
+    const open = await sentAll(times, caps), one = open.book();
+    for (const press of [open.home, open.ask]) await assert.rejects(press(times), e => waits(15)(e) && e.extra.signature === open.world.sent.at(-1), `after ${times}, the last one open`);
+    assert.deepEqual([open.world.sent.length, open.book()], [times, one]);
+    // and that one never landed: it is no request, so there is one left. With the rent there the way to use it is said now, and it goes
+    open.world.height += 151;
+    if (times > 1) { await assert.rejects(open.home(times), refused('UseFileTicket', 409)); assert.deepEqual([open.world.sent.length, open.tries().wallets], [times, { [WALLET]: times - 1 }]); await open.ask(times); } else await open.home(times);
+    assert.deepEqual([open.world.sent.length, open.book()], [times + 1, one], `after ${times}, the last one never landed`);
+  }
+});
+
 test('a further request and its count are ONE write: whenever the gateway dies or the disk is full, no request is forgotten and none is counted that did not leave', async t => {
   const first = newcomer(t); await first.ask(0); became(LOST_DRAW)(first); await settleOpenSends(first.ctx, DAY_1);
   const start = first.onFile(), count = f => f.sponsorVillageTries?.wallets[WALLET] ?? 1, records = f => Object.keys(f.relayPending).length;

@@ -325,6 +325,8 @@ async function reserveVillage(ctx, order, citizen, refuse) {
   const book = ctx.joinSponsor, seen = villageOf(citizen);
   let paid = book.villagesPaid(order), again;
   if ((paid.wallet || paid.guest) && await settleOwnSend(ctx, order)) paid = book.villagesPaid(order);
+  // (not before that: a request that never landed is none. Who has none left is not told how to send one; the book says "used")
+  if (paid.wallet < book.villageTries) refuse(citizen);
   if (paid.wallet && seen !== 'had') {
     if (seen === 'asked') throw notYet('the request sent before waits for its draw', DRAW_RETRY_SECS);
     if (paid.wallet < book.villageTries) {
@@ -750,7 +752,6 @@ export async function withVillageSponsor(ctx, req, { b, tx, shape, first }, run)
     if (shape.tag !== PLACE_HOME_TAG || villageOf(c) !== 'none' || !rentThere(ctx, c)) return;
     throw new RouteError(409, 'first village refused: the rent this relay paid for an earlier request lies in the player\'s record, and only a request (FileTicket) can use it; nothing was sent', 'UseFileTicket');
   };
-  refuseSecondRent(first.citizen);
   const season = await ctx.chain.season();
   const fee = feeOf(shape);
   // The drain guard's allowance is the MODEL rent of a Holding (PlaceHome), or its shortfall over the Citizen's ticket
