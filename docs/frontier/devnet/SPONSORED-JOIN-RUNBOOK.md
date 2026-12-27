@@ -180,7 +180,8 @@ cannot use up what others are waiting for. No cap number changes.
 - **A Join is taken only with room for its first village** (one more of the count, and its SOL), so that whoever joins can place
   it too. The room is that player's for 10 minutes, then anybody's again. A player who takes longer still places the village while
   one place is free. The same for who asks again on the day of the Join (§2a): no room is kept for that, and its network's share
-  does not hold it up.
+  does not hold it up. It does wait for the rooms of others behind the same address: they get their first villages of the
+  network's `--sponsor-join-per-ip` before it takes one more (`SponsorVillageIpLimit`; `retryAt`: when the last such room ends).
 - **Acts and marches** follow the same rule: when the acts go too fast, a player's give way to those who had fewer, and a
   provider's to other networks. A march can fund an escrow hundreds of times an act's fee: when the SOL goes too fast, all
   marches together take no more of it than they leave.

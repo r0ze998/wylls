@@ -443,7 +443,7 @@ export class JoinSponsorBook {
   rooms(L, done, s) {
     if (!this.limits.shares) return [];
     return [...Object.entries(L.rooms ?? {}), ...this.held.rooms]
-      .filter(([w, r]) => r.until > s && !Object.hasOwn(done.wallets, w) && !this.held.village.wallets.has(w)).map(([wallet, r]) => ({ wallet, group: tagsOf.get(r)?.provider }));
+      .filter(([w, r]) => r.until > s && !Object.hasOwn(done.wallets, w) && !this.held.village.wallets.has(w)).map(([wallet, r]) => ({ wallet, group: tagsOf.get(r)?.provider, network: tagsOf.get(r)?.network }));
   }
 
   refuse(status, code, message, extra = {}, who = {}) {
@@ -481,7 +481,10 @@ export class JoinSponsorBook {
     const paid = V ? this.villagesPaid({ wallet, guest }) : null, proven = V && paid.wallet > 0 && again === paid.wallet;
     if (V ? hv.wallets.has(wallet) || (paid.wallet > 0 && !proven) : n(L.wallets, h.wallets, wallet) + 1 > lim.perWallet) return 'wallet';
     if (V && paid.wallet >= this.villageTries) return 'tries';
-    if (tag !== null && (V ? n(L.villages.ips, hv.ips, tag) : n(L.ips, h.ips, tag)) + 1 > lim.perIp) return 'ip';
+    // (a further request leaves the network's villages of the day to those behind the same address who have just joined and
+    //  have not asked yet: for as long as their room is kept)
+    const awaited = proven ? rooms.filter(r => r.network === tag).length : 0;
+    if (tag !== null && (V ? n(L.villages.ips, hv.ips, tag) + awaited : n(L.ips, h.ips, tag)) + 1 > lim.perIp) return 'ip';
     if (guest && (V ? hv.guests.has(guest) || (paid.guest > 0 && !(proven && paid.guest < this.villageTries)) : n(L.guests, h.guests, guest) + 1 > lim.perGuest)) return 'guest';
     // (whoever was let in to join today is let in for the village too, also after its ten minutes: that Join was asked for both)
     if (!lim.shares || !shares.length || own || (V && Object.hasOwn(L.wallets, wallet))) return null;
@@ -524,7 +527,7 @@ export class JoinSponsorBook {
     }
     // (the room for its village: a Join makes one, a first village uses its wallet's up)
     const room = !lim.shares || !lim.firstVillage ? undefined : V ? L.rooms?.[wallet] : { until: s + VILLAGE_ROOM_SECS };
-    if (!V && room) tagsOf.set(room, { provider: shares[1] });
+    if (!V && room) tagsOf.set(room, { provider: shares[1], network: tag ?? undefined });
     const maps = V ? h.village : h;
     const hold = d => {
       h.count += d; h.lamports += d * worst; bump(maps.wallets, wallet, d); bump(maps.ips, tag, d); bump(maps.guests, guest, d); for (const x of shares) bump(h.groups, x, d);

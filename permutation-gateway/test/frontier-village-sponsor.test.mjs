@@ -5,7 +5,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DEVNET_WORST, giveBack, giveOldVillageBack, JoinSponsorBook, SPONSOR_VILLAGE_CODES, sponsorJoinConfigProblems, sponsorJoinLimits } from '../src/frontier/join-sponsor.mjs';
+import { DEVNET_WORST, giveBack, giveOldVillageBack, JoinSponsorBook, SPONSOR_VILLAGE_CODES, sponsorJoinConfigProblems, sponsorJoinLimits, VILLAGE_ROOM_SECS } from '../src/frontier/join-sponsor.mjs';
 import { checkFrontierConfig, loadFrontierConfig, validateRelayRecords } from '../src/frontier/config.mjs';
 import { clusterCitizenRentExtra, clusterHoldingRentExtra, firstVillageOf, relayRoutes } from '../src/frontier/routes/relay.mjs';
 import { CITIZEN_RENT, HOLDING_RENT } from '../src/frontier/shapes.mjs';
@@ -209,6 +209,25 @@ test('a further request that cannot be written, or never landed, leaves the numb
   // a village sent before receipts were kept: only what is certain
   const old = { sponsorVillageDone: { wallets: { [W1]: '2026-12-05' }, guests: { [W1]: '2026-12-06' } }, sponsorVillageTries: { wallets: { [W1]: 2 }, guests: { [W1]: 2 } } };
   giveOldVillageBack(old, W1); assert.deepEqual(old, { sponsorVillageDone: { wallets: { [W1]: '2026-12-05' }, guests: { [W1]: '2026-12-06' } }, sponsorVillageTries: { wallets: {}, guests: { [W1]: 2 } } });
+});
+
+test('a further request leaves the network\'s first villages of the day to those behind the same address who have just joined and have not asked: ten minutes, and the refusal names the end', () => {
+  let at = T0; const IP = '198.51.100.7', shares = { from: 50, perNetwork: 1 };
+  const { b, store } = book({ limits: { dailyCount: 500, dailyLamports: 1_000_000_000_000, perIp: 3, shares }, now: () => at }), join = (wallet, ip = IP) => b.reserve({ wallet, ip, worstLamports: 1 }), ask = (wallet, again, ip = IP) => b.reserve({ kind: 'village', wallet, ip, worstLamports: 1, again });
+  for (const w of ['A', 'B', 'C']) join(w).commit();
+  join('D', '203.0.113.9').commit();   // (of another network: its village takes nothing from this one)
+  ask('A').commit();
+  const ends = Math.floor(T0 / 1000) + VILLAGE_ROOM_SECS;
+  assert.deepEqual(refusal(() => ask('A', 1)), [429, 'SponsorVillageIpLimit', { retryAt: ends }], 'one used, two waited for');
+  ask('A', 1, '192.0.2.4').release();   // (another network has nobody to wait for)
+  ask('B').commit(); ask('C').commit();
+  assert.equal(refusal(() => ask('A', 1))[1], 'SponsorVillageIpLimit', 'three used');
+  assert.equal(store.state.sponsorJoin.villages.count, 3);
+  // B never asks: after its ten minutes the place is anybody's, and A's further request takes it
+  at += 86_400_000; const E = 'E', F = 'F'; join(E).commit(); join(F).commit(); ask(E).commit();
+  ask(E, 1).commit();   // (one used, one waited for, one free)
+  assert.equal(refusal(() => ask(E, 2))[1], 'SponsorVillageIpLimit', 'the last one is F\'s');
+  at += VILLAGE_ROOM_SECS * 1000; ask(E, 2).commit();
 });
 
 test('per network per day: the first villages\' own count beside the Joins\'', () => {
