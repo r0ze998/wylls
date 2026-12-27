@@ -277,13 +277,14 @@ test('a restart: an act is written down before its bytes leave, so the same byte
 // that browser stood still. `expired` lets the player order again, and pay again: it is said only when the lost one can never
 // land any more. The blockhash here is of the block at slot 90 and good up to block 300, which is the one at slot 240 when no
 // slot is skipped.
-const LANDED = { slot: 241, confirmationStatus: 'confirmed', err: null }, LATE = { slot: 90, confirmationStatus: 'finalized', err: null };
-/** An order sent (the player's own request for a village, or an act the operator pays for), and nodes that answer as `say` tells them: `sig` one [slot, what it knows of the order, of the block's others] a look (the last one stays), `final` [slot, height] of the newest final block, `block` the others, `parents` those of the blocks before it. Every question is 10 s after the last one. */
+const LANDED = { slot: 241, confirmationStatus: 'confirmed', err: null }, LATE = { slot: 90, confirmationStatus: 'finalized', err: null }, AFTER = { ...LATE, slot: 241 };
+/** An order sent (the player's own request for a village, or an act the operator pays for), and nodes that answer as `say` tells them: `sig` one [slot, what it knows of the order, of the block's others, of those of the first block too late] a look (the last one stays), `not` the one of them it does not know, `final` [slot, height] of the newest final block, `block` the others, `parents` those of the blocks before it, `after` those of the blocks too late, `list` the slots from the block on. Every question is 10 s after the last one. */
 async function sentAndLost(kind, { handedOut = true } = {}) {
   const own = kind === 'own' ? ownWallet() : null, asked = [], say = {}, clock = { t: NOW };
   const node = next => async (m, p, o) => {
-    const reads = { [STATUS]: () => { const [slot, s, other = null] = say.sig.length > 1 ? say.sig.shift() : say.sig[0]; return { context: { slot }, value: p[0].map((_, i) => (i === 0 ? s : i === p[0].length - 1 ? other : null)) }; },
-      [FINAL]: () => ({ context: { slot: say.final[0] }, value: { blockhash: WALLET, lastValidBlockHeight: say.final[1] + 150 } }), [BLOCK]: () => ({ parentSlot: p[0] - 2, signatures: p[0] === 90 ? say.block : say.parents[(88 - p[0]) / 2] ?? [] }) };
+    const reads = { [STATUS]: () => { const [slot, s, other = null, after = null] = say.sig.length > 1 ? say.sig.shift() : say.sig[0]; return { context: { slot }, value: p[0].map((x, i) => (i === 0 ? s : x === say.not ? null : x[0] === 'z' ? after : other)) }; },
+      [LIST]: () => say.list,
+      [FINAL]: () => ({ context: { slot: say.final[0] }, value: { blockhash: WALLET, lastValidBlockHeight: say.final[1] + 150 } }), [BLOCK]: () => ({ parentSlot: p[0] - 2, blockHeight: p[0] + 60, signatures: p[0] === 90 ? say.block : p[0] > 90 ? say.after[p[0] - 241] ?? [] : say.parents[(88 - p[0]) / 2] ?? [] }) };
     if (own && m === 'getMultipleAccounts') return { result: { context: { slot: 91 }, value: own.rows.slice(0, p[0].length) } };
     const name = m === FINAL && p[0].commitment !== 'finalized' ? null : m;
     if (!Object.hasOwn(reads, name)) return next(m, p, o);
@@ -297,7 +298,7 @@ async function sentAndLost(kind, { handedOut = true } = {}) {
   const { signature } = await post(flow); assert.equal(h.sent.length, 1);
   /** What the route says, as the page asks for it. */
   const ask = async (over = {}, f = flow, after = 10_000) => {
-    Object.assign(say, { sig: [[95, null]], final: [63, 123], block: ['a', 'b', 'c'], parents: [], down: {} }, over); say.sig = [...say.sig]; asked.length = 0; clock.t += after;
+    Object.assign(say, { sig: [[95, null]], final: [63, 123], block: ['a', 'b', 'c'], parents: [], not: null, after: [['z1', 'z2']], list: Array.from({ length: 155 }, (_, i) => 90 + i), down: {} }, over); say.sig = [...say.sig]; asked.length = 0; clock.t += after;
     const r = await devnetPlayRoutes[DEVNET_ACT_ROUTES.status]({ devnetPlay: f }, { json: async () => ({ schema: DEVNET_ACT_STATUS_SCHEMA, signature }), surface: 'public', ip: '203.0.113.5' });
     assert.equal(r.status, 200); return r.body;
   };
@@ -305,8 +306,8 @@ async function sentAndLost(kind, { handedOut = true } = {}) {
   const next = (store = restarted(h.store)) => { const n = chain({ store, now: () => clock.t }); return n.flowWith(node(n.rpc)); };
   return { ...h, flow, post, ask, asked, next, signature, reads: () => asked.map(a => a[0]) };
 }
-const STATUS = 'getSignatureStatuses', FINAL = 'getLatestBlockhash', BLOCK = 'getBlock';
-const GONE = { sig: [[273, null]], final: [241, 301] }, GONE_LONG_AGO = { sig: [[9_000, null], [9_000, null, LATE]], final: [8_960, 8_000] };
+const STATUS = 'getSignatureStatuses', FINAL = 'getLatestBlockhash', BLOCK = 'getBlock', LIST = 'getBlocksWithLimit', LATE_READS = [STATUS, FINAL, BLOCK, LIST, BLOCK, STATUS];
+const GONE = { sig: [[273, null]], final: [241, 301] }, GONE_LONG_AGO = { sig: [[9_000, null], [9_000, null, LATE, AFTER]], final: [8_960, 8_000] };
 
 test('an order that never reached the chain: `expired` once it can never land any more, never before; also from the next gateway, over the saved file', async () => {
   for (const kind of ['own', 'operator']) for (const again of [false, true]) {
@@ -319,22 +320,34 @@ test('an order that never reached the chain: `expired` once it can never land an
       ['it failed on the chain', { ...GONE, sig: [[273, { ...LANDED, err: { InstructionError: [2, { Custom: 1 }] } }]] }, 'failed', [STATUS]],
       ['a node that is behind the final block, or may stand on a side branch', { ...GONE, sig: [[272, null]] }, 'pending', [STATUS, FINAL]],
       ['the last slot at which every node still knows it', { sig: [[390, null]], final: [358, 418] }, 'expired', [STATUS, FINAL]],
-      ['one more, and that answer does not show that it goes back so far', { sig: [[391, null]], final: [358, 418] }, 'pending', [STATUS, FINAL, BLOCK, STATUS]],
-      ['long ago, and a node that has forgotten', { ...GONE_LONG_AGO, sig: [[9_000, null]] }, 'pending', [STATUS, FINAL, BLOCK, STATUS]],
-      ['long ago, and what it knows is of another block', { ...GONE_LONG_AGO, sig: [[9_000, null], [9_000, null, { ...LATE, slot: 91 }]] }, 'pending', [STATUS, FINAL, BLOCK, STATUS]],
-      ['long ago, and the block had nothing else in it: one before it does', { ...GONE_LONG_AGO, sig: [[9_000, null], [9_000, null, { ...LATE, slot: 86 }]], block: [], parents: [[], ['x', 'y']] }, 'expired', [STATUS, FINAL, BLOCK, BLOCK, BLOCK, STATUS]],
-      ['the same, and the node does not know those', { ...GONE_LONG_AGO, sig: [[9_000, null], [9_000, null, null]], block: [], parents: [['x', 'y']] }, 'pending', [STATUS, FINAL, BLOCK, BLOCK, STATUS]],
+      ['one more, and what it knows of back then could be from its short memory', { sig: [[391, null]], final: [358, 418] }, 'pending', [STATUS, FINAL]],
+      ['the last slot at which it could', { ...GONE_LONG_AGO, final: [8_960, 700] }, 'pending', [STATUS, FINAL]],
+      ['and the first at which it is from its history', { ...GONE_LONG_AGO, final: [8_960, 701] }, 'expired', LATE_READS],
+      ['the last look is answered by a node that is not so far', { ...GONE_LONG_AGO, sig: [[9_000, null], [8_000, null, LATE, AFTER]] }, 'pending', LATE_READS],
+      ['long ago, and it does not know ONE of that block', { ...GONE_LONG_AGO, not: 'b' }, 'pending', LATE_READS],
+      ['long ago, and it does not know ONE of the first block too late', { ...GONE_LONG_AGO, not: 'z1' }, 'pending', LATE_READS],
+      ['long ago, and a node that has forgotten', { ...GONE_LONG_AGO, sig: [[9_000, null]] }, 'pending', LATE_READS],
+      ['long ago, and a node that lost what came after that block', { ...GONE_LONG_AGO, sig: [[9_000, null], [9_000, null, LATE]] }, 'pending', LATE_READS],
+      ['long ago, and a node that knows only what came later', { ...GONE_LONG_AGO, sig: [[9_000, null], [9_000, null, null, AFTER]] }, 'pending', LATE_READS],
+      ['long ago, and the list of blocks has a hole: the 152nd in it is a later one', { ...GONE_LONG_AGO, list: Array.from({ length: 155 }, (_, i) => (i < 20 ? 90 + i : 91 + i)), after: [[], ['z']] }, 'pending', [STATUS, FINAL, BLOCK, LIST, BLOCK]],
+      ['long ago, and the list ends before it', { ...GONE_LONG_AGO, list: Array.from({ length: 151 }, (_, i) => 90 + i) }, 'pending', [STATUS, FINAL, BLOCK, LIST]],
+      ['long ago, and the first block too late had nothing in it: the next one has', { ...GONE_LONG_AGO, sig: [[9_000, null], [9_000, null, LATE, { ...AFTER, slot: 242 }]], after: [[], ['z']] }, 'expired', [STATUS, FINAL, BLOCK, LIST, BLOCK, BLOCK, STATUS]],
+      ['long ago, and four of them in a row had nothing', { ...GONE_LONG_AGO, after: [] }, 'pending', [STATUS, FINAL, BLOCK, LIST, BLOCK, BLOCK, BLOCK, BLOCK]],
+      ['long ago, and what it knows is of another block', { ...GONE_LONG_AGO, sig: [[9_000, null], [9_000, null, { ...LATE, slot: 91 }, AFTER]] }, 'pending', LATE_READS],
+      ['long ago, and the block had nothing else in it: one before it does', { ...GONE_LONG_AGO, sig: [[9_000, null], [9_000, null, { ...LATE, slot: 86 }, AFTER]], block: [], parents: [[], ['x', 'y']] }, 'expired', [STATUS, FINAL, BLOCK, BLOCK, BLOCK, LIST, BLOCK, STATUS]],
+      ['the same, and the node does not know those', { ...GONE_LONG_AGO, sig: [[9_000, null], [9_000, null, null, AFTER]], block: [], parents: [['x', 'y']] }, 'pending', [STATUS, FINAL, BLOCK, BLOCK, LIST, BLOCK, STATUS]],
       ['long ago, and four blocks in a row had nothing in them', { ...GONE_LONG_AGO, block: [], parents: [[], [], [], ['x']] }, 'pending', [STATUS, FINAL, BLOCK, BLOCK, BLOCK, BLOCK]],
-      ['long ago, and the last look is answered by a node that is behind', { ...GONE_LONG_AGO, sig: [[9_000, null], [8_991, null, LATE]] }, 'pending', [STATUS, FINAL, BLOCK, STATUS]],
-      ['long ago, and it landed', { ...GONE_LONG_AGO, sig: [[9_000, null], [9_000, LANDED, LATE]] }, 'confirmed', [STATUS, FINAL, BLOCK, STATUS]],
-      ['long ago', GONE_LONG_AGO, 'expired', [STATUS, FINAL, BLOCK, STATUS]],
+      ['long ago, and the last look is answered by a node that is behind', { ...GONE_LONG_AGO, sig: [[9_000, null], [8_991, null, LATE, AFTER]] }, 'pending', LATE_READS],
+      ['long ago, and it landed', { ...GONE_LONG_AGO, sig: [[9_000, null], [9_000, LANDED, LATE, AFTER]] }, 'confirmed', LATE_READS],
+      ['long ago', GONE_LONG_AGO, 'expired', LATE_READS],
       ['nobody can have it, now or later', GONE, 'expired', [STATUS, FINAL]],
     ]) {
       const h = await sentAndLost(kind), flow = again ? h.next() : h.flow, name = `${kind}${again ? ', after a restart' : ''}: ${what}`;
       const answer = await h.ask(say, flow);
       assert.equal(answer.status, want, name); assert.deepEqual(h.reads(), reads, name);
       for (const [i, p] of h.asked.filter(a => a[0] === FINAL).map(a => a[1]).entries()) assert.deepEqual([i, p], [0, [{ commitment: 'finalized' }]]);
-      for (const [i, p] of h.asked.filter(a => a[0] === BLOCK).map(a => a[1]).entries()) assert.deepEqual(p, [90 - 2 * i, { transactionDetails: 'signatures', rewards: false, maxSupportedTransactionVersion: 0, commitment: 'finalized' }]);
+      for (const [i, p] of h.asked.filter(a => a[0] === BLOCK && a[1][0] <= 90).map(a => a[1]).entries()) assert.deepEqual(p, [90 - 2 * i, { transactionDetails: 'signatures', rewards: false, maxSupportedTransactionVersion: 0, commitment: 'finalized' }]);
+      for (const [, p] of h.asked.filter(a => a[0] === LIST)) assert.deepEqual(p, [90, 155, { commitment: 'finalized' }]);
       if (want !== 'expired') continue;
       assert.deepEqual(answer, { signature: h.signature, status: 'expired', context_slot: say.sig.at(-1)[0] }, 'the march\'s own answer (marchStatus)');
       assert.deepEqual([await h.ask({}, flow), h.reads()], [answer, []], 'that is for good: the chain is not asked again');
@@ -343,17 +356,26 @@ test('an order that never reached the chain: `expired` once it can never land an
   }
 });
 
+test('an order that never reached the chain, asked about in time and again later: the later proof stands on the later final block', async () => {
+  for (const kind of ['own', 'operator']) {
+    // (a node that is between the two may know the block that is too late from its short memory, and have lost the ones before)
+    const h = await sentAndLost(kind); assert.equal((await h.ask({ ...GONE, sig: [[272, null]] })).status, 'pending');
+    assert.equal((await h.ask({ ...GONE_LONG_AGO, sig: [[9_000, null], [8_000, null, LATE, AFTER]] })).status, 'pending'); assert.deepEqual(h.reads(), LATE_READS);
+    assert.equal((await h.ask(GONE_LONG_AGO)).status, 'expired'); assert.deepEqual(h.reads(), [STATUS, STATUS]);
+  }
+});
+
 test('an order that never reached the chain: a read that fails, is late or makes no sense leaves it `pending`; one time to wait for all of them', async () => {
   const bad = [() => { throw new Error('429'); }, () => { throw Object.assign(new Error('busy'), { code: 'RpcBusy', retryInMs: 2_000 }); }, () => ({ error: { code: -32601, message: 'Method not found' } }), () => null, () => ({ result: null }), () => ({ result: 0 }),
     () => ({ result: { context: { slot: '9000' }, value: { lastValidBlockHeight: 9_000 } } }), () => ({ result: { context: { slot: 9_000 }, value: { lastValidBlockHeight: '9000' } } }), () => ({ result: { context: { slot: 9_000 }, value: [null, LATE] } }), () => ({ result: { signatures: [7] } }), () => ({ result: { signatures: [] } }), () => ({ result: { signatures: [], parentSlot: 90 } })];
   for (const kind of ['own', 'operator']) {
     const h = await sentAndLost(kind);
-    for (const read of [FINAL, BLOCK, STATUS]) for (const [i, down] of bad.entries()) {
+    for (const [k, read] of [FINAL, BLOCK, LIST, BLOCK, STATUS].entries()) for (const [i, down] of bad.entries()) {   // (the second block: the one too late, once the first is known)
       const answer = await h.ask({ ...GONE_LONG_AGO, down: { [read === STATUS ? `${STATUS} 2` : `${read} 1`]: down } });
-      assert.deepEqual(answer, { signature: h.signature, status: 'pending', context_slot: 9_000 }, `${kind}, ${read}, ${i}`);
+      assert.deepEqual(answer, { signature: h.signature, status: 'pending', context_slot: 9_000 }, `${kind}, ${k} ${read}, ${i}`);
     }
-    for (const down of bad.slice(0, 7)) await assert.rejects(h.ask({ ...GONE, down: { [`${STATUS} 1`]: down } }), e => e.status === 503 && e.code === 'LocalActRpcUnavailable');   // (as before: no answer at all)
-    const all = await sentAndLost(kind); assert.equal((await all.ask(GONE_LONG_AGO)).status, 'expired'); assert.equal(all.asked.length, 4);
+    for (const down of [...bad.slice(0, 7), bad[8]]) await assert.rejects(h.ask({ ...GONE, down: { [`${STATUS} 1`]: down } }), e => e.status === 503 && e.code === 'LocalActRpcUnavailable');   // (as before: no answer at all)
+    const all = await sentAndLost(kind); assert.equal((await all.ask(GONE_LONG_AGO)).status, 'expired'); assert.equal(all.asked.length, 6);
     assert.equal(new Set(all.asked.map(([, , o]) => o.deadline)).size, 1); assert.deepEqual(new Set(all.asked.map(([, , o]) => o.priority)), new Set([2]));
   }
 });
@@ -366,14 +388,14 @@ test('an order that never reached the chain: who asks again and again, or many a
     for (const [after, reads] of [[1_499, [STATUS]], [1, [STATUS, FINAL]]]) { await h.ask(soon, h.flow, after); assert.deepEqual(h.reads(), reads); }
     await h.ask({ ...GONE, sig: [[272, null]] }); await h.ask({ ...GONE, sig: [[272, null]] }); assert.deepEqual(h.reads(), [STATUS]);
     assert.equal((await h.ask({ ...GONE, final: [0, 0] })).status, 'expired'); assert.deepEqual(h.reads(), [STATUS]);
-    // (one that nobody can prove, because the node has no history: the two dear reads once in 10 s, and the block only until it is known)
+    // (one that nobody can prove, because the node has no history: the second look once in 10 s, and the blocks only until they are known)
     const old = await sentAndLost(kind), forgot = { ...GONE_LONG_AGO, sig: [[9_000, null]] };
-    await Promise.all(Array.from({ length: 40 }, (_, i) => old.ask(forgot, old.flow, i ? 0 : 10_000))); assert.deepEqual([old.reads().filter(m => m === BLOCK).length, old.reads().filter(m => m === STATUS).length], [1, 41]);
+    await Promise.all(Array.from({ length: 40 }, (_, i) => old.ask(forgot, old.flow, i ? 0 : 10_000))); assert.deepEqual([old.reads().filter(m => m === BLOCK).length, old.reads().filter(m => m === LIST).length, old.reads().filter(m => m === STATUS).length], [2, 1, 41]);
     for (const [after, reads] of [[9_999, [STATUS]], [1, [STATUS, STATUS]], [5_000, [STATUS]]]) { assert.equal((await old.ask(forgot, old.flow, after)).status, 'pending'); assert.deepEqual(old.reads(), reads); }
     assert.equal((await old.ask(GONE_LONG_AGO)).status, 'expired');
     // (of a block with many transactions, 20 from all over it: not every archive keeps the votes that most of them are)
     const big = await sentAndLost(kind); assert.equal((await big.ask({ ...GONE_LONG_AGO, block: Array.from({ length: 1_999 }, (_, i) => `t${i}`) })).status, 'expired');
-    assert.deepEqual(big.asked.at(-1)[1][0], [big.signature, ...Array.from({ length: 20 }, (_, i) => `t${i * 100}`)]);
+    assert.deepEqual(big.asked.at(-1)[1][0], [big.signature, ...Array.from({ length: 20 }, (_, i) => `t${i * 100}`), 'z1', 'z2']);
   }
 });
 

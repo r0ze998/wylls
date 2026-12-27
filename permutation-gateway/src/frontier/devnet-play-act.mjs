@@ -242,10 +242,13 @@ export const DEVNET_ORDER_WAIT_MS = 18_000;
 export const DEVNET_READ_WAIT_MS = 12_000;
 /** A blockhash is good for this many blocks after its own. */
 const BLOCKHASH_BLOCKS = 150;
-/** Side branches are shorter than this: a node whose newest block is that many slots past a final one stands on it. */
+/** Side branches are shorter than this while the network is whole: a node whose newest block is that many slots past a final one
+ *  stands on it. (Not so for a node cut off with a minority of the network for longer: nothing here notices that.) */
 const FINAL_SLOTS = 32;
 /** What landed in its last 300 blocks every node knows (Solana's MAX_RECENT_BLOCKHASHES); what is older, only one that keeps it. */
 const KNOWN_SLOTS = 300;
+/** And once a final block is this many past them, no node has those blocks in that short memory any more: who knows them has them in its history. */
+const OLD_BLOCKS = 400;
 /** An act older than that which could not be proven lost: how long until `status` tries again (it takes reads that nobody shares). */
 const LATE_PROOF_MS = 10_000;
 /** How long a display read that has a kept good answer waits for a newer one. */
@@ -427,8 +430,8 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
   /** What `status` needs to prove that an act never landed: the slot its blockhash is of, and the height of the last block it is good
    *  for. Kept with the act (play-sent.mjs), so the next gateway can prove it too. Nothing for a blockhash not handed out here. */
   const lifeOf = hash => ({ ...handed.get(hash) });
-  /** A sent act → how far its proof is (`status`): `{past: the slot of a final block past its last one, from, others: transactions of
-   *  the block at slot `from`, next: not tried again before that, gone: the slot of the answer that proved it}`. */
+  /** A sent act → how far its proof is (`status`): `{past, old: the slot of a final block past its last one, and of one OLD_BLOCKS past
+   *  that, before, after: the blocks around those it could be in (`blockAt`), next: not tried again before that, gone: the slot of the answer that proved it}`. */
   const proofs = new WeakMap();
   const finalShare = shared(DEVNET_BLOCKHASH_SHARE_MS);
   /** The cluster's newest final block → `{slot, height}` (one read for everybody who asks, as `latestBlockhash`). */
@@ -437,6 +440,12 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
     if (!Number.isSafeInteger(slot) || slot < 0 || !Number.isSafeInteger(lastValid)) fail('LocalActRpcUnavailable');
     return Object.freeze({ slot, height: lastValid - BLOCKHASH_BLOCKS });
   });
+  /** The final block at `slot` → its height, the slot of the one before it, and up to 20 of its transactions, from all over it. */
+  const blockAt = async (slot, wait) => {
+    const block = (await ask('getBlock', [slot, { transactionDetails: 'signatures', rewards: false, maxSupportedTransactionVersion: 0, commitment: 'finalized' }], wait)).result, all = block?.signatures;
+    if (!Array.isArray(all) || !all.every(x => typeof x === 'string')) fail('LocalActRpcUnavailable');
+    return Object.freeze({ slot, height: block.blockHeight, parent: block.parentSlot, some: all.filter((_, i) => i % Math.ceil(all.length / 20) === 0) });
+  };
   const rentPreviewLastGood = lastGood(DEVNET_RENT_STALE_MS);
   const blockhashAnswer = bh => ({ hash: bh.hash, last_valid_block_height: String(bh.lastValid), context_slot: String(bh.slot) });
   const rentShares = new Map();   // bytes → shared read (a handful of fixed sizes)
@@ -880,10 +889,12 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
      * The chain's word on an act this gateway sent. One that nobody knows is `pending` until it is proven that it can never land:
      * then `expired`, the march's own answer (marchStatus), and the page lets the player order, and pay, again. Any question may be
      * answered by another node, so the proof is ONE answer that does not know the act although it would have to:
-     *   - it is FINAL_SLOTS or more past a final block (`past`) that is itself past the last block the act was good for: no later
-     *     block takes it, and every earlier one is below that answer;
-     *   - it has not forgotten what landed back then: up to KNOWN_SLOTS no node has; later it shows that by knowing one of `others`,
-     *     transactions of the very block the act's blockhash is of (or, when that has none, of the nearest one before it).
+     *   - it is FINAL_SLOTS or more past a final block that is itself past the last block the act was good for: no later block takes
+     *     it, and every earlier one is below that answer;
+     *   - it has not forgotten what landed back then: up to KNOWN_SLOTS no node has; later it shows that by knowing every transaction
+     *     it is asked for beside the act, of the block the act's blockhash is of (`before`) AND of the first block too late for the
+     *     act (`after`): what it could be in lies between them. Its short memory shows nothing of that, so not before a final block is
+     *     OLD_BLOCKS past the act's last one. (Nor does a block without transactions: then the nearest one further out, four at most.)
      * Whatever leaves this open stays `pending`: a node that is behind or forgets, a read that fails, an act without `lifeOf`.
      */
     async status(body) {
@@ -893,11 +904,12 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       const expired = () => ({ signature: body.signature, status: 'expired', context_slot: proof.gone });
       proofs.set(entry, proof);
       if (proof.gone !== undefined) return expired();
-      const look = async (others = []) => {
-        const r = await ask('getSignatureStatuses', [[body.signature, ...others], { searchTransactionHistory: true }], wait);
+      const look = async (...ends) => {
+        const beside = ends.flatMap(b => b.some.map(signature => ({ signature, slot: b.slot })));
+        const r = await ask('getSignatureStatuses', [[body.signature, ...beside.map(o => o.signature)], { searchTransactionHistory: true }], wait);
         const value = r.result?.value, slot = r.result?.context?.slot;
-        if (!Number.isSafeInteger(slot) || slot < 0 || !Array.isArray(value) || value.length !== 1 + others.length) fail('LocalActRpcUnavailable');
-        const [s, ...rest] = value, goesBack = rest.some(o => o?.slot === proof.from);
+        if (!Number.isSafeInteger(slot) || slot < 0 || !Array.isArray(value) || value.length !== 1 + beside.length) fail('LocalActRpcUnavailable');
+        const [s, ...rest] = value, goesBack = beside.every((o, i) => rest[i]?.slot === o.slot);
         if (s === null) return { word: { signature: body.signature, status: 'pending', context_slot: slot }, slot, goesBack };
         if (typeof s !== 'object' || Array.isArray(s) || !Object.hasOwn(s, 'err') || !Number.isSafeInteger(s.slot) || s.slot < 0
             || !['processed', 'confirmed', 'finalized'].includes(s.confirmationStatus)) fail('LocalActRpcUnavailable');
@@ -907,26 +919,36 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       // (an act without `lastValid` ends here; and so does one that is too young for a proof, without a further read)
       if (word.status !== 'pending' || entry.lastValid === undefined || slot < entry.slot + BLOCKHASH_BLOCKS) return word;
       try {
-        if (proof.past === undefined) {
+        const late = slot > entry.slot + KNOWN_SLOTS, past = late ? 'old' : 'past';
+        if (proof[past] === undefined) {
           const final = await finalBlock(wait);
-          if (final.height <= entry.lastValid) return word;
-          proof.past = final.slot;
+          if (final.height <= entry.lastValid + (late ? OLD_BLOCKS : 0)) return word;
+          proof[past] = final.slot;
         }
-        if (slot > entry.slot + KNOWN_SLOTS) {
+        if (late) {
           if (now() < proof.next) return word;
           proof.next = now() + LATE_PROOF_MS;
-          for (let at = entry.slot, tries = 4; !proof.others; tries--) {
-            const block = (await ask('getBlock', [at, { transactionDetails: 'signatures', rewards: false, maxSupportedTransactionVersion: 0, commitment: 'finalized' }], wait)).result, all = block?.signatures;
-            if (!Array.isArray(all) || !all.every(x => typeof x === 'string')) return word;
-            if (all.length) Object.assign(proof, { from: at, others: all.filter((_, i) => i % Math.ceil(all.length / 20) === 0) });   // (up to 20, from all over the block)
-            else if (tries > 1 && Number.isSafeInteger(block.parentSlot) && block.parentSlot < at) at = block.parentSlot;
+          for (let at = entry.slot, tries = 4; !proof.before; tries--) {
+            const block = await blockAt(at, wait);
+            if (block.some.length) proof.before = block;
+            else if (tries > 1 && Number.isSafeInteger(block.parent) && block.parent < at) at = block.parent;
             else return word;
           }
-          const late = await look(proof.others);
-          if (late.word.status !== 'pending' || !late.goesBack) return late.word;
-          ({ word, slot } = late);
+          if (!proof.after) {
+            // (the blocks from the blockhash's own on. The height shows that none is missing in that list)
+            const list = (await ask('getBlocksWithLimit', [entry.slot, BLOCKHASH_BLOCKS + 5, { commitment: 'finalized' }], wait)).result;
+            for (let i = BLOCKHASH_BLOCKS + 1; !proof.after; i++) {
+              if (!Array.isArray(list) || !Number.isSafeInteger(list[i])) return word;
+              const block = await blockAt(list[i], wait);
+              if (block.height !== entry.lastValid - BLOCKHASH_BLOCKS + i) return word;
+              if (block.some.length) proof.after = block;
+            }
+          }
+          const again = await look(proof.before, proof.after);
+          if (again.word.status !== 'pending' || !again.goesBack) return again.word;
+          ({ word, slot } = again);
         }
-        if (slot < proof.past + FINAL_SLOTS) return word;
+        if (slot < proof[past] + FINAL_SLOTS) return word;
         proof.gone = slot;
         return expired();
       } catch (e) { if (e?.code === 'LocalActRpcUnavailable') return word; throw e; }

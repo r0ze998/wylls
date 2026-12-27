@@ -243,6 +243,19 @@ test('a refusal that does not say what is over closes everything, and teaches on
   await w.pass(3_000); assert.equal(w.calls.length, 60, 'the others go on without a pace');
 });
 
+test('a refused read of a block closes that method only, whatever the refusal leaves open; only one that names the address closes everything', async () => {
+  for (const [vague, all, others] of [[true, false, 1], [false, false, 1], [false, true, 0]]) for (const dear of ['getBlock', 'getBlocksWithLimit']) {
+    const w = world({ allow: 0, all, vague }), told = w.rpc(dear, [1], { deadline: w.t + 5_000 }).catch(e => e);
+    await w.pass(200); assert.deepEqual([(await told).code, w.refused], ['RpcBusy', 1], dear);
+    w.open(); const got = []; w.rpc('getAccountInfo', []).then(r => got.push(r), () => {}); w.rpc.permit({ who: 'a' }).then(p => p.send(['tx'])).then(r => got.push(r), () => {});
+    await w.pass(300); assert.equal(got.length, others * 2, `${dear}, vague ${vague}, all ${all}`);
+  }
+  // (and on the public RPC they are kept few, so that it does not come to a refusal)
+  const w = world({ allow: 6, pace: RPC_PUBLIC_PACE }); let n = 0;
+  for (let i = 0; i < 30; i++) w.rpc('getBlock', [i], { deadline: w.t + 60_000, priority: 2 }).then(() => n++, () => {});
+  await w.pass(60_000); assert.ok(n >= 15 && w.refused === 0 && w.most('getBlock') <= RPC_PUBLIC_PACE.perDear, `${n} answered, ${w.refused} refused, ${w.most('getBlock')} in 10 s`);
+});
+
 test('a learned limit is tried again step by step, and rarely once a try was refused: the provider is hardly ever over its limit', async () => {
   const w = world({ allow: 40 }); let ok = 0;
   const step = async () => { for (let i = 0; i < 6; i++) w.rpc('getSlot', [], { deadline: w.t + 60_000 }).then(() => { ok++; }, () => {}); await w.pass(1_000); };   // (6 a second; the RPC takes 4)
