@@ -278,16 +278,16 @@ test('a restart: an act is written down before its bytes leave, so the same byte
 // land any more. The blockhash here is of the block at slot 90 and good up to block 300, which is the one at slot 240 when no
 // slot is skipped.
 const LANDED = { slot: 241, confirmationStatus: 'confirmed', err: null }, LATE = { slot: 90, confirmationStatus: 'finalized', err: null }, AFTER = { ...LATE, slot: 241 };
-/** An order sent (the player's own request for a village, or an act the operator pays for), and nodes that answer as `say` tells them: `sig` one [slot, what it knows of the order, of the block's others, of those of the first block too late] a look (the last one stays), `not` the one of them it does not know, `final` [slot, height] of the newest final block, `block` the others, `parents` those of the blocks before it, `after` those of the blocks too late, `list` the slots from the block on. Every question is 10 s after the last one. */
-async function sentAndLost(kind, { handedOut = true } = {}) {
+/** An order sent (the player's own request for a village, or an act the operator pays for), and nodes that answer as `say` tells them: `sig` one [slot, what it knows of the order, of the block's others, of those of the first block too late] a look (the last one stays), `not` the one of them it does not know, `final` [slot, height] of the newest final block, `block` the others, `parents` those of the blocks before it, `after` those of the blocks too late, `list` the slots from the block on. Every question is 10 s after the last one. `handedOut`: the blockhash the gateway gave out before the order came (null: none). */
+async function sentAndLost(kind, { handedOut = V.cases['harvest-9'].blockhash } = {}) {
   const own = kind === 'own' ? ownWallet() : null, asked = [], say = {}, clock = { t: NOW };
   const node = next => async (m, p, o) => {
-    const reads = { [STATUS]: () => { const [slot, s, other = null, after = null] = say.sig.length > 1 ? say.sig.shift() : say.sig[0]; return { context: { slot }, value: p[0].map((x, i) => (i === 0 ? s : x === say.not ? null : x[0] === 'z' ? after : other)) }; },
+    const reads = { [STATUS]: () => { const [slot, s, other = null, after = null] = say.sig.length > 1 ? say.sig.shift() : say.sig[0]; return { context: { slot }, value: p[0].map((x, i) => (i === 0 ? s : x === say.not || !p[1]?.searchTransactionHistory ? null : x[0] === 'z' ? after : other)) }; },   // (without its history a node knows none of the others)
       [LIST]: () => say.list,
       [FINAL]: () => ({ context: { slot: say.final[0] }, value: { blockhash: WALLET, lastValidBlockHeight: say.final[1] + 150 } }), [BLOCK]: () => ({ parentSlot: p[0] - 2, blockHeight: p[0] + 60, signatures: p[0] === 90 ? say.block : p[0] > 90 ? say.after[p[0] - 241] ?? [] : say.parents[(88 - p[0]) / 2] ?? [] }) };
     if (own && m === 'getMultipleAccounts') return { result: { context: { slot: 91 }, value: own.rows.slice(0, p[0].length) } };
-    const name = m === FINAL && p[0].commitment !== 'finalized' ? null : m;
-    if (!Object.hasOwn(reads, name)) return next(m, p, o);
+    if (m === FINAL && p[0].commitment !== 'finalized') return { result: { context: { slot: 90 }, value: { blockhash: handedOut, lastValidBlockHeight: 300 } } };
+    if (!Object.hasOwn(reads, m)) return next(m, p, o);
     asked.push([m, p, o]);
     const down = say.down[`${m} ${asked.filter(a => a[0] === m).length}`];
     return down ? down() : { result: reads[m]() };
@@ -404,9 +404,11 @@ test('an order that never reached the chain: who asks again and again, or many a
 
 test('an order that never reached the chain, and the gateway does not know since when: `pending` for good, as before; without the file it does not know the order', async () => {
   for (const kind of ['own', 'operator']) {
-    // (a blockhash of somebody else, or one the gateway before the restart handed out: how long that is good would be a guess)
-    const stranger = await sentAndLost(kind, { handedOut: false });
-    assert.deepEqual([(await stranger.ask(GONE)).status, stranger.reads()], ['pending', [STATUS]]);
+    // (a blockhash of somebody else, or one the gateway before the restart handed out: how long that is good would be a guess, also when it knows it of another one)
+    for (const handedOut of [null, WALLET]) {
+      const stranger = await sentAndLost(kind, { handedOut });
+      assert.deepEqual([(await stranger.ask(GONE)).status, stranger.reads()], ['pending', [STATUS]]);
+    }
     // (the file of an older gateway: the signature, the name and the time only)
     const h = await sentAndLost(kind), old = JSON.parse(h.store.file);
     const [[digest, { sponsored, ...entry }]] = Object.entries(old.playSent);

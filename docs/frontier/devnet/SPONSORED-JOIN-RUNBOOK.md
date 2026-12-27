@@ -403,10 +403,22 @@ stays `pending` for an order whose blockhash was not handed out by the same run 
 version before this. An order nobody asked about in its first 300 slots is proven from about 600 slots on (2.5 minutes), and needs
 an `--rpc` that serves `getBlock` and `getBlocksWithLimit` and keeps its whole history; without that it stays `pending` too.
 Besides the one status read of every question, a proof costs reads that all orders share (one in 1.5 s, while an order waits for
-the last block it was good for) and, for such a late one, a few of its own, at most once in 10 s. On the public devnet RPC those
-of blocks are at most 4 of a kind in 10 s; when one is refused, the orders of the others go on. What this does not notice: an RPC
-node that is cut off with a minority of the network for more than 32 slots; and, for such a late order, one whose history lacks
-nothing but a piece of the 150 blocks in which the order could be.
+the last block it was good for) and, for such a late one, a few of its own, at most once in 10 s. The queue above lets at most 20
+reads of blocks of a kind go in 10 s (4 on the public devnet RPC), so that many of them at once do not hold up the orders; and when
+one is refused, the orders of the others go on.
+
+**What the proof takes for granted.** If one of these is not so, it may call an order `expired` that landed, and nothing notices:
+- A blockhash is good for 150 blocks. Should Solana make that longer, raise `BLOCKHASH_BLOCKS` (`devnet-play-act.mjs`) before the
+  network changes: a number that is too high only leaves lost orders `pending`.
+- What an RPC node knows of the orders is less than 32 slots behind the slot its answer names.
+- It has not forgotten what landed in its last 300 blocks, also when it has just started again.
+- Its history has no hole that lies within the 150 blocks in which a late order could be.
+- It is not cut off with a minority of the network for more than 32 slots.
+
+**Before the gateway moves to another `--rpc`, check that one once, by reading only.** Ask `getSignatureStatuses` as the gateway
+does, with `searchTransactionHistory`, for transactions of final blocks 32 to 300 slots old, an hour old and 22 hours old; some
+dozens of times, because several nodes may answer behind one address. Every answer has to know all of them, each at its slot, and
+`getBlock` and `getBlocksWithLimit` have to be served. (It can show that the second, third or fourth point is not so; it proves none.)
 
 ### 7.5 Turning it on (needs r0ze's OK)
 

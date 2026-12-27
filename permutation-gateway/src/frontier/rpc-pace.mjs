@@ -4,7 +4,7 @@
 //
 // createPacedRpc keeps ONE queue for everything these routes ask:
 //   * it counts its calls of the last 10 s, for each method and in all, and stays under a limit: the published one of the
-//     public RPC (`paceOf`), or what was seen to pass before a 429. Without either nothing is slowed;
+//     public RPC (`paceOf`), or what was seen to pass before a 429. Without either only reads of blocks are slowed;
 //   * a 429 closes that method (or everything, when the provider says the address is over) for the time it names; reads wait
 //     and are asked again. The limit it taught is raised step by step when no 429 came for a while;
 //   * account and balance reads that wait together become ONE getMultipleAccounts, and status reads one
@@ -36,8 +36,9 @@ export const RPC_PACE = Object.freeze({
   catchUpMs: 1_000,
   /** The span the providers count in. */
   windowMs: 10_000,
-  /** Calls per window known from the start (null: none known): of one method, of one that reads blocks (`DEAR`), and of all together. */
-  perMethod: null, perDear: null, perAll: null,
+  /** Calls per window known from the start (null: none known): of one method, of one that reads blocks (`DEAR`), and of all together.
+   *  Those of blocks have a limit of ours with every provider: they can wait, and many of them at once would hold up the orders. */
+  perMethod: null, perDear: 20, perAll: null,
   /** A 429 sets the limit to this part of what passed in the last window, never below `least` or half of the present one. */
   keep: 0.9, least: 20,
   /** How long without a 429 before a learned limit is raised by a quarter: at least this, and this many times as long as the 429
