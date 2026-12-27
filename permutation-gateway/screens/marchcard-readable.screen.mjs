@@ -166,6 +166,14 @@ async function stand() {
   }
   Object.defineProperty(c, 'forecast', { configurable: true, enumerable: true, writable: true, value: made }); return out;
 }
+/** The first sentence of the lines over the keys (that a sent order cannot be taken back), and whether all of it is above them with nothing scrolled. */
+function decides() {
+  const foot = document.querySelector('#panel-body .order-foot'), n = document.createTreeWalker(foot.querySelector('.order-irrev span'), NodeFilter.SHOW_TEXT).nextNode(), g = document.createRange(), end = n.data.search(/[。.]/) + 1;
+  foot.scrollTop = 0; g.setStart(n, 0); g.setEnd(n, end);
+  const r = g.getBoundingClientRect(); return [n.data.slice(0, end), r.top >= foot.getBoundingClientRect().top && r.bottom <= foot.querySelector('.order-acts button').getBoundingClientRect().top];
+}
+/** Whether the name of the place the order goes to is whole in the card as it opens. */
+function place() { const b = document.querySelector('#panel-body .order-body'); b.scrollTop = 0; const v = b.getBoundingClientRect(), r = b.querySelector('.mc-dest-name').getBoundingClientRect(); return r.height > 0 && r.top >= v.top - 1 && r.bottom <= v.bottom + 1; }
 /** Windows too low for the outlook: phones held sideways, with their browser's bars and without; a small one; a folded sheet. `true`: the words over the keys have their room there; 'devnet': in World 4's foot only (this world's plain order cannot be sent, and on the small phone the reason stands above its words, where they had their place). */
 const LOW = [[480, 320], [653, 280], [667, 331, true], [667, 375, true], [760, 304], [812, 331, true], [844, 340, true], [844, 390, true], [320, 480, 'devnet'], [375, 667, true]];
 
@@ -215,10 +223,14 @@ describe('the sealed order card', { concurrency: 12 }, () => { for (const [name,
       if (fits === true || fits === foot) assert.deepEqual([made.whole, others['made again'].whole], [true, true], `${id}: its words are whole`);
       for (const [when, x] of Object.entries(others)) assert.deepEqual(x.keys, made.keys, `${id}: the keys where they stand with the words, ${when}`);
     }
-    // (World 4's long rule under the words: in a drawer lower than its lines the words' second line lay over it)
-    if (!phone && k === 0) for (const [w, h] of [[1024, 600], [1280, 600], [1366, 657]]) {
+    const first = [lang === 'ja' ? '送った命令は取り消せません。' : 'Once sent, an order cannot be taken back.', true];
+    // (…and with its browser's bars over it, a phone 390 px wide: in World 4 the full sheet says what decides over its keys, and where the order goes. With one line more in the foot the place was out of sight)
+    if (phone && k === 0) { await page.setViewportSize({ width: 390, height: 664 }); await page.evaluate(put, 'devnet'); await sheet('full'); await page.waitForTimeout(350); assert.deepEqual([await page.evaluate(decides), await page.evaluate(place)], [first, true], '390 x 664'); }
+    // (World 4's long rule under the words: in a drawer lower than its lines the words' second line lay over it, and what decides, the rule's last sentence then, lay behind the keys)
+    if (!phone && k === 0) for (const [w, h] of [[1024, 600], [1100, 650], [1280, 600], [1280, 665], [1366, 625], [1366, 657], [1366, 695]]) {
       await page.setViewportSize({ width: w, height: h }); await page.evaluate(put, 'devnet'); await page.waitForTimeout(350);
       assert.deepEqual((await page.evaluate(measure, min)).out.filter(x => x.startsWith('words over words')), [], `${w} x ${h}`);
+      assert.deepEqual(await page.evaluate(decides), first, `${w} x ${h}: it is said first, and in sight`);
     }
     if (SHOTS) await writeFile(`${SHOTS}/${name}-${lang}-${k + 1}.json`, JSON.stringify(all, null, 1));
     assert.deepEqual([errors, posts], [[], []]);

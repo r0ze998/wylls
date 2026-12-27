@@ -122,6 +122,19 @@ test('JA/EN: the devnet waiting texts', () => {
   assert.match(en[1], /until turn 14/); assert.match(en[2], /3 behind/);
 });
 
+test('the lines over the keys begin with the sentence that decides, that a sent order cannot be taken back: a low window shows only the first of them', () => {
+  for (const l of ['ja', 'en']) {
+    setLang(l);
+    const once = l === 'ja' ? '送った命令は取り消せません。' : 'Once sent, an order cannot be taken back.', own = L`このページが読む州の決着が遅れていても、押せば待ちます。送るときにだけウォレットが署名を求めます。待っているあいだは何も署名せず、何も送りません。`;
+    const said = m => [...footer(m).matchAll(/<p class="order-irrev[^"]*">[\s\S]*?<span>([^<]*)<\/span><\/p>/g)].map(x => x[1]), waits = s => { s.compose.pending = { untilBell: 14 }; return String(marchCard(s)); };
+    for (const [what, m] of [['a wallet\'s own order', vcard(fs({ extra: DEVNET }))], ['… while its province is behind', vcard(fs({ ...LATE, extra: DEVNET }))], ['… while it waits', waits(valid(fs({ ...LATE, extra: DEVNET })))]]) {
+      const [first, second, ...more] = said(m); assert.ok(first?.startsWith(once), `${l}, ${what}: the first words over the keys: ${first}`);
+      assert.equal(second, own.replaceAll("'", '&#39;'), `${l}, ${what}: then the page's own line`); assert.deepEqual(more, []); assert.equal(footer(m).split(once).length, 2, `${l}, ${what}: said once`);
+    }
+    const trial = said(card(fs({ extra: TRIAL }))); assert.equal(trial.length, 1); assert.ok(trial[0].startsWith(once), `${l}, the local test march: ${trial[0]}`);
+  }
+});
+
 test('what the attack would leave stands in the foot beside the seal with the outlook\'s own word for it, in both languages, an estimate as one; without a forecast nothing is said', () => {
   const s = valid(fs({ extra: DEVNET })), c = s.compose;
   // (a host of another nation stands on the goal: with nobody there the outlook has no forecast cell, and the foot no words)
@@ -189,12 +202,17 @@ test('the words stand on the screen once: the foot has them where the outlook\'s
   const P = '.panel[data-low="true"]', left = '.order:has(.order-left) .order-foot', sheets = `${P}:where([data-sheet="half"], [data-sheet="full"]:not(:has(.order-foot > .order-local-rule)))`;
   assert.deepEqual(all.filter(r => r[1].includes(':has(.order-left)')), [['', `${P} ${left} > .order-irrev`, 'margin-block: 0;'],
     ['(max-width: 759px)', `${sheets} ${left}`, 'gap: 2px; padding-top: 4px;'], ['(max-width: 759px)', `${sheets}:has(#panel-body > .order) ${left} > .order-acts`, 'padding-top: 4px;'], ['(min-width: 760px)', `${P} ${left}`, 'padding-top: 3px;']]);
+  // (a wallet's order on an upright phone: its first sentence made one of its paragraphs a line longer at 390 px, and half of the space between the foot's parts pays for it. Before the rules above in
+  //  the sheet: a half-open sheet with the words gives more, and the later of two equal rules counts)
+  const pays = all.findIndex(r => r[1] === `${P}:not([data-sheet="peek"]) .order-foot:has(> .order-local-rule)`), upright = '(max-width: 759px) and (min-height: 481px)';
+  assert.deepEqual(all.slice(pays, pays + 2), [[upright, `${P}:not([data-sheet="peek"]) .order-foot:has(> .order-local-rule)`, 'gap: 4px; padding-top: 4px;'], [upright, `${P}:not([data-sheet="peek"]):has(#panel-body > .order) .order-foot:has(> .order-local-rule) > .order-acts`, 'padding-top: 4px;']]);
+  assert.ok(pays < all.findIndex(r => r[1] === `${sheets} ${left}`), 'the half-open sheet\'s own rule comes later');
   // (2026-12-28: a low window has no such space to give. There the order is laid out for the words while they are away too: a forecast comes and goes, the send key stepped up to 54 px with it, and a press
   //  meant for "Cancel" sent the order. Nor does it wait for the first answer: only a body that shows the outlook — "false" — is laid out as in a high window)
   const Q = '.panel:not([data-low="false"])', open = `${Q}:not([data-sheet="peek"])`, id = ':has(#panel-body > .order)', order = '.order:has(.mc-outlook)', side = '(max-width: 759px) and (max-height: 480px)', drawer = '(min-width: 760px) and (max-height: 480px)', bars = '(min-width: 760px) and (max-height: 345px)', two = '(min-width: 760px) and (min-height: 320px) and (max-height: 345px)';
   assert.deepEqual(all.filter(r => r[1].includes(':has(.mc-outlook)')), [
     [side, `${open} ${order} .order-foot`, 'display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; padding-top: 1px;'], [side, `${open} ${order} .order-foot > .order-irrev`, 'flex: 1 1 0;'],
-    [side, `${open} ${order} .order-foot > :is(.order-local-rule, .order-acts)`, 'flex: 1 0 100%;'], [side, `${open}${id} ${order} .order-foot > .order-acts`, 'padding-top: 4px;'],
+    [side, `${open} ${order} .order-foot > :is(.order-local-rule + .order-devnet-rule, .order-acts)`, 'flex: 1 0 100%;'], [side, `${open}${id} ${order} .order-foot > .order-acts`, 'padding-top: 4px;'],
     ['(max-width: 759px) and (max-height: 359px)', '.panel[data-sheet="half"]:has(.mc-outlook)', 'max-height: min(calc(100% - var(--dial) - 18px), calc(var(--vvh) - var(--dial) - 26px));'],
     [drawer, `${Q} ${order} .order-foot`, 'gap: 1px; padding-top: 1px;'], [drawer, `${Q}${id} ${order} .order-foot > .order-acts`, 'padding-top: 4px;'], [drawer, `${Q}${id} ${order} .order-body`, 'min-height: 77px;'],
     [drawer, `${Q} ${order} .c-label:has(+ .mc-dest)`, 'float: left; margin: 5px 10px 0 0;'], [drawer, `${Q} ${order} .c-label:has(+ .mc-dest)::after`, 'display: none;'],

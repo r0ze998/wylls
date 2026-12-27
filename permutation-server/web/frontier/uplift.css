@@ -129,6 +129,13 @@
   body:not(.dpl-sideways-ok):has(#mile-banner:not([hidden])) #feed:not([data-live-spot]) { top: auto; width: min(348px, calc(50vw - 260px - var(--edge) - 8px)); }
 }
 
+/* (an upright phone, a wallet's order: that a sent order cannot be taken back is the first sentence over its keys, and at 390 px the paragraph it now begins
+   breaks into one line more. The body gave that line, and on 390 × 664 the name of the destination went with it. Half of the space between the foot's parts
+   pays for the line, while the card is low; the half-open sheet with the forecast's words gives more, below) */
+@media (max-width: 759px) and (min-height: 481px) {
+  .panel[data-low="true"]:not([data-sheet="peek"]) .order-foot:has(> .order-local-rule) { gap: 4px; padding-top: 4px; }
+  .panel[data-low="true"]:not([data-sheet="peek"]):has(#panel-body > .order) .order-foot:has(> .order-local-rule) > .order-acts { padding-top: 4px; }
+}
 @media (max-width: 759px) {
   /* (the phone's sheet: the order's head on one short block, so the outlook comes into the open sheet; the unit's
      picture is decoration and 「封をした命令」 is what the seal and the foot's line say: the design review of 2026-10-24) */
@@ -141,7 +148,7 @@
   /* (…but not what the attack would leave while the outlook is below the fold: at the height the card opens at, on every phone — the playtest of
      2026-12-27 found out by losing —, and in a full sheet on a short one or under one more line. Its own line says it there. The body stays as high as
      it was, and the words over the keys as whole. The long rule in the foot, a wallet's order: its two paragraphs' margins are the room already, so a full
-     sheet keeps the rest — given up too, the body grew and the outlook said the words a second time) */
+     sheet gives up no more than the lines above — all of it, the body grew and the outlook said the words a second time) */
   .panel[data-low="true"]:not([data-sheet="peek"]) .order-foot > .order-left { display: flex; }
   .panel[data-low="true"]:where([data-sheet="half"], [data-sheet="full"]:not(:has(.order-foot > .order-local-rule))) .order:has(.order-left) .order-foot { gap: 2px; padding-top: 4px; }
   .panel[data-low="true"]:where([data-sheet="half"], [data-sheet="full"]:not(:has(.order-foot > .order-local-rule))):has(#panel-body > .order) .order:has(.order-left) .order-foot > .order-acts { padding-top: 4px; }
@@ -159,7 +166,7 @@
   .panel:not([data-low="false"]):not([data-sheet="peek"]) .order:has(.mc-outlook) .order-foot { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; padding-top: 1px; }
   .order-foot > .order-left { flex: none; max-width: 100%; min-height: 24px; }
   .panel:not([data-low="false"]):not([data-sheet="peek"]) .order:has(.mc-outlook) .order-foot > .order-irrev { flex: 1 1 0; }
-  .panel:not([data-low="false"]):not([data-sheet="peek"]) .order:has(.mc-outlook) .order-foot > :is(.order-local-rule, .order-acts) { flex: 1 0 100%; }
+  .panel:not([data-low="false"]):not([data-sheet="peek"]) .order:has(.mc-outlook) .order-foot > :is(.order-local-rule + .order-devnet-rule, .order-acts) { flex: 1 0 100%; }
   .panel:not([data-low="false"]):not([data-sheet="peek"]):has(#panel-body > .order) .order:has(.mc-outlook) .order-foot > .order-acts { padding-top: 4px; }
 }
 /* (…and with its browser's bars over it, 667 × 331: half of that holds no words over the keys, so the half-open sheet stands as high as the full one) */

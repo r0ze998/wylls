@@ -414,7 +414,9 @@ export function render(FS) {
       <button type="button" class="btn quiet" data-act="march-wait-cancel" ${raw(waiting ? '' : 'disabled')}>${L`送信待ちを取り消す`}</button>
       <button type="button" class="btn quiet" data-act="compose-close">${L`やめる`}</button>`;
   const devnetRule = devnetWait ? html`<p class="order-irrev order-devnet-rule">${icon('lock')}<span>${L`このページが読む州の決着が遅れていても、押せば待ちます。送るときにだけウォレットが署名を求めます。待っているあいだは何も署名せず、何も送りません。`}</span></p>` : '';
-  const localRule = html`${devnetRule}<p class="order-irrev order-local-rule">${icon('lock')}<span>${L`押すと、送れる状態ならすぐ送ります。州のターンの決着を待っているときは、この同じ命令のまま整い次第1回だけ送ります（時間が進んで到着ターンが先へ動いたときは、その到着ターンで送ります。ほかの内容が変わったら送らずに取り消します）。送った命令は取り消せません。取り消せるのは送信待ちのあいだだけです。`}</span></p>`;
+  // (its first words are the ones that decide, as in the plain card's one line, and it stands before the page's own line: in a laptop's low window,
+  //  1366 × 657, the foot is shorter than these lines and scrolls, and the sentence, then the last, lay behind the keys: the check of 2026-12-28)
+  const localRule = html`<p class="order-irrev order-local-rule">${icon('lock')}<span>${L`送った命令は取り消せません。押すと、送れる状態ならすぐ送ります。州のターンの決着を待っているときは、この同じ命令のまま整い次第1回だけ送ります（時間が進んで到着ターンが先へ動いたときは、その到着ターンで送ります。ほかの内容が変わったら送らずに取り消します）。取り消せるのは送信待ちのあいだだけです。`}</span></p>${devnetRule}`;
   const ch = composerChoices(FS);
   const from = tileName(FS, c.origin.p, c.origin.q, c.host.tile);
   const faction = FS.citizen?.faction;
