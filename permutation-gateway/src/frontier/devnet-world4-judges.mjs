@@ -32,17 +32,19 @@
 // lost is asked again, that piece alone (PACE). So a look may take minutes.
 // The answer file keeps the world 3 judge's shape (ruleset wide-flags-v1) and adds world4, research and marker, so the devnet
 // page's flag-keeps card reads it as before. The world 3 judge and its answer are untouched.
-import { mkdir, open, readFile, rename, writeFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { mkdir, open, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { decodeAccount } from '../../client/src/frontier/codec.mjs';
 import { FrontierAddresses, R_MAX_HARD } from '../../client/src/frontier/addresses.mjs';
 import { decodeNationResearch, decodeResearchWorld, nationResearchAddress, researchWorldAddress, NATIONS } from '../../../permutation-server/web/frontier/flocalplay-research.mjs';
-import { answerOf, initialState, observationOf, replay, SITE_STATE_FREE_CITY, stepFlags, WIDE_FLAGS_DEFAULTS } from './wide-flags.mjs';
+import { answerOf, initialState, observationOf, SITE_STATE_FREE_CITY, stepFlags, WIDE_FLAGS_DEFAULTS } from './wide-flags.mjs';
 import { readHerald, DEFAULT_EVERY_MS } from './devnet-world-goals.mjs';
 import { retryAfterMs } from './rpc-fallback.mjs';
 import { RESEARCH_RULESET, researchStep, viewOf } from './world-research.mjs';
 import { LOCAL_MARKER_DEFAULTS, MARKER_RULESET, markerAnswerOf, markerStep, provinceFacts, villagesOf } from './local-play-marker.mjs';
+import { createExploration } from '../../screens/demoexplore.mjs';
 
 export const ARCHIVE_FILE = 'archive-w4.jsonl';
 export const ANSWER_FILE = 'answer.json';
@@ -159,7 +161,7 @@ export const rpcCaller = (urls, fetchImpl = globalThis.fetch, { expectGenesis = 
 };
 
 /**
- * How the chain is asked. The public node takes about 40 calls of a kind in 10 s from one address, and the keeper and the herald of this
+ * How the chain is asked. The public node takes about ten calls of a kind in 10 s from one address, and the keeper and the herald of this
  * world need most of them. What was refused or lost, or whose answer is not whole, is asked again after `againMs` (half as long again each
  * time), never before the time the node names. Each read of a look (the Season, the clock, the research, the marker's land) has `partMs`
  * for that; what is not answered by then fails, and the next look asks for it.
@@ -299,7 +301,7 @@ export function stepJudges(st, r) {
     // (`bell` comes from the wide land; before that is open, the turn the land read is resolved to)
     const postedBell = r.bell ?? Math.max(0, ...r.facts.map(f => f.resolvedNext - 1));
     // (not before all of its land is open and the first village stands there. The rule takes the Province that is nearest to one long march
-    //  from a village, so all who begin there have it within reach.)
+    //  from a village, so that village has it within reach. One that is founded there later may be farther away.)
     const land = markerLandOf(r.facts), facts = state.marker?.posted || land.length === MARKER_LAND.length ? land.map(townsAside) : [];
     state.marker = markerStep(state.marker, { facts, rings: R_MAX_HARD + 1, flags, seed: r.seed, postedBell }, LOCAL_MARKER_DEFAULTS).state;
     marker = { rules: { holdBells: LOCAL_MARKER_DEFAULTS.holdBells, minTroops: LOCAL_MARKER_DEFAULTS.minTroops }, ruleset: MARKER_RULESET, ...markerAnswerOf(state.marker) };
@@ -321,17 +323,23 @@ export function world4Answer(flagState, season, { research, marker }) {
   return { ...a, goals, world4: { judges: WORLD4_JUDGES, research: !!research, marker: !!marker, economy: 'not-built', council: 'not-built' }, research: research ?? null, ...(marker ? { marker } : {}) };
 }
 
+/** A posted marker that nobody was judged at yet, as markerStep makes it, from the place that a line of the record names. */
+const markerAt = m => ({ posted: m, ex: { ...createExploration({ holdBells: m.holdBells, minTroops: m.minTroops }, { p: m.p, q: m.q, tile: m.tile, hex: m.hex }), start: m.postedBell }, history: [], judgedBell: null });
+
 /**
- * Add a line to the record. A full disk takes what fits of a line, and then refuses: such a piece, with no line break at its end, is no line
- * of the record (readLines), and it is cut off before the next one is added.
+ * Add a line to the record, which is `bytes` long as this judge knows it, and say how long it is then. A full disk takes what fits of a line,
+ * and then refuses: such a piece, with no line break at its end, is no line (wholeLines), and it is cut off before the next one is added.
+ * Any other change is somebody else's. Then nothing is added: two judges that count on side by side leave a record that no start can use.
  */
-async function addLine(file, line) {
+async function addLine(file, line, bytes) {
   const f = await open(file, 'a+');
   try {
-    const { size } = await f.stat();
-    const last = size ? (await f.read(Buffer.alloc(1), 0, 1, size - 1)).buffer[0] : 10;
-    if (last !== 10) await f.truncate((await readFile(file)).lastIndexOf(10) + 1);
+    const { size } = await f.stat(), more = Buffer.alloc(Math.max(0, size - bytes));
+    if (more.length) await f.read(more, 0, more.length, bytes);
+    if (size < bytes || more.includes(10)) throw Object.assign(new Error('somebody else has changed ' + file + ' since the last look, a second judge most likely. This one ends; its next start goes on from what is there'), { final: true });
+    if (more.length) await f.truncate(bytes);
     await f.appendFile(line);
+    return bytes + Buffer.byteLength(line);
   } finally { await f.close(); }
 }
 
@@ -341,25 +349,52 @@ async function writeAtomic(file, text) {
   await rename(tmp, file);
 }
 
-// (what stands after the last line break is no line: addLine)
-const readLines = async file => { try { return (await readFile(file, 'utf8')).split('\n').slice(0, -1).filter(Boolean).map(l => JSON.parse(l)); } catch { return []; } };
+/** The whole lines of a file, one at a time, each with the length of the file up to its end. What follows the last line break is no line. */
+async function* wholeLines(file) {
+  let begun = [], bytes = 0;
+  for await (const piece of createReadStream(file)) {
+    let from = 0;
+    for (let to; (to = piece.indexOf(10, from)) >= 0; from = to + 1) {
+      const line = Buffer.concat([...begun, piece.subarray(from, to)]);
+      begun = [];
+      bytes += line.length + 1;
+      yield { line: line.toString(), bytes };
+    }
+    begun.push(piece.subarray(from));
+  }
+}
 
-/** Replay the archive alone and rebuild the served answer (anyone can check the judge this way). */
+/** The end of a start: what is wrong with the record, and where it says what to do. One line, and of a damaged one only what a log can show. */
+const noStart = (what, why) => new Error('the judge does not start: ' + what + ' (' + why.replace(/[^ -~]+/g, '?')
+  + '). Do not delete the record, the marker is in it. What to do: docs/frontier/devnet/WORLD4-JUDGES.md, "When the judge does not start"');
+
+/**
+ * Replay the archive alone and rebuild the served answer (anyone can check the judge this way). It is read line by line, and only what the lines
+ * come to is kept: with the wide land open a look is a line of 43 KB. No such file: no look was taken yet. Whatever else does not read is an error
+ * that says where: a judge that began anew instead would forget the marker, and might post it elsewhere.
+ */
 export async function replayArchive(file) {
-  const lines = await readLines(file);
-  lines.forEach((l, i) => { if (l.n !== i + 1) throw new Error('archive line ' + (i + 1) + ' says n=' + l.n); });
-  const season = lines[0]?.season ?? null;
-  if (lines.some(l => JSON.stringify(l.season) !== JSON.stringify(season))) throw new Error('the archive mixes seasons');
-  const flags = replay(lines.map(l => l.flags), lines[0]?.rules ?? WIDE_FLAGS_DEFAULTS);
-  let judges = initialJudges(), last = { research: null, marker: null }, served = null;
-  for (const l of lines) {
+  let n = 0, bytes = 0, season = null, flags = null, judges = initialJudges(), served = null;
+  const take = l => {
+    if (l.n !== n + 1) throw new Error('it is look ' + l.n + (l.n <= n ? ': did two judges write here at the same time?' : ''));
+    if (JSON.stringify(l.season) !== JSON.stringify(season ??= l.season)) throw new Error('it is of another world');
+    flags = stepFlags(flags ?? initialState(l.rules ?? WIDE_FLAGS_DEFAULTS), l.flags).state;
+    // (the line that posted the marker may be one that was damaged and had to be left out)
+    if (l.marker && !judges.marker?.posted) judges = { ...judges, marker: markerAt(l.marker) };
     const s = stepJudges(judges, l.reading);
     judges = s.state;
-    last = s;
     served = { research: l.reading.research || !served ? s.research : served.research, marker: Array.isArray(l.reading.facts) || !served ? s.marker : served.marker };
+    n += 1;
+  };
+  try {
+    for await (const l of wholeLines(file)) {
+      try { take(JSON.parse(l.line)); } catch (e) { throw noStart('line ' + (n + 1) + ' of ' + file + ' cannot be used', e.message); }
+      bytes = l.bytes;
+    }
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw e.code ? noStart(file + ' cannot be read', e.message) : e;
   }
-  void last;
-  return { answer: season ? world4Answer(flags, season, served ?? { research: null, marker: null }) : null, season, lines, flags, judges };
+  return { answer: season ? world4Answer(flags, season, served) : null, season, n, bytes, flags, judges, served };
 }
 
 /** The judge over a state directory. deps: heraldRead, reads ({season, clockBell, research}), inner (chainReads innerProvinces). */
@@ -367,8 +402,7 @@ export async function openJudge({ herald, dir, program = null, deps = {}, log = 
   await mkdir(dir, { recursive: true });
   const archive = path.join(dir, ARCHIVE_FILE), answerFile = path.join(dir, ANSWER_FILE);
   const kept = await replayArchive(archive);
-  let flagState = kept.lines.length ? kept.flags : initialState(WIDE_FLAGS_DEFAULTS), judges = kept.judges, season = kept.season, n = kept.lines.length;
-  let lastServed = kept.lines.length ? { research: kept.answer.research, marker: kept.answer.marker ?? null } : null;
+  let { season, n, bytes, judges, served: lastServed } = kept, flagState = kept.flags ?? initialState(WIDE_FLAGS_DEFAULTS);
   return {
     async tick() {
       const h = await (deps.heraldRead ?? readHerald)(herald);
@@ -392,9 +426,10 @@ export async function openJudge({ herald, dir, program = null, deps = {}, log = 
         research: reading.research || !lastServed ? stepped.research : lastServed.research,
         marker: Array.isArray(reading.facts) || !lastServed ? stepped.marker : lastServed.marker,
       };
-      // (a land that no marker was chosen from is not kept, every look would add all of it: a replay comes to the same answer without)
+      // (a land that no marker was chosen from is not kept, every look would add all of it: a replay comes to the same answer without.
+      //  Once the marker is posted every line names it: its place must not hang on the one line that has the land it was chosen from)
       const recorded = reading.facts && !stepped.state.marker?.posted ? { ...reading, facts: [] } : reading;
-      await addLine(archive, JSON.stringify({ n: n + 1, season, rules: WIDE_FLAGS_DEFAULTS, readAt: now(), flags: obs, reading: plain(recorded), ...(Object.keys(errors).length ? { errors } : {}) }) + '\n');
+      bytes = await addLine(archive, JSON.stringify({ n: n + 1, season, rules: WIDE_FLAGS_DEFAULTS, readAt: now(), flags: obs, reading: plain(recorded), ...(judges.marker?.posted ? { marker: judges.marker.posted } : {}), ...(Object.keys(errors).length ? { errors } : {}) }) + '\n', bytes);
       // (only what the record has counts: a look that could not be written is taken again whole)
       n += 1;
       judges = stepped.state;
@@ -421,7 +456,7 @@ async function main(argv) {
   const o = parseArgs(argv);
   if (o.replay) {
     const r = await replayArchive(o.replay);
-    console.log(o.print ? JSON.stringify(r.answer, null, 2) : 'replayed ' + r.lines.length + ' readings: bell ' + r.answer?.bell + ', research firsts ' + (r.answer?.research?.history?.length ?? 0));
+    console.log(o.print ? JSON.stringify(r.answer, null, 2) : 'replayed ' + r.n + ' readings: bell ' + r.answer?.bell + ', research firsts ' + (r.answer?.research?.history?.length ?? 0) + ', marker ' + markerText(r.answer?.marker));
     return;
   }
   const call = rpcCaller(o.rpcs ?? [o.rpc], globalThis.fetch, { expectGenesis: o.cluster === 'devnet' ? DEVNET_GENESIS : null, log: m => console.error(m) });
@@ -451,7 +486,10 @@ async function main(argv) {
     try {
       const { answer: a, land } = await judge.tick();
       console.log('world 4 judges: bell ' + a.bell + ', ' + a.wideFlags.flags.length + ' flags, ' + a.achievements.length + ' flag achievements, research firsts ' + (a.research?.history?.length ?? 0) + ', marker ' + markerText(a.marker, land));
-    } catch (e) { console.error('world 4 judges: ' + e.message); }
+    } catch (e) {
+      console.error('world 4 judges: ' + e.message);
+      if (e.final) { process.exitCode = 1; return; }
+    }
     if (o.once || stop.signal.aborted) return;
     // (what the look took is taken off the pause: the next one begins when it would have)
     await pause(Math.max(10_000, o.everyMs - (Date.now() - began)), stop.signal);

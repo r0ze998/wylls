@@ -2,7 +2,7 @@
 // records; no chain, no herald process, no key, no network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, open, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -247,7 +247,8 @@ function madeUpNode(chain, faults = () => null) {
 async function judgeOn(n, dir, { entries = () => [], log = () => {} } = {}) {
   const reads = chainReads({ call: rpcCaller(['https://node.example/?api-key=SECRETISH'], n.fetch, { now: n.now }), programId: PROGRAM, seasonAddress: A.season, seasonId: SEASON, now: n.now, sleep: n.sleep });
   const heraldRead = async () => ({ season: { seasonId: SEASON, programId: PROGRAM, seasonAddress: A.season, world: WORLD }, entries: entries() });
-  const judge = await openJudge({ herald: 'http://127.0.0.1:41640', dir, program: PROGRAM, log, now: () => 'T', deps: { heraldRead, reads, inner: want => reads.innerProvinces(want) } });
+  // (the time in letters that take more than one byte: the judge knows its record's length)
+  const judge = await openJudge({ herald: 'http://127.0.0.1:41640', dir, program: PROGRAM, log, now: () => 'いま', deps: { heraldRead, reads, inner: want => reads.innerProvinces(want) } });
   return async () => { const from = n.asked.length, { answer, land } = await judge.tick(); return { answer, marker: answer.marker, says: markerText(answer.marker, land), asked: n.asked.slice(from) }; };
 }
 const inDir = async f => { const dir = await mkdtemp(path.join(os.tmpdir(), 'w4j-')); try { return await f(dir); } finally { await rm(dir, { recursive: true, force: true }); } };
@@ -324,6 +325,86 @@ test('the marker: a look whose line a full disk cut off does not count, it is ta
   world = chainOf({ homes: [HOME, homeAt('-128,68')] }); // (whoever chose now would choose another place)
   assert.deepEqual((await (await judgeOn(n, dir))()).marker.posted, posted);
   assert.deepEqual((await linesOf(dir)).map(l => [l.n, l.reading.facts.length]), [[1, 0], [2, 7], [3, 1]]);
+}));
+
+/** A record of two looks: the marker is posted with the second. → its file, its lines, the place. */
+async function twoLooks(dir) {
+  let world = chainOf();
+  const look = await judgeOn(madeUpNode(() => world), dir), file = path.join(dir, ARCHIVE_FILE);
+  await look();
+  world = chainOf({ homes: [HOME] });
+  const { posted } = (await look()).marker;
+  return { file, posted, lines: (await readFile(file, 'utf8')).trimEnd().split('\n') };
+}
+test('the record: a start keeps what its lines come to, never the lines, however long it is', () => inDir(async dir => {
+  const { file, posted, lines } = await twoLooks(dir), last = JSON.parse(lines[1]), h = await open(file, 'a'), LOOKS = 2500;   // (100 MB)
+  for (let n = 3; n <= LOOKS; n++) await h.appendFile(`${JSON.stringify({ ...last, n, readAt: 'T'.repeat(40_000) })}\n`);
+  await h.close();
+  const peak = () => process.resourceUsage().maxRSS / 1024, before = peak(), r = await replayArchive(file), more = Math.round(peak() - before);
+  assert.deepEqual([r.n, r.answer.marker.posted], [LOOKS, posted]);
+  const size = Math.round((await stat(file)).size / 2 ** 20);
+  assert.ok(more < size, `a record of ${size} MB took ${more} MB of memory`);
+}));
+
+test('the record: only a file that is not there means that the judge has not looked yet; whatever does not read ends the start, says where and what to do, and changes nothing', () => inDir(async root => {
+  const { lines: [a, b] } = await twoLooks(root), HOW = 'When the judge does not start', c = b.replace('{"n":2,', '{"n":3,');
+  assert.ok((await readFile(new URL('../../docs/frontier/devnet/WORLD4-JUDGES.md', import.meta.url), 'utf8')).includes(`\n## ${HOW}\n`), 'the document has the chapter that the judge names');
+  const start = async (name, text) => {
+    const dir = path.join(root, name), file = path.join(dir, ARCHIVE_FILE), world = chainOf({ homes: [HOME] });
+    await mkdir(dir);
+    if (text === null) await mkdir(file); else if (text !== undefined) await writeFile(file, text);
+    const n = madeUpNode(() => world), before = text === undefined ? null : (await stat(file)).mtimeMs;
+    let why = null; try { await (await judgeOn(n, dir))(); } catch (e) { why = e.message; }
+    if (why === null) return (await linesOf(dir)).map(l => l.n);
+    assert.ok(why.startsWith('the judge does not start: ') && why.includes(file) && why.includes(HOW) && !/[^ -~]/.test(why), why);
+    assert.deepEqual([n.asked.length, (await stat(file)).mtimeMs, text === null ? null : await readFile(file, 'utf8')], [0, before, text], 'nothing was asked and nothing was changed');
+    return why;
+  };
+  assert.deepEqual(await start('not there'), [1]);
+  assert.deepEqual(await start('empty', ''), [1]);
+  assert.deepEqual(await start('half a line at the end', `${a}\n${b}\n${c.slice(0, 900)}`), [1, 2, 3]);
+  assert.deepEqual(await start('nothing but half a line', a.slice(0, 200)), [1]);
+  assert.match(await start('not a file', null), /cannot be read \(EISDIR/);
+  assert.match(await start('damaged in the middle', `${a}\n${b.slice(0, 900)}\n${c}\n`), /line 2 of .* cannot be used \(/);
+  assert.match(await start('damaged at the end, with its line break', `${a}\n${b}\n${c.slice(0, 900)}\n`), /line 3 of /);
+  assert.match(await start('half a line that another one was added to', `${a}\n${b.slice(0, 900)}${b}\n${c}\n`), /line 2 of /);
+  assert.match(await start('zeros, as a power cut leaves them', `${a}\n${'\0'.repeat(4096)}\n${c}\n`), /line 2 of /);
+  assert.match(await start('no look at all', `${a}\nnull\n`), /line 2 of /);
+  assert.match(await start('a look without its reading', `${a}\n${JSON.stringify({ ...JSON.parse(b), reading: undefined })}\n`), /line 2 of /);
+  assert.match(await start('two judges wrote', `${a}\n${b}\n${b}\n${c}\n`), /line 3 of .* \(it is look 2: did two judges write here at the same time\?\)/);
+  assert.match(await start('a look is missing', `${a}\n${c}\n`), /line 2 of .* \(it is look 3/);
+  assert.match(await start('another world', `${a}\n${b.replace(`"world":"${WORLD}"`, `"world":"${'cd'.repeat(32)}"`)}\n`), /line 2 of .* \(it is of another world\)/);
+}));
+
+test('the record: whichever of its lines has to be left out, the marker stays where it was posted; without the line that posted it, it is judged on as before', () => inDir(async dir => {
+  let world = chainOf();
+  const n = madeUpNode(() => world), look = await judgeOn(n, dir), file = path.join(dir, ARCHIVE_FILE);
+  await look();
+  world = chainOf({ homes: [HOME] });
+  const { posted } = (await look()).marker, standing = [{ at: `${posted.p},${posted.q}`, tile: posted.tile, nation: 2, troops: 150 }], homes = [HOME, homeAt('-128,68'), homeAt('-128,62')];
+  for (const turn of [1302, 1400, 1301 + 144 + 1]) { world = chainOf({ homes, standing, turn }); await look(); }
+  const { answer } = await replayArchive(file), lines = (await readFile(file, 'utf8')).trimEnd().split('\n');
+  assert.deepEqual([lines.length, answer.marker.posted, answer.marker.founded], [5, posted, { bell: 1301 + 144, nations: [2] }]);
+  // (as WORLD4-JUDGES.md says: without the line, and numbered anew)
+  const without = async k => { await writeFile(`${file}.less`, lines.filter((_, i) => i !== k).map((l, i) => `${l.replace(/"n":\d+/, `"n":${i + 1}`)}\n`).join('')); return (await replayArchive(`${file}.less`)).answer.marker; };
+  for (const k of lines.keys()) assert.deepEqual((await without(k)).posted, posted, `without line ${k + 1}`);
+  assert.deepEqual(await without(1), answer.marker);
+  const anew = (await (await judgeOn(n, path.join(dir, 'anew')))()).marker.posted;
+  assert.notDeepEqual([anew.q, anew.tile], [posted.q, posted.tile], 'whoever chose now would choose another place');
+}));
+
+test('the record: a judge whose record another one has written to, or somebody has cut or taken away, adds nothing and ends', () => inDir(async dir => {
+  const world = chainOf({ homes: [HOME] }), n = madeUpNode(() => world), one = await judgeOn(n, dir), two = await judgeOn(n, dir), file = path.join(dir, ARCHIVE_FILE);
+  const ends = async look => { let e = null; try { await look(); } catch (x) { e = x; } return e?.final === true && /somebody else/.test(e.message); };
+  await one();
+  assert.equal(await ends(two), true);
+  const three = await judgeOn(n, dir);
+  await three();
+  assert.equal(await ends(one), true);
+  assert.deepEqual((await linesOf(dir)).map(l => l.n), [1, 2]);
+  await rename(file, `${file}.away`);
+  assert.equal(await ends(three), true);
+  assert.equal(await readFile(file, 'utf8'), '');
 }));
 
 test('the marker: its land is where the page sends the newcomers of every nation first, and a village anywhere else does not count', async () => {

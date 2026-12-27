@@ -428,8 +428,8 @@ at once with the old program. The old keeper is never started again (§10.4). A 
 
 `<new>` is the commit the programs were built from, `<built>` their folder. The blocks can be pasted one by one; they have no
 comments in them, because an interactive zsh takes a `#` behind a command for a part of it. In a new window type the first
-block again. What a launchd job of `scripts/devnet/production/mac/` runs is stopped with `launchctl bootout gui/$UID/<label>`:
-it starts again after a `kill`.
+block again. What a launchd job of `scripts/devnet/production/mac/` runs starts again after a `kill`. For the herald and the judge that
+is right (step 4). The keeper's job is taken out first, if there is one: `launchctl bootout gui/$UID/local.wylls.w4.keeper` (step 5).
 
 1. The new programs beside the running ones. The numbers of the two lists must be the same.
    ```sh
@@ -490,23 +490,29 @@ it starts again after a `kill`.
    needs those calls. The new one needs three calls for a look. Its loop file names the checkout it runs from; that has to be one with
    the new version:
    ```sh
-   grep -c 'MARKER_LAND' <checkout of main>/permutation-gateway/src/frontier/devnet-world4-judges.mjs
+   grep -c 'wholeLines' <checkout of main>/permutation-gateway/src/frontier/devnet-world4-judges.mjs
+   node <checkout of main>/permutation-gateway/src/frontier/devnet-world4-judges.mjs --replay world-goals-4/archive-w4.jsonl
    [ -e run-world-goals-w4.sh.before-repair ] || cp -p run-world-goals-w4.sh run-world-goals-w4.sh.before-repair
    sed 's|^SRC=.*|SRC=<checkout of main>|' run-world-goals-w4.sh.before-repair > run-world-goals-w4.sh.repair
    put run-world-goals-w4.sh.repair run-world-goals-w4.sh && grep '^SRC=' run-world-goals-w4.sh
-   ps -axo pid,ppid,command | grep -E 'run-world-goals-w4|devnet-world4-judges' | grep -v grep
+   ps -axo pid,ppid,command | grep -E 'wylls-devnet-run/world4/(run-world-goals-w4|world-goals-4 )' | grep -v grep
    ```
-   The first line must print a number above 0. `kill` the loop first and the program second, wait a minute, look with `ps` again. If
-   neither is there, start it once, with its job (`launchctl kickstart gui/$UID/local.wylls.w4.world-goals`), else
+   The first line must print a number above 0. The second must say `replayed … readings` with one above 0 (0: there is no such file);
+   when it says `the judge does not start`, do not exchange it ([WORLD4-JUDGES.md](WORLD4-JUDGES.md), "When the judge does not
+   start"). The last one shows the loop and the program. `kill` the loop first and the program second, wait a minute, look with `ps`
+   again. If there is a new loop with a new program, a launchd job has started them: do nothing. If neither is there, start it once,
+   with its job (`launchctl kickstart gui/$UID/local.wylls.w4.world-goals`), else
    ```sh
    nohup /bin/zsh ~/wylls-devnet-run/world4/run-world-goals-w4.sh >/dev/null 2>&1 &
    ```
+   Look with `ps` once more: one loop and one program, no more. The version before and a new one side by side spoil the record.
    It is right when `tail -3 world-goals-4-judge.log` says, within ten minutes, `marker not posted (16 rings are open, it waits for
    ring 128)` (the version before says nothing in brackets). The number grows with the world. Once ring 128 is open the line says
    `no village yet on its 7 Provinces, -128,62 to -128,68`: the marker is posted when the first village stands there, and stays for
    good. That is where the page puts a newcomer of any nation first, so the owner's own trial village before the opening posts it,
-   if the place is left as the page has chosen it (the page's other choices may be elsewhere).
-   **The new judge has to run before the door opens:** once all seven have a village, no marker can be posted any more.
+   if the place is left as the page has chosen it (the page's other choices may be elsewhere). **Its trial march does not go to the marker's
+   tile:** 100 soldiers who stay there for a day win the marker before the door opens, and there is no second one.
+   **The new judge has to run before the door opens:** while all seven have a village, no marker is posted.
 5. **[r0ze: stop the keeper]**
    ```sh
    ps -axo pid,ppid,command | grep -E 'world4/(run-keeper-w4|bin/frontier-keeper)' | grep -v grep
