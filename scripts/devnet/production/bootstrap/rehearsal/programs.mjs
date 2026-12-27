@@ -6,6 +6,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { KEEPER_REPORT } from '../../release-files.mjs';
+import { parseIngress } from '../../edge/edge-lint.mjs';
 import { storeProblem } from '../move-lib.mjs';
 import { madeUpHistory, ORIGIN } from './made-up-state.mjs';
 const [me, ...argv] = process.argv.slice(2);
@@ -72,6 +73,7 @@ if (me === 'frontier-herald') {
 } else if (me === 'cloudflared') {
   const text = fs.readFileSync(arg('--config'), 'utf8');
   if (argv.includes('validate')) { const real = process.env.WYLLS_REHEARSAL_CLOUDFLARED; if (real) process.exit(spawnSync(real, argv, { stdio: 'inherit' }).status ?? 1); process.exit(0); }
+  if (argv.includes('rule')) { const u = new URL(argv.at(-1)); console.log(`Matched rule #${parseIngress(text).findIndex((r) => (r.hostname ?? u.hostname) === u.hostname && new RegExp(r.path ?? '').test(u.pathname))}`); process.exit(0); }
   const cred = /^credentials-file:\s*(\S+)/m.exec(text)?.[1]; need(cred && fs.existsSync(cred), 'no tunnel credentials');
   http.createServer((q, r) => { r.writeHead(q.url === '/ready' ? 200 : 404); r.end('{}'); }).listen(Number(process.env.TUNNEL_METRICS.split(':')[1]), '127.0.0.1');
 } else need(false, 'unknown program');

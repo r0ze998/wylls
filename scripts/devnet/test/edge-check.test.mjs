@@ -59,10 +59,13 @@ test('started through a link, as /opt/wylls/current is one, it still checks', ()
   assert.equal(spawnSync(process.execPath, [path.join(link, 'edge-check.mjs'), '--nginx', '/nope'], { env: { PATH: TMP } }).status, 2);
 });
 
-test('cloudflared of the release and nginx of /usr/sbin are found without a PATH', () => {
-  const X = '0123456789abcdef0123456789abcdef01234567';
-  assert.deepEqual(programDirs(`/opt/wylls/releases/${X}/src/scripts/devnet/production/edge`), [`/opt/wylls/releases/${X}/bin`, '/usr/sbin', '/usr/local/sbin']);
-  assert.deepEqual(programDirs('/home/someone/wylls/scripts/devnet/production/edge'), ['/usr/sbin', '/usr/local/sbin']);
+test('cloudflared of the release and nginx of /usr/sbin are found without a PATH, also when this is started out of the stage directory', () => {
+  const X = '0123456789abcdef0123456789abcdef01234567', stage = '/root/wylls-stage/repo/scripts/devnet/production/edge';
+  assert.deepEqual(programDirs(`/opt/wylls/releases/${X}/src/scripts/devnet/production/edge`), [`/opt/wylls/releases/${X}/bin`, '/opt/wylls/current/bin', '/usr/sbin', '/usr/local/sbin']);
+  assert.deepEqual(programDirs(stage), ['/opt/wylls/current/bin', '/usr/sbin', '/usr/local/sbin']);
+  // (while the first release is installed there is no current one yet; and a made-up server has its own)
+  assert.deepEqual(programDirs(stage, { release: X }), [`/opt/wylls/releases/${X}/bin`, '/opt/wylls/current/bin', '/usr/sbin', '/usr/local/sbin']);
+  assert.deepEqual(programDirs(stage, { root: '/tmp/made-up', release: '../..' }), ['/tmp/made-up/opt/wylls/current/bin', '/usr/sbin', '/usr/local/sbin']);
   const dir = path.join(TMP, 'release-bin'); fs.mkdirSync(dir);
   fs.writeFileSync(path.join(dir, 'cloudflared'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   assert.deepEqual(of(check({ env: { PATH: TMP }, dirs: [dir] }), 'FAIL').map((l) => l.key), ['cloudflared']);

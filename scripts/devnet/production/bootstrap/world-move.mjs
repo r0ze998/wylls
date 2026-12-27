@@ -36,7 +36,7 @@ import { OLD_PAUSE, validateConfig } from '../../ai-supervisor-lib.mjs';
 import { holes } from '../../alert.mjs';
 import { keeperChecks } from '../../world-watch-checks.mjs';
 import { loadWorld } from '../../world-watch.mjs';
-import { check as edgeCheck } from '../edge/edge-check.mjs';
+import { check as edgeCheck, programDirs } from '../edge/edge-check.mjs';
 import { keeperKnows } from '../release-files.mjs';
 import { activate, context, currentRelease, heraldPatience, HISTORY, listFiles, parseEnv, preflight, sha256File } from '../vps-release.mjs';
 import { anotherCopy, answersProblems, bundleProblems, FILL, fillText, historyGap, historyMissing, historyOf, KEEPER_HEAD, keeperForServer, notReadYet, ORDER, parseBundleSums, residentsForServer, rpcOnly, servicePort, settledSince, startsFrom, STATE, STATE_DIRS, STOP_ORDER, triedBefore } from './move-lib.mjs';
@@ -109,6 +109,13 @@ export async function bringUp(t, o, unit, proof) {
   t.say('OK', 'start', unit);
 }
 
+/** The two edge files, read by the programs that they are for. Those must be there: nginx from harden.sh (a made-up server may have none), the tunnel's from install.sh (`commit`: while the first release is installed there is no current one yet). */
+function edgeIsRight(t, o) {
+  const out = edgeCheck({ world: WORLD, files: { nginx: t.ctx.p('/etc/nginx/conf.d/wylls.conf'), cloudflared: t.ctx.p('/etc/wylls/cloudflared.yml') }, require: ['cloudflared', ...(t.real ? ['nginx'] : [])], dirs: programDirs(undefined, { root: t.ctx.root, release: o.commit }) });
+  for (const l of out) if (l.level !== 'OK') t.say(l.level, `edge.${l.key}`, l.detail);
+  return !out.some((l) => l.level === 'FAIL');
+}
+
 export async function settings(o) {
   const answers = { worldHost: o.worldHost, mcpHost: o.mcpHost, tunnelId: o.tunnelId, rulesetHash: o.rulesetHash || undefined };
   const bad = answersProblems(answers, WORLD); if (bad.length) stop(bad.join('; '));
@@ -137,9 +144,7 @@ export async function settings(o) {
   if (!o.go) { t.say('NOTE', 'settings', 'nothing was changed (no --go)'); return { ok: true }; }
   for (const x of todo) t.say('TODO', 'settings', x);
   if (todo.length) { t.say('TODO', 'settings', 'then run this again'); return { ok: false }; }
-  const edge = edgeCheck({ world: WORLD, files: { nginx: t.ctx.p('/etc/nginx/conf.d/wylls.conf'), cloudflared: t.ctx.p('/etc/wylls/cloudflared.yml') }, require: t.real ? ['nginx'] : [] });
-  for (const l of edge) if (l.level !== 'OK') t.say(l.level, `edge.${l.key}`, l.detail);
-  if (edge.some((l) => l.level === 'FAIL')) return { ok: false };
+  if (!edgeIsRight(t, o)) return { ok: false };
   t.say('OK', 'settings', 'all settings are filled. Next: cutover history, then cutover readers');
   return { ok: true };
 }
@@ -317,9 +322,7 @@ async function money(t, o) {
 async function openDoor(o) {
   const t = tools(o), done = t.memory();
   if (!done.writers && o.go) stop('first: cutover writers');
-  const edge = edgeCheck({ world: WORLD, files: { nginx: t.ctx.p('/etc/nginx/conf.d/wylls.conf'), cloudflared: t.ctx.p('/etc/wylls/cloudflared.yml') }, require: t.real ? ['nginx', 'cloudflared'] : [] });
-  for (const l of edge) if (l.level !== 'OK') t.say(l.level, `edge.${l.key}`, l.detail);
-  if (edge.some((l) => l.level === 'FAIL')) stop('the edge files are not right: the door stays closed');
+  if (!edgeIsRight(t, o)) stop('the edge files are not right: the door stays closed');
   if (t.read(`${CRED}/cloudflared-tunnel.json`) === null) stop(`${CRED}/cloudflared-tunnel.json is missing (cloudflared tunnel create)`);
   for (const u of o.go ? ORDER.writers : []) if (!(u === 'wylls-ai-supervisor.service' && !done.state?.residents) && !t.active(u)) stop(`${u} does not run: strangers would find a broken world`);
   // the backup: only when the owner has given the public half of the backup key; and then it must go somewhere

@@ -31,8 +31,12 @@ export function fill(text, world = 4) {
   return text.replaceAll('CHANGE-ME-TUNNEL-UUID', '00000000-0000-4000-8000-000000000000').replaceAll('CHANGE-ME.example', 'staging.example').replaceAll(`127.0.0.1:${from.herald}`, `127.0.0.1:${to.herald}`).replaceAll(`127.0.0.1:${from.mcp}`, `127.0.0.1:${to.mcp}`);
 }
 
-/** Where to look besides PATH: the release this file is part of keeps its own cloudflared, and /usr/sbin is not on a plain user's PATH. */
-export const programDirs = (here = HERE) => [...(/\/releases\/[0-9a-f]{40}\/src\/scripts\/devnet\/production\/edge$/.test(here) ? [path.resolve(here, '../../../../../bin')] : []), '/usr/sbin', '/usr/local/sbin'];
+/**
+ * Where to look besides PATH (/usr/sbin is not on a plain user's). install.sh puts the tunnel's program into the release and nowhere else: into the
+ * one this file is part of, or, when this is started out of the stage directory, into the one that is being installed there (`release`) or runs.
+ */
+export const programDirs = (here = HERE, { root = '/', release = '' } = {}) => [...(/\/releases\/[0-9a-f]{40}\/src\/scripts\/devnet\/production\/edge$/.test(here) ? [path.resolve(here, '../../../../../bin')] : []),
+  ...(/^[0-9a-f]{40}$/.test(release) ? [`releases/${release}`] : []).concat('current').map((r) => path.join(root, 'opt/wylls', r, 'bin')), '/usr/sbin', '/usr/local/sbin'];
 
 export function check({ world = 4, files = {}, require: need = [], env = process.env, dirs = programDirs() } = {}) {
   const out = [], say = (level, key, detail) => out.push({ level, key, detail });

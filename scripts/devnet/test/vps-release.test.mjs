@@ -825,6 +825,19 @@ test('world-move settings (install.sh ends with it): a world.env without the wor
   for (const to of ['', 'HERALD_ORIGIN_ARGS=', 'HERALD_ORIGIN_ARGS=--origin another']) { fs.writeFileSync(file, whole.replace(line, to)); const [code, todo] = said(); assert.equal(code, 3, to); assert.equal(todo.length, 1, to); assert.ok(todo[0].endsWith(`: ${line}`), todo[0]); }
 });
 
+test('world-move: the tunnel\'s program lies in the release, on no PATH, and the tool is started out of the stage directory: settings and `cutover public` ask it there, and without it neither goes on', async () => {
+  const { root, c3 } = readyHost(), at = (f) => path.join(root, f), [w, m] = ['world4.example.org', 'mcp.example.org'], asked = at('asked'), program = at(`opt/wylls/releases/${c3}/bin/cloudflared`), current = at('opt/wylls/current'), link = fs.readlinkSync(current);
+  // (in the real one's words: `cloudflared tunnel --config F ingress validate`, and `… ingress rule URL`)
+  fs.writeFileSync(program, `#!/bin/sh\necho "\$*" >> '${asked}'\ncase "\$*" in *' ingress validate') echo OK ;; *' https://${m}/public/mcp') echo 'Matched rule #1' ;; *' https://${w}/'*) echo 'Matched rule #0' ;; *) echo 'Matched rule #2' ;; esac\n`, { mode: 0o755 });
+  const bare = mk('bare'), run = async (...a) => { fs.rmSync(asked, { force: true }); const was = process.env.PATH; process.env.PATH = bare; try { return (await move([...a, '--go', '--root', root, '--systemctl', 'x'], { spawn: fakeSystemd(root).spawn, quiet: true })).ok; } catch (e) { return e.message; } finally { process.env.PATH = was; } };
+  const settings = () => run('settings', '--commit', c3, '--world-host', w, '--mcp-host', m, '--tunnel-id', '00000000-0000-4000-8000-000000000000'), door = () => run('cutover', 'public'), times = () => fs.existsSync(asked) && fs.readFileSync(asked, 'utf8').trim().split('\n').length;
+  // step 7 of a first install: there is no current release yet
+  fs.rmSync(current); assert.equal(await settings(), true); assert.equal(times(), 7); fs.symlinkSync(link, current);
+  // step 14 (as far as this made-up server can come)
+  fs.writeFileSync(at('etc/wylls/move.json'), '{"writers":"2026-12-27T00:00:00.000Z"}'); assert.match(await door(), /cloudflared-tunnel\.json is missing/); assert.equal(times(), 7);
+  fs.rmSync(program); assert.equal(await settings(), false); assert.equal(await door(), 'the edge files are not right: the door stays closed');
+});
+
 test('the units follow the release: activate, an activate that fails, rollback; install leaves the running release\'s own alone', () => {
   const r = makeRepo(), root = mk('root'), P = 'scripts/devnet/production', AI = 'wylls-ai-supervisor.service';
   const real = fs.readFileSync(path.join(PROD, 'systemd', AI), 'utf8'), old = real.replace(/ --stay-on-halt$/m, ''); assert.notEqual(old, real);
