@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { homeSites, planHomes, homeKey, loadHome, saveHome, homePlaceOf, homeRingsOf, homeAsked, homeAtOnce, homeFar, farSaid, requestSites, sameHome } from '../../permutation-server/web/frontier/home.mjs';
 import { ringProvinces, wedgeOf, homeNation, ringOf, tileHex, hexDistance, TILE_OFFSETS } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { hash32 } from '../../permutation-server/web/frontier/fjoin.mjs';
@@ -214,11 +215,12 @@ test('the rim: a nation\'s first place is what it always was, and the next ones 
   for (const g of SEEDS) {
     const w = rimWorld(g), firsts = [];
     for (const f of NATIONS) {
-      // (the first of the nation's Provinces by P, then Q, and of its places the first in the person's own order)
-      const home = RIM.filter(x => homeNation(x.p, x.q, w.place) === f).sort((a, b) => a.p - b.p || a.q - b.q)[0], mine = `me ${f}|0`;
-      const sites = [...Array(12).keys()].filter(s => s !== TOWN).sort((a, b) => hash32(`${mine}|${at(home)},${a}`) - hash32(`${mine}|${at(home)},${b}`));
+      // (the first of the nation's Provinces by P, then Q, and of its places the first in the person's own order; the others in a second one of theirs)
+      const home = RIM.filter(x => homeNation(x.p, x.q, w.place) === f).sort((a, b) => a.p - b.p || a.q - b.q)[0], mine = `me ${f}|0`, by = text => (a, b) => hash32(text(a)) - hash32(text(b));
+      const [one, ...rest] = [...Array(12).keys()].filter(s => s !== TOWN).sort(by(s => `${mine}|${at(home)},${s}`)), more = rest.sort(by(s => `${s}|${mine}`));
       const got = await w.plan(f, `me ${f}`);
-      assert.deepEqual(got.candidates.map(c => [at(c), c.site, c.faction]), sites.slice(0, 3).map(s => [at(home), s, f]));
+      assert.deepEqual(got.candidates.map(c => [at(c), c.site, c.faction]), [one, ...more.slice(0, 2)].map(s => [at(home), s, f]));
+      assert.deepEqual((await w.plan(f, `me ${f}`, { max: 12 })).candidates.map(c => c.site), [one, ...more], 'as many as are asked for, each once');
       assert.equal(got.error, null); assert.equal(got.reads, 1);
       firsts.push(home);
     }
@@ -226,6 +228,17 @@ test('the rim: a nation\'s first place is what it always was, and the next ones 
     // before a nation is chosen: one place in each Province read, as ever
     assert.equal(new Set((await w.plan(null)).candidates.map(at)).size, 3);
   }
+});
+
+test('the rim: people who start in the same turn seldom name the same places, for the draw helps nobody whose three are all wanted by others', async () => {
+  const w = rimWorld(SEEDS[0]), N = 1500, second = new Map([...Array(12).keys()].filter(s => s !== TOWN).map(s => [s, 0])), orders = new Set();
+  for (let i = 0; i < N; i++) {
+    const three = (await w.plan(1, createHash('sha256').update(`person ${i}`).digest('hex'))).candidates.map(c => c.site);
+    second.set(three[1], second.get(three[1]) + 1); orders.add(three.join());
+  }
+  // (eleven places: each is the second one for about 136 of 1,500 people. In the order of the first place it was 5 for one and 340 for another, and 69 orders of three came up)
+  for (const [s, n] of second) assert.ok(n > 90 && n < 190, `place ${s} is the second one for ${n} of ${N}`);
+  assert.ok(orders.size > 500, `${orders.size} orders of three among ${N} people`);
 });
 
 test('the rim: a Province with an undecided request stays open to its nation, up to as many requests as it has places; nowhere else', async () => {
@@ -335,6 +348,34 @@ test('no press takes a far place before the card has said so: the first press re
   } finally { ACTIONS.join = keep; useHerald(null); for (const k of Object.keys(FS)) if (!(k in saved)) delete FS[k]; Object.assign(FS, saved); }
 });
 
+test('a far place kept from before the page was loaded again: a press waits for the land, the card says it then, and only the next press goes on', async () => {
+  const g = SEEDS[0], saved = { ...FS }, keep = ACTIONS.join, joined = []; ACTIONS.join = async () => { joined.push(FS.homeChoice.candidates.length); return { ok: false }; };
+  /** The page as it is loaded again (controller refreshHomes: the choice is what the device kept of it), its land read once `go` is called. */
+  const load = async opts => {
+    const w = rimWorld(g, opts), kept = (await w.plan(1)).candidates[0], o = { go: null, dead: false }, wait = new Promise(r => { o.go = r; }); joined.length = 0;
+    Object.assign(FS, { ...w.FS, mode: 'play', nowBell: NOW, overviewsBell: undefined, provinces: new Map(), record: null, world: null, citizen: null, resident: null, holdings: [], homeGrant: null, homeChoice: { candidates: [], selected: kept, rotation: 0 }, homeDropped: null, joinDraft: { faction: 1 }, wallet: { address: 'somebody' }, land: { stage: 'none' }, meStatus: 'ready', inFlight: 0, notice: null });
+    useHerald({ province: async (p, q) => { await wait; if (o.dead) throw new Error('no answer'); return { ok: true, province: await w.read(p, q) }; }, overview: async ring => (w.FS.overviews.has(ring) ? { ok: true, overview: w.FS.overviews.get(ring) } : { ok: false, code: 'NotFound' }), me: async () => ({ ok: false, code: 'Unavailable' }) });
+    return o;
+  };
+  try {
+    const home = at((await rimWorld(g).plan(1)).candidates[0]);
+    for (const far of [true, false]) {
+      const page = await load(far ? { villages: { [home]: 11 } } : {}), reading = refreshHomes(), press = confirmHome(); await new Promise(r => setImmediate(r));
+      assert.deepEqual([FS.homeChoice.far, FS.homeConfirmWait, joined], [undefined, true, []], 'not known yet: nothing is sent, the button says that it waits');
+      page.go(); await Promise.all([reading, press]); assert.equal(farSaid(FS.homeChoice), far);
+      if (far) { assert.deepEqual(joined, [], 'it is far: said first'); await confirmHome(); }
+      assert.deepEqual(joined, [3], 'the request can name three places');
+    }
+    // in every other world a kept place is taken as before: the press does not wait for the reading
+    const other = await load({}); FS.devnetWide = false; const press = confirmHome(); await new Promise(r => setImmediate(r)); assert.deepEqual([!!FS.homeConfirmWait, FS.homeChoice.busy], [false, true]); other.go(); await press;
+    // the land does not answer, or it does and the lists of the map do not: the card says so, and nothing is sent, however often it is pressed
+    for (const none of [false, true]) {
+      const page = await load({ villages: { [home]: 11 } }); page.dead = !none; page.go(); if (none) FS.overviews = undefined;
+      for (let i = 0; i < 2; i++) { await confirmHome(); assert.deepEqual([joined, FS.homeChoice.error?.code, FS.homeConfirmWait, !!FS.homeChoice.selected], [[], 'Unavailable', false, none]); }
+    }
+  } finally { ACTIONS.join = keep; useHerald(null); for (const k of Object.keys(FS)) if (!(k in saved)) delete FS[k]; Object.assign(FS, saved); }
+});
+
 /**
  * The rim as the program changes it: a first village is given at once only in a Province where one stands already, with no request of it
  * undecided, on a free place (45 else, before anything is sent); requests are taken side by side, and decided together at the turn's end,
@@ -387,8 +428,10 @@ test('the rim, played: a request somebody files in the same seconds turns the vi
   let chain = await start(), r = await placeFirst(chain, 3, 'me', { meanwhile: h => chain.file('somebody', [h]) });
   assert.equal(r.sent.length, 1); assert.match(r.sent[0], /^asks for /); assert.deepEqual(r.said, []);
   const got = chain.turnEnds(); assert.ok(got.somebody && got.me && got.me !== got.somebody);
+  // (the next one in the person's order that is still free, in the same Province)
   chain = await start(); r = await placeFirst(chain, 3, 'me', { meanwhile: h => { chain.villages[at(h)].push(h.site); } });
-  assert.deepEqual([r.sent, r.said], [[`is given ${r.wants[1]}`], []]);
+  const where = x => x.replace(/^is given /, '').split(',').slice(0, 2).join(); assert.equal(r.sent.length, 1); assert.match(r.sent[0], /^is given /);
+  assert.notEqual(r.sent[0], `is given ${r.wants[0]}`); assert.deepEqual([where(r.sent[0]), r.said], [where(r.wants[0]), []]);
   // the player's own wallet: a request with one place, as before
   chain = rimChain(SEEDS[3]); r = await placeFirst(chain, 3, 'me', { paid: false }); assert.deepEqual(r.sent, [`asks for ${r.wants[0]}`]);
 });

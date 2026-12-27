@@ -232,6 +232,14 @@ test('a first place far from everybody is said on both cards before the press, i
     assert.equal(line(j), [w.none, w.far].join(w.gap)); assert.match(j, /data-act="home-confirm"/);
     // a place the person tapped on the map: nothing is said of the nation's other land
     for (const FS of [visitor(v2d, f, choice(other)), joined(v2d, f, choice(other))]) assert.equal(line(both(FS)), w.far);
+    // (once, right above the start, so that whoever can press the one has the other in sight; how much is in sight: join-readable.screen.mjs)
+    const guest = from => ({ ...visitor(v2d, f, choice(home)), wallet: null, walletList: [], devnetPlay: { sponsoredVillage: true }, sponsor: { open: true }, arrival: from });
+    for (const [FS, start] of [[visitor(v2d, f, choice(home)), 'home-confirm'], [joined(v2d, f, choice(home)), 'home-confirm'], [guest(null), 'guest-join'], [guest({ from: 'demo', nation: f }), 'guest-join']]) {
+      const m = both(FS); assert.equal(m.split('data-home-far').length, 2);
+      assert.match(m, new RegExp(`data-home-far="1">[^<]*</p>\\s*(<div class="(nc-go|actions)">\\s*)?<button type="button" class="btn primary[^"]*"[^>]*data-act="${start}"`));
+    }
+    // (no key chosen yet: before the keys)
+    const none = both({ ...visitor(v2d, f, choice(home)), wallet: null, walletList: [{ name: 'A', why: null }] }); assert.ok(none.indexOf('data-home-far') > 0 && none.indexOf('data-home-far') < none.indexOf('class="nc-wallet"'));
     // near, none chosen yet, another nation being read: no such line
     for (const c of [choice(home, false), { ...choice(home), far: undefined }, choice(null), { ...choice(null), loading: true }, null]) for (const FS of [visitor(v2d, f, c), joined(v2d, f, c)]) assert.equal(/data-home-far/.test(both(FS)), false);
   }

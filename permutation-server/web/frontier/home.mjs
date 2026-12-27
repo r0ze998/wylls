@@ -129,7 +129,8 @@ export function homeFar(FS, site) {
 export const farSaid = choice => !!choice?.selected && choice.far === true;
 /**
  * (launch-lane3, 2026-12-27) The places one village request names: `site`, then (`several`) up to two more of the same Province in
- * the person's own order. The turn's draw gives a place that several asked for to one of them, the others the next one they named.
+ * the person's own order. The turn's draw gives a place that several asked for to one of them; whoever finds a place taken goes on
+ * to the next one they named. (Who held one and is outdrawn there by another of the same turn ends without a village.)
  */
 export const requestSites = (site, candidates, several) => [site, ...(several ? candidates ?? [] : []).filter(h => h.p === site.p && h.q === site.q && !sameHome(h, site))].slice(0, 3).map(h => ({ p: h.p, q: h.q, site: h.site }));
 
@@ -195,7 +196,9 @@ export async function planHomes({ overviews, read, faction = null, nowBell = 0, 
       if (r.status !== 'fulfilled' || !r.value) { failures++; continue; }
       const sites = homeSites(r.value, { faction, nowBell, ringsOpen, place }).sort((a, b) => hash32(`${seed}|${a.p},${a.q},${a.site}`) - hash32(`${seed}|${b.p},${b.q},${b.site}`));
       if (pair === 'first' || pair === 'second') { if (sites.length >= 2) candidates.push(sites[pair === 'second' ? 1 : 0]); }
-      else candidates.push(...sites.slice(0, together ? max : 1));
+      // (together: the first place is the person's own as ever. Of the others each is as likely as the next: there the place's number stands
+      //  first in what is hashed, since the last character hardly moves the order, and people of the same turn named the same three)
+      else candidates.push(...sites.slice(0, 1), ...(together ? sites.slice(1).sort((a, b) => hash32(`${a.site}|${seed}`) - hash32(`${b.site}|${seed}`)).slice(0, max - 1) : []));
       if (candidates.length >= max) return { candidates, error: null, reads };
     }
   }

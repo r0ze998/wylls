@@ -3244,7 +3244,9 @@ export async function confirmHome() {
     if (again > 0 && (viewerKey() ?? null) === viewer0 && providerWorld() === world0 && !FS.citizen && wantedHomeFaction() === faction) { homeAgainLeft = again - 1; homeAgainNext = true; return confirmHome(); }
     if (!FS.citizen && (viewerKey() ?? null) === viewer0) { FS.homeDropped = { faction, why }; invalidate('panel'); }
   };
-  const unread = () => !FS.homeChoice?.selected || (faction !== null && FS.homeChoice.selected.faction !== faction);
+  // (launch-lane3, 2026-12-27: a place kept from before the page was loaded again is not known to be near or far until the land is read)
+  const unmeasured = () => FS.homeChoice?.far === undefined && homePlaceOf(FS)?.anyOpen === true;
+  const unread = () => !FS.homeChoice?.selected || (faction !== null && FS.homeChoice.selected.faction !== faction) || unmeasured();
   if (unread()) {
     FS.homeConfirmWait = true; invalidate('panel');
     try {
@@ -3266,6 +3268,7 @@ export async function confirmHome() {
   else if (!FS.homeChoice?.selected) return FS.homeChoice?.error ? undefined : pressAgain('unread');
   // (launch-lane3, 2026-12-27: read for this press, and far from everybody: the card says so now, and nothing is sent before the next press)
   else if (farSaid(FS.homeChoice) && !homeTold) return;
+  else if (unmeasured()) return FS.homeChoice.error ? undefined : pressAgain('unread');
   // (2026-11-17, ⑦: THIS confirm — the choice it was pressed on (the object), the context number of that moment
   //  (viewer, herald, world: nextContext), the world, and where that viewer's home record is kept.
   //   - what it shows (pending, error, the selection let go) is written on ITS choice, and only while that choice is
