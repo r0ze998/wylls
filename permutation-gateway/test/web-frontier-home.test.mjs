@@ -13,7 +13,7 @@ import { panelMarkup } from '../../permutation-server/web/frontier/app.mjs';
 import { NO_TICKET } from '../../permutation-server/web/frontier/fland.mjs';
 import { DEVNET_ACT_INFO_SCHEMA, DEVNET_ACT_NAMES } from '../../permutation-server/web/frontier/flocalplay-act.mjs';
 import { createDevnetHomes, beginsAtEdge, WAITS, LOOK_EVERY_MS } from '../../workstreams/13-citizens/resident/devnet/homes.mjs';
-import { createBudget, createDevnetTransport, WORST_LAMPORTS } from '../../workstreams/13-citizens/resident/devnet/transport.mjs';
+import { operatorDay, createBudget, createDevnetTransport, WORST_LAMPORTS } from '../../workstreams/13-citizens/resident/devnet/transport.mjs';
 import { devnetLimits } from '../../workstreams/13-citizens/resident/devnet/limits.mjs';
 import { createObserver } from '../../workstreams/13-citizens/resident/local/observe.mjs';
 import { freshState } from '../../workstreams/13-citizens/resident/local/journal.mjs';
@@ -643,9 +643,10 @@ const answers = body => async () => new Response(JSON.stringify(body), { status:
 /**
  * One AI resident on `chain`: `turn`, `judge` (the answer to its question, a function) and `over` (parts of the herald) may change; `sent`: its orders, in the words of `placeFirst`.
  * `gate` (gatewayOf): what the gateway answers, over the resident's own transport and its day's limits; what it takes lands (that transport calls it unknown: it wants the payer's real signature, and here is none).
+ * Its clock begins one hour into the operator's day, whatever the hour of the test is: its requests are meant to be of one day.
  */
 function residentOn(chain, nation, who, { judge = answers(judged(POSTED)), record = {}, params = {}, joined = false, over = {}, deps = {}, afterMarker = undefined, meanwhile = null, gate = null } = {}) {
-  const r = { chain, turn: NOW, ms: gate ? Date.now() : 0, judge, over, sent: [], log: [], asked: 0, reads: [], joined, village: null, ticket: null, state: freshState({ wallet: who, goal: 'village-first', nation }) }, says = f => (...a) => { r.reads.push(f); return (r.over[f] ?? herald[f])(...a); };
+  const r = { chain, turn: NOW, ms: gate ? operatorDay(Date.now()).endsAtMs - 23 * 3_600_000 : 0, judge, over, sent: [], log: [], asked: 0, reads: [], joined, village: null, ticket: null, state: freshState({ wallet: who, goal: 'village-first', nation }) }, says = f => (...a) => { r.reads.push(f); return (r.over[f] ?? herald[f])(...a); };
   const season = { ...chain.world().FS.season, seasonId: 4n, genesisTs: BigInt(T0) }; season.conquestParams = { ...season.conquestParams, ...params };
   const herald = {
     season: async () => ({ ok: true, season, record: { rMax: 128, rMaxCeiling: 128, ringsOpened: 129, rings: [0, 1, 2, 3, 4, 5, 128].map(d => ({ d })), ...record } }),
