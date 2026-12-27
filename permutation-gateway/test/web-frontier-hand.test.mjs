@@ -213,7 +213,7 @@ test('the village\'s bar: five orders, each an icon, a word and one live figure;
   assert.deepEqual(m.buttons.map(b => [b.id, b.word]), [['build', '建てる'], ['train', '訓練'], ['muster', '編成'], ['harvest', '収穫'], ['promote', '昇格']]);
   // (the uplift: each figure says what it counts: people in reserve, up to how many a host takes; a promotion the stores
   // cannot pay says how many goods are short, where it said only where it leads)
-  assert.deepEqual(m.buttons.map(b => b.figure), ['空き 3', '控え 500人', '最大 500人', '+49', '足りない 3']);
+  assert.deepEqual(m.buttons.map(b => b.figure), ['空き 3', '控え 500人', '最大 500人', '毎時 +186', '足りない 3']);   // (lane6, playtest 2026-12-27: "+49" is in the stores already — the harvest button says what an hour brings)
   assert.ok(m.buttons.every(b => ICONS.includes(b.icon)), 'every icon is a symbol of the sprite');
   assert.ok(m.buttons.every(b => !b.why), 'a final town with a reserve may give them all');
   const bar = flat(hand.renderHand(m));
