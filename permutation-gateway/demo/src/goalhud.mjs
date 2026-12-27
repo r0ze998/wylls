@@ -1769,8 +1769,8 @@ export const attackersOf = (a, player) => [...new Set([].concat(a?.by ?? []).fil
 const dugBy = g => (g?.mapChanges?.finds ?? []).filter(f => f.kind === 'ruin' && f.taken !== null && f.taken !== undefined && f.by === g.player);
 /**
  * (r0ze 2026-12-27) `{out: true}` when nation `n` cannot win by `path` any more, not even on time; `{}` else. The War's own arithmetic (screens/demowar.mjs
- * outOfReach) is handed down by the War's visuals, like the strip's badges: this card reads no code of the War's world. Without it, or without the late
- * words, the page says "the final ranking decides", which is always so.
+ * outOfReach) is handed down by the War's visuals, like the strip's badges: this card reads no code of the War's world. Without it the page says "the
+ * final ranking decides", which is always so; without the late words it says neither.
  */
 const outOf = (g, n, path) => (late && globalThis.__wyllsWarFx?.out?.(g, n, path) ? { out: true } : {});
 export function goalAlerts(prev, g, attacked = [], { canMarch = false } = {}) {

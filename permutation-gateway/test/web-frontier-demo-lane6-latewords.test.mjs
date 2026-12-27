@@ -130,8 +130,9 @@ test('the page has them from its one late chunk: no part of the first load, ther
 
 // (2026-12-27: goalwords-late.mjs read one function of the War's world; every one of these checks was red, and only a browser showed it)
 test('the card and its late words read no source file but those the page checks of the card serve (their SRC_OK): none of the War\'s world', () => {
-  const demo = new URL('../demo/', import.meta.url), checks = readdirSync(demo).filter(f => f.endsWith('.mjs')).map(f => [f, /^const SRC_OK = (\[[^\]]*\])/m.exec(readFileSync(new URL(f, demo), 'utf8'))?.[1]]).filter(([, list]) => list);
-  assert.ok(checks.length >= 11, `the premise: the checks that serve the card from its source (${checks.length})`);
+  const demo = new URL('../demo/', import.meta.url), served = readdirSync(demo).filter(f => f.endsWith('.mjs')).map(f => [f, readFileSync(new URL(f, demo), 'utf8')]).filter(([, text]) => text.includes('SRC_OK'));
+  const checks = served.map(([f, text]) => [f, /^const SRC_OK = (\[[^\]]*\])/m.exec(text)?.[1]]);
+  assert.ok(checks.length > 0 && checks.every(([, list]) => list), `the premise: every check that serves the card from its source says which files: ${checks.filter(([, list]) => !list).map(([f]) => f)}`);
   const repo = new URL('../../', import.meta.url).href, seen = new Set(), todo = [new URL('src/goalhud.mjs', demo).href, new URL('src/pathfx-lazy.mjs', demo).href];
   while (todo.length) {
     const url = todo.pop(); if (seen.has(url)) continue; seen.add(url);
