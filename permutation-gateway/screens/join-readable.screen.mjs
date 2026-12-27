@@ -35,14 +35,14 @@ function quiet() {
 }
 
 const STATES = {
-  none: ['choose', 'pick-0', 'pick-1', 'pick-2', 'pick-3', 'pick-4', 'pick-5', 'ai', 'closed', 'early', 'busy', 'loading', 'refused', 'dropped', 'full', 'far', 'far-guest', 'far-demo', 'invite', 'no-app', 'apps', 'guest', 'guest-key', 'guest-closed', 'demo', 'demo-old', 'demo-browser', 'nft'],
-  joined: ['searching', 'sent', 'waiting', 'room', 'failed', 'nofree', 'lost', 'placing', 'placing-far', 'placing-ticket', 'placing-error', 'granted', 'key', 'key-other', 'key-app', 'key-none'],
-  ticket: ['ticket', 'ticket-taken'],
-  lost: ['draw-lost', 'draw-asking', 'draw-refused', 'draw-used'],
+  none: ['choose', 'pick-0', 'pick-1', 'pick-2', 'pick-3', 'pick-4', 'pick-5', 'ai', 'closed', 'early', 'busy', 'loading', 'refused', 'dropped', 'full', 'full-devnet', 'far', 'far-guest', 'far-demo', 'invite', 'no-app', 'apps', 'guest', 'guest-key', 'guest-closed', 'demo', 'demo-old', 'demo-browser', 'nft'],
+  joined: ['searching', 'sent', 'waiting', 'room', 'failed', 'nofree', 'lost', 'full-joined', 'placing', 'placing-far', 'placing-ticket', 'placing-error', 'granted', 'key', 'key-other', 'key-app', 'key-none'],
+  ticket: ['ticket', 'ticket-taken', 'ticket-devnet'],
+  lost: ['draw-wallet', 'draw-full', 'draw-lost', 'draw-asking', 'draw-refused', 'draw-used'],
 };
 /** What only that state shows: it was drawn, and still is after the measuring. */
-const SHOWS = { ai: '.nc-ai', closed: '.nc-early', early: '.nc-early', busy: '[data-own-wait]', loading: '[data-homes]', refused: '.notice.error', dropped: '[data-home-dropped]', full: '[data-home-fallback="nation"]', far: '[data-home-far]', 'far-guest': '.nation-confirm:has(.nc-guest) [data-home-far]', 'far-demo': '.nation-confirm:has(.nc-guest-hi) [data-home-far]', invite: '.nc-invite', 'no-app': '.wallet-get', apps: '.nc-wallet li', guest: '.nc-guest', 'guest-key': '.nc-guest .nc-wallet', 'guest-closed': '.nc-guest-alt', demo: '.nc-deadline', 'demo-old': '[data-demo-restore]', 'demo-browser': '[data-demo-crypto]', nft: '#join-nft',
-  searching: '.wait-state', sent: '.wait-state', waiting: '.wait-acts', room: '.wait-state', failed: '.wait-stuck', nofree: '.wait-stuck', lost: '.wait-card > .callout', placing: '[data-act="home-confirm"]', 'placing-far': '[data-home-far]', 'placing-ticket': '[data-own-wait="ticket"]', 'placing-error': '[data-own-retry]', granted: '.home-supplies', 'draw-lost': '.wait-card:not([aria-busy="true"]) > p:not([class])', 'draw-asking': '.wait-card[aria-busy="true"] > .home-status', 'draw-refused': '.wait-card > .notice.error ~ .actions [data-act="home-confirm"]', 'draw-used': '.wait-card > .actions [data-act="practice-open"]', key: '#join-key', 'key-other': '[data-key-held]', 'key-app': '[data-agent-link]', 'key-none': '#join-wallet', ticket: '.site-rows', 'ticket-taken': '.site-rows .done' };
+const SHOWS = { ai: '.nc-ai', closed: '.nc-early', early: '.nc-early', busy: '[data-own-wait]', loading: '[data-homes]', refused: '.notice.error', dropped: '[data-home-dropped]', full: '[data-home-fallback="nation"]', 'full-devnet': '.nation-confirm:has(.nc-guest-hi) [data-home-far="none"]', far: '[data-home-far]', 'far-guest': '.nation-confirm:has(.nc-guest) [data-home-far]', 'far-demo': '.nation-confirm:has(.nc-guest-hi) [data-home-far]', invite: '.nc-invite', 'no-app': '.wallet-get', apps: '.nc-wallet li', guest: '.nc-guest', 'guest-key': '.nc-guest .nc-wallet', 'guest-closed': '.nc-guest-alt', demo: '.nc-deadline', 'demo-old': '[data-demo-restore]', 'demo-browser': '[data-demo-crypto]', nft: '#join-nft',
+  searching: '.wait-state', sent: '.wait-state', waiting: '.wait-acts', room: '.wait-state', failed: '.wait-stuck', nofree: '.wait-stuck', lost: '.wait-card > .callout', 'full-joined': '.wait-card > .notice.error ~ .actions [data-act="home-confirm"]', placing: '[data-act="home-confirm"]', 'placing-far': '[data-home-far]', 'placing-ticket': '[data-own-wait="ticket"]', 'placing-error': '[data-own-retry]', granted: '.home-supplies', 'draw-wallet': '.wait-card:not([aria-busy="true"]) > p:not([class])', 'draw-full': '.wait-card > .notice.error ~ p:not([class])', 'draw-lost': '.wait-card:not([aria-busy="true"]) > p:not([class])', 'draw-asking': '.wait-card[aria-busy="true"] > .home-status', 'draw-refused': '.wait-card > .notice.error ~ .actions [data-act="home-confirm"]', 'draw-used': '.wait-card > .actions [data-act="practice-open"]', key: '#join-key', 'key-other': '[data-key-held]', 'key-app': '[data-agent-link]', 'key-none': '#join-wallet', ticket: '.site-rows', 'ticket-taken': '.site-rows .done', 'ticket-devnet': '.site-rows' };
 /** One state of the screen, in the page's own store. */
 async function put(state) {
   const { FS, invalidate } = await import('/frontier/fstate.mjs');
@@ -73,15 +73,18 @@ async function put(state) {
     const [{ againTexts }, { loadAgainTexts }, { keepNotes, loadKeepNotes }] = await Promise.all(['fagain', 'fagain-load', 'fkeepvillage'].map(m => import(`/frontier/${m}.mjs`)));
     loadAgainTexts(() => {}); loadKeepNotes(() => {}); for (let i = 0; i < 100 && !(againTexts.farHome && keepNotes.html); i++) await new Promise(ok => setTimeout(ok, 50));
   }
-  // (a first village asked for and not given: fagain-text.mjs. How many requests are paid for is a gateway's to say, which is not here; that
-  //  they are used up the page keeps until it is loaded again: that state stands last)
-  if (state.startsWith('draw')) {
+  // (a first village asked for and not given, or a nation without a free place, where each request is a press: fagain-text.mjs. How many
+  //  requests are paid for is a gateway's to say, which is not here; that they are used up the page keeps until it is loaded again: that
+  //  state stands last)
+  if (state.startsWith('draw') || ['full-devnet', 'full-joined', 'ticket-devnet'].includes(state)) {
     const [{ againTexts }, { loadAgainTexts }] = await Promise.all(['fagain', 'fagain-load'].map(m => import(`/frontier/${m}.mjs`)));
     loadAgainTexts(() => {}); for (let i = 0; i < 100 && !againTexts.drawLost; i++) await new Promise(ok => setTimeout(ok, 50));
-    v2(); againTexts.pays = () => ({}); FS.devnetPlay = { sponsoredVillage: true, villageTries: 3 }; FS.session = null;   // (such a world has no in-game key)
-    againTexts.meRead(FS, { citizen: FS.citizen, record: {} }, 'ticket');
+    v2(); againTexts.pays = () => ({}); if (!FS.citizen) guest(); FS.session = null;   // (such a world has no in-game key)
+    FS.devnetPlay = { sponsoredVillage: true, ...(/^draw-(?!wallet)/.test(state) ? { villageTries: 3 } : {}) };   // (a gateway that names no number: a player's own wallet pays for the next one)
+    if (state.startsWith('draw')) againTexts.meRead(FS, { citizen: FS.citizen, record: {} }, 'ticket');
     const used = { code: 'SponsorVillageUsed', guest: true }; if (state === 'draw-used') await againTexts.goOn(used, { ...FS, notice: { ok: false, ...used, tries: 3 } }, {});
-    FS.homeChoice = { faction: FS.citizen.faction, candidates: [], ...{ 'draw-asking': { busy: true, pending: 'checking' }, 'draw-refused': { error: { code: 'SponsorVillageIpLimit', guest: true, retryAt: Math.floor(Date.now() / 1000) + 7_200 } }, 'draw-used': { error: used } }[state] };
+    FS.homeChoice = { faction: FS.citizen?.faction ?? 3, candidates: [], ...{ 'draw-asking': { busy: true, pending: 'checking' }, 'draw-refused': { error: { code: 'SponsorVillageIpLimit', guest: true, retryAt: Math.floor(Date.now() / 1000) + 7_200 } }, 'draw-used': { error: used } }[state] };
+    if (state.includes('full')) FS.homeChoice = { ...FS.homeChoice, error: { code: 'NoFreeHome', text: againTexts.noPlace(FS) } };   // (as controller.mjs refreshHomes writes it)
   }
   if (state === 'invite') { FS.inviteRequired = true; pick(0); }
   if (state === 'no-app') { FS.wallet = null; FS.walletList = []; pick(0); }
@@ -191,10 +194,10 @@ function sight([what, still]) {
 }
 // (launch-lane3, 2026-12-27) A phone, the same under the browser's own bars, a small one so, two held sideways, a tablet, a desktop.
 const SIZES = [[390, 844], [390, 664], [375, 553], [667, 375], [844, 390], [768, 1024], [1440, 900]];
-describe('a first village far from everybody is said where the start is', { concurrency: 6 }, () => { for (const [width, height] of SIZES) for (const lang of ['ja', 'en']) {
+describe('a first village far from everybody, or a nation without land for one, is said where the start is', { concurrency: 6 }, () => { for (const [width, height] of SIZES) for (const lang of ['ja', 'en']) {
   test(`${width} x ${height}, ${lang}: whoever can press the start sees the whole line`, async () => {
     const phone = Math.min(width, height) < 600, out = {};
-    for (const [stage, states] of [['none', ['far', 'far-guest', 'far-demo']], ['joined', ['placing-far']]]) {
+    for (const [stage, states] of [['none', ['far', 'far-guest', 'far-demo', 'full-devnet']], ['joined', ['placing-far']]]) {
       const ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', reducedMotion: 'reduce' });
       try {
         await NK.prepare(ctx, srv[stage].viewer, { lang }); await ctx.addInitScript(quiet); const page = await ctx.newPage(); await page.goto(`${NK.pageBase(port[stage])}/frontier/index.html`);
@@ -203,14 +206,14 @@ describe('a first village far from everybody is said where the start is', { conc
         await NK.assertKeyless(ctx, assert);
       } finally { await ctx.close(); }
     }
-    assert.deepEqual(Object.keys(out), ['far', 'far-guest', 'far-demo', 'placing-far']);
+    assert.deepEqual(Object.keys(out), ['far', 'far-guest', 'far-demo', 'full-devnet', 'placing-far']);
     for (const [state, s] of Object.entries(out)) assert.ok(s.start && s.rows > 0 && s.seen === s.rows, `${state}: ${JSON.stringify(s)}`);
   });
 } });
 // (launch-lane3, 2026-12-27) And who asked for a first village and got none knows at that moment what happened and what to press.
 // The words and the button in every size; the heading too, but for a small phone held sideways, whose sheet has room for the other two
-// (after a refusal, with its time and its second key, for the words alone). After a refusal the heading is known.
-const TOLD = { 'draw-lost': ['.wait-card > p:not([class])', '#join-sites'], 'draw-refused': ['.wait-card > .notice.error'], 'draw-used': ['.wait-card > .notice.error'] };
+// (after a refusal, with its time and its second key, and where the nation has no land now, for the words alone). After a refusal the heading is known.
+const TOLD = { 'draw-full': ['.wait-card > .notice.error'], 'draw-lost': ['.wait-card > p:not([class])', '#join-sites'], 'draw-refused': ['.wait-card > .notice.error'], 'draw-used': ['.wait-card > .notice.error'] };
 describe('a draw that was lost is said where the next press is, the moment it is lost', { concurrency: 6 }, () => { for (const [width, height] of SIZES) for (const lang of ['ja', 'en']) {
   test(`${width} x ${height}, ${lang}: the words and the button are in sight without a touch, also from a sheet that lay low`, async () => {
     const phone = Math.min(width, height) < 600, short = height < 400 && width < 760, out = {}, ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', reducedMotion: 'reduce' });
@@ -230,6 +233,6 @@ describe('a draw that was lost is said where the next press is, the moment it is
     } finally { await ctx.close(); }
     if (SHOTS) await writeFile(`${SHOTS}/sight-${width}x${height}-${lang}.json`, JSON.stringify(out, null, 1));
     assert.deepEqual(Object.keys(out), Object.keys(TOLD));
-    for (const [state, s] of Object.entries(out)) assert.ok((s.start || (short && state === 'draw-refused')) && s.rows > 0 && s.seen === s.rows && (width >= 760 || s.was === true), `${state}: ${JSON.stringify(s)}`);
+    for (const [state, s] of Object.entries(out)) assert.ok((s.start || (short && ['draw-full', 'draw-refused'].includes(state))) && s.rows > 0 && s.seen === s.rows && (width >= 760 || s.was === true), `${state}: ${JSON.stringify(s)}`);
   });
 } });

@@ -255,7 +255,7 @@ test('when the card of a lost draw has something new to say it stands with its b
   const page = ({ top, low, name, words, button, wide = false }) => {
     const still = y => ({ getBoundingClientRect: () => ({ top: y, bottom: y }) }), of = (kids, more = {}) => ({ scrollTop: 33, querySelector: x => kids[x] ?? null, getBoundingClientRect: () => ({ top, bottom: low }), ...more });
     const moves = y => ({ getBoundingClientRect: () => ({ top: y - (wide ? body : panel).scrollTop, bottom: y - (wide ? body : panel).scrollTop }) });
-    const card = of({ '.actions > .btn.primary': moves(button), h3: moves(name), ':scope > p': moves(words) }), body = of({ '.wait-card': card }, wide ? { scrollHeight: 900, clientHeight: 273 } : { scrollHeight: 300, clientHeight: 300 }), panel = of({ '.panel-head': still(top) });
+    const card = of({ '.actions > .btn.primary': moves(button), h3: moves(name), ...(words === null ? {} : { ':scope > p': moves(words) }) }), body = of({ '.wait-card': card }, wide ? { scrollHeight: 900, clientHeight: 273 } : { scrollHeight: 300, clientHeight: 300 }), panel = of({ '.panel-head': still(top) });
     globalThis.document = { getElementById: id => ({ panel, 'panel-body': body })[id] }; return () => (wide ? body : panel).scrollTop;
   };
   const timers = []; globalThis.setTimeout = f => { timers.push(f); }; const drawn = () => timers.splice(0).map(f => f()).length;
@@ -268,6 +268,8 @@ test('when the card of a lost draw has something new to say it stands with its b
   // once: what the player scrolls to afterwards is theirs, until the next answer; and nothing while a press is under way
   assert.equal(draw(), 0); await refused(); const busy = { ...FS, homeChoice: { ...FS.homeChoice, busy: true, pending: 'checking' } }; render(busy); assert.equal(drawn(), 0); assert.equal(draw(), 1); assert.equal(draw(), 0);
   againTexts.meRead(FS, { citizen: FS.citizen, record: {} }, 'ticket'); assert.equal(draw(), 1, 'the draw is seen to be lost');
+  // another card stands there by then, with nothing on it but its button: it stays where it is
+  await refused(); const bare = page({ top: 213, low: 300, name: 270, words: null, button: 475 }); assert.equal(draw(), 1); assert.equal(bare(), 33);
   // the card has gone meanwhile, or there is no page (a test like the others here): nothing
   await refused(); globalThis.document = { getElementById: () => ({ querySelector: () => null }) }; assert.equal(draw(), 1); await refused(); globalThis.document = undefined; assert.equal(draw(), 1);
 });

@@ -257,15 +257,15 @@ test('devnet: who has joined a full nation gets a card that says so, with the bu
   const said = FS => ({ ...FS, homeChoice: { ...choiceOf(result, f), error: { code: 'NoFreeHome', text: againTexts.noPlace(FS) } } }), lane = { session: null, devnetPlay: { relay: 'x', sponsoredVillage: true }, guest: true };
   const none = { p: 0, q: 0, site: 0 }, asked = { faction: f, flags: 1, ticketSites: [{ p: -128, q: 64, site: 3 }, none, none] };
   const W = {
-    ja: { me: 'あなたの国では、いま村を置ける土地が見つかりません。このページは、ターンごとに探し直します。', look: '下のボタンでも、すぐに探し直せます。見つかれば、村を申し込めます。', name: '村を置ける土地が空くのを待っています', lost: '今回は村をもらえませんでした', go: '村を築いて始める', plain: '最初の村を置いています', other: 'この国では、いま村を置ける土地が見つかりません。ほかの国を選ぶか、少したってから読み直してください。' },
-    en: { me: 'No free land for a village was found in your nation right now. This page looks again every turn.', look: 'The button below looks again at once. If it finds a place, you can ask for a village.', name: 'Waiting for free land for your village', lost: 'No village this time', go: 'Found a village and begin', plain: 'Placing your first village', other: 'No free land for a village was found in this nation right now. Choose another nation, or load the places again later.' } };
+    ja: { me: 'あなたの国では、いま村を置ける土地が見つかりません。このページは、ターンごとに探し直します。', look: '下のボタンでも、すぐに探し直せます。見つかれば、村を申し込めます。', name: '村を置ける土地が空くのを待っています', lost: '今回は村をもらえませんでした', go: '村を築いて始める', plain: '最初の村を置いています', other: 'この国では、いま村を置ける土地が見つかりません。ほかの国を選ぶか、少したってから下のボタンを押してください。' },
+    en: { me: 'No free land for a village was found in your nation right now. This page looks again every turn.', look: 'The button below looks again at once. If it finds a place, you can ask for a village.', name: 'Waiting for free land for your village', lost: 'No village this time', go: 'Found a village and begin', plain: 'Placing your first village', other: 'No free land for a village was found in this nation right now. Choose another nation, or press the button below later.' } };
   for (const lang of ['ja', 'en']) {
     setLang(lang); const w = W[lang], itself = /自動で|automatically/;
     for (const more of [lane, { ...lane, guest: false }, { ...lane, guest: false, citizen: asked }]) {
       const me = said(joined(v2d, f, null, more)), markup = String(join(me)), text = plain(markup).trim(), name = more.citizen ? w.lost : w.name;
       assert.equal(heartlandFull(me), false);
       assert.ok(text.includes(` ${name} `), text); assert.ok(text.includes(` ${w.me} `)); assert.ok(text.endsWith(` ${w.look} ${w.go}`), text); assert.doesNotMatch(text, itself); assert.doesNotMatch(markup, /data-home-fallback|data-act="auto-ticket"/);
-      assert.match(markup, /<div class="actions"><button type="button" class="btn primary" data-act="home-confirm">/, 'the button is there to press');
+      assert.match(markup, /<div class="actions"><button type="button" class="btn primary" data-act="home-confirm"><svg [^>]*><use href="[^"]*home"/, 'the button is there to press'); assert.doesNotMatch(markup, /data-act="home-reread"/, 'one button: it reads the land again and asks');
       assert.equal(String(hud.waitingLine(me)), w.me, 'and the plate beside the map says the same');
       // a press reads the land again: the button waits, and nothing is promised meanwhile; a place has come: the card with its button, as ever
       assert.doesNotMatch(plain(join({ ...me, homeConfirmWait: true })), itself); assert.match(String(join({ ...me, homeConfirmWait: true })), /aria-busy="true"/);
@@ -279,6 +279,9 @@ test('devnet: who has joined a full nation gets a card that says so, with the bu
     // before joining: the nation can still be another one, so nothing says that beginning with this one sends a request
     for (const more of [lane, { ...lane, wallet: null, walletList: [], sponsor: { open: true } }]) {
       const v = String(join(said(visitor(v2d, f, null, more)))); assert.ok(plain(v).includes(` ${w.other} `), plain(v)); assert.doesNotMatch(v, /data-home-fallback/); assert.match(v, /data-act="home-reread"/); assert.equal((v.match(/data-act="pick-faction"/g) ?? []).length, 6);
+      // (said once, right above the start: a phone shows nothing of what stands below it. Another failure stands where it stood)
+      assert.equal(v.split(w.other).length, 2); assert.match(v, new RegExp(`class="nc-early" role="status" data-home-far="none">${w.other.replaceAll('.', '\\.')}</p>\\s*(<div class="nc-go">\\s*)?<button type="button" class="btn primary[^"]*"[^>]*data-act="${more.sponsor ? 'guest-join' : 'home-confirm'}"`));
+      const down = String(join({ ...visitor(v2d, f, { ...choiceOf(result, f), error: { code: 'Unavailable', text: 'X1' } }, more) })); assert.doesNotMatch(down, /data-home-far/); assert.match(down, /<p class="notice error" role="alert">X1</); assert.ok(down.indexOf('X1') > down.indexOf('data-stable="join-go"'));
     }
     // (nor while the gateway has not said yet what it carries)
     assert.doesNotMatch(String(join({ ...visitor(v2d, f, choiceOf(result, f)), devnetPlayPending: true })), /data-home-fallback/);

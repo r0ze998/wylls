@@ -181,11 +181,11 @@ const isFull = FS => FS.land?.stage === 'joined' && FS.homeChoice?.error?.code =
  */
 function toButton() {
   const [panel, body] = ['panel', 'panel-body'].map(id => globalThis.document?.getElementById(id));
-  const card = body?.querySelector('.wait-card'), go = card?.querySelector('.actions > .btn.primary');
-  if (!go) return;
+  const card = body?.querySelector('.wait-card'), go = card?.querySelector('.actions > .btn.primary'), says = card?.querySelector(':scope > p');
+  if (!go || !says) return;   // (the card can be another by now, with nothing on it but its button)
   const box = body.scrollHeight > body.clientHeight + 1 ? body : panel, at = e => e.getBoundingClientRect();
   box.scrollTop = 0;
-  const [name, words] = ['h3', ':scope > p'].map(x => at(card.querySelector(x)).top - at(panel.querySelector('.panel-head')).bottom), down = at(go).bottom + 4 - at(box).bottom;
+  const [name, words] = [card.querySelector('h3'), says].map(x => at(x).top - at(panel.querySelector('.panel-head')).bottom), down = at(go).bottom + 4 - at(box).bottom;
   if (down > 0) box.scrollTop = down > name && down < name + 16 ? name : Math.min(down, words - 4);
 }
 
@@ -204,11 +204,12 @@ export function drawLost(FS) {
   // (one thing at a time: what the last press was told stands there until the next turn)
   const line = over ? (no ? '' : L`無料で申し込める${fmtNum(n)}回を使い切りました。`) : full ? L`下のボタンでも、すぐに探し直せます。見つかれば、村を申し込めます。`
     : no ? '' : n ? L`同じ場所の申し込みが重なると、くじで決まります。無料で申し込めるのは、全部で${fmtNum(n)}回までです。` : L`同じ場所の申し込みが重なると、くじで決まります。下のボタンで、もう一度申し込めます。`;
-  return [lost ? L`今回は村をもらえませんでした` : L`村を置ける土地が空くのを待っています`, line, ...(over ? [L`練習で戦う`, 'practice-open'] : [n ? L`もう一度、無料で申し込む` : L`村を築いて始める`])];
+  // (without land the button reads it again before it asks: a second one that only reads it would be one too many)
+  return [lost ? L`今回は村をもらえませんでした` : L`村を置ける土地が空くのを待っています`, line, ...(over ? [L`練習で戦う`, 'practice-open'] : [n ? L`もう一度、無料で申し込む` : L`村を築いて始める`, full ? 'home-confirm' : undefined])];
 }
 /** The nation has no land for a first village now (controller.mjs refreshHomes), where only a press asks: what goes on, or what else there is to choose. null: the page's own words. (The plate beside the map says it too: hud/hud.mjs waitingLine.) */
 export const noPlace = FS => (!byPress(FS) ? null : FS.citizen ? L`あなたの国では、いま村を置ける土地が見つかりません。このページは、ターンごとに探し直します。`
-  : L`この国では、いま村を置ける土地が見つかりません。ほかの国を選ぶか、少したってから読み直してください。`);
+  : L`この国では、いま村を置ける土地が見つかりません。ほかの国を選ぶか、少したってから下のボタンを押してください。`);
 /** What a request's own view says of the places, and of what follows when none of them is given (screens/join.mjs renderTicket). */
 export function ifNone(FS) {
   if (byItself(FS)) return FS.landRec?.ticketSource === 'overflow' ? L`自分の国の土地に空きがなかったため、候補地は隣の国の土地のいちばん外の輪から自動で選びました。場所を得られなければ、自動でもう一度申し込みます。` : L`候補地は自分の国の土地から自動で選びました。場所を得られなければ、自動でもう一度申し込みます。`;

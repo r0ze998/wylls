@@ -126,7 +126,9 @@ const fallbackNation = (FS, busy) => { const again = homeReread(FS, busy); retur
  * what stands below is off the screen (a guest reads it within their own lines: join-readable.screen.mjs measures it).
  * The sentences come after the first load (fagain-text.mjs farHome); without them the line says that a part of the page is missing.
  */
-const farLine = (FS, cls = 'home-status') => { const c = FS.homeChoice; return farSaid(c) ? html`<p class="${cls}" role="status" data-home-far="1">${againTexts.farHome?.(sameHome(c.selected, c.candidates?.[0]), !!FS.citizen) ?? failureText({ code: 'PagePart' })}</p>` : ''; };
+// (2026-12-27: also that the chosen nation has no free land, where a press starts nobody in it: `noneHere`)
+const noneHere = FS => FS.devnetPlay && !FS.citizen && FS.homeChoice?.error?.code === 'NoFreeHome';
+const farLine = (FS, cls = 'home-status') => { const c = FS.homeChoice, none = noneHere(FS); return none || farSaid(c) ? html`<p class="${cls}" role="status" data-home-far="${none ? 'none' : '1'}">${none ? c.error.text : againTexts.farHome?.(sameHome(c.selected, c.candidates?.[0]), !!FS.citizen) ?? failureText({ code: 'PagePart' })}</p>` : ''; };
 /** Whether the nation choice says that line: a wallet that has not joined, in play (not local play: no FileTicket there; nor devnet: none by itself), the chosen nation full. */
 const nationFull = FS => { const f = FS.joinDraft?.faction; return Number(FS.season?.programVersion ?? 1) >= 2 && FS.mode === 'play' && !FS.localPlay && !FS.devnetPlay && !FS.devnetPlayPending && !FS.citizen && !FS.resident && (noFreeHome(FS.homeChoice, f) || (Number.isInteger(f) && FS.homeChoice?.full === f)); };
 
@@ -174,7 +176,7 @@ export function renderNations(FS) {
         : html`<div class="nc-wallet"><span class="nc-wallet-k">${L`始めるには、先に自分の鍵を選びます。`}</span>${walletButtons(FS)}</div>`}
       ${FS.recovery?.way?.() ?? ''}`}
     </div>
-    ${instant && FS.homeChoice?.error ? html`<p class="notice error" role="alert">${FS.homeChoice.error.text ?? failureText(FS.homeChoice.error)}</p>${homeErrorActions(FS, busy)}` : ''}
+    ${noneHere(FS) ? homeReread(FS, busy) : instant && FS.homeChoice?.error ? html`<p class="notice error" role="alert">${FS.homeChoice.error.text ?? failureText(FS.homeChoice.error)}</p>${homeErrorActions(FS, busy)}` : ''}
     ${instant ? ownWaitLine(FS, 'nc-early') : ''}
     ${instant && homesLoadingLine(FS.homeChoice) ? html`<p class="muted" role="status" data-homes="loading">${L`土地の候補を読み込んでいます…`}</p>` : ''}
     ${instant && FS.homeDropped && !busy && !FS.citizen ? html`<p class="notice" role="status" data-home-dropped="${FS.homeDropped.why ?? 'context'}">${FS.homeDropped.why === 'unread'
@@ -485,7 +487,7 @@ function renderInstantPlacing(FS) {
     ${lost ? html`<p>${lost}</p>` : ''}
     ${homesLoadingLine(choice) ? html`<p class="muted" role="status" data-homes="loading">${L`土地の候補を読み込んでいます…`}</p>` : ''}
     ${!FS.citizen ? renderJoinTerms(FS) : ''}${farLine(FS)}
-    ${!busy && !choice.error?.retry ? html`<div class="actions"><button type="button" class="btn primary" data-act="${other ?? 'home-confirm'}">${icon(other ? 'swords' : 'home')}${start}</button></div>` : ''}
+    ${!busy && !choice.error?.retry ? html`<div class="actions"><button type="button" class="btn primary" data-act="${other ?? 'home-confirm'}">${icon(other === 'practice-open' ? 'swords' : 'home')}${start}</button></div>` : ''}
   </section>`;
 }
 

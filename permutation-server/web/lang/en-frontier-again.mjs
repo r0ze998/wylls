@@ -56,7 +56,7 @@ export default {
   '同じ場所の申し込みが重なると、くじで決まります。下のボタンで、もう一度申し込めます。': 'When several people ask for the same place, a draw decides. The button below asks again.',
   // (fagain-text.mjs noPlace, drawLost: the nation has no free land now)
   'あなたの国では、いま村を置ける土地が見つかりません。このページは、ターンごとに探し直します。': 'No free land for a village was found in your nation right now. This page looks again every turn.',
-  'この国では、いま村を置ける土地が見つかりません。ほかの国を選ぶか、少したってから読み直してください。': 'No free land for a village was found in this nation right now. Choose another nation, or load the places again later.',
+  'この国では、いま村を置ける土地が見つかりません。ほかの国を選ぶか、少したってから下のボタンを押してください。': 'No free land for a village was found in this nation right now. Choose another nation, or press the button below later.',
   '村を置ける土地が空くのを待っています': 'Waiting for free land for your village',
   '下のボタンでも、すぐに探し直せます。見つかれば、村を申し込めます。': 'The button below looks again at once. If it finds a place, you can ask for a village.',
   // (fagain-text.mjs ifNone: the places of a request, and what follows when none of them is given)
