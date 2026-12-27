@@ -44,6 +44,8 @@ export const DEMO_EXPLORATION = Object.freeze({
   minTroops: 100,
   /** Turns the claim is held in a row to be founded (a flag castle: 20; three are needed). */
   holdBells: 65,
+  /** The turn of the match the hold counts from at the earliest (0: from the planting; the War: demowar.mjs DEMO_WAR.exploration). */
+  countFrom: 0,
   /** The AI expeditions: the first `aiFromBells` turns after the posting, then every `aiEvery` turns while not holding. */
   aiFromBells: 50, aiEvery: 20, aiTroops: 300,
   /** The player's hold is contested from `contestFrom` turns, every `contestEvery` turns, with the next wave's troops × contestBps / 10,000. */
@@ -101,13 +103,17 @@ export function judge(st, b, standing) {
   if (st.holder !== null) {
     const x = st.nations[st.holder];
     x.best = Math.max(x.best, b - st.since);
-    if (b - st.since >= st.rules.holdBells) { st.reach = { bell: b, nations: [st.holder] }; st.log.push({ bell: b, kind: 'founded', nation: st.holder }); }
+    if (countOf(st, b) >= st.rules.holdBells) { st.reach = { bell: b, nations: [st.holder] }; st.log.push({ bell: b, kind: 'founded', nation: st.holder }); }
   }
   return { holder: st.holder, since: st.since, founded: st.reach };
 }
 
-/** Turns held now by the holder (0 when nobody holds it). */
+/** Turns the holder has stood on it (0 when nobody holds it): the clock of the AI's contests, which come from the planting on. */
 export const heldOf = (st, b) => (st.holder === null || st.since === null ? 0 : Math.max(0, b - st.since));
+/** The bell a hold planted at `since` counts from: never before turn `countFrom` of the match. */
+export const countStart = (st, since) => Math.max(since, (st.start ?? 0) + (st.rules?.countFrom ?? 0));
+/** Turns of the hold that count toward `holdBells` now (0 when nobody holds it, and before the count begins). */
+export const countOf = (st, b) => (st.holder === null || st.since === null ? 0 : Math.max(0, b - countStart(st, st.since)));
 
 /**
  * A staging tile on the way (pure): `path` = the hexes from the host to the marker (inclusive), `steps` the most a march
@@ -121,7 +127,7 @@ export function legOf(path, steps = 32) {
 /** What the page's goal card reads (inside GET /h/demo/goal): the marker, who holds it and how long; the player's own log. */
 export function recordOf(st, player, b) {
   return { rules: { ...st.rules }, start: st.start, marker: st.marker ? { p: st.marker.p, q: st.marker.q, tile: st.marker.tile, hex: { ...st.marker.hex } } : null,
-    holder: st.holder, held: heldOf(st, b), since: st.since, reach: st.reach,
+    holder: st.holder, held: countOf(st, b), since: st.since, reach: st.reach,
     mine: isNation(player) ? { ...st.nations[player] } : null,
     recent: st.log.filter(x => x.kind !== 'founded').slice(-6).map(x => ({ ...x })) };
 }

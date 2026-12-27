@@ -134,14 +134,14 @@ test('the Port vs the world played directly by hand: the same outcome', async ()
 });
 
 test('a match that was won ranks its winner first — also when another nation came to the end of its path in the two turns before the Port saw it', async () => {
-  // (seed 9, Dunmar, commits only: Borealis has its third technology on turn 75, Ember on turn 76; the Port sees it on 77)
-  const { port, live } = await createHeadlessMatch({ seed: 9, nation: 3 }), R = ids();
+  // (seed 15, Dunmar, commits only: Ember has its third technology on turn 75, Borealis on turn 76; the Port sees it on 77)
+  const { port, live } = await createHeadlessMatch({ seed: 15, nation: 3 }), R = ids();
   for (let s = port.state(); !s.result; s = port.state()) await port.submit({ requestId: R(), turn: s.match.turn, orders: [], commit: true });
   const r = await port.result(), late = timeoutRanks(live.goal(), r.ranks.toSorted((a, b) => a.nation - b.nation).map(x => x.tiles), 6);
-  assert.deepEqual([r.outcome, r.turn, r.winners, r.paths], ['lost', 75, [1], ['science']]);
-  assert.equal(late[0].nation, 4, 'by frac alone Ember stands first: this seed still shows the case');
-  assert.deepEqual(r.ranks[0], { nation: 1, rank: 1, bestPath: 'science', frac: 1, tiles: r.ranks[0].tiles });
-  assert.deepEqual(r.ranks.slice(1).map(x => x.nation), late.filter(x => x.nation !== 1).map(x => x.nation), 'the others in the time-up order');
+  assert.deepEqual([r.outcome, r.turn, r.winners, r.paths], ['lost', 75, [4], ['science']]);
+  assert.equal(late[0].nation, 1, 'by frac alone Borealis stands first: this seed still shows the case');
+  assert.deepEqual(r.ranks[0], { nation: 4, rank: 1, bestPath: 'science', frac: 1, tiles: r.ranks[0].tiles });
+  assert.deepEqual(r.ranks.slice(1).map(x => x.nation), late.filter(x => x.nation !== 4).map(x => x.nation), 'the others in the time-up order');
   assert.deepEqual(r.ranks.map(x => x.rank), [1, 2, 3, 4, 5, 6]);
   assert.equal(r.you.rank, r.ranks.find(x => x.nation === 3).rank);
 });
@@ -181,11 +181,11 @@ test('the castles and the five ways to win are in the compact state, as the worl
   assert.deepEqual(s.castles.map(({ standing, heldTurns, ...c }) => c), g.castles.map(({ since, ...c }) => c));
   const taken = g.castles.filter(c => c.holder !== c.nation && c.holder < 6);
   assert.ok(taken.length >= 2, 'the premise: castles changed hands');
-  for (const c of s.castles) { const w = taken.find(x => x.nation === c.nation); assert.equal(c.heldTurns, w ? T(m.live.summary().turn) - T(w.since) : undefined, `castle ${c.nation}`); assert.ok(!w || c.standing.some(x => x.nation === c.holder && x.troops > 0), 'its holder stands there'); }
+  for (const c of s.castles) { const w = taken.find(x => x.nation === c.nation); assert.equal(c.heldTurns, w ? Math.max(0, T(m.live.summary().turn) - Math.max(T(w.since), 40)) : undefined, `castle ${c.nation}: counted from turn 40 on`); assert.ok(!w || c.standing.some(x => x.nation === c.holder && x.troops > 0), 'its holder stands there'); }
   const { territory, science, economy, exploration } = s.paths, council = s.diplomacy.council;
-  assert.deepEqual([territory.need, territory.holdTurns, territory.arriveBy, territory.heldLong.length, exploration.holdTurns, exploration.arriveBy], [3, 24, 51, 6, 40, 34]);
+  assert.deepEqual([territory.need, territory.holdTurns, territory.countsFrom, territory.arriveBy, territory.heldLong.length, exploration.holdTurns, exploration.countsFrom, exploration.arriveBy], [3, 20, 40, 55, 6, 40, 20, 34]);
   assert.deepEqual(science.techs.map(t => [t.tech, t.name, t.cost, t.given, t.known]), g.science.techs.map(t => [t.id, t.key, t.cost, t.pledged, t.known]));
-  assert.deepEqual([economy.need, economy.lack, economy.load, economy.roadTurns], [{ wood: 600, stone: 450, gold: 150 }, { wood: 600, stone: 450, gold: 150 }, 240, g.economy.roads.find(r => r.own).turns]);
+  assert.deepEqual([economy.need, economy.lack, economy.load, economy.roadTurns], [{ wood: 640, stone: 480, gold: 160 }, { wood: 640, stone: 480, gold: 160 }, 240, g.economy.roads.find(r => r.own).turns]);
   assert.deepEqual([exploration.marker, exploration.holder, exploration.heldTurns], [{ p: g.exploration.marker.p, q: g.exploration.marker.q, tile: g.exploration.marker.tile }, g.exploration.holder, g.exploration.held]);
   assert.deepEqual([council.nextSession, council.meetings, council.last.turn, council.chosen], [65, [65], 45, { nation: 0, inRow: 1 }], 'the only meeting left is told: two in a row can no longer be reached by a nation that was not chosen at the last one');
   assert.deepEqual(council.requests.map(r => r.material), g.diplomacy.requests.filter(r => r.lack > 0).map(r => ['food', 'wood', 'stone'][r.mat]));
@@ -228,7 +228,7 @@ test('an army that arrives on the turn `arriveBy` holds its place just long enou
       await port.submit({ requestId: id(), turn: s.match.turn, orders: [], commit: true });
     }
     const r = await port.result(), since = live.goal().castles.slice(1, 4).map(c => c.since - live.goal().posted);
-    assert.deepEqual([r.outcome, r.turn, r.winners.includes(0), Math.max(...since)], late ? ['timeout', 75, false, 52] : ['won', 75, true, 51], `held from turn ${since}`);
+    assert.deepEqual([r.outcome, r.turn, r.winners.includes(0), Math.max(...since)], late ? ['timeout', 75, false, 56] : ['won', 75, true, 55], `held from turn ${since}`);
   }
   // the marker: held from the turn after it (a real march, from the tile beside it)
   for (const late of [0, 1]) {
@@ -570,7 +570,7 @@ test('what became of the seat\'s caravans, its aid and the council is news: good
   assert.ok(apart('taken') && apart('delivered'), 'the premise: others took a caravan of others, and one of theirs arrived');
   assert.deepEqual((await news('caravan-delivered')).map(e => e.turn), all.filter(x => x.kind === 'delivered' && x.nation === 0).map(x => T(x.bell)));
   assert.deepEqual(taken.map(({ at, loot, ...e }) => e), log.map(x => ({ turn: T(x.bell), a: x.nation, b: x.by, goods: goods(x.cargo) })));
-  for (const [i, e] of taken.entries()) assert.deepEqual([e.at === undefined, e.loot], [false, log[i].mine ? goods(lootOf(live.goal().economy.rules, log[i].cargo)) : undefined], 'what the seat got of a caravan it took');
+  for (const [i, e] of taken.entries()) assert.deepEqual([e.at === undefined, e.loot], [false, log[i].mine ? { food: lootOf(live.goal().economy.rules, log[i].cargo).reduce((a, n) => a + n, 0) } : undefined], 'what the seat got of a caravan it took: food, in the War');
   assert.ok(aided, 'the premise: a nation asked for food');
   const came = live.diplomacyLog().find(x => x.kind === 'delivered' && x.from === 0);
   assert.deepEqual(await news('aid-delivered'), [{ turn: T(came.bell), b: aided.nation, goods: { food: came.units }, favour: came.favour }]);
@@ -581,7 +581,7 @@ test('what became of the seat\'s caravans, its aid and the council is news: good
 
 test('the exile vote is told as the page tells it: who is voted out and with how many votes, or that nobody is; never the votes for anybody else', async () => {
   const out = [];
-  for (const seed of [1, 3]) {
+  for (const seed of [1, 5]) {
     const { port, live } = await createHeadlessMatch({ seed, nation: 0 }), id = ids();
     for (let turn = 0; turn < 48; turn++) await port.submit({ requestId: id(), turn, orders: [], commit: true });
     const { exiled, counts, bell } = live.goal().pact.exileVote.result, { seq, ...told } = (await port.events({ since: 0, limit: 200 })).events.find(e => e.kind === 'exile-vote');

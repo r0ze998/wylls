@@ -191,8 +191,9 @@ await page.locator('#dw-share').waitFor({ state: 'visible', timeout: 10_000 }).c
 const shown = await page.locator('#dw-share [data-dw-text]').innerText();
 const card = await page.evaluate(() => globalThis.__wyllsWarResult.card());
 // (Pot PR 6: the record, the pot row, its shares and the real-table line sit between the pacts and the ally — pot-pr6-check
-//  checks them; this check reads PR 6's own seven lines around them)
-const POT_LINE = /^(My record: |私の履行：|Alliance record: |同盟の履行：|Prize from Wylls: \d|Wyllsが出す賞金：\d|PRIZE \d|Ally share |同盟の取り分 )/;
+//  checks them; this check reads PR 6's own seven lines around them. A record over 60 characters is two card lines — sharecard.mjs
+//  repLines: "Alliance record: kept 1, broke 0" and "0 matches → 100% · 1 match" — so its second line is one of them too)
+const POT_LINE = /^(My record: |私の履行：|Alliance record: |同盟の履行：|(\d+%( · |・))?\d+( match(es)?|戦) → |Prize from Wylls: \d|Wyllsが出す賞金：\d|PRIZE \d|Ally share |同盟の取り分 )/;
 const lines = card.text.split('\n').filter(x => !POT_LINE.test(x) && !REAL_LINES.includes(x));
 check(shown === card.text, 'the card\'s text is shown as it will be copied');
 const allyLine = lines.length === 7;   // (the handoff's seven lines with an ally; six without: "No ally — I stood alone.")

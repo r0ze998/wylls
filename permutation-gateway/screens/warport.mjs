@@ -224,7 +224,7 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
         turn: tm.turn, turnsTotal: g.war.rules.matchBells, turnSecs: s.turnSecs, msLeftInTurn: tm.msLeftInTurn, phase: tm.phase, stateHash: '' },
       you: { nation: seat, nationName: NATION_NAMES[seat], favours: NATION_PATHS[seat].path,
         village: { p: me.village[0], q: me.village[1], site: me.village[2], tile: me.tile }, tier: V.tier, stores, perHour,
-        reserve: [...me.reserve], garrison: me.garrison, quota: me.quota,
+        reserve: [...me.reserve], garrison: me.garrison,
         queue: V.queue.map(q => ({ name: queuedName(q), ...q })).sort((x, y) => x.doneIn - y.doneIn),
         // (`marchFrom`: the first turn it can march on — null while it is on its way or being formed)
         hosts: me.hosts.map(h => ({ id: h.id, unit: h.unit, troops: h.troops, province: [...h.province], tile: h.tile, state: h.state, stamina: h.stamina, readyTurn: T(h.readyBell), marchFrom: menu.marchFrom(h, s) })),

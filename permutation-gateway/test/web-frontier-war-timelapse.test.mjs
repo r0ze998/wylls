@@ -176,7 +176,8 @@ test('final frame: seeds 1–3 — time up → none on the timelapse (the rankin
   // (judge-lines Round 3: seed 2 now runs to the time-up. judge-lines-d, owner Q-JL-9 a: a time-up's plan is the ranking's
   //  moment — played over the page before the result screen — but the timelapse still ends with no frame on a time-up: the
   //  hud's finalFrame returns on result.timeout, pinned in the wiring test below; Q-JLD-1)
-  const want = { 1: 'ranking', 2: 'ranking', 3: 'diplomacy' };
+  //  (r0ze 2026-12-27, F2: seed 1 ends with the council's second choice at T65, no longer on time)
+  const want = { 1: 'diplomacy', 2: 'ranking', 3: 'diplomacy' };
   for (const seed of [1, 2, 3]) {
     const { g } = await ended({ seed });
     const plan = VM.momentPlan(g.result, g.player), seg = plan?.segs?.[0] ?? null;
