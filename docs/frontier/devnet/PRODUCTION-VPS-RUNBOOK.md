@@ -44,7 +44,7 @@ tunnel), plus the health loop (a copy of `scripts/devnet/health-loop.sh`) and, s
 |---|---|---|---|---|---|---|
 | herald | `run-herald.sh`, restart after 5 s | `wylls-herald.service` | `wylls-herald` | 41140 | `/var/lib/wylls/herald/data` (6.7 GB on the Mac) | `rpc.env` (provider URL) |
 | gateway | `run-gateway.sh` | `wylls-gateway.service` | `wylls-gateway` | 41130 op / 41133 public | `/var/lib/wylls/gateway/` (`--data-dir`) | `keeper.token`, `relay-master.seed`, `gateway-operator.token`, `rpc.env` |
-| keeper A | `run-keeper.sh` (stops after 5 deaths < 60 s) | `wylls-keeper.service` | `wylls-keeper` | 41150 (API) | `/var/lib/wylls/keeper/` (journal 309 MB) | `keeper.toml`, `keeper.token`, `keeper.seed` |
+| keeper A | `run-keeper.sh` (stops after 5 deaths < 60 s; its launchd job, `production/mac/`, starts it again, once it is loaded) | `wylls-keeper.service` | `wylls-keeper` | 41150 (API) | `/var/lib/wylls/keeper/` (journal 309 MB) | `keeper.toml`, `keeper.token`, `keeper.seed` |
 | world-goals judge | `run-world-goals.sh`, restart after 30 s | `wylls-world-goals.service` | `wylls-goals` | — | `/var/lib/wylls/world-goals/` (87 MB) | none (herald only) |
 | world 4 judges (instead of the row above on a world-4 host; `Conflicts=`) | runs beside World 4's herald since 2026-12-24 (WORLD4-JUDGES.md) | `wylls-world4-judges.service` | `wylls-goals` | — | `/var/lib/wylls/world-goals/` (`archive-w4.jsonl`, the same `answer.json`) | `rpc.env` (reads only, `--cluster devnet`) |
 | public MCP (#567) | `run-devnet-mcp.sh` (10 s → 5 min back-off) | `wylls-mcp-public.service` | `wylls-mcp` | 41146 (World 4: 41246) | `/var/lib/wylls/mcp/` (keys.json hashes, audit) | none in env (key file = hashes) |
@@ -164,27 +164,29 @@ machine (`scripts/devnet/test/vps-release.test.mjs` does, with stand-in binaries
 
 | Credential file (root 0400) | Used by | How it reaches the process | Comes from |
 |---|---|---|---|
-| `/etc/wylls/credentials/keeper.seed` | keeper | `LoadCredential=keeper.seed` → `/run/credentials/wylls-keeper.service/keeper.seed` (keeper.toml `master_seed_file`) | the Mac's `keeper-a/keeper.seed`, moved once (§11) |
+| `/etc/wylls/credentials/keeper.seed` | keeper | `LoadCredential=keeper.seed` → `/run/credentials/wylls-keeper.service/keeper.seed` (keeper.toml `master_seed_file`) | the Mac's `keeper-a/keeper.seed`, moved once (§11: `world-move.mjs`) |
 | `/etc/wylls/credentials/keeper.token` | keeper (API), gateway | `LoadCredential=` in both units | the Mac's `keeper-a/keeper.token`, or a new one for both |
 | `/etc/wylls/credentials/keeper.toml` | keeper | `LoadCredential=keeper.toml`, `--config %d/keeper.toml` | the live keeper.toml + `env/keeper.toml.example`'s path lines and its `cluster = "devnet"` line (G-15) |
 | `/etc/wylls/credentials/relay-master.seed` | gateway | `LoadCredential=`, `--master-seed-file %d/relay-master.seed` | the Mac's `relay/relay-master.seed` (the 150 payers derive from it) |
 | `/etc/wylls/credentials/gateway-operator.token` | gateway | `LoadCredential=gateway-operator.token`, `--operator-token-file %d/gateway-operator.token` (G-3, v1-ops-gaps: one line, 16–512 printable characters; the gateway refuses it together with `FRONTIER_OPERATOR_TOKEN`) | generated on the VPS (`umask 077; openssl rand -hex 32 > …`), or the Mac gateway's token moved once (§11) |
-| `/etc/wylls/credentials/rpc.env` | herald, gateway, (world-4 judges) | root-read `EnvironmentFile=` → `${WYLLS_RPC_PRIMARY}` on the command line | the provider (Q-OPS-2) |
+| `/etc/wylls/credentials/rpc.env` | herald, gateway, (world-4 judges) | root-read `EnvironmentFile=`; gateway and judges: `env:WYLLS_RPC_PRIMARY` on the command line, the value only in their environment (`args-from-env.mjs`); the herald: the value on its command line | the provider (Q-OPS-2) |
 | `/etc/wylls/credentials/rpc-header` (optional) | herald, keeper (primary RPC only) | `LoadCredential=rpc-header` → herald `--rpc-header-file %d/rpc-header`, keeper.toml `rpc_header_file` (v1-rpc-fallback); one `Name: value` line, never on a command line or in a log | the provider, if it takes its key in a header (Q-OPS-2 ★(a)) |
 | `/etc/wylls/credentials/cloudflared-tunnel.json` | tunnel | `LoadCredential=tunnel.json` | `cloudflared tunnel create` (r0ze's account) |
 | `/var/lib/wylls/ai-supervisor/<resident>/wallet.json` | AI residents | the supervisor's 0700 state dir (#807 `keyPath`) | made per resident (devnet only) |
 
-- **Argument exposure**: `${WYLLS_RPC_PRIMARY}` is on the herald's and gateway's command line, which every local user
-  can read in `/proc` (a unit's `ProtectProc=invisible` hides other processes from *that service*, not from the
-  host). Mount `/proc` with `hidepid=invisible` on the host (`/etc/fstab`: `proc /proc proc defaults,hidepid=invisible 0 0`)
-  or prefer a provider that authenticates by header (`rpc-header` above; then `WYLLS_RPC_PRIMARY` holds no key) — the
-  Rust client itself passes the URL and the header to curl on stdin.
-- Since v1-ops-gaps (G-2) the gateway's config errors name an RPC by scheme + host only (`redactRpcUrl`: path, query
-  and credentials become `/…`), and its fallback log lines by position (`rpc #2`). The URL itself is still on the
-  command line (above) and in `rpc.env`.
+- **Argument exposure**: the RPC's address holds the provider's key. Every account on a machine can read command lines (`ps`, `/proc`), and
+  journald stores one beside each line that a service writes (`_CMDLINE`), for as long as the logs last. So the Node services get only the
+  variable's name (`--rpc env:WYLLS_RPC_PRIMARY`, unit lint S8), and errors name an RPC by scheme + host or by position. **The herald is the
+  exception**: `frontier-herald` takes the address from its command line and in no other way yet. So the output of `systemctl status
+  wylls-herald`, `ps` and `journalctl -o verbose` is never shown to anybody. The other services cannot see it (`ProtectProc=invisible`); mounting
+  `/proc` with `hidepid=invisible` (`/etc/fstab`: `proc /proc proc defaults,hidepid=invisible 0 0`) hides it from other accounts too. With a
+  provider that authenticates by header (`rpc-header` above) the address holds no key at all; the Rust client passes both to curl on stdin.
 - Never two keepers with the same seed (§11).
 
 ## 6. Install (once per host)
+
+**Nobody has to type this.** `harden.sh` and `install.sh` do §2, §3 and this section; their guide is
+[`scripts/devnet/production/bootstrap/README.md`](../../../scripts/devnet/production/bootstrap/README.md). What follows says what goes where.
 
 ```
 cp scripts/devnet/production/systemd/* /etc/systemd/system/
@@ -206,16 +208,17 @@ with their modes, never over an existing env / credential file, a changed unit f
 left, `world.env` = the world's profile, keeper.toml's `cluster = "devnet"`, every RPC URL of `rpc.env` and `keeper.toml` https / without credentials /
 never a mainnet or testnet host (with `--rpc-genesis`: one read-only `getGenesisHash` per URL, must be devnet's; an
 empty `WYLLS_RPC_FALLBACK` = no fallback, a WARN), owner-only credential files, the current release's sums, and every binary an **x86_64
-Linux ELF** (a Mach-O copied from the Mac is named). Exit 1 = do not start the services. Users, firewall, the tunnel
-config and journald / logrotate stay the hand steps of §2, §3 and the lines above.
+Linux ELF** (a Mach-O copied from the Mac is named). Exit 1 = do not start the services. Users, firewall and journald are
+`harden.sh`'s, the tunnel config is `install.sh`'s.
 
 `node scripts/devnet/production/unit-lint.mjs` checks the templates offline (macOS/CI have no `systemd-analyze`);
 `systemd-analyze verify` + `security` on the VPS remain the real check. Lint rules: U1/U2 (sections, start limits in
 `[Unit]`), S1 (non-root `wylls-*` user), S2 (absolute exec paths), S3 (sha256 pin check), S4 (restart policy), S5
 (hardening set, systemd.exec(5)), S6 (`MemoryDenyWriteExecute=yes` on native services, **off on Node.js** — V8's JIT
-needs W+X pages), S7 (LimitNOFILE / MemoryMax / TasksMax), S8 (no inline secret, env/credential paths under
+needs W+X pages), S7 (LimitNOFILE / MemoryMax / TasksMax), S8 (no inline secret, no RPC address on a Node unit's command line (§5), env/credential paths under
 `/etc/wylls`), S9 (loopback only), S10 (writable only under `/var/lib/wylls`), S11 (no other cluster than devnet), S12 (a unit that passes
-`--rpc ${WYLLS_RPC_…}` names exactly one `--cluster devnet`, the genesis-hash guard of §13).
+`--rpc ${WYLLS_RPC_…}` or `--rpc env:WYLLS_RPC_…` names exactly one `--cluster devnet`, the genesis-hash guard of §13), S13 (no
+`StandardOutput=append:…`: systemd opens such a file as root, before it has made `StateDirectory=`).
 
 Before the first start of `wylls-mcp-public` (D-verify-pr809-11): its unit's `--check` refuses without the key file,
 and `StateDirectory=` does not exist yet — create it once: `install -d -o wylls-mcp -g wylls -m 0700 /var/lib/wylls/mcp`,
@@ -233,9 +236,12 @@ Checks before the tunnel (the ports of the generic env set, World 3's; **with th
 
 ## 7. Restart policy, limits, hardening (what the units do)
 
-- `Restart=always`, `RestartSec=5` (30 for the judges and the AI supervisor, 10 for MCP), and
-  `StartLimitIntervalSec`/`StartLimitBurst` in `[Unit]` (keeper: 5 starts in 330 s ≈ the Mac's "5 deaths < 60 s then
-  stop", RUN-A-KEEPER §6). Hitting the limit leaves the unit `failed` and fires `OnFailure=wylls-alert@%n.service`.
+- `Restart=always`, `RestartSec=5` (30 for the judges and the AI supervisor, 10 for MCP). **No service gives up**
+  (`StartLimitIntervalSec=0` in `[Unit]`): systemd starts it again for ever, and the pauses grow (`RestartSteps`,
+  `RestartMaxDelaySec`; systemd 254 or later, Ubuntu 24.04 has 255): in the end every minute for the herald, the gateway,
+  the tunnel and MCP, every 5 minutes for the keeper, the judges and the AI supervisor. Each failed run fires
+  `OnFailure=wylls-alert@%n.service` (a line in the journal), and the watch tells a person when a service died four times
+  within an hour (RUN-A-KEEPER §6).
 - `MemoryMax` herald 2G / keeper 1G / gateway 1G / judges, MCP 512M / AI supervisor 2G / tunnel 256M; `TasksMax`,
   `LimitNOFILE` (herald 65536: up to 8,192 WS + chat sockets), `CPUQuota`. Sizes are first guesses: read
   `systemctl status` memory after a week and adjust.
@@ -293,7 +299,8 @@ first. The templates from before #1003 lead to World 3: 41140 and 41146. #1003 c
   `supervisor-health.json` (`wylls-ai-supervisor-health-v1`, #807: stale > 20 min or `haltedFatal` = FAIL; fleet cap,
   back-off, ≥ 80 % of the SOL cap, 3+ failures in a row = WARN), and (c) `health.mjs --json` (each WARN/FAIL check
   becomes an alert; stale = FAIL) into one JSON line `wylls-ops-status-v1` (`overall`, `changed`, `alerts[]`), appended
-  to `/var/lib/wylls/status/status.jsonl`; exit 0/1/2 like health.mjs.
+  to `/var/lib/wylls/status/status.jsonl`; exit 0/1/2 like health.mjs. (What the alert says of itself, sent or not, is in
+  the journal: `journalctl -u wylls-status`.)
 - **On the Mac today** the same script works without systemd:
   `node scripts/devnet/health.mjs --json > /tmp/h.json; node scripts/devnet/production/status-view.mjs --health /tmp/h.json --supervisor <stateRoot>/supervisor-health.json`.
 - **`health.mjs --host linux`** (G-5, v1-ops-gaps; the default `--host mac` is unchanged): units instead of `ps`
@@ -314,74 +321,64 @@ first. The templates from before #1003 lead to World 3: 41140 and 41146. #1003 c
 
 ## 10. Backup
 
-| What | How | How often | Restore note |
-|---|---|---|---|
-| keeper journal `keeper.journal.sqlite` (+ `.feed`) | `sqlite3 /var/lib/wylls/keeper/keeper.journal.sqlite ".backup /var/backups/wylls/keeper-$(date +%F-%H%M).sqlite"` (online, consistent) | hourly, keep 48 + daily 14 | holds accepted Reveal material: losing it can stall reveals (RUN-A-KEEPER) |
-| `/etc/wylls/credentials/` | encrypted only (e.g. `age`/`gpg` to r0ze's offline key), never to a cloud bucket in clear | on change | without `keeper.seed` / `relay-master.seed` the keeper's and gateway's payers are gone |
-| AI supervisor `stateRoot` (resident devnet keys, budgets) | encrypted, as credentials | daily | |
-| gateway `/var/lib/wylls/gateway/` (relay state, invite secret, resident turns) | tar | daily | |
-| judges `archive*.jsonl`, `answer.json` | tar | daily | the judges replay their archive (`--replay`) |
-| MCP `keys.json` (hashes), audit salt | tar (salt: encrypted) | on change | a new salt unlinks old hashes (by design) |
-| herald data (6.7 GB) | optional: it rebuilds from the chain, slowly, at the RPC's pace | weekly or never | a rebuild against the public RPC takes long; keep one copy for upgrades |
+One program makes it, and one text says how: `scripts/devnet/production/state-backup.mjs`, and "Backup, and what to do when the server is lost" in
+[`scripts/devnet/production/bootstrap/README.md`](../../../scripts/devnet/production/bootstrap/README.md) (the owner's key, where files go, how a lost
+server is built anew). The commands that stood here, one for each part, are gone: parts that were copied one by one do not fit together, and
+some of them were not encrypted.
 
-Off-host copies with an OSS tool such as `restic` (encrypted, deduplicated) — the target (and its cost) is r0ze's call (Q-OPS-4).
+| What | How | How often | Without it |
+|---|---|---|---|
+| all that cannot be made again: the keeper's journal, seed and settings; the gateway's seed, relay state, invite secret and resident turns; the judges' archive; the AI residents' keys and budgets; the MCP keys (`STATE` in `bootstrap/move-lib.mjs`) | `wylls-backup.timer`: one encrypted file that only the owner's key opens, sent off the server | hourly, keep 48 + daily 14 | no paying wallets, no accepted but unrevealed marches (RUN-A-KEEPER), no residents |
+| the herald's store (public data of the chain, not encrypted) | copied by hand, while it runs (the same text) | now and then | a new herald reads the whole season again, for hours; most pages of past turns and the names in old battle reports are gone, and with an RPC that has forgotten the beginning there is no world |
 
 ## 11. First cut-over from the Mac (when r0ze says go)
+
+**The steps are in [`scripts/devnet/production/bootstrap/README.md`](../../../scripts/devnet/production/bootstrap/README.md), "Every step a person must
+do", and nowhere else**: `state-backup.mjs` takes the last copy, `world-move.mjs` puts it on the server and starts one service after the other,
+and the same text says how to go back. Copying seeds and journals by hand is no longer the way: nothing checks then that the parts belong
+together, that the copy is the newest one, and that the server knows the whole world.
 
 **Never run two keepers (or two gateways) with the same seed.** The keeper's journal lock is a local file and cannot
 see the other host; both would sign the same duties from the same payers.
 
-1. Build + install a release on the VPS (§4, §6); start herald (it syncs from the chain), judges, MCP — not keeper,
-   not gateway, not tunnel.
-2. Announce nothing. **Two worlds run on the Mac (§0): stop only the one that moves, World 4**, and leave World 3's
-   processes alone.
+**Which programs belong to which world.** Two worlds run on the Mac (§0), and only World 4 moves. The guide's step 10 stops its keeper,
+gateway, judges and residents by a list that the last copy itself prints. To see for yourself, before and after:
 
-   **The keepers.** Their command lines do not say which world they serve: both read
-   `frontier-keeper --config keeper-a/keeper.toml`, with no program and no port. The settings file must name the program, so
-   ask that. This lists every keeper on the machine with its parent and its program; it only reads:
+**The keepers.** Their command lines do not say which world they serve: both read
+`frontier-keeper --config keeper-a/keeper.toml`, with no program and no port. The settings file must name the program, so
+ask that. This lists every keeper on the machine with its parent and its program; it only reads:
 
-   ```sh
-   for p in $(pgrep -x frontier-keeper); do
-     f=$(ps -ww -o command= -p $p | sed -n 's/.* --config \([^ ]*\).*/\1/p')
-     case $f in /*) ;; *) f=$(lsof -a -p $p -d cwd -Fn | sed -n 's/^n//p')/$f ;; esac
-     echo "keeper $p, parent $(ps -o ppid= -p $p): $(grep '^ *program *=' "$f" || echo NO PROGRAM)"
-   done
-   ```
+```sh
+for p in $(pgrep -x frontier-keeper); do
+  f=$(ps -ww -o command= -p $p | sed -n 's/.* --config \([^ ]*\).*/\1/p')
+  case $f in /*) ;; *) f=$(lsof -a -p $p -d cwd -Fn | sed -n 's/^n//p')/$f ;; esac
+  echo "keeper $p, parent $(ps -o ppid= -p $p): $(grep '^ *program *=' "$f" || echo NO PROGRAM)"
+done
+```
 
-   World 4's is the one with program `Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes`; its parent is its supervisor. **Before
-   anything is stopped, the list must show the keepers of both worlds, and every line must name a program.** `NO PROGRAM` is a
-   keeper whose settings could not be read (another user's, no permission, moved, a space in the path): it may be a second one
-   of World 4. If a world is missing or a line names no program, stop here and find out why.
+World 4's is the one with program `Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes`; its parent is its supervisor. **Before
+anything is stopped, the list must show the keepers of both worlds, and every line must name a program.** `NO PROGRAM` is a
+keeper whose settings could not be read (another user's, no permission, moved, a space in the path): it may be a second one
+of World 4. If a world is missing or a line names no program, stop here and find out why.
 
-   **The gateways.** Their command lines name the program, after `--program`. The same two rules hold before anything is
-   stopped:
+**The gateways.** Their command lines name the program, after `--program`. The same two rules hold before anything is
+stopped:
 
-   ```sh
-   ps -Awwo pid,ppid,command | grep '[f]rontier/server\.mjs'
-   ```
+```sh
+ps -Awwo pid,ppid,command | grep '[f]rontier/server\.mjs'
+```
 
-   **The others** (`ps -Awwo pid,ppid,command`). World 4's herald, judges and tunnel name that program or a 412xx port. Its
-   public MCP server (`wylls-mcp-public.mjs`) names neither; its parent `run-devnet-mcp.sh` names World 4's settings file. The
-   supervisors are the scripts whose names end in `-w4.sh` (`run-gateway-w4.sh`, `run-keeper-w4.sh`, `run-herald-w4.sh`,
-   `run-world-goals-w4.sh`), that `run-devnet-mcp.sh`, and the AI residents' `ai-supervisor.mjs`, which shows only its config
-   file.
+**The others** (`ps -Awwo pid,ppid,command`). World 4's herald, judges and tunnel name that program or a 412xx port. Its
+public MCP server (`wylls-mcp-public.mjs`) names neither; its parent `run-devnet-mcp.sh` names World 4's settings file. The
+supervisors are the scripts whose names end in `-w4.sh` (`run-gateway-w4.sh`, `run-keeper-w4.sh`, `run-herald-w4.sh`,
+`run-world-goals-w4.sh`), that `run-devnet-mcp.sh`, and the AI residents' `ai-supervisor.mjs`, which shows only its config
+file.
 
-   Write down the PIDs of all of them first: once a supervisor is gone, its server has no parent to tell it by. Stop the
-   supervisors first (one left running starts its server again: gateway, herald and keeper after 5 seconds, the judges after
-   30, the MCP server after 10 seconds to 5 minutes), then the servers: gateway, keeper. Stop by the saved PIDs, never by a
-   name pattern. Wait half a minute, then **make both lists again, keepers and gateways: World 3's must still be there,
-   every line must name a program, and no line may name World 4's.** If one of these is not so, stop here: a keeper or a
-   gateway on World 4's seed may still run. Only when all of it is so, go on to step 3. Back up the keeper journal there
-   (`sqlite3 … .backup`).
-3. Copy `keeper.seed`, `keeper.token`, `relay-master.seed`, the Mac gateway's operator token (as
-   `gateway-operator.token`, the token alone on one line) and the journal backup to the VPS over SSH (`scp` into
-   `/etc/wylls/credentials/` / `/var/lib/wylls/keeper/`). The gateway's state moves **together with its seed** (its
-   `runIdentity` pins the seed's and the invite secret's sha256, so a resume refuses a mismatch): the Mac gateway's
-   `--state-file`, `--invite-secret-file` and `resident-turns/` go to `/var/lib/wylls/gateway/` as `relay-state.json`,
-   `invite.secret`, `resident-turns/` (the `--data-dir` names; owner `wylls-gateway`, 0600/0700). Which files the live
-   gateway uses is in its supervisor's command line (D-v1-ops-prep-15). Set modes, then start keeper → gateway.
-4. Named tunnel to the VPS herald, at World 4's own name ([OWN-DOMAIN.md §1](../../ops/OWN-DOMAIN.md#1-the-names)); check
-   the page, `/h/season`, a join on devnet; then retire the Mac's quick tunnel. Keep the Mac's files untouched for rollback.
+Once a supervisor is gone, its server has no parent to tell it by: write down the PIDs of all of them first. A supervisor that is left running
+starts its server again (gateway, herald and keeper after 5 seconds, the judges after 30, the MCP server after 10 seconds to 5 minutes). Stop by
+the saved PIDs, never by a name pattern. Half a minute after the last one, **make both lists again, keepers and gateways: World 3's must still be
+there, every line must name a program, and no line may name World 4's.** If one of these is not so, stop: a keeper or a gateway on World 4's seed
+may still run.
 
 ## 12. Upgrade and rollback
 
@@ -398,6 +395,8 @@ see the other host; both would sign the same duties from the same payers.
 - **As one tool (p1-vps-migration-blockers)**: `vps-release.mjs activate --release <C2>` verifies the release's sums,
   switches the link by rename, then restarts the **running** units one at a time in the order above (the tunnel and
   the status timer are left alone); each must be active again within `--wait-s` (60 s) and still after a settle time.
+  The herald must also answer before the next one is restarted: it opens its port only when it has gone through its whole
+  history, and the MCP server ends when it starts before that. For this it gets 60 s and one more for every hundred transactions.
   The keeper is stopped, its journal files copied to `/var/lib/wylls/keeper/backup/<stamp>-<from>/`, then started.
   A unit that does not come back → the link goes back and the units already restarted (the dead one included, after
   `reset-failed`) are restarted on the old release, exit 1 (`--no-auto-rollback` keeps the failure for inspection).
@@ -413,7 +412,7 @@ see the other host; both would sign the same duties from the same payers.
   transport failure (throw, 20 s timeout, non-2xx such as 429/5xx, non-JSON), never on a JSON-RPC error; reads only,
   so nothing is sent twice; errors name the URL's position, never the URL.
 - **gateway: primary + read-only fallback** (G-2, v1-ops-gaps): `--rpc-fallback URL[,URL]` (or
-  `FRONTIER_RPC_FALLBACK`, at most 4; the unit passes `${WYLLS_RPC_FALLBACK}` from `rpc.env`, empty = none). Only
+  `FRONTIER_RPC_FALLBACK`, at most 4; the unit passes `env:WYLLS_RPC_FALLBACK`, the value of `rpc.env`, empty = none). Only
   `get*` methods ever go to a fallback, and only after the URL before it failed in transport (throw, 20 s timeout,
   non-2xx incl. 429/5xx, non-JSON); a JSON-RPC error is an answer. `sendTransaction`, `simulateTransaction` (it carries
   the signed bytes) and any batch holding a write go to the primary once: a send that timed out may still have
@@ -477,7 +476,7 @@ see the other host; both would sign the same duties from the same payers.
   or hash. `install` never overwrites an existing keeper.toml, so **a host installed before this change needs the line
   added by hand**. An empty `WYLLS_RPC_FALLBACK` is one WARN line (`rpc.env`: no fallback configured), no longer a
   FAIL; a blank `rpc[1..]` entry of keeper.toml is skipped the same way. Unit lint rule **S12**: a unit that passes
-  `--rpc ${WYLLS_RPC_…}` must carry exactly one `--cluster devnet` (herald, gateway, world-4 judges).
+  `--rpc ${WYLLS_RPC_…}` or `--rpc env:WYLLS_RPC_…` must carry exactly one `--cluster devnet` (herald, gateway, world-4 judges).
   **Older releases:** a keeper built before G-15 refuses `cluster` as an unknown key and a herald built before G-16
   refuses the empty fallback. `preflight` tells such a release by its own `src/…/env/keeper.toml.example` (no `cluster`
   line) and FAILs on exactly those two settings. **Rolling back** to such a release (§12): first remove `cluster` /
