@@ -529,7 +529,8 @@ pub fn lock(data: &Path) -> Result<std::fs::File, String> {
     match f.try_lock() {
         Ok(()) => Ok(f),
         Err(std::fs::TryLockError::WouldBlock) => Err(format!(
-            "another herald runs on this directory and holds {}: this one ends, nothing was changed",
+            "another herald runs on this directory and holds {} (do not delete it): this one ends, \
+             nothing was changed",
             p.display()
         )),
         Err(std::fs::TryLockError::Error(e)) => Err(format!("{}: {e}", p.display())),
