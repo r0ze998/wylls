@@ -636,6 +636,8 @@ test('how many requests the operator pays for is the gateway\'s to say, and the 
 // the resident's own observer, rule brain and step over the rim above; its orders change that rim. No key, no network.
 const INFO = { schema: DEVNET_ACT_INFO_SCHEMA, cluster: 'devnet', program: 'P', season: 'S', season_id: '4', ruleset_hash: 'ab', commands: [...DEVNET_ACT_NAMES], join: { sponsored: true }, first_village: { sponsored: true } };
 const WORLD = { identity: { programId: 'P', seasonAddress: 'S' }, rulesetHash: 'ab', lane: { seasonId: '4' }, info: INFO }, T0 = 1_000_000;
+// (9:00 in Japan, where the operator's day ends at midnight and what was sent "today" begins again at 0. A story of fifty turns that began at the time of the run passed it: red every day from 23:06 to midnight there)
+const MORNING = Date.UTC(2026, 11, 27);
 /** What the judge of that world says (its own answers: frontier-ai-march.test.mjs). */
 const judged = (marker, more = {}) => ({ ok: true, v: 1, kind: 'world-goals', ruleset: 'wide-flags-v1', effects: { money: 'none', chain: 'none' }, season: { seasonId: '4', programId: 'P' }, bell: NOW, goals: [], wideFlags: { holdBells: 144, flags: [], standings: [] }, achievements: [], world4: { judges: 'world4-judges-v1' }, ...(marker === undefined ? {} : { marker }), ...more });
 const POSTED = { posted: { p: -128, q: 60, tile: 30, ring: 128, holdBells: 144, minTroops: 100 } };
@@ -645,7 +647,7 @@ const answers = body => async () => new Response(JSON.stringify(body), { status:
  * `gate` (gatewayOf): what the gateway answers, over the resident's own transport and its day's limits; what it takes lands (that transport calls it unknown: it wants the payer's real signature, and here is none).
  */
 function residentOn(chain, nation, who, { judge = answers(judged(POSTED)), record = {}, params = {}, joined = false, over = {}, deps = {}, afterMarker = undefined, meanwhile = null, gate = null } = {}) {
-  const r = { chain, turn: NOW, ms: gate ? Date.now() : 0, judge, over, sent: [], log: [], asked: 0, reads: [], joined, village: null, ticket: null, state: freshState({ wallet: who, goal: 'village-first', nation }) }, says = f => (...a) => { r.reads.push(f); return (r.over[f] ?? herald[f])(...a); };
+  const r = { chain, turn: NOW, ms: gate ? MORNING : 0, judge, over, sent: [], log: [], asked: 0, reads: [], joined, village: null, ticket: null, state: freshState({ wallet: who, goal: 'village-first', nation }) }, says = f => (...a) => { r.reads.push(f); return (r.over[f] ?? herald[f])(...a); };
   const season = { ...chain.world().FS.season, seasonId: 4n, genesisTs: BigInt(T0) }; season.conquestParams = { ...season.conquestParams, ...params };
   const herald = {
     season: async () => ({ ok: true, season, record: { rMax: 128, rMaxCeiling: 128, ringsOpened: 129, rings: [0, 1, 2, 3, 4, 5, 128].map(d => ({ d })), ...record } }),
