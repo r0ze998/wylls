@@ -479,9 +479,10 @@ export function render(FS) {
   const fcNow = forecastNow(c);
   // (playtest of 2026-12-27: what the attack would leave stands here too — the outlook that says it is below the fold on a phone and on a desktop —:
   //  a part of the summary row, and a line of its own (`.order-left`) where the row does not stand, an open sheet's foot; uplift.css shows one of them.
-  //  Under the outlook's own label, so it is never read as a result, and for a castle out of sight as the estimate it is: owner Q-LP70-2 (a))
-  const left = def?.total && fcNow?.ok ? L`残る兵 ${leftText(fcNow)}` : '', leftSaid = left && html`${fcMark(fcNow.estimate)}<span>${left}</span>`;
-  const sum = html`<button type="button" class="order-sum" data-act="order-open" aria-label="${w ? L`命令のまとめ：${destName}へ、ターン ${fmtNum(w.value)} に到着、構えは${stanceText}` : L`命令のまとめ：${destName}へ、構えは${stanceText}`}${left && `${L`、`}${fcWord(fcNow.estimate)} ${left}`}">
+  //  Under the outlook's own label, so it is never read as a result, and for a castle out of sight as the estimate it is: owner Q-LP70-2 (a).
+  //  And with the outlook's own word for it: a host that every try lost read "480-495 troops left", most of it, over the seal, and nothing in sight said that it cannot win: 2026-12-28)
+  const left = def?.total && fcNow?.ok ? L`残る兵 ${leftText(fcNow)}` : '', leftSaid = left && html`${fcMark(fcNow.estimate)}<span>${left}</span><span>· ${odds.text}</span>`;
+  const sum = html`<button type="button" class="order-sum" data-act="order-open" aria-label="${w ? L`命令のまとめ：${destName}へ、ターン ${fmtNum(w.value)} に到着、構えは${stanceText}` : L`命令のまとめ：${destName}へ、構えは${stanceText}`}${left && `${L`、`}${fcWord(fcNow.estimate)} ${left}${L`、`}${odds.text}`}">
     <span class="os-main">${icon('pin', 'os-ic')}<strong class="os-dest">${destName}</strong></span>${w ? html`<span class="os-part">${icon('bell', 'os-ic')}${L`ターン ${fmtNum(w.value)}`}</span>` : ''}<span class="os-part">${icon('shield', 'os-ic')}${stanceText}</span>${left && html`<span class="os-part os-left">${leftSaid}</span>`}${icon('chevron', 'os-go')}</button>${left && html`<p class="order-left">${leftSaid}</p>`}`;
   return html`<section class="order village-read" aria-labelledby="mc-title"><div class="order-body" data-scroll="order">${headBlock}
     ${label(L`行き先`)}

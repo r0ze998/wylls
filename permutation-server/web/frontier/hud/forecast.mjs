@@ -98,8 +98,8 @@ export function compareStances(kernel, c, province, faction, runs = COMPARE_RUNS
   return out;
 }
 /** The key a comparison is for: the forecast's without the stance (choosing a stance does not recompute it). */
-export const compareKey = c => (c?.host && c.dest ? `${c.host.id}|${c.dest.p},${c.dest.q},${c.dest.tile}|${c.arriveBell}|${c.retreat}|${c.ratio}|d${c.departBell ?? ''}${hasIron(c.departTechs) ? '|iron' : ''}` : null);
+export const compareKey = c => (c?.host && c.dest ? `${c.host.id}*${c.host.troops}|${c.dest.p},${c.dest.q},${c.dest.tile}|${c.arriveBell}|${c.retreat}|${c.ratio}|d${c.departBell ?? ''}${hasIron(c.departTechs) ? '|iron' : ''}` : null);
 
 /** The key a forecast is for (recompute when any input changes). */
-// (fix-loop22: and the departure turn — the arrival stamina is read from it, `arrivalStamina`)
-export const forecastKey = c => (c?.host && c.dest ? `${c.host.id}|${c.dest.p},${c.dest.q},${c.dest.tile}|${c.arriveBell}|${c.stance}|${c.retreat}|${c.ratio}|d${c.departBell ?? ''}${hasIron(c.departTechs) ? '|iron' : ''}` : null);
+// (fix-loop22: and the departure turn — the arrival stamina is read from it, `arrivalStamina`. 2026-12-28: and the host's troops — they can change while the card is open)
+export const forecastKey = c => (c?.host && c.dest ? `${c.host.id}*${c.host.troops}|${c.dest.p},${c.dest.q},${c.dest.tile}|${c.arriveBell}|${c.stance}|${c.retreat}|${c.ratio}|d${c.departBell ?? ''}${hasIron(c.departTechs) ? '|iron' : ''}` : null);

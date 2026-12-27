@@ -215,7 +215,7 @@ test('the forecast\'s input: only the viewer\'s host arrives, with its stance, r
   // (fix-loop22, LP22-4: the chain's count — DEPART_STAMINA 74 charged on the departure turn + 1, refilled on the road
   //  — not the planned route's cost: 101 at turn 41 − 74 = 27, + 3 turns to the arrival = 30)
   assert.equal(a.stamina, 101 - 74 + 3, 'the chain\'s arrival stamina (clash_model.rs arrival_stamina)');
-  assert.equal(F.forecastKey(c), '77|2,0,32|44|1|never|null|d40');
+  assert.equal(F.forecastKey(c), '77*600|2,0,32|44|1|never|null|d40');
   assert.deepEqual(F.forecast(null, c, null, 3), { ok: false, why: 'NoInput' });
 });
 
