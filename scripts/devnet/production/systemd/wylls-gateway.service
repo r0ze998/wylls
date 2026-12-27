@@ -19,9 +19,9 @@ Description=WYLLS devnet gateway (permutation-gateway)
 Documentation=file:///opt/wylls/current/src/docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md
 After=network-online.target wylls-herald.service wylls-keeper.service
 Wants=network-online.target wylls-keeper.service
-# a crash loop stops after 5 starts in 300 s and fires the alert unit (needs a person)
-StartLimitIntervalSec=300
-StartLimitBurst=5
+# It never gives up, like the keeper: what ended it may be over long before a person looks, and as long as it is down nobody can play. No start
+# limit; the pauses between two starts grow instead (RestartSteps= below), and the watch tells a person when it dies again and again
+StartLimitIntervalSec=0
 OnFailure=wylls-alert@%n.service
 X-Wylls-Runtime=node
 
@@ -43,11 +43,15 @@ WorkingDirectory=/opt/wylls/current/src
 ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA256SUMS
 # (v1-ops-gaps) --data-dir: relay-state.json, invite.secret, resident-turns/ (and the agent files) under the StateDirectory
 # (G-9); --rpc-fallback: READS only (get* methods) after a transport failure of the primary, never a transaction (G-2;
-# an empty ${WYLLS_RPC_FALLBACK} = no fallback; the reads that settle a send stay on the primary, v1-ops-gaps-2).
-# Config errors name an RPC by scheme + host only.
-ExecStart=/opt/wylls/current/node/bin/node /opt/wylls/current/src/permutation-gateway/src/frontier/server.mjs --cluster devnet --rpc ${WYLLS_RPC_PRIMARY} --rpc-fallback ${WYLLS_RPC_FALLBACK} --program ${WYLLS_PROGRAM} --season ${WYLLS_SEASON} --port ${GATEWAY_PORT} --public-port ${GATEWAY_PUBLIC_PORT} --herald http://127.0.0.1:${HERALD_PORT} --keeper http://127.0.0.1:${KEEPER_API_PORT} --keeper-token-file %d/keeper.token --pool-size ${GATEWAY_POOL_SIZE} --master-seed-file %d/relay-master.seed --operator-token-file %d/gateway-operator.token --data-dir /var/lib/wylls/gateway --devnet-play --devnet-play-ruleset-hash ${WYLLS_RULESET_HASH} --public-proxy xff --world-goals-file /var/lib/wylls/world-goals/answer.json $GATEWAY_SPONSOR_ARGS $GATEWAY_EXTRA_ARGS
+# an empty WYLLS_RPC_FALLBACK = no fallback; the reads that settle a send stay on the primary, v1-ops-gaps-2).
+# Config errors name an RPC by scheme + host only. env:NAME (args-from-env.mjs): the address holds the provider's key, and a command line is
+# read by everybody here and kept by the journal.
+ExecStart=/opt/wylls/current/node/bin/node --preserve-symlinks-main --import /opt/wylls/current/src/scripts/devnet/production/args-from-env.mjs /opt/wylls/current/src/permutation-gateway/src/frontier/server.mjs --cluster devnet --rpc env:WYLLS_RPC_PRIMARY --rpc-fallback env:WYLLS_RPC_FALLBACK --program ${WYLLS_PROGRAM} --season ${WYLLS_SEASON} --port ${GATEWAY_PORT} --public-port ${GATEWAY_PUBLIC_PORT} --herald http://127.0.0.1:${HERALD_PORT} --keeper http://127.0.0.1:${KEEPER_API_PORT} --keeper-token-file %d/keeper.token --pool-size ${GATEWAY_POOL_SIZE} --master-seed-file %d/relay-master.seed --operator-token-file %d/gateway-operator.token --data-dir /var/lib/wylls/gateway --devnet-play --devnet-play-ruleset-hash ${WYLLS_RULESET_HASH} --public-proxy xff --world-goals-file /var/lib/wylls/world-goals/answer.json $GATEWAY_SPONSOR_ARGS $GATEWAY_EXTRA_ARGS
 Restart=always
+# after 5, 9, 17 and 32 seconds, and from then on every minute (systemd counts all the starts since a person's: see wylls-keeper.service)
 RestartSec=5
+RestartSteps=4
+RestartMaxDelaySec=60
 TimeoutStopSec=30
 KillMode=control-group
 # --- resource limits ---

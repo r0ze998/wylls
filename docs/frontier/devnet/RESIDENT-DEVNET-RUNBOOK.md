@@ -130,7 +130,8 @@ node workstreams/13-citizens/resident/devnet/client.mjs \
 - **Template config:** `scripts/devnet/world4-ai-residents.example.json` (6 residents, nations 0–5, 48 sends/day each = 288 sends/day ≤ 400 per-IP act cap, 0.02 SOL/day each, 0.15 SOL/day fleet cap, $0/day inference cap for rule-brain residents; since 2026-12-23 each nation also has an `archetype`: expansionist, fortifier, scholar, raider, expansionist, fortifier — template voice only at $0).
 - **What it enforces:**
   - **Restart backoff & fatal halt:** exponential backoff on transient exits (resets after `stableResetMs`); halts without spin-looping on permanent operator/session errors (`DevnetNotOperatorPaid`, `SponsorJoinOff`, `SponsorActOff`, `SponsorActSessionExpired`, etc.) or after `maxConsecutiveFailures`.
-  - **Daily spend caps (JST operator day):** reads each resident's `devnet-budget.json` (sends + lamports) and optional `inference-budget.json` (USD), enforcing both per-resident and fleet-wide caps. Residents hitting a cap are paused (resident `HALT` file + `SIGTERM`) until JST midnight and resumed automatically the next operator day.
+  - **Daily spend caps (JST operator day):** reads each resident's `devnet-budget.json` (sends + lamports) and optional `inference-budget.json` (USD), enforcing both per-resident and fleet-wide caps. Residents hitting a cap are paused (`SIGTERM`, and no new start) until JST midnight and resumed automatically the next operator day.
+  - **A stop for one resident:** `touch <stateRoot>/<id>/HALT`. The resident stops at its next look, and nobody starts it while the file is there, a newly started supervisor neither (`halted_operator` in the health summary). Take the file away and it plays on from the next tick. The supervisor writes no such file itself; it removes only what a version before 2026-12-26 left of its own pauses. (Those versions removed yours too and started the resident again a second later: there, stop all, or set `enabled: false` and start the supervisor again.)
   - **Health summary JSON:** atomically writes `<stateRoot>/supervisor-health.json` (`schema: "wylls-ai-supervisor-health-v1"`) on every tick. Never logs or writes key bytes.
   - **Personalities and the chronicle voice (p2-ai-residents-chronicle, 2026-12-23; off unless a resident has `archetype`):**
     - `archetype`: `expansionist` | `fortifier` | `scholar` | `raider` (`workstreams/13-citizens/resident/personality.mjs`). Weights added to the scores of the SAME candidates the rule brain already makes; a held order stays held. On devnet today the resident's orders are Join, PlaceHome, Harvest, Build, Train and Muster, so what differs is: a fortifier forms its guard (Muster) and builds stone first, a raider trains spearmen from idle stock before it builds and builds ore first, a scholar builds gold first, an expansionist plans three buildings ahead with a thin reserve. The land / research / expedition weights only matter where those orders exist (local worlds). The archetype can be changed between restarts (the goal cannot).
@@ -150,7 +151,7 @@ node workstreams/13-citizens/resident/devnet/client.mjs \
      ```sh
      node scripts/devnet/ai-supervisor.mjs --config ~/wylls-devnet-run/world4-ai-residents.json
      ```
-  4. Stop cleanly: `touch <stateRoot>/HALT` or send `SIGINT` / `SIGTERM`.
+  4. Stop cleanly: `touch <stateRoot>/HALT` or send `SIGINT` / `SIGTERM`. One resident alone: `touch <stateRoot>/<id>/HALT`.
 - **Dry run before a start or after a change (p2-w4-ai-residents-live-soak, 2026-12-23) — no key, no network, no model, $0:**
   ```sh
   node scripts/devnet/ai-residents-soak-dryrun.mjs                 # the example config, 24 turns; a PASS / FAIL table, exit 0 / 1

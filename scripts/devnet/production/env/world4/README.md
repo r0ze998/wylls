@@ -10,7 +10,7 @@ same target path**; every file not listed here is used from `../` unchanged.
 |---|---|---|
 | `world.env.example` | `/etc/wylls/world.env` | program id and season of world 4; the profile's 412xx ports |
 | `gateway.env.example` | `/etc/wylls/gateway.env` | `GATEWAY_EXTRA_ARGS=--devnet-play-research`; `GATEWAY_SPONSOR_ARGS=` the live world-4 gateway's three operator-paid switches and eight caps (`../` leaves it empty: off) |
-| `status.env.example` | `/etc/wylls/status.env` | `health.mjs --profile …/devnet-world4-profile.json --season <PDA>`; RPC primary + public fallback |
+| `status.env.example` | `/etc/wylls/status.env` | `world-watch.mjs --world 4` (turns, wallets, public address, MCP, judges, disk); RPC primary + public fallback |
 | `mcp-public.env.example` | `/etc/wylls/mcp-public.env` | the world-4 herald port, program and world id |
 
 Units: install `wylls-world4-judges.service` **instead of** `wylls-world-goals.service` (they conflict; both write
@@ -20,3 +20,6 @@ Units: install `wylls-world4-judges.service` **instead of** `wylls-world-goals.s
 
 `node scripts/devnet/production/vps-release.mjs install --world 4 …` copies exactly this set (never over an existing
 file) and `preflight` checks the result.
+
+The public MCP listens on 41246 here (`MCP_PUBLIC_PORT` and `WYLLS_MCP_PUBLIC_PORT`, one number in two files), inside world 4's
+412xx block, as in `workstreams/03-composability/mcp/deploy/devnet/world4-mcp.env.example`. 41146 is world 3's.

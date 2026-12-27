@@ -1,5 +1,8 @@
 # /etc/systemd/journald.conf.d/wylls.conf — PRODUCTION TEMPLATE (v1-ops-prep): a bounded, persistent journal.
-# The services' stdout/stderr (herald, gateway, keeper, judges, MCP, AI supervisor, cloudflared) all land here.
+# The services' stdout/stderr (herald, gateway, keeper, judges, MCP, AI supervisor, cloudflared) all land here, and only here:
+# Ubuntu's own /usr/lib/systemd/journald.conf.d/syslog.conf hands a copy of every line to rsyslog, which keeps it in
+# /var/log/syslog for up to 35 days (weekly, rotate 4). The privacy page says about 30. Of all such files the one whose NAME
+# sorts last decides, whatever its directory: so this one must not get a name that comes before "syslog.conf".
 # Size the cap to the disk (the herald logs one line per pull). Never log a token: the services already print key ids
 # and outcomes only (MCP-6); the gateway's config errors print an RPC as scheme + host only since v1-ops-gaps (G-2).
 [Journal]
@@ -7,6 +10,7 @@ Storage=persistent
 SystemMaxUse=4G
 SystemKeepFree=8G
 MaxRetentionSec=30day
+ForwardToSyslog=no
 Compress=yes
 RateLimitIntervalSec=30s
 RateLimitBurst=20000

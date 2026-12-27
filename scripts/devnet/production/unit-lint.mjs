@@ -14,7 +14,8 @@
 //   U1  sections: a .service has [Unit], [Service], [Install] (a oneshot — timer-driven or an OnFailure= template —
 //       may omit [Install]; a oneshot without [Install] that is not an @-template needs a .timer beside it);
 //       a .timer has [Unit], [Timer], [Install]
-//   U2  StartLimitIntervalSec / StartLimitBurst live in [Unit] (systemd ignores them in [Service] since v230)
+//   U2  StartLimitIntervalSec / StartLimitBurst live in [Unit] (systemd ignores them in [Service] since v230). A crash loop stops and
+//       alerts; or, with StartLimitIntervalSec=0, it never gives up (as ours): then its pauses must grow, to 10 minutes at most
 //   S1  User= is a wylls-* system user (never root, never empty); Group=wylls; ExecStart= never carries a full-privilege
 //       prefix (+ ! !!), and no Exec* line runs a release file (/opt/wylls/…) with one (verify-pr809: such a line runs as
 //       root with the hardening off; only a system binary in an ExecStartPre=/ExecStopPost= may, as wylls-status's cp)
@@ -29,7 +30,9 @@
 //   S7  resource limits: LimitNOFILE, MemoryMax, TasksMax set; CPUQuota optional
 //   S8  secrets never inline: no Environment= of a name that looks like a secret, no 64-hex / PEM / JSON byte array,
 //       no literal RPC URL (--rpc https://… or an api-key= in any value: a provider URL carries its key; it comes from
-//       /etc/wylls/credentials/rpc.env as ${WYLLS_RPC_PRIMARY});
+//       /etc/wylls/credentials/rpc.env). Nor does it stand on the command line of a running program, where every account and the
+//       journal can read it: a Node unit says env:WYLLS_RPC_PRIMARY and loads args-from-env.mjs. The one exception is
+//       frontier-herald, which takes it as ${WYLLS_RPC_PRIMARY} and in no other way yet;
 //       EnvironmentFile= only under /etc/wylls/; LoadCredential= sources only under /etc/wylls/credentials/
 //       (v1-ops-gaps) also: a base58 run of 64+ characters, a non-loopback URL with a path/query in Environment=, a '..'
 //       segment in LoadCredential= / EnvironmentFile=; S1 also refuses a privileged SupplementaryGroups=; S10 a '..'
@@ -38,15 +41,19 @@
 //       (`--host mac|linux` is health.mjs's host type, not a binding)
 //   S10 writable paths only via StateDirectory=/LogsDirectory= (wylls/...) or ReadWritePaths= under /var/lib/wylls
 //   S11 no devnet-only exception slips to another cluster: no mainnet / testnet URL anywhere in the unit
-//   S12 a unit whose ExecStart passes an RPC URL of rpc.env (--rpc ${WYLLS_RPC_…}) names the chain: exactly one
+//   S12 a unit whose ExecStart passes an RPC URL of rpc.env (--rpc ${WYLLS_RPC_…} or env:WYLLS_RPC_…) names the chain: exactly one
 //       `--cluster devnet` (the herald's and the judges' genesis-hash guard, G-15; the gateway's devnet play), and an
 //       --expected-genesis-hash, when written, is devnet's. The keeper takes its URLs and `cluster = "devnet"` from
 //       keeper.toml, which vps-release.mjs preflight checks (keeper.cluster)
+//   S13 no StandardOutput= / StandardError= into a file (file:, append:, truncate:): systemd opens it as root, and before it has made
+//       StateDirectory=. The very first start then fails (209/STDOUT), and what is written belongs to root. The program, or a shell, writes it
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const RELEASE_ROOT = '/opt/wylls/current';
+/** What puts env:NAME words in their place inside a Node program (args-from-env.mjs). */
+export const ARGS_FROM_ENV = `--import ${RELEASE_ROOT}/src/scripts/devnet/production/args-from-env.mjs`;
 export const PIN_CHECK = `/usr/bin/sha256sum --check --strict --quiet ${RELEASE_ROOT}/SHA256SUMS`;
 
 /** The hardening every long-running service carries, value as written in the unit (systemd.exec(5)). */
@@ -166,7 +173,12 @@ export function lintUnit(name, parsed) {
   for (const k of ['StartLimitIntervalSec', 'StartLimitBurst']) {
     if (s[k]) bad('U2', `${k} is in [Service]; systemd reads it from [Unit]`);
   }
-  if (!oneshot) for (const k of ['StartLimitIntervalSec', 'StartLimitBurst']) if (!one(u, k)) bad('U2', `[Unit] ${k} not set (a crash loop must stop and alert)`);
+  if (!oneshot) {
+    const steps = one(s, 'RestartSteps'), most = one(s, 'RestartMaxDelaySec'), grows = Number(steps) >= 1 && seconds(most) > seconds(one(s, 'RestartSec')) && seconds(most) <= 600;
+    if (seconds(one(u, 'StartLimitIntervalSec')) !== 0) { for (const k of ['StartLimitIntervalSec', 'StartLimitBurst']) if (!one(u, k)) bad('U2', `[Unit] ${k} not set (a crash loop must stop and alert)`); }
+    else if (!grows) bad('U2', 'StartLimitIntervalSec=0 (it never gives up) without pauses that grow: [Service] RestartSteps= and RestartMaxDelaySec= (longer than RestartSec=, 10 min at most)');
+    if ((steps === undefined) !== (most === undefined)) bad('U2', 'RestartSteps= and RestartMaxDelaySec= work only together: systemd ignores one without the other');
+  }
 
   const runtime = one(u, 'X-Wylls-Runtime');
   if (!['native', 'node'].includes(runtime)) bad('S6', `[Unit] X-Wylls-Runtime must be native or node, is ${runtime ?? 'unset'}`);
@@ -183,12 +195,14 @@ export function lintUnit(name, parsed) {
     if (v === '') continue;
     const prefix = /^[-@:+!]*/.exec(v)[0];
     if (/[+!]/.test(prefix) && (k === 'ExecStart' || execPath(v).startsWith('/opt/wylls/') || v.includes(' /opt/wylls/'))) bad('S1', `${k}= runs with full privileges (${prefix}): ${v.slice(0, 60)}`);
-    if (/--rpc(?:-fallback)?[=\s]+https?:\/\//i.test(v)) bad('S8', `${k}= carries a literal RPC URL; use \${WYLLS_RPC_PRIMARY} from /etc/wylls/credentials/rpc.env`);
+    if (/--rpc(?:-fallback)?[=\s]+https?:\/\//i.test(v)) bad('S8', `${k}= carries a literal RPC URL; use WYLLS_RPC_PRIMARY from /etc/wylls/credentials/rpc.env`);
+    if (/\$\{?WYLLS_RPC_/.test(v) && !execPath(v).endsWith('/frontier-herald')) bad('S8', `${k}= puts an RPC address, and the provider's key in it, on a command line that every account and the journal can read: env:WYLLS_RPC_… with ${ARGS_FROM_ENV}`);
+    if (/\senv:[A-Z]/.test(v) && !v.includes(` ${ARGS_FROM_ENV} `)) bad('S8', `${k}= says env:… without ${ARGS_FROM_ENV}: the program would get that word instead of the value`);
     if (!execPath(v).startsWith('/')) bad('S2', `${k}= is not an absolute path: ${v.slice(0, 60)}`);
   }
   if ((s.ExecStart ?? []).filter((v) => v !== '').length !== 1 && !oneshot) bad('S2', 'ExecStart must be exactly one command');
   // S12: an RPC URL from rpc.env is read only as devnet
-  for (const v of (s.ExecStart ?? []).filter((x) => /--rpc(?:-fallback)?[=\s]+\$\{?WYLLS_RPC_/.test(x))) {
+  for (const v of (s.ExecStart ?? []).filter((x) => /--rpc(?:-fallback)?[=\s]+(?:\$\{?|env:)WYLLS_RPC_/.test(x))) {
     const clusters = [...v.matchAll(/--cluster[=\s]+(\S+)/g)].map((m) => m[1]);
     if (clusters.length !== 1 || clusters[0] !== 'devnet') bad('S12', `ExecStart= passes an RPC URL but ${clusters.length ? `names --cluster ${clusters.join(', ').slice(0, 40)}` : 'no --cluster'}: exactly one --cluster devnet (the genesis-hash guard)`);
     for (const m of v.matchAll(/--expected-genesis-hash[=\s]+(\S+)/g)) if (m[1] !== DEVNET_GENESIS_HASH) bad('S12', '--expected-genesis-hash is not devnet\'s genesis hash');
@@ -260,6 +274,7 @@ export function lintUnit(name, parsed) {
   for (const v of s.ReadWritePaths ?? []) for (const d of v.split(/\s+/).filter(Boolean)) {
     if (!d.replace(/^-/, '').startsWith('/var/lib/wylls/')) bad('S10', `ReadWritePaths=${d} is not under /var/lib/wylls/`);
   }
+  for (const k of ['StandardOutput', 'StandardError']) for (const v of s[k] ?? []) if (/^(?:file|append|truncate):/.test(v)) bad('S13', `${k}=${v}: systemd opens it as root, before it has made StateDirectory=`);
   if (!one(s, 'StateDirectory') && !oneshot) bad('S10', 'StateDirectory= not set (ProtectSystem=strict leaves nothing writable otherwise)');
   return out;
 }
