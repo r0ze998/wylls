@@ -9,7 +9,8 @@
 //                                    {schema: frontier-play-rent-context-v1} → the cluster's rent of one Holding
 //                                                                              (rent-live-rest, web/frontier/frent.mjs)
 //   POST /f/devnet-play/act/submit   {schema: …-submit-v1, name, subject, fields, transaction_b64}
-//   POST /f/devnet-play/act/status   {schema: …-status-v1, signature}       → the chain's word on a signature it sent
+//   POST /f/devnet-play/act/status   {schema: …-status-v1, signature}       → the chain's word on a signature it sent, or
+//                                                                              `expired`: proven that it can never land
 //
 // The checks are local play's own (local-play-act.mjs, the validator core), with this gateway's pins and the Season's
 // real id instead of local play's one wallet and season 11:
@@ -241,6 +242,12 @@ export const DEVNET_ORDER_WAIT_MS = 18_000;
 export const DEVNET_READ_WAIT_MS = 12_000;
 /** A blockhash is good for this many blocks after its own. */
 const BLOCKHASH_BLOCKS = 150;
+/** Side branches are shorter than this: a node whose newest block is that many slots past a final one stands on it. */
+const FINAL_SLOTS = 32;
+/** What landed in its last 300 blocks every node knows (Solana's MAX_RECENT_BLOCKHASHES); what is older, only one that keeps it. */
+const KNOWN_SLOTS = 300;
+/** An act older than that which could not be proven lost: how long until `status` tries again (it takes reads that nobody shares). */
+const LATE_PROOF_MS = 10_000;
 /** How long a display read that has a kept good answer waits for a newer one. */
 export const DEVNET_DISPLAY_WAIT_MS = 2_500;
 const check = (ok, code = 'LocalActInvalid') => { if (!ok) fail(code); };
@@ -362,7 +369,8 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
   //  DEVNET_RENT_SHARE_MS (rent: a cluster constant moved only by a feature gate) after it arrived; a failed read is never
   //  kept. Only the PREVIEW reads of the context routes use them: submit's account reads, the sponsor's balance,
   //  simulation and rent figures, the status reads and sendTransaction are each asked afresh, as before — reads that
-  //  WAIT together may leave as one call, rpc-pace.mjs, and are still read after each was asked.)
+  //  WAIT together may leave as one call, rpc-pace.mjs, and are still read after each was asked. One more is shared, for
+  //  `status`: the newest final block, `finalBlock`; what is final stays so.)
   const shared = ttlMs => {
     let entry = null;   // {read: Promise, at: null (in flight) | ms of `now` it arrived}
     return readNow => {
@@ -416,6 +424,19 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
   const freshBlockhash = hash => { if (pastBlockhash(hash)) throw new LocalActError('LocalActRejected', { err: 'BlockhashNotFound', logs: [] }); };
   /** A slot at which a march's blockhash was known: that of the answer it was handed out from, or of the march's own account read. */
   const knownAt = (hash, slot) => handed.get(hash)?.slot ?? slot;
+  /** What `status` needs to prove that an act never landed: the slot its blockhash is of, and the height of the last block it is good
+   *  for. Kept with the act (play-sent.mjs), so the next gateway can prove it too. Nothing for a blockhash not handed out here. */
+  const lifeOf = hash => ({ ...handed.get(hash) });
+  /** A sent act → how far its proof is (`status`): `{past: the slot of a final block past its last one, from, others: transactions of
+   *  the block at slot `from`, next: not tried again before that, gone: the slot of the answer that proved it}`. */
+  const proofs = new WeakMap();
+  const finalShare = shared(DEVNET_BLOCKHASH_SHARE_MS);
+  /** The cluster's newest final block → `{slot, height}` (one read for everybody who asks, as `latestBlockhash`). */
+  const finalBlock = wait => finalShare(async () => {
+    const r = await ask('getLatestBlockhash', [{ commitment: 'finalized' }], wait), slot = r.result?.context?.slot, lastValid = r.result?.value?.lastValidBlockHeight;
+    if (!Number.isSafeInteger(slot) || slot < 0 || !Number.isSafeInteger(lastValid)) fail('LocalActRpcUnavailable');
+    return Object.freeze({ slot, height: lastValid - BLOCKHASH_BLOCKS });
+  });
   const rentPreviewLastGood = lastGood(DEVNET_RENT_STALE_MS);
   const blockhashAnswer = bh => ({ hash: bh.hash, last_valid_block_height: String(bh.lastValid), context_slot: String(bh.slot) });
   const rentShares = new Map();   // bytes → shared read (a handful of fixed sizes)
@@ -717,7 +738,7 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       await readChecked(intent, pins, wait.start);
       const place = await sendPlace(wait, signer);
       check(!seen.has(digest), 'LocalActMessageUsed');   // (re-checked after the await; claimed at once)
-      const sent = await sendOnce(place, { digest, wait, tx: body.transaction_b64, entry: { signature: ok.signature, name: intent.name, at: now() } });
+      const sent = await sendOnce(place, { digest, wait, tx: body.transaction_b64, entry: { signature: ok.signature, name: intent.name, ...lifeOf(ok.blockhash), at: now() } });
       if (sent === null) return { status: 'unknown', name: intent.name, signature: ok.signature, status_route: DEVNET_ACT_ROUTES.status };
       if (sent?.error) throw new LocalActError(runnerRejection(sent.error) ? 'LocalActRejected' : 'LocalActSendRefused', sendRefusalDetail(sent.error, ok.signature));
       return { status: sent?.result === ok.signature ? 'submitted' : 'unknown', name: intent.name, signature: ok.signature, status_route: DEVNET_ACT_ROUTES.status };
@@ -766,7 +787,7 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       unused();   // (re-checked after the await; claimed synchronously below)
       return sponsoredSend({ tx, wait, feePayer, digest, wallet: pins.wallet, ip: meta.ip ?? null, name: intent.name, worst: SPONSORED_ACT_FEE,
         over: moved => sponsorRefusal(403, 'SponsorActPaysRent', `this ${intent.name} would make the operator's payer pay ${moved} lamports (more than the fee ${SPONSORED_ACT_FEE}: an account's rent); send it wallet-paid`, { moved: String(moved) }),
-        entry: {}, answer: { status_route: DEVNET_ACT_ROUTES.status } });
+        entry: lifeOf(tx.recentBlockhash), answer: { status_route: DEVNET_ACT_ROUTES.status } });
     },
 
     /**
@@ -855,17 +876,60 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
         entry: { blockhash: tx.recentBlockhash, slot: knownAt(tx.recentBlockhash, slot) }, answer: { cost: String(worst), ...answer } });
     },
 
+    /**
+     * The chain's word on an act this gateway sent. One that nobody knows is `pending` until it is proven that it can never land:
+     * then `expired`, the march's own answer (marchStatus), and the page lets the player order, and pay, again. Any question may be
+     * answered by another node, so the proof is ONE answer that does not know the act although it would have to:
+     *   - it is FINAL_SLOTS or more past a final block (`past`) that is itself past the last block the act was good for: no later
+     *     block takes it, and every earlier one is below that answer;
+     *   - it has not forgotten what landed back then: up to KNOWN_SLOTS no node has; later it shows that by knowing one of `others`,
+     *     transactions of the very block the act's blockhash is of (or, when that has none, of the nearest one before it).
+     * Whatever leaves this open stays `pending`: a node that is behind or forgets, a read that fails, an act without `lifeOf`.
+     */
     async status(body) {
       check(exact(body, ['schema', 'signature']) && body.schema === DEVNET_ACT_STATUS_SCHEMA && typeof body.signature === 'string' && body.signature.length <= 100);
-      check([...seen.values()].some(e => e.signature === body.signature), 'LocalActUnknownSignature');
-      const r = await ask('getSignatureStatuses', [[body.signature], { searchTransactionHistory: true }], { ...readWait(), priority: 2 });
-      const value = r.result?.value, slot = r.result?.context?.slot;
-      if (!Number.isSafeInteger(slot) || slot < 0 || !Array.isArray(value) || value.length !== 1) fail('LocalActRpcUnavailable');
-      const s = value[0];
-      if (s === null) return { signature: body.signature, status: 'pending', context_slot: slot };
-      if (typeof s !== 'object' || Array.isArray(s) || !Object.hasOwn(s, 'err') || !Number.isSafeInteger(s.slot) || s.slot < 0
-          || !['processed', 'confirmed', 'finalized'].includes(s.confirmationStatus)) fail('LocalActRpcUnavailable');
-      return { signature: body.signature, status: s.err !== null ? 'failed' : s.confirmationStatus, err: s.err, slot: s.slot, context_slot: slot };
+      const entry = [...seen.values()].find(e => e.signature === body.signature) ?? fail('LocalActUnknownSignature');
+      const proof = proofs.get(entry) ?? {}, wait = { ...readWait(), priority: 2 };
+      const expired = () => ({ signature: body.signature, status: 'expired', context_slot: proof.gone });
+      proofs.set(entry, proof);
+      if (proof.gone !== undefined) return expired();
+      const look = async (others = []) => {
+        const r = await ask('getSignatureStatuses', [[body.signature, ...others], { searchTransactionHistory: true }], wait);
+        const value = r.result?.value, slot = r.result?.context?.slot;
+        if (!Number.isSafeInteger(slot) || slot < 0 || !Array.isArray(value) || value.length !== 1 + others.length) fail('LocalActRpcUnavailable');
+        const [s, ...rest] = value, goesBack = rest.some(o => o?.slot === proof.from);
+        if (s === null) return { word: { signature: body.signature, status: 'pending', context_slot: slot }, slot, goesBack };
+        if (typeof s !== 'object' || Array.isArray(s) || !Object.hasOwn(s, 'err') || !Number.isSafeInteger(s.slot) || s.slot < 0
+            || !['processed', 'confirmed', 'finalized'].includes(s.confirmationStatus)) fail('LocalActRpcUnavailable');
+        return { word: { signature: body.signature, status: s.err !== null ? 'failed' : s.confirmationStatus, err: s.err, slot: s.slot, context_slot: slot }, slot, goesBack };
+      };
+      let { word, slot } = await look();
+      // (an act without `lastValid` ends here; and so does one that is too young for a proof, without a further read)
+      if (word.status !== 'pending' || entry.lastValid === undefined || slot < entry.slot + BLOCKHASH_BLOCKS) return word;
+      try {
+        if (proof.past === undefined) {
+          const final = await finalBlock(wait);
+          if (final.height <= entry.lastValid) return word;
+          proof.past = final.slot;
+        }
+        if (slot > entry.slot + KNOWN_SLOTS) {
+          if (now() < proof.next) return word;
+          proof.next = now() + LATE_PROOF_MS;
+          for (let at = entry.slot, tries = 4; !proof.others; tries--) {
+            const block = (await ask('getBlock', [at, { transactionDetails: 'signatures', rewards: false, maxSupportedTransactionVersion: 0, commitment: 'finalized' }], wait)).result, all = block?.signatures;
+            if (!Array.isArray(all) || !all.every(x => typeof x === 'string')) return word;
+            if (all.length) Object.assign(proof, { from: at, others: all.filter((_, i) => i % Math.ceil(all.length / 20) === 0) });   // (up to 20, from all over the block)
+            else if (tries > 1 && Number.isSafeInteger(block.parentSlot) && block.parentSlot < at) at = block.parentSlot;
+            else return word;
+          }
+          const late = await look(proof.others);
+          if (late.word.status !== 'pending' || !late.goesBack) return late.word;
+          ({ word, slot } = late);
+        }
+        if (slot < proof.past + FINAL_SLOTS) return word;
+        proof.gone = slot;
+        return expired();
+      } catch (e) { if (e?.code === 'LocalActRpcUnavailable') return word; throw e; }
     },
 
     /** ONE page-signed Depart (the wallet the only signer, fee payer AND actor), checked as local play's march. */

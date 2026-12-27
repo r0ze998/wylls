@@ -239,7 +239,8 @@ pool would have paid for any Join within the per-Citizen quota. `DEVNET-DEPLOY-R
 - `playSent = {message digest: {signature, name, at, …}}`: the last 2,000 orders of the last 24 hours of the play routes (§7, §8,
   and the wallet-paid ones); an older one goes with the next such order, or at a start. With it the same bytes are refused
   after a restart too (nothing leaves twice, the book counts it
-  once), and `march/status` / `expedition/status` still know what was sent before it. No player or network address in it.
+  once), and `act/status`, `march/status` and `expedition/status` still know what was sent before it, and can still prove that
+  one never landed (§7.4): how long an order's blockhash is good is also in it. No player or network address in it.
 - Log lines: `f/join sponsored (wallet AbCd…WxYz; day 2026-12-25 5/60 sponsored, 2 first villages, 22158160/300000000 lamports)`,
   for a first village `f/relay first village sponsored (…)` with the same counts;
   refusals `f/join sponsor refused SponsorIpLimit (wallet AbCd…WxYz; refused so far N)`, at most one line per refusal code
@@ -393,6 +394,16 @@ estimate and a second wait can follow. Many such refusals mean more orders than 
 devnet): only a better `--rpc` helps. An RPC call without an answer is given up after 10 s (60 s for the large scans), so a silent
 RPC does not hold up the orders behind it. With `--rpc-fallback` the existing breaker stays in charge. `POST /f/join` and
 `POST /f/relay` are not in this queue.
+
+**When an order never reached the chain**, wallet-paid or operator-paid. The page sends nothing more while it does not know what
+became of its last order. So `act/status` says `expired` once that order can never land any more, about 185 slots after its
+blockhash was handed out (45 seconds at 0.24 s a slot), and the player can order again. Until that is proven it says `pending`;
+the proof is one answer of the RPC that does not know the order although it would have to (`devnet-play-act.mjs` `status`). It
+stays `pending` for an order whose blockhash was not handed out by the same run of the gateway that sent it, and for one sent by
+a version before this. An order nobody asked about in its first 300 slots needs an `--rpc` that serves `getBlock` and keeps its
+history; without that it stays `pending` too. Besides the one status read of every question, a proof costs reads that all orders
+share (one in 1.5 s, while an order waits for the last block it was good for) and, for such a late one, a few of its own, at
+most once in 10 s.
 
 ### 7.5 Turning it on (needs r0ze's OK)
 
