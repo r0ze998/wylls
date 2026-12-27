@@ -196,15 +196,56 @@ test('after a lost draw the card says what happened and how it goes on, and its 
   setLang('ja');
 });
 
-test('while a request waits for its draw its view no longer promises that the page asks again by itself, where only a press does', async t => {
-  await loadAgainTexts(); const pays = againTexts.pays; t.after(() => { againTexts.pays = pays; setLang('ja'); }); againTexts.pays = () => ({ via: 'relay' });
-  const at = (tries, landRec) => String(render({ ...base, devnetPlay: { relay: 'x', sponsoredVillage: true, villageTries: tries }, guest: true, land: { stage: 'ticket', ticket: { sites: [{ p: -128, q: 66, site: 10 }], next: 0, bell: 6 } }, citizen: { faction: 2, flags: 1 }, session: null, nowBell: 6, landRec }));
-  assert.match(at(3), /場所を得られなかった時は、もう一度、無料で申し込めます（全部で3回まで）。/); assert.doesNotMatch(at(3), /自動でもう一度/); assert.match(at(undefined), /場所を得られなければ、自動でもう一度申し込みます。/);
-  setLang('en'); assert.match(at(3), /If you get none of them, you can ask again for free \(3 times in all\)\./); assert.doesNotMatch(at(3), /automatically\.|[぀-ヿ]/);
-  // the page saw the one before lose its draw (the second and the third request's card): the line says how that ended, and no more
-  for (const [l, ended, itself, sent] of [['ja', 'ターン 5：前の申し込みは場所を得られずに終わりました。', '空いた場所に、村の申し込みを自動でもう一度出します。', '新しい村の申し込みを自動で出しました。'], ['en', 'Turn 5: your last request did not win a site.', 'A new village request for a free site is sent automatically.', 'A new village request was sent automatically.']]) {
-    setLang(l); const line = (tries, refiled = false) => /<p class="callout">(.*?)<\/p>/s.exec(at(tries, { landEnd: { why: 'ended', bell: 5, refiled } }))[1].trim();
-    assert.deepEqual([line(3), line(undefined), line(3, true)], [ended, `${ended} ${itself}`, `${ended} ${sent}`]); assert.doesNotMatch(at(3, { landEnd: { why: 'ended', bell: 5, refiled: false } }), /自動で(もう一度|出)|automatically\./);
+// (launch-lane3, 2026-12-27) A page asks by itself only with a key of its own (controller.mjs autoTicket). On devnet it has none: there every request is a press.
+test('what the view of a waiting request says of "no place": asked again by itself only where the page can do that; else at a press, for free or not; and nothing to somebody who has no further request', async t => {
+  await loadAgainTexts(); const { pays, ifNone } = againTexts; t.after(() => { Object.assign(againTexts, { pays, ifNone }); setLang('ja'); });
+  const at = (who, landRec) => String(render({ ...base, land: { stage: 'ticket', ticket: { sites: [{ p: -128, q: 66, site: 10 }], next: 0, bell: 6 } }, citizen: { faction: 2, flags: 1 }, session: null, nowBell: 6, landRec, ...who }));
+  const how = (who, landRec) => /<div class="fold-body"[^>]*>\s*<p class="muted">([^]*?)<\/p>/.exec(at(who, landRec))[1], lane = (villageTries, more) => ({ devnetPlay: { relay: 'x', sponsoredVillage: true, villageTries }, ...more });
+  const key = { devnetPlay: null, session: {} }, nft = { devnetPlay: null, resident: { asset: 'A' } }, guest = { guest: true };
+  const W = {
+    ja: { free: '候補地は自分の国の土地から自動で選びました。場所を得られなかった時は、もう一度、無料で申し込めます（全部で3回まで）。', again: '候補地は自分の国の土地です。場所を得られなかった時は、もう一度申し込めます。', no: '候補地は自分の国の土地です。',
+      itself: '候補地は自分の国の土地から自動で選びました。場所を得られなければ、自動でもう一度申し込みます。', next: '自分の国の土地に空きがなかったため、候補地は隣の国の土地のいちばん外の輪から自動で選びました。場所を得られなければ、自動でもう一度申し込みます。',
+      ended: 'ターン 5：前の申し込みは場所を得られずに終わりました。', will: '空いた場所に、村の申し込みを自動でもう一度出します。', sent: '新しい村の申し込みを自動で出しました。' },
+    en: { free: 'The places were chosen automatically in your own nation&#39;s land. If you get none of them, you can ask again for free (3 times in all).', again: 'The places are in your own nation&#39;s land. If you get none of them, you can ask again.', no: 'The places are in your own nation&#39;s land.',
+      itself: 'The candidate sites were chosen for you on your nation&#39;s land. If none of them becomes yours, a new request is sent automatically.', next: 'Your nation&#39;s land had no free site, so the candidate sites were chosen on the outermost ring of a neighbouring nation&#39;s land. If none of them becomes yours, a new request is sent automatically.',
+      ended: 'Turn 5: your last request did not win a site.', will: 'A new village request for a free site is sent automatically.', sent: 'A new village request was sent automatically.' } };
+  for (const l of ['ja', 'en']) {
+    setLang(l); const w = W[l]; againTexts.pays = () => ({ via: 'relay' });
+    assert.equal(how(lane(3, guest)), w.free); assert.equal(how(lane(3)), w.free, 'with a wallet, while the operator pays');
+    assert.equal(how(lane(undefined, guest)), w.no, 'a gateway that pays for one request only: nothing is promised');
+    againTexts.pays = () => null;
+    for (const who of [lane(3), lane(undefined), { devnetPlay: { relay: 'x' } }]) assert.equal(how(who), w.again, 'the wallet pays the next one');
+    for (const who of [key, nft]) { assert.equal(how(who), w.itself); assert.equal(how(who, { ticketSource: 'overflow' }), w.next); }
+    assert.equal(how({ devnetPlay: null, localPlay: { any: 1 } }), w.no, 'a local test world: its page asks at a press too');
+    // (until the words are here: nothing of it, and all the rest stands)
+    againTexts.ifNone = undefined; for (const who of [key, lane(3, guest)]) { assert.equal(how(who), ''); assert.match(at(who), l === 'ja' ? /同じターンの申し込みは、そのターンのくじでまとめて公平に決まります/ : /draw/); } againTexts.ifNone = ifNone;
+    // the page saw the request before this one end without a place: the line says how that ended, and what goes out by itself only where something does
+    const line = (who, refiled = false) => /<p class="callout">([^]*?)<\/p>/.exec(at(who, { landEnd: { why: 'ended', bell: 5, refiled } }))[1].trim();
+    for (const who of [lane(3, guest), lane(undefined, guest), lane(undefined), { devnetPlay: { relay: 'x' } }]) { assert.equal(line(who), w.ended); assert.doesNotMatch(at(who, { landEnd: { why: 'ended', bell: 5, refiled: false } }), /自動で(もう一度|出)|sent automatically/); }
+    for (const who of [key, nft]) assert.deepEqual([line(who), line(who, true)], [`${w.ended} ${w.will}`, `${w.ended} ${w.sent}`]);
+  }
+});
+
+test('after a lost draw a player with a wallet of their own reads what happened too, and which button asks again, whoever pays the next request', async t => {
+  await loadAgainTexts(); const { pays } = againTexts; t.after(() => { againTexts.pays = pays; setLang('ja'); });
+  const none = { p: 0, q: 0, site: 0 }, own = { ...base, wallet: { address: 'own wallet' }, land: { stage: 'joined', escrow: 7n }, citizen: { faction: 2, flags: 1, ticketSites: [{ p: -128, q: 64, site: 3 }, none, none] }, session: null, homeChoice: { faction: 2, candidates: [], selected: null, error: null } };
+  const card = (FS, more = {}) => String(render({ ...FS, homeChoice: { ...FS.homeChoice, ...more } })).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(), never = FS => card({ ...FS, citizen: { ...FS.citizen, ticketSites: [none, none, none] } });
+  const W = { ja: { title: '今回は村をもらえませんでした', line: '同じ場所の申し込みが重なると、くじで決まります。下のボタンで、もう一度申し込めます。', go: '村を築いて始める', free: 'もう一度、無料で申し込む', plain: '最初の村を置いています' },
+    en: { title: 'No village this time', line: 'When several people ask for the same place, a draw decides. The button below asks again.', go: 'Found a village and begin', free: 'Ask again for free', plain: 'Placing your first village' } };
+  for (const l of ['ja', 'en']) {
+    setLang(l); const w = W[l]; againTexts.pays = () => null;
+    for (const FS of [own, { ...own, devnetPlay: { relay: 'x', sponsoredVillage: true } }, { ...own, devnetPlay: { relay: 'x', sponsoredVillage: true, villageTries: 3 } }]) {
+      assert.ok(card(FS).includes(` ${w.title} `)); assert.ok(card(FS).endsWith(` ${w.line} ${w.go}`), card(FS)); assert.ok(never(FS).includes(` ${w.plain} `) && !never(FS).includes(w.title));
+      assert.match(String(render(FS)), /<div class="actions"><button type="button" class="btn primary" data-act="home-confirm">/);
+    }
+    // the operator's number is used up: the refusal says that the next press is the wallet's to pay, and it is that press, no practice battle
+    const spent = { ...own, devnetPlay: { relay: 'x', sponsoredVillage: true, villageTries: 3 }, wallet: { address: `spent ${l}` }, notice: { ok: false, code: 'SponsorVillageUsed', tries: 3 } }, no = { code: 'SponsorVillageUsed' };
+    assert.equal(await againTexts.goOn(no, spent, {}, () => true, () => {}, () => {}), false);
+    const m = card(spent, { error: no }); assert.ok(m.includes(` ${w.title} `)); assert.ok(m.endsWith(` ${w.go}`), m); assert.ok(!m.includes(w.line)); assert.match(m, l === 'ja' ? /もう一度押すと、自分の鍵から手数料と家賃を払って村を置きます。/ : /Press again and your own key pays the fee and rent/);
+    // while the operator pays: for free, as for everybody
+    againTexts.pays = () => ({ via: 'relay' }); assert.ok(card({ ...own, wallet: { address: 'another' }, devnetPlay: { relay: 'x', sponsoredVillage: true, villageTries: 3 } }).endsWith(` ${w.free}`));
+    // elsewhere the card is the one it was: a page with a key of its own, a local test world, an NFT's resident
+    for (const more of [{ session: {}, devnetPlay: null }, { localPlay: { any: 1 }, devnetPlay: null }, { resident: { asset: 'A' }, devnetPlay: null }]) assert.equal(card({ ...own, ...more }), never({ ...own, ...more }));
   }
 });
 

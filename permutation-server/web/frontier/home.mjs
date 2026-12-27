@@ -19,9 +19,12 @@ export const instantHomeEnabled = season => ((Number(season?.layoutVersion ?? 1)
  * this holds the page files requests (controller autoTicket) and shows the request's wait view instead of the
  * planner's "no land found yet". Not in local play: its relay step serves no FileTicket (flocalplay-act.mjs
  * LOCAL_ACT_NAMES), so nothing could be filed there and the planner's own sentence stays.
+ * (launch-lane3, 2026-12-27: nor where the page has no key of its own to send with, as on devnet: every request there is a press. That view
+ * said a request was on its way, had no button, and the land was never read again. The planner's card reads it at each turn, and its button
+ * asks for a place as soon as there is one.)
  */
 export const noFreeHome = (choice, faction) => Number.isInteger(faction) && choice?.error?.code === 'NoFreeHome' && choice.faction === faction;
-export const heartlandFull = FS => instantHomeEnabled(FS?.season) && !FS?.localPlay && !!FS?.citizen && !FS?.holdings?.length && noFreeHome(FS.homeChoice, FS.citizen.faction);
+export const heartlandFull = FS => instantHomeEnabled(FS?.season) && !FS?.localPlay && !!FS?.citizen && !!(FS.session || FS.resident) && !FS?.holdings?.length && noFreeHome(FS.homeChoice, FS.citizen.faction);
 // (fix-flicker, D-merge-queue-1-2 / D-live-check-390-1: the candidates are read again at every turn, and once when a nation
 //  is pressed; such a reading takes a frame or two, and its 「土地の候補を読み込んでいます…」 line came and went in that time
 //  — the picker sheet jumped 36–40 px for one painted frame, before Join. The line is told only for a reading that has

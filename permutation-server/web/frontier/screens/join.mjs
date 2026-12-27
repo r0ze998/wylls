@@ -127,8 +127,8 @@ const fallbackNation = (FS, busy) => { const again = homeReread(FS, busy); retur
  * The sentences come after the first load (fagain-text.mjs farHome); without them the line says that a part of the page is missing.
  */
 const farLine = (FS, cls = 'home-status') => { const c = FS.homeChoice; return farSaid(c) ? html`<p class="${cls}" role="status" data-home-far="1">${againTexts.farHome?.(sameHome(c.selected, c.candidates?.[0]), !!FS.citizen) ?? failureText({ code: 'PagePart' })}</p>` : ''; };
-/** Whether the nation choice says that line: a wallet that has not joined, in play (not local play: no FileTicket there), the chosen nation full. */
-const nationFull = FS => { const f = FS.joinDraft?.faction; return Number(FS.season?.programVersion ?? 1) >= 2 && FS.mode === 'play' && !FS.localPlay && !FS.citizen && !FS.resident && (noFreeHome(FS.homeChoice, f) || (Number.isInteger(f) && FS.homeChoice?.full === f)); };
+/** Whether the nation choice says that line: a wallet that has not joined, in play (not local play: no FileTicket there; nor devnet: none by itself), the chosen nation full. */
+const nationFull = FS => { const f = FS.joinDraft?.faction; return Number(FS.season?.programVersion ?? 1) >= 2 && FS.mode === 'play' && !FS.localPlay && !FS.devnetPlay && !FS.devnetPlayPending && !FS.citizen && !FS.resident && (noFreeHome(FS.homeChoice, f) || (Number.isInteger(f) && FS.homeChoice?.full === f)); };
 
 export function renderNations(FS) {
   // (⑧ doc 31 §1-A: a full heartland is not a failed reading on this screen — the press joins and the village request
@@ -268,6 +268,8 @@ function renderSessionFix(FS) {
     <div class="actions"><button type="button" class="btn primary" data-act="session">${L`鍵を作り直す`}</button></div></section>`;
 }
 
+/** (launch-lane3, 2026-12-27) Whether this page sends village requests by itself (controller.mjs autoTicket): only with a key of its own, or as an NFT's resident. On devnet each one is a press. */
+const byItself = FS => FS.session || FS.resident;
 /** Why the last village or village request ended (stored with its turn, review finding 7), as a line. */
 function endLine(FS) {
   const e = FS.landRec?.landEnd;
@@ -276,8 +278,8 @@ function endLine(FS) {
     lost: () => L`ターン ${fmtNum(e.bell)}：村を失いました。`,
     ended: () => L`ターン ${fmtNum(e.bell)}：前の申し込みは場所を得られずに終わりました。` }[e.why];
   // once the new request has left, the line says so in the past (re-check 7)
-  // (launch-lane3, 2026-12-27: where only a press asks again, fagain-text.mjs `ifNone`, no request leaves by itself: the line says how the last one ended, no more)
-  return t ? html`<p class="callout">${t()} ${e.refiled ? L`新しい村の申し込みを自動で出しました。` : againTexts.ifNone?.(FS) ? '' : L`空いた場所に、村の申し込みを自動でもう一度出します。`}</p>` : '';
+  // (launch-lane3, 2026-12-27: where only a press asks again, no request leaves by itself: the line says how the last one ended, no more)
+  return t ? html`<p class="callout">${t()} ${e.refiled ? L`新しい村の申し込みを自動で出しました。` : byItself(FS) ? L`空いた場所に、村の申し込みを自動でもう一度出します。` : ''}</p>` : '';
 }
 
 /**
@@ -394,7 +396,7 @@ function renderPlacing(FS) {
     sent: () => L`村の申し込みを出しました。記録に現れるのを待っています。`,
     waiting: () => L`このターンの申し込みはもう試しました。次のターンに自動でもう一度出します。`,
     room: () => L`空いた場所はありますが、このターンの申し込みの枠がいっぱいです。次のターンに自動で出します。`,
-  }[a?.state] ?? (() => L`まもなく村の申し込みを自動で出します。`);
+  }[a?.state] ?? (() => (byItself(FS) ? L`まもなく村の申し込みを自動で出します。` : ''));
   return html`<section class="vcard wait-card" aria-labelledby="join-sites">
     ${waitHead(FS, again ? L`新しい村の場所を探しています` : L`村の申し込みを出しています`, a?.state ?? null)}
     ${heartlandFull(FS) ? fallbackLine() : ''}
@@ -422,7 +424,7 @@ function renderTicket(FS) {
     <ol class="doc-rows site-rows">${t.sites.map((s, i) => html`<li ${raw(i < t.next ? 'class="done"' : '')}><button type="button" class="doc-row site-row" data-act="site-go" data-i="${i}" data-p="${s.p}" data-q="${s.q}" data-site="${s.site}" aria-label="${L`${siteText(s)}を地図で見る`}"><span class="site-n" aria-hidden="true">${i + 1}</span><span class="doc-row-t">${siteText(s)}${i < t.next ? html` <span class="muted">${L`（ふさがっていた）`}</span>` : ''}</span>${icon('pin', 'doc-row-go')}</button></li>`)}</ol>
     ${endLine(FS)}
     ${practiceOffer()}
-    ${howFold(html`<p class="muted">${againTexts.ifNone?.(FS) ?? (FS.landRec?.ticketSource === 'overflow' ? L`自分の国の土地に空きがなかったため、候補地は隣の国の土地のいちばん外の輪から自動で選びました。場所を得られなければ、自動でもう一度申し込みます。` : L`候補地は自分の国の土地から自動で選びました。場所を得られなければ、自動でもう一度申し込みます。`)}</p>
+    ${howFold(html`<p class="muted">${againTexts.ifNone?.(FS)}</p>
       <p class="muted">${L`同じターンの申し込みは、そのターンのくじでまとめて公平に決まります（申し込んでから約11〜21分）。`}</p>`)}</section>`;
 }
 

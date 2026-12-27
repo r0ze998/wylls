@@ -53,6 +53,19 @@ export default {
   '前に送った分を確かめています。終わるまで、押し直さなくて大丈夫です。': 'Checking what became of the one sent before. There is no need to press again meanwhile.',
   '確かめる時間が終わりました。今回は何も送っていません。もう一度押してください。': 'The wait is over. Nothing was sent this time. Press again.',
   '前の村の申し込みの預け金が残っているので、村をその場で置けませんでした。今回は何も送っていません。もう一度押すと、申し込みを送ります。': 'The deposit of your earlier village request is still there, so the village could not be placed at once. Nothing was sent this time. Press again and a request is sent.',
+  '同じ場所の申し込みが重なると、くじで決まります。下のボタンで、もう一度申し込めます。': 'When several people ask for the same place, a draw decides. The button below asks again.',
+  // (fagain-text.mjs noPlace, drawLost: the nation has no free land now)
+  'あなたの国では、いま村を置ける土地が見つかりません。このページは、ターンごとに探し直します。': 'No free land for a village was found in your nation right now. This page looks again every turn.',
+  'この国では、いま村を置ける土地が見つかりません。ほかの国を選ぶか、少したってから読み直してください。': 'No free land for a village was found in this nation right now. Choose another nation, or load the places again later.',
+  '村を置ける土地が空くのを待っています': 'Waiting for free land for your village',
+  '下のボタンでも、すぐに探し直せます。見つかれば、村を申し込めます。': 'The button below looks again at once. If it finds a place, you can ask for a village.',
+  // (fagain-text.mjs ifNone: the places of a request, and what follows when none of them is given)
+  '候補地は自分の国の土地から自動で選びました。場所を得られなければ、自動でもう一度申し込みます。': 'The candidate sites were chosen for you on your nation\'s land. If none of them becomes yours, a new request is sent automatically.',
+  '自分の国の土地に空きがなかったため、候補地は隣の国の土地のいちばん外の輪から自動で選びました。場所を得られなければ、自動でもう一度申し込みます。': 'Your nation\'s land had no free site, so the candidate sites were chosen on the outermost ring of a neighbouring nation\'s land. If none of them becomes yours, a new request is sent automatically.',
+  '候補地は自分の国の土地です。場所を得られなかった時は、もう一度申し込めます。': 'The places are in your own nation\'s land. If you get none of them, you can ask again.',
+  '候補地は自分の国の土地です。': 'The places are in your own nation\'s land.',
+  // (fagain-text.mjs pushedOut: {0} is "Your provisional village (…) was displaced")
+  '{0}。もう一度、村を申し込めます。': '{0}. You can ask for a village again.',
   // (fagain-text.mjs homeStays: {0} is "… was occupied by … (turn …)", of the player's first village)
   '{0}。最初の村は、だれにも取られません。この占領は長くても {1} ターン（{2}）で終わり、村も資源もあなたのもののままです。': '{0}. Nobody can take your first village. This occupation ends after {1} turns ({2}) at the latest, and the village and its resources stay yours.',
   // (fagain-text.mjs marchShut: this world does not pay marches yet)

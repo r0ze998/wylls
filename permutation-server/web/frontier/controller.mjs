@@ -3094,7 +3094,7 @@ export async function refreshHomes({ force = false } = {}) {
     // (an error a join / placing left on the choice meanwhile is the person's own action's: it is not cleared by a good
     //  reading, nor replaced by this reading's)
     FS.homeChoice = { ...cur, ...result, selected, faction, loadedBell: nowBell(), loading: false, reading: null,
-      error: cur.error ?? (result.error ? { code: result.error, text: result.error === 'NoFreeHome' ? L`入植できる土地がまだ見つかりません。候補を更新してください。` : L`土地の情報を読み込めませんでした。もう一度お試しください。` } : null) };
+      error: cur.error ?? (result.error ? { code: result.error, text: result.error === 'NoFreeHome' ? againTexts.noPlace?.(FS) ?? L`入植できる土地がまだ見つかりません。候補を更新してください。` : L`土地の情報を読み込めませんでした。もう一度お試しください。` } : null) };
     FS.homeChoice.far = homeFar(FS, selected);   // (launch-lane3: the card says it, screens/join.mjs farLine)
   } catch (e) {
     const cur = standing();
@@ -3260,8 +3260,9 @@ export async function confirmHome() {
   // (2026-11-18, ⑧ doc 31 §1-A: a visitor whose chosen nation has no free first home (the reading said NoFreeHome for
   //  that nation) is not left at a button that does nothing: this press joins the nation — Join and the in-game key,
   //  the same two steps as below, and no PlaceHome — and the village request (autoTicket) takes it from there. Only
-  //  for a wallet that has not joined, and never in local play, whose relay step serves no FileTicket.)
-  const requestInstead = !FS.homeChoice?.selected && !FS.citizen && !FS.resident && !localPlay && noFreeHome(FS.homeChoice, faction);
+  //  for a wallet that has not joined, and never in local play, whose relay step serves no FileTicket.
+  //  launch-lane3, 2026-12-27: nor on devnet, where no request leaves by itself: they stay free to choose a nation that has a place)
+  const requestInstead = !FS.homeChoice?.selected && !FS.citizen && !FS.resident && !localPlay && !devnetPlay && noFreeHome(FS.homeChoice, faction);
   // (the "no free first home" reading that press is made on: it is what the page shows next, so it is kept)
   const reading = requestInstead ? FS.homeChoice.error : null;
   if (requestInstead) { if (FS.homeChoice.busy) return; }

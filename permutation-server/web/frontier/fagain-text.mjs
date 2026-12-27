@@ -158,8 +158,22 @@ const holdsSome = FS => FS.land?.stage === 'ticket' || FS.holdings?.length > 0;
 /** How many requests for a first village the operator pays for, where it pays for more than one and for this player's next; else null. */
 const triesOf = FS => { const n = usedUp.get(FS.wallet?.address) || FS.devnetPlay?.villageTries; return Number.isInteger(n) && n > 1 && n < 100 && page.pays?.() ? n : null; };
 
-/** Whether a request of this player ended without a village, and the operator pays for the next one. */
-const isLost = FS => triesOf(FS) !== null && FS.land?.stage === 'joined' && !!FS.citizen?.ticketSites?.some(s => s.p || s.q || s.site);
+/**
+ * (launch-lane3, 2026-12-27) Whether this page sends village requests by itself (controller.mjs autoTicket): only with a key of its own, or as an
+ * NFT's resident. A world that is played through the devnet lane has neither: there a request leaves at a press, and nothing here may say otherwise.
+ */
+const byItself = FS => !!(FS.session || FS.resident), byPress = FS => !!FS.devnetPlay && !byItself(FS);
+/** Whether this player ever asked: a request waits for its draw, or the record keeps the places of one that is over. */
+const asked = FS => FS.land?.stage === 'ticket' || !!FS.citizen?.ticketSites?.some(s => s.p || s.q || s.site);
+/**
+ * Whether a press can bring this player a village there: the operator pays for the next request, or the player's own wallet does. (A player
+ * without a wallet has only the operator; a gateway that names no number pays for one request, the first.)
+ */
+export const canAsk = FS => triesOf(FS) !== null || (byPress(FS) && (!FS.guest || (!asked(FS) && !!page.pays?.())));
+/** Whether a request of this player ended without a village, and a press can ask for the next one. */
+const isLost = FS => FS.land?.stage === 'joined' && asked(FS) && canAsk(FS);
+/** Whether the nation of somebody who has joined has no land for a village now (home.mjs planHomes), and a press can ask for some as soon as it has. */
+const isFull = FS => FS.land?.stage === 'joined' && FS.homeChoice?.error?.code === 'NoFreeHome' && byPress(FS) && canAsk(FS);
 /**
  * From the card's head, and no further down than it takes for its one large button to stand in sight: a small phone shows less than the
  * card, above all held sideways. The button's lower edge gives way to the heading where that is all that is missing, and the words that say
@@ -178,20 +192,32 @@ function toButton() {
 /**
  * The card of somebody whose request ended without a village (screens/join.mjs renderInstantPlacing): its heading, what happened and how
  * it goes on, its button, and what that does when it is no request; null: the card as it always was. The record keeps the places a
- * request named when it is over, so this is known after a reload and on another device too. Said only while the operator pays for
- * the next press; how many requests are left the gateway does not say, so no more is promised than its number in all.
+ * request named when it is over, so this is known after a reload and on another device too. Said only while the next press can bring
+ * a village; how many free requests are left the gateway does not say, so no more is promised than its number in all.
+ * (And of somebody whose nation has no free land now, asked for before or not: what is waited for, and that the button looks for it at once.)
  */
 export function drawLost(FS) {
-  if (!isLost(FS)) return null;
-  const n = triesOf(FS), over = usedUp.has(FS.wallet?.address);
+  const lost = isLost(FS), full = isFull(FS), no = !!FS.homeChoice?.error;
+  if (!lost && !full) return null;
+  const n = lost ? triesOf(FS) : null, over = n !== null && usedUp.has(FS.wallet?.address);
   if (fresh && !FS.homeChoice?.busy) { fresh = false; setTimeout(toButton, SLIDE_MS); }
   // (one thing at a time: what the last press was told stands there until the next turn)
-  const line = FS.homeChoice?.error ? '' : over ? L`無料で申し込める${fmtNum(n)}回を使い切りました。`
-    : L`同じ場所の申し込みが重なると、くじで決まります。無料で申し込めるのは、全部で${fmtNum(n)}回までです。`;
-  return [L`今回は村をもらえませんでした`, line, ...(over ? [L`練習で戦う`, 'practice-open'] : [L`もう一度、無料で申し込む`])];
+  const line = over ? (no ? '' : L`無料で申し込める${fmtNum(n)}回を使い切りました。`) : full ? L`下のボタンでも、すぐに探し直せます。見つかれば、村を申し込めます。`
+    : no ? '' : n ? L`同じ場所の申し込みが重なると、くじで決まります。無料で申し込めるのは、全部で${fmtNum(n)}回までです。` : L`同じ場所の申し込みが重なると、くじで決まります。下のボタンで、もう一度申し込めます。`;
+  return [lost ? L`今回は村をもらえませんでした` : L`村を置ける土地が空くのを待っています`, line, ...(over ? [L`練習で戦う`, 'practice-open'] : [n ? L`もう一度、無料で申し込む` : L`村を築いて始める`])];
 }
-/** What a request's own view says of the places (screens/join.mjs renderTicket): this page asks again only when it is pressed. null: its own words. */
-export const ifNone = FS => { const n = triesOf(FS); return n && L`候補地は自分の国の土地から自動で選びました。場所を得られなかった時は、もう一度、無料で申し込めます（全部で${fmtNum(n)}回まで）。`; };
+/** The nation has no land for a first village now (controller.mjs refreshHomes), where only a press asks: what goes on, or what else there is to choose. null: the page's own words. (The plate beside the map says it too: hud/hud.mjs waitingLine.) */
+export const noPlace = FS => (!byPress(FS) ? null : FS.citizen ? L`あなたの国では、いま村を置ける土地が見つかりません。このページは、ターンごとに探し直します。`
+  : L`この国では、いま村を置ける土地が見つかりません。ほかの国を選ぶか、少したってから読み直してください。`);
+/** What a request's own view says of the places, and of what follows when none of them is given (screens/join.mjs renderTicket). */
+export function ifNone(FS) {
+  if (byItself(FS)) return FS.landRec?.ticketSource === 'overflow' ? L`自分の国の土地に空きがなかったため、候補地は隣の国の土地のいちばん外の輪から自動で選びました。場所を得られなければ、自動でもう一度申し込みます。` : L`候補地は自分の国の土地から自動で選びました。場所を得られなければ、自動でもう一度申し込みます。`;
+  const n = triesOf(FS);
+  return n ? L`候補地は自分の国の土地から自動で選びました。場所を得られなかった時は、もう一度、無料で申し込めます（全部で${fmtNum(n)}回まで）。`
+    : canAsk(FS) ? L`候補地は自分の国の土地です。場所を得られなかった時は、もう一度申し込めます。` : L`候補地は自分の国の土地です。`;
+}
+/** The notice that the player's provisional village was pushed out by another request of its turn (`line`: hud/feed.mjs), with what a press can do about it. */
+export const pushedOut = line => L`${line}。もう一度、村を申し込めます。`;
 
 /**
  * The page has read the player's record, `was`: its stage before (controller.mjs applyMeResult). The moment a request is seen to have

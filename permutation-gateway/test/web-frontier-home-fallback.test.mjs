@@ -150,6 +150,8 @@ test('heartlandFull is only a finished "no free home" reading for the Citizen\'s
   assert.equal(heartlandFull({ ...FS, holdings: [{ p: 2, q: 0 }] }), false, 'a village is held');
   assert.equal(heartlandFull({ ...FS, season: m1 }), false, 'a request season has no instant home to fall back from');
   assert.equal(heartlandFull({ ...FS, localPlay: { any: 1 } }), false, 'local play serves no FileTicket: the planner\'s sentence stays');
+  // (launch-lane3, 2026-12-27) the page's own request goes out with its own key, or an NFT's resident's: without either, nothing leaves by itself
+  assert.equal(heartlandFull({ ...FS, session: null }), false, 'no key in the page'); assert.equal(heartlandFull({ ...FS, session: null, resident: { asset: 'A' } }), true, 'a resident signs with the owner\'s wallet');
   assert.equal(heartlandFull(null), false); assert.equal(heartlandFull({}), false);
   assert.equal(noFreeHome(none, 2), true); assert.equal(noFreeHome(none, 3), false); assert.equal(noFreeHome(none, null), false); assert.equal(noFreeHome(null, 2), false);
   // where the fallback is off, the page is what it was: the planner's card with its sentence and its re-read
@@ -187,7 +189,8 @@ test('the controller: a full heartland needs no home choice, the request is file
   assert.ok(ctl.includes('if (needsHomeChoice()) { await refreshHomes(); if (heartlandFull(FS)) autoTicket().catch('), 'the poll hands a new "full" reading to the request');
   assert.match(ctl, /export async function autoTicket\(\{ force = false \} = \{\}\) \{\n  if \(needsHomeChoice\(\)\) \{ FS\.autoTicket = null; return; \}/, 'autoTicket runs only when no home choice is needed');
   const confirm = ctl.slice(ctl.indexOf('export async function confirmHome()'), ctl.indexOf('// ------------------------------------------------------------------ the first holding, placed automatically'));
-  assert.ok(confirm.includes('const requestInstead = !FS.homeChoice?.selected && !FS.citizen && !FS.resident && !localPlay && noFreeHome(FS.homeChoice, faction);'));
+  // (launch-lane3, 2026-12-27: and not on devnet, where the page sends no request by itself: web-frontier-home.test.mjs plays that press)
+  assert.ok(confirm.includes('const requestInstead = !FS.homeChoice?.selected && !FS.citizen && !FS.resident && !localPlay && !devnetPlay && noFreeHome(FS.homeChoice, faction);'));
   // one flow: the same Join and key steps as a placed village; the request-instead press has no place to check and
   // returns before PlaceHome
   assert.ok(confirm.includes('if (requestInstead) site = { faction };'));
@@ -243,5 +246,43 @@ test('a first place far from everybody is said on both cards before the press, i
     const none = both({ ...visitor(v2d, f, choice(home)), wallet: null, walletList: [{ name: 'A', why: null }] }); assert.ok(none.indexOf('data-home-far') > 0 && none.indexOf('data-home-far') < none.indexOf('class="nc-wallet"'));
     // near, none chosen yet, another nation being read: no such line
     for (const c of [choice(home, false), { ...choice(home), far: undefined }, choice(null), { ...choice(null), loading: true }, null]) for (const FS of [visitor(v2d, f, c), joined(v2d, f, c)]) assert.equal(/data-home-far/.test(both(FS)), false);
+  }
+});
+
+// (launch-lane3, 2026-12-27) World 4: the page has no key of its own, so it sends no request by itself (controller.mjs autoTicket). Somebody whose nation had no
+// free place read "a request is being sent" on a card without a button, and the land was never read again.
+test('devnet: who has joined a full nation gets a card that says so, with the button that looks again and asks; a visitor is told to choose another; nobody reads that a request leaves by itself', async t => {
+  const f = 1, full = inHeart(v2d, f), result = await plan(v2d, world(v2d, (p, q) => full(p, q)), f); assert.equal(result.error, 'NoFreeHome');
+  await loadAgainTexts(); const { pays } = againTexts; t.after(() => { againTexts.pays = pays; setLang('ja'); }); againTexts.pays = () => ({ via: 'relay' });
+  const said = FS => ({ ...FS, homeChoice: { ...choiceOf(result, f), error: { code: 'NoFreeHome', text: againTexts.noPlace(FS) } } }), lane = { session: null, devnetPlay: { relay: 'x', sponsoredVillage: true }, guest: true };
+  const none = { p: 0, q: 0, site: 0 }, asked = { faction: f, flags: 1, ticketSites: [{ p: -128, q: 64, site: 3 }, none, none] };
+  const W = {
+    ja: { me: 'あなたの国では、いま村を置ける土地が見つかりません。このページは、ターンごとに探し直します。', look: '下のボタンでも、すぐに探し直せます。見つかれば、村を申し込めます。', name: '村を置ける土地が空くのを待っています', lost: '今回は村をもらえませんでした', go: '村を築いて始める', plain: '最初の村を置いています', other: 'この国では、いま村を置ける土地が見つかりません。ほかの国を選ぶか、少したってから読み直してください。' },
+    en: { me: 'No free land for a village was found in your nation right now. This page looks again every turn.', look: 'The button below looks again at once. If it finds a place, you can ask for a village.', name: 'Waiting for free land for your village', lost: 'No village this time', go: 'Found a village and begin', plain: 'Placing your first village', other: 'No free land for a village was found in this nation right now. Choose another nation, or load the places again later.' } };
+  for (const lang of ['ja', 'en']) {
+    setLang(lang); const w = W[lang], itself = /自動で|automatically/;
+    for (const more of [lane, { ...lane, guest: false }, { ...lane, guest: false, citizen: asked }]) {
+      const me = said(joined(v2d, f, null, more)), markup = String(join(me)), text = plain(markup).trim(), name = more.citizen ? w.lost : w.name;
+      assert.equal(heartlandFull(me), false);
+      assert.ok(text.includes(` ${name} `), text); assert.ok(text.includes(` ${w.me} `)); assert.ok(text.endsWith(` ${w.look} ${w.go}`), text); assert.doesNotMatch(text, itself); assert.doesNotMatch(markup, /data-home-fallback|data-act="auto-ticket"/);
+      assert.match(markup, /<div class="actions"><button type="button" class="btn primary" data-act="home-confirm">/, 'the button is there to press');
+      assert.equal(String(hud.waitingLine(me)), w.me, 'and the plate beside the map says the same');
+      // a press reads the land again: the button waits, and nothing is promised meanwhile; a place has come: the card with its button, as ever
+      assert.doesNotMatch(plain(join({ ...me, homeConfirmWait: true })), itself); assert.match(String(join({ ...me, homeConfirmWait: true })), /aria-busy="true"/);
+      const open = plain(join({ ...me, homeChoice: { ...me.homeChoice, error: null } })); assert.ok(open.includes(more.citizen ? w.lost : w.plain) && !open.includes(w.me));
+    }
+    // a player without a wallet whom nobody pays for (asked once, at a gateway that pays for one request; or it pays for none now): no word that a press would bring a village
+    for (const [who, by] of [[{ ...lane, citizen: asked }, againTexts.pays], [lane, () => null]]) {
+      const now = againTexts.pays; againTexts.pays = by; const over = plain(join(said(joined(v2d, f, null, who)))); againTexts.pays = now;
+      assert.ok(over.includes(w.me) && over.includes(w.plain)); assert.ok(!over.includes(w.look) && !over.includes(w.name)); assert.doesNotMatch(over, itself);
+    }
+    // before joining: the nation can still be another one, so nothing says that beginning with this one sends a request
+    for (const more of [lane, { ...lane, wallet: null, walletList: [], sponsor: { open: true } }]) {
+      const v = String(join(said(visitor(v2d, f, null, more)))); assert.ok(plain(v).includes(` ${w.other} `), plain(v)); assert.doesNotMatch(v, /data-home-fallback/); assert.match(v, /data-act="home-reread"/); assert.equal((v.match(/data-act="pick-faction"/g) ?? []).length, 6);
+    }
+    // (nor while the gateway has not said yet what it carries)
+    assert.doesNotMatch(String(join({ ...visitor(v2d, f, choiceOf(result, f)), devnetPlayPending: true })), /data-home-fallback/);
+    // everywhere else: the words the page had
+    for (const FS of [joined(v2d, f, null), visitor(v2d, f, null), joined(v2d, f, null, { session: null, localPlay: { any: 1 } }), joined(v2d, f, null, { ...lane, resident: { asset: 'A' } })]) assert.equal(againTexts.noPlace(FS), null);
   }
 });
