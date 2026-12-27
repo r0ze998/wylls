@@ -26,6 +26,7 @@ const restarts = (s) => s.asked().filter((l) => /^systemctl restart /.test(l));
 test('twice is safe: the second run finds everything as it should be and restarts nothing', () => {
   const s = server(), one = s.go(); assert.equal(one.status, 0, one.out);
   assert.deepEqual(restarts(s), ['systemctl restart nginx', 'systemctl restart systemd-journald']);
+  assert.ok(s.asked().some((l) => /^apt-get install .* logrotate( |$)/.test(l)), 'the program that reads /etc/logrotate.d/wylls'); // (most server images have it, not all)
   assert.match(s.text('etc/nginx/nginx.conf'), /^user www-data;\nworker_rlimit_nofile 32768;\nevents \{\n\tworker_connections 8192;\n\}\n$/); assert.ok(!fs.existsSync(s.at('etc/nginx/sites-enabled/default')));
   assert.match(s.text('etc/ssh/sshd_config.d/01-wylls.conf'), /^PasswordAuthentication no$/m);
   const files = ['etc/nginx/nginx.conf', 'etc/ssh/sshd_config.d/01-wylls.conf', 'etc/systemd/journald.conf.d/wylls.conf', 'etc/logrotate.d/wylls', 'etc/sysctl.d/60-wylls-ports.conf'], was = files.map(s.text), kept = s.backups();

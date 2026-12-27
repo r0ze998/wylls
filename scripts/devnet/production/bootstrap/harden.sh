@@ -48,7 +48,7 @@ OS=$(. "$R/etc/os-release"; echo "${ID:-}-${VERSION_ID:-}")
 
 # --- packages, time
 MISSING=""
-for p in ca-certificates curl git nginx openssl sqlite3 ufw unattended-upgrades xz-utils; do dpkg -s "$p" >/dev/null 2>&1 || MISSING="$MISSING $p"; done
+for p in ca-certificates curl git logrotate nginx openssl sqlite3 ufw unattended-upgrades xz-utils; do dpkg -s "$p" >/dev/null 2>&1 || MISSING="$MISSING $p"; done
 # the firewall comes before nginx: Ubuntu's nginx opens port 80 to everybody as soon as it is installed
 if [ -n "$MISSING" ]; then export DEBIAN_FRONTEND=noninteractive; run apt-get update -q; case "$MISSING" in *" ufw"*) run apt-get install -y -q ufw ;; esac; else say "packages are installed"; fi
 
