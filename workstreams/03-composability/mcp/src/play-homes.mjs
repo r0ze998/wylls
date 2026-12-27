@@ -12,6 +12,7 @@ import { createDevnetHomes, WAITS } from '../../../13-citizens/resident/devnet/h
 import { createHerald } from '../../../../permutation-server/web/frontier/herald.mjs';
 import { seasonClock } from '../../../../permutation-server/web/frontier/clock.mjs';
 import { ticketTimes } from '../../../../permutation-server/web/frontier/fland.mjs';
+import { requestSites } from '../../../../permutation-server/web/frontier/home.mjs';
 import { NATION_NAMES } from './world-guide.mjs';
 
 /** The free places of the player's nation were looked for, and the world did not answer for them. */
@@ -26,6 +27,11 @@ const readOnce = h => {
   const kept = new Map(), once = (key, ask) => { if (!kept.has(key)) kept.set(key, ask()); return kept.get(key); };
   return { season: () => once('season', () => h.season()), overview2: ring => once(`ring ${ring}`, () => h.overview2(ring)), province: (p, q) => once(`${p},${q}`, () => h.province(p, q)) };
 };
+/**
+ * The free places `homes` for a player who is to ask for each of them (play-orders.mjs `mustAsk`), as the page asks: the place, and up to two more of its province. Those that are given at
+ * once become requests; the others are requests already.
+ */
+export const allAsked = homes => homes.map(x => (x.sites ? x : { ...x, sites: requestSites(x, homes, true) }));
 const NOT_KNOWN = 'Whether another nation has room there could not be read just now: look again in half a minute';
 const named = list => list.map(n => `${NATION_NAMES[n]} (--nation ${n})`).join(', ');
 

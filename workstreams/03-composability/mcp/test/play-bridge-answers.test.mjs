@@ -911,10 +911,10 @@ test('A41 a first village whose place another player took a moment ago: nothing 
   assert.deepEqual([no.outcome, no.sent, no.next, no.until], ['refused', false, undefined, undefined], JSON.stringify(no)); assert.equal((await tell(c, 'play_options')).canActNow, false);
 }));
 
-test('A41b ... and when both orders left in the same second, one of them fails on the chain: the next free place can go in the next turn; a second failure is held back as ever', () => {
+test('A41b ... and when both orders left in the same second, one of them fails on the chain: the next free place can go in the next turn, after a second failure too (how many the operator pays for, it says itself)', () => {
   const at = (outcome, count, order = 'PlaceHome') => { const st = { lastActBell: 40, day: { acts: 1 }, failures: { [order]: { count, until: 40 + 2 ** (count + 1), code: null } }, journal: { b40: { bell: 40, kind: 'home', order, state: outcome, attempts: 1 } } };
     const told = placeGone(st, { order, outcome, bell: 40 }, null, 39); return [told && /in the next turn/.test(told.next), st.failures[order].until, st.lastActBell, st.journal.b40.state]; };
-  assert.deepEqual(at('failed', 1), [true, 40, 40, 'failed']); assert.deepEqual(at('failed', 2), [null, 48, 40, 'failed']);
+  assert.deepEqual(at('failed', 1), [true, 40, 40, 'failed']); assert.deepEqual(at('failed', 2), [true, 40, 40, 'failed']);
   assert.deepEqual(at('refused', 1), [null, 44, 40, 'refused']); assert.deepEqual(at('unknown', 1), [null, 44, 40, 'unknown']); assert.deepEqual(at('failed', 1, 'Build:1'), [null, 44, 40, 'failed']);
 });
 
@@ -942,12 +942,12 @@ test('A42b the places of a nation: all of them whatever the order; without a pla
   missing.length = 0; down = /\/h\/season/; assert.deepEqual([await publicHomes(HOST, 2, { onUnread: x => missing.push(x) }), missing.length], [[], 1]);
 }));
 
-test('A43 a first village that left and failed on the chain: its place is not offered again and another one can go in the next turn; where the operator counts it as the one that it pays for this player, that is said, and what it means', () => run({}, async g => {
+test('A43 a first village that left and failed on the chain: its place is not offered again and another one can go in the next turn; where the operator pays for no more of this player, that is said, and what it means', () => run({}, async g => {
   const p = g.citizen('a'), last = g.w.turn() - 1, gone = (await tell(g.bridge(p), 'play_options')).suggested, [x, y, site] = gone.slice(5).split(',').map(Number);
   left(g, p, { [`b${last}`]: line(g, 'home', 'PlaceHome', { p: x, q: y, site }, 'unknown', last) }, { names: { 'own home': '3'.repeat(88) }, lastActBell: last }); chainSays('failed');
   const b = g.bridge(p), o = await tell(b, 'play_options'); assert.deepEqual([o.canActNow, o.options.some(c => c.held || c.id === gone), o.options.length], [true, false, 3], JSON.stringify(o));
   g.says = () => json(429, { code: 'SponsorVillageUsed', error: 'first village refused: this wallet already had its one operator-paid first village' });
-  const r = await tell(b, 'play_act', { choice: 'suggested' }); assert.deepEqual([said(r), g.handed], [['act', 'refused', false, 'SponsorVillageUsed'], ['/f/relay']], JSON.stringify(r)); assert.match(r.next ?? '', /one first village for each player.*--dir/);
+  const r = await tell(b, 'play_act', { choice: 'suggested' }); assert.deepEqual([said(r), g.handed], [['act', 'refused', false, 'SponsorVillageUsed'], ['/f/relay']], JSON.stringify(r)); assert.match(r.next ?? '', /no more first villages of this player.*--dir/);
   const [q, s] = [await tell(b, 'play_options'), await tell(b, 'play_status')]; assert.ok(q.notes.includes(r.next), JSON.stringify(q)); assert.equal(s.you.note, r.next);
   // (it did stand, and only the record was late)
   g.w.found({ wallet: p.keys.wallet.address, p: x, q: y, site }); const [then, now] = [await tell(b, 'play_options'), await tell(b, 'play_status')]; assert.deepEqual([then.notes.includes(r.next), now.you.note, now.you.village?.site], [false, undefined, site]);

@@ -7,6 +7,9 @@
 //   H7 the edge cannot be read just now                                                        H8 while the edge is not open: the middle, as before
 //   H9 a player of the bridge and one of the page begin side by side                           H10 the rules about an order, for a request
 //   H11 the documents name the same minutes                                                    H12 the last places of a nation are not lost to one refusal
+// Who has no village after a request may ask again, as often as the operator's gateway pays for it (permutation-gateway `--sponsor-village-tries`; one from before 2026-12-27 pays for one request):
+//   H13 the relay cannot say yet what became of the earlier one                               H14 the rent of a lost request, and what uses it
+//   H15 three requests in one day, up to the operator's last word                             H16 that word from an older gateway
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -19,6 +22,7 @@ import { seasonClock } from '../../../../permutation-server/web/frontier/clock.m
 import { ticketTimes } from '../../../../permutation-server/web/frontier/fland.mjs';
 import { provinceDistance } from '../../../../permutation-gateway/src/frontier/local-play-operator-march.mjs';
 import { decodeIxData } from '../../../../permutation-server/web/sdk/frontier/codec.mjs';
+import { WORST_LAMPORTS } from '../../../13-citizens/resident/devnet/transport.mjs';
 import { parseTransaction } from '../../../../permutation-server/web/sdk/solana-tx.mjs';
 import { freshState } from '../../../13-citizens/resident/local/journal.mjs';
 import { marchWorld } from '../e2e/march-world.mjs';
@@ -45,6 +49,13 @@ const asked = (g, p, sites, turn = g.w.turn()) => {
   writeFileSync(path.join(p.dir, 'state.json'), JSON.stringify({ ...freshState({ wallet: p.keys.wallet.address, goal: 'village-first', nation: p.nation }), world: `${g.w.seasonId}:${GENESIS_TS}`, lastActBell: turn, ticket: { bell: turn, site: `${at(sites[0])},${sites[0].site}` }, triedHomes: [`${at(sites[0])},${sites[0].site}`],
     journal: { [`b${turn}`]: { bell: turn, id: 'home', kind: 'home', order: 'FileTicket', fields: { sites }, state: 'landed', at: g.clock.t * 1000, attempts: 1, signature: 'own request', signedAtMs: g.clock.t * 1000 } } }));
 };
+/** What the player's own key signed for a first village: the order and its fields, of the transactions `sent`. */
+const ordersIn = sent => sent.flatMap(tx => tx.instructions.map(i => { try { return decodeIxData(i.data); } catch { return null; } }).filter(x => ['PlaceHome', 'FileTicket'].includes(x?.name)));
+/** A wait of a minute or more is kept as a time of day, by this computer's clock (web/frontier/fagain.mjs `againOf`): here that shows the world's time. */
+const byTheWorldsClock = async (g, play) => { const real = Date.now; Date.now = () => Math.floor(g.clock.t * 1000); try { await play(); } finally { Date.now = real; } };
+/** The gateway's words (permutation-gateway routes/relay.mjs, join-sponsor.mjs). */
+const useRequest = () => json(409, { code: 'UseFileTicket', error: 'first village refused: the rent this relay paid for an earlier request lies in the player\'s record, and only a request (FileTicket) can use it; nothing was sent' });
+const noMore = tries => () => json(429, tries ? { code: 'SponsorVillageUsed', tries, error: `first village refused: this relay has paid for ${tries} request(s) of this wallet for its first village, and pays for no more` } : { code: 'SponsorVillageUsed', error: 'first village refused: this wallet already had its one operator-paid first village' });
 const row = (x, sites = [0, 1, 2]) => sites.map(site => ({ p: x.p, q: x.q, site }));
 
 test('H1 a newcomer of each nation is shown the places that the page would show to its address, beside the other nations\': before its entry they are looked for, and they are the same at every look', () => run({}, async (g, edge) => {
@@ -55,7 +66,7 @@ test('H1 a newcomer of each nation is shown the places that the page would show 
     g.enter(p); const o = await tell(b, 'play_options'), page = await onThePage(nation, p.keys.wallet.address);
     assert.deepEqual(ids(o), page.ids.slice(0, 3)); assert.deepEqual([o.suggested, o.options[0].order, o.options[0].fields.sites], [page.ids[0], 'FileTicket', page.sites]); assert.deepEqual(ids(await tell(b, 'play_options')), ids(o));
     const home = placeOf(o.suggested); homes.push(home); assert.equal(g.w.nationOf(home.p, home.q), nation);
-    assert.equal(o.notes.filter(n => /asked for \(FileTicket\).*a request can also end without a village/.test(n)).length, 1, JSON.stringify(o.notes)); assert.match(o.suggestedWhy, /beside the other newcomers/);
+    assert.equal(o.notes.filter(n => /asked for \(FileTicket\).*a request can also end without a village\. Then you can ask again/.test(n)).length, 1, JSON.stringify(o.notes)); assert.match(o.suggestedWhy, /beside the other newcomers/);
   }
   assert.ok(Math.max(...homes.flatMap(x => homes.map(y => provinceDistance(x, y)))) <= 8, homes.map(at).join(' '));
   assert.deepEqual(g.handed, []);
@@ -90,16 +101,16 @@ test('H3 a request that is not decided yet: it is told as that, with when to loo
   const then = await g.until(r => r.options.some(x => !x.held), { turns: 3 }); assert.ok(then && !then.options.some(x => x.kind === 'home') && !then.notes.some(n => /asked for/.test(n)), JSON.stringify(then));
 }));
 
-test('H4 a request that others won: that is said, and the next free place is offered; where the operator has counted it as the one first village that it pays for this player, that is said too', () => run({ into: 30 }, async (g, edge) => {
+test('H4 a request that others won: that is said, with that it can ask again, and the next free places are offered; where the operator pays for no more requests of this player, that is said too', () => run({ into: 30 }, async (g, edge) => {
   const p = g.citizen('a'), who = p.keys.wallet.address, first = (await tell(g.bridge(p), 'play_options')).options[0], { sites } = first.fields, turn = g.w.turn(); asked(g, p, sites); edge.ask({ wallet: who, sites }); const b = g.bridge(p);
   for (const s of sites) edge.settle({ ...s, nation: 2 }); g.pass(1000); assert.equal(edge.draw(who), null);
   // (in the turn after it nobody can tell this from a record that is late)
   const soon = await tell(b, 'play_options'); assert.deepEqual([soon.suggested, soon.askAgainInSecs], ['wait', 30], JSON.stringify(soon)); assert.match(soon.suggestedWhy, new RegExp(`^your request for a first village landed in turn ${turn}; the world's record shows neither the request nor a village now`)); assert.ok(soon.options.length > 0 && soon.options.every(x => x.held?.length > 0 && !x.held.some(h => /\bmy\b/.test(h))), JSON.stringify(soon.options)); assert.equal((await tell(b, 'play_act', { choice: 'suggested' })).sent, false);
-  g.pass(); const o = await tell(b, 'play_options'), says = (await tell(b, 'play_status')).you.note; assert.match(says, new RegExp(`^your request of turn ${turn} ended without a village: .*SponsorVillageUsed`)); assert.ok(o.notes.includes(says), JSON.stringify(o));
-  // (where villages stand by now one is given at once)
-  assert.deepEqual([o.options.length, o.options.some(x => x.held), o.options.some(x => sites.some(s => x.id.endsWith(`,${s.site}`))), o.options[0].order], [3, false, false, 'PlaceHome'], JSON.stringify(o));
-  g.says = () => json(429, { code: 'SponsorVillageUsed', error: 'first village refused: this wallet already had its one operator-paid first village' });
-  const r = await tell(b, 'play_act', { choice: 'suggested' }); assert.deepEqual([r.sent, r.code, g.handed], [false, 'SponsorVillageUsed', ['/f/relay']], JSON.stringify(r)); assert.match(r.next, /one first village for each player.*went to others.*--dir/); assert.equal((await tell(b, 'play_status')).you.note, r.next);
+  g.pass(); const o = await tell(b, 'play_options'), says = (await tell(b, 'play_status')).you.note; assert.match(says, new RegExp(`^your request of turn ${turn} ended without a village: .*You can ask again now.*SponsorVillageUsed`)); assert.ok(o.notes.includes(says), JSON.stringify(o));
+  // (villages stand there by now, so one would be given at once; but the rent of the lost request lies in its record: H14)
+  assert.deepEqual([o.options.length, o.options.some(x => x.held), o.options.some(x => sites.some(s => x.id.endsWith(`,${s.site}`))), o.options[0].order], [3, false, false, 'FileTicket'], JSON.stringify(o));
+  g.says = noMore();
+  const r = await tell(b, 'play_act', { choice: 'suggested' }); assert.deepEqual([r.sent, r.code, g.handed], [false, 'SponsorVillageUsed', ['/f/relay']], JSON.stringify(r)); assert.match(r.next, /no more first villages of this player.*went to others.*--dir/); assert.equal((await tell(b, 'play_status')).you.note, r.next);
 }));
 
 test('H5 where a village stands already a first village is given at once; and an order goes by what stands there now, not by what was read at the last look', () => run({ into: 30 }, async (g, edge) => {
@@ -174,14 +185,71 @@ test('H10 the rules about an order, for a request: when the world shows it, when
   assert.match(notShownYet(st(line()), obs()), /^your request for a first village landed in turn 40/); assert.deepEqual([obs({ landStage: 'ticket' }), obs({ bell: 42 }), obs({ holding: { p: -128, q: 65, site: 1 } })].map(o => notShownYet(st(line()), o)), [null, null, null]);
   assert.match(lostRequest(st(line()), obs({ bell: 42 })), /^your request of turn 40 ended without a village: as a rule others asked for the same places, and the draw went to them/);
   assert.deepEqual([[line(), obs()], [line(), obs({ bell: 42, landStage: 'ticket' })], [line(), obs({ bell: 42, holding: {} })], [line({ state: 'refused' }), obs({ bell: 42 })], [line({ order: 'PlaceHome' }), obs({ bell: 42 })]].map(([l, o]) => lostRequest(st(l), o)), Array(5).fill(null)); assert.equal(lostRequest({ journal: { b40: line(), b43: line({ bell: 43, state: 'refused' }) }, failures: {} }, obs({ bell: 44 })), null);
-  for (const o of ['PlaceHome', 'FileTicket']) { const used = st(line(), { [o]: { code: 'SponsorVillageUsed' } }); assert.match(oneVillage(used, obs()), /^The operator pays one first village/); assert.deepEqual([oneVillage(used, obs({ landStage: 'ticket' })), oneVillage(used, obs({ holding: {} }))], [null, null]); }
+  // (the operator's word that it pays for no more: the last one while the order is held back, its last one afterwards; and none about a request that it has paid for since)
+  const no = (order, until, state = 'refused') => ({ journal: { b40: line(), b43: line({ bell: 43, order: order === 'PlaceHome' ? 'FileTicket' : 'PlaceHome', state }) }, failures: { [order]: { code: 'SponsorVillageUsed', until } } }), at44 = more => obs({ bell: 44, ...more });
+  for (const o of ['PlaceHome', 'FileTicket']) {
+    assert.match(oneVillage(no(o, 48), at44()), /^The operator pays for no more first villages of this player: it has counted yours.*gets no other one/); assert.match(oneVillage(no(o, 44), at44()), /^When you last asked, the operator paid for no more .*You can ask once more.*--dir/); assert.match(oneVillage({ ...no(o, 48), journal: {} }, at44()), /^The operator pays for no more/);
+    assert.deepEqual([oneVillage(no(o, 48), at44({ landStage: 'ticket' })), oneVillage(no(o, 48), at44({ holding: {} })), ...['signed', 'sent', 'unknown', 'landed', 'failed', 'expired-unknown'].map(state => oneVillage(no(o, 48, state), at44()))], Array(8).fill(null));
+  }
   const gone = (outcome, count, code) => { const s = { ...st(line({ state: outcome }), { FileTicket: { count, until: 48 } }), lastActBell: 40, day: { acts: 1 } }; const told = placeGone(s, { order: 'FileTicket', outcome, bell: 40 }, code, 39); return [told?.next.slice(0, 27) ?? null, s.failures.FileTicket.until, s.lastActBell]; };
-  assert.deepEqual([gone('failed', 1), gone('failed', 2), gone('refused', 1, 'TicketState'), gone('refused', 1, 'JoinGate')], [['It failed on the chain. Ano', 40, 40], [null, 48, 40], ['The world has a request of ', 48, 40], [null, 48, 40]]);
-  assert.match(villageNext('landed', true, 950).next, /^Your request is in\. It is decided in about 16 minutes\. .*a draw decides, and a request can end without a village/); assert.deepEqual([villageNext('landed', true), villageNext('refused', false, 950)], [{}, {}]); assert.match(villageNext('unknown', true, 950).next, /relay took it/);
+  assert.deepEqual([gone('failed', 1), gone('failed', 2), gone('refused', 1, 'TicketState'), gone('refused', 1, 'JoinGate')], [['It failed on the chain. You', 40, 40], ['It failed on the chain. You', 40, 40], ['The world has a request of ', 48, 40], [null, 48, 40]]);
+  assert.match(villageNext('landed', true, 950).next, /^Your request is in\. It is decided in about 16 minutes\. .*a draw decides, and a request can end without a village: then you can ask again/); assert.deepEqual([villageNext('landed', true), villageNext('refused', false, 950)], [{}, {}]); assert.match(villageNext('unknown', true, 950).next, /relay took it/);
 });
 
 test('H11 when a request is decided, in both quickstarts and in the README: World 4\'s own times', () => run({}, async g => {
   const { season } = await createHerald({ base: HOST, fetch: (...a) => globalThis.fetch(...a) }).season(), turn = g.w.turn(), into = (ticketTimes(seasonClock(season), turn).resultAbout - (GENESIS_TS + (turn + 1) * 600)) / 60;
   const says = (file, words) => assert.ok(readFileSync(new URL(`../../../../${file}`, import.meta.url), 'utf8').replace(/\s+/g, ' ').includes(words), `${words} in ${file}`);
   assert.equal(into, 6); says('docs/wylls-mcp/QUICKSTART.md', `decided in the next turn, ${into} to ${into + 10} minutes later`); says('docs/wylls-mcp/QUICKSTART.ja.md', `決まるのは次のターン、${into}〜${into + 10}分後です`); says('workstreams/03-composability/mcp/README.md', 'in World 4 about six minutes into the next turn');
+}));
+
+test('H13 the relay cannot say yet what became of this player\'s earlier request (RelayPending, with the seconds to wait): nothing is used up, and the same place goes after that wait, in the same turn', () => run({ into: 30, limits: { sessionsPerAddress: 9 } }, (g, edge) => byTheWorldsClock(g, async () => {
+  let n = 0; const words = { 60: 'the request sent before waits for its draw; nothing was sent now, try again shortly', 15: 'what became of the one sent before cannot be read for good yet; nothing was sent now, try again shortly' };
+  for (const order of ['FileTicket', 'PlaceHome']) for (const [retryIn, again] of [[60, 61], [15, 20]]) {   // (never sooner than the bridge's own gap between two sends)
+    const b = g.bridge(g.citizen(`p${n++}`)), o = await tell(b, 'play_options'), before = (await tell(b, 'play_status')).server.today, from = g.handed.length; assert.equal(o.options[0].order, order);
+    g.says = () => json(503, { code: 'RelayPending', error: words[retryIn], retryIn }); const r = await tell(b, 'play_act', { choice: o.suggested }), s = await tell(b, 'play_status');
+    assert.deepEqual([r.outcome, r.sent, r.code, r.askAgainInSecs], ['not-sent', false, 'RelayPending', again], JSON.stringify(r)); assert.ok(r.detail.includes(words[retryIn]), r.detail);
+    assert.deepEqual([s.mySendsToday.sends, s.mySendsToday.lamports, s.server.today], [0, 0, before], 'neither of the player\'s day nor of the server\'s');
+    g.says = lost; g.clock.t += again; const then = await tell(b, 'play_options'), goes = await tell(b, 'play_act', { choice: 'suggested' });
+    assert.deepEqual([then.turn, ids(then), then.options.some(x => x.held), goes.outcome, goes.turn, g.handed.length - from], [o.turn, ids(o), false, 'unknown', o.turn, 2], JSON.stringify([then, goes]));
+    if (n === 2) { edge.settle({ ...placeOf(o.suggested), nation: 2 }); g.clock.t += 61; }
+  }
+})));
+
+test('H14 the rent that the operator paid for a lost request lies in the player\'s record, and only a request uses it: every place is asked for then, also one that would be given at once; and when the record is late, the relay says it', () => run({ into: 30 }, async (g, edge) => {
+  const p = g.citizen('a'), who = p.keys.wallet.address, orders = o => o.options.map(x => x.order), three = name => Array(3).fill(name); let b = g.bridge(p); edge.settle({ ...placeOf((await tell(b, 'play_options')).suggested), site: 11, nation: 2 }); b = g.bridge(p);
+  const free = await tell(b, 'play_options'), [x, y, z] = ids(free).map(placeOf); assert.deepEqual(orders(free), three('PlaceHome'));
+  edge.rents.set(who, null); let o = await tell(b, 'play_options'); assert.deepEqual([ids(o), orders(o), o.canActNow], [ids(free), three('FileTicket'), true], JSON.stringify(o));
+  assert.deepEqual(o.options.map(c => c.fields.sites), [[x, y, z], [y, x, z], [z, x, y]], 'the place that is chosen first, then the next ones of its province'); assert.ok(o.notes.some(n => /asked for \(FileTicket\).*Then you can ask again/.test(n)), JSON.stringify(o.notes));
+  const sent = signedBytes(); g.says = lost; const r = await tell(b, 'play_act', { choice: ids(o)[1] }); assert.deepEqual([r.order, r.outcome], ['FileTicket', 'unknown'], JSON.stringify(r)); assert.deepEqual(ordersIn(sent).map(i => [i.name, i.sites]), [['FileTicket', [y, x, z]]]);
+  // (the record does not show that rent yet: the place is free, and it is asked for in the same turn; a client that starts again knows it too)
+  const c = g.citizen('c'), its = c.keys.wallet.address; b = g.bridge(c); o = await tell(b, 'play_options'); assert.deepEqual(orders(o), three('PlaceHome')); g.says = useRequest;
+  const no = await tell(b, 'play_act', { choice: o.suggested }); assert.deepEqual([no.order, no.outcome, no.sent, no.code, no.askAgainInSecs, (await tell(b, 'play_status')).mySendsToday.sends], ['PlaceHome', 'refused', false, 'UseFileTicket', 20, 0], JSON.stringify(no)); assert.match(no.next, /asked for with a request \(FileTicket\).*Nothing was used up.*in this same turn/);
+  g.clock.t += 20; b = g.bridge(c); const again = await tell(b, 'play_options'); assert.deepEqual([again.turn, ids(again), orders(again), again.options.some(c2 => c2.held), again.canActNow], [o.turn, ids(o), three('FileTicket'), false, true], JSON.stringify(again));
+  g.says = lost; assert.deepEqual([(await tell(b, 'play_act', { choice: 'suggested' })).outcome, ordersIn(sent).at(-1).name], ['unknown', 'FileTicket']);
+  // (from the moment on that the record shows the request, the record alone counts: with that rent given back, a place is given at once again)
+  edge.ask({ wallet: its, sites: again.options[0].fields.sites }); await tell(b, 'play_act', { choice: 'suggested' }); edge.requests.length = 0; edge.rents.delete(its); g.pass(); g.pass(); assert.deepEqual(orders(await tell(b, 'play_options')), three('PlaceHome'));
+  // (and around the middle of the map, while the edge is not open)
+  edge.open = false; const m = g.citizen('m'); b = g.bridge(m); const middle = await tell(b, 'play_options'); assert.deepEqual(orders(middle), three('PlaceHome')); edge.rents.set(m.keys.wallet.address, null); o = await tell(b, 'play_options');
+  assert.deepEqual([ids(o), orders(o)], [ids(middle), three('FileTicket')], JSON.stringify(o)); assert.ok(o.options.every(c2 => at(c2.fields.sites[0]) === at(placeOf(c2.id)) && c2.fields.sites[0].site === placeOf(c2.id).site && c2.fields.sites.every(s => at(s) === at(c2.fields.sites[0])) && c2.fields.sites.length <= 3), JSON.stringify(o.options));
+}));
+
+test('H15 three requests in one day, each of them lost: after each it is said that the player can ask again, and nothing of the bridge\'s own holds the next one back; then the operator says that it pays for no more', () => run({ into: 30 }, async (g, edge) => {
+  const p = g.citizen('a'), who = p.keys.wallet.address, b = g.bridge(p), tried = [];
+  for (let n = 1; n <= 3; n++) {
+    const o = await tell(b, 'play_options'); assert.deepEqual([o.canActNow, o.options.some(x => x.held || tried.includes(x.id)), o.options.map(x => x.order)], [true, false, Array(3).fill('FileTicket')], `request ${n}: ${JSON.stringify(o)}`);
+    g.says = lost; const r = await tell(b, 'play_act', { choice: 'suggested' }), { sites } = o.options[0].fields; assert.deepEqual([r.order, r.outcome], ['FileTicket', 'unknown'], `request ${n}: ${JSON.stringify(r)}`); tried.push(o.suggested);
+    edge.ask({ wallet: who, sites }); assert.match((await tell(b, 'play_act', { choice: 'suggested' })).why, /is not decided yet/); for (const s of sites) edge.settle({ ...s, nation: 2 }); g.pass(960); assert.equal(edge.draw(who), null); g.pass(); g.pass();
+    assert.match((await tell(b, 'play_status')).you.note, /ended without a village: .*You can ask again now, for another place/, `request ${n}`);
+  }
+  const { mySendsToday: day, myLimits } = await tell(b, 'play_status'); assert.deepEqual([day.sends, day.lamports], [3, 3 * WORST_LAMPORTS.village]); assert.ok(myLimits.maxLamports >= WORST_LAMPORTS.Join + 4 * WORST_LAMPORTS.village + (myLimits.maxSends - 5) * WORST_LAMPORTS.act, 'also with its entry, this fourth question and every other order of the day');
+  g.says = noMore(3); const r = await tell(b, 'play_act', { choice: 'suggested' }); assert.deepEqual([r.outcome, r.sent, r.code, g.handed.length], ['refused', false, 'SponsorVillageUsed', 4], JSON.stringify(r)); assert.match(r.next, /^The operator pays for no more first villages of this player.*--dir/);
+}));
+
+test('H16 a gateway from before said after the first request that it pays for no more, and another one has taken its place: once that order is held back no longer it can go once more, and a request that lands is told as that', () => run({ into: 30 }, async g => {
+  const b = g.bridge(g.citizen('a')); await tell(b, 'play_options'); g.says = noMore(); const no = await tell(b, 'play_act', { choice: 'suggested' }), held = await tell(b, 'play_status'); assert.match(no.next, /^The operator pays for no more/); assert.equal(held.you.note, no.next);
+  const free = () => g.until(x => x.canActNow && x.options.some(c => !c.held), { turns: 12 }), o = await free(), soft = o.notes.find(x => /^When you last asked, the operator paid for no more .*You can ask once more/.test(x)); assert.ok(soft, JSON.stringify(o)); assert.equal((await tell(b, 'play_status')).you.note, soft);
+  // (that word is not the answer to an order which something else kept back)
+  g.says = () => json(429, { code: 'RateLimited', error: 'x', retryIn: 30 }); const busy = await tell(b, 'play_act', { choice: 'suggested' }); assert.deepEqual([busy.order, busy.outcome, busy.sent, busy.next], ['FileTicket', 'not-sent', false, undefined], JSON.stringify(busy)); g.clock.t += 30;
+  g.says = placeTaken; assert.match((await tell(b, 'play_act', { choice: 'suggested' })).next, /^The world has a request of yours already/); await free();
+  g.says = lost; const r = await tell(b, 'play_act', { choice: 'suggested' }); assert.deepEqual([r.outcome, r.askAgainInSecs], ['unknown', 30], JSON.stringify(r)); assert.match(r.next, /No other order goes before that is known/); assert.equal((await tell(b, 'play_status')).you.note, undefined);
 }));

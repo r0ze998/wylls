@@ -218,20 +218,25 @@ How it works, and what it cannot do:
   `askAgainInSecs: 30`. While the world's record does not show the entry (or the first village) yet, nothing is asked for a second time.
   Each player is offered the free places in an order of its own, made from its address, so newcomers of one nation do not all ask for the
   same one. When another village has taken it a moment before, nothing is sent and nothing is used up, and the next free place can go in
-  the same turn (the page goes on to it by itself). When both left in the same second, one fails on the chain, and the operator's book counts
-  it as the one first village that it pays for this player: the next try may then be refused (`SponsorVillageUsed`; the answer says what
-  that means). An entry or a first village that may have left is not asked for again before the chain, or the world, has said what became
-  of it; while the chain does not answer, for ten minutes at most.
+  the same turn (the page goes on to it by itself). When both left in the same second, one fails on the chain, and the next free place can go
+  in the next turn. An entry or a first village that may have left is not asked for again before the chain, or the world, has said what
+  became of it; while the chain does not answer, for ten minutes at most.
 - **The first village goes beside the other newcomers.** In a world whose newcomers begin side by side at the edge of its map (World 4, ring
   128) the bridge looks for a place there and nowhere else, with the planner of the game's own page (`src/play-homes.mjs`, over
   `workstreams/13-citizens/resident/devnet/homes.mjs` and `permutation-server/web/frontier/home.mjs`). Where a village stands in that province
   already, the new one is given at once (`PlaceHome`). Where nobody lives yet, or a request is being decided, it is asked for (`FileTicket`, up
   to three places of the province). All requests of a turn are decided together, in World 4 about six minutes into the next turn; until then
   `play_options` says `wait`, and when to look again. Where several ask for the same place a draw decides, and a request can end without a
-  village: the bridge says so and offers the next free places, and the operator may count the lost request as the one first village that it
-  pays for (`SponsorVillageUsed`). When no place of the player's nation is free there, it does not enter either: it says so, and names the
-  nations that have room (`--nation`). The page offers a person the next land then, with a warning that it is far from everybody; the bridge
-  does not. While the edge is not open, and in every other world, first villages stand around the middle.
+  village: the bridge says so and offers the next free places. When no place of the player's nation is free there, it does not enter either:
+  it says so, and names the nations that have room (`--nation`). The page offers a person the next land then, with a warning that it is far
+  from everybody; the bridge does not. While the edge is not open, and in every other world, first villages stand around the middle.
+- **A first village that failed on the chain, or went to others, can be asked for again**, as often as the operator's gateway pays for it
+  (`--sponsor-village-tries`: three requests of one player in all; a gateway from before 2026-12-27 pays for one). No answer of the gateway
+  names that number beforehand. When it pays for no more it says `SponsorVillageUsed`: nothing is sent, and the answer says what that means.
+  The rent that the operator paid for a lost request stays in the player's record, and only a request (`FileTicket`) uses it: as long as it
+  lies there the bridge asks for every place, also where one would be given at once (the gateway says `UseFileTicket` where the record is
+  late). While the gateway waits for the draw of the earlier request, or for the chain's last word on it (`RelayPending`), nothing is sent
+  and nothing is used up, and the answer says in how many seconds to ask again.
 - **One world.** The world's address has to show the season that the server plays in. Else every play tool answers `WrongWorldAddress` and
   sends nothing: a wrong `--herald`, or an operator who has changed only one of the two.
 - **The key that signs the orders works for 30 days.** So says the world, from the entry on. The bridge gives it a later end by itself, with an

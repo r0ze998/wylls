@@ -43,8 +43,9 @@ import { noteCaravan } from '../../../13-citizens/resident/local/caravan.mjs';
 import { discoverDevnet, createDevnetTransport, createBudget, createSigMap, heraldGetJson, operatorDay, WORST_LAMPORTS, FIRST_VILLAGE_ORDERS } from '../../../13-citizens/resident/devnet/transport.mjs';
 import { SHIM_BASE, BRIDGE_INFO, SERVER_PLAY_TOOLS, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, DRY_RUN_SAYS, DRY_RUN_AHEAD, HALTED, nationNote, nationOf, storeName, gatewayShim, heraldUrl, mayAct, saidCode, DRY_RUN_OUTCOME, TOO_OLD, sentOn, sendsOnSays } from './play-remote.mjs';
 import { NEVER_OFFERED, isMarch, sameAim, aimOf, tellMarch, marchNote, marchNext, newsOf, musterFor, marchesView, armiesOf, keepWords, chosenWar } from './play-march.mjs';
-import { LOOK_AGAIN_SECS, UNHEARD_MS, isFirst, shows, asItIs, notShownYet, notHeardYet, entryNext, villageNext, lostRequest, oneVillage, placeGone, lostSays } from './play-orders.mjs';
-import { createHomes, NO_PLACES_READ } from './play-homes.mjs';
+import { LOOK_AGAIN_SECS, UNHEARD_MS, isFirst, shows, asItIs, notShownYet, notHeardYet, entryNext, villageNext, lostRequest, NO_MORE, oneVillage, mustAsk, placeGone, lostSays } from './play-orders.mjs';
+import { createHomes, allAsked, NO_PLACES_READ } from './play-homes.mjs';
+import { createHerald } from '../../../../permutation-server/web/frontier/herald.mjs';
 import { BUILDINGS, UNITS } from './world-guide.mjs';
 import { playerTurn } from './player-turn.mjs';
 import { queueNow } from '../../../../permutation-server/web/frontier/hud/rulebook.mjs';
@@ -62,6 +63,11 @@ const ASK_AGAIN_SECS = 120;
 const LIMITS_ARE = 'this bridge\'s own limits for one day of yours, so that nothing runs away; the lamports are the most that your orders can cost the operator, who pays them: nothing of yours';
 /** When this player's last order was sent, from its day's count (transport.mjs createBudget); 0: none yet. */
 const lastSendOf = dir => { try { return Number(JSON.parse(readFileSync(path.join(dir, 'devnet-budget.json'), 'utf8')).lastSendMs) || 0; } catch { return 0; } };
+/**
+ * The most that this player's orders of one day may cost the operator, each counted at its worst: its entry, three first villages (the operator may pay for so many where requests go to
+ * others) and the question whether there is another one, and every other order of the day.
+ */
+const DAY_LAMPORTS = 32_000_000;
 /** An order goes by what the server said of itself so long ago at most; a look asks anew. */
 const HEARD_MS = 120_000;
 /** How long a suggestion that was told still counts once its turn is over (somebody may think across a turn's end). */
@@ -93,7 +99,7 @@ function marchLines(file, most = 512 * 1024) {
 
 /** What a place for a first village is to this player: given at once, or asked for (⑬'s own words on both are a resident's). */
 const PLACE_SAYS = { PlaceHome: 'a free place of your nation for your first village: it stands as soon as the order has landed', FileTicket: 'a free place of your nation for your first village, beside the other newcomers: asked for now, decided in the next turn' };
-const ASKED_FOR = 'In this province a first village is asked for (FileTicket): all requests of a turn are decided together, in the next turn. Yours names the places in "sites". Where others ask for the same place a draw decides: as a rule you get one of yours, but a request can also end without a village.';
+const ASKED_FOR = 'In this province a first village is asked for (FileTicket): all requests of a turn are decided together, in the next turn. Yours names the places in "sites". Where others ask for the same place a draw decides: as a rule you get one of yours, but a request can also end without a village. Then you can ask again.';
 
 /** The name of what a village builds, by the id in the order. */
 const buildingName = item => (item === 7 ? 'the next village tier' : BUILDINGS.find(b => b.item === item)?.name ?? null);
@@ -160,7 +166,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       if (settleIntendedOnOpen(store.state).length) store.save();   // (a mere look leaves the files as they are: other clients of this player would read them again)
       // (the day's count, and which transaction an order became: read from their files at each use. A client whose turn went to another one while it stood still
       //  gives a send back, or notes a transaction, all the same: into what that one wrote, not over it)
-      const day = () => createBudget({ dir, maxSends: limits.maxSendsDay ?? 48, maxLamports: limits.maxLamportsDay ?? 20_000_000, minGapMs: goesOn ? 0 : limits.minGapMs ?? 20_000, now });
+      const day = () => createBudget({ dir, maxSends: limits.maxSendsDay ?? 48, maxLamports: limits.maxLamportsDay ?? DAY_LAMPORTS, minGapMs: goesOn ? 0 : limits.minGapMs ?? 20_000, now });
       const budget = { limits: day().limits, check: w => day().check(w), spend: w => day().spend(w), refund: w => day().refund(w), view: () => day().view(),
         /** When the gap after the last send is over. */
         gapOver: () => (goesOn ? 0 : lastSendOf(dir) + (limits.minGapMs ?? 20_000)),
@@ -175,8 +181,16 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       /** The free places for a first village around the middle of the map, in an order of this player's own; how many of its nation's provinces did not answer. */
       let unread = 0;
       const homes = async (at, n) => { unread = 0; try { return await publicHomes(at, n, { seed: keys.wallet.address, onUnread: () => { unread++; } }); } catch (e) { unread++; throw e; } };
-      const observeRaw = (deps.createObserver ?? createObserver)({ base, wallet: keys.wallet.address, wide: false, identity: w.identity, war: true, orderKey: true, firstHome: land.firstHome, deps: { getJson, publicHomes: homes } });   // (`war`: with the player's own record, its armies are in it)
-      const observe = async () => { unread = 0; const x = await observeRaw(); if (x && !x.unreadable) { lastObs = x; lastAt = now(); } return x; };
+      /** The world's public answers as the observer reads them; of the player's record also the rent that lies in it, by the latest look: what the operator paid for a request that ended without a village. */
+      let rent = 0n;
+      const files = createHerald({ base, fetch: (...a) => globalThis.fetch(...a) });
+      const me = async who => { const x = await files.me(who); if (x.ok) rent = BigInt(x.citizen?.ticketEscrow ?? 0); return x; };
+      const observeRaw = (deps.createObserver ?? createObserver)({ base, wallet: keys.wallet.address, wide: false, identity: w.identity, war: true, orderKey: true, firstHome: land.firstHome, deps: { getJson, publicHomes: homes, herald: { ...files, me } } });   // (`war`: with the player's own record, its armies are in it)
+      const observe = async () => {
+        unread = 0; const x = await observeRaw(); if (!x || x.unreadable) return x;
+        if (x.homes && mustAsk(store.state, rent)) x.homes = allAsked(x.homes);
+        lastObs = x; lastAt = now(); return x;
+      };
       /** The chain's time (whole seconds, as a turn is counted in) at a moment of this computer's clock, which may be set wrong: counted from the last look. */
       const chainAt = ms => lastObs.nowSecs + Math.floor((ms - lastAt) / 1000);
       const transport = createDevnetTransport({ gateway: SHIM_BASE, world: w, wallet: keys.wallet, session: keys.session, budget, sigs, hasHolding: () => !!lastObs?.holding, marches, log: out, now, fetch: shim,
@@ -478,7 +492,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     const dry = dryRuns > dryBefore;
     if (dry) { Object.assign(res, { dryRun: true, outcome: DRY_RUN_OUTCOME, code: null, why: DRY_RUN_SAYS }); rehearsed(W, acted?.signature); }
     else if (r.order === 'Join') Object.assign(res, entryNext(res.outcome, res.sent === true));
-    else if (FIRST_VILLAGE_ORDERS.includes(r.order)) { const used = oneVillage(W.store.state, obs); Object.assign(res, villageNext(res.outcome, res.sent === true, r.order === 'FileTicket' ? W.land.decidedIn(obs.bell, W.chainAt(now())) : null), used ? { next: used } : {}); }
+    else if (FIRST_VILLAGE_ORDERS.includes(r.order)) { const used = NO_MORE.includes(res.code) ? oneVillage(W.store.state, obs) : null; Object.assign(res, villageNext(res.outcome, res.sent === true, r.order === 'FileTicket' ? W.land.decidedIn(obs.bell, W.chainAt(now())) : null), used ? { next: used } : {}); }
     // (what the built-in rule saw, weighed and decided is in decisions.jsonl: the answer has only the lines of what was done)
     return { ...res, log: said.filter(l => l.step !== 'decide').map(({ seen, signature, ...l }) => (dry && l.step === 'act' ? { ...l, outcome: DRY_RUN_OUTCOME, code: null } : l)) };
   };
