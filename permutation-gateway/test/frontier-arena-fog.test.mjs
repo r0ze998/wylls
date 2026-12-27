@@ -86,8 +86,9 @@ test('Q-V703b-1 (a): a joined General with no village sees its own nation\'s hea
   const publicSrc = readFileSync(new URL('../../workstreams/03-composability/mcp/examples/external-resident/public.mjs', import.meta.url), 'utf8');
   assert.match(homeSrc, /if \(placement === 0\) return undefined/);
   assert.match(homeSrc, /placement: placement === 2 \? 1 : placement, heartlandMaxRing: Number\(cq\.heartlandMaxRing \?\? 3\)/);
-  assert.match(publicSrc, /for \(let r = 2; r <= hmr && out\.length < max; r\+\+\)/);
-  assert.match(publicSrc, /homeNation\(p, q, place\) !== faction/);
+  // (publicHomes makes its list of provinces first — the rings and the nation — and then reads those of the list, and no others)
+  assert.match(publicSrc, /for \(let r = 2; r <= hmr; r\+\+\) for \(let p = -r; p <= r; p\+\+\) for \(let q = -r; q <= r; q\+\+\) if \(ringOf\(p, q\) === r && homeNation\(p, q, place\) === faction\) at\.push\(\{ p, q, r \}\);/);
+  assert.match(publicSrc, /for \(const \{ p, q \} of at\) \{/);
   const faction = 2;
   const season = { conquestParams: { placement: 0, heartlandMaxRing: 3 } };
   const expect = pageHeartland(season, faction);
