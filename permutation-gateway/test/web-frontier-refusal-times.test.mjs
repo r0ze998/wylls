@@ -49,6 +49,8 @@ const DAY = /今日の|日本時間|0時|日付が変わ|明日|midnight|today|t
 
 test('before the sentences are here (their file comes after the first load, or failed to come): nothing false, no way to pay for a player without a wallet; then they come once, and never in the demo', async () => {
   assert.equal(againTexts.refusedNow, undefined, 'fi18n.mjs, the join screen and the orders do not bring them along');
+  // (a gateway that wants a request where this page would place at once: what helps is the part that is missing)
+  assert.equal(ja(() => failureText({ code: 'UseFileTicket' })), ja(() => failureText({ code: 'PagePart' }))); assert.match(ja(() => failureText({ code: 'UseFileTicket', guest: true })), /^ページの一部を読み込めませんでした。/);
   for (const say of [ja, en]) for (const code of ['SponsorActNotAllowed', 'SponsorActPaysRent', 'SponsorActPayer', 'SponsorActNotSession', 'SponsorActSessionExpired', 'SponsorActOff', 'SponsorMarchOff', 'SponsorMarchOverCost']) assert.doesNotMatch(say(() => failureText({ code, guest: true })), /ウォレット|自分で払|wallet|yourself|undefined/i, code);
   const limits = ['SponsorVillageDailyCount', 'SponsorVillageIpLimit', 'SponsorVillageUsed', 'SponsorVillageGuestUsed', 'SponsorActDailyCount', 'SponsorActWalletLimit', 'SponsorActIpLimit', 'SponsorMarchDailyCount', 'SponsorMarchWalletLimit'];
   for (const say of [ja, en]) {
@@ -287,6 +289,20 @@ test('a refused first village: a player without a wallet asks the operator again
       Date.now = () => NOW + 30 * 86_400_000; assert.equal(!!page.firstVillageVia(), guest, `${code}, no time named: as before`); Date.now = () => NOW;
     }
   } finally { Date.now = was; }
+});
+
+test('a first village refused because it is to be asked for, and the last free request used: said to a player without a wallet and to one with a wallet', () => {
+  for (const guest of [{ guest: true }, {}]) {
+    assert.equal(ja(() => failureText({ code: 'UseFileTicket', ...guest })), '前の村の申し込みの預け金が残っているので、村をその場で置けませんでした。今回は何も送っていません。もう一度押すと、申し込みを送ります。');
+    assert.equal(en(() => failureText({ code: 'UseFileTicket', ...guest })), 'The deposit of your earlier village request is still there, so the village could not be placed at once. Nothing was sent this time. Press again and a request is sent.');
+  }
+  const used = { code: 'SponsorVillageUsed', tries: 3 };
+  assert.equal(ja(() => failureText({ ...used, guest: true })), '無料で申し込める3回を使い切りました。何も送っていません。'); assert.equal(en(() => failureText({ ...used, guest: true })), 'You have used all 3 of your free village requests. Nothing was sent.');
+  assert.equal(ja(() => failureText(used)), '無料で申し込める3回を使い切りました。何も送っていません。もう一度押すと、自分の鍵から手数料と家賃を払って村を置きます。');
+  assert.equal(en(() => failureText(used)), 'You have used all 3 of your free village requests. Nothing was sent. Press again and your own key pays the fee and rent and places the village.');
+  // (one request in all, or a gateway that names no number: the one gift is used, as before)
+  for (const say of [ja, en]) for (const g of [{ guest: true }, {}]) for (const tries of [1, undefined]) assert.equal(say(() => failureText({ code: 'SponsorVillageUsed', tries, ...g })), say(() => failureText({ code: 'SponsorVillageUsed', ...g })));
+  assert.equal(againTexts.pressHelps({ code: 'SponsorVillageUsed', tries: 3, guest: true }), false); assert.equal(againTexts.pressHelps({ code: 'SponsorVillageUsed', tries: 3 }), true); assert.equal(againTexts.pressHelps({ code: 'UseFileTicket', guest: true }), true);
 });
 
 test('the words of a refused first village: without a wallet the wait; with a wallet the next press pays, and when the operator can pay again', () => {

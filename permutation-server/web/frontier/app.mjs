@@ -952,13 +952,13 @@ function applyDrawer(d) {
   //  report does not come back over the drawer that the report's closing left)
   nationChatSide(d);
   nationChatPlace();
-  if (kind === drawerKind) return false;
+  if (kind === drawerKind && !FS.lift) return false;   // (launch-lane3, `lift`: the card that is there already has something new to say, fagain-text.mjs meRead)
   // the camera comes back when the drawer closes (hud/camkeep.mjs): where it was when the drawer opened, unless the
   // player moved it in between. (An order card is not a drawer in this sense: its route frames the picture on purpose.)
   if (kind && !drawerKind && kind !== 'march') camKeep.keep('drawer');
   else if (!kind && drawerKind !== undefined) { if (drawerKind === 'march' || FS.departed?.fresh) camKeep.drop('drawer'); else camKeep.back('drawer', { ms: calm() ? 0 : 260 }); }
   if (FS.departed) FS.departed.fresh = false;
-  drawerKind = kind;
+  drawerKind = kind; FS.lift = false;
   // what the drawer covers changes while it slides: the map frames its subject again (a camera nobody moved follows)
   for (const ms of [0, 130, 260, 420]) setTimeout(() => { mapRef?.tick(); if (ms >= 260) publishNoGo(); }, ms);
   if (d?.kind === 'home' && sideways() && FS.openingLow === undefined) FS.openingLow = true;

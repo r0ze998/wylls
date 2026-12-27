@@ -49,8 +49,9 @@ test('H1 the button under a failed or empty reading, on both join screens', () =
   //  error is a landed send's record not shown yet (`retry`): reading the candidates again would not help there)
   const acts = join.slice(join.indexOf('const homeErrorActions = (FS, busy) =>'), join.indexOf('\n\n', join.indexOf('const homeErrorActions = (FS, busy) =>')));
   order(acts, 'FS.homeChoice?.error?.retry', 'data-act="home-confirm"', 'L`もう一度確かめる`', ': homeReread(FS, busy)');
-  assert.equal(join.split('${homeErrorActions(FS, busy)}').length - 1, 2, 'the nations screen and the placing screen');
-  assert.ok(join.includes('${choice.error ? html`<p class="notice error" role="alert">${choice.error.text ?? failureText(choice.error)}</p>${homeErrorActions(FS, busy)}` : \'\'}'));
+  assert.equal(join.split('homeErrorActions(FS, busy)}').length - 1, 2, 'the nations screen and the placing screen');
+  // (launch-lane3, 2026-12-27: but not where no request is left to press for: `other`, fagain-text.mjs drawLost)
+  assert.ok(join.includes('${choice.error ? html`<p class="notice error" role="alert">${choice.error.text ?? failureText(choice.error)}</p>${other ? \'\' : homeErrorActions(FS, busy)}` : \'\'}'));
   assert.ok(join.includes('${homesLoadingLine(choice) ? html`<p class="muted" role="status" data-homes="loading">${L`土地の候補を読み込んでいます…`}</p>` : \'\'}'));
 });
 
