@@ -109,7 +109,22 @@ async function run(browser, { name, lang, w, h, touch }) {
   const shot = async n => { if (opt.shots) await page.screenshot({ path: join(opt.shots, `${name.replace(/[^\w-]+/g, '_')}-${n}.png`) }).catch(() => {}); };
   const world = fn => page.evaluate(async f => { const x = await globalThis.__wyllsDemo.world(); return (0, eval)(f)(x); }, String(fn));
   const turns = async n => { for (let i = 0; i < n; i++) { await page.evaluate(() => globalThis.__wyllsDemo.skip(12_000)); await sleep(60); } };
-  const press = async at => { if (touch) await page.touchscreen.tap(at.x, at.y); else await page.mouse.click(at.x, at.y); };
+  // A player's own press on the board, and what the page heard of it (watchPage). It goes through the board's locator, not
+  // through page.mouse / page.touchscreen: a raw press here was lost now and then (no lord selected: 1 run of 18 on GitHub), and
+  // not by the page. tidy()'s short presses on the milestone line give up after 400 ms; one that gives up while Playwright's
+  // press guard is on its way into the page leaves the guard there, for only the press that got its handle takes it out again
+  // (playwright-core 1.58.2, server/dom.js _performPointerAction → setupHitTargetInterceptor). The guard then stops the next raw
+  // press at the window, before the board hears it. A locator's press puts its own guard in that place and takes it out. While
+  // something lies over the board at that point it waits (≤ 10 s); the line says what lay there, and how long the press took.
+  const board = page.locator('#frontier-map');
+  const press = async at => {
+    const r = await board.boundingBox(), how = { position: { x: at.x - r.x, y: at.y - r.y }, timeout: 10_000 };
+    const over = await page.evaluate(([x, y]) => { globalThis.__tgHeard = []; const e = document.elementFromPoint(x, y); return e?.id === 'frontier-map' ? '' : `under ${e?.tagName}#${e?.id} "${(e?.innerText ?? '').replace(/\s+/g, ' ').slice(0, 40)}" at first, `; }, [at.x, at.y]), t0 = Date.now();
+    const failed = await (touch ? board.tap(how) : board.click(how)).then(() => '', e => { const m = String(e.message).split('\n').map(x => x.trim()); return `; ${m[0]} ${m.findLast(x => x.endsWith('intercepts pointer events')) ?? ''}`; });
+    const took = Date.now() - t0;
+    await sleep(200);
+    say(`a press at ${Math.round(at.x)},${Math.round(at.y)} (${over}${took} ms): the page heard ${(await page.evaluate(() => globalThis.__tgHeard)).join(' ') || 'nothing'}${failed}`);
+  };
   const tidy = async () => {
     await page.keyboard.press('Escape').catch(() => {});
     for (let i = 0; i < 3; i++) { const b = page.locator('[data-act="drawer-close"]:visible').first(); if (await b.count()) await b.click({ timeout: 1500 }).catch(() => {}); await sleep(150); }

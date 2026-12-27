@@ -155,44 +155,57 @@ async function withStorage(fn) {
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: k => store.get(k) ?? null, setItem: (k, v) => { store.set(k, String(v)); }, removeItem: k => { store.delete(k); } } });
   try { return await fn(store); } finally { if (saved) Object.defineProperty(globalThis, 'localStorage', saved); else delete globalThis.localStorage; }
 }
-/** A WebCrypto whose `sign` finishes its work and then waits for the test: `signing[i]()` releases the i-th signature. */
-function slowSigner() {
-  const signing = [];
-  return { signing, subtle: { generateKey: (...a) => crypto.subtle.generateKey(...a), exportKey: (...a) => crypto.subtle.exportKey(...a),
-    sign: async (...a) => { const signature = await crypto.subtle.sign(...a); await new Promise(release => signing.push(release)); return signature; } } };
+/**
+ * Something a test waits for: `tell()` as it happens, `await times(n)` until it has happened n times. The wait is for the
+ * event itself, however long it takes: a signature is made on another thread of Node, and on a busy machine that took longer
+ * than the 200 turns of the event loop which stood here. (One that never comes leaves Node nothing to do: the test then fails
+ * at once, "Promise resolution is still pending".)
+ */
+function moment() {
+  let n = 0, waiting = [];
+  return { tell() { n++; const all = waiting; waiting = []; for (const go of all) go(); },
+    async times(k) { while (n < k) await new Promise(go => waiting.push(go)); assert.equal(n, k, 'the awaited moment came, and not once more'); } };
 }
-const until = async cond => { for (let i = 0; i < 200 && !cond(); i++) await new Promise(r => setImmediate(r)); assert.ok(cond(), 'the awaited moment came'); };
+/**
+ * A WebCrypto whose `sign` finishes its work and then waits for the test: `signing[i]()` releases the i-th signature,
+ * `await made(n)` returns once n of them are made and wait.
+ */
+function slowSigner() {
+  const signing = [], waits = moment();
+  return { signing, made: waits.times, subtle: { generateKey: (...a) => crypto.subtle.generateKey(...a), exportKey: (...a) => crypto.subtle.exportKey(...a),
+    sign: async (...a) => { const signature = await crypto.subtle.sign(...a); await new Promise(release => { signing.push(release); waits.tell(); }); return signature; } } };
+}
 
 test('a wallet destroyed while a signature is being made returns no signature: message, transaction and batch', async () => {
   const message = new TextEncoder().encode('sign me');
   // one message
   { const s = slowSigner(), w = await EW.createEphemeralWallet({ ...LOCAL, subtle: s.subtle }), account = w.wallet.accounts[0];
     const pending = w.wallet.features['solana:signMessage'].signMessage({ account, message });
-    await until(() => s.signing.length === 1); w.destroy(); s.signing[0]();
+    await s.made(1); w.destroy(); s.signing[0]();
     assert.equal(await codeOf(pending), 'EphemeralWalletDestroyed', 'the engine did sign; the destroyed wallet does not hand it out'); }
   // one transaction
   { const s = slowSigner(), w = await EW.createEphemeralWallet({ ...LOCAL, subtle: s.subtle }), account = w.wallet.accounts[0];
     const compiled = compileMessage({ feePayer: w.address, recentBlockhash: toB58(new Uint8Array(32).fill(3)), instructions: [{ programId: toB58(new Uint8Array(32).fill(9)), keys: [], data: Uint8Array.of(1) }] });
     const pending = w.wallet.features['solana:signTransaction'].signTransaction({ account, transaction: wireTransaction(compiled) });
-    await until(() => s.signing.length === 1); EW.destroyEphemeralWallet(); s.signing[0]();
+    await s.made(1); EW.destroyEphemeralWallet(); s.signing[0]();
     assert.equal(await codeOf(pending), 'EphemeralWalletDestroyed'); }
   // a batch: destroyed after the first signature, before the second: nothing of the batch is returned
   { const s = slowSigner(), w = await EW.createEphemeralWallet({ ...LOCAL, subtle: s.subtle }), account = w.wallet.accounts[0];
     const pending = w.wallet.features['solana:signMessage'].signMessage({ account, message }, { account, message: Uint8Array.of(2) });
-    await until(() => s.signing.length === 1); s.signing[0](); await until(() => s.signing.length === 2);
+    await s.made(1); s.signing[0](); await s.made(2);
     w.destroy(); s.signing[1]();
     assert.equal(await codeOf(pending), 'EphemeralWalletDestroyed', 'not even the first, finished signature'); }
   // a batch: destroyed after the LAST signature was made, before the batch was returned
   { const s = slowSigner(), w = await EW.createEphemeralWallet({ ...LOCAL, subtle: s.subtle }), account = w.wallet.accounts[0];
     const pending = w.wallet.features['solana:signMessage'].signMessage({ account, message });
-    await until(() => s.signing.length === 1);
+    await s.made(1);
     // (released and destroyed in the same turn: the signature resolves, then the batch's own last check runs)
     s.signing[0](); w.destroy();
     assert.equal(await codeOf(pending), 'EphemeralWalletDestroyed'); }
   // the bytes signed are the bytes returned, whatever the caller does to its own array while the engine works
   { const s = slowSigner(), w = await EW.createEphemeralWallet({ ...LOCAL, subtle: s.subtle }), account = w.wallet.accounts[0];
     const mine = Uint8Array.from(message), pending = w.wallet.features['solana:signMessage'].signMessage({ account, message: mine });
-    mine.fill(0); await until(() => s.signing.length === 1); mine.fill(255); s.signing[0]();
+    mine.fill(0); await s.made(1); mine.fill(255); s.signing[0]();
     const [out] = await pending;
     assert.deepEqual([...out.signedMessage], [...message], 'the snapshot taken when it was asked');
     assert.equal(await verify(w.address, out.signedMessage, out.signature), true, 'and the signature is of exactly those bytes');
@@ -316,14 +329,14 @@ test('the page meets it through the Wallet Standard events, and web/wallet.mjs l
 for (const order of ['the old creation finishes first', 'the new creation finishes first']) {
   test(`create, destroy, create before the first key exists (${order}): the old callers are refused, the new ones share one key, no third is begun`, async () => {
     EW.destroyEphemeralWallet();
-    const gates = []; let begun = 0;
-    const slow = { generateKey: async (...x) => { const n = begun++; await new Promise(r => { gates[n] = r; }); return crypto.subtle.generateKey(...x); },
+    const gates = [], begins = moment(); let begun = 0;
+    const slow = { generateKey: async (...x) => { const n = begun++; await new Promise(r => { gates[n] = r; begins.tell(); }); return crypto.subtle.generateKey(...x); },
       exportKey: (...x) => crypto.subtle.exportKey(...x), sign: (...x) => crypto.subtle.sign(...x), verify: (...x) => crypto.subtle.verify(...x) };
     const old = EW.createEphemeralWallet({ ...LOCAL, subtle: slow }), oldJoined = EW.createEphemeralWallet({ ...LOCAL, subtle: slow });
-    await until(() => begun === 1);
+    await begins.times(1);
     assert.equal(EW.destroyEphemeralWallet(), false, 'nothing lives yet; the creation under way is dropped');
     const fresh = EW.createEphemeralWallet({ ...LOCAL, subtle: slow }), freshJoined = EW.createEphemeralWallet({ ...LOCAL, subtle: slow });
-    await until(() => begun === 2);
+    await begins.times(2);
     assert.equal(fresh, freshJoined, 'the second generation is one promise'); assert.notEqual(fresh, old);
     const oldCodes = Promise.all([codeOf(old), codeOf(oldJoined)]);
     if (order.startsWith('the old')) {
