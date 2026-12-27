@@ -36,7 +36,7 @@ const GUIDES = {
   muster: { guide: { act: 'ob-go', data: {}, short: 'Form a host' }, guideKind: 'muster' },
   march: { guide: { act: 'compose', data: { host: '7', stay: 'map' }, short: 'Choose land to march to' } },
   ready: { guide: { act: 'tab', data: { tab: 'hosts' }, short: "Check your host's readiness" } },
-  troops: { guide: { act: 'tab', data: { tab: 'holding' }, short: 'Prepare troops in my village' } },
+  troops: { guide: { act: 'next-army', data: { holding: 0 }, short: 'Prepare troops in my village' } },
 };
 const ITEMS = [{ kind: 'build', short: 'Build queue empty', p: 0, q: 0 }, { kind: 'muster', short: 'Troops to form 100', p: 0, q: 0 }, { kind: 'idle', short: 'Hosts ready to march 1', p: 0, q: 0, host: '7' }, { kind: 'draft', short: 'Unsent order', p: 0, q: 0 }];
 const PATHS = [{ dg: 'start', path: 'science', text: 'Build a Library (best tile)' }, { dg: 'start', path: 'economy', text: 'Build a Lumber camp or Quarry' }];

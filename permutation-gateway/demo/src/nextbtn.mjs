@@ -132,8 +132,8 @@ const START_ITEMS = Object.freeze({ library: [5], works: [1, 2] });
 export function guideAsks(guide, kind = null) {
   if (guide?.act === 'ob-go') return ['build', 'train', 'muster'].includes(kind) ? kind : null;
   if (guide?.act === 'compose') return 'march';
-  if (guide?.act === 'tab') return { hosts: 'march', holding: 'troops' }[guide.data?.tab] ?? null;
-  return null;
+  if (guide?.act === 'next-army') return 'troops';
+  return guide?.act === 'tab' && guide.data?.tab === 'hosts' ? 'march' : null;
 }
 /** Whether the order `ask` can be given now, by the world's advice `a` (liveworld.mjs `advice`; null: a world that has none — nothing is passed over). `host`: of this host. Pure. */
 export function canAsk(a, ask, host = null) {

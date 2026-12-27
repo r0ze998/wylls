@@ -225,7 +225,10 @@ export function marchObjective(FS) {
     && !actionBlocks('Depart', { holding: h, citizen: FS.citizen, province: r.province, now: FS.chain?.now?.() ?? 0, nowBell: bell, host: r }).length);
   if (ready) return { act: 'compose', data: { host: String(ready.id), stay: 'map' }, label: L`移動する土地を選ぶ` };
   if (rows.length) return { act: 'tab', data: { tab: 'hosts' }, label: L`軍勢の準備を確かめる` };
-  return { act: 'tab', data: { tab: 'holding' }, label: L`村で兵を準備する` };
+  // (launch-lane6, 2026-12-27: the troops' card itself — training, or forming when the reserve holds a host's worth; it sends
+  //  nothing and stays at a second press. This opened the village's drawer, whose head repeats this very button
+  //  (renderGuideRepeat), and pressed there the open drawer closed: 14 turns of 14 led nowhere. No village yet: its screen says so)
+  return h ? { act: 'next-army', data: { holding: FS.holdings.indexOf(h) }, label: L`村で兵を準備する` } : GO_ACT.build();
 }
 
 // (workstream 07) the village's own province not read yet: "no Scout host" is not known — the guide offers no Train or

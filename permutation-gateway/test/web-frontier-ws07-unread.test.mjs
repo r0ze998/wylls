@@ -36,5 +36,5 @@ test('the guide\'s march step: the village\'s province not read is not "prepare 
   const unread = marchObjective(fs(new Map()));
   assert.deepEqual([unread.act, unread.label], ['guide-open', '記録を読み込んでいます…']);
   const read = marchObjective(fs(new Map([['2,0', { province: { p: 2, q: 0, resolvedNext: 10, entries: [] } }]])));
-  assert.deepEqual([read.act, read.data], ['tab', { tab: 'holding' }], 'read, and no host: prepare troops, as before');
+  assert.deepEqual([read.act, read.data], ['next-army', { holding: 0 }], 'read, and no host: prepare troops, as before (since 2026-12-27 the troops\' card itself)');
 });

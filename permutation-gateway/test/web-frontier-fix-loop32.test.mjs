@@ -78,7 +78,8 @@ test('BREAK-3 the castle step\'s card, pill and button: EN and JA, it marches (t
   assert.equal(o.title, '旗の城を取る');
   assert.equal(`${o.n}/${o.total}`, '5/6');
   assert.match(o.text, /旗の城/);
-  assert.ok(['compose', 'tab'].includes(o.go.act), o.go.act);
+  // (launch-lane6, 2026-12-27: this world's player has no army — the troops' card of the village, no longer the village's drawer)
+  assert.deepEqual([o.go.act, o.go.data], ['next-army', { holding: 0 }]);
   assert.equal(guideTarget(fs), null, 'no map target of its own: the goal card has "March here"');
   setLang('en');
   o = objectiveModel(fs);
