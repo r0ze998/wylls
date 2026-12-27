@@ -53,6 +53,8 @@ export default {
   '前に送った分を確かめています。終わるまで、押し直さなくて大丈夫です。': 'Checking what became of the one sent before. There is no need to press again meanwhile.',
   '確かめる時間が終わりました。今回は何も送っていません。もう一度押してください。': 'The wait is over. Nothing was sent this time. Press again.',
   '前の村の申し込みの預け金が残っているので、村をその場で置けませんでした。今回は何も送っていません。もう一度押すと、申し込みを送ります。': 'The deposit of your earlier village request is still there, so the village could not be placed at once. Nothing was sent this time. Press again and a request is sent.',
+  // (fagain-text.mjs homeStays: {0} is "… was occupied by … (turn …)", of the player's first village)
+  '{0}。最初の村は、だれにも取られません。この占領は長くても {1} ターン（{2}）で終わり、村も資源もあなたのもののままです。': '{0}. Nobody can take your first village. This occupation ends after {1} turns ({2}) at the latest, and the village and its resources stay yours.',
   // (fagain-text.mjs marchShut: this world does not pay marches yet)
   'この世界の進軍は、まだ開放されていません。開放されたら、ここからそのまま出せます。収穫・建設・訓練・編成は、いまもできます。': 'Marches are not open in this world yet. Once they open, you can send them from here. Harvesting, building, training and forming up all work now.',
 };

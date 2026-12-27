@@ -122,6 +122,17 @@ export const asking = () => L`先に、サーバーの返事を待っていま�
 export const farHome = (own, joined) => [own && L`この国には、ほかの村に近い土地がいまは空いていません。`, L`最初の村は、ほかの村から遠く離れた土地に建ちます。1回の進軍では、どの村にも届きません。`,
   own && !joined && L`近くで始めたい時は、ほかの国も見てください。`].filter(Boolean).join(lang() === 'en' ? ' ' : '');
 
+/**
+ * (launch-lane3, 2026-12-27) The notice that the player's FIRST village was occupied (`line`: hud/notify.mjs) reads as if it were gone. So it also
+ * says that nobody can take that one, that the occupation runs out, and that the village and what lies in it stay the player's (the rule:
+ * docs/frontier/conquest/CONQUEST-CONTRACT.md §3.5). Any other village: `line` alone, for those are taken. So also while it is not known which one
+ * it is, or how long this world lets an occupation last. `a`: the herald's alert; `span(turns)`: how long that is by the clock (seasonterms.mjs turnsLine).
+ */
+export function homeStays(FS, span, a, line) {
+  const h = FS.holdings?.find(x => x.p === a.p && x.q === a.q && x.site === a.site), n = FS.season?.conquestParams?.occupationTenureBells;
+  return h?.order === 1 && n > 0 ? L`${line}。最初の村は、だれにも取られません。この占領は長くても ${fmtNum(n)} ターン（${span(n)}）で終わり、村も資源もあなたのもののままです。` : line;
+}
+
 /** The operator pays no order of a player without a wallet now, so none can be sent. */
 const nothingPaid = () => L`運営は、いま命令の手数料を払っていません。また払うようになるまで、この村への命令は送れません。`;
 /** The world does not pay the marches of a player without a wallet (yet): said before anything is written, and after a refusal that says so (fguest-act.mjs guestMarchClosedText). `none`: it pays no other order either (FS.ordersUnpaid). */
