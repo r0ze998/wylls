@@ -124,13 +124,13 @@ export const farHome = (own, joined) => [own && L`この国には、ほかの村
 
 /**
  * (launch-lane3, 2026-12-27) The notice that the player's FIRST village was occupied (`line`: hud/notify.mjs) reads as if it were gone. So it also
- * says that nobody can take that one, that the occupation runs out, and that the village and what lies in it stay the player's (the rule:
- * docs/frontier/conquest/CONQUEST-CONTRACT.md §3.5). Any other village: `line` alone, for those are taken. So also while it is not known which one
+ * says that nobody can take that one, that it and what lies in it stay the player's, and that the occupation runs out (the rule:
+ * docs/frontier/conquest/CONQUEST-CONTRACT.md §3.5), in this order: a phone held sideways shows the beginning. Any other village: `line` alone, for those are taken. So also while it is not known which one
  * it is, or how long this world lets an occupation last. `a`: the herald's alert; `span(turns)`: how long that is by the clock (seasonterms.mjs turnsLine).
  */
 export function homeStays(FS, span, a, line) {
   const h = FS.holdings?.find(x => x.p === a.p && x.q === a.q && x.site === a.site), n = FS.season?.conquestParams?.occupationTenureBells;
-  return h?.order === 1 && n > 0 ? L`${line}。最初の村は、だれにも取られません。この占領は長くても ${fmtNum(n)} ターン（${span(n)}）で終わり、村も資源もあなたのもののままです。` : line;
+  return h?.order === 1 && n > 0 ? L`${line}。最初の村は、だれにも取られません。村も資源もあなたのもののままです。この占領は長くても ${fmtNum(n)} ターン（${span(n)}）で終わります。` : line;
 }
 
 /** The operator pays no order of a player without a wallet now, so none can be sent. */
@@ -148,6 +148,8 @@ export const marchShut = (none = false) => none === true ? nothingPaid() : L`こ
 const PRESS_MS = 180_000, LOOK_MS = 5_000, SLIDE_MS = 450;
 /** Who has no free request left, by the gateway's own word → its number (0: it named none). For this page only: opened again, it asks again. */
 const usedUp = new Map();
+/** From when the operator pays a first village again, where its refusal named a time (unix seconds, else null), by the player. For this page only, too. */
+const freeFrom = new Map();
 /** The player's record as it was read last, and the slot in which the chain wrote it. */
 let record = null;
 /** A draw was lost while a practice battle or a report stood over the card that says so: it comes up when that is closed. */
@@ -174,6 +176,18 @@ export const canAsk = FS => triesOf(FS) !== null || (byPress(FS) && (!FS.guest |
 const isLost = FS => FS.land?.stage === 'joined' && asked(FS) && canAsk(FS);
 /** Whether the nation of somebody who has joined has no land for a village now (home.mjs planHomes), and a press can ask for some as soon as it has. */
 const isFull = FS => FS.land?.stage === 'joined' && FS.homeChoice?.error?.code === 'NoFreeHome' && byPress(FS) && canAsk(FS);
+/** Whether the gateway said that no free request is left, to somebody whom nobody else pays for → how many it had paid for; else null. */
+const spent = FS => (isLost(FS) && usedUp.has(FS.wallet?.address) ? triesOf(FS) : null);
+/**
+ * (launch-lane3, 2026-12-28) The card's next press costs the player's own wallet (controller.mjs firstVillageVia: the free requests or the day's places
+ * are gone, or nobody else pays for a village here): that it does, and from when it is free again. The refusal says so too, but it is gone with the next
+ * turn and the button is not. '' while the refusal stands, where the operator pays or it is not known who does, and where the card has no start to press.
+ */
+function ownPay(FS) {
+  const e = FS.homeChoice?.error, at = freeFrom.get(FS.wallet?.address);
+  if (FS.land?.stage !== 'joined' || !byPress(FS) || !FS.wallet || FS.guest || page.pays?.() !== null || e?.retry || /^SponsorVillage/.test(e?.code)) return '';
+  return at ? L`手数料と家賃は、自分のウォレットから払います。${clockText(at)} を過ぎると、また運営が払えます。` : L`手数料と家賃は、自分のウォレットから払います。`;
+}
 /**
  * From the card's head, and no further down than it takes for its one large button to stand in sight: a small phone shows less than the
  * card, above all held sideways. The button's lower edge gives way to the heading where that is all that is missing, and the words that say
@@ -195,21 +209,23 @@ function toButton() {
  * request named when it is over, so this is known after a reload and on another device too. Said only while the next press can bring
  * a village; how many free requests are left the gateway does not say, so no more is promised than its number in all.
  * (And of somebody whose nation has no free land now, asked for before or not: what is waited for, and that the button looks for it at once.)
+ * Where the next press costs the player's own wallet, that is said at its end, also on the card as it always was.
  */
 export function drawLost(FS) {
-  const lost = isLost(FS), full = isFull(FS), no = !!FS.homeChoice?.error;
-  if (!lost && !full) return null;
-  const n = lost ? triesOf(FS) : null, over = n !== null && usedUp.has(FS.wallet?.address);
+  const lost = isLost(FS), full = isFull(FS), no = !!FS.homeChoice?.error, own = ownPay(FS);
+  if (!lost && !full) return own ? [L`最初の村を置いています`, own, L`村を築いて始める`] : null;
+  const n = lost ? triesOf(FS) : null, over = spent(FS) !== null;
   if (fresh && !FS.homeChoice?.busy) { fresh = false; setTimeout(toButton, SLIDE_MS); }
   // (one thing at a time: what the last press was told stands there until the next turn)
-  const line = over ? (no ? '' : L`無料で申し込める${fmtNum(n)}回を使い切りました。`) : full ? L`下のボタンでも、すぐに探し直せます。見つかれば、村を申し込めます。`
+  const says = over ? (no ? '' : L`無料で申し込める${fmtNum(n)}回を使い切りました。`) : full ? L`下のボタンでも、すぐに探し直せます。見つかれば、村を申し込めます。`
     : no ? '' : n ? L`同じ場所の申し込みが重なると、くじで決まります。無料で申し込めるのは、全部で${fmtNum(n)}回までです。` : L`同じ場所の申し込みが重なると、くじで決まります。下のボタンで、もう一度申し込めます。`;
+  const line = [says, own].filter(Boolean).join(lang() === 'en' ? ' ' : '');
   // (without land the button reads it again before it asks: a second one that only reads it would be one too many)
   return [lost ? L`今回は村をもらえませんでした` : L`村を置ける土地が空くのを待っています`, line, ...(over ? [L`練習で戦う`, 'practice-open'] : [n ? L`もう一度、無料で申し込む` : L`村を築いて始める`, full ? 'home-confirm' : undefined])];
 }
-/** The nation has no land for a first village now (controller.mjs refreshHomes), where only a press asks: what goes on, or what else there is to choose. null: the page's own words. (The plate beside the map says it too: hud/hud.mjs waitingLine.) */
-export const noPlace = FS => (!byPress(FS) ? null : FS.citizen ? L`あなたの国では、いま村を置ける土地が見つかりません。このページは、ターンごとに探し直します。`
-  : L`この国では、いま村を置ける土地が見つかりません。ほかの国を選ぶか、少したってから下のボタンを押してください。`);
+/** The nation has no land for a first village now (controller.mjs refreshHomes), where only a press asks: what goes on, or what else there is to choose; to whom no free request is left, only that: land that is found would not help them. null: the page's own words. (The plate beside the map says it too: hud/hud.mjs waitingLine.) */
+export const noPlace = FS => (!byPress(FS) ? null : !FS.citizen ? L`この国では、いま村を置ける土地が見つかりません。ほかの国を選ぶか、少したってから下のボタンを押してください。`
+  : spent(FS) !== null ? L`無料で申し込める${fmtNum(spent(FS))}回を使い切りました。` : L`あなたの国では、いま村を置ける土地が見つかりません。このページは、ターンごとに探し直します。`);
 /** What a request's own view says of the places, and of what follows when none of them is given (screens/join.mjs renderTicket). */
 export function ifNone(FS) {
   if (byItself(FS)) return FS.landRec?.ticketSource === 'overflow' ? L`自分の国の土地に空きがなかったため、候補地は隣の国の土地のいちばん外の輪から自動で選びました。場所を得られなければ、自動でもう一度申し込みます。` : L`候補地は自分の国の土地から自動で選びました。場所を得られなければ、自動でもう一度申し込みます。`;
@@ -247,6 +263,13 @@ export async function noteOver(FS, saved, status) {
   if (t?.ok && t.state === 'landed' && t.slot <= record.slot && none()) saved.pending = null;
 }
 
+/**
+ * (launch-lane3, 2026-12-28) One of the start's orders that the player's own wallet paid for, `name`, was sent and is not confirmed yet: the next press asks about it,
+ * and goes on to send it again in the same go when it has failed or can never land (controller.mjs confirmHome). Any other order's next press only asks:
+ * null, the page's own words.
+ */
+export const sentOnce = (name, signature) => (/^(Join|FileTicket|PlaceHome)$/.test(name) ? L`この命令は送信済みですが、まだ確認できていません。もう一度押すと、まず結果を確認し、通らなかったと分かった時だけ送り直します。署名 ${signature}` : null);
+
 /** While `goOn` waits, in place of what the card says of a press that is under way. */
 export const checking = () => L`前に送った分を確かめています。終わるまで、押し直さなくて大丈夫です。`;
 /**
@@ -262,6 +285,7 @@ export async function goOn(no, FS, run, mine, pending, refresh, { now = () => Da
   fresh ||= !!r;
   if (r?.code === 'UseFileTicket' && !run.deposit) { run.deposit = true; FS.notice = null; FS.land = { ...FS.land, escrow: 1n }; return true; }
   if (/^SponsorVillage(Guest)?Used$/.test(r?.code) && (r.tries > 1 || triesOf(FS))) { usedUp.set(FS.wallet?.address, r.tries ?? 0); if (no && r.tries) no.tries = r.tries; }
+  if (/^SponsorVillage/.test(r?.code)) freeFrom.set(FS.wallet?.address, againAt(r, now()));
   if (r?.code !== 'RelayPending' || !no) return false;
   const at = againAt(r, now()), until = Math.max(at !== null ? at * 1000 : now() + r.retryIn * 1000, now() + LOOK_MS), end = run.askedUntil ??= now() + PRESS_MS;
   if (until > end) return false;

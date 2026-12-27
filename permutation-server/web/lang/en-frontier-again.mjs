@@ -54,6 +54,11 @@ export default {
   '確かめる時間が終わりました。今回は何も送っていません。もう一度押してください。': 'The wait is over. Nothing was sent this time. Press again.',
   '前の村の申し込みの預け金が残っているので、村をその場で置けませんでした。今回は何も送っていません。もう一度押すと、申し込みを送ります。': 'The deposit of your earlier village request is still there, so the village could not be placed at once. Nothing was sent this time. Press again and a request is sent.',
   '同じ場所の申し込みが重なると、くじで決まります。下のボタンで、もう一度申し込めます。': 'When several people ask for the same place, a draw decides. The button below asks again.',
+  // (fagain-text.mjs ownPay: the next press costs the player's own wallet)
+  '手数料と家賃は、自分のウォレットから払います。': 'Your own wallet pays the fee and rent.',
+  '手数料と家賃は、自分のウォレットから払います。{0} を過ぎると、また運営が払えます。': 'Your own wallet pays the fee and rent. After {0} the operator can pay again.',
+  // (fagain-text.mjs sentOnce: an order of the start that this wallet paid for)
+  'この命令は送信済みですが、まだ確認できていません。もう一度押すと、まず結果を確認し、通らなかったと分かった時だけ送り直します。署名 {0}': 'This order was sent, but it is not confirmed yet. Press again to check its outcome first; it is sent again only when it is known not to have gone through. Signature {0}',
   // (fagain-text.mjs noPlace, drawLost: the nation has no free land now)
   'あなたの国では、いま村を置ける土地が見つかりません。このページは、ターンごとに探し直します。': 'No free land for a village was found in your nation right now. This page looks again every turn.',
   'この国では、いま村を置ける土地が見つかりません。ほかの国を選ぶか、少したってから下のボタンを押してください。': 'No free land for a village was found in this nation right now. Choose another nation, or press the button below later.',
@@ -67,7 +72,7 @@ export default {
   // (fagain-text.mjs pushedOut: {0} is "Your provisional village (…) was displaced")
   '{0}。もう一度、村を申し込めます。': '{0}. You can ask for a village again.',
   // (fagain-text.mjs homeStays: {0} is "… was occupied by … (turn …)", of the player's first village)
-  '{0}。最初の村は、だれにも取られません。この占領は長くても {1} ターン（{2}）で終わり、村も資源もあなたのもののままです。': '{0}. Nobody can take your first village. This occupation ends after {1} turns ({2}) at the latest, and the village and its resources stay yours.',
+  '{0}。最初の村は、だれにも取られません。村も資源もあなたのもののままです。この占領は長くても {1} ターン（{2}）で終わります。': '{0}. Nobody can take your first village. The village and its resources stay yours. This occupation ends after {1} turns ({2}) at the latest.',
   // (fagain-text.mjs marchShut: this world does not pay marches yet)
   'この世界の進軍は、まだ開放されていません。開放されたら、ここからそのまま出せます。収穫・建設・訓練・編成は、いまもできます。': 'Marches are not open in this world yet. Once they open, you can send them from here. Harvesting, building, training and forming up all work now.',
 };

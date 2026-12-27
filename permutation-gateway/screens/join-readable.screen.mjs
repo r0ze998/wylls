@@ -36,13 +36,13 @@ function quiet() {
 
 const STATES = {
   none: ['choose', 'pick-0', 'pick-1', 'pick-2', 'pick-3', 'pick-4', 'pick-5', 'ai', 'closed', 'early', 'busy', 'loading', 'refused', 'dropped', 'full', 'full-devnet', 'far', 'far-guest', 'far-demo', 'invite', 'no-app', 'apps', 'guest', 'guest-key', 'guest-closed', 'demo', 'demo-old', 'demo-browser', 'nft'],
-  joined: ['searching', 'sent', 'waiting', 'room', 'failed', 'nofree', 'lost', 'full-joined', 'placing', 'placing-far', 'placing-ticket', 'placing-error', 'granted', 'key', 'key-other', 'key-app', 'key-none'],
+  joined: ['searching', 'sent', 'waiting', 'room', 'failed', 'nofree', 'lost', 'full-joined', 'own', 'own-time', 'placing', 'placing-far', 'placing-ticket', 'placing-error', 'granted', 'key', 'key-other', 'key-app', 'key-none'],
   ticket: ['ticket', 'ticket-taken', 'ticket-devnet'],
-  lost: ['draw-wallet', 'draw-full', 'draw-lost', 'draw-asking', 'draw-refused', 'draw-used'],
+  lost: ['draw-wallet', 'draw-wallet-full', 'draw-wallet-time', 'draw-full', 'draw-lost', 'draw-asking', 'draw-refused', 'draw-used'],
 };
 /** What only that state shows: it was drawn, and still is after the measuring. */
 const SHOWS = { ai: '.nc-ai', closed: '.nc-early', early: '.nc-early', busy: '[data-own-wait]', loading: '[data-homes]', refused: '.notice.error', dropped: '[data-home-dropped]', full: '[data-home-fallback="nation"]', 'full-devnet': '.nation-confirm:has(.nc-guest-hi) [data-home-far="none"]', far: '[data-home-far]', 'far-guest': '.nation-confirm:has(.nc-guest) [data-home-far]', 'far-demo': '.nation-confirm:has(.nc-guest-hi) [data-home-far]', invite: '.nc-invite', 'no-app': '.wallet-get', apps: '.nc-wallet li', guest: '.nc-guest', 'guest-key': '.nc-guest .nc-wallet', 'guest-closed': '.nc-guest-alt', demo: '.nc-deadline', 'demo-old': '[data-demo-restore]', 'demo-browser': '[data-demo-crypto]', nft: '#join-nft',
-  searching: '.wait-state', sent: '.wait-state', waiting: '.wait-acts', room: '.wait-state', failed: '.wait-stuck', nofree: '.wait-stuck', lost: '.wait-card > .callout', 'full-joined': '.wait-card > .notice.error ~ .actions [data-act="home-confirm"]', placing: '[data-act="home-confirm"]', 'placing-far': '[data-home-far]', 'placing-ticket': '[data-own-wait="ticket"]', 'placing-error': '[data-own-retry]', granted: '.home-supplies', 'draw-wallet': '.wait-card:not([aria-busy="true"]) > p:not([class])', 'draw-full': '.wait-card > .notice.error ~ p:not([class])', 'draw-lost': '.wait-card:not([aria-busy="true"]) > p:not([class])', 'draw-asking': '.wait-card[aria-busy="true"] > .home-status', 'draw-refused': '.wait-card > .notice.error ~ .actions [data-act="home-confirm"]', 'draw-used': '.wait-card > .actions [data-act="practice-open"]', key: '#join-key', 'key-other': '[data-key-held]', 'key-app': '[data-agent-link]', 'key-none': '#join-wallet', ticket: '.site-rows', 'ticket-taken': '.site-rows .done', 'ticket-devnet': '.site-rows' };
+  searching: '.wait-state', sent: '.wait-state', waiting: '.wait-acts', room: '.wait-state', failed: '.wait-stuck', nofree: '.wait-stuck', lost: '.wait-card > .callout', 'full-joined': '.wait-card > .notice.error ~ .actions [data-act="home-confirm"]', placing: '[data-act="home-confirm"]', own: '.wait-card:not([aria-busy="true"]) > p:not([class]) ~ .actions [data-act="home-confirm"]', 'own-time': '.wait-card:not([aria-busy="true"]) > p:not([class]) ~ .actions [data-act="home-confirm"]', 'placing-far': '[data-home-far]', 'placing-ticket': '[data-own-wait="ticket"]', 'placing-error': '[data-own-retry]', granted: '.home-supplies', 'draw-wallet': '.wait-card:not([aria-busy="true"]) > p:not([class])', 'draw-wallet-time': '.wait-card:not([aria-busy="true"]) > p:not([class])', 'draw-wallet-full': '.wait-card > .notice.error ~ p:not([class])', 'draw-full': '.wait-card > .notice.error ~ p:not([class])', 'draw-lost': '.wait-card:not([aria-busy="true"]) > p:not([class])', 'draw-asking': '.wait-card[aria-busy="true"] > .home-status', 'draw-refused': '.wait-card > .notice.error ~ .actions [data-act="home-confirm"]', 'draw-used': '.wait-card > .actions [data-act="practice-open"]', key: '#join-key', 'key-other': '[data-key-held]', 'key-app': '[data-agent-link]', 'key-none': '#join-wallet', ticket: '.site-rows', 'ticket-taken': '.site-rows .done', 'ticket-devnet': '.site-rows' };
 /** One state of the screen, in the page's own store. */
 async function put(state) {
   const { FS, invalidate } = await import('/frontier/fstate.mjs');
@@ -76,14 +76,16 @@ async function put(state) {
   // (a first village asked for and not given, or a nation without a free place, where each request is a press: fagain-text.mjs. How many
   //  requests are paid for is a gateway's to say, which is not here; that they are used up the page keeps until it is loaded again: that
   //  state stands last)
-  if (state.startsWith('draw') || ['full-devnet', 'full-joined', 'ticket-devnet'].includes(state)) {
+  if (/^(draw|own)/.test(state) || ['full-devnet', 'full-joined', 'ticket-devnet'].includes(state)) {
     const [{ againTexts }, { loadAgainTexts }] = await Promise.all(['fagain', 'fagain-load'].map(m => import(`/frontier/${m}.mjs`)));
     loadAgainTexts(() => {}); for (let i = 0; i < 100 && !againTexts.drawLost; i++) await new Promise(ok => setTimeout(ok, 50));
-    v2(); againTexts.pays = () => ({}); if (!FS.citizen) guest(); FS.session = null;   // (such a world has no in-game key)
+    const own = /^(own|draw-wallet)/.test(state), at = Math.floor(Date.now() / 1000) + 7_200;   // (the next press is their own wallet's to pay, `-time`: until the operator's day begins again)
+    v2(); againTexts.pays = () => (own ? null : {}); if (!FS.citizen) guest(); FS.session = null;   // (such a world has no in-game key)
     FS.devnetPlay = { sponsoredVillage: true, ...(/^draw-(?!wallet)/.test(state) ? { villageTries: 3 } : {}) };   // (a gateway that names no number: a player's own wallet pays for the next one)
+    if (own) { const no = { code: 'SponsorVillageDailyCount', ...(state.endsWith('time') ? { retryAt: at } : {}) }; await againTexts.goOn(no, { ...FS, notice: { ok: false, ...no } }, {}); }
     if (state.startsWith('draw')) againTexts.meRead(FS, { citizen: FS.citizen, record: {} }, 'ticket');
     const used = { code: 'SponsorVillageUsed', guest: true }; if (state === 'draw-used') await againTexts.goOn(used, { ...FS, notice: { ok: false, ...used, tries: 3 } }, {});
-    FS.homeChoice = { faction: FS.citizen?.faction ?? 3, candidates: [], ...{ 'draw-asking': { busy: true, pending: 'checking' }, 'draw-refused': { error: { code: 'SponsorVillageIpLimit', guest: true, retryAt: Math.floor(Date.now() / 1000) + 7_200 } }, 'draw-used': { error: used } }[state] };
+    FS.homeChoice = { faction: FS.citizen?.faction ?? 3, candidates: [], ...{ 'draw-asking': { busy: true, pending: 'checking' }, 'draw-refused': { error: { code: 'SponsorVillageIpLimit', guest: true, retryAt: at } }, 'draw-used': { error: used } }[state] };
     if (state.includes('full')) FS.homeChoice = { ...FS.homeChoice, error: { code: 'NoFreeHome', text: againTexts.noPlace(FS) } };   // (as controller.mjs refreshHomes writes it)
   }
   if (state === 'invite') { FS.inviteRequired = true; pick(0); }
@@ -194,26 +196,27 @@ function sight([what, still]) {
 }
 // (launch-lane3, 2026-12-27) A phone, the same under the browser's own bars, a small one so, two held sideways, a tablet, a desktop.
 const SIZES = [[390, 844], [390, 664], [375, 553], [667, 375], [844, 390], [768, 1024], [1440, 900]];
-describe('a first village far from everybody, or a nation without land for one, is said where the start is', { concurrency: 6 }, () => { for (const [width, height] of SIZES) for (const lang of ['ja', 'en']) {
+describe('a first village far from everybody, a nation without land for one, or that it costs the player\'s own wallet, is said where the start is', { concurrency: 6 }, () => { for (const [width, height] of SIZES) for (const lang of ['ja', 'en']) {
   test(`${width} x ${height}, ${lang}: whoever can press the start sees the whole line`, async () => {
     const phone = Math.min(width, height) < 600, out = {};
-    for (const [stage, states] of [['none', ['far', 'far-guest', 'far-demo', 'full-devnet']], ['joined', ['placing-far']]]) {
+    for (const [stage, states] of [['none', ['far', 'far-guest', 'far-demo', 'full-devnet']], ['joined', ['placing-far', 'own-time']]]) {
       const ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', reducedMotion: 'reduce' });
       try {
         await NK.prepare(ctx, srv[stage].viewer, { lang }); await ctx.addInitScript(quiet); const page = await ctx.newPage(); await page.goto(`${NK.pageBase(port[stage])}/frontier/index.html`);
         await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 }); await page.waitForTimeout(1500);
-        for (const state of states) for (let i = 0; i < 8 && !out[state]; i++) { await page.evaluate(put, state); await page.waitForTimeout(120); if (await page.locator(`#panel-body ${SHOWS[state]}`).count()) out[state] = await page.evaluate(sight, [['[data-home-far]']]) ?? undefined; }
+        for (const state of states) for (let i = 0; i < 8 && !out[state]; i++) { await page.evaluate(put, state); await page.waitForTimeout(120); if (await page.locator(`#panel-body ${SHOWS[state]}`).count()) out[state] = await page.evaluate(sight, [[state === 'own-time' ? '.wait-card > p:not([class])' : '[data-home-far]']]) ?? undefined; }
         await NK.assertKeyless(ctx, assert);
       } finally { await ctx.close(); }
     }
-    assert.deepEqual(Object.keys(out), ['far', 'far-guest', 'far-demo', 'full-devnet', 'placing-far']);
+    assert.deepEqual(Object.keys(out), ['far', 'far-guest', 'far-demo', 'full-devnet', 'placing-far', 'own-time']);
     for (const [state, s] of Object.entries(out)) assert.ok(s.start && s.rows > 0 && s.seen === s.rows, `${state}: ${JSON.stringify(s)}`);
   });
 } });
 // (launch-lane3, 2026-12-27) And who asked for a first village and got none knows at that moment what happened and what to press.
 // The words and the button in every size; the heading too, but for a small phone held sideways, whose sheet has room for the other two
 // (after a refusal, with its time and its second key, and where the nation has no land now, for the words alone). After a refusal the heading is known.
-const TOLD = { 'draw-full': ['.wait-card > .notice.error'], 'draw-lost': ['.wait-card > p:not([class])', '#join-sites'], 'draw-refused': ['.wait-card > .notice.error'], 'draw-used': ['.wait-card > .notice.error'] };
+// (2026-12-28) Where the next request costs the player's own wallet the card says so in a line more: on the smallest phone the heading gives way to it.
+const TOLD = { 'draw-wallet': ['.wait-card > p:not([class])', '#join-sites'], 'draw-wallet-time': ['.wait-card > p:not([class])', '#join-sites'], 'draw-full': ['.wait-card > .notice.error'], 'draw-lost': ['.wait-card > p:not([class])', '#join-sites'], 'draw-refused': ['.wait-card > .notice.error'], 'draw-used': ['.wait-card > .notice.error'] };
 describe('a draw that was lost is said where the next press is, the moment it is lost', { concurrency: 6 }, () => { for (const [width, height] of SIZES) for (const lang of ['ja', 'en']) {
   test(`${width} x ${height}, ${lang}: the words and the button are in sight without a touch, also from a sheet that lay low`, async () => {
     const phone = Math.min(width, height) < 600, short = height < 400 && width < 760, out = {}, ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', reducedMotion: 'reduce' });
@@ -225,7 +228,7 @@ describe('a draw that was lost is said where the next press is, the moment it is
         await page.evaluate(put, state); await page.waitForTimeout(120); let was = null;
         if (await handle.isVisible()) { for (let j = 0; j < 12 && !await low(); j++) { await handle.tap(); await page.waitForTimeout(400); } was = await low(); }
         await page.evaluate(put, state); let s = null;
-        for (let j = 0; j < 5 && !(s?.start && s.seen === s.rows); j++) { await page.waitForTimeout(600); if (await page.locator(`#panel-body ${SHOWS[state]}`).count()) s = await page.evaluate(sight, [TOLD[state].slice(0, short ? 1 : 2), true]) ?? s; }
+        for (let j = 0; j < 5 && !(s?.start && s.seen === s.rows); j++) { await page.waitForTimeout(600); if (await page.locator(`#panel-body ${SHOWS[state]}`).count()) s = await page.evaluate(sight, [TOLD[state].slice(0, short || (width === 375 && state.startsWith('draw-wallet')) ? 1 : 2), true]) ?? s; }
         if (s && was !== false) out[state] = { was, ...s };
         if (SHOTS) await page.screenshot({ path: `${SHOTS}/sight-${width}x${height}-${lang}-${state}.png` });
       }

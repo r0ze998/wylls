@@ -186,14 +186,16 @@ test('the first village was occupied: the notice says that nobody can take it an
   const alone = told(); assert.match(alone.words.ja, /^V1が.+に占領されました（ターン 45）$/); assert.match(alone.words.en, /^V1 was occupied by .+ \(turn 45\)$/);
   await loadAgainTexts();
   const first = told();
-  assert.equal(first.words.ja, `${alone.words.ja}。最初の村は、だれにも取られません。この占領は長くても 72 ターン（約 12 時間）で終わり、村も資源もあなたのもののままです。`);
-  assert.equal(first.words.en, `${alone.words.en}. Nobody can take your first village. This occupation ends after 72 turns (about 12 hours) at the latest, and the village and its resources stay yours.`);
+  assert.equal(first.words.ja, `${alone.words.ja}。最初の村は、だれにも取られません。村も資源もあなたのもののままです。この占領は長くても 72 ターン（約 12 時間）で終わります。`);
+  assert.equal(first.words.en, `${alone.words.en}. Nobody can take your first village. The village and its resources stay yours. This occupation ends after 72 turns (about 12 hours) at the latest.`);
   // it is the same event as before; on a phone its one line does not leave by itself, and a tap opens all of it
   assert.deepEqual(notify.noticeOf(first), { kind: 'attacked', key: 'occupied:1,2' }); assert.equal(lineRule(`n:${first.id}`, first), 'stay');
   // how long is the world's own rule
   FS.season.conquestParams.occupationTenureBells = 288; assert.match(told().words.ja, /長くても 288 ターン（約 2 日）/); assert.match(told().words.en, /after 288 turns \(about 2 days\) at the latest/);
   // a second village can be taken; which village it is, or how long, can be unknown
   assert.match(told({ p: 4, q: 5 }).words.ja, /^V4が.+に占領されました（ターン 45）$/);
+  // (also one in the same Province: two villages can stand in one, on different sites)
+  FS.holdings.push({ p: 1, q: 2, site: 8, order: 3 }); assert.deepEqual(told({ site: 8 }).words, alone.words); assert.match(told().words.ja, /だれにも取られません/); FS.holdings.pop();
   for (const change of [() => { FS.season = null; }, () => { FS.season = { conquestParams: {} }; }, () => { FS.season = { conquestParams: { occupationTenureBells: 72 } }; FS.holdings[1].order = undefined; }, () => { FS.holdings = []; }, () => { FS.holdings = undefined; }]) {
     change(); assert.deepEqual(told().words, alone.words);
   }

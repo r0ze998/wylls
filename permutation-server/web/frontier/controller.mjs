@@ -531,7 +531,7 @@ function orderUnconfirmed(o, signature, code = 'LocalActUnconfirmed') {
   const { say: _say, ...payload } = rec;
   fxEmit('order:unconfirmed', payload);
 }
-const localActUnconfirmedText = signature => () => FS.guest ? failureText({ code: 'LocalActUnconfirmed' }) : L`この命令は送信済みですが、まだ確認できていません。同じ命令は送り直しません。もう一度押すと結果を確認します。署名 ${signature}`;
+const localActUnconfirmedText = (signature, name) => () => FS.guest ? failureText({ code: 'LocalActUnconfirmed' }) : againTexts.sentOnce?.(name, signature) ?? L`この命令は送信済みですが、まだ確認できていません。同じ命令は送り直しません。もう一度押すと結果を確認します。署名 ${signature}`;
 const localMarchUnconfirmedText = signature => () => L`進軍は送信済みですが、まだ確認できていません。同じ進軍は送り直しません。しばらく自動で確かめます（「もう一度」でも確認できます）。署名 ${signature}`;
 /** (2026-11-19) The reason a march the runner rejected was not taken: the program's own words for its code (NotResident: the turn changed under the send), else the relay's. */
 // (loop-play15 LP15-1: the program answers a refused tile claim with shared error numbers — Cooldown 29 for "one tile a
@@ -1061,7 +1061,7 @@ async function actOnce(name, { v, fields, signer, requester, label, after, onSen
     // The order keeps its signature, is recorded as "sent, not confirmed", and stays held.
     if (local && r.ok && !t.ok && t.state !== 'failed') {
       code = 'LocalActUnconfirmed'; fxDone = true;
-      orderUnconfirmed(order, r.signature); setNotice({ busy: false, text: localActUnconfirmedText(r.signature), code: 'LocalActUnconfirmed' });
+      orderUnconfirmed(order, r.signature); setNotice({ busy: false, text: localActUnconfirmedText(r.signature, name), code: 'LocalActUnconfirmed' });
       return { ok: false, code, signature: r.signature, sent: true };
     }
     // W6-D: a resident action refused because the province fell a bell behind between the check and the landing:

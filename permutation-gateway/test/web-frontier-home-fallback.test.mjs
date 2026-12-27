@@ -257,8 +257,8 @@ test('devnet: who has joined a full nation gets a card that says so, with the bu
   const said = FS => ({ ...FS, homeChoice: { ...choiceOf(result, f), error: { code: 'NoFreeHome', text: againTexts.noPlace(FS) } } }), lane = { session: null, devnetPlay: { relay: 'x', sponsoredVillage: true }, guest: true };
   const none = { p: 0, q: 0, site: 0 }, asked = { faction: f, flags: 1, ticketSites: [{ p: -128, q: 64, site: 3 }, none, none] };
   const W = {
-    ja: { me: 'あなたの国では、いま村を置ける土地が見つかりません。このページは、ターンごとに探し直します。', look: '下のボタンでも、すぐに探し直せます。見つかれば、村を申し込めます。', name: '村を置ける土地が空くのを待っています', lost: '今回は村をもらえませんでした', go: '村を築いて始める', plain: '最初の村を置いています', other: 'この国では、いま村を置ける土地が見つかりません。ほかの国を選ぶか、少したってから下のボタンを押してください。' },
-    en: { me: 'No free land for a village was found in your nation right now. This page looks again every turn.', look: 'The button below looks again at once. If it finds a place, you can ask for a village.', name: 'Waiting for free land for your village', lost: 'No village this time', go: 'Found a village and begin', plain: 'Placing your first village', other: 'No free land for a village was found in this nation right now. Choose another nation, or press the button below later.' } };
+    ja: { me: 'あなたの国では、いま村を置ける土地が見つかりません。このページは、ターンごとに探し直します。', look: '下のボタンでも、すぐに探し直せます。見つかれば、村を申し込めます。', name: '村を置ける土地が空くのを待っています', lost: '今回は村をもらえませんでした', go: '村を築いて始める', plain: '最初の村を置いています', used: '無料で申し込める3回を使い切りました。', practice: '練習で戦う', other: 'この国では、いま村を置ける土地が見つかりません。ほかの国を選ぶか、少したってから下のボタンを押してください。' },
+    en: { me: 'No free land for a village was found in your nation right now. This page looks again every turn.', look: 'The button below looks again at once. If it finds a place, you can ask for a village.', name: 'Waiting for free land for your village', lost: 'No village this time', go: 'Found a village and begin', plain: 'Placing your first village', used: 'You have used all 3 of your free village requests.', practice: 'Fight a practice clash', other: 'No free land for a village was found in this nation right now. Choose another nation, or press the button below later.' } };
   for (const lang of ['ja', 'en']) {
     setLang(lang); const w = W[lang], itself = /自動で|automatically/;
     for (const more of [lane, { ...lane, guest: false }, { ...lane, guest: false, citizen: asked }]) {
@@ -276,6 +276,10 @@ test('devnet: who has joined a full nation gets a card that says so, with the bu
       const now = againTexts.pays; againTexts.pays = by; const over = plain(join(said(joined(v2d, f, null, who)))); againTexts.pays = now;
       assert.ok(over.includes(w.me) && over.includes(w.plain)); assert.ok(!over.includes(w.look) && !over.includes(w.name)); assert.doesNotMatch(over, itself);
     }
+    // whose free requests are used up, without a wallet: a place that is found would not help them, so nothing speaks of looking for one (`over`: the gateway's own word, heard by goOn)
+    const over = { ...lane, citizen: asked, wallet: { address: `over ${lang}` }, devnetPlay: { ...lane.devnetPlay, villageTries: 3 } }, no = { code: 'SponsorVillageUsed', guest: true, tries: 3 };
+    assert.ok(plain(join(said(joined(v2d, f, null, over)))).includes(w.me), 'before that word'); await againTexts.goOn({ ...no }, { ...joined(v2d, f, null, over), notice: { ok: false, ...no } }, {}, () => true, () => {}, () => {});
+    const done = said(joined(v2d, f, null, over)), card = plain(join(done)).trim(); assert.ok(card.endsWith(` ${w.used} ${w.practice}`), card); assert.ok(card.includes(` ${w.lost} `)); assert.ok(!card.includes(w.me) && !card.includes(w.look)); assert.equal(card.split(w.used).length, 2, 'said once'); assert.equal(String(hud.waitingLine(done)), w.used);
     // before joining: the nation can still be another one, so nothing says that beginning with this one sends a request
     for (const more of [lane, { ...lane, wallet: null, walletList: [], sponsor: { open: true } }]) {
       const v = String(join(said(visitor(v2d, f, null, more)))); assert.ok(plain(v).includes(` ${w.other} `), plain(v)); assert.doesNotMatch(v, /data-home-fallback/); assert.match(v, /data-act="home-reread"/); assert.equal((v.match(/data-act="pick-faction"/g) ?? []).length, 6);

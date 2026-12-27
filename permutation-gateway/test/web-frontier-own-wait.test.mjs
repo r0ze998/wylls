@@ -230,8 +230,8 @@ test('after a lost draw a player with a wallet of their own reads what happened 
   await loadAgainTexts(); const { pays } = againTexts; t.after(() => { againTexts.pays = pays; setLang('ja'); });
   const none = { p: 0, q: 0, site: 0 }, own = { ...base, wallet: { address: 'own wallet' }, land: { stage: 'joined', escrow: 7n }, citizen: { faction: 2, flags: 1, ticketSites: [{ p: -128, q: 64, site: 3 }, none, none] }, session: null, homeChoice: { faction: 2, candidates: [], selected: null, error: null } };
   const card = (FS, more = {}) => String(render({ ...FS, homeChoice: { ...FS.homeChoice, ...more } })).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(), never = FS => card({ ...FS, citizen: { ...FS.citizen, ticketSites: [none, none, none] } });
-  const W = { ja: { title: '今回は村をもらえませんでした', line: '同じ場所の申し込みが重なると、くじで決まります。下のボタンで、もう一度申し込めます。', go: '村を築いて始める', free: 'もう一度、無料で申し込む', plain: '最初の村を置いています' },
-    en: { title: 'No village this time', line: 'When several people ask for the same place, a draw decides. The button below asks again.', go: 'Found a village and begin', free: 'Ask again for free', plain: 'Placing your first village' } };
+  const W = { ja: { title: '今回は村をもらえませんでした', line: '同じ場所の申し込みが重なると、くじで決まります。下のボタンで、もう一度申し込めます。手数料と家賃は、自分のウォレットから払います。', go: '村を築いて始める', free: 'もう一度、無料で申し込む', plain: '最初の村を置いています' },
+    en: { title: 'No village this time', line: 'When several people ask for the same place, a draw decides. The button below asks again. Your own wallet pays the fee and rent.', go: 'Found a village and begin', free: 'Ask again for free', plain: 'Placing your first village' } };
   for (const l of ['ja', 'en']) {
     setLang(l); const w = W[l]; againTexts.pays = () => null;
     for (const FS of [own, { ...own, devnetPlay: { relay: 'x', sponsoredVillage: true } }, { ...own, devnetPlay: { relay: 'x', sponsoredVillage: true, villageTries: 3 } }]) {
@@ -246,6 +246,42 @@ test('after a lost draw a player with a wallet of their own reads what happened 
     againTexts.pays = () => ({ via: 'relay' }); assert.ok(card({ ...own, wallet: { address: 'another' }, devnetPlay: { relay: 'x', sponsoredVillage: true, villageTries: 3 } }).endsWith(` ${w.free}`));
     // elsewhere the card is the one it was: a page with a key of its own, a local test world, an NFT's resident
     for (const more of [{ session: {}, devnetPlay: null }, { localPlay: { any: 1 }, devnetPlay: null }, { resident: { asset: 'A' }, devnetPlay: null }]) assert.equal(card({ ...own, ...more }), never({ ...own, ...more }));
+  }
+});
+
+// (launch-lane3, 2026-12-28) The refusal says that the next press is the wallet's to pay. It is gone with the next turn, and the button is still there.
+test('whose press costs their own wallet reads that on the card for as long as it is so, also when the refusal is gone with its turn, and from when it is free again; nobody else reads it', async t => {
+  await loadAgainTexts(); const { pays } = againTexts; t.after(() => { againTexts.pays = pays; setLang('ja'); });
+  const none = { p: 0, q: 0, site: 0 }, first = { faction: 2, flags: 1, ticketSites: [none, none, none] }, asked = { ...first, ticketSites: [{ p: -128, q: 64, site: 3 }, none, none] };
+  const at = (address, citizen, more) => ({ ...base, wallet: { address }, devnetPlay: { relay: 'x', sponsoredVillage: true, villageTries: 3 }, land: { stage: 'joined', escrow: 0n }, citizen, session: null, homeChoice: { faction: 2, candidates: [], selected: null, error: null }, ...more });
+  const card = (FS, error = null) => String(render({ ...FS, homeChoice: { ...FS.homeChoice, error } })), text = m => m.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(), times = (m, x) => m.split(x).length - 1;
+  const refused = (FS, r) => againTexts.goOn({ ...r }, { ...FS, notice: { ok: false, ...r } }, {}, () => true, () => assert.fail('no wait'), () => assert.fail('no reading'));
+  const W = { ja: { own: '手数料と家賃は、自分のウォレットから払います。', from: x => `${x} を過ぎると、また運営が払えます。`, key: '自分の鍵から手数料と家賃を払って', go: '村を築いて始める', look: '見つかれば、村を申し込めます。', gap: '' },
+    en: { own: 'Your own wallet pays the fee and rent.', from: x => `After ${x} the operator can pay again.`, key: 'your own key pays the fee and rent', go: 'Found a village and begin', look: 'you can ask for a village.', gap: ' ' } };
+  const noon = Math.floor(Date.now() / 1000) + 5_400;
+  for (const l of ['ja', 'en']) {
+    setLang(l); const w = W[l]; againTexts.pays = () => null;
+    for (const [who, FS] of [['after a lost draw', at(`lost ${l}`, asked)], ['at the first village of all', at(`first ${l}`, first)]]) {
+      // the number is used up: the refusal names the payer, and so does the card when it is gone; there is no time to wait for
+      assert.equal(await refused(FS, { code: 'SponsorVillageUsed', tries: 3 }), false); const told = text(card(FS, { code: 'SponsorVillageUsed', tries: 3 }));
+      assert.equal(times(told, w.key), 1, who); assert.equal(times(told, w.own), 0, `${who}: said once`); assert.ok(text(card(FS)).endsWith(`${w.own} ${w.go}`), `${who}: ${text(card(FS))}`);
+      // the day's places are gone: the time that was named stands there too
+      for (const code of ['SponsorVillageDailyCount', 'SponsorVillageDailySol', 'SponsorVillageIpLimit']) {
+        const r = { code, retryAt: noon }; assert.equal(await refused(FS, r), false); assert.equal(times(text(card(FS, r)), w.own), 0); assert.ok(text(card(FS)).endsWith(`${w.own}${w.gap}${w.from(againTexts.clockText(noon))} ${w.go}`), text(card(FS)));
+      }
+      // (that time is this wallet's own; and where no wallet is, there is nobody whose money it could be)
+      assert.ok(text(card({ ...FS, wallet: { address: `another ${l}` } })).endsWith(`${w.own} ${w.go}`)); assert.ok(!String(againTexts.drawLost({ ...FS, wallet: null })).includes(w.own));
+      // another refusal says nothing of the money, so the card does; where there is no start to press, or the order has left already, it is silent
+      assert.equal(times(text(card(FS, { code: 'SiteUnavailable', text: 'X1' })), w.own), 1); assert.equal(times(text(card(FS, { code: 'PendingHome', text: 'X1', retry: true, waited: 'home' })), w.own), 0);
+      // no free land now: the button looks for some, and asks at once when it finds it
+      const full = text(card(FS, { code: 'NoFreeHome', text: 'X1' })); assert.ok(full.includes(`${w.look}${w.gap}${w.own}`), full);
+      // (asked again on another day, and refused for good: no time is left over from the day before)
+      await refused(FS, { code: 'SponsorVillageUsed', tries: 3 }); assert.ok(text(card(FS)).endsWith(`${w.own} ${w.go}`));
+      // the operator pays again, or it is not known who does: not a word of it; nor to a player without a wallet, an NFT's resident, a page with a key of its own, or in a local test world
+      const silent = x => assert.equal(times(text(card(x)), w.own), 0, `${who}: ${text(card(x))}`);
+      againTexts.pays = () => ({ via: 'relay' }); silent(FS); againTexts.pays = undefined; silent(FS); againTexts.pays = () => null;
+      for (const more of [{ guest: true }, { resident: { asset: 'A' } }, { session: {}, devnetPlay: null }, { localPlay: { any: 1 }, devnetPlay: null }]) silent({ ...FS, ...more });
+    }
   }
 });
 
