@@ -259,6 +259,11 @@ test('the rim: a Province with an undecided request stays open to its nation, up
 test('the rim: a near Province that cannot be read is no reason to offer a far one', async () => {
   const g = SEEDS[2], w = rimWorld(g), home = at((await w.plan(4)).candidates[0]), r = await rimWorld(g, { unread: [home] }).plan(4);
   assert.deepEqual([r.candidates, r.error, r.reads], [[], 'Unavailable', 1]);
+  // nor is the edge's own list, while the middle's are there: for no nation, and before one is chosen
+  w.FS.overviews.delete(128);
+  for (const f of [...NATIONS, null]) { const n = await w.plan(f); assert.deepEqual([n.candidates, n.error, n.reads], [[], 'Unavailable', 0]); }
+  // (a local wide world keeps its own way)
+  assert.ok((await w.plan(4, 'me', { place: { ...w.place, anyOpen: undefined } })).candidates.length);
 });
 
 test('the rim: of a side its middle comes first; a local wide world keeps its own order', async () => {

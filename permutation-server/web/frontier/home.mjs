@@ -179,6 +179,9 @@ export function homeSites(province, { faction = null, nowBell = 0, ringsOpen = I
  */
 export async function planHomes({ overviews, read, faction = null, nowBell = 0, ringsOpen = Infinity, seed = '', rotation = 0, max = 3, place = undefined, pair = null }) {
   if (place && ((Number(place.placement) !== 1 && !(place.outward && Number(place.placement) === 2)) || !place.genesisSeed || place.genesisSeed.length !== 32)) return { candidates: [], error: 'Unavailable', reads: 0 };
+  // (launch-lane3, 2026-12-27) A wide devnet season whose list of the edge was not read: nothing is known of the land beside the
+  // newcomers then, and a place in the middle of the map, hundreds of tiles from them, is no answer to that.
+  if (place?.anyOpen && !overviews.has(PAST_RIM - 1)) return { candidates: [], error: 'Unavailable', reads: 0 };
   const factions = faction === null ? Array.from({ length: 6 }, (_, i) => (i + rotation) % 6) : [faction];
   const lists = factions.map(f => (place?.outward ? homeLands(overviews, f, place) : candidateProvinces(overviews, f, place).sort((a, b) => a.ring - b.ring || hash32(`${seed}|${a.p},${a.q}`) - hash32(`${seed}|${b.p},${b.q}`))));
   const candidates = [];
