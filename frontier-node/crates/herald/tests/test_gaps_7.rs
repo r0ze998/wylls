@@ -411,6 +411,42 @@ async fn a_damaged_archive_does_not_take_the_page_down() {
     let _ = std::fs::remove_dir_all(&data);
 }
 
+/// A second herald on one data directory (here by another name of it) says so and ends before it opens the store: that
+/// would cut what the running one has written and its manifest does not name yet. The lock goes with its process.
+#[test]
+fn a_second_herald_leaves_the_running_ones_store_alone() {
+    let data = tmp("tg7-two-bin");
+    let batch = data.join("findex/archive/seg-000001.log");
+    let start = |data: &std::path::Path, listen: &str| {
+        let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_frontier-herald"));
+        c.arg("--data").arg(data);
+        c.args(["--program", &recipient().to_string(), "--season", "1"]);
+        c.args(["--rpc", "http://127.0.0.1:9", "--source", "rpc"]);
+        c.args(["--cluster", "localnet", "--listen", listen]);
+        c.stderr(std::process::Stdio::piped()).spawn().unwrap()
+    };
+    // (there is no such address: a herald that opens the store ends right after that)
+    let next = |data: &std::path::Path| {
+        let out = start(data, "203.0.113.1:0").wait_with_output().unwrap();
+        (String::from_utf8(out.stderr).unwrap(), batch.exists())
+    };
+    let mut first = start(&data, "127.0.0.1:0");
+    let log = std::io::BufReader::new(first.stderr.take().unwrap());
+    let mut log = std::io::BufRead::lines(log);
+    assert!(log.any(|l| l.unwrap().contains(" on http://")));
+    std::fs::write(&batch, "written, not named yet").unwrap();
+    let (second, kept) = next(&data.join("."));
+    let runs = first.try_wait().unwrap().is_none();
+    first.kill().unwrap(); // SIGKILL
+    first.wait().unwrap();
+    let (third, uncut) = next(&data);
+    assert!(second.contains("another herald"), "{kept} {second}");
+    assert!(second.lines().count() == 1 && kept && runs, "{second}");
+    assert!(third.contains("203.0.113.1:0: ") && !uncut, "{third}");
+    std::fs::remove_file(data.with_extension("lock")).unwrap();
+    let _ = std::fs::remove_dir_all(&data);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_failing_clock_is_logged_once_a_minute_by_the_herald_binary() {
     const TOTAL: u64 = 120;
