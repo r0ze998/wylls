@@ -30,13 +30,13 @@ function quiet() {
 }
 
 const STATES = {
-  none: ['choose', 'pick-0', 'pick-1', 'pick-2', 'pick-3', 'pick-4', 'pick-5', 'ai', 'closed', 'early', 'busy', 'loading', 'refused', 'dropped', 'full', 'invite', 'no-app', 'apps', 'guest', 'guest-key', 'guest-closed', 'demo', 'demo-old', 'demo-browser', 'nft'],
-  joined: ['searching', 'sent', 'waiting', 'room', 'failed', 'nofree', 'lost', 'placing', 'placing-ticket', 'placing-error', 'granted', 'key', 'key-other', 'key-app', 'key-none'],
+  none: ['choose', 'pick-0', 'pick-1', 'pick-2', 'pick-3', 'pick-4', 'pick-5', 'ai', 'closed', 'early', 'busy', 'loading', 'refused', 'dropped', 'full', 'far', 'invite', 'no-app', 'apps', 'guest', 'guest-key', 'guest-closed', 'demo', 'demo-old', 'demo-browser', 'nft'],
+  joined: ['searching', 'sent', 'waiting', 'room', 'failed', 'nofree', 'lost', 'placing', 'placing-far', 'placing-ticket', 'placing-error', 'granted', 'key', 'key-other', 'key-app', 'key-none'],
   ticket: ['ticket', 'ticket-taken'],
 };
 /** What only that state shows: it was drawn, and still is after the measuring. */
-const SHOWS = { ai: '.nc-ai', closed: '.nc-early', early: '.nc-early', busy: '[data-own-wait]', loading: '[data-homes]', refused: '.notice.error', dropped: '[data-home-dropped]', full: '[data-home-fallback="nation"]', invite: '.nc-invite', 'no-app': '.wallet-get', apps: '.nc-wallet li', guest: '.nc-guest', 'guest-key': '.nc-guest .nc-wallet', 'guest-closed': '.nc-guest-alt', demo: '.nc-deadline', 'demo-old': '[data-demo-restore]', 'demo-browser': '[data-demo-crypto]', nft: '#join-nft',
-  searching: '.wait-state', sent: '.wait-state', waiting: '.wait-acts', room: '.wait-state', failed: '.wait-stuck', nofree: '.wait-stuck', lost: '.wait-card > .callout', placing: '[data-act="home-confirm"]', 'placing-ticket': '[data-own-wait="ticket"]', 'placing-error': '[data-own-retry]', granted: '.home-supplies', key: '#join-key', 'key-other': '[data-key-held]', 'key-app': '[data-agent-link]', 'key-none': '#join-wallet', ticket: '.site-rows', 'ticket-taken': '.site-rows .done' };
+const SHOWS = { ai: '.nc-ai', closed: '.nc-early', early: '.nc-early', busy: '[data-own-wait]', loading: '[data-homes]', refused: '.notice.error', dropped: '[data-home-dropped]', full: '[data-home-fallback="nation"]', far: '[data-home-far]', invite: '.nc-invite', 'no-app': '.wallet-get', apps: '.nc-wallet li', guest: '.nc-guest', 'guest-key': '.nc-guest .nc-wallet', 'guest-closed': '.nc-guest-alt', demo: '.nc-deadline', 'demo-old': '[data-demo-restore]', 'demo-browser': '[data-demo-crypto]', nft: '#join-nft',
+  searching: '.wait-state', sent: '.wait-state', waiting: '.wait-acts', room: '.wait-state', failed: '.wait-stuck', nofree: '.wait-stuck', lost: '.wait-card > .callout', placing: '[data-act="home-confirm"]', 'placing-far': '[data-home-far]', 'placing-ticket': '[data-own-wait="ticket"]', 'placing-error': '[data-own-retry]', granted: '.home-supplies', key: '#join-key', 'key-other': '[data-key-held]', 'key-app': '[data-agent-link]', 'key-none': '#join-wallet', ticket: '.site-rows', 'ticket-taken': '.site-rows .done' };
 /** One state of the screen, in the page's own store. */
 async function put(state) {
   const { FS, invalidate } = await import('/frontier/fstate.mjs');
@@ -59,6 +59,8 @@ async function put(state) {
   if (state === 'refused') { v2(); pick(5); FS.homeChoice = { error: { code: 'HeraldUnreachable' } }; }
   if (state === 'dropped') { v2(); pick(5); FS.homeDropped = { why: 'unread' }; }
   if (state === 'full') { v2(); pick(1); FS.homeChoice = { faction: 1, error: { code: 'NoFreeHome' } }; }
+  // (the first village would stand far from everybody: home.mjs homeFar)
+  if (state === 'far' || state === 'placing-far') { const h = { p: -67, q: -61, site: 2, tile: 10, faction: FS.citizen?.faction ?? 1, gen: 0 }; v2(); if (!FS.citizen) pick(1); FS.homeChoice = { faction: h.faction, selected: h, candidates: [h], far: true }; }
   if (state === 'invite') { FS.inviteRequired = true; pick(0); }
   if (state === 'no-app') { FS.wallet = null; FS.walletList = []; pick(0); }
   if (state === 'apps') { FS.wallet = null; FS.walletList = apps; pick(0); }

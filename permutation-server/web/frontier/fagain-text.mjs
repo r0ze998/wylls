@@ -1,7 +1,8 @@
 // WHAT IS SAID OF A REFUSAL THAT NAMES WHEN TO ASK AGAIN (launch-lane3, 2026-12-26): what this file exports stands in fagain.mjs
 // `againTexts` once it is here, which is after a real world's page has started (fagain-load.mjs, with its own English,
 // lang/en-frontier-again.mjs). The walletless demo meets no operator and never fetches it. Text only: nothing is asked, kept
-// or sent. What it uses of fagain.mjs is handed to it (`use`; flate.mjs says why).
+// or sent. What it uses of fagain.mjs is handed to it (`use`; flate.mjs says why). `farHome` is a guest here: a sentence of the start
+// that few visitors ever need.
 import { L, fmtDateTime, fmtNum, lang } from '../lang.mjs';
 
 let FAR_S, againAt;
@@ -109,6 +110,13 @@ export const notKnown = () => L`準備なしで参加できるか、確かめら
 export const noAnswer = () => L`いまは、参加の受付から返事がありません。このページが自分で確かめ続けるので、読み込み直さなくて大丈夫です。`;
 /** While an order waits for that answer (controller.mjs afterAnswer). */
 export const asking = () => L`先に、サーバーの返事を待っています…`;
+
+/**
+ * (launch-lane3, 2026-12-27) Before the first village is placed, on the cards of screens/join.mjs, when it would stand far from
+ * everybody (home.mjs homeFar). `own`: the page's own choice, not a place tapped on the map; `joined`: the nation can no longer be changed.
+ */
+export const farHome = (own, joined) => [own && L`この国には、ほかの村に近い土地がいまは空いていません。`, L`最初の村は、ほかの村から遠く離れた土地に建ちます。1回の進軍では、どの村にも届きません。`,
+  own && !joined && L`近くで始めたい時は、ほかの国も見てください。`].filter(Boolean).join(lang() === 'en' ? ' ' : '');
 
 /** The operator pays no order of a player without a wallet now, so none can be sent. */
 const nothingPaid = () => L`運営は、いま命令の手数料を払っていません。また払うようになるまで、この村への命令は送れません。`;

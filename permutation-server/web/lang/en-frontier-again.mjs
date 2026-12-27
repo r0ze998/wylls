@@ -38,6 +38,10 @@ export default {
   '画面を見直してから、もう一度押してください。': 'Look at the page once more, then press again.',
   'このページが古くなっているようです。': 'This page seems to be out of date.',
   '読み込み直してから、もう一度送ってください。': 'Reload it, then send again.',
+  // (fagain-text.mjs farHome: the first village would stand far from everybody)
+  'この国には、ほかの村に近い土地がいまは空いていません。': 'This nation has no free land near other villages right now.',
+  '最初の村は、ほかの村から遠く離れた土地に建ちます。1回の進軍では、どの村にも届きません。': 'Your first village will stand far from every other village: a single march reaches none of them.',
+  '近くで始めたい時は、ほかの国も見てください。': 'To start near others, look at the other nations too.',
   // (fagain-text.mjs marchShut: this world does not pay marches yet)
   'この世界の進軍は、まだ開放されていません。開放されたら、ここからそのまま出せます。収穫・建設・訓練・編成は、いまもできます。': 'Marches are not open in this world yet. Once they open, you can send them from here. Harvesting, building, training and forming up all work now.',
 };

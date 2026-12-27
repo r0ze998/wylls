@@ -18,6 +18,8 @@ import { heartlandFull, noFreeHome, homeRingsOpen, planHomes, seasonPlace } from
 import { render as join } from '../../permutation-server/web/frontier/screens/join.mjs';
 import * as hud from '../../permutation-server/web/frontier/hud/hud.mjs';
 import { setLang, L } from '../../permutation-server/web/lang.mjs';
+import { againTexts } from '../../permutation-server/web/frontier/fagain.mjs';
+import { loadAgainTexts } from '../../permutation-server/web/frontier/fagain-load.mjs';
 
 afterEach(() => setLang('ja'));
 const WEB = new URL('../../permutation-server/web/', import.meta.url);
@@ -204,4 +206,33 @@ test('the controller: a full heartland needs no home choice, the request is file
   const en = source('lang/en-frontier-play.mjs');
   assert.ok(en.includes('"すぐに村を置ける本国の土地は、いま空いていません。代わりに、空いている土地へ村の申し込みを出します。":'));
   assert.ok(en.includes('"この国は、すぐに村を置ける本国の土地がいま空いていません。この国で始めると、代わりに空いている土地へ村の申し込みを出します（村が決まるまで約11〜21分）。本国に空きのある国なら、すぐに村を置けます。":'));
+});
+
+// (launch-lane3, 2026-12-27) A first village that would stand far from everybody (home.mjs homeFar; what counts as far: web-frontier-home.test.mjs).
+test('a first place far from everybody is said on both cards before the press, in both languages; a near one is not', async () => {
+  const f = 1, home = { p: -67, q: -61, site: 2, tile: 10, faction: f, gen: 0 }, other = { ...home, site: 9 };
+  const choice = (selected, far = true) => ({ faction: f, candidates: [home, { ...home, site: 4 }], selected, far, loading: false, error: null });
+  const line = m => plain(/<p class="[^"]*" role="status" data-home-far="1">([^]*?)<\/p>/.exec(String(m))?.[1] ?? '').trim();
+  // the sentences come after the page's first load: until then the line stands all the same, and says that a part of the page is missing
+  assert.equal(againTexts.farHome, undefined);
+  assert.equal(line(join(visitor(v2d, f, choice(home)))), 'ページの一部を読み込めませんでした。電波のよいところで読み込み直してから、もう一度押してください。');
+  await loadAgainTexts();
+  const WORDS = {
+    ja: { none: 'この国には、ほかの村に近い土地がいまは空いていません。', far: '最初の村は、ほかの村から遠く離れた土地に建ちます。1回の進軍では、どの村にも届きません。', nation: '近くで始めたい時は、ほかの国も見てください。', gap: '' },
+    en: { none: 'This nation has no free land near other villages right now.', far: 'Your first village will stand far from every other village: a single march reaches none of them.', nation: 'To start near others, look at the other nations too.', gap: ' ' } };
+  for (const lang of ['ja', 'en']) {
+    setLang(lang);
+    const w = WORDS[lang], both = FS => String(join(FS));
+    // before joining: another nation is still open to the visitor
+    const v = both(visitor(v2d, f, choice(home)));
+    assert.equal(line(v), [w.none, w.far, w.nation].join(w.gap)); assert.match(v, /class="nc-early" role="status" data-home-far/);
+    assert.match(v, /data-act="home-confirm" >|data-act="home-confirm">/, `${lang}: the start stays open`);
+    // joined, no village yet: the nation stands
+    const j = both(joined(v2d, f, choice(home)));
+    assert.equal(line(j), [w.none, w.far].join(w.gap)); assert.match(j, /data-act="home-confirm"/);
+    // a place the person tapped on the map: nothing is said of the nation's other land
+    for (const FS of [visitor(v2d, f, choice(other)), joined(v2d, f, choice(other))]) assert.equal(line(both(FS)), w.far);
+    // near, none chosen yet, another nation being read: no such line
+    for (const c of [choice(home, false), { ...choice(home), far: undefined }, choice(null), { ...choice(null), loading: true }, null]) for (const FS of [visitor(v2d, f, c), joined(v2d, f, c)]) assert.equal(/data-home-far/.test(both(FS)), false);
+  }
 });

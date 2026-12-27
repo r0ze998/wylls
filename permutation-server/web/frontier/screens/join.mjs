@@ -14,7 +14,7 @@ import { L, Lh, fmtNum, lang } from '../../lang.mjs';
 import { factionName, DOCTRINE_NAMES, HOLDING_STATES, failureText } from '../fi18n.mjs';
 import { doctrineBonusLine } from '../hud/doctrinetext.mjs';
 import { freeByNation, ticketTimes, accrualAt } from '../fland.mjs';
-import { heartlandFull, noFreeHome, homeRingsOpen, seasonPlace, homesLoadingLine } from '../home.mjs';
+import { heartlandFull, noFreeHome, homeRingsOpen, seasonPlace, homesLoadingLine, farSaid, sameHome } from '../home.mjs';
 import { contiguousRings, worldOf } from '../map/world.mjs';
 import { dueHtml } from './shell.mjs';
 import { leaderFigure, leaderHex, leaderSvg, DOCTRINE_PITCH } from '../people/leaders.mjs';
@@ -120,6 +120,11 @@ const homeErrorActions = (FS, busy) => (FS.homeChoice?.error?.retry
  */
 const fallbackLine = () => html`<p class="muted" data-home-fallback="request">${L`すぐに村を置ける本国の土地は、いま空いていません。代わりに、空いている土地へ村の申し込みを出します。`}</p>`;
 const fallbackNation = (FS, busy) => { const again = homeReread(FS, busy); return html`<p class="nc-early" role="status" data-home-fallback="nation">${L`この国は、すぐに村を置ける本国の土地がいま空いていません。この国で始めると、代わりに空いている土地へ村の申し込みを出します（村が決まるまで約11〜21分）。本国に空きのある国なら、すぐに村を置けます。`}</p>${again}`; };
+/**
+ * (launch-lane3, 2026-12-27) The first village would stand far from everybody (home.mjs homeFar): said before the press, on both
+ * cards. The sentences come after the first load (fagain-text.mjs farHome); without them the line says that a part of the page is missing.
+ */
+const farLine = (FS, cls = 'home-status') => { const c = FS.homeChoice; return farSaid(c) ? html`<p class="${cls}" role="status" data-home-far="1">${againTexts.farHome?.(sameHome(c.selected, c.candidates?.[0]), !!FS.citizen) ?? failureText({ code: 'PagePart' })}</p>` : ''; };
 /** Whether the nation choice says that line: a wallet that has not joined, in play (not local play: no FileTicket there), the chosen nation full. */
 const nationFull = FS => { const f = FS.joinDraft?.faction; return Number(FS.season?.programVersion ?? 1) >= 2 && FS.mode === 'play' && !FS.localPlay && !FS.citizen && !FS.resident && (noFreeHome(FS.homeChoice, f) || (Number.isInteger(f) && FS.homeChoice?.full === f)); };
 
@@ -172,7 +177,7 @@ export function renderNations(FS) {
     ${instant && FS.homeDropped && !busy && !FS.citizen ? html`<p class="notice" role="status" data-home-dropped="${FS.homeDropped.why ?? 'context'}">${FS.homeDropped.why === 'unread'
       ? L`土地の候補を読み終えられなかったので、さきほどの「始める」は取り消しました（何も送っていません）。もう一度押してください。`
       : L`読み込みの間に世界か鍵の状態が変わったので、さきほどの「始める」は取り消しました（何も送っていません）。もう一度押してください。`}</p>` : ''}
-    ${nationFull(FS) ? fallbackNation(FS, busy) : ''}
+    ${nationFull(FS) ? fallbackNation(FS, busy) : ''}${farLine(FS, 'nc-early')}
     ${FS.sample?.demo ? demoRestoreNote(FS.sample.demo) : ''}
     <p class="nc-note">${FS.sample?.demo?.war === true ? '' : FS.sample?.demo ? (FS.sample.demo.save?.on ? L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、進み具合はこのブラウザに保存されます（遊び始めてから、画面上の「最初から」でやり直せます）。` : L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、ページを開き直すと最初からになります。`) : guest.show || FS.browserKey ? L`国を選ぶだけで始められます。最初の村の場所は自動で決まります。` : FS.devnetPlayPending ? '' : territoryEnabled(FS) ? L`国を選ぶだけで始められます。この開発版の進行は、サーバーを再起動すると最初からになります。` : FS.localPlay ? L`この試験用の世界では、このページのテスト用の鍵が自分で署名します（確認画面も、ゲーム内の鍵もありません）。` : FS.devnetPlay?.sponsoredVillage === true ? L`devnet では、参加と最初の村の手数料と家賃は運営が立て替えます（1回ずつ、1日の上限があります）。そのあとは、あなたの鍵が命令ごとに1回だけ署名し、手数料と家賃もその鍵から払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.devnetPlay?.sponsoredJoin === true ? L`devnet では、参加の手数料と家賃は運営が立て替えます（1日の上限があります）。参加のあとは、あなたの鍵が命令ごとに1回だけ署名し、手数料と家賃もその鍵から払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.devnetPlay ? L`devnet では、あなたの鍵が命令ごとに1回だけ署名し、手数料と家賃もその鍵から払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.wallet ? L`鍵アプリが2回、確認を求めます。ゲーム内の鍵を作るための署名と、参加のための署名です。` : L`自分の鍵を使うのは、参加の署名のときだけです。そのあとの操作はこの端末のゲーム内の鍵が署名し、手数料はゲーム側が立て替えます（テスト用の SOL で、価値はありません）。`}${pick && !FS.sample?.demo ? html` ${pick.free === null ? L`この国の土地に村を置ける場所の数は、いまは分かりません。` : L`この国の土地には、村を置ける場所があと約 ${fmtNum(pick.free)} あります。`}` : ''}${deadlineLine(FS) ? html` <span class="nc-deadline-in">${deadlineLine(FS)}</span>` : ''}</p>
     ${deadlineLine(FS) ? html`<p class="nc-note nc-deadline">${deadlineLine(FS)}</p>` : ''}
@@ -468,7 +473,7 @@ function renderInstantPlacing(FS) {
     ${busy ? html`<p class="home-status" role="status">${(pending[choice.pending] ?? pending.confirming)()}</p>${ownWaitLine(FS)}` : ''}
     ${choice.error ? html`<p class="notice error" role="alert">${choice.error.text ?? failureText(choice.error)}</p>${homeErrorActions(FS, busy)}` : ''}
     ${homesLoadingLine(choice) ? html`<p class="muted" role="status" data-homes="loading">${L`土地の候補を読み込んでいます…`}</p>` : ''}
-    ${!FS.citizen ? renderJoinTerms(FS) : ''}
+    ${!FS.citizen ? renderJoinTerms(FS) : ''}${farLine(FS)}
     ${!busy && !choice.error?.retry ? html`<div class="actions"><button type="button" class="btn primary" data-act="home-confirm">${icon('home')}${L`村を築いて始める`}</button></div>` : ''}
   </section>`;
 }
