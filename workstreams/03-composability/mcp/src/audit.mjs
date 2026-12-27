@@ -187,15 +187,24 @@ export function audited(handler, audit, { addressOf = req => req.socket?.remoteA
   // (2026-11-20, verify-pr114) Only the server's own paths are written; any other path is the client's free text (a
   // wallet in `/h/me/<wallet>` sent to the wrong server, a key pasted into a URL) and is recorded as "(other)".
   const known = paths ? new Set(paths) : null;
+  // The requests of a connection that have no line yet. A caller may send several at once; an answer that waits behind another one never
+  // has the connection, so it does not hear `close` when the caller hangs up. (One listener for all of them: from the eleventh on Node
+  // writes a warning into the server's own log.)
+  const waiting = new WeakMap();
+  const onConnection = socket => {
+    let all = waiting.get(socket);
+    if (!all && typeof socket?.once === 'function') { waiting.set(socket, all = new Set()); socket.once('close', () => { for (const over of [...all]) over(); }); }
+    return all;
+  };
   return async function (req, res) {
-    const t0 = now();
+    const t0 = now(), all = onConnection(req.socket);
     req.wyllsAudit = {};
     let bytes = 0, ended = false, gone = false, written = false;
     const end = res.end.bind(res);
     res.end = (chunk, ...rest) => { if (chunk) bytes += Buffer.byteLength(chunk); const r = end(chunk, ...rest); ended = true; if (gone) write(); return r; };
     const write = () => {
       if (written) return;
-      written = true;
+      written = true; all?.delete(over);
       let path = '';
       try { path = new URL(req.url, 'http://x').pathname; } catch { path = '(unparseable)'; }
       if (known && !known.has(path) && path !== '(unparseable)') path = '(other)';
@@ -204,7 +213,8 @@ export function audited(handler, audit, { addressOf = req => req.socket?.remoteA
     res.once('finish', write);
     // (2026-12-25) `finish` does not come when the caller has hung up. Its line waits for the handler, which still learns
     // what became of the request (a play write may have been taken).
-    res.once('close', () => { if (written) return; gone = true; if (ended) write(); });
+    const over = () => { if (written) return; gone = true; if (ended) write(); };
+    res.once('close', over); all?.add(over);
     try { return await handler(req, res); } finally { if (gone) write(); }
   };
 }

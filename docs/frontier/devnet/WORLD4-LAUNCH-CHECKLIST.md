@@ -199,8 +199,8 @@ Runbook: [SPONSORED-JOIN-RUNBOOK.md](SPONSORED-JOIN-RUNBOOK.md) (§2 limits, §2
       muster, but cannot march**, and can work on none of World 4's three goals. On or off, an expedition to the wide land,
       a tile, a second village and a pledge to research need devnet SOL in the player's own wallet. Flag keeps lie in the
       wide land and science needs a pledge, so **paid marches can bring at most the unexplored marker within reach**. It is
-      not posted yet ([WORLD4-JUDGES.md](WORLD4-JUDGES.md)): if it is posted after the wide land has opened, it stands
-      there, where only an expedition goes.
+      not posted yet ([WORLD4-JUDGES.md](WORLD4-JUDGES.md)): that happens once, after the first village stands on the
+      newcomers' land, within one march of that village and never in the wide land.
 - [ ] The off switch is known: restart the gateway without the switches (on the VPS: empty `GATEWAY_SPONSOR_ARGS`
       in `/etc/wylls/gateway.env`, then `systemctl restart wylls-gateway`); the public listener then answers
       `POST /f/join` with 403 `SponsorJoinOff` (§3). The state file keeps the day's counts.

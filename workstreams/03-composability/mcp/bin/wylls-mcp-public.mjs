@@ -41,7 +41,7 @@ let play = null;
 if (s.play.mode !== 'off') {
   const gate = new PlayGate({ mode: s.play.mode, limits: s.play.limits, halted: haltFile(s.play.halt), anonymousWrites: s.play.anonymous });
   play = createPlay({ reader, gate, gateway: createGatewayClient({ base: s.play.gateway }), worldUrl: s.worldUrl });
-  log(`play: ${s.play.mode}${s.play.mode === 'dry-run' ? ' (nothing is forwarded)' : ''}; world gateway ${s.play.gateway}; writes without a key: ${s.play.anonymous ? 'allowed' : 'refused'}; halt file: ${s.play.halt ?? 'none'}; per day ${s.play.limits.globalWritesPerDay} writes, ${s.play.limits.globalEntriesPerDay} entries`);
+  log(`play: ${s.play.mode}${s.play.mode === 'dry-run' ? ' (nothing is forwarded)' : ''}; world gateway ${s.play.gateway}; writes without a key: ${s.play.anonymous ? 'allowed' : 'refused'}; halt file: ${s.play.halt ?? 'none'}; per day ${s.play.limits.globalWritesPerDay} writes, ${s.play.limits.globalEntriesPerDay} entries, ${s.play.limits.globalMarchesPerDay || 'no'} marches`);
 } else log('play: off (read-only)');
 // (2026-12-25) addresses that many people share: a file that cannot be read stops the start, a wrong line in it does not
 let shared;

@@ -39,6 +39,8 @@ const sleepMs = ms => new Promise(r => setTimeout(r, ms));
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const short = (v, n = 200) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, n);
 
+const originOf = (text, base) => { try { return new URL(text ?? '', base).origin; } catch { return null; } };
+
 /** The JSON-RPC answer inside an SSE body: the last `data:` event that parses and carries our id (or an error). */
 function fromSse(text, id) {
   let found = null;
@@ -67,19 +69,22 @@ export function createMcpClient({ url, token = null, fetch: f = (...a) => global
   if (token && host.protocol === 'http:' && !LOOPBACK.has(host.hostname)) throw new McpError('InsecureKey', 'an API key is only sent over https (or to this machine)');
   let nextId = 0, session = null, version = PROTOCOL_VERSION, opened = null, opening = null;
 
-  /** One POST. → `{status, body, retryAfterSecs, sessionId}`; throws McpError Timeout | Network | BadResponse (too large). */
+  /** One POST. → `{status, body, retryAfterSecs, sessionId}`; throws McpError Timeout | Network | BadResponse (too large) | BadUrl (a redirect). */
   async function post(msg) {
     const headers = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': version,
       ...(token ? { authorization: `Bearer ${token}` } : {}), ...(session && msg.method !== 'initialize' ? { 'mcp-session-id': session } : {}) };
     let res, text;
     try {
-      res = await f(endpoint, { method: 'POST', headers, body: JSON.stringify(msg), redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
+      res = await f(endpoint, { method: 'POST', headers, body: JSON.stringify(msg), redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
       text = await res.text();
     } catch (e) {
       const timedOut = e?.name === 'TimeoutError' || e?.name === 'AbortError';
       throw new McpError(timedOut ? 'Timeout' : 'Network', timedOut ? `no answer within ${timeoutMs} ms` : `the server could not be reached (${short(e?.cause?.code ?? e?.message, 80)})`, { retryable: true });
     }
     if (text.length > MAX_ANSWER_BYTES) throw new McpError('BadResponse', 'the answer is too large');
+    // (a redirect is never followed: the key and the orders are for the address that was given)
+    const to = res.status >= 300 && res.status < 400 ? originOf(res.headers.get('location'), endpoint) : null;
+    if (to && to !== host.origin) throw new McpError('BadUrl', `this address only sends its visitors on, to ${short(to, 120)}, and this client follows no redirect: use the MCP server's own address`, { sent: false });
     let body = null;
     if (/text\/event-stream/i.test(res.headers.get('content-type') ?? '')) body = fromSse(text, msg.id);
     else { try { body = text ? JSON.parse(text) : null; } catch { body = null; } }
@@ -95,7 +100,7 @@ export function createMcpClient({ url, token = null, fetch: f = (...a) => global
       const backoff = Math.min(maxWaitMs, baseDelayMs * 2 ** attempt);
       let r;
       try { r = await post({ jsonrpc: '2.0', id, method, ...(params !== undefined ? { params } : {}) }); } catch (e) {
-        if (e.code === 'BadResponse') throw e;
+        if (e.code === 'BadResponse' || e.code === 'BadUrl') throw e;
         // (no answer: a read is asked again; an order may have left, so it is reported, not repeated)
         if (idempotent && attempt < retries) { await sleep(backoff); continue; }
         throw idempotent ? e : new McpError(e.code, `${e.message}; not repeated: it may have reached the server`, { retryable: false, sent: null });

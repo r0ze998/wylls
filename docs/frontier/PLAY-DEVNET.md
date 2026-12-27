@@ -74,7 +74,8 @@ the six nations.
   wide land, a pledge to research.
 - **Two of the world goals (§5) are out of reach without a wallet.** A technology needs a pledge. For the flag keeps, the
   keeps that count lie in the wide land: only an expedition gets there, and it needs SOL of your own. The unexplored marker
-  needs at least a march, and an expedition if it stands in the wide land.
+  needs at least a march. It is posted only once, after the first village stands on the land where newcomers begin: within
+  one march of that village, and never in the wide land.
 - When the day's free starts are used up, the page says "Today's joins without setup are all taken. Please come back
   tomorrow."
 

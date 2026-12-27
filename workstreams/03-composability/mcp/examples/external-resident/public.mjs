@@ -6,6 +6,7 @@
 import { decodePrefix } from '../../../../../permutation-server/web/frontier/fcodec.mjs';
 import { createHerald } from '../../../../../permutation-server/web/frontier/herald.mjs';
 import { seasonPlace, homeSites, homePlaceOf, homeRingsOf, planHomes } from '../../../../../permutation-server/web/frontier/home.mjs';
+import { hash32 } from '../../../../../permutation-server/web/frontier/fjoin.mjs';
 import { worldOf, contiguousRings } from '../../../../../permutation-server/web/frontier/map/world.mjs';
 import { ringOf, homeNation } from '../../../../../permutation-server/web/frontier/fgeo.mjs';
 import { postLocalAct } from '../../../../../permutation-server/web/frontier/flocalplay-act.mjs';
@@ -56,23 +57,31 @@ export const chainSecondsOf = s => { const t = Array.isArray(s?.live) ? Number(s
 /**
  * Free first-home sites of `faction`, read as the page reads them: the Season (placement, heartland), then each
  * heartland province of that nation (rings 2..heartlandMaxRing) from `/h/province/P,Q/latest`, its free sites by the
- * page's own `homeSites`. → `[{p, q, site}]`, nearest ring first. A province the herald does not serve is skipped.
+ * page's own `homeSites`. → `[{p, q, site}]`, nearest ring first. A province the herald does not serve is skipped, and
+ * told to `onUnread` (its `P,Q`, or 'season'): nothing found is then no word on whether a place is free.
+ * `seed` (the page: the player's own address): the page's order of provinces and of their sites, one site of each province
+ * first (home.mjs planHomes), so that newcomers of one nation do not all ask for the same place.
  */
-export async function publicHomes(heraldBase, faction, { fetch: f = globalThis.fetch, max = 12 } = {}) {
+export async function publicHomes(heraldBase, faction, { fetch: f = globalThis.fetch, max = 12, seed = null, onUnread = () => {} } = {}) {
   const h = createHerald({ base: heraldBase, fetch: (...a) => f(...a) });
   const s = await h.season();
-  if (!s.ok) return [];
+  if (!s.ok) { onUnread('season'); return []; }
   const place = seasonPlace(s.season), hmr = Number(place?.heartlandMaxRing ?? s.season?.conquestParams?.heartlandMaxRing ?? 3);
-  const out = [];
-  for (let r = 2; r <= hmr && out.length < max; r++) {
-    for (let p = -r; p <= r && out.length < max; p++) for (let q = -r; q <= r && out.length < max; q++) {
-      if (ringOf(p, q) !== r || homeNation(p, q, place) !== faction) continue;
-      const pv = await h.province(p, q);
-      if (!pv.ok || !pv.province) continue;
-      for (const x of homeSites(pv.province, { faction, place })) out.push({ p: x.p, q: x.q, site: x.site });
-    }
+  const at = [];
+  for (let r = 2; r <= hmr; r++) for (let p = -r; p <= r; p++) for (let q = -r; q <= r; q++) if (ringOf(p, q) === r && homeNation(p, q, place) === faction) at.push({ p, q, r });
+  if (seed !== null) at.sort((a, b) => a.r - b.r || hash32(`${seed}|${a.p},${a.q}`) - hash32(`${seed}|${b.p},${b.q}`));
+  const found = [];
+  let n = 0;
+  for (const { p, q } of at) {
+    if (n >= max && (seed === null || found.length >= 3)) break;
+    const pv = await h.province(p, q);
+    if (!pv.ok || !pv.province) { onUnread(`${p},${q}`); continue; }
+    const sites = homeSites(pv.province, { faction, place }).map(x => ({ p: x.p, q: x.q, site: x.site }));
+    if (seed !== null) sites.sort((a, b) => hash32(`${seed}|${a.p},${a.q},${a.site}`) - hash32(`${seed}|${b.p},${b.q},${b.site}`));
+    if (sites.length) { found.push(sites); n += sites.length; }
   }
-  return out;
+  if (seed === null) return found.flat();
+  return Array.from({ length: Math.max(0, ...found.map(l => l.length)) }, (_, i) => found.flatMap(l => (l[i] ? [l[i]] : []))).flat();
 }
 
 /**

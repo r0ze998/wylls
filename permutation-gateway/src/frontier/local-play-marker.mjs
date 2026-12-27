@@ -137,6 +137,12 @@ export function standingOn(f, tile) {
     .map(e => ({ nation: e.faction, troops: Math.floor(e.troops / MILLI) }));
 }
 
+/** The state of a marker that stands at `posted` (its place, and the turn and the numbers of its posting) and that nobody was judged at yet. */
+export function markerAt(posted) {
+  const { p, q, tile, hex, postedBell, holdBells, minTroops } = posted;
+  return { posted, ex: { ...createExploration({ holdBells, minTroops }, { p, q, tile, hex }), start: postedBell }, history: [], judgedBell: null };
+}
+
 /**
  * One step of the marker judge over its kept state `st` (null at first) and a reading `r` = `{facts, rings, flags, seed,
  * postedBell}`: posts the marker at the first reading with a village, then judges each RESOLVED bell of the marker
@@ -148,9 +154,7 @@ export function markerStep(st, r, rules = LOCAL_MARKER_DEFAULTS) {
   if (!state.posted) {
     const m = chooseLocalMarker(r);
     if (!m) return { state, founded: null };
-    const ex = createExploration({ ...rules }, { p: m.p, q: m.q, tile: m.tile, hex: m.hex });
-    ex.start = r.postedBell;
-    state = { posted: { ruleset: MARKER_RULESET, postedBell: r.postedBell, holdBells: rules.holdBells, minTroops: rules.minTroops, ...m }, ex, history: [], judgedBell: null };
+    state = markerAt({ ruleset: MARKER_RULESET, postedBell: r.postedBell, holdBells: rules.holdBells, minTroops: rules.minTroops, ...m });
   }
   if (state.ex.reach) return { state, founded: null };
   const f = r.facts.find(x => x.p === state.posted.p && x.q === state.posted.q);

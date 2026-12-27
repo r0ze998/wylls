@@ -11,9 +11,10 @@ Description=WYLLS devnet public MCP (read-only)
 Documentation=file:///opt/wylls/current/src/docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md
 After=network-online.target wylls-herald.service
 Wants=network-online.target
-# a crash loop stops after 5 starts in 300 s and fires the alert unit (needs a person)
-StartLimitIntervalSec=300
-StartLimitBurst=5
+# It never gives up. At its start it asks the read server which world this is, and without an answer it ends with 2: it is meant to be tried
+# again (public-world.mjs). No start limit; the pauses between two starts grow instead (RestartSteps= below), and the watch tells a person
+# when it dies again and again
+StartLimitIntervalSec=0
 OnFailure=wylls-alert@%n.service
 X-Wylls-Runtime=node
 
@@ -28,9 +29,12 @@ LogsDirectory=wylls/mcp
 WorkingDirectory=/opt/wylls/current/src/workstreams/03-composability/mcp
 ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA256SUMS
 ExecStartPre=/opt/wylls/current/src/workstreams/03-composability/mcp/deploy/devnet/run-devnet-mcp.sh /etc/wylls/mcp-public.env --check
-ExecStart=/opt/wylls/current/node/bin/node /opt/wylls/current/src/workstreams/03-composability/mcp/bin/wylls-mcp-public.mjs
+ExecStart=/opt/wylls/current/node/bin/node --preserve-symlinks-main /opt/wylls/current/src/workstreams/03-composability/mcp/bin/wylls-mcp-public.mjs
 Restart=always
+# after 10, 16, 24 and 38 seconds, and from then on every minute (systemd counts all the starts since a person's: see wylls-keeper.service)
 RestartSec=10
+RestartSteps=4
+RestartMaxDelaySec=60
 TimeoutStopSec=30
 KillMode=control-group
 # --- resource limits ---
