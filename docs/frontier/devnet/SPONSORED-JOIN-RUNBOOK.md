@@ -86,14 +86,17 @@ allowed the difference too (otherwise every Join would be refused `RelayRejected
 are in the figure: it is then measured again, up to 3 times within about a second, before `RelayRejected` (an act:
 `SponsorActPaysRent`) is answered.
 
-## 2a. The first village, one per wallet (item25-1-village; r0ze 2026-12-07 Q-I25-1-2 = b)
+## 2a. The first village: one village per wallet (item25-1-village; r0ze 2026-12-07 Q-I25-1-2 = b)
 
 With `--sponsor-first-village` (env `FRONTIER_SPONSOR_FIRST_VILLAGE=1`; refused at start without `--sponsor-join`):
 
-- The gateway's info says `first_village: {sponsored: true, route: 'POST /f/relay'}`; the page (`fdevnetplay.mjs`
+- The gateway's info says `first_village: {sponsored: true, route: 'POST /f/relay', tries: 3}`; the page (`fdevnetplay.mjs`
   `sponsoredVillage`, `controller.mjs` `firstVillageVia`) sends its first village — the heartland PlaceHome, the rim
   FileTicket, or the request when the heartland is full — through the relay's existing `POST /f/relay` (pool fee payer,
-  the wallet signs as actor), only while it holds no village. Every later village is wallet-paid as before.
+  the wallet signs as actor), only while it holds no village. Every later village is wallet-paid as before. `tries` is the
+  number of `--sponsor-village-tries` below: how many requests this relay pays for, in all, while a player holds none, so
+  that a page can say it before the last of them is gone. It is there only when the relay pays for first villages; an older
+  relay names no number, and pays for one request.
 - The relay counts it as a first village when the shape is PlaceHome or FileTicket (not an NFT resident's wrapper), its
   Citizen is this season's canonical Citizen of the wallet stored in it, and that Citizen holds no village
   (`HOLDINGS_N` 0; `routes/relay.mjs` `firstVillageOf`). Anything else keeps the ordinary path, unchanged. A Citizen that
@@ -102,7 +105,7 @@ With `--sponsor-first-village` (env `FRONTIER_SPONSOR_FIRST_VILLAGE=1`; refused 
   one that was already sent is answered as such, also then (409 `Duplicate`).
 - **Same daily caps**: one unit of `--sponsor-join-daily-count` and its lamports in `--sponsor-join-daily-sol`. A player's
   start is two units (Join + first village).
-- **One per wallet and one per device guest key, ever** (not per day): `state.sponsorVillageDone = {wallets: {address:
+- **One village per wallet and per device guest key, ever** (not per day): `state.sponsorVillageDone = {wallets: {address:
   day}, guests: {key: day}}`. A wallet whose village is lost later places the next one wallet-paid. Per client network:
   `--sponsor-join-per-ip` first villages a day (their own count beside the Joins').
 - **It is used when the wallet HAS a village, or had one, not when it asked for one.** Newcomers of one nation who ask in the
@@ -284,8 +287,9 @@ falls back to the wallet-paid Join at its next load.
   `frontier-payer-measure.test.mjs` (key-free): sends without an answer, places given back (§9), a first village asked for
   again (§2a), measuring again.
 - `permutation-gateway/test/web-frontier-devnet-sponsored-join.test.mjs`: the page's flag, routing and texts.
-- `permutation-gateway/test/frontier-village-sponsor.test.mjs` (key-free): the first village in the book (same caps, once
-  ever, per network, fail closed), config and resume, `firstVillageOf`, the cap figures above, the page's flag/routing/texts.
+- `permutation-gateway/test/frontier-village-sponsor.test.mjs` (key-free): the first village in the book (same caps, one
+  village per wallet, per network, fail closed), config and resume, `firstVillageOf`, the cap figures above, what the gateway's
+  info says, the page's flag/routing/texts.
 - `permutation-gateway/test/frontier-village-sponsor-relay.test.mjs` (throwaway test keys): `POST /f/relay` first village
   end to end over a scripted chain.
 

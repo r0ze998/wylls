@@ -23,12 +23,12 @@
 //   reads      every agent bursts past the per-address read limit; 429 + Retry-After; a forged X-Forwarded-For
 //              does not buy a new bucket; after the stated wait the next read is answered
 //   joins      everyone sends its Join twice at the same moment (unlucky: once)  (wallet / network / guest caps)
-//   villages   every joined agent sends its first village twice at once         (once per wallet, ever)
+//   villages   every joined agent sends its first village twice at once         (one village per wallet; no draw here)
 //   newcomers  N more wallets from N more addresses compete for the last 6 units (daily count cap, retryAt)
 //   acts       every joined agent sends 8 fee-paid acts at once                 (per wallet 6, per network 15, daily)
 //   restart    the gateway restarts on its state file                           (caps survive, nothing in flight)
 //   rollover   one second before retryAt: still refused; at retryAt: admitted   (retryAt is true)
-//   day2       N new wallets join and place a village                           (daily SOL cap; village still once ever)
+//   day2       N new wallets join and place a village                           (daily SOL cap; no second village for who has one)
 //   soak       everyone reads, acts and joins at random on a running clock, with a 429 storm on the primary RPC in
 //              the middle (reads fall over, sends never do)                     (invariants only)
 //   audit      what clients got, what the RPC was sent and what the book says must agree, per operator day
@@ -231,7 +231,7 @@ export async function runSoak({ agents: n = 18, seed = 4, soakMs = 1500, fixedPo
     eq('rollover.at-retryAt-admitted', onTime.status, 200);
     eq('rollover.a-new-operator-day', day() !== day1.day, true, `${day1.day} → ${day()}`);
 
-    // ---- day 2: the daily SOL cap; a village stays once ever -------------------------------------------------------
+    // ---- day 2: the daily SOL cap; who has a village gets no second one --------------------------------------------
     begin('day2');
     const usedAgain = await send(J[0], ROUTES.village, { body: joinBody(J[0]) });
     eq('day2.village-once-ever-across-days', [usedAgain.status, usedAgain.body?.code, usedAgain.body?.retryAt === undefined].join(), '429,SponsorVillageUsed,true');

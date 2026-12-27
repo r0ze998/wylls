@@ -21,7 +21,7 @@ The caps are **not** re-implemented. `gateway-code.mjs` loads the gateway's own 
 
 | Real code that runs | From |
 |---|---|
-| `JoinSponsorBook` (daily count, daily SOL, per wallet, per network, per guest key; first village once ever; fee-paid acts) | `permutation-gateway/src/frontier/join-sponsor.mjs` |
+| `JoinSponsorBook` (daily count, daily SOL, per wallet, per network, per guest key; one first village per wallet; fee-paid acts) | `permutation-gateway/src/frontier/join-sponsor.mjs` |
 | `RateLimiter`, `addressBucket` (IPv6 by /64), `clientIp` | `permutation-gateway/src/guards.mjs` |
 | `readFallbackFetch`, `readFallbackRpc`, `fallbackLogger`, `redactRpcUrl`, `rpcFallbackProblems`, `PRIMARY_ONLY_READS` | `permutation-gateway/src/frontier/rpc-fallback.mjs` |
 | the per-route limits (`/f/join` 10 then 0.2/s, …) | read from `app.mjs` and `routes/devnet-play.mjs` |
@@ -63,12 +63,12 @@ The harness owns the clock and keeps it frozen in every phase but `soak`, so the
 |---|---|---|
 | reads | every agent bursts 25 reads at a limit of 20 | each network gets exactly 20; the rest are 429 with `Retry-After`; a forged `X-Forwarded-For` buys no new bucket; after the stated wait the read is answered |
 | joins | everyone sends its Join twice at once | one per wallet; 3 of the 4 behind one address; 3 of the 4 in one /64; 1 of the 2 on one device |
-| villages | every joined agent sends its first village twice | once per wallet, the second is `SponsorVillageUsed` |
+| villages | every joined agent sends its first village twice | one village per wallet: the second request is `SponsorVillageUsed` (this mock has no draw, so nobody is left without a village and asks again, `SPONSORED-JOIN-RUNBOOK.md` §2a) |
 | newcomers | N more wallets compete for the last 6 units | exactly 6 admitted, the rest `SponsorDailyCount` with `retryAt` |
 | acts | every joined agent sends 8 fee-paid acts at once | per wallet 6, per network 15, the daily act count; a send whose answer never came is 502 and **stays counted** |
 | restart | the gateway restarts on its state file | the book is read back, repeat requests are still refused, nothing is in flight |
 | rollover | one second before `retryAt`, then at `retryAt` | still refused, then admitted: `retryAt` is true |
-| day2 | N new wallets join and place a village | the daily **SOL** cap stops the villages before the count does; a village stays once ever across days |
+| day2 | N new wallets join and place a village | the daily **SOL** cap stops the villages before the count does; who got a village on day 1 gets no second one |
 | soak | everyone reads, acts and joins at random on a running clock; a 429 storm hits the primary RPC in the middle | no unexpected status; reads fall over to the fallback |
 | audit | three independent tallies are compared per operator day | what clients got = what the primary RPC was sent = what the book says; no cap exceeded; no fallback ever got a send; zero leaks |
 

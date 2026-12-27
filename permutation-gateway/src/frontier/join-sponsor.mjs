@@ -41,11 +41,11 @@
 //
 //   * it is counted in the SAME daily caps: one unit of `dailyCount` and its lamports in `dailyLamports` (a player's
 //     onboarding is then two units: the Join and the first village);
-//   * ONE per wallet and per device guest key, ever (not per day): `state.sponsorVillageDone` keeps the wallet and the guest
-//     key with the day it was asked for; a wallet whose village was lost later places the next one wallet-paid. It is used
-//     when the wallet HAS a village or had one, not when it asked for one (launch lane 2, 2026-12-27): who holds nothing by
-//     the chain's own record, because its draw was lost or its request failed, may ask again, `villageTries` requests in all
-//     (routes/relay.mjs `reserveVillage`). From the second one on their number stands in `state.sponsorVillageTries`;
+//   * ONE VILLAGE per wallet and per device guest key, ever (not per day): `state.sponsorVillageDone` keeps the wallet and the
+//     guest key with the day it was asked for; a wallet whose village was lost later places the next one wallet-paid. It is
+//     used when the wallet HAS a village or had one, not when it asked for one (launch lane 2, 2026-12-27): who holds nothing
+//     by the chain's own record, because its draw was lost or its request failed, may ask again, `villageTries` requests in
+//     all (routes/relay.mjs `reserveVillage`). From the second one on their number stands in `state.sponsorVillageTries`;
 //   * per day at most `perIp` first villages per client network (its own count, beside the Joins').
 //
 // launch lane 2 (2026-12-25): FAIR SHARES (`limits.shares`; on in the relay's configuration, --sponsor-fair-shares off = the caps
@@ -187,7 +187,7 @@ export function sponsorJoinLimits(cfg) {
         perWallet: cfg.sponsorMarchesPerWallet ?? SPONSOR_MARCHES_DEFAULTS.perWallet,
       }) } : {}),
     }) } : {}),
-    // item25-1-village: the first village too, one per wallet / guest key, in the same daily caps (absent when off)
+    // item25-1-village: the first village too, in the same daily caps, until the wallet has had one: `villageTries` requests for it in all (absent when off)
     ...(cfg.sponsorFirstVillage ? { firstVillage: true, villageTries: cfg.sponsorVillageTries ?? SPONSOR_VILLAGE_TRIES } : {}),
     // launch lane 2: on in the relay's own configuration (config.mjs), absent for a caller that does not ask for them
     ...(cfg.sponsorFairShares ? { shares: Object.freeze({ from: cfg.sponsorSharesFrom ?? SPONSOR_SHARES_DEFAULTS.from, perNetwork: cfg.sponsorSharesPerNetwork ?? SPONSOR_SHARES_DEFAULTS.perNetwork }) } : {}),
@@ -328,7 +328,7 @@ function remembered(state) {
 }
 
 const short = k => (typeof k === 'string' && k.length > 12 ? `${k.slice(0, 4)}…${k.slice(-4)}` : String(k));
-/** In flight, per kind: the Joins' per-key maps, and the first villages' (wallets / guests: once ever; ips: per day). */
+/** In flight, per kind: the Joins' per-key maps, and the first villages' (wallets / guests: one at a time; ips: per day). */
 const emptyHeld = day => ({ count: 0, lamports: 0, wallets: new Map(), ips: new Map(), guests: new Map(),
   village: { wallets: new Map(), ips: new Map(), guests: new Map() }, groups: new Map(), rooms: new Map(), day });
 const emptyHeldActs = day => ({ count: 0, lamports: 0, wallets: new Map(), ips: new Map(), groups: new Map(), day, marches: 0, marchLamports: 0, marchWallets: new Map() });

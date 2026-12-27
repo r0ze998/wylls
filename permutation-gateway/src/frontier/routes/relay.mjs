@@ -12,9 +12,9 @@ import { profileForSeason } from '../../../client/src/frontier/profile.mjs';
 //                   per-guest-key limits, join-sponsor.mjs; without it a live cluster's public listener pays for none)
 //   GET  /f/sponsor/join                            {on, day, resetsAt, available, retryAt?, requireGuest, firstVillage?} | {on: false}
 //   (item25-1-village: with --sponsor-first-village too, POST /f/relay's PlaceHome / FileTicket of a Citizen that has no
-//    holding yet — the player's FIRST village — goes through the same book: one per wallet and per guest key, in the
-//    same daily caps; body {tx, guest?, guestSig?}. Who holds nothing of what was asked for may ask again, a few times in
-//    all: reserveVillage. Any other village keeps the ordinary path, as before.)
+//    holding yet — the player's FIRST village — goes through the same book, in the same daily caps, until the wallet has
+//    had one; body {tx, guest?, guestSig?}. Who holds nothing of what was asked for (a lost draw, a failed request) may ask
+//    again, a few times in all: reserveVillage. Any other village keeps the ordinary path, as before.)
 //
 // Order of checks (each refusal costs nobody anything): exact parse → shape
 // allowlist (sdk shapes.mjs: prefix, CU price 0, L(kind), accounts, signers;
@@ -715,7 +715,7 @@ const RECORD_RETRY_SECS = 5;
  * item25-1-village: the player's FIRST village, when this relay sponsors it — `{citizen, wallet}` for a PlaceHome or
  * FileTicket (not wrapped: an NFT resident's keeps the ordinary path) whose Citizen is this season's canonical Citizen of
  * its stored wallet and holds no village yet (HOLDINGS_N 0); else null (the ordinary path, as before). The wallet read
- * from the chain — not the signing key, which may be a session key — is what "once per wallet" counts.
+ * from the chain — not the signing key, which may be a session key — is the one whose village and requests are counted.
  * A record that could not be read, or is not there yet (a node that has not seen the Join), says neither: the ordinary path
  * pays no rent and would refuse an honest newcomer for good, as a wrong transaction. So "try again"; nothing is held or sent.
  */

@@ -16,7 +16,7 @@ import { FILE_TICKET_TAG, JOIN_TAG, PLACE_HOME_TAG, relayLoadedLimit, shapeMessa
 import { FrontierAddresses } from '../client/src/frontier/addresses.mjs';
 import { toBase64 } from '../client/src/bytes.mjs';
 import { wireTransaction } from '../client/src/solana-tx.mjs';
-import { createDevnetPlayAct } from '../src/frontier/devnet-play-act.mjs';
+import { createDevnetPlayAct, DEVNET_ACT_INFO_SCHEMA } from '../src/frontier/devnet-play-act.mjs';
 import { devnetPlayOf } from '../../permutation-server/web/frontier/fdevnetplay.mjs';
 import { failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
@@ -408,6 +408,20 @@ test('the page reads sponsoredVillage from the gateway info: only with the spons
   assert.equal(devnetPlayOf(older, pinned).sponsoredVillage, false, 'a gateway from before this change: wallet-paid village');
   assert.equal(devnetPlayOf({ ...older, first_village: { sponsored: 1 } }, pinned).sponsoredVillage, false);
   assert.equal(devnetPlayOf({ ...older, join: { sponsored: false }, first_village: { sponsored: true } }, pinned).sponsoredVillage, false, 'never without the sponsored Join');
+});
+
+test('the gateway\'s public answer says how many requests for the first village it pays for in all: three, or what --sponsor-village-tries says; no number when it pays for none', async () => {
+  const PLAY = ['--cluster', 'devnet', '--rpc', cfg.rpc, '--public-proxy', 'xff', '--program', PROGRAM, '--season', SEASON_ID, '--devnet-play', '--devnet-play-ruleset-hash', HASH];
+  const JOINS = [...PLAY, '--sponsor-join', '--sponsor-join-daily-count', '60', '--sponsor-join-daily-sol', '0.3'], PAYS = [...JOINS, '--sponsor-first-village'];
+  // (asked as the page asks: from the gateway's start options to the answer of POST /f/devnet-play/act/context)
+  const says = async options => (await createDevnetPlayAct({ cfg: options, rpc: noRpc }).context({ schema: DEVNET_ACT_INFO_SCHEMA })).first_village;
+  for (const [flags, tries] of [[[], 3], [['--sponsor-village-tries', '5'], 5], [['--sponsor-village-tries', '1'], 1]]) {
+    const options = loadFrontierConfig([...PAYS, ...flags], {});
+    assert.deepEqual(await says(options), { sponsored: true, route: 'POST /f/relay', tries }, flags.join(' '));
+    assert.equal(sponsorJoinLimits(options).villageTries, tries, 'and that is the number its book goes by');
+  }
+  for (const flags of [PLAY, JOINS]) assert.deepEqual(await says(loadFrontierConfig(flags, {})), { sponsored: false, route: 'act' });
+  assert.deepEqual(await says({ ...cfg, sponsorFirstVillage: true, sponsorVillageTries: 5 }), { sponsored: false, route: 'act' }, 'never without the sponsored Join');
 });
 
 test('every refusal of the first village has its own Japanese and English text; "already used" and the day\'s caps offer the wallet-paid press', () => {

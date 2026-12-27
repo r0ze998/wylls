@@ -121,7 +121,7 @@ export const FRONTIER_DEFAULTS = Object.freeze({
   sponsorJoinPerGuest: null,
   sponsorJoinRequireGuest: false,
   sponsorJoinDayOffsetMinutes: null,
-  /** item25-1-village: the player's first village too, one per wallet / guest key, in the same daily caps. Needs --sponsor-join. */
+  /** item25-1-village: the player's first village too, in the same daily caps, until the wallet has had one. Needs --sponsor-join. */
   sponsorFirstVillage: false,
   /** launch lane 2: how many requests for it are paid for in all while the wallet holds nothing (null: join-sponsor.mjs; 1: only the first). */
   sponsorVillageTries: null,

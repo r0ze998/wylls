@@ -348,7 +348,7 @@ test('metrics and the page\'s view: first villages counted, no addresses; devnet
   assert.deepEqual(pub.json.firstVillage, { on: true, available: true });
   const cfg = { cluster: 'devnet', rpc: 'https://rpc.devnet.example', programId: PROGRAM, seasonId: String(SEASON_ID), devnetPlay: true, devnetPlayRulesetHash: 'c3'.repeat(32) };
   const info = createDevnetPlayAct({ cfg: { ...cfg, sponsorJoin: true, sponsorFirstVillage: true }, rpc: async () => { throw new Error('no rpc'); } }).info();
-  assert.deepEqual(info.first_village, { sponsored: true, route: 'POST /f/relay' });
+  assert.deepEqual(info.first_village, { sponsored: true, route: 'POST /f/relay', tries: 3 });
   assert.deepEqual(createDevnetPlayAct({ cfg: { ...cfg, sponsorFirstVillage: true }, rpc: async () => { throw new Error('no rpc'); } }).info().first_village, { sponsored: false, route: 'act' });
   void DEVNET_ACT_INFO_SCHEMA;
 });
