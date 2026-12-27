@@ -186,6 +186,33 @@ test('Safari signs the same order differently each time: only the signature diff
   assert.equal(digest({ status: 200, body: { ok: true, track: 'live-1' } }), 'd0a54358');
 });
 
+test('read again, or put away, while the saved game is being made again (or before that has begun): the save stays the same game; a page\'s own section kept in that moment too', async () => {
+  const world = (at = () => {}) => ({ turns: [], seen() { at('seen'); }, async relay(m, p, body) { this.turns.push(body.turn); at(body.turn); return { status: 200, body: { ok: true } }; } });
+  const ls = memStorage(), A = handClock(), one = world(), rec = createRecorder({ storage: ls, worldId: 'w', clock: A.c, key: WAR_SAVE_KEY });
+  A.move(300); rec.seen(one);
+  for (const turn of [1, 2, 3, 4]) { A.move(12_000); await rec.post('POST', '/gw/f/relay', JSON.stringify({ turn }), () => one.relay('POST', '/gw/f/relay', { turn })); }
+  A.move(7_000); rec.write();   // (played on without an order: this time is the game's too)
+  const first = readSave(ls, 'w', WAR_SAVE_KEY).save;
+  assert.deepEqual([first.w, first.events.length], [55_300, 5]);
+  /** What the next load would find: the same inputs, up to the same moment of the war. */
+  const same = what => { const x = readSave(ls, 'w', WAR_SAVE_KEY); assert.equal(x.status, 'resume', what); assert.deepEqual([x.save.w, x.save.events], [first.w, first.events], what); return x.save; };
+  // the next load: a write before anything was made again (the page is only being read), then one at every input
+  const B = handClock(), again = createRecorder({ storage: ls, worldId: 'w', clock: B.c, from: first, key: WAR_SAVE_KEY });
+  B.move(40); assert.equal(again.write(), true); same('put away before the first input');
+  assert.equal(again.setSection('talk', { v: 1, line: 3 }), true); same('a section kept before the first input');
+  const seen = [], two = world(at => { again.write(); same(`put away at input ${at}`); again.setSection('talk', { v: 1, line: at }); same(`a section kept at input ${at}`); seen.push(at); });
+  await replay(two, first, B.c);
+  assert.deepEqual(seen, ['seen', 1, 2, 3, 4], 'all of the game was made again under these writes');
+  assert.equal(B.c.wall(), first.w, 'and its clock stands where it stood');
+  // the load after a page put away half-way makes the whole game again, the section with it
+  const third = world(), C = handClock(); await replay(third, same('after them all'), C.c);
+  assert.deepEqual(third.turns, [1, 2, 3, 4]);
+  assert.deepEqual(readSave(ls, 'w', WAR_SAVE_KEY).save.sections, { talk: { v: 1, line: 4 } });
+  // and from there the clock runs on in the save as ever
+  B.move(2_500); again.write();
+  assert.equal(readSave(ls, 'w', WAR_SAVE_KEY).save.w, first.w + 2_500);
+});
+
 test('the demo boot: reads answered only after the replay; every POST through the recorder; Start over asks first; no Ed25519 → a keyless world', () => {
   const boot = src('../demo/src/boot.mjs');
   assert.match(boot, /const createLive = opts => makeLive\(\{ \.\.\.opts, wall: CLOCK\.wall, \.\.\.\(NO_KEYS \? \{ keyless: true \} : \{\}\) \}\);/);
