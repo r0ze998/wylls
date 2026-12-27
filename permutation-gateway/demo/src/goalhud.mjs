@@ -1700,14 +1700,14 @@ export function castleRows(m, t = T(), composing = false, alertAt = new Map(), n
  * session of record `g` that chose a nation and that the previous record `prev` did not have — also the one the result
  * comes from (goalAlerts tells nothing once the record has a result; rec-winpaths: the deciding council had no on-screen
  * moment, only a line on the card, and the Victory screen 2 turns later). `prev` null (a reload), another world or player:
- * none — what happened before is not news. Pure. → `[{key, nation, k, need, bell, next, mine}]`, oldest first (`next`: the next council's turn).
+ * none — what happened before is not news. Pure. → `[{key, nation, k, need, bell, next, per, mine}]`, oldest first (`next`: the next council's turn; `per`: the favour one vote costs).
  */
 export function councilBanners(prev, g) {
   if (!g?.diplomacy?.rules || !prev?.diplomacy || g.posted === null || g.posted === undefined || prev.posted !== g.posted || prev.player !== g.player) return [];
-  const seen = new Set((prev.diplomacy.sessions ?? []).map(x => x.bell)), need = g.diplomacy.rules.needStreak;
+  const seen = new Set((prev.diplomacy.sessions ?? []).map(x => x.bell)), { needStreak: need, sessionEvery, favourPerVote: per } = g.diplomacy.rules;
   return (g.diplomacy.sessions ?? []).filter(x => !seen.has(x.bell) && Number.isInteger(x.chosen))
     .sort((a, b) => a.bell - b.bell)
-    .map(x => ({ key: `cb:${x.bell}`, nation: x.chosen, k: Number.isInteger(x.streak) ? x.streak : 1, need, bell: x.bell, next: x.bell + g.diplomacy.rules.sessionEvery, mine: x.chosen === g.player, ...((Number.isInteger(x.streak) ? x.streak : 1) < need && lastCouncil(g, x.bell) ? { last: true } : {}) }));
+    .map(x => ({ key: `cb:${x.bell}`, nation: x.chosen, k: Number.isInteger(x.streak) ? x.streak : 1, need, bell: x.bell, next: x.bell + sessionEvery, per, mine: x.chosen === g.player, ...((Number.isInteger(x.streak) ? x.streak : 1) < need && lastCouncil(g, x.bell) ? { last: true } : {}) }));
 }
 /**
  * (fix-lp81, loop-play81 LP81-1; owner 07:30 item 16 = Q-LP77-2 ★a, Q-LP81-1 ★a) A phone's banner for every session of
@@ -1873,7 +1873,7 @@ export function goalAlerts(prev, g, attacked = [], { canMarch = false } = {}) {
   }
   // (item ㉑ diplomacy: a council session — a rival chosen (a warning), the player's nation chosen (a success))
   if (g.diplomacy && prev.diplomacy && g.diplomacy.rules) {
-    const seen = new Set((prev.diplomacy.sessions ?? []).map(x => x.bell)), need = g.diplomacy.rules.needStreak;
+    const seen = new Set((prev.diplomacy.sessions ?? []).map(x => x.bell)), { needStreak: need, sessionEvery, favourPerVote: per } = g.diplomacy.rules;
     const all = g.diplomacy.sessions ?? [];
     for (const [i, x] of all.entries()) {
       if (seen.has(x.bell)) continue;
@@ -1885,7 +1885,7 @@ export function goalAlerts(prev, g, attacked = [], { canMarch = false } = {}) {
       if (x.chosen === null || x.chosen === undefined) continue;
       // (lane6: chosen by the war's last council, short of the need: "chosen once more, it wins" can no longer happen)
       const last = x.streak < need && lastCouncil(g, x.bell) ? { last: true } : {};
-      out.push(x.chosen === g.player ? { key: `dipC:${x.bell}`, kind: 'dipChosen', bell: x.bell, k: x.streak, need, castle: null, ...last } : { key: `dipR:${x.bell}`, kind: 'dipRival', nation: x.chosen, bell: x.bell, next: x.bell + g.diplomacy.rules.sessionEvery, k: x.streak, need, castle: null, ...last });
+      out.push(x.chosen === g.player ? { key: `dipC:${x.bell}`, kind: 'dipChosen', bell: x.bell, k: x.streak, need, castle: null, ...last } : { key: `dipR:${x.bell}`, kind: 'dipRival', nation: x.chosen, bell: x.bell, next: x.bell + sessionEvery, per, k: x.streak, need, castle: null, ...last });
     }
   }
   // (fix-loop47, loop-play47 nit-2: the result comes a few turns after the turn a path is reached — the judge runs after

@@ -96,7 +96,7 @@ test('Q-RWP-3 (a) councilBanners: every new session that chose a nation — also
   const s1 = { bell: 100, chosen: 0, streak: 1, total: [4, 0, 1, 0, 0, 0] }, s2 = { bell: 110, chosen: 0, streak: 2, total: [4, 0, 1, 0, 0, 0] };
   const sN = { bell: 120, chosen: null, streak: 0, total: [1, 1, 1, 1, 1, 1] }, sR = { bell: 130, chosen: 3, streak: 1, total: [0, 0, 0, 4, 0, 0] };
   const prev = record({ extra: { diplomacy: dip([s1]) } });
-  assert.deepEqual(councilBanners(prev, record({ extra: { diplomacy: dip([s1, s2]) } })), [{ key: 'cb:110', nation: 0, k: 2, need: 2, bell: 110, next: 110 + rules.sessionEvery, mine: true }]);
+  assert.deepEqual(councilBanners(prev, record({ extra: { diplomacy: dip([s1, s2]) } })), [{ key: 'cb:110', nation: 0, k: 2, need: 2, bell: 110, next: 110 + rules.sessionEvery, per: rules.favourPerVote, mine: true }]);
   const withResult = record({ result: { state: 'won', bell: 110, nations: [0], paths: [{ path: 'diplomacy', nations: [0] }] }, extra: { diplomacy: dip([s1, s2]) } });
   assert.equal(councilBanners(prev, withResult).length, 1, 'the deciding council is shown even when the result came in the same look');
   assert.deepEqual(councilBanners(record({ extra: { diplomacy: dip([s1, s2]) } }), record({ extra: { diplomacy: dip([s1, s2, sN, sR]) } })).map(b => [b.bell, b.nation, b.mine]), [[130, 3, false]], 'a council that chose nobody: no banner');

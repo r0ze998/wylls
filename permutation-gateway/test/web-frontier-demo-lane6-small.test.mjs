@@ -4,9 +4,10 @@
 //   2  the same button pressed again while its card stood open threw away the kind and the number chosen on it;
 //   3  the relations card (and the pact card, by the guide's own button) lay over the card a press opened;
 //   4  a claim planted on the marker when the war ends before the hold was told to be held for 40 turns, "to win";
-//   5  the council's warning named neither the next council nor the place to vote against; the council that completes the streak was
-//      told as "chosen once more, it wins";
-//   6  a pact offer is gone after three turns and the button did not say so; near turn 60 nothing said that every pact ends; the end of
+//   5  the council's warning named neither the next council nor the place to vote against, nor (verify 2026-12-28) what that vote
+//      costs — its button is on the card only while the favour pays for it; the council that completes the streak was told as "chosen
+//      once more, it wins";
+//   6  a pact offer is gone after three turns, or on turn 60, and the button did not say so; near turn 60 nothing said that every pact ends; the end of
 //      an old offer was told beside the pact made since;
 //   7  the harvest button showed what the stores count already as "+144";
 //   8  where the page sends nothing by itself (devnet), the guide said that it creates a key and sends the request for a village.
@@ -26,6 +27,7 @@ import { warWorldOptions } from '../mcp/headless-match.mjs';
 import { PAGE_HOMES } from '../demo/goal-playtest.mjs';
 import { outOfReach } from '../screens/demowar.mjs';
 import * as PA from '../screens/demopact.mjs';
+import { DEMO_DIPLOMACY } from '../screens/demodiplo.mjs';
 import * as GOAL from '../demo/src/goalhud.mjs';
 import { lateWords } from '../demo/src/goalwords-late.mjs';
 import * as NEXT from '../demo/src/nextbtn.mjs';
@@ -229,19 +231,19 @@ test('in a real war: an army of the player\'s reaches the marker on turn 30, and
 });
 
 // ------------------------------------------------------------------ 5: the council
-const council = (sessions, T, rules = {}) => ({ posted: 100, player: 0, turn: 100 + T, need: 3, castles: [], progress: [], war: { left: 75 - T, rules: { matchBells: 75 } },
-  diplomacy: { rules: { needStreak: 2, needVotes: 3, sessionEvery: 20, firstSession: 25, ...rules }, start: 100, sessions, nextSession: 165, streak: null } });
+const council = (sessions, T, rules = {}, more = {}) => ({ posted: 100, player: 0, turn: 100 + T, need: 3, castles: [], progress: [], war: { left: 75 - T, rules: { matchBells: 75 } },
+  diplomacy: { rules: { ...DEMO_DIPLOMACY, needStreak: 2, needVotes: 3, sessionEvery: 20, firstSession: 25, ...rules }, start: 100, sessions, nextSession: 165, streak: null, favour: [0, 0, 0, 0, 0, 0], ...more } });
 const session = (T, chosen, streak) => ({ bell: 100 + T, chosen, streak, total: [0, 0, 0, 0, 0, 0] });
 
 test('a rival chosen by the council: the notice and the banner name the next council\'s turn and where to vote against; the player\'s own names the turn', () => {
   setMatch({ posted: 100, of: 75 });
   const before = council([], 44), g = council([session(45, 4, 1)], 46), [a] = GOAL.goalAlerts(before, g), said = words(a);
-  assert.equal(said.en, 'Warning: the world council chose Ember (1/2). Chosen once more at the next council (turn 65), it wins. Win its voters over, or vote against it in the goal card, under Diplomacy.');
-  assert.equal(said.ja, '警告：世界会議がエンバーを選びました（1/2）。次の会議（ターン 65）でもう1回選ばれるとエンバーの勝ちです。エンバーに票を入れる国を味方につけるか、目標カードの「外交」で反対票を入れましょう。');
+  assert.equal(said.en, 'Warning: the world council chose Ember (1/2). Chosen once more at the next council (turn 65), it wins. Win its voters over, or vote against it in the goal card, under Diplomacy (it takes 20 favour).');
+  assert.equal(said.ja, '警告：世界会議がエンバーを選びました（1/2）。次の会議（ターン 65）でもう1回選ばれるとエンバーの勝ちです。エンバーに票を入れる国を味方につけるか、目標カードの「外交」で反対票を入れましょう（名声20が要ります）。');
   assert.equal(GOAL.WARNING(a), true);
   const banner = (b, l) => inLang(l, () => plain(GOAL.councilBannerHtml(b, GOAL.TEXT[l]))), [b] = GOAL.councilBanners(before, g);
-  assert.match(banner(b, 'en'), /Ember chosen \(1\/2\) Chosen once more at the next council \(turn 65\), Ember wins\. Vote against it in the goal card, under Diplomacy\.$/);
-  assert.match(banner(b, 'ja'), /（1\/2） ?次の会議（ターン 65）でもう1回選ばれるとエンバーの勝ちです。反対票は、目標カードの「外交」で。$/);
+  assert.match(banner(b, 'en'), /Ember chosen \(1\/2\) Chosen once more at the next council \(turn 65\), Ember wins\. Vote against it in the goal card, under Diplomacy \(20 favour\)\.$/);
+  assert.match(banner(b, 'ja'), /（1\/2） ?ターン 65 の会議でもう1回選ばれるとエンバーの勝ち。反対票は目標の「外交」で（名声20）。$/);
   const [mine] = GOAL.councilBanners(before, council([session(45, 0, 1)], 46));
   assert.match(banner(mine, 'en'), /\(1\/2\) Chosen once more at the next council \(turn 65\), you win\.$/); assert.match(banner(mine, 'ja'), /次の会議（ターン 65）でもう1回選ばれると勝ちです。$/);
   // (where a nation must be chosen three times, one more is not enough)
@@ -249,6 +251,18 @@ test('a rival chosen by the council: the notice and the banner name the next cou
   assert.match(banner(GOAL.councilBanners(was, is)[0], 'en'), /\(1\/3\) Chosen 2 times more in a row, Ember wins\.$/); assert.equal(words(GOAL.goalAlerts(was, is)[0]).en, 'Warning: the world council chose Ember (1/3). Chosen 2 times more in a row, Ember wins.');
   // where it is: the part of the goal card with the button "1 vote against …"
   for (const [l, head] of [['en', 'Diplomacy'], ['ja', '外交']]) assert.ok(GOAL.TEXT[l].dipTitle.startsWith(head)); assert.match(src('../demo/src/goalhud.mjs'), /data-dg="counter" data-n=/);
+});
+
+test('the vote against the chosen nation: its price is said whether the favour pays for it or not — the rule\'s own number, the one on the card\'s button', () => {
+  setMatch({ posted: 100, of: 75 });
+  for (const [favour, per, pays] of [[0, 20, false], [19, 20, false], [20, 20, true], [47, 20, true], [24, 25, false]]) for (const l of ['en', 'ja']) inLang(l, () => {
+    const rules = { favourPerVote: per }, before = council([], 44, rules), g = council([session(45, 4, 1)], 46, rules, { favour: [favour, 0, 0, 0, 0, 0], streak: { nation: 4, count: 1 } });
+    const at = `${l}: ${favour} favour, a vote costs ${per}`, [a] = GOAL.goalAlerts(before, g), [b] = GOAL.councilBanners(before, g), card = GOAL.diplomacyRows(GOAL.diplomacyModel(g), GOAL.TEXT[l]);
+    assert.ok(words(a)[l].endsWith({ en: `under Diplomacy (it takes ${per} favour).`, ja: `反対票を入れましょう（名声${per}が要ります）。` }[l]), at);
+    assert.ok(plain(GOAL.councilBannerHtml(b, GOAL.TEXT[l])).endsWith({ en: `under Diplomacy (${per} favour).`, ja: `反対票は目標の「外交」で（名声${per}）。` }[l]), at);
+    // the card itself: the button for that vote only while the favour pays for it, with the same price
+    assert.equal(card.includes('data-dg="counter"'), pays, at); assert.equal(plain(card).includes({ en: `1 vote against Ember (${per} favour)`, ja: `エンバーに反対1票（名声${per}）` }[l]), pays, at);
+  });
 });
 
 test('the council that completes the streak has decided: no "once more", no next council; the war\'s last council as before', () => {
@@ -274,6 +288,18 @@ test('a pact offer says on the button how long it stands, in the two lines a pho
   const said = b => NEXT.nextSteps({ ...PLAY, turn: b, posted: 100, castles: [], pact: PA.pactRecord(st, b, 0) }, { joined: true, holdings: 1, stage: 'final', items: [], name: n => NAMES[n] }).filter(s => s.sub === 'offer').map(s => s.label.en);
   assert.deepEqual([120, 121, 122, 123].map(said), [['Ally with Ember? (3 turns left)'], ['Ally with Ember? (2 turns left)'], ['Ally with Ember? (1 turn left)'], []]);
   assert.equal(NEXT.NEXT_TEXT.en.pact('Ember'), 'Ally with Ember?');
+});
+
+test('an offer made shortly before every pact ends: the button counts to the turn the offer is really gone — an alliance, a truce, a joint attack', () => {
+  const asks = (st, b) => NEXT.nextSteps({ ...PLAY, turn: b, posted: 100, castles: [], pact: PA.pactRecord(st, b, 0) }, { joined: true, holdings: 1, stage: 'final', items: [], name: n => NAMES[n] }).filter(s => s.sub === 'offer').map(s => s.label);
+  for (const kind of ['ally', 'truce', 'joint']) for (let T = 54; T < 60; T++) {
+    const st = pacts(), yes = o => { assert.equal(o.ok, true, `${kind} at ${T}: ${o.code}`); return o.offer.id; };
+    if (kind === 'joint') { assert.equal(PA.answer(st, { id: yes(PA.offer(st, { from: 2, to: 0, kind: 'ally', bell: 145, share: 35 })), by: 0, yes: true, bell: 145 }).ok, true); for (let b = 146; b <= 100 + T; b++) PA.step(st, b); }
+    yes(PA.offer(st, { from: 2, to: 0, kind, bell: 100 + T, share: 35, castle: 4, arrive: 100 + T + 8 }));
+    const said = []; let b = 100 + T; for (let l; (l = asks(st, b)).length; PA.step(st, ++b)) said.push(l[0]);
+    assert.equal(said.length, Math.min(3, 60 - T), `${kind} at ${T}: the turns it stood`);
+    for (const [i, l] of said.entries()) { const k = said.length - i; assert.ok(l.en.endsWith(`? (${k} turn${k === 1 ? '' : 's'} left)`) && l.ja.endsWith(`？（あと${k}ターン）`), `${kind} of turn ${T}, on turn ${T + i}: ${l.en} ${l.ja}`); }
+  }
 });
 
 const PLAY = { posted: 100, player: 0, result: null };

@@ -35,7 +35,7 @@
 // NextTurnAction, the first whose condition holds names the button); freeciv-web's "Turn done" button (one fixed control,
 // no list). Taken: Unciv's shape — an ordered list of (condition, label, action) read every refresh, the first one shown —
 // with Civ's "N more" and a list on a long press. Not taken: the end-turn press itself — turns here pass by themselves.
-import { pactCardModel, TEXT as PACT_TEXT } from './warpact-hud.mjs';
+import { pactCardModel, pactsEndIn, TEXT as PACT_TEXT } from './warpact-hud.mjs';
 import { threatRows } from './warvisuals.mjs';
 import { pinOf } from './guesspin.mjs';
 import { pathFxChunk } from './pathfx-load.mjs';
@@ -231,7 +231,9 @@ export function nextSteps(g, page = {}) {
 
   // ---- urgent: a pact offer (and an alliance asking to be extended) / the exile vote / a betrayal or a threat
   if (rec && int(me)) {
-    for (const o of (rec.offers ?? []).filter(x => x.to === me)) add('urgent', { id: `offer:${o.id}`, sub: 'offer', nation: o.from, label: both(l => (int(o.left) ? words(l).offer(name(o.from), o.kind, o.left) : PACT_TEXT[l].offerIn(name(o.from), o.kind))), target: { camera: seatOf(g, o.from), card: 'strip' }, open: { do: 'focus', sel: `#demo-goal [data-wp="accept"][data-wp-offer="${o.id}"]` } });
+    // (verify 2026-12-28: an open offer ends with every pact on turn 60 — on turns 58 and 59 the button still said "3 turns left")
+    const end = pactsEndIn(rec, bell) ?? Infinity;
+    for (const o of (rec.offers ?? []).filter(x => x.to === me)) add('urgent', { id: `offer:${o.id}`, sub: 'offer', nation: o.from, label: both(l => (int(o.left) ? words(l).offer(name(o.from), o.kind, Math.min(o.left, end)) : PACT_TEXT[l].offerIn(name(o.from), o.kind))), target: { camera: seatOf(g, o.from), card: 'strip' }, open: { do: 'focus', sel: `#demo-goal [data-wp="accept"][data-wp-offer="${o.id}"]` } });
     // (as the strip asks it: stripRowHtml's "Extend?" line)
     for (const p of (rec.pacts ?? []).filter(x => (x.a === me || x.b === me) && x.kind === 'ally' && x.left <= (rec.rules?.extendAsk ?? 3) && !(x.extend ?? []).includes(me) && x.end - (rec.posted ?? 0) < rec.lastBell)) {
       const n = p.a === me ? p.b : p.a;
