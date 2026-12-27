@@ -121,10 +121,14 @@ export function createClock(realNow = () => Date.now()) {
   };
 }
 
-/** A short digest of an answer (FNV-1a over its JSON; BigInts as text). */
+/**
+ * A short digest of an answer (FNV-1a over its JSON; BigInts as text). Of the relay's `signature` only that there is one:
+ * Safari's engine signs the same bytes differently each time, so its replay never gave the saved answer again and every
+ * reload lost the game (2026-12-28). It names the sent order and is no part of the world.
+ */
 export function digest(value) {
   let text;
-  try { text = JSON.stringify(value ?? null, (_, x) => (typeof x === 'bigint' ? `${x}n` : x instanceof Uint8Array ? Array.from(x) : x)); } catch { text = 'unjsonable'; }
+  try { text = JSON.stringify(value ?? null, (k, x) => (k === 'signature' && x ? 1 : typeof x === 'bigint' ? `${x}n` : x instanceof Uint8Array ? Array.from(x) : x)); } catch { text = 'unjsonable'; }
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
   return h.toString(16).padStart(8, '0');

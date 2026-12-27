@@ -166,6 +166,26 @@ test('replay: the sample world made again from its save is the same world at the
   await assert.rejects(replay(await sampleWorld(C.c.wall), bad, C.c), e => e instanceof ReplayMismatch && e.code === 'ReplayMismatch');
 });
 
+test('Safari signs the same order differently each time: only the signature differs → the saved game goes on; any other difference, or no signature → it stops as before', async () => {
+  // a world whose relay answers as the sample world's does: `{ok, signature}`, the signature another one at every call
+  let n = 0;
+  const world = (over = () => ({})) => ({ turns: [], seen() {}, async relay(m, p, body) { this.turns.push(body.turn); return { status: 200, body: { ok: true, signature: `sig-${++n}`, slot: 7n, bytes: new Uint8Array([1, 2]), ...over(body) } }; } });
+  const ls = memStorage(), A = handClock(), one = world(), rec = createRecorder({ storage: ls, worldId: 'w', clock: A.c });
+  rec.seen(one);
+  const said = [];
+  for (const turn of [1, 2, 3]) { A.move(12_000); said.push((await rec.post('POST', '/gw/f/relay', JSON.stringify({ turn }), () => one.relay('POST', '/gw/f/relay', { turn }))).body.signature); }
+  assert.deepEqual(said, ['sig-1', 'sig-2', 'sig-3'], 'the page is given the signature itself');
+  const save = readSave(ls, 'w').save, again = async (over, times = 1) => { let w; for (let i = 0; i < times; i++) { w = world(over); await replay(w, save, handClock().c); } return w.turns; };
+  assert.deepEqual(await again(undefined, 2), [1, 2, 3], 'read again, and once more: every order is taken again');
+  assert.equal(n, 9, 'each time under other signatures');
+  // the second order's answer differs in one letter, one number, one byte, one more word, or the relay signed nothing
+  for (const [what, body] of [['a refusal', { ok: false, code: 'Insufficient' }], ['one letter', { ok: true, note: 'a' }], ['one number', { slot: 8n }], ['one byte', { bytes: new Uint8Array([1, 3]) }], ['no signature', { signature: undefined }], ['an empty one', { signature: '' }], ['a null one', { signature: null }]]) {
+    await assert.rejects(again(b => (b.turn === 2 ? body : {})), e => e instanceof ReplayMismatch && e.index === 2, what);
+  }
+  // an answer that carries no signature is digested as ever (the AI seat's saved matches: screens/warport.mjs)
+  assert.equal(digest({ status: 200, body: { ok: true, track: 'live-1' } }), 'd0a54358');
+});
+
 test('the demo boot: reads answered only after the replay; every POST through the recorder; Start over asks first; no Ed25519 → a keyless world', () => {
   const boot = src('../demo/src/boot.mjs');
   assert.match(boot, /const createLive = opts => makeLive\(\{ \.\.\.opts, wall: CLOCK\.wall, \.\.\.\(NO_KEYS \? \{ keyless: true \} : \{\}\) \}\);/);
