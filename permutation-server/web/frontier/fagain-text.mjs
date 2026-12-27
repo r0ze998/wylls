@@ -191,7 +191,7 @@ function toButton() {
 
 /**
  * The card of somebody whose request ended without a village (screens/join.mjs renderInstantPlacing): its heading, what happened and how
- * it goes on, its button, and what that does when it is no request; null: the card as it always was. The record keeps the places a
+ * it goes on, its button, and what that does where it is to be the only one; null: the card as it always was. The record keeps the places a
  * request named when it is over, so this is known after a reload and on another device too. Said only while the next press can bring
  * a village; how many free requests are left the gateway does not say, so no more is promised than its number in all.
  * (And of somebody whose nation has no free land now, asked for before or not: what is waited for, and that the button looks for it at once.)

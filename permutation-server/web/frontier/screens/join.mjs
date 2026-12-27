@@ -476,8 +476,8 @@ function renderInstantPlacing(FS) {
         : L`辺境の村の申し込みを送りました（ターン ${fmtNum(at)}、${fmtNum(gone)} ターン前）。世界の進行役がターンの終わりに決めます。マシンの負荷が高いと数十ターン（×60 で数分）かかることがあります。このページは待ち続けます。押し直す必要はありません。`;
     },
   };
-  // (launch-lane3, 2026-12-27: after a lost draw, where the operator pays for another request: what happened, and the press that asks again;
-  //  with none left, `other` press)
+  // (launch-lane3, 2026-12-27: after a lost draw, and where the nation has no land for a village now: what happened, and the press that asks
+  //  again. `other`: that button stands alone, and this is what it does: a practice battle, with no request left)
   const [name, lost, start, other] = againTexts.drawLost?.(FS) ?? [L`最初の村を置いています`, '', L`村を築いて始める`];
   const title = busy ? L`村を準備しています…` : name;
   return html`<section class="vcard wait-card" aria-labelledby="join-sites" aria-busy="${busy ? 'true' : 'false'}">
