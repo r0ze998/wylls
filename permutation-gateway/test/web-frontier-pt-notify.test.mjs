@@ -10,7 +10,12 @@ import * as notify from '../../permutation-server/web/frontier/hud/notify.mjs';
 import * as cal from '../../permutation-server/web/frontier/hud/calendar.mjs';
 import { hostId } from '../../permutation-server/web/frontier/faddr.mjs';
 import { BELL_SECS } from '../../permutation-server/web/frontier/clock.mjs';
-import { setTermsPace } from '../../permutation-server/web/frontier/seasonterms.mjs';
+import { setTermsPace, turnsLine } from '../../permutation-server/web/frontier/seasonterms.mjs';
+import { againTexts } from '../../permutation-server/web/frontier/fagain.mjs';
+import { loadAgainTexts } from '../../permutation-server/web/frontier/fagain-load.mjs';
+import { lineRule } from '../../permutation-server/web/frontier/hud/phonelines.mjs';
+import { camel } from '../../permutation-server/web/frontier/fcodec.mjs';
+import { LAYOUTS } from '../../permutation-server/web/sdk/frontier/abi-v2-layouts.mjs';
 
 const WEB = new URL('../../permutation-server/web/frontier/', import.meta.url);
 const src = f => readFileSync(new URL(f, WEB), 'utf8');
@@ -165,6 +170,37 @@ test('the watch: herald alerts, a host ready again and unpaid upkeep are news on
   assert.equal(up.length, 1);
   assert.equal(notify.noticeOf(up[0]).kind, 'upkeep');
   assert.deepEqual(w.upkeep({ unpaid: true, turnsLeft: 3 }, 4), [], 'still unpaid: told once');
+});
+
+// (launch-lane3, 2026-12-27) The first village can be occupied, never taken: "occupied" alone reads as "gone" to somebody who has just begun.
+test('the first village was occupied: the notice says that nobody can take it and when that is over, in both languages; of any other village, or one that is not known to be the first, it says no such thing', async t => {
+  t.after(() => setLang('ja')); setTermsPace(null);
+  const FS = { holdings: [{ p: 4, q: 5, site: 3, order: 2 }, { p: 1, q: 2, site: 3, order: 1 }], season: { conquestParams: { occupationTenureBells: 72 } } };
+  // (the names of a place as the page hands them to the watch, and the two fields as its decoder calls them)
+  const app = src('app.mjs'), at = app.indexOf('const notifyNames = {');
+  const names = new Function('FS', 'holdingName', 'noticeProvince', 'againTexts', 'turnsLine', `${app.slice(at, app.indexOf('\n};\n', at) + 3)}\nreturn notifyNames;`)(FS, h => `V${h.p}`, (p, q) => `P${p},${q}`, againTexts, turnsLine);
+  const fields = x => x.fields.map(f => camel(f.name)), rec = [LAYOUTS.records, LAYOUTS.structs].flatMap(x => (Array.isArray(x) ? x : Object.values(x ?? {}))).find(x => x.name === 'ConquestParams');
+  assert.ok(fields(rec).includes('occupationTenureBells')); assert.ok(fields(LAYOUTS.accounts.find(x => x.kind === 'Holding')).includes('order'));
+  const told = (more = {}) => { const [x] = notify.alertItems([{ v: 1, kind: 'occupied', bell: 45, p: 1, q: 2, site: 3, faction: 2, seq: '7', ...more }], names); return x; };
+  // the sentence comes with a later part of the page: until then, what happened, and no more
+  const alone = told(); assert.match(alone.words.ja, /^V1が.+に占領されました（ターン 45）$/); assert.match(alone.words.en, /^V1 was occupied by .+ \(turn 45\)$/);
+  await loadAgainTexts();
+  const first = told();
+  assert.equal(first.words.ja, `${alone.words.ja}。最初の村は、だれにも取られません。村も資源もあなたのもののままです。この占領は長くても 72 ターン（約 12 時間）で終わります。`);
+  assert.equal(first.words.en, `${alone.words.en}. Nobody can take your first village. The village and its resources stay yours. This occupation ends after 72 turns (about 12 hours) at the latest.`);
+  // it is the same event as before; on a phone its one line does not leave by itself, and a tap opens all of it
+  assert.deepEqual(notify.noticeOf(first), { kind: 'attacked', key: 'occupied:1,2' }); assert.equal(lineRule(`n:${first.id}`, first), 'stay');
+  // how long is the world's own rule
+  FS.season.conquestParams.occupationTenureBells = 288; assert.match(told().words.ja, /長くても 288 ターン（約 2 日）/); assert.match(told().words.en, /after 288 turns \(about 2 days\) at the latest/);
+  // a second village can be taken; which village it is, or how long, can be unknown
+  assert.match(told({ p: 4, q: 5 }).words.ja, /^V4が.+に占領されました（ターン 45）$/);
+  // (also one in the same Province: two villages can stand in one, on different sites)
+  FS.holdings.push({ p: 1, q: 2, site: 8, order: 3 }); assert.deepEqual(told({ site: 8 }).words, alone.words); assert.match(told().words.ja, /だれにも取られません/); FS.holdings.pop();
+  for (const change of [() => { FS.season = null; }, () => { FS.season = { conquestParams: {} }; }, () => { FS.season = { conquestParams: { occupationTenureBells: 72 } }; FS.holdings[1].order = undefined; }, () => { FS.holdings = []; }, () => { FS.holdings = undefined; }]) {
+    change(); assert.deepEqual(told().words, alone.words);
+  }
+  // a horn and a capture are said as they were
+  FS.holdings = [{ p: 1, q: 2, site: 3, order: 1 }]; for (const kind of ['horn', 'captured']) assert.doesNotMatch(told({ kind }).words.ja, /だれにも取られません/);
 });
 
 test('the words: every kind has a label and a title in both languages; English has no Japanese and no "season"', () => {

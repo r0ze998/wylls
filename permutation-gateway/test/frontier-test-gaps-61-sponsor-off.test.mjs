@@ -39,6 +39,7 @@ import { createStateStore } from '../src/state-store.mjs';
 import { createDevnetPlayAct, DEVNET_ACT_INFO_SCHEMA, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA } from '../src/frontier/devnet-play-act.mjs';
 import { seasonRoutes } from '../src/frontier/routes/season.mjs';
 import { track } from '../../permutation-server/web/frontier/fplay.mjs';
+import * as act from '../../permutation-server/web/frontier/flocalplay-act.mjs';
 
 const W1 = '11111111111111111111111111111112';
 const PIN = ['--program', W1, '--season', '7'];
@@ -826,6 +827,93 @@ test('the page keeps its note while nobody answers for it, and the note of a sen
     for (let i = 0; i < 2; i++) assert.equal(await own.press(1), 'PendingHome', what);
     assert.deepEqual([other.world.sent.length, own.note.signature], [1, other.world.sent[0]], what);
   }
+});
+
+// ---- launch lane 3 (2026-12-27): the same, for a send that the player's own wallet paid for -------------------------------
+// Nothing but this browser's note keeps such a one from being paid for twice. So the note goes only when the gateway has PROVED that
+// the send can no longer land: `expired`, said as it is of a march (devnet-play-act.mjs marchStatus). What runs here: the page's own
+// lines at the note, its reader of the gateway's answers and its ledger of sent orders (flocalplay-act.mjs), over HTTP answers.
+const LANE = act.devnetLane('7'), GATE = 'http://gateway', OWNER = { address: WALLET, programId: W1, seasonAddress: OTHER }, SCOPE = act.localActScope({ identity: OWNER, relay: GATE });
+/** What the gateway can say of a send without having proved that it is over: [body, HTTP status], or null when nothing comes back. */
+const NOT_PROVED = {
+  'it is under way': s => [{ signature: s, status: 'pending', context_slot: 9 }],
+  'it is in a block that may still go': s => [{ signature: s, status: 'processed', err: null, slot: 8, context_slot: 9 }],
+  'nobody answers': () => null,
+  'a server in between answers': () => ['<html>', 502],
+  'the gateway has no answer from the chain': () => [{ code: 'LocalActRpcUnavailable' }, 503],
+  'the gateway does not know this send': () => [{ code: 'LocalActUnknownSignature' }, 404],
+  'another send is over': () => [{ signature: 'another', status: 'expired', context_slot: 9 }],
+  'some send is over': () => [{ status: 'expired', context_slot: 9 }],
+  'a refusal that has the word in it': s => [{ code: 'Expired', signature: s, status: 'expired' }, 429],
+  'a list with the word in it': s => [[{ signature: s, status: 'expired' }]],
+  'a list for a word': s => [{ signature: s, status: ['expired'] }],
+  'a word the page does not know': s => [{ signature: s, status: 'dropped', context_slot: 9 }],
+  'no JSON': () => ['expired'],
+};
+const over = s => [{ signature: s, status: 'expired', context_slot: 999 }];
+/** The page's way to ask: its own POST, answered by `says(signature)`. */
+const postTo = says => (origin, path, body) => act.postLocalAct(origin, path, body, { fetch: async (url, init) => {
+  const { schema, signature } = JSON.parse(init.body); assert.deepEqual([url, schema], [`${GATE}/gw/f/devnet-play/act/status`, LANE.schemas.status]);
+  const [value, status = 200] = says(signature) ?? assert.fail('nothing comes back');
+  return new Response(typeof value === 'string' ? value : JSON.stringify(value), { status });
+} });
+
+/** The page of a player whose own wallet pays for `name`. `page.says`: the gateway's answer; `page.shows(FS)`: what the player's record has by now. */
+function ownPage(name) {
+  const page = { note: null, sent: [], ledger: act.createLocalActLedger(), scope: SCOPE, says: over, shows: () => {} }, FS = { citizen: name === 'Join' ? null : {}, homeGrant: null, land: {} };
+  const use = { FS, againTexts: {}, io: {}, tx: {}, L: s => s.join(''), mine: () => true, pending: () => {}, refresh: async () => page.shows(FS), readHome: () => ({ pending: page.note }), saveHomePatch: p => { page.note = p.pending; },
+    error: code => code, notShown: what => `no ${what} shown`, ticketShown: () => FS.land.stage === 'ticket', waitForOwn: async shown => shown(), localActLedger: page.ledger, localActScopeNow: () => page.scope,
+    playLane: () => ({ lane: LANE, identity: OWNER, gate: () => ({ ok: true, relay: GATE }) }), localAct: { ...act, recheckLocalPending: (l, s, n, o) => act.recheckLocalPending(l, s, n, { ...o, post: postTo(x => page.says(x)) }) } };
+  const atTheNote = new Function(...Object.keys(use), `return (async () => {${AT_THE_NOTE}\nreturn 'goes on'; })();`);
+  /** A press → what stopped it at the note (undefined: it is shown, or not this page's any more), or 'sent': the wallet paid for one more. */
+  page.press = async () => {
+    const end = await atTheNote(...Object.values(use));
+    if (end !== 'goes on' || (name === 'Join' && FS.citizen)) return end;   // (a Citizen: on to the place, no second Join)
+    const signature = `${name} ${page.sent.length}`; page.sent.push(signature);
+    act.settleLocalSend(page.ledger, { scope: SCOPE, key: name }, name, { signature }, { still: () => true, onSent: (r, at) => { page.note = { kind: name, signature: r.signature, scope: at.scope }; } });
+    return 'sent';
+  };
+  page.held = () => page.ledger.list(SCOPE).map(e => e.signature);
+  return page;
+}
+
+test('a Join, a request for a village or a village the player\'s own wallet paid for: whatever is said of it, nothing is paid for a second time until the gateway has proved that it can no longer land; then the next press sends one', async () => {
+  for (const name of ['Join', 'FileTicket', 'PlaceHome']) {
+    const page = ownPage(name); assert.equal(await page.press(), 'sent', name); const [first] = page.sent, note = page.note;
+    for (const [what, says] of Object.entries(NOT_PROVED)) {
+      page.says = says;
+      for (let i = 0; i < 2; i++) assert.equal(await page.press(), 'PendingHome', `${name}: ${what}`);
+      assert.deepEqual([page.sent, page.note, page.held()], [[first], note, [first]], `${name}: ${what}`);
+    }
+    // the word comes when the page is another wallet's already: it is not used
+    page.says = s => { page.scope = 'another'; return over(s); };
+    assert.equal(await page.press(), undefined, name); assert.deepEqual([page.sent, page.note, page.held()], [[first], note, [first]], name); page.scope = SCOPE;
+    page.says = s => (s === first ? over(s) : NOT_PROVED['it is under way'](s));
+    assert.equal(await page.press(), 'sent', name); assert.deepEqual([page.sent.length, page.note.signature, page.held()], [2, page.sent[1], [page.sent[1]]], name);
+    for (let i = 0; i < 2; i++) assert.equal(await page.press(), 'PendingHome', `${name}: the second one is waited for as the first was`);
+    assert.equal(page.sent.length, 2, name);
+  }
+});
+
+test('one that landed after all is not sent again: what the player\'s record shows goes before the gateway\'s word', async () => {
+  for (const [name, shows, end] of [['Join', FS => { FS.citizen = {}; }, 'goes on'], ['FileTicket', FS => { FS.land = { stage: 'ticket' }; }, undefined], ['PlaceHome', FS => { FS.homeGrant = {}; }, undefined]]) {
+    const page = ownPage(name); await page.press(); page.shows = shows;
+    assert.equal(await page.press(), end, name); assert.deepEqual([page.sent.length, page.held()], [1, []], name);
+  }
+});
+
+test('any other order the wallet paid for is held while nothing is proved, and let go by the same one word: as a refusal, with its own reason', async () => {
+  const held = () => { const ledger = act.createLocalActLedger(); ledger.hold(SCOPE, 'k', { name: 'Build', signature: 's' }); return ledger; };
+  const ask = (ledger, says) => act.settleLocalAct(ledger, SCOPE, 'k', act.localActRead({ allowed: () => ({ ok: true, relay: GATE }), post: postTo(says), lane: LANE }));
+  const follow = says => act.followLocalAct('s', { origin: GATE, still: () => true, post: postTo(says), lane: LANE, tries: 3, every: 0, wait: async () => {} });
+  for (const [what, says] of Object.entries(NOT_PROVED)) {
+    const ledger = held(); assert.deepEqual(await ask(ledger, says), { state: 'unconfirmed', signature: 's' }, what); assert.equal(ledger.held(SCOPE, 'k')?.signature, 's', what);
+    assert.deepEqual(await follow(says), { state: 'unconfirmed' }, what);
+  }
+  const ledger = held(); assert.deepEqual(await ask(ledger, over), { state: 'failed', signature: 's', code: 'Expired' }); assert.equal(ledger.held(SCOPE, 'k'), null);
+  assert.deepEqual(await follow(over), { state: 'failed', code: 'Expired' });
+  // (the page follows a send for a minute, and the word can come within it)
+  let n = 0; assert.deepEqual(await follow(s => (++n < 3 ? NOT_PROVED['it is under way'](s) : over(s))), { state: 'failed', code: 'Expired' });
 });
 
 /** A saved gateway from before the receipts: the first village of WALLET (and of its own key as the device) is counted, and its send is on record as `status`, `outcome`. */

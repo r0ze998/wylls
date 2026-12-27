@@ -78,8 +78,8 @@ test('a phone holds only the short line to the foot: with the wallet list it lie
 
 test('the markup these rules are written for',()=>{
   // the refusal is a direct child of the confirm line; the wallets and their reasons sit in .nc-wallet inside .nc-go
-  // (launch-lane3: after them, in .nc-go too, the way back with a recovery file: frontier/frecovery-ui.mjs)
+  // (launch-lane3: after them, in .nc-go too, the way back with a recovery file: frontier/frecovery-ui.mjs; that a nation has no land for a village now is no refusal: `farLine` says it above the start, and here stands its button alone)
   assert.match(join,/<div class="nation-confirm\$\{pick \? '' : ' nc-empty'\}">/);
-  assert.match(join,/<div class="nc-go">[\s\S]*?<div class="nc-wallet">[\s\S]*?walletButtons\(FS\)\}<\/div>`\}\s*(?:\$\{FS\.recovery\?\.way\?\.\(\) \?\? ''\}`\}\s*)?<\/div>\s*\$\{instant && FS\.homeChoice\?\.error \? html`<p class="notice error" role="alert">/);
+  assert.match(join,/<div class="nc-go">[\s\S]*?<div class="nc-wallet">[\s\S]*?walletButtons\(FS\)\}<\/div>`\}\s*(?:\$\{FS\.recovery\?\.way\?\.\(\) \?\? ''\}`\}\s*)?<\/div>\s*\$\{noneHere\(FS\) \? homeReread\(FS, busy\) : instant && FS\.homeChoice\?\.error \? html`<p class="notice error" role="alert">/);
   assert.match(join,/<ul class="wallet-list">[\s\S]*?<span class="muted">\$\{w\.why\}<\/span>/);
 });

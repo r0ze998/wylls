@@ -127,7 +127,8 @@ const nation = f => (Number.isInteger(f) && f >= 0 && f <= 5 ? factionName(f) : 
 
 /**
  * The herald's alerts as feed lines (`al:<kind>:<seq>`), in every language, each with its event (`notice`).
- * `names`: `{village(p, q, site), province(p, q)}` — the page's own names for a place.
+ * `names`: `{village(p, q, site), province(p, q)}` — the page's own names for a place; `stays(alert, line)`: the line of an
+ * occupied village with what else is to be said of one that nobody can take (the player's first: fagain-text.mjs homeStays).
  */
 export const alertItems = (alerts, names) => worded(() => (alerts ?? []).filter(a => a && ALERT_KINDS.includes(a.kind) && Number.isInteger(a.p) && Number.isInteger(a.q) && a.seq !== undefined).map(a => {
   const bell = Number.isInteger(a.bell) ? a.bell : null, turn = fmtNum(bell ?? 0), who = nation(a.faction);
@@ -135,7 +136,8 @@ export const alertItems = (alerts, names) => worded(() => (alerts ?? []).filter(
   const base = { id: `al:${a.kind}:${a.seq}`, kind: a.kind === 'keep_contest' ? 'keep' : 'holding', bell, p: a.p, q: a.q, ...(Number.isInteger(a.site) ? { site: a.site } : {}) };
   if (a.kind === 'horn') return { ...base, notice: { kind: 'attacked', key: `siege:${a.p},${a.q}` }, text: L`${who}が${village}の包囲を宣言しました（ターン ${turn}）` };
   if (a.kind === 'keep_contest') return { ...base, side: 'defend', notice: { kind: 'attacked', key: `contest:${a.p},${a.q}` }, text: L`${names.province(a.p, a.q)}の砦を${who}が攻めはじめました（ターン ${turn}）` };
-  if (a.kind === 'occupied') return { ...base, notice: { kind: 'attacked', key: `occupied:${a.p},${a.q}` }, text: L`${village}が${who}に占領されました（ターン ${turn}）` };
+  // (launch-lane3, 2026-12-27: `lost`: on a phone its one line stays until it is tapped, which opens the whole of it: phonelines.mjs lineRule)
+  if (a.kind === 'occupied') { const text = L`${village}が${who}に占領されました（ターン ${turn}）`; return { ...base, lost: true, notice: { kind: 'attacked', key: `occupied:${a.p},${a.q}` }, text: names.stays?.(a, text) ?? text }; }
   return { ...base, notice: { kind: 'attacked', key: `lost:${a.p},${a.q}` }, text: L`${village}を${who}に奪われました（ターン ${turn}）` };
 }));
 
