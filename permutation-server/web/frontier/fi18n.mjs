@@ -9,10 +9,12 @@
 import { s1On } from './fs1.mjs';
 import { L, lazyTable, fmtNum } from '../lang.mjs';
 import { CIV_NAMES } from '../i18n.mjs';
+import { pastWarTurns } from './clock.mjs';
 import { NATION_FILL } from './palette.mjs';
 import { RESOURCE_ORDER } from './resources.mjs';
 import { ERRORS } from './abi.mjs';
 import { ERRORS as CQ_ERRORS } from '../sdk/frontier/abi-v2-errors.mjs';
+import { againTexts, waitNamed } from './fagain.mjs';
 
 /** The nations' colours: the Frontier's own table (palette.mjs: the colours of the six leaders' clothes), in v9's faction order. */
 export { NATION_FILL as FACTION_COLORS };
@@ -219,6 +221,13 @@ export function errorText(codeOrName) {
 /** Every error name that has a text (the errors test compares it with abi.mjs ERRORS). */
 export const ERROR_NAMES = Object.freeze(Object.keys(ERROR_TEXT));
 
+/**
+ * (lane6) The turns until the relay takes orders again once none is left, for a refusal that comes without them: a march's
+ * (fmarch.mjs `sendMarch` keeps the answer's code and words only). Told by the walletless War's page (demo/src/goalhud.mjs).
+ */
+let ordersBack = () => null;
+export const setOrdersBack = f => { ordersBack = f; };
+
 /** Texts for this page's own refusal codes (herald, seal, pins, wasm). */
 const CLIENT_TEXT = {
   network: () => L`通信できませんでした`,
@@ -247,7 +256,10 @@ const CLIENT_TEXT = {
   RelayOutcomeUnknown: () => L`取引が送られた可能性があります。署名の結果を確認するまで再送しないでください。`,
   SendOutcomeUnknown: () => L`取引が送られた可能性があります。署名の結果を確認するまで再送しないでください。`,
   UseRevealRoute: () => L`開封は取引ではなく開封の材料として送ります`,
-  QuotaExceeded: () => L`今日送れる操作の回数を使い切りました。ゲーム内の日付が変わると、また送れます。`,
+  // (lane6: in the walletless War the game day never turns before the match is over — `turns` until it does, from the demo's
+  //  world —: no more come in this match, and what needs none of them still works)
+  QuotaExceeded: r => (pastWarTurns(r?.turns ?? ordersBack()) ? L`この戦争で送れる操作の回数を使い切りました。科学・隊商・協定・投票は、まだできます。`
+    : L`今日送れる操作の回数を使い切りました。ゲーム内の日付が変わると、また送れます。`),
   InviteRequired: () => L`この世界に参加するには招待が必要です`,
   // (item25-1: the operator-paid Join's own refusals, permutation-gateway src/frontier/join-sponsor.mjs)
   SponsorJoinOff: () => L`今は運営が参加の手数料を立て替えていません。`,
@@ -266,6 +278,8 @@ const CLIENT_TEXT = {
   BrowserKeyNoEd25519: () => L`このブラウザは、参加に必要な署名の機能（Ed25519）に対応していません。Chrome または Edge 137 以降、Firefox 129 以降、Safari 17 以降で開いてください。`,
   BrowserKeyStoredKeyInvalid: () => L`このブラウザに残っている鍵を読めませんでした。何も送っていません。`,
   BrowserKeyFailed: () => L`このブラウザの鍵を用意できませんでした。読み込み直してから、もう一度押してください。何も送っていません。`,
+  // (launch-lane3: a file of the page that was lost on the way, flate.mjs)
+  PagePart: () => L`ページの一部を読み込めませんでした。電波のよいところで読み込み直してから、もう一度押してください。`,
   BrowserKeyScope: () => L`このブラウザの鍵は、この世界のものではありません。何も送っていません。`,
   BrowserKeyCluster: () => L`このブラウザの鍵は、devnet の世界でだけ使えます。何も送っていません。`,
   BrowserKeyAccount: () => L`このブラウザの鍵のものではない署名を求められたので、署名しませんでした。`,
@@ -427,6 +441,8 @@ const CLIENT_TEXT = {
   NoDestination: () => L`行き先を選んでください`,
   // (B14, loop-play3: a destination whose Province is not on chain — the centre of a season with the centre, land not open)
   DestinationNotOpen: () => L`そこには州がないので、進軍の行き先にできません`,
+  // (2026-12-26: screens/march.mjs destShieldedOf; the other nation's shield is `Shielded` above, the program's own word)
+  OwnShielded: () => L`自分の村が保護中のあいだは、ほかの国の村へ進軍できません`,
   // (fix-lp70, Q-LP70-1 (a): screens/march.mjs arrivalTaken — said before the seal; the card offers the next free turn)
   ArrivalTaken: () => L`このターンには、あなたの別の軍勢もこの州に着きます。この世界では、同じターンにひとつの州へ着けるのは、ひとりにつき1軍勢です（2つ目は封を開けるときに断られ、兵の半分を失って戻ります）。到着のターンを変えてください。`,
   RouteNotOpen: () => L`道のりに、まだ州が開かれていない土地があります。そこを通る進軍は封を開けられないので、別の行き先を選んでください`,
@@ -502,6 +518,8 @@ const CLIENT_TEXT = {
   LocalMarchShape: () => L`命令の内容の形が正しくありません。送っていません。`,
   LocalActNoAnswer: () => CLIENT_TEXT.Unavailable(),   // (the page's own notice for a server that did not answer: HTTP 503)
   LocalMarchNoAnswer: () => CLIENT_TEXT.Unavailable(),   // (the page's own notice for a server that did not answer: HTTP 503)
+  LocalActRpcUnavailable: () => CLIENT_TEXT.Unavailable(),   // (the gateway could not ask the chain: HTTP 503 too; with the wait it names, WHY_NOW)
+  LocalMarchRpcUnavailable: () => CLIENT_TEXT.Unavailable(),
   // (devnet gap P15, fdevnet-depart.mjs: the devnet boundary departure's own refusals; each before any send)
   DevnetDepartNotWide: () => L`境界の外への出発は、広い土地が開いた devnet の世界でだけ送れます。送っていません。`,
   DevnetDepartNoAnswer: () => CLIENT_TEXT.Unavailable(),   // (the page's own notice for a server that did not answer: HTTP 503)
@@ -611,7 +629,7 @@ export const clientText = code => (CLIENT_TEXT[code] ? CLIENT_TEXT[code]() : err
 export const CLIENT_CODES = Object.freeze(Object.keys(CLIENT_TEXT));
 
 /**
- * The text for a failed answer `{code, programCode?, httpStatus?}` from the
+ * The text for a failed answer `{code, programCode?, httpStatus?, retryAt?, retryIn?, guest?}` from the
  * relay, the herald, the keeper link or this page (§9.6): a program error
  * by its number first (the relay passes `programCode`), then by name, then
  * this page's and the relay's own codes; `HTTP429`-style codes by status.
@@ -621,12 +639,17 @@ export function failureText(r) {
   if (Number.isInteger(r.programCode) && CQ_ERRORS.errors.some(e => e.code === r.programCode)) return errorText(r.programCode);
   const code = r.code ?? null;
   if (code && ERROR_TEXT[code]) return ERROR_TEXT[code]();
+  // (launch-lane3: a refusal that names when to ask again, and the operator's limits told to a player without a wallet, in the
+  //  words of fagain-text.mjs. Should that file not have come: no "today" beside another time, and no way to pay for a player who has none)
+  const now = againTexts.refusedNow ? againTexts.refusedNow(r, c => CLIENT_TEXT[c]())
+    : (r.guest ? /^Sponsor(Village|Act|March)(?!Book)/ : waitNamed(r) ? /^Sponsor(Daily|IpL|Act|March)/ : /^$/).test(code) ? L`いまは送れませんでした。` : null;
+  if (now) return now;
   if (code && CLIENT_TEXT[code]) return CLIENT_TEXT[code](r);
   const m = /^HTTP(\d{3})$/.exec(String(code ?? ''));
   const status = m ? +m[1] : r.httpStatus;
   if (status === 429) return CLIENT_TEXT.QuotaExceeded();
   if (status >= 500) return CLIENT_TEXT.Unavailable();
-  return L`不明なエラー（${code ?? status ?? '?'}）`;
+  return L`不明なエラー（${code ?? status ?? r.programCode ?? '?'}）`;
 }
 
 /**

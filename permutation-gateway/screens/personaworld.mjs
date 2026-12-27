@@ -87,7 +87,7 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
     if (!(WAR.paceJitter > 0)) return;
     for (const H of ctx.all()) {
       if (!H.npc || !isAi(H.faction) || !favours(H.faction, 'science') || T >= pick(WAR.paceJitter + 1, 'war-pace', H.faction)) continue;
-      R.settleHolding(H, Math.floor(t));
+      R.settleTiered(H, Math.floor(t));
       H.stores[R.RES.Science].value = 0;
     }
   }

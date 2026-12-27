@@ -92,9 +92,11 @@ export function attachPacts(ctx) {
     if (why) return why;
     const dest = villageOf(to);
     if (!dest) return no('BadData');
-    const food = sh ? ctx.shadowKernel(from, sh, t).stores[R.RES.Food] : from.stores[R.RES.Food];
-    // (room-order-checks: `dry` reads the food as settled at t without writing the store — R.accrualAt is settleAccrual's value)
-    const foodNow = dry ? R.accrualAt(food, Math.floor(t)) : (R.settleAccrual(food, Math.floor(t)), food.value);
+    // (room-order-checks: `dry` reads the food as settled at t without writing the store; lane6-stores: the whole village is
+    //  settled, never its Food alone — rules.mjs settleTiered)
+    if (!dry) R.settleTiered(from, Math.floor(t));
+    const food = (sh ? ctx.shadowKernel(from, sh, t) : dry ? R.settledCopy(from, Math.floor(t)) : from).stores[R.RES.Food];
+    const foodNow = R.accrualAt(food, Math.floor(t));
     if (goods > 0 && foodNow < goods * MILLI) return no('NoGoods');
     // (with `sh`, a full take is kept on the scratch copy: nothing below refuses any more)
     if (troops > 0 && troopsOut(from, troops, true, sh) < troops) return no('NoTroops');
@@ -106,8 +108,8 @@ export function attachPacts(ctx) {
     if (troops > 0) { troopsOut(from, troops); troopsIn(dest, troops); }
     if (goods > 0) {
       food.value -= goods * MILLI;
+      R.settleTiered(dest, Math.floor(t));
       const into = dest.stores[R.RES.Food];
-      R.settleAccrual(into, Math.floor(t));
       into.value = Math.min(Math.max(into.cap, into.value), into.value + goods * MILLI);
     }
     return PA.gift(PACT, { from: from.faction, to, troops, goods, bell: b });
