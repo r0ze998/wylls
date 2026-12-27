@@ -13,7 +13,8 @@ import { VIEWERS } from '../production/bootstrap/move-lib.mjs';
 import { DEVNET_GENESIS } from '../production/mac/own-rpc.mjs';
 
 const DEVNET = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), MAC = path.join(DEVNET, 'production/mac');
-const ZSH = ['/bin/zsh', '/usr/bin/zsh'].find((z) => fs.existsSync(z)), slow = { skip: !ZSH && 'no zsh here', timeout: 60_000 }, slower = { ...slow, timeout: 180_000 };
+// (On a Mac only, like mac-jobs.test.mjs: CI's Linux machine has a zsh too, put there for health-loop.sh, but these programs never run on one.)
+const ZSH = '/bin/zsh', slow = { skip: process.platform !== 'darwin' && 'these programs are for a Mac', timeout: 60_000 }, slower = { ...slow, timeout: 180_000 };
 const T = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wylls-mac-scripts-'))), servers = [], started = [];
 after(() => { for (const c of started) try { process.kill(-c.pid, 'SIGKILL'); } catch { /* it ended */ } for (const s of servers) { s.closeAllConnections(); s.close(); } fs.rmSync(T, { recursive: true, force: true }); });
 const mk = (n) => fs.mkdtempSync(path.join(T, `${n}-`)), put = (f, text, mode = 0o755) => fs.writeFileSync(f, text, { mode });
@@ -202,7 +203,9 @@ test('mac-rpc.mjs: whenever it ends and the keeper is off, the last line on the 
   w.next(); off('switch', 0);
   for (const [f, text] of [['refuses-frontier-herald', ''], ['lives-frontier-herald', '0.4']]) {
     put(flag(f), text); for (const time of ['first', 'second']) { const r = w.rpc('start'); assert.equal(r.code, 1, r.out); assert.match(r.out, time === 'first' ? /ヘラルド）が、始めてすぐに止まりました[^]*キーパー）を始めました/ : /ヘラルド）が、始めてすぐに止まりました[^]*キーパー）は、もう動いています/, `${f}, for the ${time} time`); assert.deepEqual([w.runs('herald')[0].length, ...w.runs('keeper').map((l) => l.length)], [1, 1, 1], f); }
-    fs.rmSync(flag(f)); up(`${f}: once that is put right, "3 start" alone brings both`); assert.equal(w.rpc('stop').code, 0);
+    // (the last one that lives so short must have gone: it would die while "3 start" looks at it, and that is said, rightly)
+    fs.rmSync(flag(f)); if (text) await until('its loop has begun one that lives', () => w.runs('herald')[1].some((l) => l.endsWith(' 170')));
+    up(`${f}: once that is put right, "3 start" alone brings both`); assert.equal(w.rpc('stop').code, 0);
   }
   put(flag('lives-frontier-keeper'), '0.4'); assert.match(off('start', 1), /ヘラルド）を始めました[^]*キーパー）が、始めてすぐに止まりました/); fs.rmSync(flag('lives-frontier-keeper')); up('the keeper ended after some seconds');
   // Ctrl-C
