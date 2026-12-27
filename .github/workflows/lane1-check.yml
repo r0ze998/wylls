@@ -1,0 +1,32 @@
+# Throwaway. The herald's lock (one herald per data directory) on GitHub's Linux: its test with and without the lock, two real
+# heralds on one directory many times over, and the server's own systemd unit. This branch has no pull request and is never
+# merged. Read-only token, no secret; nothing here makes or uses a key, and nothing is signed, sent or published.
+name: Lane 1 check (never merged)
+on:
+  push:
+    branches: ['claude/lane1-measure-*']
+permissions:
+  contents: read
+concurrency:
+  group: lane1-check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  lock:
+    name: herald lock on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 3
+      - name: Rust toolchain
+        run: rustup toolchain install 1.95.0 --profile minimal
+      - name: Restore the crates main has downloaded
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: frontier-node-deps-${{ hashFiles('frontier-node/Cargo.lock', 'frontier-node/rust-toolchain.toml') }}
+      - name: Check
+        run: bash .github/lane1-check/run.sh
