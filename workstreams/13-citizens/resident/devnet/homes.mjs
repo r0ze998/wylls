@@ -18,7 +18,8 @@
 // Every other world: null, nothing is asked, and the resident begins around the middle as before (public.mjs publicHomes).
 //
 // Not for the operator's residents alone: whoever plays an AI in such a world (an outside AI's bridge) hands
-// `createDevnetHomes({…, afterMarker: false})` to observe.mjs createObserver as `firstHome`; the brain and the step do the rest.
+// `createDevnetHomes({…, afterMarker: false})` to observe.mjs createObserver as `firstHome`; the brain and the step do the rest. Such
+// a player waits for no marker, and as long as the edge is not open it begins around the middle: as the page has it for a person.
 import { createHerald } from '../../../../permutation-server/web/frontier/herald.mjs';
 import { planHomes, homePlaceOf, homeRingsOf, homeAtOnce, homeFar, requestSites } from '../../../../permutation-server/web/frontier/home.mjs';
 import { pacingOf } from '../../../../permutation-server/web/frontier/fpacing.mjs';
@@ -48,7 +49,7 @@ export const beginsAtEdge = season => pacingOf(season).firstHomeAtOnce && Number
  * `[{p, q, site, sites?}]` in the page's order (`sites`: what the request names, where it is asked for and not given at once), or none
  * and why. `season`: the decoded Season; `faction` null: not in the world yet, then `nation` counts, the one it is to join.
  * `world`: transport.mjs discoverDevnet's answer; `wallet`: the resident's address. `afterMarker` false (somebody else's player, not a
- * resident of the operator's): the marker is not waited for, as the page does not. `deps` (tests): `{herald}`.
+ * resident of the operator's): neither the marker is waited for nor the edge (null until it is open), as the page does not. `deps` (tests): `{herald}`.
  */
 export function createDevnetHomes({ herald: base, gateway, world, wallet, nation, afterMarker = true, log = () => {}, now = () => Date.now(), fetch: f = (...a) => globalThis.fetch(...a), deps = {} }) {
   const { identity, lane } = world, herald = deps.herald ?? createHerald({ base, fetch: f, seasonId: lane.seasonId });
@@ -67,7 +68,7 @@ export function createDevnetHomes({ herald: base, gateway, world, wallet, nation
     const s = await herald.season();   // (again: its rings open while the resident lives)
     if (!s.ok) return wait(WAITS.unread);
     const map = worldOf(s.record), FS = { season: s.season, overviews: new Map(), devnetWide: devnetWide({ devnetPlay, record: s.record, world: map }) };
-    if (!FS.devnetWide) return wait(WAITS.closed);
+    if (!FS.devnetWide) return afterMarker ? wait(WAITS.closed) : null;
     const rim = await herald.overview2(RIM_RING);
     if (!rim.ok) return wait(WAITS.unread);
     FS.overviews.set(RIM_RING, rim);
@@ -87,7 +88,8 @@ export function createDevnetHomes({ herald: base, gateway, world, wallet, nation
     let answer;
     try { answer = await look({ season, faction: of, bell, landStage }); } catch { answer = wait(WAITS.unread); }
     last = { of, bell, landStage, at, answer };
-    if (answer.wait !== said) { said = answer.wait; if (said) log('home', { what: 'waits', bell, why: said }); }
+    const why = answer?.wait ?? null;
+    if (why !== said) { said = why; if (said) log('home', { what: 'waits', bell, why }); }
     return answer;
   };
 }

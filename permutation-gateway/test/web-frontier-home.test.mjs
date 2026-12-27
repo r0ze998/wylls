@@ -492,7 +492,12 @@ test('until the marker of that world is posted a resident stays outside: nothing
 test('the land of its beginning not open, not readable or full: a resident waits, says which, and never takes a far place instead', async () => {
   const genesis = SEEDS[2], near = async n => at((await rimWorld(genesis).plan(n)).candidates[0]), full = [...Array(12).keys()].filter(s => s !== TOWN);
   // the rings of today: the middle is open, the edge is not
-  const c = residentOn(rimChain(genesis), 0, 'c', { record: { ringsOpened: 16, rings: Array.from({ length: 16 }, () => ({})) } }); await c.next(); assert.deepEqual([c.sent, c.waits(), c.reads.includes('overview2')], [[], [WAITS.closed], false]);
+  const closed = { ringsOpened: 16, rings: Array.from({ length: 16 }, () => ({})) };
+  const c = residentOn(rimChain(genesis), 0, 'c', { record: closed }); await c.next(); assert.deepEqual([c.sent, c.waits(), c.reads.includes('overview2')], [[], [WAITS.closed], false]);
+  // (somebody else's player: around the middle as long as that is so, as the page has it for a person; and beside the newcomers from the look on that finds the edge open)
+  const a = residentOn(rimChain(genesis), 0, 'a', { record: closed, afterMarker: false }); a.chain.villages['2,1'] = [5]; assert.deepEqual([await a.until(2), a.waits(), a.asked, a.reads.includes('overview2')], [['joins 0', 'is given 2,1,0'], [], 0, false]);
+  const record = { ...closed }, b = residentOn(rimChain(genesis), 0, 'b', { record, afterMarker: false }); assert.equal((await b.step()).order, 'Join'); Object.assign(record, { ringsOpened: 129, rings: [0, 1, 2, 3, 4, 5, 128].map(d => ({ d })) });
+  assert.deepEqual([(await b.until(2))[1], b.reads.includes('publicHomes')], [(await placeFirst(rimChain(genesis), 0, 'b')).sent[0], false]);
   for (const [what, over] of Object.entries({ season: { season: null }, ring: { overview2: async () => ({ ok: false, code: 'HTTP503' }) }, 'ring, thrown': { overview2: async () => { throw new Error('x'); } }, Province: { province: async () => ({ ok: false, code: 'NotFound' }) } })) {
     const u = residentOn(rimChain(genesis), 0, 'u'); if (over.season === null) { await u.observe(); u.over = { season: async () => ({ ok: false, code: 'network' }) }; u.ms += LOOK_EVERY_MS; } else u.over = over;
     await u.next(); assert.deepEqual([u.sent, u.waits()], [[], [WAITS.unread]], what);
