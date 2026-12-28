@@ -9,6 +9,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { LOCAL_DIR } from './config.mjs';
+import { traceLlmCall } from '../../scripts/observability/langfuse.mjs';
 
 export const ADVISOR_MODEL = 'claude-haiku-4-5-20251001';
 
@@ -33,6 +34,7 @@ export class Advisor {
 Your temperament: aggression ${draft.aggression}/100, greed ${draft.greed}/100, loyalty ${draft.loyalty}/100, openness ${draft.openness}/100.
 What you mean to say (keep its substance): ${fallback}
 Only a treasury contract binds you (OfferContract); do not promise anything else. Never claim to be a person. If asked whether you are an AI, say that who the operator's AI members are is revealed at the end of the season.`;
+    const t0 = Date.now();
     try {
       // The signal aborts the request itself (and its body) at the timeout,
       // leaving no timer behind when the model answers in time.
@@ -42,11 +44,16 @@ Only a treasury contract binds you (OfferContract); do not promise anything else
         body: JSON.stringify({ model: ADVISOR_MODEL, max_tokens: 160, system, messages: [{ role: 'user', content: String(draft.incoming ?? '') }] }),
         signal: AbortSignal.timeout(this.timeoutMs),
       });
-      if (!res.ok) return fallback;
+      if (!res.ok) {
+        void traceLlmCall({ name: 'advisor.phrase', model: ADVISOR_MODEL, latencyMs: Date.now() - t0, metadata: { archetype: 'operator-ai', nation }, error: `http ${res.status}` });
+        return fallback;
+      }
       const body = await res.json();
       const text = body?.content?.find?.(c => c.type === 'text')?.text?.trim();
+      void traceLlmCall({ name: 'advisor.phrase', model: ADVISOR_MODEL, usage: body?.usage, latencyMs: Date.now() - t0, metadata: { archetype: 'operator-ai', nation } });
       return text ? text.slice(0, 280) : fallback;
-    } catch {
+    } catch (e) {
+      void traceLlmCall({ name: 'advisor.phrase', model: ADVISOR_MODEL, latencyMs: Date.now() - t0, metadata: { archetype: 'operator-ai', nation }, error: e?.message ?? e });
       return fallback;
     }
   }

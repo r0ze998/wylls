@@ -3,6 +3,7 @@
 // request body text is returned so the record can hash it (request_hash, M9 replay).
 // Aborts at the deadline. Never logs prompt text. Loopback only (guards.mjs checks the URL).
 import { createHash } from 'node:crypto';
+import { traceLlmCall } from '../../../scripts/observability/langfuse.mjs';
 
 export const KIND_CODE = { session: 0, reaction: 1, reflection: 2, motion: 3, ballot: 4 };
 
@@ -111,6 +112,14 @@ export function createLlm({ url, alias = 'gemma-4-26b-a4b-it', fetchImpl = globa
         clearTimeout(timer);
         out.latency_ms = now() - t0;
       }
+      void traceLlmCall({
+        name: 'citizens.llm.complete',
+        model: body?.model ?? alias,
+        usage: out.usage,
+        latencyMs: out.latency_ms,
+        metadata: { alias, archetype: 'citizen' },
+        error: out.error,
+      });
       return out;
     },
     /** Token count by llama-server /tokenize, cached per text hash. Returns null if the server is unreachable. */

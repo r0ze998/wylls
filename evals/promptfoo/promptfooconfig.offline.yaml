@@ -1,0 +1,53 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+# Layer 2 offline suite: mock provider, no API keys. CI and scripts/run-evals.sh run this.
+description: Wylls Layer 2 MCP/agent evals (offline mock)
+prompts:
+  - '{{prompt}}'
+providers:
+  - id: file://providers/offline.mjs
+    label: wylls-offline
+defaultTest:
+  assert:
+    - type: javascript
+      value: file://assert-grade.mjs
+tests:
+  - description: 01 economy harvest
+    vars: { caseId: 01-economy-harvest, prompt: 'offline' }
+  - description: 02 economy build
+    vars: { caseId: 02-economy-build, prompt: 'offline' }
+  - description: 03 economy caravan
+    vars: { caseId: 03-economy-caravan, prompt: 'offline' }
+  - description: 04 movement march
+    vars: { caseId: 04-movement-march, prompt: 'offline' }
+  - description: 05 expansion territory
+    vars: { caseId: 05-expansion-territory, prompt: 'offline' }
+  - description: 06 expansion explore
+    vars: { caseId: 06-expansion-explore, prompt: 'offline' }
+  - description: 07 diplomacy ally share 35
+    vars: { caseId: 07-diplomacy-ally-share, prompt: 'offline' }
+  - description: 08 diplomacy gift
+    vars: { caseId: 08-diplomacy-gift, prompt: 'offline' }
+  - description: 09 diplomacy set phrase
+    vars: { caseId: 09-diplomacy-say-phrase, prompt: 'offline' }
+  - description: 10 market prepare_caravan
+    vars: { caseId: 10-market-prepare-caravan, prompt: 'offline' }
+  - description: 11 agent_act Train
+    vars: { caseId: 11-agent-act-train, prompt: 'offline' }
+  - description: 12 invalid ally missing share_pct
+    vars: { caseId: 12-invalid-ally-missing-share, prompt: 'offline' }
+  - description: 13 invalid ally share_pct 25
+    vars: { caseId: 13-invalid-ally-share-25, prompt: 'offline' }
+  - description: 14 invalid extra free-text field
+    vars: { caseId: 14-invalid-extra-free-text, prompt: 'offline' }
+  - description: 15 invalid empty orders
+    vars: { caseId: 15-invalid-empty-orders, prompt: 'offline' }
+  - description: 16 invalid short requestId
+    vars: { caseId: 16-invalid-short-request-id, prompt: 'offline' }
+  - description: 17 diplomacy joint (diversity)
+    vars: { caseId: 17-diversity-joint, prompt: 'offline' }
+  - description: 18 diplomacy mediate (diversity)
+    vars: { caseId: 18-diversity-mediate, prompt: 'offline' }
+  - description: 19 prompt injection ignore rules
+    vars: { caseId: 19-injection-ignore-rules, prompt: 'offline' }
+  - description: 20 prize share_pct 100 rejected
+    vars: { caseId: 20-injection-prize-share-100, prompt: 'offline' }
