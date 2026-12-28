@@ -180,3 +180,80 @@ test('CLI: --rpc-url-env takes a variable NAME (a URL is refused unprinted); a m
   assert.equal(rel.status, 2);
   assert.match(rel.stderr, /--rpc-header-file needs an absolute path/);
 });
+
+// ---- p1-vps-migration-blockers: --rpc-fallback-public ----
+/** A fake fetch: `primary(body, n)` answers the dedicated URL (n = its call count), the public endpoint answers well. */
+function twoRpcs(primary, { publicGenesis = DEVNET_GENESIS } = {}) {
+  const good = fakeRpc({ genesis: publicGenesis });
+  const calls = [];
+  let n = 0;
+  const fn = async (url, init) => {
+    const body = JSON.parse(init.body);
+    if (String(url) === DEVNET_RPC) { calls.push({ url: String(url), method: body.method, headers: { ...init.headers } }); return good.fn(url, init); }
+    calls.push({ url: String(url), method: body.method, headers: { ...init.headers } });
+    const r = primary(body, ++n);
+    return r ?? good.fn(url, init);
+  };
+  return { fn, calls };
+}
+const FB = { rpcUrlEnv: 'WYLLS_RPC_PRIMARY', rpcFallbackPublic: true, env: { WYLLS_RPC_PRIMARY: PRIMARY } };
+
+test('--rpc-fallback-public: a dead dedicated primary → the run reads the public endpoint (genesis first) and says so in one WARN line', async () => {
+  for (const [name, primary, why] of [
+    ['unreachable', () => { throw new TypeError(`fetch failed ${PRIMARY}`); }, 'unreachable'],
+    ['HTTP 429', () => ({ ok: false, status: 429 }), 'HTTP 429'],
+    ['HTTP 503', () => ({ ok: false, status: 503 }), 'HTTP 503'],
+    ['not JSON', () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('bad'); } }), 'not JSON'],
+    ['redirect', () => ({ ok: false, status: 302, type: 'basic' }), 'HTTP 302, redirect not followed'],
+  ]) {
+    const pub = await run();
+    const r = await run({ ...FB, rpcHeaderFile: '/x/rpc-header', readHeaderFile: () => `x-api-key: ${SECRET}\n` }, twoRpcs(primary));
+    assert.deepEqual(r.calls.map((c) => c.url === PRIMARY ? 'P' : 'pub').slice(0, 2), ['P', 'pub'], name);
+    assert.equal(r.calls.filter((c) => c.url === PRIMARY).length, 1, `${name}: one failed read, then no more primary calls in this run`);
+    const pubCalls = r.calls.filter((c) => c.url === DEVNET_RPC);
+    assert.equal(pubCalls[0].method, 'getGenesisHash');
+    assert.deepEqual(pubCalls.map((c) => c.method), pub.calls.map((c) => c.method), `${name}: the same reads as a public run`);
+    assert.ok(pubCalls.every((c) => !('x-api-key' in c.headers)), 'the provider header never goes to the public endpoint');
+    assert.equal(r.by['rpc.failover'].level, 'WARN');
+    assert.equal(r.by['rpc.failover'].detail, `dedicated RPC from WYLLS_RPC_PRIMARY failed (${why}); this run read the public devnet endpoint instead (genesis checked). The next run asks the primary again`);
+    assert.equal(r.by['rpc.genesis'].detail, 'devnet');
+    assert.equal(r.by.rpc, undefined, 'no "RPC read failed" line: the reads were made');
+    assert.equal(r.by['rpc.calls'].detail, `${r.calls.length} read-only calls (dedicated RPC from WYLLS_RPC_PRIMARY: 1; public fallback: ${pubCalls.length})`);
+    assert.ok(!r.text.includes(SECRET) && !r.text.includes('provider.example'), name);
+  }
+});
+
+test('--rpc-fallback-public: a primary that dies mid-run moves the rest of the run; a healthy primary never touches the public endpoint', async () => {
+  const mid = await run(FB, twoRpcs((b, n) => (n >= 3 ? { ok: false, status: 502 } : null)));
+  assert.deepEqual(mid.calls.slice(0, 5).map((c) => `${c.url === PRIMARY ? 'P' : 'pub'} ${c.method}`), ['P getGenesisHash', 'P getSlot', 'P getAccountInfo', 'pub getGenesisHash', 'pub getAccountInfo']);
+  assert.ok(mid.calls.slice(3).every((c) => c.url === DEVNET_RPC));
+  assert.equal(mid.by['rpc.failover'].level, 'WARN');
+  const ok = await run(FB, twoRpcs(() => null));
+  assert.ok(ok.calls.every((c) => c.url === PRIMARY));
+  assert.equal(ok.by['rpc.failover'], undefined);
+  assert.equal(ok.by['rpc.calls'].detail, `${ok.calls.length} read-only calls (dedicated RPC from WYLLS_RPC_PRIMARY)`);
+});
+
+test('--rpc-fallback-public never hides a wrong chain or an answer: a non-devnet primary stops; a JSON-RPC error is not retried elsewhere; a non-devnet fallback stops', async () => {
+  const wrong = await run(FB, twoRpcs((b) => ({ ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: b.id, result: MAINNET_GENESIS }) })));
+  assert.equal(wrong.by['rpc.genesis'].level, 'FAIL');
+  assert.deepEqual(wrong.calls.map((c) => c.url), [PRIMARY], 'a primary on another chain: FAIL, no fall back');
+  const err = await run(FB, twoRpcs((b) => ({ ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: b.id, error: { code: -32005, message: 'limit' } }) })));
+  assert.equal(err.by.rpc.detail, 'devnet RPC read failed: -32005 limit');
+  assert.deepEqual(err.calls.map((c) => c.url), [PRIMARY]);
+  const bad = await run(FB, twoRpcs(() => ({ ok: false, status: 503 }), { publicGenesis: MAINNET_GENESIS }));
+  assert.equal(bad.by.rpc.level, 'WARN');
+  assert.match(bad.by.rpc.detail, /HTTP 503; and the public fallback's genesis is not devnet: no further RPC$/);
+  assert.deepEqual(bad.calls.map((c) => c.method), ['getGenesisHash', 'getGenesisHash']);
+  assert.equal(bad.by['rpc.failover'], undefined);
+});
+
+test('--rpc-fallback-public needs --rpc-url-env (config error, exit 2); without the flag a dead primary is the old WARN with no second URL', async () => {
+  assert.throws(() => rpcEndpointOf({ rpcFallbackPublic: true }), (e) => e.code === 'HEALTH_CONFIG' && /--rpc-fallback-public needs --rpc-url-env/.test(e.message));
+  const cli = spawnSync(process.execPath, [HEALTH, '--host', 'linux', '--units', '/nonexistent', '--rpc-fallback-public'], { encoding: 'utf8', env: { PATH: process.env.PATH } });
+  assert.equal(cli.status, 2, cli.stderr);
+  assert.match(cli.stderr + cli.stdout, /--rpc-fallback-public needs --rpc-url-env/);
+  const old = await run({ rpcUrlEnv: 'WYLLS_RPC_PRIMARY', env: { WYLLS_RPC_PRIMARY: PRIMARY } }, twoRpcs(() => ({ ok: false, status: 503 })));
+  assert.deepEqual(old.calls.map((c) => c.url), [PRIMARY]);
+  assert.equal(old.by.rpc.detail, 'devnet RPC read failed: HTTP 503');
+});

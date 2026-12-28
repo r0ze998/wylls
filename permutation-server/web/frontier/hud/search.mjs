@@ -57,8 +57,55 @@ export function searchMap(query, { recs = new Map(), roster = null, sitesOf = ()
   return out.slice(0, SEARCH_MAX);
 }
 
+const NARROWEST = 160;
+/**
+ * The room for `rows` results so that each can be read and reached: `{height, width}` in px, null for a side where
+ * nothing is in the way (or where no room worth keeping is left). The phone's sheet, the desktop's left column and the
+ * on-screen keyboard lie over the box's foot; a wide paper (the practice battle, a report) lies over its right end.
+ */
+function roomFor(rows, win) {
+  const doc = win.document, field = doc.getElementById('map-search-q')?.getBoundingClientRect?.();
+  if (!field?.height) return { height: null, width: null };
+  const vv = win.visualViewport, row = field.height + 2;   // (a result is as tall as the field, 2 px apart)
+  let end = vv ? vv.offsetTop + vv.height : win.innerHeight, right = field.right;
+  for (const id of ['panel', 'rail', 'hand', 'hand-pop']) {
+    const e = doc.getElementById(id), r = e?.getBoundingClientRect?.();
+    if (!r?.height || e.checkVisibility?.({ checkVisibilityCSS: true }) === false) continue;
+    if (r.top <= field.bottom || r.left >= field.right || r.right <= field.left) continue;
+    if (r.left >= field.left + NARROWEST) right = Math.min(right, r.left - 4); else end = Math.min(end, r.top);
+  }
+  const room = Math.floor(end - field.bottom - 8);
+  const width = right < field.right ? Math.floor(right - field.left) : null;
+  if (!(room >= 2 * row) || rows * (row + 12) + 8 <= room) return { height: null, width };   // (+12: a long name takes two lines)
+  // (too many to show: half a row is left in sight at the foot, which says that there are more below)
+  return { height: rows * row + 8 > room ? Math.floor(5 + (Math.floor((room - 5) / row - 0.5) + 0.5) * row) : room, width };
+}
+let watch = null, shown = 0;
+/**
+ * Fit the results' box: as its results are drawn, and again when the sheet or the column changes its size under them.
+ * Set through the element: the live page's CSP (style-src 'self') takes no style attribute.
+ */
+function fitBox(rows, win = globalThis) {
+  const el = win.document?.getElementById?.('map-search-results');
+  if (!el?.style) return;
+  shown = rows;
+  if (!watch && win.ResizeObserver) {
+    watch = new win.ResizeObserver(() => { if (el.childElementCount) fitBox(shown, win); });
+    for (const id of ['panel', 'rail']) { const e = win.document.getElementById(id); if (e) watch.observe(e); }
+  }
+  const { height, width } = roomFor(rows, win);
+  el.style.contain = 'inline-size';          // a long line wraps in the box (it widened it, and a desktop's search key gave way to 22 px)
+  el.style.wordBreak = 'auto-phrase';        // Japanese breaks between phrases, not inside a word
+  el.style.maxWidth = width === null ? '' : `${width}px`;
+  el.style.maxHeight = height === null ? '' : `${height}px`;
+  el.style.overflowY = height === null ? '' : 'auto';
+  el.style.overscrollBehavior = height === null ? '' : 'contain';
+}
+
 export function renderResults(list, query) {
   if (!norm(query)) return '';
+  fitBox(list.length);
+  const box = globalThis.document?.getElementById?.('map-search-results'); if (box) box.scrollTop = 0;   // (new results are read from the first)
   // (an empty answer says what the box can find: the field's own hint is gone once something is typed)
   if (!list.length) return html`<p class="search-none"><strong>${L`見つかりません`}</strong><span class="search-hint">${L`州の座標（例：4,0）、見えている村の国の名前、領主の名前で探せます`}</span></p>`;
   return html`<ul class="search-list">${list.map((x, i) => html`<li><button type="button" class="search-hit search-${x.kind}" data-act="search-go" data-i="${i}">${x.text}</button></li>`)}</ul>`;

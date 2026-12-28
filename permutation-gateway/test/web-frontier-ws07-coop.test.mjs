@@ -40,6 +40,8 @@ test('a server with no board is asked once; a board not read is asked again', as
   for (const [status, again] of [[404, false], [503, true], [200, true]]) {
     const timers = { n: 0, setTimeout() { this.n++; return 1; }, clearTimeout() {} };
     const off = CB.installCoopBoard({ fetch: answer(status, cfg('7')), timers });
+    // (p2-w4-console-noise-cleanup: the board is read from the slot's first draw for a viewer with a village, not at install)
+    renderCoopSlot(FS());
     await new Promise(r => setTimeout(r, 0)); await new Promise(r => setTimeout(r, 0));
     assert.equal(timers.n, again ? 1 : 0, `HTTP ${status}`);
     off();
@@ -54,6 +56,7 @@ test('the slot: nothing without a board; a board not read or of another Season i
     let changed = 0;
     const off = CB.installCoopBoard({ fetch, timers, changed: () => { changed++; }, open: href => opened.push(href) });
     try {
+      assert.equal(String(renderCoopSlot(FS())), '', 'the first draw: nothing yet, and the read begins');
       await new Promise(r => setTimeout(r, 0)); await new Promise(r => setTimeout(r, 0));
       assert.equal(changed, 1, 'the card is drawn again once read');
       const h = String(renderCoopSlot(FS()));

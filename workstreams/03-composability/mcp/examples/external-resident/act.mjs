@@ -11,7 +11,7 @@
 // public herald (look), and send ONE order by the page's own submitLocalAct (one signature by this key, one submit),
 // then follow it by its signature, never sending it again. The relay and the program decide, as for a person.
 // Prints one JSON document. Only the public address and the signature leave this process.
-import { pathToFileURL } from 'node:url';
+import { startedAs } from '../../src/started-as.mjs';
 import { loadKeyFile } from './key.mjs';
 import { discoverWorld, sendOrder } from './agent.mjs';
 import { getJson, selfView, chainSecondsOf, publicHomes, provinceFacts, walletShaped } from './public.mjs';
@@ -91,4 +91,4 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
   return r.outcome === 'landed' ? 0 : 1;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) process.exitCode = await main();
+if (startedAs(import.meta.url)) process.exitCode = await main();

@@ -387,11 +387,92 @@ async fn h_routes_caching_and_headers() {
     let _ = std::fs::remove_dir_all(&st.dir);
 }
 
+/// Q-P2F5-3: with the game one directory down (`--web permutation-server/web`), `/`, `/frontier` and `/frontier/`
+/// all lead to `/frontier/frontier/`; Q-P2W4N-2: the optional surfaces a herald does not have answer quietly.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn home_redirects_and_quiet_absent_answers() {
+    let st = stack("home", 2, usize::MAX, 64).await;
+    let a = st.addr;
+    let loc = |r: &Answer| (r.status, r.h("location").map(str::to_string));
+    let to = |s: &str| (302, Some(s.to_string()));
+    // a `--web` that is the game's own directory (no frontier/ in it): `/frontier/` is the page, as before
+    for p in ["/", "/frontier"] {
+        assert_eq!(loc(&get(a, p).await), to("/frontier/"), "{p}");
+    }
+    assert_eq!(get(a, "/frontier/").await.status, 200);
+    // the production tree: an older page at the root, the game in frontier/
+    let web = st.dir.join("web");
+    std::fs::create_dir_all(web.join("frontier")).unwrap();
+    std::fs::write(
+        web.join("frontier/index.html"),
+        "<!doctype html><title>GAME</title>",
+    )
+    .unwrap();
+    std::fs::write(web.join("frontier/app.mjs"), "export const g = 1;").unwrap();
+    for p in ["/", "/frontier", "/frontier/"] {
+        let r = get(a, p).await;
+        assert_eq!(loc(&r), to("/frontier/frontier/"), "{p}");
+        assert!(r.body.is_empty(), "{p}");
+    }
+    // the query goes with it
+    for (p, want) in [
+        ("/?lang=en", "/frontier/frontier/?lang=en"),
+        ("/frontier?lang=en", "/frontier/frontier/?lang=en"),
+        (
+            "/frontier/?war=1&seed=5&lang=ja",
+            "/frontier/frontier/?war=1&seed=5&lang=ja",
+        ),
+        ("/?", "/frontier/frontier/"),
+    ] {
+        assert_eq!(loc(&get(a, p).await), to(want), "{p}");
+    }
+    // the game page and every file under /frontier/ are served as before (the old page too, by its name)
+    let g = get(a, "/frontier/frontier/").await;
+    assert_eq!(g.status, 200);
+    assert!(String::from_utf8_lossy(&g.body).contains("GAME"));
+    assert_eq!(g.h("content-type"), Some("text/html; charset=utf-8"));
+    security(&g, WEB_CSP);
+    assert_eq!(get(a, "/frontier/frontier/index.html").await.body, g.body);
+    assert_eq!(get(a, "/frontier/frontier/app.mjs").await.status, 200);
+    let old = get(a, "/frontier/index.html").await;
+    assert_eq!(old.status, 200);
+    assert!(String::from_utf8_lossy(&old.body).contains("<title>F</title>"));
+    assert_eq!(get(a, "/frontier/app.mjs").await.status, 200);
+    assert_eq!(get(a, "/frontier/map/fmap.1a2b3c4d.mjs").await.status, 200);
+
+    // Q-P2W4N-2: no co-op board on a herald — the page's two reads are 204 No Content (hud/coopboard.mjs and
+    // hud/coopoutcomes.mjs read that as "not here"), nothing else under /coop/ exists
+    for p in ["/coop/config", "/coop/outcomes", "/coop/outcomes?x=1"] {
+        let r = get(a, p).await;
+        assert_eq!(r.status, 204, "{p}");
+        assert!(r.body.is_empty(), "{p}");
+        assert_eq!(r.h("cache-control"), Some("no-store"), "{p}");
+        security(&r, API_CSP);
+    }
+    for p in ["/coop", "/coop/", "/coop/view", "/coop/config/x"] {
+        assert_eq!(get(a, p).await.status, 404, "{p}");
+    }
+    // (no body sent: an answer given before an unread body closes the socket with a reset on loopback)
+    assert_eq!(req(a, "POST", "/coop/config", &[], &[]).await.status, 405);
+    // … and the chat that is off says so in a 200 (hud/nationchat.mjs: `ChatOff`), its other paths 404 as before
+    let c = get(a, "/h/chat/info").await;
+    assert_eq!(c.status, 200);
+    assert_eq!(c.json(), json!({"ok": false, "code": "ChatOff"}));
+    assert_eq!(c.h("access-control-allow-origin"), None);
+    let p = req(a, "POST", "/h/chat/read", &[], &[]).await;
+    assert_eq!(
+        (p.status, p.json()["code"].as_str()),
+        (404, Some("ChatOff"))
+    );
+    let _ = std::fs::remove_dir_all(&st.dir);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn frontier_static_and_gw_proxy() {
     let st = stack("static", 2, usize::MAX, 64).await;
     let a = st.addr;
     let r = get(a, "/").await;
+    // (this tree is the game's own directory, no frontier/ in it: see home_redirects_and_quiet_absent_answers)
     assert_eq!((r.status, r.h("location")), (302, Some("/frontier/")));
     let i = get(a, "/frontier/").await;
     assert_eq!(i.status, 200);

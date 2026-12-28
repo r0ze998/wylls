@@ -3,30 +3,42 @@
 // held the unexplored marker long: it wins in 9 turns." with 5 turns left, "Held 20 turns, it wins." with 9…0 left, the
 // flag-castle "wins in N turns unless you take one back" / "if nothing changes", the card's "Rival X: 3/3 — wins in N turns
 // if nothing changes" — say, when the countdown is longer than the turns the war has left, that the rival "cannot win this
-// way before the war ends" / 「この戦争のあいだには、これでは勝てません」, without the push to take it back (and without the
-// "what you can do now" tail). A countdown that fits stays a number and keeps its push. The rule is #773's own
-// (clock.mjs pastWar, through pastWarTurns): = turns left → the number, +1 → words; outside the War nothing changes.
+// way" / 「この道では勝てません」, without the push to take it back (and without the "what you can do now" tail). (r0ze 2026-12-27:
+// said only when it is true — `out`, demowar.mjs outOfReach: the ranking at the war's end cannot make it the winner by that way
+// either. Else the notice says that, with the push. Both are said with the page's late words, goalwords-late.mjs.) A countdown that
+// fits stays a number and keeps its push. The rule is #773's own (clock.mjs pastWar, through pastWarTurns): = turns left → the
+// number, +1 → words; outside the War nothing changes.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 import * as C from '../../permutation-server/web/frontier/clock.mjs';
-import { cardModel, cardHtml, goalAlerts, alertNotice, alertsNotice, lateWin, TEXT } from '../demo/src/goalhud.mjs';
+import { cardModel, cardHtml, goalAlerts, alertNotice, alertsNotice, lateWin, cannotWin, tellable, takeLateWords, TEXT } from '../demo/src/goalhud.mjs';
+import { lateWords } from '../demo/src/goalwords-late.mjs';
+import { outOfReach } from '../screens/demowar.mjs';
 
 const off = () => { C.setTurnTerms(false); C.setWarLeft(null); setLang('ja'); };
 afterEach(off);
 const war = left => { C.setTurnTerms(true); C.setWarLeft(() => left); };
 const SRC = readFileSync(new URL('../demo/src/goalhud.mjs', import.meta.url), 'utf8');
 
-const EN_LATE = 'cannot win this way before the war ends';
-const JA_LATE = 'この戦争のあいだには、これでは勝てません';
+const EN_LATE = 'cannot win this way';
+const JA_LATE = 'この道では勝てません';
 const PUSH_EN = /take one back|Take it from them|You have no host|form a host|Your own race|march again/;
 const PUSH_JA = /取り返さないと|奪いに行きましょう|軍勢はありません|軍勢を作|あなたの道は続いています|また進軍/;
 
 // a player with no host and a reserve: the "what you can do now" tail would be added to a race warning
 const CAN = { hosts: 0, ready: false, restTurn: null, reserve: 300, troops: { n: 200, now: false, turn: 137 }, own: { sci: { k: 2, need: 3 }, eco: null } };
-const FULL = left => ({ key: `full:3:119:${left}`, kind: 'full', nation: 3, k: 3, need: 3, left, bell: 119, castle: null });
-const HALF = left => ({ key: `expH:1:50:${left}`, kind: 'expHalf', nation: 1, left, bell: 60, castle: null });
+// (`out`: it cannot be first in the ranking at the war's end by this way either)
+const FULL = (left, out = true) => ({ key: `full:3:119:${left}`, kind: 'full', nation: 3, k: 3, need: 3, hold: 20, left, bell: 119, castle: null, ...(out ? { out } : {}) });
+const HALF = (left, out = true) => ({ key: `expH:1:50:${left}`, kind: 'expHalf', nation: 1, left, bell: 60, castle: null, ...(out ? { out } : {}) });
+// (asked before the late words are there, as in the page's first seconds)
+war(5);
+const EARLY = [FULL(5), FULL(9), FULL(9, false), HALF(9, false)].map(a => [lateWin(a), tellable(a)]);
+off();
+takeLateWords(lateWords);
+// (whether a rival can still win by a way is the War's arithmetic; in the page the War's visuals hand it to the card: warvisuals-hud.mjs `out`)
+globalThis.__wyllsWarFx = { out: outOfReach };
 
 test('pastWarTurns is pastWar for whole turns: = turns left → false, +1 → true; never without turn terms or a known war', () => {
   for (const left of [75, 40, 9, 5, 1]) {
@@ -91,6 +103,7 @@ test('a rival plants on the marker: "Held 20 turns, it wins. Take it from them."
   assert.equal(a.left, 20, 'the turns it still needs');
   // the bug report's T66: 9 left, hold 20
   war(9);
+  a.out = true;
   let n = alertNotice(a, CAN);
   assert.equal(n.words.en, `Warning: Borealis planted a claim on the unexplored marker, but it ${EN_LATE}.`);
   assert.equal(n.words.ja, `警告：ボレアリスが未踏の印に旗を立てました。ただ、${JA_LATE}。`);
@@ -107,6 +120,7 @@ test('a rival plants on the marker: "Held 20 turns, it wins. Take it from them."
   // the page saw the plant 2 turns late (the judge runs behind): it needs 18 more — 18 left is a number
   const [b] = told(2, 68);
   assert.equal(b.left, 18);
+  b.out = true;
   war(18);
   assert.match(alertNotice(b, CAN).words.en, /Held 20 turns, it wins\. Take it from them\./);
   war(17);
@@ -151,21 +165,57 @@ const rec = () => ({
   leader: 3, nextWave: 125, waveTroops: 400, late: false, result: null,
 });
 
+// (r0ze 2026-12-27) the same record in a war of `T` turns so far that has `left` more, where nation 5 has surely `share` of its great work
+const inWar = (left, share) => { const g = rec(); return { ...g, war: { left, T: g.turn - g.posted, rules: { matchBells: g.turn - g.posted + left } }, paths: ['territory', 'economy'], economy: { sites: [{ nation: 5, share }] } }; };
+
+test('the notice of a rival that cannot complete the way but may still be first at the war\'s end: it waits for the page\'s late words, then says that, with the push and what the player can do (EN + JA)', () => {
+  war(5);
+  const plant = { ...goalAlerts(xrec(null, 0, null, 65), xrec(1, 0, 66, 66))[0] };
+  const three = [FULL(9, false), HALF(9, false), plant];
+  assert.deepEqual(EARLY, [[false, true], [true, false], [true, false], [true, false]], 'not told without its words; one that fits is');
+  for (const a of three) assert.deepEqual([lateWin(a), cannotWin(a), cannotWin({ ...a, out: true })], [true, false, true]);
+  const en = ['Warning: Dunmar holds 3 of 3 flag castles. The war ends before 20 turns are up; if nobody wins first, the nation furthest along then wins. Take a castle back.',
+    'Warning: Borealis has held the unexplored marker long. The war ends before the hold is complete; if nobody wins first, the nation furthest along then wins. Take it from them.',
+    'Warning: Borealis planted a claim on the unexplored marker. The war ends before 20 turns are up; if nobody wins first, the nation furthest along then wins. Take it from them.'];
+  const ja = ['警告：ダンマールが旗の城を3つすべて持っています。20ターン守る前に戦争が終わります。だれも先に勝たなければ、そのときいちばん進んだ国が勝ちます。城を1つ取り返しましょう。',
+    '警告：ボレアリスが未踏の印を長く守っています。守り切る前に戦争が終わります。だれも先に勝たなければ、そのときいちばん進んだ国が勝ちます。奪いに行きましょう。',
+    '警告：ボレアリスが未踏の印に旗を立てました。20ターン守る前に戦争が終わります。だれも先に勝たなければ、そのときいちばん進んだ国が勝ちます。奪いに行きましょう。'];
+  three.forEach((a, i) => {
+    assert.equal(tellable(a), true);
+    const n = alertNotice(a, CAN);
+    assert.ok(n.words.en.startsWith(en[i]) && n.words.en.includes('You have 300 troops in reserve'), n.words.en);
+    assert.ok(n.words.ja.startsWith(ja[i]), n.words.ja);
+    assert.doesNotMatch(n.words.en + n.words.ja, new RegExp(`${EN_LATE}|勝てません|wins in|\\b9\\b`));
+    // (Q-LP44-3 (a): a player with nothing to answer with is told the fact, and asked for nothing)
+    const bare = alertNotice(a, { ...CAN, reserve: 0 });
+    assert.ok(bare.words.en.startsWith(en[i].replace(/ Take .*$/, '')) && !/Take /.test(bare.words.en), bare.words.en);
+    assert.doesNotMatch(bare.words.ja, /取り返しましょう|奪いに行きましょう/);
+  });
+  // such a warning still asks: it stands with the others, before one that cannot come true, with what the player can do after it
+  const two = alertsNotice([{ ...HALF(8), key: 'x' }, FULL(9, false)], CAN);
+  assert.equal(two.id, 'dg:full:3:119:9+x');
+  assert.match(two.words.en, /^Warning: Dunmar holds 3 of 3 .* Take a castle back\. You have 300 troops in reserve.* Warning: Borealis has held the unexplored marker long, but it cannot win this way\.$/);
+  assert.match(two.words.ja, /^警告：ダンマールが.*城を1つ取り返しましょう。.*300.*警告：ボレアリスが未踏の印を長く守っています。ただ、この道では勝てません。$/);
+});
+
 test('the card\'s rival line: "wins in 10 turns if nothing changes" with 10 left, words with 9 left (EN + JA); outside the War as before', () => {
   setLang('en');
   assert.ok(cardHtml(cardModel(rec()), TEXT.en).includes('Rival Dunmar: 3/3 — wins in 10 turns if nothing changes'), 'outside the War');
   war(10);
   assert.ok(cardHtml(cardModel(rec()), TEXT.en).includes('Rival Dunmar: 3/3 — wins in 10 turns if nothing changes'), '= turns left');
   war(9);
-  let html = cardHtml(cardModel(rec()), TEXT.en);
+  let html = cardHtml(cardModel(inWar(9, 0.95)), TEXT.en);
   assert.ok(html.includes(`Rival Dunmar: 3/3 — ${EN_LATE}`), html);
+  // (two of the three are held long by the end: 2.5 of 3 — more than 0.8 of a great work, less than 0.95)
+  assert.ok(cardHtml(cardModel(inWar(9, 0.8)), TEXT.en).includes('Rival Dunmar: 3/3 — may win in the final ranking'));
   assert.doesNotMatch(html, /wins in 10 turns/);
   setLang('ja');
   war(10);
   assert.ok(cardHtml(cardModel(rec()), TEXT.ja).includes('ライバル ダンマール：3/3（このままだと10ターン後に勝利）'));
   war(9);
-  html = cardHtml(cardModel(rec()), TEXT.ja);
+  html = cardHtml(cardModel(inWar(9, 0.95)), TEXT.ja);
   assert.ok(html.includes(`ライバル ダンマール：3/3（${JA_LATE}）`), html);
+  assert.ok(cardHtml(cardModel(inWar(9, 0.8)), TEXT.ja).includes('ライバル ダンマール：3/3（最後の順位で勝つかもしれません）'));
   // a rival being judged (all held long) stays "the result comes …", whatever the war has left
   war(0);
   const judged = { ...rec(), progress: [rec().progress[0], { ...rec().progress[1], capturedLong: 3, reachAt: 118 }] };
@@ -177,7 +227,8 @@ test('the war\'s left is read from the same goal record as the countdown (the pa
   war(20);
   const [a] = goalAlerts(xrec(null, 0, null, 59), { ...xrec(1, 0, 60, 60), war: { left: 15 } });
   assert.equal(a.warLeft, 15);
-  assert.ok(alertNotice(a, CAN).words.en.includes(EN_LATE), 'the record says 15 left: 20 is longer');
+  assert.equal(lateWin(a), true, 'the record says 15 left: 20 is longer');
+  assert.ok(alertNotice({ ...a, out: true }, CAN).words.en.includes(EN_LATE));
   // = the record's left: the number
   const [b] = goalAlerts(xrec(null, 0, null, 54), { ...xrec(1, 0, 55, 55), war: { left: 20 } });
   war(15);
@@ -189,7 +240,7 @@ test('the war\'s left is read from the same goal record as the countdown (the pa
   // the card: its own strip's left (the record's), not the page's
   war(30);
   setLang('en');
-  const g = { ...rec(), war: { left: 9, T: 66, rules: { matchBells: 75 } } };
+  const g = inWar(9, 0.95);
   const m = cardModel(g);
   assert.equal(m.war.left, 9);
   assert.ok(cardHtml(m, TEXT.en).includes(`Rival Dunmar: 3/3 — ${EN_LATE}`), 'the record says 9 left: 10 is longer');

@@ -23,6 +23,7 @@ import { devnetPlayRoutes, DEVNET_PLAY_PUBLIC_ROUTES, DEVNET_PLAY_IP_LIMITS } fr
 import { FRONTIER_PUBLIC_ROUTES } from '../src/frontier/app.mjs';
 import { expeditionDepartPrepareReport, canonicalDepartProposal } from '../src/frontier/expedition-depart-prepare.mjs';
 import { LocalMarchError } from '../src/frontier/local-play-march.mjs';
+import { RouteError } from '../src/routes/errors.mjs';
 
 // ------------------------------------------------------------------ TEST keys (node:crypto; never printed)
 function testKey() {
@@ -58,8 +59,9 @@ function gateway({ gcfg = cfg, holdingOwner = CITIZEN_AT, blockhashValid = true,
     if (method === 'getLatestBlockhash') return { result: { context: { slot: 90 }, value: { blockhash: BLOCKHASH, lastValidBlockHeight: 300 } } };
     if (method === 'getMultipleAccounts') return { result: { context: { slot: 91 }, value: params[0].map(a => (a === CITIZEN_AT ? row(citizenBytes()) : a === HOLDING_AT ? row(holdingBytes(holdingOwner)) : a === PROVINCE_AT ? row(provinceBytes()) : null)) } };
     if (method === 'sendTransaction') { if (sendError) return { error: sendError }; sent.push(params[0]); return { result: encode(Buffer.from(params[0], 'base64').subarray(1, 65)) }; }
-    if (method === 'isBlockhashValid') return { result: { context: { slot: 94 }, value: blockhashValid } };
-    if (method === 'getSignatureStatuses') return { result: { context: { slot: 95 }, value: [statusValue] } };
+    // (a blockhash is no longer valid 150 slots later, at the earliest)
+    if (method === 'isBlockhashValid') return { result: { context: { slot: blockhashValid ? 94 : 244 }, value: blockhashValid } };
+    if (method === 'getSignatureStatuses') return { result: { context: { slot: blockhashValid ? 95 : 245 }, value: [statusValue] } };
     return { error: { code: -1 } };
   } });
   const routeOf = { [DD.DEVNET_DEPART_CONTEXT_PATH]: 'context', [DD.DEVNET_DEPART_SUBMIT_PATH]: 'expeditionSubmit', [DD.DEVNET_DEPART_STATUS_PATH]: 'expeditionStatus' };
@@ -67,7 +69,8 @@ function gateway({ gcfg = cfg, holdingOwner = CITIZEN_AT, blockhashValid = true,
   const post = async (origin, path, body) => {
     posts.push([origin, path, JSON.stringify(body)]);
     try { return JSON.parse(JSON.stringify(await flow[routeOf[path]](JSON.parse(JSON.stringify(body))))); }
-    catch (e) { if (e instanceof LocalMarchError) throw Object.assign(new Error('refused'), { code: e.code, refused: true, status: e.status }); throw e; }
+    // (launch lane 2: "the RPC gave no answer" is a RouteError, so that it can say when to try again; the page gets its code and status as any refusal's)
+    catch (e) { if (e instanceof LocalMarchError || e instanceof RouteError) throw Object.assign(new Error('refused'), { code: e.code, refused: true, status: e.status }); throw e; }
   };
   return { flow, rpc, sent, posts, post };
 }

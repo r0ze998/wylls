@@ -39,7 +39,7 @@ test('nit-1: the composing trim stops at the result — the CSS rule skips a car
   assert.doesNotMatch(SRC, /#demo-goal\.composing \.dg-/, 'no trim selector without :not(.dg-judged)');
   // the mark follows the shown record's result (the frozen record too), toggled on every render
   assert.match(SRC, /card\.classList\.toggle\('dg-judged', !!m\.result\);/);
-  const r = SRC.slice(SRC.indexOf('  function render(force = false) {'), SRC.indexOf('  function render(force = false) {') + 2500);
+  const r = SRC.slice(SRC.indexOf('  function render(force = false) {'), SRC.indexOf('  function render(force = false) {') + 2600);
   const at = r.indexOf("toggle('dg-judged'");
   assert.ok(at > 0 && at < r.indexOf('card.innerHTML = next'), 'marked in render(), with the record it draws');
   // the layout of composing is left as it was: the class itself still follows #mc-title on a narrow page

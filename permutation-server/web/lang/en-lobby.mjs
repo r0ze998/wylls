@@ -198,7 +198,7 @@ export default {
   'Backpack：設定 → Solana → RPC 接続 →「Devnet」に切り替える': 'Backpack: Settings → Solana → RPC Connection → switch to “Devnet”',
   '{0}：ウォレットのネットワークをテストネット/devnet に切り替える': "{0}: switch the wallet's network to testnet/devnet",
   // why a wallet cannot be used (under its name in the picker)
-  '接続に対応していません': 'Connecting not supported',
+  'このページからは使えません': 'Cannot be used from this page',
   '取引の署名に対応していません': 'Transaction signing not supported',
   '従来形式（legacy）の取引に対応していません': 'Legacy transactions not supported',
   'メッセージの署名に対応していません': 'Message signing not supported',

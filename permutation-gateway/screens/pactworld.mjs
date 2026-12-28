@@ -24,16 +24,16 @@ const NATIONS = PA.NATIONS, key = (p, q) => `${p},${q}`;
 export function attachPacts(ctx) {
   const { WAR, GOAL, R, hostId, provinces, castleTiles, pick, put } = ctx, { ES, OP, MILLI } = R;
   const PACT = Object.assign(PA.createPacts(WAR.pact && typeof WAR.pact === 'object' ? WAR.pact : PA.DEMO_PACT, { allyFrom: WAR.allyFrom, lastBell: WAR.lastBell, matchBells: WAR.matchBells }),
-    { bits: 0n, arrivals: [], hits: [], jointSeq: 0 });
+    { bits: 0n, arrivals: [], hits: [], jointSeq: 0, over: [] });
   const no = code => ({ ok: false, code, why: { en: PA.WHY.en[code](), ja: PA.WHY.ja[code]() } });
   /** The match's posting and end, as the goal has them. */
   function sync() {
     if (PACT.posted === null && GOAL.posted !== null) PACT.posted = GOAL.posted;
     if (GOAL.result) PACT.ended = true;
   }
-  /** Every province's relations bits from the pacts standing at bell b (one write when they change). */
+  /** Every province's relations bits from the pacts standing at bell b and those that ran out as it began, `PACT.over` (one write when they change). */
   function peace(b) {
-    const bits = PA.peaceBits(PACT, b);
+    const bits = PA.peaceBits(PACT, b, PACT.over);
     if (bits === PACT.bits) return;
     PACT.bits = bits;
     for (const pv of provinces.values()) { pv.relations = bits; pv.rosterEpoch++; }
@@ -92,9 +92,11 @@ export function attachPacts(ctx) {
     if (why) return why;
     const dest = villageOf(to);
     if (!dest) return no('BadData');
-    const food = sh ? ctx.shadowKernel(from, sh, t).stores[R.RES.Food] : from.stores[R.RES.Food];
-    // (room-order-checks: `dry` reads the food as settled at t without writing the store — R.accrualAt is settleAccrual's value)
-    const foodNow = dry ? R.accrualAt(food, Math.floor(t)) : (R.settleAccrual(food, Math.floor(t)), food.value);
+    // (room-order-checks: `dry` reads the food as settled at t without writing the store; lane6-stores: the whole village is
+    //  settled, never its Food alone — rules.mjs settleTiered)
+    if (!dry) R.settleTiered(from, Math.floor(t));
+    const food = (sh ? ctx.shadowKernel(from, sh, t) : dry ? R.settledCopy(from, Math.floor(t)) : from).stores[R.RES.Food];
+    const foodNow = R.accrualAt(food, Math.floor(t));
     if (goods > 0 && foodNow < goods * MILLI) return no('NoGoods');
     // (with `sh`, a full take is kept on the scratch copy: nothing below refuses any more)
     if (troops > 0 && troopsOut(from, troops, true, sh) < troops) return no('NoTroops');
@@ -106,8 +108,8 @@ export function attachPacts(ctx) {
     if (troops > 0) { troopsOut(from, troops); troopsIn(dest, troops); }
     if (goods > 0) {
       food.value -= goods * MILLI;
+      R.settleTiered(dest, Math.floor(t));
       const into = dest.stores[R.RES.Food];
-      R.settleAccrual(into, Math.floor(t));
       into.value = Math.min(Math.max(into.cap, into.value), into.value + goods * MILLI);
     }
     return PA.gift(PACT, { from: from.faction, to, troops, goods, bell: b });
@@ -286,7 +288,11 @@ export function attachPacts(ctx) {
       if (GOAL.posted === null) return;
       sync();
       if (PACT.ended) return;
-      const out = PA.step(PACT, b, { arrived });
+      // (lane 6, problem 12) The battles of turn b − 1 are resolved after this step and before the next one (their reveal window lasts a turn). A pact
+      // that runs out now, or ends with the last bell, was still standing in that turn — the page said "1 turn left" — so it holds for them.
+      // A betrayal takes the pact out at once, before this, and is not here.
+      const stood = [...PACT.pacts], out = PA.step(PACT, b, { arrived });
+      PACT.over = stood.filter(p => !PACT.pacts.includes(p));
       PS.step(b, t, out);
       peace(b);
     },
@@ -323,7 +329,7 @@ export function attachPacts(ctx) {
      * ally on its partner's castle is a joint defence, not a capture (Q-SW2-9 ★).
      */
     held(pv, state, castles, b) {
-      const bits = PA.peaceBits(PACT, b);
+      const bits = PA.peaceBits(PACT, b, PACT.over);
       if (!bits) return castles;
       return castles.filter(t => {
         const holder = state.owners[t];

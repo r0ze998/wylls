@@ -31,6 +31,8 @@ import { RESOURCE_ORDER } from '../../permutation-server/web/frontier/fi18n.mjs'
 import { DEPART_STAMINA } from '../../permutation-server/web/frontier/fmarch.mjs';
 import { ORDER_KINDS, PROTO_ORDER_KINDS } from '../../permutation-server/web/frontier/controller.mjs';
 import { ICONS } from '../../permutation-server/web/frontier/hud/icons.mjs';
+import { panelMarkup } from '../../permutation-server/web/frontier/app.mjs';
+import { html } from '../../permutation-server/web/util.mjs';
 
 const RULES = new URL('../../permutation-rules/src/', import.meta.url);
 const rs = name => readFileSync(new URL(name, RULES), 'utf8');
@@ -38,7 +40,8 @@ const FIX = new URL('fixtures/frontier/', import.meta.url);
 const SEASON = decode('Season', Buffer.from(JSON.parse(readFileSync(new URL('season.json', FIX), 'utf8')).bytes_b64, 'base64'));
 const acct = (kind, values) => decode(kind, encodeAccount(kind, { SEASON_ID: 1n, ...values }), { seasonId: 1 });
 const id = seq => hostId({ p: 2, q: 0, site: 3, gen: 1, seq });
-const flat = x => [x].flat(Infinity).map(String).join('');
+// (as it reads: without the joiners, the no-break spaces and the spans that keep a word on one line, lang/ja-lines.mjs)
+const flat = x => [x].flat(Infinity).map(String).join('').replaceAll('\u2060', '').replaceAll('\u00a0', ' ').replace(/<span class="nowrap">([^<]*)<\/span>/g, '$1');
 
 function world({ tier = 1, state = 2, finalTs = 0, reserve = [400, 0, 0, 0, 0, 0, 100, 0], queue = [], stores = [1220, 815, 662, 305, 122, 90, 40, 20], entries = null, transit = [], explore = null, now = 1_000, nowBell = 42 } = {}) {
   const base = [40, 30, 20, 15, 0, 15, 5, 0].map(b => BigInt(Math.floor((b * (100 + [0, 50, 100, 175][tier])) / 100) * 1000));
@@ -210,7 +213,7 @@ test('the village\'s bar: five orders, each an icon, a word and one live figure;
   assert.deepEqual(m.buttons.map(b => [b.id, b.word]), [['build', '建てる'], ['train', '訓練'], ['muster', '編成'], ['harvest', '収穫'], ['promote', '昇格']]);
   // (the uplift: each figure says what it counts: people in reserve, up to how many a host takes; a promotion the stores
   // cannot pay says how many goods are short, where it said only where it leads)
-  assert.deepEqual(m.buttons.map(b => b.figure), ['空き 3', '控え 500人', '最大 500人', '+49', '足りない 3']);
+  assert.deepEqual(m.buttons.map(b => b.figure), ['空き 3', '控え 500人', '最大 500人', '毎時 +186', '足りない 3']);   // (lane6, playtest 2026-12-27: "+49" is in the stores already — the harvest button says what an hour brings)
   assert.ok(m.buttons.every(b => ICONS.includes(b.icon)), 'every icon is a symbol of the sprite');
   assert.ok(m.buttons.every(b => !b.why), 'a final town with a reserve may give them all');
   const bar = flat(hand.renderHand(m));
@@ -239,6 +242,21 @@ test('the village\'s bar: five orders, each an icon, a word and one live figure;
   busy.selected = { kind: 'tile', p: 2, q: 0, idx: 30 };
   const b = hand.handModel(busy).buttons[0];
   assert.deepEqual([b.figure, b.rings.map(r => r.on)], ['あと 1時間', [true, false, false]]);
+});
+
+// The walletless demo folds the March card of a phone to its title row and its list of castles by hiding the card's other
+// children (demo/src/phonelayout.mjs, body.dpl-marchup): with everything in a box of its own the title and the × went too.
+test('the title row of every card, with its way out, is the card\'s own first child', () => {
+  setLang('ja');
+  const { FS } = world();
+  FS.selected = { kind: 'tile', p: 2, q: 0, idx: 30 };
+  const seen = [];
+  for (const [host, pops] of [[null, ['build', 'train', 'muster', 'promote']], [String(id(7)), ['march', 'dissolve']], [String(id(8)), ['explore']]]) for (const pop of pops) {
+    FS.hand = { host, pop };
+    const m = hand.handModel(FS), card = String(hand.renderPop(FS, pop === 'march' ? { ...m, pop } : m));
+    assert.match(card, /^<div class="pop-head"><strong class="pop-title[^>]*>[^<]+<\/strong>[\s\S]*?<button type="button" class="hand-tool pop-x"[\s\S]*?<\/button><\/div>/, pop); seen.push(pop);
+  }
+  assert.equal(seen.length, 7);
 });
 
 test('a host\'s bar: march armed at once, explore for Scouts, home, dissolve, the next host — only what this host can do (㉔-1); a tired host says its stamina and the turn it is back', () => {
@@ -476,4 +494,12 @@ test('㉔-1: only what can be done — no 村へ戻す at the village, no 次の
     assert.match(flat(hand.renderPop(top, hand.handModel(top)) ?? ''), lang === 'ja' ? /いちばん上の段階です/ : /This is the highest tier/);
   }
   setLang('ja');
+});
+
+// (launch-lane3, 2026-12-26: a player without a wallet; what these places say is frecovery-ui.mjs's own, tested in web-frontier-recovery-ui.test.mjs)
+test('another device moves the village: said above the orders and at the top of the village tab, whose last card is that of its key; without that part of the page nothing changes', () => {
+  const { FS } = world(), bar = fs => String(hand.renderHand(hand.handModel({ ...fs, selected: { kind: 'tile', p: 2, q: 0, idx: 30 } }))), tab = fs => flat(panelMarkup({ ...fs, tab: 'holding' })), part = { note: () => html`<i>NOTE</i>`, top: () => html`<i>TOP</i>`, card: () => html`<i>CARD</i>` };
+  assert.match(bar(FS), /data-hand="harvest"/); assert.doesNotMatch(bar(FS), /hand-note/); assert.equal(bar({ ...FS, recovery: {} }), bar(FS)); assert.equal(bar({ ...FS, recovery: { note: () => '' } }), bar(FS)); assert.equal(tab({ ...FS, recovery: {} }), tab(FS));
+  assert.match(bar({ ...FS, recovery: part }), /<p class="hand-note hand-note-agent"><i>NOTE<\/i><\/p>/);
+  const t = tab({ ...FS, recovery: part }); assert.equal(t.replace('<i>TOP</i>', '').replace('<i>CARD</i>', ''), tab(FS)); assert.ok(t.includes('<i>TOP</i>') && t.indexOf('<i>TOP</i>') < t.indexOf('class="vcard')); assert.ok(t.indexOf('<i>CARD</i>') > t.lastIndexOf('class="vcard')); assert.doesNotMatch(t, /NOTE/);
 });

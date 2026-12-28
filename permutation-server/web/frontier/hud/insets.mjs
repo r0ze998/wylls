@@ -8,7 +8,9 @@
 //   freeCentre() → {x, y, width, height}       the free rectangle's centre and size, canvas coordinates
 //
 // The corner pieces (plate, minimap, objective) are small and are not
-// counted: a target may stand beside them. No DOM (tests): all zero.
+// counted: a target may stand beside them. The one exception: beside a drawer
+// open in the left corner, where the map's keys take a good part of the rest.
+// No DOM (tests): all zero.
 
 const rectOf = el => (el?.getBoundingClientRect ? el.getBoundingClientRect() : null);
 const shown = (el, view) => {
@@ -35,7 +37,7 @@ export function footBox(el, view) {
 /** (fix-opening) Room kept free under the goal card's one-line strip after Join on a phone, for the village's name plate (CSS px). */
 export const JOIN_PLATE_ROOM = 28;
 
-/** The canvas edges the HUD covers, in CSS px: the strip above; the open drawer at the right (desktop); the sheet or the dock below. */
+/** The canvas edges the HUD covers, in CSS px: the strip above; the open drawer (desktop) at the side where it stands; the sheet, the dock or the bar below. */
 export function hudInsets(doc = globalThis.document) {
   const zero = { top: 0, right: 0, bottom: 0, left: 0 };
   const canvas = doc?.getElementById?.('frontier-map');
@@ -45,31 +47,55 @@ export function hudInsets(doc = globalThis.document) {
   const out = { ...zero };
   const strip = rectOf(doc.getElementById('topbar'));
   if (strip) out.top = Math.max(0, Math.min(c.bottom, strip.bottom) - c.top);
+  // what stands from `y` down covers the map's foot; what hangs down to `y` covers its top, as long as 96 px stay free
+  const foot = y => { out.bottom = Math.max(out.bottom, c.bottom - y); };
+  const head = y => { out.top = Math.max(out.top, Math.min(y - c.top, c.height - out.bottom - 96)); };
+  const narrow = (view?.innerWidth ?? 1440) < 760;
   const panel = doc.getElementById('panel'), p = rectOf(panel);
   const sheet = !!panel && view?.getComputedStyle?.(panel).position === 'absolute';
+  // (the corner HUD, owner 2026-12-18: a wide screen's drawer stands in the map's bottom-LEFT corner. It was still counted
+  //  from the right, as covering all but the map's first 12 px: the Home button (「自分の村へ移動」), pressed with a drawer
+  //  open, put the village under the goal card. `column`: the right edge of what stands in that corner, 0 with no drawer there)
+  let column = 0;
   if (p && shown(panel, view)) {
-    if (sheet) out.bottom = Math.max(0, c.bottom - Math.max(c.top, p.top));
+    if (sheet) foot(Math.max(c.top, p.top));
     // a wide document stands over the middle of the map: it is not an edge, and nothing is counted for it
-    else if (panel.dataset.drawer === 'open' && !panel.dataset.doc) out.right = Math.max(0, c.right - Math.max(c.left, p.left));
+    else if (panel.dataset.drawer === 'open' && !panel.dataset.doc) {
+      if (p.left + p.right < c.left + c.right) column = p.right;
+      else out.right = Math.max(0, c.right - Math.max(c.left, p.left));
+    }
     // the nation choice stands along the foot of the map: the free part is what is above its banners
-    else if (panel.dataset.drawer === 'open' && panel.dataset.doc === 'stage') out.bottom = Math.max(out.bottom, c.bottom - Math.max(c.top, p.top));
+    else if (panel.dataset.drawer === 'open' && panel.dataset.doc === 'stage') foot(Math.max(c.top, p.top));
   }
-  const dock = doc.querySelector?.('nav.tabs'), d = rectOf(dock);
-  if (d && shown(dock, view) && d.top < c.bottom) out.bottom = Math.max(out.bottom, c.bottom - d.top);
-  // the action bar stands where the dock stands while the viewer's own village or host is selected (hud/hand.mjs)
-  const bar = doc.getElementById('hand'), b = rectOf(bar);
-  if (b && shown(bar, view) && b.height > 0 && b.top < c.bottom) out.bottom = Math.max(out.bottom, c.bottom - b.top);
+  // the dock, and the action bar that stands where the dock stands while the viewer's own village or host is selected
+  // (hud/hand.mjs). On top of the corner's drawer they are part of that column, not of the map's foot
+  for (const el of [doc.querySelector?.('nav.tabs'), doc.getElementById('hand')]) {
+    const r = rectOf(el);
+    if (!r || !shown(el, view) || !(r.height > 0) || r.top >= c.bottom) continue;
+    if (r.left < column) column = Math.max(column, r.right);
+    else foot(r.top);
+  }
   // (and its card while a tile is being chosen on the board for it: the board's subject is framed above the card)
   const card = doc.getElementById('hand-pop'), k = rectOf(card);
-  if (k && shown(card, view) && card.dataset.mode === 'card' && (card.dataset.pop === 'muster' || card.dataset.pop === 'keeps' || card.dataset.pop === 'expedition-compose' || card.dataset.pick === 'dress' || card.dataset.pick === 'build' || (CARDS_OVER_BOARD.includes(card.dataset.pop) && (view?.innerWidth ?? 1440) >= 760)) && k.height > 0 && k.top < c.bottom) out.bottom = Math.max(out.bottom, c.bottom - k.top);
+  if (k && shown(card, view) && card.dataset.mode === 'card' && (card.dataset.pop === 'muster' || card.dataset.pop === 'keeps' || card.dataset.pop === 'expedition-compose' || card.dataset.pick === 'dress' || card.dataset.pick === 'build' || (CARDS_OVER_BOARD.includes(card.dataset.pop) && !narrow)) && k.height > 0 && k.top < c.bottom) foot(k.top);
+  // beside that column the map's keys (the lens chips over the zoom buttons and the minimap) stand in the middle of what a
+  // narrow window has left (1024 x 768, 768 x 1024): free is what lies beside them or what lies above them, the larger of the two
+  if (column) {
+    out.left = column - c.left;
+    const keys = rectOf(doc.getElementById('lenses'));
+    if (keys?.height) {
+      if ((keys.left - column) * (c.height - out.top - out.bottom) > (c.right - column) * (keys.top - c.top - out.top)) out.right = c.right - keys.left;
+      else foot(keys.top);
+    }
+  }
   // (fix-opening, owner Q-LP86-1 (a), r0ze 2026-12-10 17:58; loop-play86 LP86-1 / loop-play87 LP87-1: on a phone the
   //  opening put the village in the middle of the free part — under the demo's goal card, which stands across the map
   //  under the top bar. The card folded to its one-line strip at Join (demo/src/goalhud.mjs dg-join-fold, until the player
   //  opens it or touches the map) is counted as covering the top, as long as 96 px stay free above what covers the foot)
   const goal = doc.getElementById?.('demo-goal'), gr = rectOf(goal);
-  if ((view?.innerWidth ?? 1440) < 760 && gr && shown(goal, view) && goal.classList?.contains?.('dg-join-fold') && gr.height > 0 && gr.top < c.top + c.height / 2) {
+  if (narrow && gr && shown(goal, view) && goal.classList?.contains?.('dg-join-fold') && gr.height > 0 && gr.top < c.top + c.height / 2) {
     // (JOIN_PLATE_ROOM below it: the village's name plate stands above the village, and at 360x640 its top half went under the strip)
-    out.top = Math.max(out.top, Math.min(gr.bottom - c.top + JOIN_PLATE_ROOM, c.height - out.bottom - 96));
+    head(gr.bottom + JOIN_PLATE_ROOM);
     // (and the demo's Travelers / Relations buttons standing on the sheet's edge, below the card: the village's
     //  palisade stood under them on the first village's sheet, 390x844; only where they stand ON that edge — with the sheet
     //  down they may stand under the card, 430x932 JA, and the whole map below them was counted as covered)
@@ -84,12 +110,10 @@ export function hudInsets(doc = globalThis.document) {
   // (fix-lp66b, owner Q-LP66-4 (a): so must the tile pick of a building — loop-play66 BREAK-1: at 390x844 every lit tile
   //  stood under the turn's notice and the demo's goal card, #demo-goal; both are counted as covering the top here)
   const buildPick = shown(card, view) && card?.dataset.pick === 'build';
-  if ((view?.innerWidth ?? 1440) < 760 && shown(card, view) && (card?.dataset.pop === 'expedition-compose' || buildPick)) {
+  if (narrow && shown(card, view) && (card?.dataset.pop === 'expedition-compose' || buildPick)) {
     for (const el of [...(doc.querySelectorAll?.('#feed > *') ?? []), ...(buildPick ? [doc.getElementById?.('demo-goal')] : [])]) {
       const r = rectOf(el);
-      if (r && shown(el, view) && r.width >= c.width * 0.5 && r.height > 0) {
-        out.top = Math.max(out.top, Math.min(r.bottom - c.top, c.height - out.bottom - 96));
-      }
+      if (r && shown(el, view) && r.width >= c.width * 0.5 && r.height > 0) head(r.bottom);
     }
   }
   // (fix-bi3, owner Q-VPR531-1 (a): a short screen — a phone held sideways — too. Its row under the top bar is the demo's
@@ -98,7 +122,7 @@ export function hudInsets(doc = globalThis.document) {
   if (buildPick && (view?.innerHeight ?? 900) <= 500) {
     for (const el of [doc.getElementById?.('sample-tag'), doc.getElementById?.('demo-goal'), ...(doc.querySelectorAll?.('#feed > *') ?? [])]) {
       const r = rectOf(el);
-      if (r && shown(el, view) && r.height > 0 && r.top < c.top + c.height / 2) out.top = Math.max(out.top, Math.min(r.bottom - c.top, c.height - out.bottom - 96));
+      if (r && shown(el, view) && r.height > 0 && r.top < c.top + c.height / 2) head(r.bottom);
     }
   }
   // a phone with the prototype rule "banners" on: its chip, its score and the notices under them stand across the top

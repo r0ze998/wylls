@@ -6,6 +6,11 @@
 //! rpc = ["http://127.0.0.1:41010"]
 //! # feed = "rpc": further URLs are fallbacks (reads; a transaction only after a 4xx)
 //! # rpc_header_file = "/run/credentials/wylls-keeper.service/rpc-header"  # `Name: value` for rpc[0]
+//! # the chain every non-loopback `rpc` / `feed_witness` URL must serve (its getGenesisHash, asked before
+//! # the URL's first use; another chain stops the keeper): "devnet", "testnet" or "mainnet-beta";
+//! # or the hash itself (then loopback URLs are asked too). Neither: only mainnet-beta is refused.
+//! # cluster = "devnet"
+//! # expected_genesis_hash = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG"
 //! drand = ["http://127.0.0.1:41020"]
 //! roles = ["beacon", "archive", "rings"]
 //! regions = "0-15"
@@ -24,6 +29,11 @@
 //! backup_delay_slots = 0                      # W6T-2: a backup keeper's settle delay
 //! # feed = "rpc" only: where the polled feed persists (default "<journal>.feed"; "off": in memory only)
 //! feed_store = "keeper.journal.sqlite.feed"
+//! # loud-keeper: the money and the pace in one small file without a secret, for the herald's
+//! # `--keeper-health` (default "<journal>.health.json"; "off": none). Everybody may read the file;
+//! # a herald that runs as another user needs it in a directory that user can enter
+//! health_file = "keeper.journal.sqlite.health.json"
+//! funding_warn_days = 3                       # the log warns below this many days of money
 //! # feed = "rpc" only: transactions one poll fetches (the first read in chunks; 0 = all at once)
 //! feed_pull_max = 500
 //! # least gap between two getTransaction / getSignaturesForAddress calls (default 1050 on https://)
@@ -50,8 +60,9 @@ use solana_address::Address;
 pub const EXTEND_MAX_RING_DEFAULT: u16 = 17;
 
 /// `keeper.toml` `feed_pull_max`'s default (keeper-firstread-chunk): one
-/// chunk ≈ 9 min of `getTransaction` at the devnet budget, so a restart
-/// mid-read loses at most that much. Smaller chunks cost more listing: each
+/// chunk ≈ 9 min of `getTransaction` at the devnet budget, between two of
+/// which the tick does what does not wait for the feed (a restart mid-read
+/// loses one `clusterfeed::PIECE`). Smaller chunks cost more listing: each
 /// poll lists the node's whole remaining history newest first (1,000 per
 /// `getSignaturesForAddress` page), so a 21k-transaction first read lists
 /// ≈ 483 pages at 500 per chunk but ≈ 4,600 at the herald's 50.
@@ -263,6 +274,15 @@ pub struct KeeperConfig {
     /// `rpc[0]` only (a dedicated RPC's key without putting it in the URL;
     /// `fclient::https::RpcHeader`). Read at start; never logged.
     pub rpc_header_file: Option<PathBuf>,
+    /// The cluster the `rpc` URLs must serve (G-15, `fclient::cluster`):
+    /// `"devnet"`, `"testnet"`, `"mainnet-beta"` expect that cluster's
+    /// genesis hash from every non-loopback URL; any other name is a label
+    /// only. `None` (default) with no `expected_genesis_hash`: a
+    /// non-loopback URL is refused only when it answers mainnet-beta's.
+    pub cluster: Option<String>,
+    /// The genesis hash every `rpc` URL (loopback too) must answer;
+    /// must agree with a known `cluster`.
+    pub expected_genesis_hash: Option<String>,
     pub drand: Vec<String>,
     pub roles: Vec<String>,
     pub regions: Vec<u8>,
@@ -278,14 +298,25 @@ pub struct KeeperConfig {
     /// (O-M1-09 / I-23: off by default, p_start = p_tip).
     pub peace_start: Option<f64>,
     /// Reveal-pool floor override (lamports); default `F_r` from R99 (§8.2).
+    /// Leave it out: a higher floor parks money in 150 march wallets that
+    /// no march uses (the keeper says how much at its start).
     pub reveal_floor: Option<u64>,
-    /// Delay-pool floor (lamports); default 0.5 SOL (§8.2).
+    /// Delay-pool floor (lamports); default 0.5 SOL (§8.2), at least what
+    /// one anchor archive takes ([`crate::pools::delay_floor_for`]).
     pub delay_floor: u64,
-    /// keeper-send-spare (Q-FKC-1 b): lamports a payer must hold on top of
-    /// the fee and its own rent-exempt minimum before it signs a version, to
-    /// cover the rent of an account the write creates. 0 (default): fee +
-    /// rent-exempt minimum only, as before.
+    /// keeper-send-spare (Q-FKC-1 b): the least a payer must hold on top of
+    /// the fee and its own rent-exempt minimum before it signs a version.
+    /// 0 (default): what the write itself may create ([`crate::front`],
+    /// keeper-reserve), which made this key unnecessary; a value above that
+    /// holds for every write and stays unused in every wallet.
     pub send_spare_lamports: u64,
+    /// loud-keeper: below this many days of money the keeper warns (log,
+    /// `/v1/status` `funding.level`, the health file). Default 3.
+    pub funding_warn_days: u64,
+    /// loud-keeper: where the keeper writes its money and its pace for the
+    /// herald ([`crate::health`]; no address, key or path in it, and every
+    /// user may read it). Default `<journal>.health.json`; `"off"`: nowhere.
+    pub health_file: HealthFileConf,
     pub daily_budget_lamports: u64,
     /// Most lamports the versions of one write may cost (§8.2 duplicates bound).
     pub per_write_cap_lamports: u64,
@@ -475,8 +506,8 @@ pub struct KeeperConfig {
     /// `feed = "rpc"`: the most transactions one poll fetches and hands
     /// back (keeper-firstread-chunk; `findex::RpcPoll::max_batch`). A
     /// first read (no store, or one moved aside) then proceeds in chunks,
-    /// each appended to the feed store before the next is fetched: a
-    /// restart mid-read resumes after the last stored chunk instead of
+    /// each appended to the feed store as it comes (`clusterfeed::PIECE`): a
+    /// restart mid-read resumes after what is stored instead of
     /// starting over, and every tick between two chunks runs the duties
     /// that do not wait for the feed (payer care, the beacon, outcome
     /// polls). Default 500; 0 = no cap (the whole backlog in one poll, as
@@ -518,11 +549,32 @@ pub struct KeeperConfig {
     pub api_rpc_gap_ms: Option<u64>,
 }
 
+/// `rpc` without its blank fallbacks (G-16): `rpc = ["<primary>", ""]`, a
+/// template whose fallback was left empty, is the primary alone. A blank
+/// `rpc[0]` stays (and is refused: the keeper has no chain without it).
+fn fallbacks_without_blanks(rpc: Vec<String>) -> Vec<String> {
+    rpc.into_iter()
+        .enumerate()
+        .filter(|(i, u)| *i == 0 || !u.trim().is_empty())
+        .map(|(_, u)| u)
+        .collect()
+}
+
 /// `keeper.toml` `feed`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FeedSource {
     Localnet,
     Rpc,
+}
+
+/// `keeper.toml` `health_file` ([`KeeperConfig::health_file`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HealthFileConf {
+    /// `<journal>.health.json` (the default).
+    BesideJournal,
+    /// `"off"`.
+    Off,
+    At(PathBuf),
 }
 
 /// `keeper.toml` `feed_store` ([`KeeperConfig::feed_store`]).
@@ -544,6 +596,8 @@ impl KeeperConfig {
             season_id,
             rpc: vec![],
             rpc_header_file: None,
+            cluster: None,
+            expected_genesis_hash: None,
             drand: vec![],
             roles: vec!["beacon".into(), "rings".into(), "archive".into()],
             regions: (0..fclient::abi::REGIONS).collect(),
@@ -558,6 +612,8 @@ impl KeeperConfig {
             reveal_floor: None,
             delay_floor: fclient::payers::DELAY_FLOOR_DEFAULT,
             send_spare_lamports: 0,
+            funding_warn_days: crate::health::WARN_DAYS_DEFAULT,
+            health_file: HealthFileConf::BesideJournal,
             daily_budget_lamports: 50_000_000_000,
             per_write_cap_lamports: 20_000_000,
             beneficiary,
@@ -632,6 +688,19 @@ impl KeeperConfig {
         }
     }
 
+    /// The health file of a keeper whose journal is `journal`.
+    pub fn health_path(&self, journal: &Path) -> Option<PathBuf> {
+        match &self.health_file {
+            HealthFileConf::Off => None,
+            HealthFileConf::At(p) => Some(p.clone()),
+            HealthFileConf::BesideJournal => {
+                let mut p = journal.as_os_str().to_owned();
+                p.push(".health.json");
+                Some(PathBuf::from(p))
+            }
+        }
+    }
+
     /// The per-method gap of the feed's methods ([`Self::rpc_feed_gap_ms`]).
     pub fn rpc_feed_gap(&self) -> std::time::Duration {
         let public = self.rpc.iter().any(|u| u.starts_with("https://"));
@@ -649,6 +718,16 @@ impl KeeperConfig {
             FeedSource::Localnet => 0,
             FeedSource::Rpc => 150,
         }))
+    }
+
+    /// The cluster guard of this keeper's RPC URLs (G-15; `Err`: a
+    /// malformed `expected_genesis_hash`, or one that is not `cluster`'s).
+    pub fn genesis_gate(&self) -> Result<fclient::cluster::GenesisGate, String> {
+        fclient::cluster::GenesisGate::new(
+            self.cluster.as_deref(),
+            self.expected_genesis_hash.as_deref(),
+        )
+        .map_err(|e| format!("`cluster` / `expected_genesis_hash`: {e}"))
     }
 
     /// The `rpc`/`feed` combination is one the keeper can run: every
@@ -814,8 +893,18 @@ impl KeeperConfig {
         )?;
         let mut c = KeeperConfig::new(program, season, beneficiary);
         if let Some(v) = take("rpc") {
-            c.rpc = strs(v, "rpc")?;
+            c.rpc = fallbacks_without_blanks(strs(v, "rpc")?);
         }
+        // Blank = not set (a templated file with the value left empty).
+        let mut label = |k: &str| -> Result<Option<String>, String> {
+            Ok(match take(k) {
+                Some(v) => Some(s(v, k)?.trim().to_string()).filter(|x| !x.is_empty()),
+                None => None,
+            })
+        };
+        c.cluster = label("cluster")?;
+        c.expected_genesis_hash = label("expected_genesis_hash")?;
+        c.genesis_gate()?;
         if let Some(v) = take("rpc_header_file") {
             let f = s(v, "rpc_header_file")?;
             if f.is_empty() {
@@ -861,6 +950,7 @@ impl KeeperConfig {
         num!("p_low_milli", p_low_milli, u64);
         num!("delay_floor", delay_floor, u64);
         num!("send_spare_lamports", send_spare_lamports, u64);
+        num!("funding_warn_days", funding_warn_days, u64);
         num!("daily_budget_lamports", daily_budget_lamports, u64);
         num!("per_write_cap_lamports", per_write_cap_lamports, u64);
         num!("fallback_lag_slots", fallback_lag_slots, u64);
@@ -1034,6 +1124,14 @@ impl KeeperConfig {
                 _ => FeedStoreConf::Dir(PathBuf::from(d)),
             };
         }
+        if let Some(v) = take("health_file") {
+            let f = s(v, "health_file")?;
+            c.health_file = match f.as_str() {
+                "off" => HealthFileConf::Off,
+                "" => return Err("`health_file`: a file or \"off\"".into()),
+                _ => HealthFileConf::At(PathBuf::from(f)),
+            };
+        }
         c.check_feed()?;
         c.check_wide()?;
         if c.provinces_reach > 0 && !c.has_role("rings") {
@@ -1102,6 +1200,22 @@ mod tests {
         assert!(parse_regions("15-16").is_err());
         // map growth: resting Provinces only when asked
         assert!(!c.rest && !KeeperConfig::new(p, 1, b).rest);
+        // loud-keeper: the health file and the warning's days.
+        assert_eq!(
+            c.health_path(Path::new("/k/j.sqlite")),
+            Some(PathBuf::from("/k/j.sqlite.health.json"))
+        );
+        assert_eq!(c.funding_warn_days, 3);
+        let set = |x: &str| KeeperConfig::from_toml(&format!("{text}\n{x}\n"));
+        let own = set("health_file = \"/k/h.json\"\nfunding_warn_days = 7").unwrap();
+        assert_eq!(
+            own.health_path(Path::new("/k/j.sqlite")),
+            Some(PathBuf::from("/k/h.json"))
+        );
+        assert_eq!(own.funding_warn_days, 7);
+        let off = set("health_file = \"off\"").unwrap();
+        assert_eq!(off.health_path(Path::new("/k/j.sqlite")), None);
+        assert!(set("health_file = \"\"").is_err());
         let rest = KeeperConfig::from_toml(&format!("{text}\nrest = true\n")).unwrap();
         assert!(rest.rest);
         // map growth: ExtendFrontier only when asked, capped at ring 17

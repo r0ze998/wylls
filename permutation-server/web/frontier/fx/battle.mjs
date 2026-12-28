@@ -465,6 +465,9 @@ export function stageBattle(fx, play, opts = {}) {
     play.t0 = -1e9;
     for (const T of fights) for (const side of T.sides) if (side.loss) keep(fx.play('label', { x: T.c.x + side.sgn * RADIUS * 1.1, y: T.c.y, text: texts.lossText(side.loss), color: '#ffb7a3', size: 24, lift: 0.9, dur: 3, seed: `${id}|loss|${side.sgn}`, mode: level }));
     if (title) keep(fx.play('banner', { title: title.title, sub: title.sub, color: title.color, tone: title.tone, y: 0, dur: 2.8, seed: `${id}|title`, mode: level }));
+    // (p1-live-w4-audio: effects off is not sound off — the battle is heard once, and its verdict; it was silent)
+    fx.sound('clash', { seed: id, tag });
+    if (title?.won) fx.sound('shimmer', { delay: 0.3, seed: id, tag }); else if (title?.won === false) fx.sound('drum', { delay: 0.3, seed: `${id}|lost`, level: 0.6, tag });
     const h = { play, cancel() { off = true; handles.forEach(x => x.cancel?.()); staged.delete(key); } };
     staged.set(key, h);
     return h;
@@ -556,6 +559,9 @@ export function stageBattle(fx, play, opts = {}) {
   if (title) {
     keep(fx.play('banner', { title: title.title, sub: title.sub, color: title.color, tone: title.tone, vy: titleY, room: takes ? 'stage' : null, within: frame?.clear ?? null, dur: Math.max(1.6, 2.5 / speed), delay: at(PHASE.fates + 0.3), seed: `${id}|title` }));
     if (title.won) fx.sound('shimmer', { delay: at(PHASE.fates + 0.3), seed: id, tag });
+    // (p1-live-w4-audio: the viewer's own loss has its sound too — a second, lower drum after the deciding blow's, clear
+    //  of the drum's own 600 ms gap at every playback speed)
+    else if (title.won === false) fx.sound('drum', { delay: Math.max(at(PHASE.fates + 0.75), at(PHASE.fates) + 0.66), seed: `${id}|lost`, level: 0.6, tag });
     // 5. the aftermath: the tile and the land around it pulse in that colour
     if (title.verdict.winner !== null) {
       keep(fx.play('glow', { q: main.q, r: main.r, radius: 1, color: title.color, hold: 1.5 / speed + 0.3, delay: at(PHASE.fates + 0.75), seed: `${id}|after` }));

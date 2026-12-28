@@ -23,7 +23,7 @@ import { STANCES as STANCE_TEXT, unitCount, clientText, failureText, factionName
 import { STANCES } from '../seal.mjs';
 import { RETREAT_CHOICES, arrivalWindow, checkMarch, troopsOf, SEND_STEPS, DEPART_STAMINA, staminaAt } from '../fmarch.mjs';
 import { UNIT_ORDER } from '../fland.mjs';
-import { bellStart, bellAt } from '../clock.mjs';
+import { bellStart, bellAt, pastWarTurns } from '../clock.mjs';
 import { composerMarch, composerArrival, composerChoices, routeLine, marchTiming, waitWords, NO_ROUTE, freeArrival } from '../screens/march.mjs';
 import { swatch } from '../screens/shell.mjs';
 import { keepFor, reachLink } from '../screens/conquest.mjs';
@@ -184,22 +184,59 @@ export function readyAgain(s, b, a) {
   return { calm: at(arrive, a + 1), fought: at(Math.max(0, arrive - ENGAGE_STAMINA), a + 2), arrive };
 }
 
+/**
+ * (lane6, 2026-12-26) A march that was refused, in the card's foot: not sent, and WHY. The reason stood in the notice only, and the
+ * demo's phone holds its notices back while this card is up (phonelayout.mjs, owner Q-LP37-5 (a)): "Not sent yet. Seal and depart
+ * once more." was all it said, press after press, with no order left to send. `n`: FS.notice; `act`: the last send's name; `moved`:
+ * the card names the later arrival turn it now offers, in a line of its own. A notice with its own sentence (`text`) keeps it.
+ * After an answer that leaves open whether the order arrived (OPEN, once it was sent; a march the page holds as sent) only that
+ * is said: no "not sent", and no second press. One that was recorded as failed, or never will be recorded, was sent all the same.
+ */
+const OPEN = 'NoReply RelayOutcomeUnknown SendOutcomeUnknown SponsoredActNoAnswer LocalActUnconfirmed Unconfirmed TxUnqueryable Error InFlight AlreadySent Duplicate AlreadyProcessed SettlementPending TimeoutError RequestTimeout network'.split(' ');
+export function unsentWords(n, act, moved = false) {
+  if (!n || n.ok !== false || n.busy || act !== 'march-send') return '';
+  if (n.unsent === 'march-held' || n.retry === false || (OPEN.includes(n.code) && !['check', 'sealing'].includes(n.step))) return typeof n.text === 'function' ? n.text() : n.text || failureText(n);
+  if (n.step === 'onChain' && !n.text) return L`${failureText(n).replace(/[\u3002.]\s*$/, '')}。もう一度、封をして出発してください。`;
+  if (n.text || moved) return L`まだ送られていません。もう一度、封をして出発してください。`;
+  const why = failureText(n).replace(/[\u3002.]\s*$/, '');
+  return n.code === 'QuotaExceeded' ? L`まだ送られていません。${why}。` : L`まだ送られていません。${why}。もう一度、封をして出発してください。`;
+}
+
+/**
+ * (lane6, 2026-12-26) That this march is the host's last in this war. "Ready again from turn 91" stood in the cost cell of
+ * a 75-turn war, and all twelve AI players of the playtest wrote that a host that marched once hardly moves again. A turn
+ * past the war's end is said in words (the page's rule for every wait: clock.mjs pastWar, owner Q-VLN-4 (a)). `rt`:
+ * readyAgain's; `nowB`: the turn now. '' while the host can march again, outside the War and while its length is not known.
+ * `short`: the foot's words, two lines on a phone of 375 px (three took the map under half of it); the reason stands in the card.
+ */
+export function lastMarch(rt, nowB, short = false) {
+  if (!rt || !Number.isInteger(nowB)) return '';
+  if (pastWarTurns(rt.calm - nowB)) return L`この軍勢の最後の進軍です。体力が戻る前に、戦争が終わります。`;
+  if (!pastWarTurns(rt.fought - nowB)) return '';
+  return short ? L`到着で戦うと、この軍勢の最後の進軍になるかもしれません。` : L`到着で戦うと、この軍勢の最後の進軍になるかもしれません。体力が戻る前に、戦争が終わるからです。`;
+}
+
+/** The label over a forecast, its words and the tag: "Forecast", or "Forecast (estimate)" for a castle out of sight (owner Q-LP70-2 (a)). */
+const fcWord = estimate => estimate ? L`予測（推定）` : L`予測`, fcMark = estimate => html`<span class="state-tag state-forecast">${fcWord(estimate)}</span>`;
+
 export function outlook({ w, awayLine, stam, nowB, def, odds, fc, sight }) {
   const cell = (k, v, note, cls = '') => html`<div class="mo-cell ${cls}"><span class="mo-k">${k}</span><strong class="mo-v">${v}</strong>${note ? html`<span class="mo-n">${note}</span>` : ''}</div>`;
   const rt = w && stam !== null ? readyAgain(stam, nowB, w.value) : null;
-  const next = rt ? L`見込み（今出発し、軍勢が残り、ほかの戦いがない場合）：次はターン ${fmtNum(rt.calm)} から。到着で戦った場合は遅くともターン ${fmtNum(rt.fought)} から` : '';
+  const last = lastMarch(rt, nowB);
+  const next = !rt ? '' : last && pastWarTurns(rt.calm - nowB) ? L`次は、この戦争のあとです`
+    : last ? L`見込み（今出発し、軍勢が残り、ほかの戦いがない場合）：次はターン ${fmtNum(rt.calm)} から。到着で戦った場合は、この戦争のあとになることもあります`
+    : L`見込み（今出発し、軍勢が残り、ほかの戦いがない場合）：次はターン ${fmtNum(rt.calm)} から。到着で戦った場合は遅くともターン ${fmtNum(rt.fought)} から`;
   const foe = def ? (def.total ? L`守り ${fmtNum(def.total)}` : L`守り手なし`) : L`わからない`;
   // (fix-lp70, Q-LP70-2 (a): a flag castle out of sight — its garrison, an estimate — says so beside the word)
   const foeNote = def?.estimate ? [def.total ? odds?.text ?? '' : '', L`推定（城の守備兵）`].filter(Boolean).join(' · ')
     : def ? (def.total ? odds?.text ?? '' : '') : sight < 3 ? L`見えていない土地` : '';
-  const fcTag = fc?.estimate ? html`<span class="state-tag state-forecast">${L`予測（推定）`}</span>` : html`<span class="state-tag state-forecast">${L`予測`}</span>`;
   // (a forecast of a march nobody opposes says only that the host arrives whole: no cell for it)
-  const fcCell = !def?.total ? '' : fc?.pending ? cell(html`<span class="state-tag state-forecast">${L`予測`}</span>`, L`計算中…`, '', 'mo-fc')
-    : fc?.ok ? cell(fcTag, L`残る兵 ${leftText(fc)}`, fc.estimate ? L`城の守備兵だけを相手に ${fmtNum(fc.runs)} 回試した幅` : L`ルールで ${fmtNum(fc.runs)} 回試した幅`, 'mo-fc')
-    : fc?.why === 'OutOfSight' ? cell(html`<span class="state-tag state-forecast">${L`予測`}</span>`, L`出しません`, L`見えていない土地です（ほかの軍勢がいるかわかりません）`, 'mo-fc')
-    : fc?.why === 'PalisadeOnRoad' ? cell(html`<span class="state-tag state-forecast">${L`予測`}</span>`, L`この道は通れません`, L`戦争中の国の柵が道にあります。封が開くときに進軍は認められません`, 'mo-fc')
-    : fc?.unread ? cell(html`<span class="state-tag state-forecast">${L`予測`}</span>`, L`見込みはまだわかりません`, fc.why === 'NoRecord' ? L`行き先の州の記録をまだ読めていません` : L`規則を読めていません`, 'mo-fc')
-    : fc ? cell(html`<span class="state-tag state-forecast">${L`予測`}</span>`, L`見込みはまだ出せません`, L`行き先の州の記録がそろうと出ます`, 'mo-fc') : '';
+  const fcCell = !def?.total ? '' : fc?.pending ? cell(fcMark(), L`計算中…`, '', 'mo-fc')
+    : fc?.ok ? cell(fcMark(fc.estimate), L`残る兵 ${leftText(fc)}`, fc.estimate ? L`城の守備兵だけを相手に ${fmtNum(fc.runs)} 回試した幅`.replace(/(\d) (?=\p{sc=Han})/u, '$1\u00a0') : L`ルールで ${fmtNum(fc.runs)} 回試した幅`, 'mo-fc')
+    : fc?.why === 'OutOfSight' ? cell(fcMark(), L`出しません`, L`見えていない土地です（ほかの軍勢がいるかわかりません）`, 'mo-fc')
+    : fc?.why === 'PalisadeOnRoad' ? cell(fcMark(), L`この道は通れません`, L`戦争中の国の柵が道にあります。封が開くときに進軍は認められません`, 'mo-fc')
+    : fc?.unread ? cell(fcMark(), L`見込みはまだわかりません`, fc.why === 'NoRecord' ? L`行き先の州の記録をまだ読めていません` : L`規則を読めていません`, 'mo-fc')
+    : fc ? cell(fcMark(), L`見込みはまだ出せません`, L`行き先の州の記録がそろうと出ます`, 'mo-fc') : '';
   // (2026-11-17, ⑦: a forecast that was not read — the rules module or the destination's record — is not "no danger":
   //  said as not known, with the draft kept and one button that asks again; shown whether or not the defenders are known)
   const fcRetry = fc?.unread ? html`<p class="mc-fc-unread" role="status">${fc.why === 'NoRecord' ? L`見込みはまだわかりません（行き先の州の記録を読めていません）。下書きはそのままです。` : L`見込みはまだわかりません（規則を読めていません）。下書きはそのままです。`}
@@ -207,12 +244,16 @@ export function outlook({ w, awayLine, stam, nowB, def, odds, fc, sight }) {
   // (fix-loop22, LP22-4: a host that arrives under ENGAGE_STAMINA strikes exhausted — clash.rs attacker_exhausted, its
   //  blows at 85 % (combat.rs ATTACKER_EXHAUSTED) —; the forecast counts it, and the card says why before the seal)
   const tired = rt && def?.total && rt.arrive < ENGAGE_STAMINA ? html`<p class="mc-tired" role="note">${icon('hourglass')}<span>${L`到着したときの体力は ${fmtNum(rt.arrive)} の見込みです。${fmtNum(ENGAGE_STAMINA)} 未満なので疲れた状態で攻め、与える打撃が下がります（予測はこれを含みます）。体力を回復してから出ると強く戦えます。`}</span></p>` : '';
-  return html`${tired}<div class="mc-outlook" role="group" aria-label="${L`この命令の見通し`}">
+  const lastLine = last ? html`<p class="mc-moved mc-last" role="note">${icon('hourglass')}<span>${last}</span></p>` : '';
+  return html`${tired}${lastLine}<div class="mc-outlook" role="group" aria-label="${L`この命令の見通し`}">
     ${w ? cell(L`到着`, L`ターン ${fmtNum(w.value)}`, awayLine) : ''}
     ${cell(L`費用`, L`体力 −${fmtNum(DEPART_STAMINA)}`, next)}
     ${cell(L`相手`, foe, foeNote)}
     ${fcCell}</div>${fcRetry}`;
 }
+
+/** What a stance is strong against, under its picture (stanceCompare and stancePicks: one text). */
+const cap = s => (BEATS[s] ? L`${STANCE_TEXT[BEATS[s]]}に強い` : L`相性なし`);
 
 /**
  * The four stances compared by the rules' forecast (hud/forecast.mjs compareStances): each row is the stance's
@@ -222,13 +263,12 @@ export function outlook({ w, awayLine, stam, nowB, def, odds, fc, sight }) {
 export function stanceCompare(value, cmp, { faction = null, estimate = false } = {}) {
   const rows = cmp?.rows;
   if (!rows?.length || !rows.some(r => r.ok)) return stancePicks(value, { faction });
-  const cap = s => (BEATS[s] ? L`${STANCE_TEXT[BEATS[s]]}に強い` : L`相性なし`);
   // (fix-lp70, Q-LP70-3 (a): the nation's drilled stance says its doctrine bonus — hud/doctrinetext.mjs drillTag)
   const tag = i => (t => (t ? html` <span class="pick-drill">${t}</span>` : ''))(drillTag(faction, i));
   // (the whole table is a forecast: the tag stands over it, not on one column, so 「戦場に残る」 is never read as a
   // result: the design review of 2026-10-24)
   return html`<div class="mc-compare" role="radiogroup" aria-label="${L`構えを比べる（予測）`}">
-    <p class="mcc-cap"><span class="state-tag state-forecast">${estimate ? L`予測（推定）` : L`予測`}</span><span>${estimate ? L`構えごとに、城の守備兵だけを相手に試した見込み` : L`構えごとに、ルールで試した見込み`}</span></p>
+    <p class="mcc-cap">${fcMark(estimate)}<span>${estimate ? L`構えごとに、城の守備兵だけを相手に試した見込み` : L`構えごとに、ルールで試した見込み`}</span></p>
     <div class="mcc-head" aria-hidden="true"><span>${L`構え`}</span><span>${L`残る兵`}</span><span>${L`多かった結果`}</span></div>
     ${rows.map(r => {
       const s = STANCES[r.stance], f = r.ok ? topFate(r) : null;
@@ -243,9 +283,10 @@ export function stanceCompare(value, cmp, { faction = null, estimate = false } =
 
 /** The stances as pictures: `{act}` makes them buttons (the order), else radio buttons bound to `bind` (a form). */
 export function stancePicks(value, { act = 'mc-stance', bind = null, faction = null } = {}) {
-  const cap = s => (BEATS[s] ? L`${STANCE_TEXT[BEATS[s]]}に強い` : L`相性なし`);
   // (fix-lp70, Q-LP70-3 (a): the nation's drilled stance says its doctrine bonus — hud/doctrinetext.mjs drillTag)
-  const tag = i => (t => (t ? html`<span class="pick-drill">${t}</span>` : ''))(drillTag(faction, i));
+  // (p3-marchcard-phone-readability: the English tag is wider than its quarter of the sheet and ran out of it, cut, the
+  //  order scrolling sideways: its figure stands on a line of its own there)
+  const tag = i => (t => (t ? html`<span class="pick-drill">${t.length > 10 ? t.split(/ (?=\+)/).map((x, j) => html`${j ? raw('<br>') : ''}${x}`) : t}</span>` : ''))(drillTag(faction, i));
   return html`<div class="picks picks-4" role="radiogroup" aria-label="${L`構え`}">${STANCES.map((s, i) => (bind
     ? html`<label class="pick"><input type="radio" name="stance" data-bind="${bind}" value="${i}" ${raw(i === value ? 'checked' : '')}>${STANCE_PIC[s]?.() ?? ''}<span class="pick-name">${STANCE_TEXT[s]}</span><span class="pick-note">${cap(s)}</span>${tag(i)}</label>`
     : html`<button type="button" class="pick" role="radio" aria-checked="${i === value ? 'true' : 'false'}" data-act="${act}" data-v="${i}">${STANCE_PIC[s]?.() ?? ''}<span class="pick-name">${STANCE_TEXT[s]}</span><span class="pick-note">${cap(s)}</span>${tag(i)}</button>`))}</div>`;
@@ -269,7 +310,27 @@ function coordsForm(c) {
 // (waitWords — a wait in the card's words, the TEST clock named — lives in screens/march.mjs: the keep rows say it too)
 export { waitWords };
 
-/** The order (the drawer while a march is composed). */
+/**
+ * Where the card says what the attack would leave, settled with its rows (`settle`: hud/drawer.mjs settleRows). The outlook says it; where those words
+ * end below the fold of the order's body at rest, or the body is folded away with its sheet (no height), the foot says it instead: `data-low` on the
+ * panel, where the answer outlives a redraw, and uplift.css shows the foot's part by it. So they stand on the screen once, however tall the lines above
+ * them are in this language, at this width, with these warnings. app.mjs settleSoon asks after each draw, each resize and each move of the sheet, and
+ * always of the card as it stands without the foot's words: the answer never hangs on the last one. (Asked so, a body scrolled to its end may be
+ * taller for a moment and slip: it is put back. And whole pixels are compared, so one may be lost to rounding.)
+ */
+export function settleForecast(panel, settle) {
+  const words = panel?.querySelector('.mo-fc .mo-v'), body = words?.closest('.order-body');
+  if (!body) return settle();
+  const at = body.scrollTop, say = low => { panel.dataset.low = low; settle(); };
+  say(false);
+  if (!body.clientHeight || words.offsetTop + words.offsetHeight > body.clientHeight + 1) say(true);
+  if (body.scrollTop !== at) body.scrollTop = at;
+}
+
+/**
+ * The order (the drawer while a march is composed). (p3-marchcard-phone-readability: `village-read` is borrowed for its
+ * one rule, no Japanese word broken over two lines, people/leaders.css)
+ */
 export function render(FS) {
   const c = FS.compose;
   if (!c?.host) return '';
@@ -364,12 +425,13 @@ export function render(FS) {
   // a nearby destination by its name; only two of the same name are told apart by their provinces
   const quickNames = quick.map(q => tileName(FS, q.p, q.q, q.tile));
   const quickText = (q, i) => (quickNames.filter(n => n === quickNames[i]).length > 1 ? L`${quickNames[i]}（${provinceCoords(q.p, q.q)}）` : quickNames[i]);
-  const quickList = quick.length ? html`${label(L`近くの行き先`)}<ul class="quick-dest">${quick.map((q, i) => html`<li><button type="button" class="btn small" data-act="dest-quick" data-p="${q.p}" data-q="${q.q}" data-tile="${q.tile}">${icon(q.kind === 'camp' ? 'tent' : q.kind === 'castle' ? 'flag' : 'home')}${quickText(q, i)}${q.strong ? html` <span class="tag warn quick-strong">${L`強すぎる`}</span>` : ''}${q.reinforce ? html` <span class="tag quick-reinforce">${L`守りを増やす`}</span>` : ''}</button></li>`)}</ul>` : '';
+  // (lane6: with how many there are — most of them are below the card's short body, or to the right on a phone)
+  const quickList = quick.length ? html`${label(html`${L`近くの行き先`} (${fmtNum(quick.length)})`)}<ul class="quick-dest">${quick.map((q, i) => html`<li><button type="button" class="btn small" data-act="dest-quick" data-p="${q.p}" data-q="${q.q}" data-tile="${q.tile}">${icon(q.kind === 'camp' ? 'tent' : q.kind === 'castle' ? 'flag' : 'home')}${quickText(q, i)}${q.strong ? html` <span class="tag warn quick-strong">${L`強すぎる`}</span>` : ''}${q.reinforce ? html` <span class="tag quick-reinforce">${L`守りを増やす`}</span>` : ''}</button></li>`)}</ul>` : '';
   // the order's last lines stay in sight whatever the drawer's height (UX design 11.12): one line that sums the order
   // up — where to, the arrival turn, the stance — then the seal; a press on the line shows the whole order
   const foot = (sum, acts) => html`<footer class="order-foot">${sum}<div class="actions order-acts">${acts}</div></footer>`;
   if (!c.dest) {
-    return html`<section class="order order-empty" aria-labelledby="mc-title"><div class="order-body" data-scroll="order">${headBlock}
+    return html`<section class="order order-empty village-read" aria-labelledby="mc-title"><div class="order-body" data-scroll="order">${headBlock}
       <p class="mc-hint">${icon('pin')}${L`地図で行き先のマスを選んでください。`}</p>
       <p class="muted">${L`光っているマスが、この軍勢の届く目安です。`}</p>
       ${quickList}
@@ -396,8 +458,9 @@ export function render(FS) {
   const nowB = FS.nowBell ?? 0, stam = c.host && Number.isFinite(c.host.staminaValue) ? staminaAt(c.host, nowB) : Number.isFinite(c.host?.stamina) ? c.host.stamina : null;
   // (the page moved the arrival turn on with the clock, controller.mjs `composeTick`: said where the turn is named,
   // until the player chooses a turn of their own)
-  const movedLine = w && c.moved && c.route && c.moved.to === w.value
-    ? html`<p class="mc-moved" role="status">${icon('hourglass')}<span>${L`時間が進んだので、到着はターン ${fmtNum(c.moved.to)} になりました（さきほどまではターン ${fmtNum(c.moved.from)}）。`}</span></p>` : '';
+  // (said twice, body and foot: one text — fix-demo-march-cutline-1223, first-load bytes)
+  const movedText = w && c.moved && c.route && c.moved.to === w.value ? L`時間が進んだので、到着はターン ${fmtNum(c.moved.to)} になりました（さきほどまではターン ${fmtNum(c.moved.from)}）。` : '';
+  const movedLine = movedText ? html`<p class="mc-moved" role="status">${icon('hourglass')}<span>${movedText}</span></p>` : '';
   // (the merge's play of 2026-10-11, on a phone: the page's own order cards open as the low sheet, which shows the
   // card's foot only. There the turn in the summary changed from 51 to 52 with nothing said: the line above was in
   // the folded part. The same sentence stands in the foot while the sheet is folded on a phone (frontier.css
@@ -408,11 +471,20 @@ export function render(FS) {
   //  reason was only in the problems list up in the scrolled body: the foot says the first reason beside the seal. The list
   //  above keeps saying it to assistive technology; this copy is hidden from it, as the moved line's foot copy is)
   const blockedFoot = !busy && c.route && problems.length && !taken ? html`<p class="order-irrev order-blocked" aria-hidden="true">${icon('alert')}<span>${failureText({ code: problems[0] })}</span></p>` : '';
-  const movedFoot = movedLine ? html`<p class="mc-moved mc-moved-foot" aria-hidden="true">${icon('hourglass')}<span>${L`時間が進んだので、到着はターン ${fmtNum(c.moved.to)} になりました（さきほどまではターン ${fmtNum(c.moved.from)}）。`}</span></p>` : '';
+  const movedFoot = movedLine ? html`<p class="mc-moved mc-moved-foot" aria-hidden="true">${icon('hourglass')}<span>${movedText}</span></p>` : '';
+  const unsent = unsentWords(FS.notice, FS.lastAct?.name, !!c.moved);
+  // (lane6) …and that this is the host's last march in this war: the card at its lowest on a phone shows its foot only
+  const lastText = w && c.route && stam !== null && !busy && !c.step && !problems.length ? lastMarch(readyAgain(stam, nowB, w.value), nowB, true) : '';
+  const lastFoot = lastText ? html`<p class="mc-moved mc-moved-foot mc-last-foot" aria-hidden="true">${icon('hourglass')}<span>${lastText}</span></p>` : '';
   const fcNow = forecastNow(c);
-  const sum = html`<button type="button" class="order-sum" data-act="order-open" aria-label="${w ? L`命令のまとめ：${destName}へ、ターン ${fmtNum(w.value)} に到着、構えは${stanceText}` : L`命令のまとめ：${destName}へ、構えは${stanceText}`}">
-    <span class="os-main">${icon('pin', 'os-ic')}<strong class="os-dest">${destName}</strong></span>${w ? html`<span class="os-part">${icon('bell', 'os-ic')}${L`ターン ${fmtNum(w.value)}`}</span>` : ''}<span class="os-part">${icon('shield', 'os-ic')}${stanceText}</span>${icon('chevron', 'os-go')}</button>`;
-  return html`<section class="order" aria-labelledby="mc-title"><div class="order-body" data-scroll="order">${headBlock}
+  // (playtest of 2026-12-27: what the attack would leave stands here too — the outlook that says it is below the fold on a phone and on a desktop —:
+  //  a part of the summary row, and a line of its own (`.order-left`) where the row does not stand, an open sheet's foot; uplift.css shows one of them.
+  //  Under the outlook's own label, so it is never read as a result, and for a castle out of sight as the estimate it is: owner Q-LP70-2 (a).
+  //  And with the outlook's own word for it: a host that every try lost read "480-495 troops left", most of it, over the seal, and nothing in sight said that it cannot win: 2026-12-28)
+  const left = def?.total && fcNow?.ok ? L`残る兵 ${leftText(fcNow)}` : '', leftSaid = left && html`${fcMark(fcNow.estimate)}<span>${left}</span><span>· ${odds.text}</span>`;
+  const sum = html`<button type="button" class="order-sum" data-act="order-open" aria-label="${w ? L`命令のまとめ：${destName}へ、ターン ${fmtNum(w.value)} に到着、構えは${stanceText}` : L`命令のまとめ：${destName}へ、構えは${stanceText}`}${left && `${L`、`}${fcWord(fcNow.estimate)} ${left}${L`、`}${odds.text}`}">
+    <span class="os-main">${icon('pin', 'os-ic')}<strong class="os-dest">${destName}</strong></span>${w ? html`<span class="os-part">${icon('bell', 'os-ic')}${L`ターン ${fmtNum(w.value)}`}</span>` : ''}<span class="os-part">${icon('shield', 'os-ic')}${stanceText}</span>${left && html`<span class="os-part os-left">${leftSaid}</span>`}${icon('chevron', 'os-go')}</button>${left && html`<p class="order-left">${leftSaid}</p>`}`;
+  return html`<section class="order village-read" aria-labelledby="mc-title"><div class="order-body" data-scroll="order">${headBlock}
     ${label(L`行き先`)}
     <div class="mc-dest"><strong class="mc-dest-name">${destName}</strong>
       <span class="mc-route">${c.route ? routeLine(c.route) : c.routeError ? clientText(c.routeError) : L`道のりを探しています…`}${!c.route && NO_ROUTE.includes(c.routeError) && !territoryEnabled(FS) ? html` ${reachLink(FS)}` : ''}</span>
@@ -459,7 +531,7 @@ export function render(FS) {
     ${problems.includes('NotResident') && !FS.localPlay ? html`<button type="button" class="btn small" data-act="nudge" data-p="${c.origin.p}" data-q="${c.origin.q}">${L`この州の処理を進める`}</button>` : ''}
     ${waitLine}
     ${busy || c.step ? html`<ol class="send-track" aria-label="${L`送信の段階`}">${SEND_STEPS.map(s => html`<li class="${c.step === s ? 'now' : SEND_STEPS.indexOf(s) < SEND_STEPS.indexOf(c.step) ? 'done' : ''}">${STEP_TEXT[s]()}</li>`)}</ol>` : ''}</div>
-    ${localWait ? foot(html`${takenFoot}${movedFoot}${protoLine}${sum}${localRule}`, localActs) : foot(html`${FS.notice && FS.notice.ok === false && !FS.notice.busy && FS.lastAct?.name === 'march-send' ? html`<p class="order-unsent" role="status">${icon('alert')}<span>${L`まだ送られていません。もう一度、封をして出発してください。`}</span></p>` : ''}${takenFoot}${blockedFoot}${movedFoot}${protoLine}${sum}${!busy && !c.step && !problems.length && c.route && w ? html`<p class="order-irrev">${icon('lock')}<span>${L`送ったら取り消せません。行き先と構えはターン ${fmtNum(w.value)} が終わるまで封印されます。`}</span></p>` : ''}`, html`<button type="button" class="btn primary seal-btn" data-act="march-send" ${raw(problems.length || busy || !c.route ? 'disabled' : '')} data-stable="march-seal">${icon('seal')}${L`封をして出発する`}</button>
+    ${localWait ? foot(html`${takenFoot}${movedFoot}${lastFoot}${protoLine}${sum}${localRule}`, localActs) : foot(html`${unsent ? html`<p class="order-unsent" role="status">${icon('alert')}<span>${unsent}</span></p>` : ''}${takenFoot}${blockedFoot}${movedFoot}${lastFoot}${protoLine}${sum}${!busy && !c.step && !problems.length && c.route && w ? html`<p class="order-irrev">${icon('lock')}<span>${L`送ったら取り消せません。行き先と構えはターン ${fmtNum(w.value)} が終わるまで封印されます。`}</span></p>` : ''}`, html`<button type="button" class="btn primary seal-btn" data-act="march-send" ${raw(problems.length || busy || !c.route ? 'disabled' : '')} data-stable="march-seal">${icon('seal')}${L`封をして出発する`}</button>
       <button type="button" class="btn quiet" data-act="compose-close">${L`やめる`}</button>`)}
   </section>`;
 }

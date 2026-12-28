@@ -1,7 +1,11 @@
-/* The local-play preparation panel (flocalplay.mjs). Loaded only by that gate, on a `?localPlay=1` loopback page.
-   Every rule is scoped to #local-play-gate: nothing of the game's own styles (frontier.css and the others) is
-   touched or overridden. The page body is `overflow: hidden` with the map fixed over it, so the panel is its own
-   fixed, scrollable layer above everything. */
+/* The local-play preparation panel (flocalplay.mjs) and, after it, the test world's standing notice
+   (flocalplay-session.mjs). Loaded only by that gate, on a `?localPlay=1` loopback page.
+   Every rule styles the panel (#local-play-gate) or the notice (#local-play-session) and what is inside them: nothing
+   of the game's own styles (frontier.css and the others) is touched or overridden. The notice's rules for a folded note
+   (#861, #868, further down) begin at `body`, but only to READ the page's state — an open sheet, a card of the bar, a
+   milestone's line, a phone held sideways (`body[data-drawer]`, `body:has(#hand-pop…)`, `body.dpl-sideways-ok`) —; what
+   they style is still the notice alone. The page body is `overflow: hidden` with the map fixed over it, so the panel is
+   its own fixed, scrollable layer above everything. */
 #local-play-gate { position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center; padding: 16px; overflow: auto; box-sizing: border-box;
   background: rgba(8, 18, 16, .92); color: #f4efe0; font: 400 15px/1.6 system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; overscroll-behavior: contain; }
 #local-play-gate[hidden], #local-play-gate [hidden] { display: none; }
@@ -67,8 +71,8 @@
    sideways choosing a nation, where the nations' sheet covers the whole screen: there it stands above that sheet.) */
 #local-play-session { position: fixed; top: calc(var(--dial, 84px) + 8px); left: 50%; translate: -50% 0; z-index: 17; width: max-content; max-width: min(460px, calc(100vw - 24px)); padding: 6px 10px; border: 1px solid #5a4a26; border-radius: 6px; background: rgba(20, 17, 12, 0.88); color: #d8d2bf; font-size: 12px; line-height: 1.4; pointer-events: none; }
 #local-play-session [hidden] { display: none !important; }
-/* (territory-video-2) folded to its one line, the notice leaves the top of the map (open, it stays where it was: read
-   while joining). (territory-video-3) It stood over the dock, where the host card (#hand, z 26) covered all but its title
+/* (territory-video-2) folded — its title, the one sentence about the key (two to four lines) and its Details key, not
+   one line —, the notice leaves the top of the map (open, it stays where it was: read while joining). (territory-video-3) It stood over the dock, where the host card (#hand, z 26) covered all but its title
    whenever a host was selected — "About this test world" cut in half between the order panel and the card. Folded, it now
    stands at the left under the provinces-held strip, wrapped (never cut), clear of the dock, the host card and the dial */
 #local-play-session[data-fold="folded"] { top: calc(var(--strip) + var(--edge) + 52px); bottom: auto; left: var(--edge); translate: none; max-width: min(340px, calc(100vw - 24px)); opacity: .92; }
@@ -126,3 +130,55 @@
    (verify-pr820: an upright phone only — on a short one held sideways, 667 × 375, the resting sheet begins at 238 px and
    one line lower put the note's Details key, 273–295, under it, out of reach; there the note keeps its place.) */
 @media (max-width: 759px) and (min-height: 501px) { body.dpl-play #local-play-session[data-fold="folded"] { top: calc(var(--strip) + var(--edge) + 100px + 56px); } }
+/* (fix-about-box-desktop-1223, D-fix-about-box-sideways-1222-2 / -3) a wide screen (760 px and wider, not a phone held
+   sideways — that one has its own rules below). The folded note is 340 px wide (12–352 × 116–209). Only the note moves:
+   - a milestone's line (.mile-banner, 520 px in the middle, y 102–203) begins at x 252 on a 1024 px screen: it lay over
+     the note's last 100 px. Under 1240 px (where 12 + 340 + 8 no longer fits left of the line) the note is no wider
+     than the room left of the line less 8 px while the line stands (232 px at 1024): its words wrap to more lines.
+     Under 960 px that room is under 200 px (120 at 800) and the words would take 6 lines and more: there the note is
+     its title and its Details key alone, and keeps its usual height (93 px) — the "While you wait" panel starts under
+     the note (hud/livehud.mjs underOf), and a shorter note let that panel rise under the line;
+   - an open card of the bar (#hand-pop, from y 148 at the highest; from x 293 at 1366, 250 at 1280, 122 at 1024, and
+     73 px further left beside an open drawer) lay over the note's right end. Under 1660 px (from there the card begins
+     right of x 360 even beside an open drawer) the note is its title and its key in one row that ends at y 147, above
+     any card, while a card is open (the line is hidden while a card is open, frontier.css).
+   The words return when the line or the card leaves; Details opens the whole note as before. */
+@media (min-width: 760px) and (max-width: 1239px) {
+  body:not(.dpl-sideways-ok):has(#mile-banner:not([hidden])) #local-play-session[data-fold="folded"] { max-width: max(100px, calc((100vw - 520px) / 2 - var(--edge, 12px) - 8px)); }
+}
+@media (min-width: 760px) and (max-width: 959px) {
+  body:not(.dpl-sideways-ok):has(#mile-banner:not([hidden])):not(:has(#hand-pop[data-mode="card"]:not([hidden]))) #local-play-session[data-fold="folded"] { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 2px 6px; box-sizing: border-box; min-height: 93px; }
+  body:not(.dpl-sideways-ok):has(#mile-banner:not([hidden])):not(:has(#hand-pop[data-mode="card"]:not([hidden]))) #local-play-session[data-fold="folded"] > * { flex: 1 0 100%; }
+  body:not(.dpl-sideways-ok):has(#mile-banner:not([hidden])):not(:has(#hand-pop[data-mode="card"]:not([hidden]))) #local-play-session[data-fold="folded"] > .local-play-session-title { order: -2; flex: 1 1 auto; margin: 0; }
+  body:not(.dpl-sideways-ok):has(#mile-banner:not([hidden])):not(:has(#hand-pop[data-mode="card"]:not([hidden]))) #local-play-session[data-fold="folded"] > .local-play-session-fold { order: -1; flex: none; margin: 0; }
+  body:not(.dpl-sideways-ok):has(#mile-banner:not([hidden])):not(:has(#hand-pop[data-mode="card"]:not([hidden]))) #local-play-session[data-fold="folded"] > .local-play-session-short { display: none; }
+}
+@media (min-width: 760px) and (max-width: 1659px) {
+  body:not(.dpl-sideways-ok):has(#hand-pop[data-mode="card"]:not([hidden])) #local-play-session[data-fold="folded"] { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; box-sizing: border-box; padding: 3px 8px; max-width: min(340px, calc(100vw - 24px)); }
+  body:not(.dpl-sideways-ok):has(#hand-pop[data-mode="card"]:not([hidden])) #local-play-session[data-fold="folded"] > * { flex: 1 0 100%; }
+  body:not(.dpl-sideways-ok):has(#hand-pop[data-mode="card"]:not([hidden])) #local-play-session[data-fold="folded"] > .local-play-session-title { order: -2; flex: 1 1 auto; margin: 0; }
+  body:not(.dpl-sideways-ok):has(#hand-pop[data-mode="card"]:not([hidden])) #local-play-session[data-fold="folded"] > .local-play-session-fold { order: -1; flex: none; margin: 0; }
+  body:not(.dpl-sideways-ok):has(#hand-pop[data-mode="card"]:not([hidden])) #local-play-session[data-fold="folded"] > .local-play-session-short { display: none; }
+}
+/* (fix-about-box-sideways-1222, D-playlocal-823-main-3) a phone held sideways, 760 px and wider (844 × 390, 932 × 430),
+   during play (body.dpl-sideways-ok: hud/livehud.mjs). The folded note was 340 px wide (12–352 × 116–209): the one notice
+   under the dial (frontier.css LI-4: from x = plate + 2 edges = 264, y 148) lay over the end of its lines, and a
+   milestone's line (.mile-banner, 520 px in the middle: from x 162 at 844) over its right half. Only the note moves:
+   - it keeps to the left column, as wide as the plate (12–252), so the notice's spot begins 12 px right of it; its
+     Details key stands on its title's row (one row saved: it ends above "While you wait", y 218);
+   - while something stands where its words are — a milestone's line, an open card of the bar (from y 148), the
+     order's own status left of an open sheet (12–360, from y 148), or the village / host bar beside an open sheet (its
+     tabs from x 224, y 166) — it folds to its title and its key alone, one row that ends above y 148; beside a
+     milestone's line it is also no wider than the room left of the line (142 px at 844, 186 at 932: the key goes
+     under the title there). The words return when that leaves; Details opens the whole note as before.
+     Beside an open sheet with the bar up it also stands 10 px higher, right under the strip: a bar with a three-line
+     key begins at y 138 there (844 × 390) and lay over the lower third of the Details key. */
+@media (min-width: 760px) {
+  body.dpl-sideways-ok #local-play-session[data-fold="folded"] { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; max-width: var(--plate-w, 240px); box-sizing: border-box; padding: 4px 8px; font-size: 11px; line-height: 1.35; }
+  body.dpl-sideways-ok #local-play-session[data-fold="folded"] > * { flex: 1 0 100%; }
+  body.dpl-sideways-ok #local-play-session[data-fold="folded"] > .local-play-session-title { order: -2; flex: 1 1 auto; margin: 0; }
+  body.dpl-sideways-ok #local-play-session[data-fold="folded"] > .local-play-session-fold { order: -1; flex: none; margin: 0; }
+  body.dpl-sideways-ok:is(:has(#mile-banner:not([hidden])), :has(#hand-pop[data-mode="card"]:not([hidden])), :has(#feed[data-live-spot="away"] > .toast[data-key="tx"]), [data-drawer="open"]:is([data-hand="village"], [data-hand="host"])) #local-play-session[data-fold="folded"] > .local-play-session-short { display: none; }
+  body.dpl-sideways-ok[data-drawer="open"]:is([data-hand="village"], [data-hand="host"]) #local-play-session[data-fold="folded"] { top: calc(var(--strip) + var(--edge) + 42px); }
+  body.dpl-sideways-ok:has(#mile-banner:not([hidden])) #local-play-session[data-fold="folded"] { max-width: max(100px, calc((100vw - 520px) / 2 - var(--edge, 12px) - 8px)); }
+}

@@ -242,6 +242,82 @@ test('DR11 the client end to end against the scripted gateway: Join, first villa
   } finally { w.done(); }
 });
 
+test('DR14 (p2-ai-residents-chronicle) --archetype: a personality and a chronicle voice; template lines and no model call by default; a model only inside --max-inference-usd-day', async () => {
+  // arguments: off by default (a parse without them has no new key), refused when wrong
+  const base = ['--gateway', GW, '--herald', HERALD, '--key', '/tmp/a.json', '--session-key', '/tmp/b.json', '--dir', '/tmp/r'];
+  const off = parseArgs(base);
+  assert.ok(!('archetype' in off) && !('maxInferenceUsdDay' in off) && !('narratorModel' in off));
+  assert.deepEqual([parseArgs([...base, '--archetype', 'raider']).archetype, parseArgs([...base, '--archetype', 'scholar', '--max-inference-usd-day', '0.25']).maxInferenceUsdDay], ['raider', 0.25]);
+  assert.throws(() => parseArgs([...base, '--archetype', 'berserker']), /--archetype: one of expansionist, fortifier, scholar, raider/);
+  assert.throws(() => parseArgs([...base, '--max-inference-usd-day', '0.25']), /goes with --archetype/);
+  assert.throws(() => parseArgs([...base, '--archetype', 'raider', '--max-inference-usd-day', String(HARD_LIMITS.maxInferenceUsdDay + 1)]), /--max-inference-usd-day: 0\.\./);
+  assert.throws(() => parseArgs([...base, '--archetype', 'raider', '--max-inference-usd-day', '-1']), /--max-inference-usd-day/);
+  assert.throws(() => parseArgs([...base, '--archetype', 'raider', '--narrator-model', 'gpt-9']), /a model with no known price is never called/);
+  assert.equal(parseArgs([...base, '--archetype', 'raider', '--narrator-model', 'claude-haiku-5-5']).narratorModel, 'claude-haiku-5-5');
+
+  const NOW = 1_800_000_000, PROD = [40, 30, 20, 15, 0, 15, 5, 0];
+  const raw = { p: 2, q: 0, site: 3, tile: 7, tier: 0, flags: 0, walls: 0, hostSeq: 0, lastOwnerAction: NOW,
+    stores: [2000, 2000, 1500, 1500, 0, 1500, 0, 0].map((v, i) => ({ value: BigInt(v * 1000), rate: BigInt(PROD[i] * 1000), cap: 2_000_000n, t0: BigInt(NOW), frac: 0n })),
+    production: PROD.map(x => BigInt(x * 1000)), upkeep: Array(8).fill(0n), queue: [], reserve: [0, 0, 0, 0, 0, 0, 0, 0], transit: [] };
+  async function run({ extra = [], narratorComplete = undefined, env = {} } = {}) {
+    const w = tmp(); const gw = scriptedGateway();
+    try {
+      const key = path.join(w.d, 'wallet.json'), sk = path.join(w.d, 'session.json'), dir = path.join(w.d, 'run');
+      createKeyFile(key); createKeyFile(sk);
+      let bell = 10;
+      const createObserver = () => async () => {
+        const joined = gw.seen.joins.length > 0, holding = gw.seen.relays.length > 0;
+        return { bell, nowSecs: NOW, genesisTs: NOW - bell * 600, seasonId: SEASON_ID, programVersion: 3, joined, faction: joined ? 2 : null,
+          ...(joined && !holding ? { homes: [{ p: 2, q: 0, site: 3, tile: 7 }] } : {}), ...(holding ? { holding: { p: 2, q: 0, site: 3, tile: 7 }, province: { resolvedNext: bell - 1 }, settled: settled(raw, NOW), stores: storesAt(raw, NOW, RESOURCE_ORDER).map(x => ({ resource: x.resource, value: x.value, perHour: x.perHour, cap: x.cap })) } : {}) };
+      };
+      const lines = [];
+      const code = await withFetch(gw.fetch, () => main(['--gateway', GW, '--herald', HERALD, '--key', key, '--session-key', sk, '--dir', dir, '--nation', '2', '--rounds', '6', '--cadence-ms', '1000', '--min-gap-ms', '5000', ...extra],
+        { print: s => { lines.push(JSON.parse(s)); if (lines.at(-1).step === 'decide') bell += 1; }, deps: { createObserver, stop: new AbortController(), followTries: 1, env, ...(narratorComplete ? { narratorComplete } : {}), now: (() => { let t = Date.now(); return () => (t += 10_000); })() } }));
+      assert.equal(code, 0, JSON.stringify(lines.slice(0, 4)));
+      const read = f => (existsSync(path.join(dir, f)) ? readFileSync(path.join(dir, f), 'utf8') : null);
+      return { lines, gw, state: JSON.parse(read('state.json')), voiceLog: read('voice.jsonl'), latest: read('voice-latest.json'), budget: read('inference-budget.json'), keyBytes: [key, sk].map(f => JSON.parse(readFileSync(f, 'utf8')).pkcs8_b64), log: read('decisions.jsonl') };
+    } finally { w.done(); }
+  }
+  // 1. no archetype: no voice, no new file, no new state field
+  const plain = await run();
+  assert.equal(plain.lines.filter(l => l.step === 'voice').length, 0);
+  assert.deepEqual([plain.voiceLog, plain.latest, plain.budget], [null, null, null]);
+  assert.ok(!('archetype' in plain.state));
+  // 2. an archetype with the default budget (0): template lines, in both languages, and no model is called — even with a
+  //    transport at hand and credentials in the environment
+  let calls = 0;
+  const model = async () => { calls++; return { text: JSON.stringify({ en: 'Cinder moves.', ja: 'シンダーが動いた。' }), usage: { inputTokens: 200, outputTokens: 40 } }; };
+  const free = await run({ extra: ['--archetype', 'raider'], narratorComplete: model, env: { ANTHROPIC_API_KEY: 'unused-test-value' } });
+  const on = free.lines.find(l => l.step === 'voice' && l.what === 'on');
+  assert.equal(on.archetype, 'raider');
+  assert.equal(on.inferenceToday.maxUsdDay, 0);
+  const said = free.lines.filter(l => l.step === 'voice' && l.en);
+  assert.ok(said.length >= 2, `lines were said: ${JSON.stringify(free.lines.filter(l => l.step === 'voice'))}`);
+  assert.ok(said.every(l => l.by === 'template' && l.usd === 0 && l.ja && /Cinder/.test(l.en)), JSON.stringify(said));
+  assert.equal(calls, 0, 'budget 0: the model is never called');
+  assert.equal(free.budget, null, 'no inference file without a budget');
+  assert.equal(free.state.archetype, 'raider');
+  assert.ok(said.some(l => l.kind === 'stance'), 'a line about another nation');
+  assert.ok(said.some(l => ['join', 'home', 'build', 'train', 'muster'].includes(l.kind)), 'a line about its own order');
+  assert.equal(JSON.parse(free.latest).en, said.at(-1).en);
+  for (const k of free.keyBytes) assert.ok(!free.log.includes(k) && !free.voiceLog.includes(k), 'no key bytes in the voice');
+  for (const l of said) assert.doesNotMatch(`${l.en} ${l.ja}`, /wallet|connect|sign-up/i);
+  // the personality decides: with idle stock a raider trains where the default builds
+  const choices = r => r.lines.filter(l => l.step === 'decide' && l.choice !== 'wait').map(l => l.choice);
+  assert.ok(choices(free).includes('train:0') && !choices(plain).includes('train:0'), `${JSON.stringify(choices(free))} vs ${JSON.stringify(choices(plain))}`);
+  // 3. a budget above 0 and a transport: the model writes, and the day's spend stays under the cap
+  calls = 0;
+  const paid = await run({ extra: ['--archetype', 'raider', '--max-inference-usd-day', '0.06'], narratorComplete: model });
+  const paidSaid = paid.lines.filter(l => l.step === 'voice' && l.en);
+  assert.ok(calls >= 1 && paidSaid.some(l => l.by === 'model' && l.en === 'Cinder moves.'));
+  assert.ok(JSON.parse(paid.budget).usd < 0.06);
+  assert.ok(paidSaid.every(l => l.inferenceToday.usd < 0.06));
+  // 4. a budget above 0 but no credentials in the environment and no transport: template, nothing loaded, nothing called
+  const noKey = await run({ extra: ['--archetype', 'scholar', '--max-inference-usd-day', '0.06'], env: {} });
+  assert.match(noKey.lines.find(l => l.step === 'voice' && l.what === 'on').modelOff, /no model credentials/);
+  assert.ok(noKey.lines.filter(l => l.step === 'voice' && l.en).every(l => l.by === 'template'));
+});
+
 test('DR12 the relay out of money (503 OperatorLowFunds, as live on the empty devnet pool 2026-12-07): nothing sent, the send is given back to the resident\'s budget, and it waits before the next one', async () => {
   const w = tmp(); const gw = scriptedGateway({ joinRefusal: { status: 503, code: 'OperatorLowFunds' } });
   try {

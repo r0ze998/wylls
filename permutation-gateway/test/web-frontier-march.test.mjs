@@ -287,7 +287,7 @@ test('the order offers the three tip presets only, "never" first among the retre
   assert.equal(ch.retreat[0].id, 'never');
   setLang('ja');
   const out = String(order.render(FS));
-  assert.match(out, /<section class="order" aria-labelledby="mc-title">/);
+  assert.match(out, /<section class="order village-read" aria-labelledby="mc-title">/);
   const tips = [...out.matchAll(/name="tip" data-bind="tip" value="(\d+)"/g)].map(m => m[1]);
   assert.deepEqual(tips, ['14671', '22007', '29342'], 'exactly the presets; no zero, no custom tip');
   assert.doesNotMatch(out, /value="0" [^>]*data-bind="tip"|data-bind="tip" value="0"/);
@@ -303,7 +303,7 @@ test('the order offers the three tip presets only, "never" first among the retre
   assert.match(out, /data-act="march-send"\s*data-stable="march-seal">/, 'ready to send');   // (fix-lp85: the seal is data-stable)
   // (wave 2, UX design 11.12) the order's body scrolls by itself and its foot is always whole: one line that sums the
   // order up (where to, the arrival turn, the stance), a press on which shows the whole order, then the seal
-  assert.match(out, /^<section class="order" aria-labelledby="mc-title"><div class="order-body" data-scroll="order">/);
+  assert.match(out, /^<section class="order village-read" aria-labelledby="mc-title"><div class="order-body" data-scroll="order">/);
   const foot = out.slice(out.indexOf('<footer class="order-foot">'));
   assert.match(foot, /^<footer class="order-foot"><button type="button" class="order-sum" data-act="order-open" aria-label="命令のまとめ：[^"]+へ、ターン 43 に到着、構えは待機の構え">/);
   assert.match(foot, /<strong class="os-dest">[^<]+<\/strong><\/span><span class="os-part"><svg[^>]*><use[^>]*#bell"\/><\/svg>ターン 43<\/span><span class="os-part"><svg[^>]*><use[^>]*#shield"\/><\/svg>待機の構え<\/span>/);
@@ -715,7 +715,7 @@ test('the tracker: steps from chain facts; the host stays locked until its trans
   assert.doesNotMatch(trackerScreen.privateLine(e), /州|（/);
   setLang('en');
   const cardEn = String(trackerScreen.renderMarch(m0)).replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]*>/g, ' ');
-  assert.match(cardEn, /Until this march is resolved, the host cannot march, dissolve or explore/);
+  assert.match(cardEn, /Until the result of this march is collected, the host cannot march, dissolve or explore/);
   assert.match(cardEn, /Departure\s+\(done\)\s+Arrival\s+\(now\)\s+Result/);
   assert.match(cardEn, /Waiting for the arrival turn/);
   assert.doesNotMatch(cardEn, /beacon|settle|\bbell\b|Anchored|[぀-ヿ㐀-鿿]/i);

@@ -21,7 +21,14 @@ const stampOf = bell => (Number(bell) >= 0xffffffff ? L`最初のターンの前
 // (the banner icon as hud/icons.mjs icon('banner') writes it: the sprite beside the page, art/ui/icons.svg)
 const BANNER = raw('<svg class="ic" aria-hidden="true" focusable="false"><use href="art/ui/icons.svg#banner"/></svg>');
 const cardHead = ({ id, title, sub }) => html`<header class="c-head"><span class="c-ic">${BANNER}</span><span class="c-titles"><h3 id="${id}">${title}</h3><span class="c-sub">${sub}</span></span></header>`;
-const fold = (key, summary, body) => html`<details class="fold" data-fold="${key}"><summary><span class="fold-sum">${summary}</span></summary><div class="fold-body">${body}</div></details>`;
+const CHEVRON = raw('<svg class="ic fold-mark" aria-hidden="true" focusable="false"><use href="art/ui/icons.svg#chevron"/></svg>');
+const fold = (key, summary, body) => html`<details class="fold" data-fold="${key}"><summary><span class="fold-sum">${summary}</span>${CHEVRON}</summary><div class="fold-body">${body}</div></details>`;
+
+// (p3-coopoutcomes-phone-readability, 2026-12-25: with classes the page's stylesheets already have — the page's CSP drops
+//  a style="" attribute. PHRASES carries one rule and no other, people/leaders.css's `word-break: auto-phrase`: Japanese
+//  lines break between phrases, not inside a word. A turn's stamp is in .muted's ink: .chron-stamp's own --brass-lo is
+//  under 4.5:1 on the paper.)
+const PHRASES = 'village-read';
 
 /** The effects an answer must state: none of them. */
 export const NO_EFFECT = Object.freeze({ win: 'none', score: 'none', prize: 'none', seasonEnd: 'none' });
@@ -101,19 +108,19 @@ export function outcomeRows(o, FS = null) {
   });
 }
 
-const rowMarkup = r => html`<li class="chron-turn coop-title-row${r.mine ? ' mine' : ''}${r.own ? ' own' : ''}" data-title="${r.id}"><h4 class="chron-stamp">${stampOf(r.at)}</h4>
-  <ol class="chron-lines"><li><span class="chron-text">${r.text}${r.mine && !r.own ? html` <span class="mine-mark">${L`（あなたの国）`}</span>` : ''}<br><small class="muted coop-title-reason">${L`理由：${r.reason}`}</small></span></li></ol></li>`;
+const rowMarkup = r => html`<li class="chron-turn coop-title-row${r.mine ? ' mine' : ''}${r.own ? ' own' : ''}" data-title="${r.id}"><h4 class="chron-stamp"><span class="muted">${stampOf(r.at)}</span></h4>
+  <ol class="chron-lines"><li><span class="chron-text">${r.text}${r.mine && !r.own ? html` <span class="mine-mark nowrap">${L`（あなたの国）`}</span>` : ''}<br><small class="muted coop-title-reason">${L`理由：${r.reason}`}</small></span></li></ol></li>`;
 
 /** The card for a read `b` (probeOutcomes' answer, or null before the first read): '' when there is nothing to show. */
 export function render(FS, b) {
   if (!b || b.read === 'absent') return '';
   const head = cardHead({ id: 'coop-titles-title', title: L`称号と記録`, sub: L`国をまたぐ協力の達成。勝敗・得点・賞金には関わらない` });
-  if (b.read !== 'ok') return html`<section class="vcard coop-titles" aria-labelledby="coop-titles-title">${head}<p class="muted read-state" role="status" data-read="unread">${L`称号と記録を読み込めませんでした（${b.code ?? '?'}）。記録が空という意味ではありません`}</p></section>`;
+  if (b.read !== 'ok') return html`<section class="vcard coop-titles ${PHRASES}" aria-labelledby="coop-titles-title">${head}<p class="muted read-state" role="status" data-read="unread">${L`称号と記録を読み込めませんでした（${b.code ?? '?'}）。記録が空という意味ではありません`}</p></section>`;
   if (!sameWorld(FS, b.outcomes)) return '';
   const rows = outcomeRows(b.outcomes, FS);
   const first = rows.slice(0, SHOWN), rest = rows.slice(SHOWN);
   const undecided = b.outcomes.undecided > 0 ? html`<p class="muted">${L`まだ判定できない達成 ${fmtNum(b.outcomes.undecided)}（記録が欠けているか、量が確かめられない）`}</p>` : '';
-  return html`<section class="vcard coop-titles" aria-labelledby="coop-titles-title" data-ruleset="${b.outcomes.ruleset.variant}">${head}
+  return html`<section class="vcard coop-titles ${PHRASES}" aria-labelledby="coop-titles-title" data-ruleset="${b.outcomes.ruleset.variant}">${head}
     ${rows.length ? html`<ol class="chron">${first.map(rowMarkup)}</ol>` : html`<p class="muted">${L`まだ称号はありません`}</p>`}
     ${rest.length ? fold('coop-titles-old', L`それより前の称号（${fmtNum(rest.length)}）`, html`<ol class="chron">${rest.map(rowMarkup)}</ol>`) : ''}
     ${undecided}<p class="muted small">${L`称号と記録だけです。世界の目標の達成・得点・賞金には何も加えません`}</p></section>`;
@@ -121,12 +128,16 @@ export function render(FS, b) {
 
 /** The latest read, for the page's render (null before the first). */
 let last = null;
-export const current = () => last;
+// (p2-w4-console-noise-cleanup, 2026-12-23: the read begins when the card is first DRAWN — the page's render asks
+//  `current()` — not when the page starts. A game served by the herald alone has no /coop/outcomes: read at the start,
+//  that was a 404 in the console of every page load, also of a visitor who never opens the drawer the card stands in.)
+let begin = null;
+export const current = () => { begin?.(); return last; };
 
 /**
- * Read now and every `every` ms while the board answers (or could not be read); a server with no outcomes is not
- * asked again. `changed()` after each read. Installs once: a second call while it runs returns the same stop.
- * → a function that stops it.
+ * Read at the card's first draw (`current()`) and then every `every` ms while the board answers (or could not be
+ * read); a server with no outcomes is not asked again. `changed()` after each read. Installs once: a second call
+ * while it runs returns the same stop. → a function that stops it.
  */
 let running = null;
 export function installCoopOutcomes({ fetch, base = '', every = 60_000, changed = () => {}, timers = globalThis } = {}) {
@@ -140,7 +151,8 @@ export function installCoopOutcomes({ fetch, base = '', every = 60_000, changed 
     changed();
     if (b.read !== 'absent') timer = timers.setTimeout?.(read, every) ?? null;
   };
-  read();
-  running = () => { stopped = true; last = null; running = null; if (timer !== null) timers.clearTimeout?.(timer); };
+  let begun = false;
+  begin = () => { if (begun || stopped) return; begun = true; read(); };
+  running = () => { stopped = true; last = null; running = null; begin = null; if (timer !== null) timers.clearTimeout?.(timer); };
   return running;
 }

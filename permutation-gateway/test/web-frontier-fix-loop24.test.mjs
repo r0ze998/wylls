@@ -279,6 +279,27 @@ test('flicker: a resting host keeps its timer in the first seconds of a turn (it
   assert.deepEqual(hostT(ready), [['hostReady', undefined]]);
   assert.equal(waitPanel.settledWait(waitFS({ resolvedNext: 47 }), null), null);
 });
+// (launch-lane7, 2026-12-26; found and written by lane 6) after a fight a host rests AND is tired. keephand.mjs waitOf names the later of the two
+// turns; this copy of its rule named the end of the rest alone, so the panel said turn 58 at every turn change and turn 96 for the rest of it
+test('flicker: a host that rests and is tired marches again at the later of the two turns, in both moments', () => {
+  const wait = (bell, readyBell, stamina, state = 1) => waitPanel.settledWait({ nowBell: bell }, { state, readyBell, stamina });
+  assert.deepEqual(wait(35, 36, 28), { why: 'stamina', turn: 81, stamina: 28 });
+  assert.deepEqual(wait(35, 40, 72), { why: 'resting', turn: 40, stamina: null });
+  assert.deepEqual(wait(35, 36, 120), { why: 'resting', turn: 36, stamina: null });
+  assert.deepEqual(wait(37, 36, 30), { why: 'stamina', turn: 81, stamina: 30 });
+  assert.equal(wait(81, 36, 74), null);
+  assert.equal(wait(35, 36, 28, 2), null);
+  const hostT = m => m.timers.filter(t => t.id.startsWith('host:')).map(t => [t.kind, t.turn, t.stamina]);
+  for (const [lang, right, wrong] of [['en', /from turn 96\b/, /turn 58\b/], ['ja', /ターン 96 から/, /ターン 58/]]) {
+    setLang(lang);
+    for (const resolvedNext of [50, 47]) {   // caught up with the turn; still settling it
+      const FS = waitFS({ resolvedNext, readyBell: 58, stamina: 28 }), m = waitPanel.waitModel(FS), said = String(waitPanel.renderWaitPanel(FS, m, { open: true }));
+      assert.deepEqual(hostT(m), [['hostMarch', 96, 28]], `resolvedNext ${resolvedNext}`);
+      assert.match(said, right); assert.doesNotMatch(said, wrong);
+    }
+  }
+  setLang('en');
+});
 test('flicker: what the panel said stands until new data is in (steadyWaitModel), never longer than one turn', () => {
   const FS = waitFS({ resolvedNext: 50 });
   const full = waitPanel.waitModel(FS);

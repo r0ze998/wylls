@@ -1,7 +1,7 @@
 //! Nation chat (`src/chat.rs`; owner Q-PT-11 (a), Q-PT-12) over real loopback TCP on an ephemeral port, with the
 //! citizens' accounts put into the fold and a test wall clock.
 //!
-//!   N1 off without `--chat-dir`: every chat path 404 ChatOff; on: `/h/chat/info` names the world and the limits,
+//!   N1 off without `--chat-dir`: every chat path 404 ChatOff (`GET /h/chat/info`: 200 ChatOff, Q-P2W4N-2); on: `/h/chat/info` names the world and the limits,
 //!      no `Access-Control-Allow-Origin`
 //!   N2 a post: signed by the wallet, a citizen of that nation → stored; a wrong key, another world, a non-citizen,
 //!      a citizen not joined, another nation, an expelled citizen, a foreign Origin → refused
@@ -335,7 +335,10 @@ async fn n1_off_and_info() {
         ("POST", "/h/chat/admin/delete"),
     ] {
         let (s, _, v) = http(w.port, m, p, &[], (m == "POST").then_some(&json!({}))).await;
-        assert_eq!((s, code(&v)), (404, "ChatOff"), "{m} {p}");
+        // (Q-P2W4N-2) the page's "is it on?" read is a plain 200 answer; every other path stays 404
+        let want = if p == "/h/chat/info" { 200 } else { 404 };
+        assert_eq!((s, code(&v)), (want, "ChatOff"), "{m} {p}");
+        assert_eq!(v["ok"], false, "{m} {p}");
     }
     let w = world("chat-n1-on", true, None).await;
     let (s, head, v) = http(w.port, "GET", "/h/chat/info", &[], None).await;

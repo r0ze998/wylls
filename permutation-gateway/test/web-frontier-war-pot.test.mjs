@@ -275,8 +275,12 @@ test('words: "Demo USDC" is the prize\'s only crypto-ish word; no wallet, token,
   }
 });
 
-test('the war card shows the prize line under its header, above the strip; the classic card none', async () => {
+test('the start screen (before a nation is joined) shows no prize / Demo USDC line; after join the war card still does', async () => {
   const w = await world({ seed: 1 });
+  const startEn = cardHtml(cardModel(w.before), TEXT.en), startJa = cardHtml(cardModel(w.before), TEXT.ja);
+  assert.equal(cardModel(w.before).player, null);
+  assert.doesNotMatch(startEn, /data-pot|USDC|Prize from Wylls/);
+  assert.doesNotMatch(startJa, /data-pot|USDC|Wyllsが出す賞金/);
   w.step(5 * TURN * 1000);
   const g = w.live.goal();
   const html = cardHtml(cardModel(g), TEXT.en);

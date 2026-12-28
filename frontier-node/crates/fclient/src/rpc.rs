@@ -33,8 +33,25 @@ const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STA
 /// v0 one already was (it no longer stops the read).
 pub const MAX_TX_VERSION: u8 = 1;
 
+/// Carries a client's requests instead of HTTP (keeper-pace): a test's
+/// model of a node, with its limits and delays, so the pacer, the retries
+/// and the decoders above it run as they do against a real one. No
+/// configuration sets it.
+pub trait Wire: Send + Sync {
+    /// One POST of `req` to `url`: the HTTP response once it has arrived.
+    fn post<'a>(&'a self, url: &'a str, req: &'a Value) -> WireResponse<'a>;
+}
+
+/// What [`Wire::post`] gives back.
+pub type WireResponse<'a> = std::pin::Pin<
+    Box<dyn std::future::Future<Output = PortResult<crate::http::Response>> + Send + 'a>,
+>;
+
 pub struct RpcClient {
     pub url: String,
+    /// Who carries the requests ([`Wire`], tests only); `None` (default):
+    /// HTTP POSTs.
+    pub wire: Option<Arc<dyn Wire>>,
     id: AtomicU64,
     max_response_bytes: Option<usize>,
     /// Options of an `https://` URL's POSTs (trust anchor, limits).
@@ -54,8 +71,25 @@ pub struct RpcClient {
     /// After calls left `url`, how long until a read tries it again
     /// ([`PRIMARY_RETRY_EVERY`]).
     pub primary_retry_every: Duration,
+    /// The cluster guard ([`RpcClient::with_genesis_gate`], G-15); `None`
+    /// (default): no URL is asked its genesis hash, the client as before.
+    pub genesis: Option<Arc<crate::cluster::GenesisGate>>,
     /// Which URL calls start at, and since when it is not `url`.
     active: std::sync::Mutex<Active>,
+}
+
+/// What one URL of an [`RpcClient`] answered at start
+/// ([`RpcClient::genesis_checks`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GenesisCheck {
+    /// Not asked (no gate, or a loopback URL without an explicit hash).
+    NotAsked,
+    /// The expected chain.
+    Verified,
+    /// Another chain: refused for the life of the process.
+    Refused(String),
+    /// No answer yet (URL-free kind): asked again before its first use.
+    Unanswered(String),
 }
 
 /// One fallback URL of an [`RpcClient`]: its own pacer (its own per-IP
@@ -120,16 +154,26 @@ fn no_answer(e: &PortError) -> bool {
 /// gateway's `--rpc-fallback`).
 pub const MAX_FALLBACKS: usize = 3;
 
-/// A `--rpc-fallback URL[,URL…]` value (herald): 1 ..= [`MAX_FALLBACKS`]
+/// A `--rpc-fallback URL[,URL…]` value (herald): 0 ..= [`MAX_FALLBACKS`]
 /// `http://` or checked `https://` URLs ([`crate::https::check_post_url`]),
 /// none repeating `primary` or another (two pacers on one endpoint would
-/// double its per-IP rate). Errors name a URL by position and
-/// [`crate::https::redact`] only.
+/// double its per-IP rate). Blank items are skipped (G-16): an empty,
+/// whitespace-only or comma-only value is "no fallback" (`Ok(vec![])`, as
+/// the gateway's `rpcFallbackList`: a systemd unit passes
+/// `--rpc-fallback ${WYLLS_RPC_FALLBACK}` with the variable empty), and a
+/// leading, trailing or doubled comma is not an error. Errors name a URL by
+/// its position among the non-blank items and [`crate::https::redact`] only.
 pub fn parse_fallbacks(primary: &str, list: &str) -> Result<Vec<String>, String> {
-    let urls: Vec<String> = list.split(',').map(|u| u.trim().to_string()).collect();
-    if urls.len() > MAX_FALLBACKS || urls.iter().any(|u| u.is_empty()) {
+    let urls: Vec<String> = list
+        .split(',')
+        .map(str::trim)
+        .filter(|u| !u.is_empty())
+        .map(str::to_string)
+        .collect();
+    if urls.len() > MAX_FALLBACKS {
         return Err(format!(
-            "--rpc-fallback: 1..={MAX_FALLBACKS} comma-separated URLs"
+            "--rpc-fallback: at most {MAX_FALLBACKS} comma-separated URLs ({} given)",
+            urls.len()
         ));
     }
     for (i, u) in urls.iter().enumerate() {
@@ -159,6 +203,7 @@ fn failure_kind(e: &PortError) -> String {
         PortError::Http(c) => format!("HTTP {c}"),
         PortError::Decode(_) => "undecodable answer".into(),
         PortError::Unsupported(_) => "refused URL".into(),
+        PortError::Unavailable(_) => "another cluster's genesis hash".into(),
         _ => "error".into(),
     }
 }
@@ -196,6 +241,15 @@ pub const PUBLIC_RETRIES: u32 = 6;
 /// never exceeded in the first place: one `getTransaction` per 1,050 ms
 /// reads ≈ 0.95 tx/s with no 429, where the 400 ms process gap read ≈ 0.58
 /// tx/s (a 429 every ≈ 17 s, each costing `Retry-After: 10` + jitter).
+///
+/// Learned shares (keeper-pace, [`Pacer::learning`]): others behind the same
+/// address use up that budget, too, and no fixed gap fits what they leave. A
+/// method answered 429 makes for [`SHARE_FOR`] no more calls in
+/// [`SHARE_SPAN`] than the endpoint had just taken from it (at least
+/// [`SHARE_MIN`]). Then it goes freely until the next 429 says how many they
+/// are now. A 429 within that time is a burst of somebody else's and says
+/// nothing about the share. Without shares a keeper with a long backlog met
+/// a 429 at about every tenth call and waited ten seconds or more each time.
 #[derive(Debug)]
 pub struct Pacer {
     pub min_gap: Duration,
@@ -203,6 +257,8 @@ pub struct Pacer {
     pub scope: PacerScope,
     /// Methods with their own minimum gap ([`Pacer::with_gaps`]).
     method_gaps: Vec<(String, Duration)>,
+    /// Whether a 429 teaches it the method's share ([`Pacer::learning`]).
+    learns: bool,
     /// The process-wide turn (FIFO: held across the gap wait).
     gap: tokio::sync::Mutex<Option<tokio::time::Instant>>,
     /// Penalties by method ([`ALL_METHODS`]: every method); never held
@@ -241,6 +297,17 @@ pub const ALL_METHODS: &str = "*";
 /// At most one throttle log line per method per this long.
 pub const THROTTLE_LOG_EVERY: Duration = Duration::from_secs(60);
 
+/// What a learned share counts a method's calls over: the public devnet
+/// RPC's ten seconds and a margin for the way there.
+pub const SHARE_SPAN: Duration = Duration::from_millis(10_500);
+
+/// A learned share is never less: half of the public devnet RPC's budget. A
+/// neighbour's burst can leave nothing for a moment, and its 429 says that.
+pub const SHARE_MIN: usize = 5;
+
+/// A learned share is good for this long.
+pub const SHARE_FOR: Duration = Duration::from_secs(120);
+
 #[derive(Debug, Default, Clone)]
 struct MethodState {
     penalty: Duration,
@@ -252,6 +319,20 @@ struct MethodState {
     logged_at: Option<tokio::time::Instant>,
     /// The method's own gap is over at ([`Pacer::with_gaps`]).
     paced_until: Option<tokio::time::Instant>,
+    /// Its turns in the last [`SHARE_SPAN`], without the ones answered 429
+    /// ([`Pacer::learning`]).
+    turns: std::collections::VecDeque<tokio::time::Instant>,
+    /// Its learned share and until when it is good.
+    share: Option<(usize, tokio::time::Instant)>,
+}
+
+impl MethodState {
+    /// When the learned share has room for one more turn.
+    fn share_until(&self, now: tokio::time::Instant) -> Option<tokio::time::Instant> {
+        let (most, _) = self.share.filter(|(_, until)| now < *until)?;
+        let over = self.turns.len().checked_sub(most)?;
+        self.turns.get(over).map(|t| *t + SHARE_SPAN)
+    }
 }
 
 /// One method's counters ([`Pacer::methods`]).
@@ -269,13 +350,17 @@ impl Pacer {
         Pacer::with_scope(min_gap, max_penalty, PacerScope::from_env())
     }
 
-    /// [`Pacer::new`] with per-method gaps ([`Pacer::with_gaps`]).
-    pub fn new_with_gaps(
+    /// [`Pacer::new`] with per-method gaps ([`Pacer::with_gaps`]) that also
+    /// learns each method's share of the endpoint's budget (type note).
+    pub fn learning(
         min_gap: Duration,
         max_penalty: Duration,
         gaps: &[(&str, Duration)],
     ) -> Arc<Pacer> {
-        Pacer::with_gaps(min_gap, max_penalty, PacerScope::from_env(), gaps)
+        Arc::new(Pacer {
+            learns: true,
+            ..Pacer::build(min_gap, max_penalty, PacerScope::from_env(), gaps)
+        })
     }
 
     pub fn with_scope(min_gap: Duration, max_penalty: Duration, scope: PacerScope) -> Arc<Pacer> {
@@ -291,7 +376,16 @@ impl Pacer {
         scope: PacerScope,
         gaps: &[(&str, Duration)],
     ) -> Arc<Pacer> {
-        Arc::new(Pacer {
+        Arc::new(Pacer::build(min_gap, max_penalty, scope, gaps))
+    }
+
+    fn build(
+        min_gap: Duration,
+        max_penalty: Duration,
+        scope: PacerScope,
+        gaps: &[(&str, Duration)],
+    ) -> Pacer {
+        Pacer {
             min_gap,
             max_penalty: max_penalty.max(Duration::from_millis(1)),
             scope,
@@ -300,11 +394,12 @@ impl Pacer {
                 .filter(|(m, g)| *m != ALL_METHODS && *g > min_gap)
                 .map(|(m, g)| (m.to_string(), *g))
                 .collect(),
+            learns: false,
             gap: tokio::sync::Mutex::new(None),
             penalties: std::sync::Mutex::new(Default::default()),
             calls: AtomicU64::new(0),
             throttles: AtomicU64::new(0),
-        })
+        }
     }
 
     fn map(&self) -> std::sync::MutexGuard<'_, std::collections::BTreeMap<String, MethodState>> {
@@ -312,13 +407,15 @@ impl Pacer {
     }
 
     /// When `method` may go next because of penalties (its own or the
-    /// every-method one) or its own gap, if that is later than `now`.
+    /// every-method one), its own gap or its learned share, if that is later
+    /// than `now`.
     fn held_until(&self, method: &str, now: tokio::time::Instant) -> Option<tokio::time::Instant> {
         let m = self.map();
         [method, ALL_METHODS]
             .iter()
             .filter_map(|k| m.get(*k).and_then(|s| s.until))
             .chain(m.get(method).and_then(|s| s.paced_until))
+            .chain(m.get(method).and_then(|s| s.share_until(now)))
             .filter(|u| *u > now)
             .max()
     }
@@ -372,6 +469,12 @@ impl Pacer {
             if !own.is_zero() {
                 st.paced_until = Some(at + own);
             }
+            if self.learns {
+                while st.turns.front().is_some_and(|t| at - *t >= SHARE_SPAN) {
+                    st.turns.pop_front();
+                }
+                st.turns.push_back(at);
+            }
             return;
         }
     }
@@ -396,6 +499,16 @@ impl Pacer {
             PacerScope::Process => ALL_METHODS,
         };
         self.penalize(key, retry_after);
+        if self.learns {
+            // What the endpoint took in the span before the turn it refused.
+            let now = tokio::time::Instant::now();
+            let mut m = self.map();
+            let st = m.entry(method.to_string()).or_default();
+            st.turns.pop_back();
+            if st.share.is_none_or(|(_, until)| now >= until) {
+                st.share = Some((st.turns.len().max(SHARE_MIN), now + SHARE_FOR));
+            }
+        }
         self.note_throttle(method);
     }
 
@@ -438,10 +551,14 @@ impl Pacer {
                     PacerScope::Method => "it alone waits",
                     PacerScope::Process => "every method waits",
                 };
+                let share = st.share.map_or(String::new(), |(most, _)| {
+                    let span = SHARE_SPAN.as_secs();
+                    format!(", then makes at most {most} calls in {span} s")
+                });
                 format!(
                     "fclient rpc: {method} throttled (429) x{n} since the last line; {who} {} ms",
                     shown.as_millis()
-                )
+                ) + &share
             })
         };
         if let Some(l) = line {
@@ -519,6 +636,7 @@ impl RpcClient {
     pub fn new(url: impl Into<String>) -> RpcClient {
         RpcClient {
             url: url.into(),
+            wire: None,
             id: AtomicU64::new(1),
             max_response_bytes: None,
             https: crate::https::PostOpts::default(),
@@ -526,8 +644,120 @@ impl RpcClient {
             retries: 0,
             fallbacks: Vec::new(),
             primary_retry_every: PRIMARY_RETRY_EVERY,
+            genesis: None,
             active: Default::default(),
         }
+    }
+
+    /// Every URL of this client answers `getGenesisHash` as `gate` expects
+    /// before its first use (`crate::cluster`, G-15): one extra call per
+    /// asked URL per process (the gate is shared), on that URL's own pacer.
+    /// A URL of another chain is never used: a read goes on to the next
+    /// URL, and so does a `sendTransaction` (nothing was sent to it).
+    pub fn with_genesis_gate(mut self, gate: Arc<crate::cluster::GenesisGate>) -> RpcClient {
+        self.genesis = Some(gate);
+        self
+    }
+
+    /// URL `i`'s endpoint (0: the primary; the primary's auth header never
+    /// goes to a fallback).
+    fn endpoint(&self, i: usize) -> (&str, &Option<Arc<Pacer>>, u32, crate::https::PostOpts) {
+        match i {
+            0 => (&self.url, &self.pacer, self.retries, self.https.clone()),
+            _ => {
+                let f = &self.fallbacks[i - 1];
+                let opts = crate::https::PostOpts {
+                    header: None,
+                    ..self.https.clone()
+                };
+                (&f.url, &f.pacer, f.retries, opts)
+            }
+        }
+    }
+
+    /// URL `i` may be used: it is not asked ([`crate::cluster::Rule::Skip`]),
+    /// or it answered the expected genesis hash (now, or before on any
+    /// client of the gate). `Unavailable`: another chain, for good. Any
+    /// other error: no answer, so nothing is remembered and it is asked
+    /// again. Errors name the URL by position and host only.
+    async fn gate(&self, i: usize) -> PortResult<()> {
+        use crate::cluster::Rule;
+        let Some(g) = &self.genesis else {
+            return Ok(());
+        };
+        let (url, pacer, retries, opts) = self.endpoint(i);
+        let rule = g.rule_for(url);
+        if rule == Rule::Skip {
+            return Ok(());
+        }
+        let refused = |why: String| {
+            PortError::Unavailable(format!(
+                "RPC #{i} ({}) refused: {why}",
+                crate::https::redact(url)
+            ))
+        };
+        if let Some(v) = g.verdict(url) {
+            return v.map_err(refused);
+        }
+        let id = self.id.fetch_add(1, Ordering::Relaxed);
+        let req = json!({"jsonrpc": "2.0", "id": id, "method": "getGenesisHash", "params": []});
+        match self
+            .call_at(url, pacer, retries, &opts, "getGenesisHash", &req, id)
+            .await
+        {
+            Ok(Value::String(h)) => g.record(url, &h).map_err(refused),
+            // No expectation: an endpoint without the method is used as
+            // before the guard.
+            Ok(_) | Err(PortError::Rpc { .. }) if rule == Rule::NotMainnet => {
+                g.pass(url);
+                Ok(())
+            }
+            Ok(_) => Err(PortError::Decode("getGenesisHash: not a hash".into())),
+            Err(PortError::Rpc { code, .. }) => Err(PortError::Decode(format!(
+                "getGenesisHash: JSON-RPC error {code}"
+            ))),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Asks every URL its genesis hash now (the start of a process), in
+    /// list order. Without a gate every entry is `NotAsked`.
+    pub async fn genesis_checks(&self) -> Vec<GenesisCheck> {
+        let mut out = Vec::new();
+        for i in 0..=self.fallbacks.len() {
+            let url = self.endpoint(i).0;
+            let asked = self
+                .genesis
+                .as_ref()
+                .is_some_and(|g| g.rule_for(url) != crate::cluster::Rule::Skip);
+            out.push(match self.gate(i).await {
+                Ok(()) if asked => GenesisCheck::Verified,
+                Ok(()) => GenesisCheck::NotAsked,
+                Err(PortError::Unavailable(why)) => GenesisCheck::Refused(why),
+                Err(e) => GenesisCheck::Unanswered(failure_kind(&e)),
+            });
+        }
+        out
+    }
+
+    /// The start-of-process guard of the herald and the keeper: `Err` (fail
+    /// fast, URLs by position and host only) when any URL answers another
+    /// chain; else the lines to log, one per URL that did not answer (it is
+    /// asked again before its first use, and not used until it answers).
+    pub async fn check_genesis_at_start(&self) -> Result<Vec<String>, String> {
+        let urls = self.redacted_urls();
+        let mut lines = Vec::new();
+        for (i, c) in self.genesis_checks().await.into_iter().enumerate() {
+            match c {
+                GenesisCheck::Refused(why) => return Err(why),
+                GenesisCheck::Unanswered(kind) => lines.push(format!(
+                    "RPC #{i} ({}): no genesis hash yet ({kind}); it is asked again before its first use and not used until it answers the expected one",
+                    urls[i]
+                )),
+                GenesisCheck::Verified | GenesisCheck::NotAsked => {}
+            }
+        }
+        Ok(lines)
     }
 
     /// Adds `url` after the URLs already set (v1-rpc-fallback), on its own
@@ -607,7 +837,9 @@ impl RpcClient {
         let id = self.id.fetch_add(1, Ordering::Relaxed);
         let req = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
         if self.fallbacks.is_empty() {
-            // One URL: the client before v1-rpc-fallback, unchanged.
+            // One URL: the client before v1-rpc-fallback, unchanged (the
+            // cluster guard first, when one is set).
+            self.gate(0).await?;
             return self
                 .call_at(
                     &self.url,
@@ -625,39 +857,27 @@ impl RpcClient {
         let mut k = 0;
         loop {
             let i = (start + k) % n;
-            let r = match i {
-                0 => {
-                    self.call_at(
-                        &self.url,
-                        &self.pacer,
-                        self.retries,
-                        &self.https,
-                        method,
-                        &req,
-                        id,
-                    )
-                    .await
-                }
-                _ => {
-                    let f = &self.fallbacks[i - 1];
-                    // The primary's auth header never goes to a fallback.
-                    let opts = crate::https::PostOpts {
-                        header: None,
-                        ..self.https.clone()
-                    };
-                    self.call_at(&f.url, &f.pacer, f.retries, &opts, method, &req, id)
+            // A URL the cluster guard does not pass is not sent anything:
+            // any method may go on to the next URL.
+            let gated = self.gate(i).await;
+            let unsent = gated.is_err();
+            let r = match gated {
+                Err(e) => Err(e),
+                Ok(()) => {
+                    let (url, pacer, retries, opts) = self.endpoint(i);
+                    self.call_at(url, pacer, retries, &opts, method, &req, id)
                         .await
                 }
             };
             match r {
-                Err(e) if k + 1 < n && fails_over(method, &e) => {
+                Err(e) if k + 1 < n && (unsent || fails_over(method, &e)) => {
                     self.moved(i, (i + 1) % n, method, &e);
                     k += 1;
                 }
                 r => {
                     // An ambiguous `sendTransaction` failure is not sent on,
                     // and is no answer either: the state stays as it was.
-                    if !matches!(&r, Err(e) if no_answer(e)) {
+                    if !unsent && !matches!(&r, Err(e) if no_answer(e)) {
                         self.answered(i);
                     }
                     return r;
@@ -767,8 +987,12 @@ impl RpcClient {
             if let Some(p) = pacer {
                 p.turn_for(method).await;
             }
-            let resp =
-                crate::http::post_json_with(url, req, self.max_response_bytes, https).await?;
+            let resp = match &self.wire {
+                Some(w) => w.post(url, req).await?,
+                None => {
+                    crate::http::post_json_with(url, req, self.max_response_bytes, https).await?
+                }
+            };
             let busy = matches!(resp.status, 429 | 503);
             let hint = resp
                 .header("retry-after")
@@ -1303,7 +1527,7 @@ pub struct RpcPort {
     /// Least time between two history searches ([`HISTORY_EVERY`] for a
     /// remote URL, zero on loopback: a local node answers at once).
     pub history_every: Duration,
-    history_last: std::sync::Mutex<Option<std::time::Instant>>,
+    history_last: std::sync::Mutex<Option<tokio::time::Instant>>,
 }
 
 impl RpcPort {
@@ -1356,7 +1580,7 @@ impl RpcPort {
     /// Whether a history search may run now (and, if so, marks it run).
     fn history_due(&self) -> bool {
         let mut last = self.history_last.lock().unwrap_or_else(|e| e.into_inner());
-        let now = std::time::Instant::now();
+        let now = tokio::time::Instant::now();
         if last.is_some_and(|t| now.duration_since(t) < self.history_every) {
             return false;
         }

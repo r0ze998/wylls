@@ -54,6 +54,7 @@ else await context.route('**/*', route);
 const page = await context.newPage();
 const problems = [];
 page.on('pageerror', e => problems.push(`page error: ${e.message}`));
+page.on('console', m => { if (m.type() === 'error') problems.push(`console error: ${m.text()}`); });   // (bldwork-live-anim: console errors too)
 const q = new URLSearchParams(opt.query); q.set('lang', opt.lang); if (opt.mode === 'classic') q.set('classic', '1'); if (opt.mode === 'war') q.set('war', '1');
 await page.goto(base + `frontier/index.html?${q}`);
 await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 90_000 });

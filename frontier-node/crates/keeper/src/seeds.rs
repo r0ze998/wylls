@@ -7,8 +7,14 @@
 //! beacon duty knows the caches it created; for any other `(b, r)` (a
 //! region this keeper does not anchor, a restart) the finder reads THE
 //! anchor and probes the 256 cache nonces once, or reads the archive.
+//!
+//! keeper-pace: a seed whose anchor the beacon duty knows and whose cache
+//! nobody has seen is that duty's to post. The finder reads nothing for it
+//! and says so ([`SeedFinder::waited`]): the duty posts these first. The
+//! same for an anchor on chain that the duty does not know: one so old that
+//! it lies behind the bells the duty follows.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fclient::addr::{archive_part, Addresses};
 use fclient::decode::{AnchorArchive, BellAnchor, SeedCache};
@@ -31,6 +37,11 @@ pub struct SeedInfo {
 /// Slots between two probes of a `(b, r)` whose seed is not there yet.
 const RETRY_SLOTS: u64 = 2;
 
+/// keeper-pace: slots the finder leaves a seed to the beacon duty before it
+/// looks on chain itself (4 `getMultipleAccounts`), in case another keeper
+/// posted or archived it: 6 to 10 minutes.
+const OURS_SLOTS: u64 = 1_500;
+
 /// Slots between two checks that a remembered SeedCache still exists
 /// (wave-3 review, W3-C: a cache closes after its bell is archived, and a
 /// keeper that does not anchor that region never learns it from its own
@@ -45,6 +56,9 @@ pub struct SeedFinder {
     probed: BTreeMap<(u32, u8), u64>,
     /// Last slot a remembered cache was seen present.
     checked: BTreeMap<(u32, u8), u64>,
+    /// keeper-pace: seeds asked for that the beacon duty has still to post,
+    /// and the slot since when (or of the last look on chain).
+    pub waited: BTreeMap<(u32, u8), u64>,
 }
 
 impl SeedFinder {
@@ -58,6 +72,19 @@ impl SeedFinder {
         self.last_try = self.last_try.split_off(&(bell, 0));
         self.probed = self.probed.split_off(&(bell, 0));
         self.checked = self.checked.split_off(&(bell, 0));
+        self.waited = self.waited.split_off(&(bell, 0));
+    }
+
+    /// The seeds asked for that nobody has posted yet, for the duty that
+    /// posts them ([`crate::beacon::BeaconDuty::seeds_waited`]); also those
+    /// whose anchor it does not know yet.
+    pub fn still_waited(
+        &mut self,
+        anchors: &BTreeMap<(u32, u8), AnchorInfo>,
+    ) -> BTreeSet<(u32, u8)> {
+        self.waited
+            .retain(|k, _| anchors.get(k).is_none_or(|a| a.cache.is_none()));
+        self.waited.keys().copied().collect()
     }
 
     /// Forgets `(bell, region)` so the next [`SeedFinder::find`] reads the
@@ -114,6 +141,16 @@ impl SeedFinder {
                 }
             }
             return Ok(Some(s));
+        }
+        if anchors
+            .get(&k)
+            .is_some_and(|a| a.cache.is_none() && !a.archived)
+        {
+            let since = *self.waited.entry(k).or_insert(slot);
+            if slot < since + OURS_SLOTS {
+                return Ok(None);
+            }
+            self.waited.insert(k, slot);
         }
         if self
             .last_try
@@ -209,6 +246,7 @@ impl SeedFinder {
                 }
             }
         }
+        self.waited.entry(k).or_insert(slot);
         Ok(None)
     }
 
@@ -227,6 +265,7 @@ impl SeedFinder {
             cache_slot,
         };
         self.known.insert(k, s);
+        self.waited.remove(&k);
         s
     }
 }

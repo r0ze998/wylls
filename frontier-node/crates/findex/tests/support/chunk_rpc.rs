@@ -29,6 +29,8 @@ pub struct Chain {
     pub calls: Arc<Mutex<HashMap<String, u64>>>,
     /// Fail the getMultipleAccounts call with this 1-based number (0: none).
     pub fail_accounts_call: Arc<AtomicU64>,
+    /// The same for getTransaction.
+    pub fail_tx_call: Arc<AtomicU64>,
     /// The Clock's slot (advances by 1 on every read).
     pub clock_slot: Arc<AtomicU64>,
     /// A pause in every getTransaction (a slow, rate-limited node).
@@ -43,11 +45,23 @@ pub struct Chain {
     pub clock_fail: Arc<AtomicBool>,
     /// test-gaps-7: (method, arrival) of every request, in arrival order.
     pub stamps: Arc<Mutex<Vec<(String, Instant)>>>,
+    /// keeper-marches: what each getMultipleAccounts asked for.
+    pub asked: Arc<Mutex<Vec<Asked>>>,
 }
+
+/// The accounts a getMultipleAccounts names, and its `minContextSlot`.
+pub type Asked = (Vec<String>, u64);
 
 /// The account every transfer goes to (the "program" the poller lists).
 pub fn recipient() -> Address {
     Address::new_from_array([48; 32])
+}
+
+/// The account `j` that only transaction `i` writes.
+pub fn written(i: u64, j: u8) -> Address {
+    let mut a = [50 + j; 32];
+    a[..8].copy_from_slice(&i.to_le_bytes());
+    Address::new_from_array(a)
 }
 
 impl Chain {
@@ -55,6 +69,12 @@ impl Chain {
     /// wires with a placeholder signature (the index), so no key is
     /// generated, derived or signed (key-free CI).
     pub fn with_transfers(n: u64, base: u64) -> Chain {
+        Chain::with_writes(n, base, 0)
+    }
+
+    /// The same, and each transaction writes `more` accounts of its own
+    /// ([`written`]).
+    pub fn with_writes(n: u64, base: u64, more: u8) -> Chain {
         let c = Chain::default();
         let payer = Address::new_from_array([47; 32]);
         let bh = Hash::new_from_array([49; 32]);
@@ -65,12 +85,9 @@ impl Chain {
             heap: None,
         };
         for i in 0..n {
-            let m = tx::message(
-                &[tx::transfer(payer, recipient(), 1_000 + i)],
-                &budget,
-                &payer,
-                &bh,
-            );
+            let to = std::iter::once(recipient()).chain((0..more).map(|j| written(i, j)));
+            let all: Vec<_> = to.map(|to| tx::transfer(payer, to, 1_000 + i)).collect();
+            let m = tx::message(&all, &budget, &payer, &bh);
             let mut t = fclient::Transaction::new_unsigned(m);
             let mut sig = [0x5Au8; 64];
             sig[..8].copy_from_slice(&(i + 1).to_le_bytes());
@@ -140,6 +157,10 @@ async fn rpc_ok(s: Chain, req: Value, method: String) -> Json<Value> {
         return Json(json!({"jsonrpc": "2.0", "id": id,
             "error": {"code": -32000, "message": "temporary account read failure"}}));
     }
+    if method == "getTransaction" && s.fail_tx_call.load(Ordering::SeqCst) == n {
+        return Json(json!({"jsonrpc": "2.0", "id": id,
+            "error": {"code": -32000, "message": "temporary transaction read failure"}}));
+    }
     let all = s.sigs.lock().unwrap().clone();
     let result = match method.as_str() {
         "getSignaturesForAddress" => {
@@ -194,6 +215,9 @@ async fn rpc_ok(s: Chain, req: Value, method: String) -> Json<Value> {
                 .and_then(|x| x.as_array())
                 .cloned()
                 .unwrap_or_default();
+            let named = keys.iter().filter_map(|k| Some(k.as_str()?.to_string()));
+            let from = p[1]["minContextSlot"].as_u64().unwrap_or(0);
+            s.asked.lock().unwrap().push((named.collect(), from));
             let account = json!({"data": ["", "base64"], "lamports": 1_000_000,
                 "owner": fclient::addr::system_program().to_string(), "executable": false});
             json!({"context": {"slot": 1u64 << 40}, "value": keys.iter().map(|_| account.clone()).collect::<Vec<_>>()})

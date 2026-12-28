@@ -1622,7 +1622,7 @@ export class SpriteArt {
         const e = by.get(u.t.pk) ?? by.set(u.t.pk, { list: [], sig: '' }).get(u.t.pk);
         e.list.push(u); e.sig += `${u.kind[0]}${u.t.idx}`;
       }
-      this.luBy = by;
+      this.luBy = by; this.luBuilt = built0;   // (luBuilt: the own village's buildings by kind, for map/bldwork-start.mjs)
     }
     const country = (list) => {
       if (far || !SHORES_DRAWN) return;

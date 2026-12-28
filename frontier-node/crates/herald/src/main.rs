@@ -4,7 +4,12 @@
 //! ```text
 //! frontier-herald --data DIR --program B58 --season ID --rpc http://127.0.0.1:41010
 //!     [--listen 127.0.0.1:41040] [--source localnet|rpc] [--cluster localnet]
-//!     (--source rpc requires --cluster: the herald cannot tell which chain an RPC serves)
+//!     (--source rpc requires --cluster: the name /h/season gives the chain)
+//!     [--rpc-fallback URL[,URL]] [--rpc-header-file FILE]  (--source rpc; an empty --rpc-fallback = none)
+//!     [--expected-genesis-hash B58]  (--source rpc: every --rpc / --rpc-fallback / --witness URL must
+//!      answer this to getGenesisHash before it is used, or the herald stops. Without it `--cluster
+//!      devnet|testnet|mainnet-beta` expects that cluster's hash from every non-loopback URL, and any
+//!      other name refuses only mainnet-beta's. fclient::cluster)
 //!     [--origin SIG] [--witness URL]   (rpc source: history coverage checks)
 //!     [--rpc-min-gap-ms 150]  (rpc source: least time between two calls to --rpc; 0 = unpaced)
 //!     [--web DIR] [--relay 127.0.0.1:41033] [--test-key | --drand-info FILE]
@@ -24,6 +29,8 @@
 //!     [--max-connections 16384 | off]  (open HTTP connections at most; upgraded WS not counted)
 //!     [--body-timeout 30/60 | off]  (v1-herald-gw-body: seconds a remote / loopback peer has to send a
 //!      whole `/gw` body once its head is in, else 408 RequestTimeout + close; one number = remote, loopback 60)
+//!     [--keeper-health FILE]  (loud-keeper: the keeper's `health_file`, `<journal>.health.json` by default: its
+//!      SOL per pool, days left and unpaid writes in `/h/status` `keeper`. src/settling.rs; an empty value = not given)
 //! --source read-only requires a matching herald.ckpt and --wide-index; no RPC/ingest/write.
 //! frontier-herald --fixture conquest --data DIR --listen 127.0.0.1:PORT [--web DIR]
 //!     [--relay HOST:PORT] [--chat-dir DIR] [--public-host NAME] [--read-limit …]
@@ -41,11 +48,12 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use fclient::rpc::RpcPort;
 use findex::{Enriched, LocalnetFeed, RpcPoll};
+use herald_fold::fold::Fold;
 use herald_fold::runner::{self, Ingest, IngestCfg};
 use herald_fold::server::{self, App};
 use herald_fold::views::SeasonStatic;
@@ -126,9 +134,21 @@ fn chat_of(a: &HashMap<String, String>) -> Result<Option<Arc<herald_fold::chat::
     Ok(Some(Arc::new(c)))
 }
 
+/// Flags whose value may be missing (G-16): a systemd unit passes
+/// `--rpc-fallback ${WYLLS_RPC_FALLBACK}`; with the variable empty that is
+/// one empty argument, and written `$WYLLS_RPC_FALLBACK` it is no argument
+/// at all, so the next `--flag` (or the end) follows directly. Both mean
+/// "not configured" (an empty value), never the next flag taken as a URL.
+const BLANK_OK: [&str; 3] = ["rpc-fallback", "expected-genesis-hash", "keeper-health"];
+
 fn args() -> Result<HashMap<String, String>, String> {
+    parse_args(std::env::args().skip(1))
+}
+
+/// `--key value …` → a map (`--test-key` takes no value; [`BLANK_OK`]).
+fn parse_args(it: impl Iterator<Item = String>) -> Result<HashMap<String, String>, String> {
     let mut m = HashMap::new();
-    let mut it = std::env::args().skip(1);
+    let mut it = it.peekable();
     while let Some(a) = it.next() {
         let k = a
             .strip_prefix("--")
@@ -138,10 +158,67 @@ fn args() -> Result<HashMap<String, String>, String> {
             m.insert(k, "1".into());
             continue;
         }
+        if BLANK_OK.contains(&k.as_str()) && it.peek().is_none_or(|n| n.starts_with("--")) {
+            m.insert(k, String::new());
+            continue;
+        }
         let v = it.next().ok_or(format!("--{k} needs a value"))?;
         m.insert(k, v);
     }
     Ok(m)
+}
+
+/// The herald's RPC flags beside `--rpc`, checked before anything is opened
+/// or bound (no I/O but reading the header file).
+struct RpcFlags {
+    /// `--rpc-fallback URL[,URL]` (v1-rpc-fallback), each on its own pacer.
+    fallbacks: Vec<String>,
+    /// `--rpc-header-file` (`Name: value`, sent to `--rpc` only).
+    header: Option<fclient::https::RpcHeader>,
+    /// The cluster guard of `--source rpc` (G-15, `fclient::cluster`):
+    /// `--cluster devnet` (testnet, mainnet-beta) expects that cluster's
+    /// genesis hash, `--expected-genesis-hash H` exactly `H`. `None` for
+    /// every other source (no public RPC is read).
+    gate: Option<Arc<fclient::cluster::GenesisGate>>,
+}
+
+/// A blank value (an empty systemd variable) is the flag not given (G-16).
+fn given<'a>(a: &'a HashMap<String, String>, k: &str) -> Option<&'a str> {
+    a.get(k).map(|v| v.trim()).filter(|v| !v.is_empty())
+}
+
+fn rpc_flags(a: &HashMap<String, String>, rpc: &str, cluster: &str) -> Result<RpcFlags, String> {
+    let (fallback, header, hash) = (
+        given(a, "rpc-fallback"),
+        a.get("rpc-header-file"),
+        given(a, "expected-genesis-hash"),
+    );
+    if a.get("source").map(String::as_str) != Some("rpc") {
+        if fallback.is_some() || header.is_some() {
+            return Err("--rpc-fallback / --rpc-header-file need --source rpc".into());
+        }
+        if hash.is_some() {
+            return Err("--expected-genesis-hash needs --source rpc".into());
+        }
+        return Ok(RpcFlags {
+            fallbacks: vec![],
+            header: None,
+            gate: None,
+        });
+    }
+    Ok(RpcFlags {
+        fallbacks: fallback
+            .map(|v| fclient::rpc::parse_fallbacks(rpc, v))
+            .transpose()?
+            .unwrap_or_default(),
+        header: header
+            .map(|f| fclient::https::RpcHeader::from_file(f.as_ref()))
+            .transpose()?,
+        gate: Some(Arc::new(
+            fclient::cluster::GenesisGate::new(Some(cluster), hash)
+                .map_err(|e| format!("--expected-genesis-hash / --cluster: {e}"))?,
+        )),
+    })
 }
 
 /// `--fixture conquest`: fold the synthetic conquest season, then serve it.
@@ -166,6 +243,7 @@ async fn fixture_conquest(a: &HashMap<String, String>) -> Result<(), String> {
     let txs = cqfixture::mini_season();
     let cfg = IngestCfg::new(&data, cqfixture::program(), cqfixture::SEASON_ID);
     let (diffs, _) = broadcast::channel(4_096);
+    let _lock = runner::lock(&data)?;
     let mut ing = Ingest::open(cfg.clone(), diffs.clone())?;
     let mut src = cqfixture::VecSource {
         txs,
@@ -272,22 +350,13 @@ async fn main_inner() -> Result<(), String> {
     } else {
         need("rpc")?
     };
-    // v1-rpc-fallback, checked before anything is opened or bound:
-    // `--rpc-fallback URL[,URL]` (each its own pacer) and
-    // `--rpc-header-file` (`Name: value` for --rpc only), `--source rpc` only.
-    let (rpc_fallbacks, rpc_header) = match (a.get("rpc-fallback"), a.get("rpc-header-file")) {
-        (None, None) => (vec![], None),
-        _ if a.get("source").map(String::as_str) != Some("rpc") => {
-            return Err("--rpc-fallback / --rpc-header-file need --source rpc".into())
-        }
-        (f, h) => (
-            f.map(|v| fclient::rpc::parse_fallbacks(&rpc, v))
-                .transpose()?
-                .unwrap_or_default(),
-            h.map(|f| fclient::https::RpcHeader::from_file(f.as_ref()))
-                .transpose()?,
-        ),
-    };
+    // v1-rpc-fallback and the cluster guard, checked before anything is
+    // opened or bound.
+    let RpcFlags {
+        fallbacks: rpc_fallbacks,
+        header: rpc_header,
+        gate: rpc_gate,
+    } = rpc_flags(&a, &rpc, &cluster)?;
     let host_policy = hosts(&a)?;
     let listen = a.get("listen").cloned().unwrap_or("127.0.0.1:41040".into());
     let port: u16 = listen
@@ -373,10 +442,21 @@ async fn main_inner() -> Result<(), String> {
         }
     };
     let (diffs, _) = broadcast::channel(4_096);
+    let _lock = (!read_only).then(|| runner::lock(&data)).transpose()?;
+    let mut refused = None;
     let ing = if read_only {
         None
     } else {
-        Some(Ingest::open(cfg.clone(), diffs.clone())?)
+        match Ingest::open(cfg.clone(), diffs.clone()) {
+            Ok(ing) => Some(ing),
+            // The page comes from here, too: without this process its
+            // address is dead, and nobody tells the visitor why.
+            Err(e) if a.contains_key("web") && e.contains(findex::DAMAGED) => {
+                refused = Some(e);
+                None
+            }
+            Err(e) => return Err(e),
+        }
     };
     #[cfg(feature = "local-play-bootstrap")]
     let local_play_status = match (&local_play, &ing) {
@@ -388,6 +468,7 @@ async fn main_inner() -> Result<(), String> {
     };
     let fold = match &ing {
         Some(ing) => ing.fold.clone(),
+        None if refused.is_some() => Arc::new(RwLock::new(Fold::new(cfg.fold_cfg(), cfg.out()))),
         None => {
             #[cfg(feature = "wide-index-read-experimental")]
             {
@@ -421,6 +502,7 @@ async fn main_inner() -> Result<(), String> {
     };
     app.index = (!read_only).then(|| cfg.index_path());
     app.wide_index = a.get("wide-index").map(PathBuf::from);
+    app.keeper_health = given(&a, "keeper-health").map(PathBuf::from);
     eprintln!(
         "frontier-herald: Host allow-list {}",
         host_policy.names().join(", ")
@@ -429,6 +511,7 @@ async fn main_inner() -> Result<(), String> {
     app.chat = chat_of(&a)?;
     app.reads = reads_of(&a)?;
     app.conn = conn_of(&a)?;
+    app.down = refused.is_some().then_some("ArchiveRefused");
     if let Some(c) = app.chat.clone() {
         // (messages and reports are dropped 7 days after they were posted, also while nobody asks)
         tokio::spawn(async move {
@@ -447,7 +530,20 @@ async fn main_inner() -> Result<(), String> {
         program,
         listener.local_addr().map_err(|e| e.to_string())?
     );
-    if read_only {
+    let only_page = refused.is_some();
+    if let Some(why) = refused {
+        // (the archive is left alone from here on: somebody is about to
+        // repair it, and to open a directory that was moved aside makes a
+        // new one in its place)
+        tokio::spawn(async move {
+            let mut t = tokio::time::interval(Duration::from_secs(60));
+            loop {
+                t.tick().await;
+                eprintln!("frontier-herald: only the page is served, not the world: {why}. Then start the herald again");
+            }
+        });
+    }
+    if read_only || only_page {
         return tokio::select! {
             r = server::serve(listener, Arc::new(app)) => r.map_err(|e| e.to_string()),
             _ = tokio::signal::ctrl_c() => Ok(()),
@@ -521,8 +617,20 @@ async fn main_inner() -> Result<(), String> {
                 for (u, p) in &fallbacks {
                     c = c.with_fallback(u.clone(), p.clone());
                 }
+                if let Some(g) = &rpc_gate {
+                    c = c.with_genesis_gate(g.clone());
+                }
                 c
             };
+            // G-15: every URL answers its genesis hash before anything is
+            // read from it. Another chain stops the herald here; a URL that
+            // does not answer yet is asked again before its first use.
+            if let Some(g) = &rpc_gate {
+                eprintln!("frontier-herald: cluster guard: {}", g.describe());
+                for l in paced(&rpc).check_genesis_at_start().await? {
+                    eprintln!("frontier-herald: cluster guard: {l}");
+                }
+            }
             if !fallbacks.is_empty() {
                 eprintln!(
                     "frontier-herald: rpc {}",
@@ -549,7 +657,14 @@ async fn main_inner() -> Result<(), String> {
             if let Some(w) = a.get("witness") {
                 // Another endpoint: its own pacer (its own limit), as the
                 // keeper's `feed_witness`; an https one retries its 429s.
-                let c = fclient::rpc::RpcClient::new(w.clone());
+                let mut c = fclient::rpc::RpcClient::new(w.clone());
+                if let Some(g) = &rpc_gate {
+                    // The witness is another endpoint of the same chain.
+                    c = c.with_genesis_gate(g.clone());
+                    if let Err(e) = c.check_genesis_at_start().await {
+                        return Err(format!("--witness: {e}"));
+                    }
+                }
                 rpc_poll.witness = Some(if gap > 0 {
                     c.with_pacer(fclient::rpc::Pacer::new(
                         Duration::from_millis(gap),
@@ -625,5 +740,144 @@ mod season_cluster_tests {
             Ok(String::new()),
             "as before: given as is"
         );
+    }
+}
+
+#[cfg(test)]
+mod rpc_flag_tests {
+    //! G-16 / G-15, the herald's flags (no socket, no file):
+    //!   F1 an empty, whitespace-only or comma-only --rpc-fallback is "no
+    //!      fallback" (also without --source rpc); stray commas are skipped
+    //!   F2 --rpc-fallback with no value at all (an unquoted empty systemd
+    //!      variable) never swallows the next flag
+    //!   F3 a real list still parses; a bad URL is still refused
+    //!   F4 the cluster guard: on for --source rpc only, devnet by name, an
+    //!      explicit hash checked, a contradiction refused
+    use super::{parse_args, rpc_flags};
+    use fclient::cluster::{Rule, DEVNET_GENESIS, MAINNET_GENESIS};
+    use std::collections::HashMap;
+
+    const P: &str = "https://primary.example/";
+
+    fn flags(v: &[&str]) -> HashMap<String, String> {
+        parse_args(v.iter().map(|s| s.to_string())).expect("args")
+    }
+
+    #[test]
+    fn f1_blank_fallback_is_no_fallback() {
+        for blank in ["", " ", "\t ", ",", " , ,, "] {
+            let a = flags(&["--source", "rpc", "--rpc-fallback", blank]);
+            let f = rpc_flags(&a, P, "devnet").unwrap_or_else(|e| panic!("{blank:?}: {e}"));
+            assert!(f.fallbacks.is_empty(), "{blank:?}");
+        }
+        // A blank value is the flag not given: no `--source rpc` needed.
+        let a = flags(&["--rpc-fallback", "", "--expected-genesis-hash", " "]);
+        let f = rpc_flags(&a, "http://127.0.0.1:41010", "localnet").expect("blank = absent");
+        assert!(f.fallbacks.is_empty() && f.gate.is_none());
+        for list in [
+            ",https://a.example/",
+            "https://a.example/,",
+            " https://a.example/ ,, ",
+        ] {
+            let a = flags(&["--source", "rpc", "--rpc-fallback", list]);
+            assert_eq!(
+                rpc_flags(&a, P, "devnet").expect(list).fallbacks,
+                vec!["https://a.example/"],
+                "{list:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn f2_a_missing_value_never_takes_the_next_flag() {
+        let a = flags(&["--rpc-fallback", "--source", "rpc", "--cluster", "devnet"]);
+        assert_eq!(a.get("rpc-fallback").map(String::as_str), Some(""));
+        assert_eq!(a.get("source").map(String::as_str), Some("rpc"));
+        assert_eq!(a.get("cluster").map(String::as_str), Some("devnet"));
+        assert!(rpc_flags(&a, P, "devnet").unwrap().fallbacks.is_empty());
+        // Last on the line.
+        let a = flags(&["--source", "rpc", "--rpc-fallback"]);
+        assert!(rpc_flags(&a, P, "devnet").unwrap().fallbacks.is_empty());
+        // Every other flag still needs its value.
+        let e = parse_args(["--rpc".to_string()].into_iter()).unwrap_err();
+        assert_eq!(e, "--rpc needs a value");
+    }
+
+    #[test]
+    fn f3_lists_and_refusals_as_before() {
+        let a = flags(&[
+            "--source",
+            "rpc",
+            "--rpc-fallback",
+            "https://a.example/, http://127.0.0.1:41010",
+        ]);
+        assert_eq!(
+            rpc_flags(&a, P, "devnet").unwrap().fallbacks,
+            vec!["https://a.example/", "http://127.0.0.1:41010"]
+        );
+        for (bad, why) in [
+            ("ftp://x.example/", "not http(s)"),
+            (P, "repeats an earlier RPC URL"),
+            ("https://a/,https://b/,https://c/,https://d/", "at most 3"),
+        ] {
+            let a = flags(&["--source", "rpc", "--rpc-fallback", bad]);
+            let e = rpc_flags(&a, P, "devnet").err().expect(bad);
+            assert!(e.contains(why), "{bad}: {e}");
+        }
+        let a = flags(&["--rpc-fallback", "https://a.example/"]);
+        let e = rpc_flags(&a, P, "localnet")
+            .err()
+            .expect("needs --source rpc");
+        assert!(e.contains("need --source rpc"), "{e}");
+    }
+
+    #[test]
+    fn f4_cluster_guard_flags() {
+        let rule = |v: &[&str], cluster: &str| {
+            rpc_flags(&flags(v), P, cluster)
+                .map(|f| f.gate.map(|g| g.rule_for(P)))
+                .map_err(|e| e.to_string())
+        };
+        assert_eq!(
+            rule(&["--source", "rpc"], "devnet"),
+            Ok(Some(Rule::Exactly(DEVNET_GENESIS.into())))
+        );
+        assert_eq!(
+            rule(&["--source", "rpc"], "localnet"),
+            Ok(Some(Rule::NotMainnet))
+        );
+        assert_eq!(rule(&["--source", "localnet"], "localnet"), Ok(None));
+        assert_eq!(rule(&[], "localnet"), Ok(None));
+        assert_eq!(
+            rule(
+                &[
+                    "--source",
+                    "rpc",
+                    "--expected-genesis-hash",
+                    MAINNET_GENESIS
+                ],
+                "localnet"
+            ),
+            Ok(Some(Rule::Exactly(MAINNET_GENESIS.into())))
+        );
+        let e = rule(
+            &[
+                "--source",
+                "rpc",
+                "--expected-genesis-hash",
+                MAINNET_GENESIS,
+            ],
+            "devnet",
+        )
+        .unwrap_err();
+        assert!(e.contains("is not cluster `devnet`'s"), "{e}");
+        let e = rule(
+            &["--source", "rpc", "--expected-genesis-hash", "zz"],
+            "devnet",
+        )
+        .unwrap_err();
+        assert!(e.contains("not a base58 32-byte hash"), "{e}");
+        let e = rule(&["--expected-genesis-hash", DEVNET_GENESIS], "localnet").unwrap_err();
+        assert!(e.contains("needs --source rpc"), "{e}");
     }
 }

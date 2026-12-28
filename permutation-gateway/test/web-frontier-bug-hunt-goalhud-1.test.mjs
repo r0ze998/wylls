@@ -26,7 +26,11 @@ test('BH1-W: every phone-width query of the goal card and the phone layout is th
   for (const [name, src] of [['goalhud.mjs', GOAL], ['phonelayout.mjs', PHONE]]) {
     // (fix-503c: phonelayout.mjs PILL_ONLY's `max-width: 360px` is not the phone layout but the owner's pill-only width —
     //  Q-TP-4 (a) / Q-VTP2-1 (b): "360 px wide and narrower"; every other width query is the phone layout's 759 px)
-    const widths = [...(name === 'phonelayout.mjs' ? src.replace("export const PILL_ONLY = '(max-width: 360px), ", '') : src).matchAll(/max-width: ?(\d+)px\)/g)].map(m => Number(m[1]));
+    // (fix-demo-village-bar-desktop-1223: goalhud.mjs cornerRail's max-width: 1399px is the desktop <1400 px rail-above-bar breakpoint, not the phone layout)
+    const stripped = name === 'phonelayout.mjs'
+      ? src.replace("export const PILL_ONLY = '(max-width: 360px), ", '')
+      : src.replace("view.matchMedia?.('(max-width: 1399px)')", '');
+    const widths = [...stripped.matchAll(/max-width: ?(\d+)px\)/g)].map(m => Number(m[1]));
     assert.ok(widths.length > 0, name);
     assert.deepEqual([...new Set(widths)], [759], `${name}: phone-width queries ${widths.join(', ')}`);
   }

@@ -28,7 +28,7 @@
 //          [--slot-s S (seconds a slot, for herald.lag's ≈ seconds; default 0.4)] [--goals-dir DIR]
 //          [--profile FILE] [--season ADDRESS] [--create-at UNIX]
 //          [--host mac|linux] [--units FILE] [--public-host HOST] [--keeper-journal FILE]
-//          [--rpc-url-env NAME [--rpc-header-file FILE]]
+//          [--rpc-url-env NAME [--rpc-header-file FILE] [--rpc-fallback-public]]
 //   --rpc-url-env NAME  (v1-ops-gaps-2 G-6, owner Q-OPS-3 (a); runbook §13) read the DEDICATED primary devnet RPC
 //                  instead of the public endpoint: its URL is taken from the environment variable NAME (e.g.
 //                  WYLLS_RPC_PRIMARY from /etc/wylls/credentials/rpc.env), never from the command line, and never
@@ -40,6 +40,15 @@
 //                  Absent (the default): https://api.devnet.solana.com exactly as before.
 //   --rpc-header-file FILE  (with --rpc-url-env only) one `Name: value` line sent with every call to the dedicated RPC
 //                  (a header-auth provider, as the herald's / keeper's --rpc-header-file); never printed.
+//   --rpc-fallback-public  (p1-vps-migration-blockers; with --rpc-url-env only) when a read of the dedicated primary
+//                  fails in transport (unreachable, timeout, a non-2xx answer such as 429 / 5xx, a redirect, not JSON;
+//                  never on a JSON-RPC error, which is an answer, and never after a wrong genesis hash), the rest of
+//                  this run reads the public endpoint https://api.devnet.solana.com instead: its genesis hash is
+//                  checked first, the primary's header is not sent to it, and the run says so in one WARN line
+//                  (`rpc.failover`, naming the variable and the kind of failure, never the URL). The fallback is that
+//                  one fixed devnet URL (owner approval B5), so it can never be another cluster. The next run asks the
+//                  primary again (one failed read per timer run is the whole cost of a dead primary). Absent: a failed
+//                  primary is the `rpc` WARN and nothing else is read, as before.
 //   --host linux   (v1-ops-gaps G-5; runbook §9) the systemd VPS: the default `mac` is unchanged. In linux mode the
 //                  processes are the wylls-*.service units (LINUX_UNITS: `systemctl show`, or --units FILE with its
 //                  output), not `ps` patterns; no caffeinate; the world counts as set up (no season-driver / join-check
@@ -124,6 +133,8 @@ export const RPC_METHODS = Object.freeze(['getGenesisHash', 'getSlot', 'getBalan
 /** Hosts a dedicated RPC URL may never name (as the gateway's devnet play rule): devnet only. */
 const REFUSED_RPC_HOSTS = ['mainnet', 'testnet'];
 const configError = (msg) => Object.assign(new Error(msg), { code: 'HEALTH_CONFIG' });
+/** A failed call that never got a JSON-RPC answer (the only kind --rpc-fallback-public moves on from). */
+const transportError = (msg) => Object.assign(new Error(msg), { transport: true });
 
 /**
  * (G-6) Problems with a dedicated RPC URL (empty when fine). Never quotes the URL (a provider key may be in its path
@@ -158,6 +169,7 @@ export function parseRpcHeader(text) {
 export function rpcEndpointOf(o, { env = process.env, readFile = (p) => fs.readFileSync(p, 'utf8') } = {}) {
   if (o.rpcUrlEnv == null) {
     if (o.rpcHeaderFile != null) throw configError('--rpc-header-file needs --rpc-url-env (the public endpoint takes no header)');
+    if (o.rpcFallbackPublic) throw configError('--rpc-fallback-public needs --rpc-url-env (without it the public endpoint is already what is read)');
     return null;
   }
   const name = o.rpcUrlEnv;
@@ -433,12 +445,12 @@ export function judgeArgs(cmd) {
  * it aside). `dir`: the judge's state dir or null; `archiveMtime`: archive.jsonl's mtime in unix seconds or null;
  * `answer`: answer.json parsed (or null); `everyMs`: the judge's interval.
  */
-export function judgeCheck({ installed, dir, archiveMtime, answer, now, everyMs = JUDGE_EVERY_MS_DEFAULT }) {
+export function judgeCheck({ installed, dir, archiveMtime, answer, now, everyMs = JUDGE_EVERY_MS_DEFAULT, archive = 'archive.jsonl' }) {
   if (!installed) return { level: 'OK', detail: `not installed (no <run-dir>/${JUDGE_SCRIPT})` };
   if (!dir) return { level: 'FAIL', detail: `${JUDGE_SCRIPT} is installed but no world-goals-<n> state dir was found (judge --dir, --goals-dir, <run-dir>/world-goals-*)` };
   const iv = everyMs / 60_000;
   const lim = `WARN > ${JUDGE_STALE_READS.warn * iv} min, FAIL > ${JUDGE_STALE_READS.fail * iv} min at one read every ${iv} min`;
-  if (!Number.isFinite(archiveMtime)) return { level: 'FAIL', detail: `${dir}: no archive.jsonl (the judge has never read the herald) (${lim})` };
+  if (!Number.isFinite(archiveMtime)) return { level: 'FAIL', detail: `${dir}: no ${archive} (the judge has never read the herald) (${lim})` };
   const ageS = now - archiveMtime;
   const ageMin = Math.max(0, Math.round(ageS / 60));
   const a = answer && typeof answer === 'object' ? answer : null;
@@ -448,7 +460,7 @@ export function judgeCheck({ installed, dir, archiveMtime, answer, now, everyMs 
   else if (ageS > JUDGE_STALE_READS.warn * everyMs / 1000) level = 'WARN';
   if (level === 'OK' && !a) level = 'WARN';
   const stale = ageS > JUDGE_STALE_READS.warn * everyMs / 1000 ? ' — the gateway keeps serving this old answer and the page cannot tell' : '';
-  return { level, detail: `newest read ${ageMin} min ago (${path.basename(dir)}/archive.jsonl); ${ans} (${lim})${stale}` };
+  return { level, detail: `newest read ${ageMin} min ago (${path.basename(dir)}/${archive}); ${ans} (${lim})${stale}` };
 }
 
 /**
@@ -611,7 +623,12 @@ export const LINUX_UNITS = Object.freeze([
   { key: 'unit.keeper', id: 'wylls-keeper.service', want: true },
   { key: 'unit.tunnel', id: 'wylls-tunnel.service', want: true },
   { key: 'unit.world-goals', id: 'wylls-world-goals.service', want: 'if-installed' },
+  // (p1-vps-migration-blockers) WORLD 4's judge (devnet-world4-judges.mjs): the same state dir and answer.json, its
+  // own archive file. The two judge units conflict (one world per host), so at most one is installed and running.
+  { key: 'unit.world4-judges', id: 'wylls-world4-judges.service', want: 'if-installed' },
 ]);
+/** The archive each judge unit appends to in the goals dir (goals.judge reads its mtime). */
+export const LINUX_JUDGE_ARCHIVES = Object.freeze({ 'wylls-world-goals.service': 'archive.jsonl', 'wylls-world4-judges.service': 'archive-w4.jsonl' });
 export const LINUX_UNIT_PROPS = 'Id,LoadState,ActiveState,SubState,Result,NRestarts';
 /** Linux-mode defaults (the units' StateDirectory=). */
 export const LINUX_PATHS = Object.freeze({ goalsDir: '/var/lib/wylls/world-goals', df: '/' });
@@ -834,6 +851,7 @@ function parseArgs(argv) {
     else if (k === '--public-host') { o.publicHost = v(); if (!/^[a-z0-9.-]+(:\d+)?$/i.test(o.publicHost)) throw new Error('--public-host needs a host name (no scheme, no path)'); }
     else if (k === '--keeper-journal') o.keeperJournalFile = path.resolve(v());
     else if (k === '--rpc-url-env') { o.rpcUrlEnv = v(); if (!/^[A-Z_][A-Z0-9_]*$/.test(o.rpcUrlEnv)) throw new Error('--rpc-url-env needs an environment variable NAME (A-Z, 0-9, _), not a URL'); }
+    else if (k === '--rpc-fallback-public') o.rpcFallbackPublic = true;
     else if (k === '--rpc-header-file') { o.rpcHeaderFile = v(); if (!path.isAbsolute(o.rpcHeaderFile)) throw new Error('--rpc-header-file needs an absolute path'); }
     else if (k === '--slot-s') { o.slotS = Number(v()); if (!(o.slotS > 0 && o.slotS < 10)) throw new Error('--slot-s needs seconds a slot (0 < S < 10)'); }
     else if (k === '-h' || k === '--help') { console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\nimport ')[0]); process.exit(0); }
@@ -887,16 +905,43 @@ export function makeRpc({ url = DEVNET_RPC, gapMs = 1100, fetchFn = fetch, dedic
     if (!dedicated) r = await fetchFn(url, init);
     else {
       // a fetch error can carry the URL in its cause: say only what kind of failure it was
-      try { r = await fetchFn(url, init); } catch (e) { throw new Error(e?.name === 'TimeoutError' ? 'timeout' : 'unreachable'); }
+      try { r = await fetchFn(url, init); } catch (e) { throw transportError(e?.name === 'TimeoutError' ? 'timeout' : 'unreachable'); }
     }
-    if (dedicated && (r.type === 'opaqueredirect' || (r.status >= 300 && r.status < 400))) throw new Error(`HTTP ${r.status || '3xx'}, redirect not followed`);
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    if (dedicated && (r.type === 'opaqueredirect' || (r.status >= 300 && r.status < 400))) throw transportError(`HTTP ${r.status || '3xx'}, redirect not followed`);
+    if (!r.ok) throw transportError(`HTTP ${r.status}`);
     let j;
-    try { j = await r.json(); } catch (e) { if (dedicated) throw new Error('not JSON'); throw e; }
+    try { j = await r.json(); } catch (e) { if (dedicated) throw transportError('not JSON'); throw e; }
     if (j.error) throw new Error(hide(`${j.error.code} ${j.error.message}`));
     return j.result;
   };
   return { call, count: () => calls, hide };
+}
+
+/**
+ * (p1-vps-migration-blockers, --rpc-fallback-public) `primary` (the dedicated RPC's makeRpc) with the public devnet
+ * endpoint behind it: the first read that fails in TRANSPORT (e.transport: unreachable / timeout / non-2xx / redirect /
+ * not JSON — never a JSON-RPC error, never the caller's own 'stop') moves this run to `makeFallback()` (makeRpc of the
+ * public endpoint): its genesis hash is checked first, then the failed read and every later one go there. One way per
+ * run (no flapping inside a run; the next run starts on the primary again). → `{call, count(), hide, failover()}`;
+ * `failover()` = null or `{reason, calls: {primary, fallback}}`.
+ */
+export function withPublicFallback(primary, makeFallback) {
+  let fb = null;
+  let reason = null;
+  const call = async (method, params = []) => {
+    if (fb) return fb.call(method, params);
+    try { return await primary.call(method, params); } catch (e) {
+      if (!e?.transport) throw e;
+      const next = makeFallback();
+      const g = await next.call('getGenesisHash');
+      if (g !== DEVNET_GENESIS) throw new Error(`${e.message}; and the public fallback's genesis is not devnet: no further RPC`);
+      reason = e.message;
+      fb = next;
+      return method === 'getGenesisHash' ? g : fb.call(method, params);
+    }
+  };
+  return { call, count: () => primary.count() + (fb ? fb.count() : 0), hide: primary.hide,
+    failover: () => (fb ? { reason, calls: { primary: primary.count(), fallback: fb.count() } } : null) };
 }
 
 async function getJson(url, ms = 8000) {
@@ -962,6 +1007,7 @@ export async function runChecks(o) {
   const prevState = o.prevState ?? (o.state ? JSON.parse(readText(o.state) ?? '{}') : null);
   const procState = {};
   let goalsInstalled;
+  let judgeUnit = null; // linux: the installed judge unit (LINUX_JUDGE_ARCHIVES)
   if (linux) {
     // (G-5) the units, not ps (a hardened status unit cannot see other processes: ProtectProc=invisible)
     let units = null;
@@ -969,7 +1015,11 @@ export async function runChecks(o) {
       units = parseUnits(o.unitsText ?? (o.units ? fs.readFileSync(o.units, 'utf8')
         : execFileSync('systemctl', ['show', `--property=${LINUX_UNIT_PROPS}`, ...LINUX_UNITS.map((u) => u.id)], { encoding: 'utf8', timeout: 10_000 })));
     } catch (e) { add('FAIL', 'unit.systemctl', `${o.units ? `--units ${o.units}` : 'systemctl show'} failed: ${e.message}`); }
-    goalsInstalled = unitInstalled(units?.['wylls-world-goals.service']);
+    // world 3's judge or world 4's (LINUX_JUDGE_ARCHIVES): whichever unit is installed
+    // (the units conflict; if both are installed the running one is the judge, else the first)
+    const judges = Object.keys(LINUX_JUDGE_ARCHIVES).filter((id) => unitInstalled(units?.[id]));
+    judgeUnit = judges.find((id) => units[id].ActiveState === 'active') ?? judges[0] ?? null;
+    goalsInstalled = judgeUnit !== null;
     if (units) {
       for (const spec of LINUX_UNITS) {
         // gateway / keeper are not expected while the world is postponed (--no-world-yet), as on the Mac
@@ -997,7 +1047,10 @@ export async function runChecks(o) {
   let season = null;
   let resolveRec = null;
   if (o.rpc) {
-    const rpc = makeRpc({ gapMs: o.rpcGapMs ?? 1100, ...(o.rpcFetch ? { fetchFn: o.rpcFetch } : {}), ...(endpoint ? { dedicated: endpoint } : {}) });
+    const rpcOpts = { gapMs: o.rpcGapMs ?? 1100, ...(o.rpcFetch ? { fetchFn: o.rpcFetch } : {}) };
+    const primaryRpc = makeRpc({ ...rpcOpts, ...(endpoint ? { dedicated: endpoint } : {}) });
+    // (--rpc-fallback-public) a dedicated primary that fails in transport: the rest of the run reads the public endpoint
+    const rpc = endpoint && o.rpcFallbackPublic ? withPublicFallback(primaryRpc, () => makeRpc(rpcOpts)) : primaryRpc;
     try {
       const g = await rpc.call('getGenesisHash');
       if (g !== DEVNET_GENESIS) { add('FAIL', 'rpc.genesis', `genesis ${rpc.hide(String(g)).slice(0, 64)} is not devnet: no further RPC`); throw new Error('stop'); }
@@ -1037,7 +1090,9 @@ export async function runChecks(o) {
     } catch (e) {
       if (e.message !== 'stop') add('WARN', 'rpc', `devnet RPC read failed: ${e.message}`);
     }
-    add('OK', 'rpc.calls', `${rpc.count()} read-only calls${endpoint ? ` (${endpoint.label})` : ''}`);
+    const fo = rpc.failover?.() ?? null;
+    if (fo) add('WARN', 'rpc.failover', `${endpoint.label} failed (${rpc.hide(fo.reason)}); this run read the public devnet endpoint instead (genesis checked). The next run asks the primary again`);
+    add('OK', 'rpc.calls', `${rpc.count()} read-only calls${endpoint ? ` (${endpoint.label}${fo ? `: ${fo.calls.primary}; public fallback: ${fo.calls.fallback}` : ''})` : ''}`);
     const ph = phaseCheck(season, now, ms, postponed);
     add(ph.level, 'season.phase', ph.detail);
   }
@@ -1095,13 +1150,14 @@ export async function runChecks(o) {
       } catch { return null; }
     };
     const dir = goalsInstalled ? (ja.dir ?? o.goalsDir ?? newest()) : null;
+    const judgeArchive = LINUX_JUDGE_ARCHIVES[judgeUnit] ?? 'archive.jsonl';
     let archiveMtime = null;
     let answer = null;
     if (dir) {
-      try { archiveMtime = fs.statSync(path.join(dir, 'archive.jsonl')).mtimeMs / 1000; } catch { /* none */ }
+      try { archiveMtime = fs.statSync(path.join(dir, judgeArchive)).mtimeMs / 1000; } catch { /* none */ }
       try { answer = JSON.parse(readText(path.join(dir, 'answer.json')) ?? 'null'); } catch { answer = null; }
     }
-    const jc = judgeCheck({ installed: goalsInstalled, dir, archiveMtime, answer, now, everyMs: ja.everyMs ?? JUDGE_EVERY_MS_DEFAULT });
+    const jc = judgeCheck({ installed: goalsInstalled, dir, archiveMtime, answer, now, everyMs: ja.everyMs ?? JUDGE_EVERY_MS_DEFAULT, archive: judgeArchive });
     add(jc.level, 'goals.judge', jc.detail);
     if (goalsInstalled && ms.gatewayStarted) {
       let g = null;

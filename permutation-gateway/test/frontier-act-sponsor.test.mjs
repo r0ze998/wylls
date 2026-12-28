@@ -19,12 +19,13 @@ import { failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 import { sponsoredActMessage, DEVNET_SPONSORED_ACT_COMMANDS, DEVNET_UNSPONSORED_ACTS, DEVNET_SPONSORED_ACT_ROUTE, DEVNET_SPONSORED_ACT_PATH, SPONSORED_ACT_FEE,
   DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA } from '../../permutation-server/web/frontier/fsponsored-act.mjs';
-import { createDevnetPlayAct, DEVNET_ACT_COMMANDS, DEVNET_ACT_ROUTES, DEVNET_ACT_STATUS_SCHEMA, DEVNET_WIDE_HOLDING, CITIZEN_SESSION } from '../src/frontier/devnet-play-act.mjs';
+import { createDevnetPlayAct, DEVNET_WIDE_VILLAGE_CONTEXT_SCHEMA, DEVNET_TERRITORY_CONTEXT_SCHEMA, DEVNET_OUTPOST_CONTEXT_SCHEMA, DEVNET_ACT_COMMANDS, DEVNET_ACT_ROUTES, DEVNET_ACT_CONTEXT_SCHEMA, DEVNET_ACT_STATUS_SCHEMA, DEVNET_ACT_SUBMIT_SCHEMA, DEVNET_WIDE_HOLDING, CITIZEN_SESSION } from '../src/frontier/devnet-play-act.mjs';
 import { localActIntent, localActMessage, LocalActError } from '../src/frontier/local-play-act.mjs';
 import { JoinSponsorBook, sponsorJoinLimits, sponsorJoinConfigProblems, SPONSOR_ACT_CODES, SPONSOR_ACTS_DEFAULTS } from '../src/frontier/join-sponsor.mjs';
 import { loadFrontierConfig, validateRelayRecords } from '../src/frontier/config.mjs';
 import { devnetPlayRoutes, DEVNET_PLAY_PUBLIC_ROUTES, DEVNET_PLAY_IP_LIMITS } from '../src/frontier/routes/devnet-play.mjs';
 import { RouteError } from '../src/routes/errors.mjs';
+import { RENT_CONTEXT_SCHEMA } from '../../permutation-server/web/frontier/frent.mjs';
 
 const V = JSON.parse(readFileSync(new URL('./fixtures/act-sponsor-vectors.json', import.meta.url), 'utf8'));
 // (the generator's constants, repeated: scripts/gen-act-sponsor-vectors.mjs VECTOR_PINS)
@@ -50,12 +51,14 @@ const row = bytes => (bytes === null ? null : { owner: PROGRAM, executable: fals
 /** The pool payer's stand-in co-signature: 64 bytes of a hash of the message (the scripted chain checks none). */
 const standIn = message => createHash('sha512').update(Buffer.from(message)).digest();
 const limitsOf = (over = {}) => sponsorJoinLimits({ cluster: 'devnet', sponsorJoin: true, sponsorJoinDailyCount: 30, sponsorJoinDailySol: 0.1, sponsorJoinPerWallet: 1, sponsorJoinPerIp: 3, sponsorJoinPerGuest: 1, sponsorActs: true, ...over });
-const memStore = () => { const s = { state: {}, saves: 0, fail: false, save() { if (s.fail) throw new Error('disk full'); s.saves++; } }; return s; };
+const memStore = (state = {}) => { const s = { state, saves: 0, file: '{}', fail: false, save() { if (s.fail) throw new Error('disk full'); s.saves++; s.file = JSON.stringify(s.state); } }; return s; };
+/** The store a restarted gateway reads: what was SAVED, not what the stopped one had in memory. */
+const restarted = store => memStore(JSON.parse(store.file));
 
 /** The flow over a scripted chain: `citizen` (bytes), the payer's balance, what a simulation moves and answers. */
-function chain({ citizen = citizenBytes(), balance = 5_000_000, moves = SPONSORED_ACT_FEE, simErr = null, sendError = null, sponsorOn = true, limits = limitsOf(), store = memStore(), payers = [PAYER] } = {}) {
+function chain({ citizen = citizenBytes(), balance = 5_000_000, moves = SPONSORED_ACT_FEE, simErr = null, sendError = null, sponsorOn = true, limits = limitsOf(), store = memStore(), payers = [PAYER], now = () => NOW } = {}) {
   const calls = [], sims = [], sent = [];
-  const book = new JoinSponsorBook({ limits, store, now: () => NOW, log: () => {} });
+  const book = new JoinSponsorBook({ limits, store, now, log: () => {} });
   const rpc = async (method, params) => {
     calls.push(method);
     if (method === 'getLatestBlockhash') return { result: { context: { slot: 90 }, value: { blockhash: V.cases['harvest-9'].blockhash, lastValidBlockHeight: 300 } } };
@@ -67,8 +70,8 @@ function chain({ citizen = citizenBytes(), balance = 5_000_000, moves = SPONSORE
     return { error: { code: -1 } };
   };
   const sponsor = sponsorOn ? { book, payers: { draw: () => payers[0], has: a => payers.includes(a), cosign: (a, m) => { assert.ok(payers.includes(a)); return standIn(m); } } } : null;
-  const flow = createDevnetPlayAct({ cfg: { ...cfg, sponsorJoin: true, sponsorActs: sponsorOn }, rpc, now: () => NOW, sponsor });
-  return { flow, book, store, calls, sims, sent };
+  const flowWith = r => createDevnetPlayAct({ cfg: { ...cfg, sponsorJoin: true, sponsorActs: sponsorOn }, rpc: r, now, sponsor, store });
+  return { flow: flowWith(rpc), flowWith, rpc, book, store, calls, sims, sent };
 }
 /** The submitted body of vector `id`: the session key's signature in slot 1, the payer's slot empty. */
 function bodyOf(id, { sig = null, message = null, over = {} } = {}) {
@@ -76,6 +79,14 @@ function bodyOf(id, { sig = null, message = null, over = {} } = {}) {
   const msg = message ?? Buffer.from(c.message_b64, 'base64');
   const tx = wireTransaction(msg, [new Uint8Array(64), sig ?? Buffer.from(c.session_sig_b64, 'base64')]);
   return { schema: DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, wallet: WALLET, ...c.body, transaction_b64: Buffer.from(tx).toString('base64'), ...over };
+}
+/** A wallet nobody has a key of, and the orders it pays for itself: the identity point of the curve (R = that point and S = 0 pass the signature check for every message, so no key is made or used). */
+function ownWallet() {
+  const point = Uint8Array.of(1, ...new Uint8Array(31)), wallet = encode(point), at = A.of('Citizen', { wallet }), sig = Uint8Array.of(...point, ...new Uint8Array(32));
+  const citizen = citizenBytes(), holding = holdingBytes(); citizen.set(point, 64); citizen.set(decode(at).subarray(0, 8), 208); holding.set(decode(at), 72);
+  const order = (act, blockhash = V.cases['harvest-9'].blockhash) => ({ schema: DEVNET_ACT_SUBMIT_SCHEMA, ...act,
+    transaction_b64: Buffer.from(wireTransaction(localActMessage(localActIntent(act, { wallet }), { ...PINS, wallet }, blockhash).message, [sig])).toString('base64') });
+  return { wallet, sig, rows: [row(citizen), row(holding)], order };
 }
 const code = async (p, want) => {
   try { await p; } catch (e) { assert.equal(e.code, want, `${e.code}: ${e.message}`); return e; }
@@ -218,6 +229,22 @@ test('the simulation decides the money: a failed act or one that would make the 
   assert.equal(rent.sims.length, 2);
 });
 
+test('another order of the same payer lands while this one is measured: it is measured again and goes out at its own cost; a drain is refused all the same', async () => {
+  const lamportsMore = (r, more, slot) => ({ result: { context: { slot: slot ?? r.result.context.slot }, value: r.result.value + more } });
+  for (const [what, disturb] of [
+    ['it landed between the first reading and the simulation', (m, p, n, r) => (m === 'getBalance' && n === 1 ? lamportsMore(r, 10_000) : r)],
+    ['the simulation\'s node is ahead of the one that reads', (m, p, n, r) => (m === 'getBalance' && n <= 2 ? lamportsMore(r, 10_000, 90) : r)]]) {
+    const h = chain(), n = {};
+    const flow = h.flowWith(async (m, p) => { n[m] = (n[m] ?? 0) + 1; return disturb(m, p, n[m], await h.rpc(m, p)); });
+    assert.equal((await flow.sponsoredSubmit(bodyOf('harvest-9'))).status, 'submitted', what);
+    assert.deepEqual([h.sims.length, h.sent.length, h.store.state.sponsorJoin.acts.lamports], [2, 1, SPONSORED_ACT_FEE], what);
+  }
+  const drain = chain({ moves: 900_000 }); let n = 0;   // (the balance moves around every reading)
+  const flow = drain.flowWith(async (m, p) => { const r = await drain.rpc(m, p); return m === 'getBalance' ? lamportsMore(r, n++ * 1_000) : r; });
+  await code(flow.sponsoredSubmit(bodyOf('harvest-9')), 'SponsorActPaysRent');
+  assert.deepEqual([drain.sims.length, drain.sent.length, drain.book.snapshot().acts.used.count], [3, 0, 0]);
+});
+
 test('fail closed: when the book cannot be written nothing is sent (503 SponsorActBookUnavailable)', async () => {
   const store = memStore(); store.fail = true;
   const h = chain({ store });
@@ -225,6 +252,185 @@ test('fail closed: when the book cannot be written nothing is sent (503 SponsorA
   assert.equal(e.status, 503); assert.equal(h.sent.length, 0); assert.equal(h.book.snapshot().acts.used.count, 0);
   store.fail = false;
   assert.equal((await h.flow.sponsoredSubmit(bodyOf('harvest-9'))).status, 'submitted', 'a retry of the same bytes after the write works');
+});
+
+test('a restart: an act is written down before its bytes leave, so the same bytes stay refused, the book counts one, and its status is answered', async () => {
+  const h = chain(); let atSend = null;
+  const flow = h.flowWith((m, p) => { if (m === 'sendTransaction') atSend = JSON.parse(h.store.file); return h.rpc(m, p); });
+  const { signature } = await flow.sponsoredSubmit(bodyOf('harvest-9'));
+  assert.deepEqual(Object.values(atSend.playSent).map(e => [e.signature, e.name, e.at]), [[signature, 'Harvest', NOW]], 'in the file before the send');
+  assert.equal(atSend.sponsorJoin.acts.count, 1, 'and counted in the same save');
+  assert.ok(!JSON.stringify(atSend.playSent).includes(WALLET), 'the player is not named in it');
+  assert.doesNotThrow(() => validateRelayRecords({ quota: {}, invitesUsed: {}, relayPending: {}, ...atSend }), 'the loader takes the file');
+  // stopped in that very moment, or later: the same
+  for (const store of [memStore(atSend), restarted(h.store)]) {
+    const next = chain({ store });
+    assert.deepEqual((await code(next.flow.sponsoredSubmit(bodyOf('harvest-9')), 'LocalActMessageUsed')).detail, { signature });
+    assert.equal(next.sent.length, 0); assert.equal(next.book.snapshot().acts.used.count, 1);
+    assert.equal((await next.flow.status({ schema: DEVNET_ACT_STATUS_SCHEMA, signature })).status, 'confirmed');
+    assert.equal((await next.flow.sponsoredSubmit(bodyOf('harvest-10'))).status, 'submitted');
+  }
+});
+
+// ---- launch lane 2: an order that never reached the chain ------------------------------------------------------------------
+// The page sends nothing more while it does not know what became of the last order. One that was lost was `pending` for good, and
+// that browser stood still. `expired` lets the player order again, and pay again: it is said only when the lost one can never
+// land any more. The blockhash here is of the block at slot 90 and good up to block 300, which is the one at slot 240 when no
+// slot is skipped.
+const LANDED = { slot: 241, confirmationStatus: 'confirmed', err: null }, LATE = { slot: 90, confirmationStatus: 'finalized', err: null }, AFTER = { ...LATE, slot: 241 };
+/** An order sent (the player's own request for a village, or an act the operator pays for), and nodes that answer as `say` tells them: `sig` one [slot, what it knows of the order, of the block's others, of those of the first block too late] a look (the last one stays), `not` the one of them it does not know, `final` [slot, height] of the newest final block, `block` the others, `parents` those of the blocks before it, `after` those of the blocks too late, `list` the slots from the block on. Every question is 10 s after the last one. `handedOut`: the blockhash the gateway gave out before the order came (null: none). */
+async function sentAndLost(kind, { handedOut = V.cases['harvest-9'].blockhash } = {}) {
+  const own = kind === 'own' ? ownWallet() : null, asked = [], say = {}, clock = { t: NOW };
+  const node = next => async (m, p, o) => {
+    const reads = { [STATUS]: () => { const [slot, s, other = null, after = null] = say.sig.length > 1 ? say.sig.shift() : say.sig[0]; return { context: { slot }, value: p[0].map((x, i) => (i === 0 ? s : x === say.not || !p[1]?.searchTransactionHistory ? null : x[0] === 'z' ? after : other)) }; },   // (without its history a node knows none of the others)
+      [LIST]: () => say.list,
+      [FINAL]: () => ({ context: { slot: say.final[0] }, value: { blockhash: WALLET, lastValidBlockHeight: say.final[1] + 150 } }), [BLOCK]: () => ({ parentSlot: p[0] - 2, blockHeight: p[0] + 60, signatures: p[0] === 90 ? say.block : p[0] > 90 ? say.after[p[0] - 241] ?? [] : say.parents[(88 - p[0]) / 2] ?? [] }) };
+    if (own && m === 'getMultipleAccounts') return { result: { context: { slot: 91 }, value: own.rows.slice(0, p[0].length) } };
+    if (m === FINAL && p[0].commitment !== 'finalized') return { result: { context: { slot: 90 }, value: { blockhash: handedOut, lastValidBlockHeight: 300 } } };
+    if (!Object.hasOwn(reads, m)) return next(m, p, o);
+    asked.push([m, p, o]);
+    const down = say.down[`${m} ${asked.filter(a => a[0] === m).length}`];
+    return down ? down() : { result: reads[m]() };
+  };
+  const h = chain({ now: () => clock.t }), flow = h.flowWith(node(h.rpc));
+  if (handedOut) await flow.context(own ? { schema: DEVNET_ACT_CONTEXT_SCHEMA, wallet: own.wallet } : { schema: DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, wallet: WALLET });
+  const post = f => (own ? f.submit(own.order({ name: 'FileTicket', subject: { sites: [RIM] }, fields: { sites: [RIM] } })) : f.sponsoredSubmit(bodyOf('harvest-9')));
+  const { signature } = await post(flow); assert.equal(h.sent.length, 1);
+  /** What the route says, as the page asks for it. */
+  const ask = async (over = {}, f = flow, after = 10_000) => {
+    Object.assign(say, { sig: [[95, null]], final: [63, 123], block: ['a', 'b', 'c'], parents: [], not: null, after: [['z1', 'z2']], list: Array.from({ length: 155 }, (_, i) => 90 + i), down: {} }, over); say.sig = [...say.sig]; asked.length = 0; clock.t += after;
+    const r = await devnetPlayRoutes[DEVNET_ACT_ROUTES.status]({ devnetPlay: f }, { json: async () => ({ schema: DEVNET_ACT_STATUS_SCHEMA, signature }), surface: 'public', ip: '203.0.113.5' });
+    assert.equal(r.status, 200); return r.body;
+  };
+  /** The next gateway, over what this one saved (or `store`). */
+  const next = (store = restarted(h.store)) => { const n = chain({ store, now: () => clock.t }); return n.flowWith(node(n.rpc)); };
+  return { ...h, flow, post, ask, asked, next, signature, reads: () => asked.map(a => a[0]) };
+}
+const STATUS = 'getSignatureStatuses', FINAL = 'getLatestBlockhash', BLOCK = 'getBlock', LIST = 'getBlocksWithLimit', LATE_READS = [STATUS, FINAL, BLOCK, LIST, BLOCK, STATUS];
+const GONE = { sig: [[273, null]], final: [241, 301] }, GONE_LONG_AGO = { sig: [[9_000, null], [9_000, null, LATE, AFTER]], final: [8_960, 701] };
+
+test('an order that never reached the chain: `expired` once it can never land any more, never before; also from the next gateway, over the saved file', async () => {
+  for (const kind of ['own', 'operator']) for (const again of [false, true]) {
+    for (const [what, say, want, reads] of [
+      ['just sent', {}, 'pending', [STATUS]],
+      ['too young for a proof', { ...GONE, sig: [[239, null]] }, 'pending', [STATUS]],
+      ['the newest final block is one it could still be in', { sig: [[273, null]], final: [240, 300] }, 'pending', [STATUS, FINAL]],
+      ['slots were skipped: it is good for longer than 150 of them', { sig: [[290, null]], final: [258, 299] }, 'pending', [STATUS, FINAL]],
+      ['it landed in the last block it could', { ...GONE, sig: [[273, LANDED]] }, 'confirmed', [STATUS]],
+      ['it failed on the chain', { ...GONE, sig: [[273, { ...LANDED, err: { InstructionError: [2, { Custom: 1 }] } }]] }, 'failed', [STATUS]],
+      ['a node that is behind the final block, or may stand on a side branch', { ...GONE, sig: [[272, null]] }, 'pending', [STATUS, FINAL]],
+      ['the last slot at which every node still knows it', { sig: [[390, null]], final: [358, 418] }, 'expired', [STATUS, FINAL]],
+      ['one more, and what it knows of back then could be from its short memory', { sig: [[391, null]], final: [358, 418] }, 'pending', [STATUS, FINAL]],
+      ['the last slot at which it could', { ...GONE_LONG_AGO, final: [8_960, 700] }, 'pending', [STATUS, FINAL]],
+      ['and the first at which it is from its history', GONE_LONG_AGO, 'expired', LATE_READS],
+      ['long ago, nobody has asked before, and a block is final two slots later', { ...GONE_LONG_AGO, final: [8_998, 8_000] }, 'expired', LATE_READS],
+      ['the last look is answered by a node that is not so far', { ...GONE_LONG_AGO, sig: [[9_000, null], [8_000, null, LATE, AFTER]] }, 'pending', LATE_READS],
+      ['long ago, and it does not know ONE of that block', { ...GONE_LONG_AGO, not: 'b' }, 'pending', LATE_READS],
+      ['long ago, and it does not know ONE of the first block too late', { ...GONE_LONG_AGO, not: 'z1' }, 'pending', LATE_READS],
+      ['long ago, and a node that has forgotten', { ...GONE_LONG_AGO, sig: [[9_000, null]] }, 'pending', LATE_READS],
+      ['long ago, and a node that lost what came after that block', { ...GONE_LONG_AGO, sig: [[9_000, null], [9_000, null, LATE]] }, 'pending', LATE_READS],
+      ['long ago, and a node that knows only what came later', { ...GONE_LONG_AGO, sig: [[9_000, null], [9_000, null, null, AFTER]] }, 'pending', LATE_READS],
+      ['long ago, and the list of blocks has a hole: the 152nd in it is a later one', { ...GONE_LONG_AGO, list: Array.from({ length: 155 }, (_, i) => (i < 20 ? 90 + i : 91 + i)), after: [[], ['z']] }, 'pending', [STATUS, FINAL, BLOCK, LIST, BLOCK]],
+      ['long ago, and the list ends before it', { ...GONE_LONG_AGO, list: Array.from({ length: 151 }, (_, i) => 90 + i) }, 'pending', [STATUS, FINAL, BLOCK, LIST]],
+      ['long ago, and the first block too late had nothing in it: the next one has', { ...GONE_LONG_AGO, sig: [[9_000, null], [9_000, null, LATE, { ...AFTER, slot: 242 }]], after: [[], ['z']] }, 'expired', [STATUS, FINAL, BLOCK, LIST, BLOCK, BLOCK, STATUS]],
+      ['long ago, and four of them in a row had nothing', { ...GONE_LONG_AGO, after: [] }, 'pending', [STATUS, FINAL, BLOCK, LIST, BLOCK, BLOCK, BLOCK, BLOCK]],
+      ['long ago, and what it knows is of another block', { ...GONE_LONG_AGO, sig: [[9_000, null], [9_000, null, { ...LATE, slot: 91 }, AFTER]] }, 'pending', LATE_READS],
+      ['long ago, and the block had nothing else in it: one before it does', { ...GONE_LONG_AGO, sig: [[9_000, null], [9_000, null, { ...LATE, slot: 86 }, AFTER]], block: [], parents: [[], ['x', 'y']] }, 'expired', [STATUS, FINAL, BLOCK, BLOCK, BLOCK, LIST, BLOCK, STATUS]],
+      ['the same, and the node does not know those', { ...GONE_LONG_AGO, sig: [[9_000, null], [9_000, null, null, AFTER]], block: [], parents: [['x', 'y']] }, 'pending', [STATUS, FINAL, BLOCK, BLOCK, LIST, BLOCK, STATUS]],
+      ['long ago, and four blocks in a row had nothing in them', { ...GONE_LONG_AGO, block: [], parents: [[], [], [], ['x']] }, 'pending', [STATUS, FINAL, BLOCK, BLOCK, BLOCK, BLOCK]],
+      ['long ago, and the last look is answered by a node that is behind', { ...GONE_LONG_AGO, sig: [[9_000, null], [8_991, null, LATE, AFTER]] }, 'pending', LATE_READS],
+      ['long ago, and it landed', { ...GONE_LONG_AGO, sig: [[9_000, null], [9_000, LANDED, LATE, AFTER]] }, 'confirmed', LATE_READS],
+      ['nobody can have it, now or later', GONE, 'expired', [STATUS, FINAL]],
+      ['the same, nobody has asked before, and a block is final two slots later', { ...GONE, final: [271, 331] }, 'expired', [STATUS, FINAL]],
+      ['and a slot was skipped: the first block too late for it may be the one at 242', { ...GONE, final: [271, 330] }, 'pending', [STATUS, FINAL]],
+      ['more blocks than slots, which cannot be', { sig: [[272, null]], final: [271, 9_000] }, 'pending', [STATUS, FINAL]],
+    ]) {
+      const h = await sentAndLost(kind), flow = again ? h.next() : h.flow, name = `${kind}${again ? ', after a restart' : ''}: ${what}`;
+      const answer = await h.ask(say, flow);
+      assert.equal(answer.status, want, name); assert.deepEqual(h.reads(), reads, name);
+      for (const [i, p] of h.asked.filter(a => a[0] === FINAL).map(a => a[1]).entries()) assert.deepEqual([i, p], [0, [{ commitment: 'finalized' }]]);
+      for (const [i, p] of h.asked.filter(a => a[0] === BLOCK && a[1][0] <= 90).map(a => a[1]).entries()) assert.deepEqual(p, [90 - 2 * i, { transactionDetails: 'signatures', rewards: false, maxSupportedTransactionVersion: 0, commitment: 'finalized' }]);
+      for (const [, p] of h.asked.filter(a => a[0] === LIST)) assert.deepEqual(p, [90, 155, { commitment: 'finalized' }]);
+      if (want !== 'expired') continue;
+      assert.deepEqual(answer, { signature: h.signature, status: 'expired', context_slot: say.sig.at(-1)[0] }, 'the march\'s own answer (marchStatus)');
+      assert.deepEqual([await h.ask({}, flow), h.reads()], [answer, []], 'that is for good: the chain is not asked again');
+      await code(h.post(flow), 'LocalActMessageUsed');   // (the lost bytes themselves never leave a second time)
+    }
+  }
+});
+
+test('an order that never reached the chain, asked about in time and again later: the later proof stands on the later final block', async () => {
+  for (const kind of ['own', 'operator']) {
+    // (a node that is between the two may know the block that is too late from its short memory, and have lost the ones before)
+    const h = await sentAndLost(kind); assert.equal((await h.ask({ ...GONE, sig: [[272, null]] })).status, 'pending');
+    assert.equal((await h.ask({ ...GONE_LONG_AGO, sig: [[9_000, null], [8_000, null, LATE, AFTER]] })).status, 'pending'); assert.deepEqual(h.reads(), LATE_READS);
+    assert.equal((await h.ask(GONE_LONG_AGO)).status, 'expired'); assert.deepEqual(h.reads(), [STATUS, STATUS]);
+  }
+});
+
+test('an order that never reached the chain: a read that fails, is late or makes no sense leaves it `pending`; one time to wait for all of them', async () => {
+  const bad = [() => { throw new Error('429'); }, () => { throw Object.assign(new Error('busy'), { code: 'RpcBusy', retryInMs: 2_000 }); }, () => ({ error: { code: -32601, message: 'Method not found' } }), () => null, () => ({ result: null }), () => ({ result: 0 }),
+    () => ({ result: { context: { slot: '9000' }, value: { lastValidBlockHeight: 9_000 } } }), () => ({ result: { context: { slot: 9_000 }, value: { lastValidBlockHeight: '9000' } } }), () => ({ result: { context: { slot: 9_000 }, value: [null, LATE] } }), () => ({ result: { signatures: [7] } }), () => ({ result: { signatures: [] } }), () => ({ result: { signatures: [], parentSlot: 90 } })];
+  for (const kind of ['own', 'operator']) {
+    const h = await sentAndLost(kind);
+    for (const [k, read] of [FINAL, BLOCK, LIST, BLOCK, STATUS].entries()) for (const [i, down] of bad.entries()) {   // (the second block: the one too late, once the first is known)
+      const answer = await h.ask({ ...GONE_LONG_AGO, down: { [read === STATUS ? `${STATUS} 2` : `${read} 1`]: down } });
+      assert.deepEqual(answer, { signature: h.signature, status: 'pending', context_slot: 9_000 }, `${kind}, ${k} ${read}, ${i}`);
+    }
+    for (const down of [...bad.slice(0, 7), bad[8]]) await assert.rejects(h.ask({ ...GONE, down: { [`${STATUS} 1`]: down } }), e => e.status === 503 && e.code === 'LocalActRpcUnavailable');   // (as before: no answer at all)
+    const all = await sentAndLost(kind); assert.equal((await all.ask(GONE_LONG_AGO)).status, 'expired'); assert.equal(all.asked.length, 6);
+    assert.equal(new Set(all.asked.map(([, , o]) => o.deadline)).size, 1); assert.deepEqual(new Set(all.asked.map(([, , o]) => o.priority)), new Set([2]));
+  }
+});
+
+test('an order that never reached the chain: who asks again and again, or many at once, costs the RPC what one question does', async () => {
+  for (const kind of ['own', 'operator']) {
+    // (one read of the newest final block for everybody in 1.5 s, and none any more once it is past the order's last block)
+    const h = await sentAndLost(kind), soon = { sig: [[250, null]], final: [240, 300] };
+    assert.deepEqual([(await Promise.all(Array.from({ length: 40 }, (_, i) => h.ask(soon, h.flow, i ? 0 : 10_000)))).every(a => a.status === 'pending'), h.reads().filter(m => m === FINAL).length], [true, 1]);
+    for (const [after, reads] of [[1_499, [STATUS]], [1, [STATUS, FINAL]]]) { await h.ask(soon, h.flow, after); assert.deepEqual(h.reads(), reads); }
+    await h.ask({ ...GONE, sig: [[272, null]] }); await h.ask({ ...GONE, sig: [[272, null]] }); assert.deepEqual(h.reads(), [STATUS]);
+    assert.equal((await h.ask({ ...GONE, final: [0, 0] })).status, 'expired'); assert.deepEqual(h.reads(), [STATUS]);
+    // (one that nobody can prove, because the node has no history: the second look once in 10 s, and the blocks only until they are known)
+    const old = await sentAndLost(kind), forgot = { ...GONE_LONG_AGO, sig: [[9_000, null]] };
+    await Promise.all(Array.from({ length: 40 }, (_, i) => old.ask(forgot, old.flow, i ? 0 : 10_000))); assert.deepEqual([old.reads().filter(m => m === BLOCK).length, old.reads().filter(m => m === LIST).length, old.reads().filter(m => m === STATUS).length], [2, 1, 41]);
+    for (const [after, reads] of [[9_999, [STATUS]], [1, [STATUS, STATUS]], [5_000, [STATUS]]]) { assert.equal((await old.ask(forgot, old.flow, after)).status, 'pending'); assert.deepEqual(old.reads(), reads); }
+    assert.equal((await old.ask(GONE_LONG_AGO)).status, 'expired');
+    // (of a block with many transactions, 20 from all over it: not every archive keeps the votes that most of them are)
+    const big = await sentAndLost(kind); assert.equal((await big.ask({ ...GONE_LONG_AGO, block: Array.from({ length: 1_999 }, (_, i) => `t${i}`) })).status, 'expired');
+    assert.deepEqual(big.asked.at(-1)[1][0], [big.signature, ...Array.from({ length: 20 }, (_, i) => `t${i * 100}`), 'z1', 'z2']);
+  }
+});
+
+test('an order that never reached the chain, and the gateway does not know since when: `pending` for good, as before; without the file it does not know the order', async () => {
+  for (const kind of ['own', 'operator']) {
+    // (a blockhash of somebody else, or one the gateway before the restart handed out: how long that is good would be a guess, also when it knows it of another one)
+    for (const handedOut of [null, WALLET]) {
+      const stranger = await sentAndLost(kind, { handedOut });
+      assert.deepEqual([(await stranger.ask(GONE)).status, stranger.reads()], ['pending', [STATUS]]);
+    }
+    // (the file of an older gateway: the signature, the name and the time only)
+    const h = await sentAndLost(kind), old = JSON.parse(h.store.file);
+    const [[digest, { sponsored, ...entry }]] = Object.entries(old.playSent);
+    assert.deepEqual([entry, sponsored === true], [{ signature: h.signature, name: kind === 'own' ? 'FileTicket' : 'Harvest', at: NOW, slot: 90, lastValid: 300 }, kind === 'operator']);
+    for (const broken of [{ slot: undefined, lastValid: undefined }, { lastValid: undefined }, { slot: undefined }]) {
+      old.playSent = { [digest]: { ...entry, ...broken } };
+      assert.deepEqual([(await h.ask(GONE, h.next(memStore(JSON.parse(JSON.stringify(old)))))).status, h.reads()], ['pending', [STATUS]]);
+    }
+    for (const broken of [undefined, { ...entry, lastValid: '300' }, { ...entry, lastValid: -1 }]) {   // (no file, or an entry that is none of ours)
+      old.playSent = broken && { [digest]: broken };
+      await assert.rejects(h.ask(GONE, h.next(memStore(JSON.parse(JSON.stringify(old))))), e => e.status === 404 && e.code === 'LocalActUnknownSignature'); assert.deepEqual(h.reads(), []);
+    }
+  }
+});
+
+test('an act that did not leave is not written down: a simulation that failed, a book that cannot be written', async () => {
+  const no = chain({ simErr: { InstructionError: [2, { Custom: 1 }] } });
+  await code(no.flow.sponsoredSubmit(bodyOf('harvest-9')), 'LocalActRejected'); assert.deepEqual(no.store.state.playSent, {});
+  const h = chain(); h.store.fail = true;
+  await code(h.flow.sponsoredSubmit(bodyOf('harvest-9')), 'SponsorActBookUnavailable'); assert.deepEqual(h.store.state.playSent, {});
+  h.store.fail = false;
+  await h.flow.sponsoredSubmit(bodyOf('harvest-9')); assert.equal(Object.keys(JSON.parse(h.store.file).playSent).length, 1);
 });
 
 test('the operator\'s limits: per wallet, per network, the act count, and the SOL cap SHARED with Joins (each way)', async () => {
@@ -259,7 +465,7 @@ test('the book\'s act ledger: commit before the bytes leave, settle to what move
   assert.equal(store.saves, 0, 'nothing written while held');
   k.commit(); assert.equal(store.saves, 1); k.settle(5_000);
   assert.equal(store.state.sponsorJoin.acts.lamports, 5_000);
-  assert.deepEqual(Object.keys(store.state.sponsorJoin.acts.ips).map(x => x.length), [16], 'an address tag, never the address');
+  assert.deepEqual(Object.keys(store.state.sponsorJoin.acts.ips).map(x => x.length), [24], 'an address tag, never the address');
   const relayState = sj => ({ quota: {}, invitesUsed: {}, relayPending: {}, sponsorJoin: sj });
   assert.doesNotThrow(() => validateRelayRecords(relayState(JSON.parse(JSON.stringify(store.state.sponsorJoin)))));
   assert.throws(() => validateRelayRecords(relayState({ ...store.state.sponsorJoin, acts: { count: -1, lamports: 0, wallets: {}, ips: {} } })), /sponsored-act record is invalid/);
@@ -317,10 +523,21 @@ test('POST /f/relay on a live public listener obeys the same book: off → 403 S
   const joinOnly = new JoinSponsorBook({ limits: limitsOf({ sponsorActs: false }), store: memStore(), now: () => NOW, log: () => {} });
   await assert.rejects(withActSponsor({ cfg: { cluster: 'devnet' }, joinSponsor: joinOnly }, { surface: 'public', ip: '192.0.2.1' }, { tx: null, shape }, run), e => e.code === 'SponsorActOff');
   const book = new JoinSponsorBook({ limits: limitsOf(), store: memStore(), now: () => NOW, log: () => {} });
-  const hooks = await withActSponsor({ cfg: { cluster: 'devnet' }, joinSponsor: book }, { surface: 'public', ip: '192.0.2.1' }, { tx: null, shape }, run);
+  // (a blockhash this relay gave out with time left to land: one that is about to expire would only hold a payer)
+  const message = Uint8Array.of(1, 2, 3), tx = { recentBlockhash: 'fresh', message }, relayPending = {}, ctx = { store: { state: { relayPending } }, relayed: new Set(), cfg: { cluster: 'devnet' }, joinSponsor: book, blockhashes: { latest: async () => ({ lastValidBlockHeight: 1_150 }), known: new Map([['fresh', 1_100], ['old', 1_010]]) } };
+  for (const recentBlockhash of ['old', 'unknown']) await assert.rejects(withActSponsor(ctx, { surface: 'public', ip: '192.0.2.1' }, { tx: { recentBlockhash, message }, shape }, run), e => e.status === 409 && e.code === 'BlockhashExpired');
+  // a copy of what was sent already is answered as one, with its signature, also when its blockhash is old by now: never "nothing was sent"
+  const one = Object.values(V.cases)[0], sig = Buffer.from(one.session_sig_b64, 'base64'), signed = { recentBlockhash: 'old', message: Buffer.from(one.message_b64, 'base64'), signers: [PAYER, SESSION], signatures: [null, sig] };
+  relayPending[`msg:${createHash('sha256').update(message).digest('hex')}`] = { signature: 'SETTLED' };
+  relayPending[`sig:${encode(sig)}`] = { signature: 'ACTED' };
+  for (const [copy, of, signature] of [[{ recentBlockhash: 'old', message }, shape, 'SETTLED'], [signed, { authority: SESSION, signers: [PAYER, SESSION] }, 'ACTED']]) {
+    await assert.rejects(withActSponsor(ctx, { surface: 'public', ip: '192.0.2.1' }, { tx: copy, shape: of }, run), e => e.status === 409 && e.code === 'Duplicate' && e.extra.signature === signature);
+  }
+  for (const k of Object.keys(relayPending)) delete relayPending[k];
+  const hooks = await withActSponsor(ctx, { surface: 'public', ip: '192.0.2.1' }, { tx, shape }, run);
   assert.equal(hooks.feeOnly, true);
   assert.equal(book.snapshot().acts.used.count, 0, 'the run returned before beforeSend: given back');
-  const sent = await withActSponsor({ cfg: { cluster: 'devnet' }, joinSponsor: book }, { surface: 'public', ip: '192.0.2.1' }, { tx: null, shape },
+  const sent = await withActSponsor(ctx, { surface: 'public', ip: '192.0.2.1' }, { tx, shape },
     async h => { h.beforeSend(); h.onSent({ moved: 0n }); return 'sent'; });
   assert.equal(sent, 'sent');
   assert.equal(book.snapshot().acts.used.count, 1); assert.equal(book.snapshot().acts.used.lamports, 5_000, 'one signature\'s fee');
@@ -338,4 +555,124 @@ test('every refusal of the fee-paid act has its own Japanese and English text (n
       assert.equal(new Set(texts).size, texts.length, `${lang}: one text per code`);
     }
   } finally { setLang('ja'); }
+});
+
+// ---- launch lane 2: a limited RPC (rpc-pace.mjs) ---------------------------------------------------------------------
+/** The scripted chain with places to send: `busyAt` = the step that meets the limit ('read' | 'place' | 'late'). */
+function limited(busyAt) {
+  const h = chain(), log = [];
+  const busy = () => Object.assign(new Error('busy'), { code: 'RpcBusy', retryInMs: 7_400 });
+  const inner = h.rpc;
+  const rpc = async (m, p, o) => { log.push([m, o?.priority]); assert.ok(o.deadline > Date.now()); if (busyAt === 'read' && m === 'getMultipleAccounts') throw busy(); return inner(m, p); };
+  const line = [], kept = [];
+  rpc.permit = async o => { log.push(['place', o.priority]); line.push([o.who, o.needs]); if (busyAt === 'place') throw busy();
+    let mine = false; return { keep: ms => { if (!mine) { mine = true; kept.push(ms); } }, send: async (p, before) => { if (busyAt === 'late') throw busy(); before(); log.push(['send', null]); return inner('sendTransaction', p); } }; };
+  return { ...h, log, line, kept, flow: h.flowWith(rpc) };
+}
+test('a limited RPC: the act is refused BEFORE its send with 503, Retry-After and retryIn; nothing is counted and the same bytes may be sent again', async () => {
+  for (const at of ['read', 'place', 'late']) {
+    const h = limited(at);
+    const e = await code(h.flow.sponsoredSubmit(bodyOf('harvest-9')), 'LocalActRpcUnavailable');
+    assert.deepEqual([e.status, e.extra, e.headers], [503, { retryIn: 8 }, { 'Retry-After': '8' }], at);
+    assert.equal(h.sent.length, 0, at); assert.equal(h.book.snapshot().acts.used.count, 0, at); assert.equal(h.book.snapshot().acts.inFlight.count, 0, at);
+    // (in the line it stands for the player, and a place it had but could not use stays the player's)
+    assert.deepEqual(h.line, at === 'read' ? [] : [[WALLET, ['simulateTransaction']]]); assert.deepEqual(h.kept, at === 'late' ? [8_000] : []);
+    await code(h.flow.sponsoredSubmit(bodyOf('harvest-9')), 'LocalActRpcUnavailable');   // (not LocalActMessageUsed: the claim was given back)
+  }
+  const ok = limited(null);
+  assert.equal((await ok.flow.sponsoredSubmit(bodyOf('harvest-9'))).status, 'submitted');
+  assert.deepEqual(ok.log.map(x => x[0]), ['getMultipleAccounts', 'place', 'getBalance', 'simulateTransaction', 'getBalance', 'send'], 'the place to send is taken before the measurement');
+  assert.ok(ok.log[2][1] > ok.log[1][1], 'and from there on the order goes first');
+  // a message sent before: 409 names its signature
+  const again = await code(ok.flow.sponsoredSubmit(bodyOf('harvest-9')), 'LocalActMessageUsed');
+  assert.equal(again.status, 409); assert.equal(again.detail.signature, encode(Buffer.from(ok.sent[0], 'base64').subarray(1, 65))); assert.equal(ok.sent.length, 1);
+});
+
+test('a wallet-paid act that the RPC had no room for is not used up: nothing left, and the same bytes go out once there is room', async () => {
+  const { sig, rows, order } = ownWallet(), body = order(V.cases['harvest-9'].body);
+  let room = false, wait = 0; const sent = [], kept = [];
+  const rpc = async method => { assert.equal(method, 'getMultipleAccounts'); return { result: { context: { slot: 91 }, value: rows } }; };
+  rpc.permit = async () => ({ keep: ms => kept.push(ms), send: async ([tx], before) => { if (!room) throw Object.assign(new Error('busy'), { code: 'RpcBusy', retryInMs: wait }); before(); sent.push(tx); return { result: encode(sig) }; } });
+  const { flowWith, store } = chain(), flow = flowWith(rpc);
+  // (the time it is told is the true one, also when that is more than a minute; ten minutes is the most that is ever named)
+  for (const [ms, secs] of [[7_400, 8], [95_000, 95], [3_600_000, 600]]) { wait = ms; const e = await code(flow.submit(body), 'LocalActRpcUnavailable'); assert.deepEqual([e.status, e.extra, e.headers], [503, { retryIn: secs }, { 'Retry-After': `${secs}` }]); }
+  assert.deepEqual([sent, kept, store.state.playSent], [[], [8_000, 95_000, 600_000], {}]);
+  room = true;
+  assert.equal((await flow.submit(body)).status, 'submitted'); assert.deepEqual(sent, [body.transaction_b64]);
+  await code(flow.submit(body), 'LocalActMessageUsed'); assert.equal(sent.length, 1);
+});
+
+test('a display read with a kept good answer does not wait with a slow RPC; the slow read still refreshes it', async () => {
+  let hold = null, t = NOW, rate = 7_152_640;
+  const rpc = async () => { const v = rate; if (hold) await hold.p; return { result: v }; };
+  const flow = createDevnetPlayAct({ cfg, rpc, now: () => t });
+  const ask = () => flow.context({ schema: RENT_CONTEXT_SCHEMA }).then(v => v.holding_rent);
+  assert.equal(await ask(), '7152640');
+  t += 5 * 60_000 + 1; rate = 7_152_640 / 2; hold = {}; hold.p = new Promise(r => { hold.go = r; });   // (past the share: a new read, and it hangs)
+  const began = Date.now();
+  assert.equal(await ask(), '7152640'); assert.ok(Date.now() - began < 6_000);
+  hold.go(); await new Promise(r => setImmediate(r));
+  assert.equal(await ask(), '3576320');
+});
+
+test('a context that needs several reads has ONE time to wait for all of them (the page gives it 30 s)', async () => {
+  let t = 1_000_000; const ends = [];
+  const rpc = async (m, p, o) => { ends.push(o.deadline - 1_000_000); t += 5_000;
+    return m === 'getLatestBlockhash' ? { result: { context: { slot: 90 }, value: { blockhash: V.cases['harvest-9'].blockhash, lastValidBlockHeight: 300 } } }
+      : m === 'getMinimumBalanceForRentExemption' ? { result: 1 } : { result: { context: { slot: 90 }, value: p[0].map(() => null) } }; };
+  rpc.now = () => t;
+  const contexts = [{ schema: DEVNET_WIDE_VILLAGE_CONTEXT_SCHEMA, wallet: WALLET, village: { p: '130', q: '-60', site: 2 } },
+    { schema: DEVNET_TERRITORY_CONTEXT_SCHEMA, wallet: WALLET, target: { p: '130', q: '-60' } }, { schema: DEVNET_OUTPOST_CONTEXT_SCHEMA, wallet: WALLET }];
+  for (const body of contexts) {
+    t = 1_000_000; ends.length = 0;
+    await createDevnetPlayAct({ cfg, rpc, now: () => NOW }).context(body);
+    assert.ok(ends.length >= 2); assert.deepEqual(new Set(ends), new Set([12_000]), body.schema);
+  }
+});
+
+test('an order signed on a blockhash the chain is past is told so at once, as its simulation would, and asks the RPC nothing; its place in the line stays', async () => {
+  const body = bodyOf('harvest-9'), hash = V.cases['harvest-9'].blockhash, ctx = { schema: DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, wallet: WALLET };
+  let t = NOW, last = 1_000, bh = hash;
+  const build = () => { const h = limited(null), inner = h.rpc;
+    const rpc = async (m, p, o) => (m === 'getLatestBlockhash' ? { result: { context: { slot: 90 }, value: { blockhash: bh, lastValidBlockHeight: last } } } : inner(m, p, o));
+    rpc.permit = async o => { h.line.push([o.who, o.needs]); await h.wait?.(); return { keep: ms => { h.kept.push(ms); }, send: async (q, before) => { before(); return inner('sendTransaction', q); } }; };
+    h.flow = createDevnetPlayAct({ cfg: { ...cfg, sponsorJoin: true, sponsorActs: true }, rpc, now: () => t, sponsor: { book: h.book, payers: { draw: () => PAYER, has: a => a === PAYER, cosign: (a, m) => standIn(m) } } }); return h; };
+  const h = build();
+  await h.flow.context(ctx);                                         // the blockhash is handed out: good up to block 1,000
+  bh = PAYER; last = 1_150; t += 2_000; await h.flow.context(ctx);   // block 1,000 now: still good
+  const calls = h.calls.length;
+  last = 1_151; t += 2_000; await h.flow.context(ctx);               // block 1,001: past
+  const e = await code(h.flow.sponsoredSubmit(body), 'LocalActRejected');
+  assert.deepEqual([e.status, e.detail], [422, { err: 'BlockhashNotFound', logs: [] }]);
+  assert.equal(h.calls.length, calls); assert.equal(h.sent.length, 0); assert.equal(h.line.length, 0); assert.equal(h.book.snapshot().acts.used.count, 0);
+  // past only while it stood in the line: not simulated, and the place is the player's for the order signed anew
+  t = NOW; last = 1_000; bh = hash; const g = build(); await g.flow.context(ctx);
+  g.wait = async () => { bh = PAYER; last = 1_200; t += 2_000; await g.flow.context(ctx); };
+  await code(g.flow.sponsoredSubmit(body), 'LocalActRejected');
+  assert.deepEqual(g.kept, [0]); assert.equal(g.sims.length, 0); assert.equal(g.book.snapshot().acts.inFlight.count, 0);
+});
+
+test('the same bytes while the first post still waits: 409 says nothing was sent yet; once they left, only the signature', async () => {
+  const h = chain(); let go; const held = new Promise(r => { go = r; });
+  const rpc = async (m, p) => h.rpc(m, p); rpc.permit = async () => { await held; return { keep: () => {}, send: async (q, before) => { before(); return h.rpc('sendTransaction', q); } }; };
+  const flow = h.flowWith(rpc), first = flow.sponsoredSubmit(bodyOf('harvest-9')); await new Promise(r => setImmediate(r));
+  const e = await code(flow.sponsoredSubmit(bodyOf('harvest-9')), 'LocalActMessageUsed'); assert.equal(e.detail.sent, false); assert.equal(typeof e.detail.signature, 'string');
+  go(); assert.equal((await first).signature, e.detail.signature);
+  const later = await code(flow.sponsoredSubmit(bodyOf('harvest-9')), 'LocalActMessageUsed'); assert.deepEqual(later.detail, { signature: e.detail.signature }); assert.equal(h.sent.length, 1);
+});
+
+test('an act that waited for the RPC across the operator\'s midnight is one of the new day\'s, inside that day\'s limits', () => {
+  let t = Date.UTC(2026, 11, 7, 14, 59, 50);   // 23:59:50 JST
+  const store = memStore(), book = new JoinSponsorBook({ limits: { ...limitsOf(), acts: { dailyCount: 5, perWallet: 1, perIp: 4 } }, store, now: () => t, log: () => {} });
+  const a = book.reserveAct({ wallet: 'w1', ip: '203.0.113.7', worstLamports: 10_000 }), b = book.reserveAct({ wallet: 'w2', ip: '203.0.113.7', worstLamports: 10_000 });
+  t += 20_000;
+  a.commit(); assert.equal(a.committed, true);
+  const now = store.state.sponsorJoin; assert.equal(now.day, '2026-12-08');
+  assert.deepEqual([now.acts.count, now.acts.lamports, now.acts.wallets], [1, 10_000, { w1: 1 }]); assert.equal(Object.values(now.acts.ips)[0], 1);
+  a.settle(5_000); assert.equal(now.acts.lamports, 5_000); assert.equal(book.snapshot().acts.inFlight.count, 0);
+  // the new day's own limit holds
+  assert.throws(() => book.reserveAct({ wallet: 'w1', worstLamports: 10_000 }), e => e.code === 'SponsorActWalletLimit');
+  const c = book.reserveAct({ wallet: 'w2', worstLamports: 10_000 }); c.commit();
+  assert.throws(() => b.commit(), e => e.code === 'SponsorActWalletLimit'); b.release();
+  assert.deepEqual([store.state.sponsorJoin.acts.count, book.snapshot().acts.inFlight.count], [2, 0]);
 });

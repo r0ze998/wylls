@@ -24,6 +24,7 @@
 // a devnet season sees the same player view whether or not the gateway's routes answered. Nothing here shows the map;
 // `wideTargetsOf` hands the wide claim card coordinates only.
 import { DEVNET_ACT_CONTEXT_PATH, DEVNET_ACT_INFO_SCHEMA, DEVNET_ACT_NAMES, devnetLane, postLocalAct } from './flocalplay-act.mjs';
+import { DEVNET_SPONSORED_MARCH_COMMANDS } from './fsponsored-act.mjs';
 import { decode, encode } from '../sdk/base58.mjs';
 
 export { DEVNET_ACT_NAMES };
@@ -38,14 +39,17 @@ const hexOf = h => (h instanceof Uint8Array ? [...h].map(b => b.toString(16).pad
 /**
  * Whether this page may play the pinned devnet world itself: `{origin, pin, rulesetHash, localPlay, post}` → a frozen
  * `{relay, programId, seasonAddress, seasonId, rulesetHash, lane}`, or null (off; the ordinary path stays). One read
- * (the gateway's info: its own configuration), nothing sent.
+ * (the gateway's info: its own configuration), nothing sent. `lost(e)`: told when that null is no word of the gateway's — it
+ * did not answer, starts anew or has too many questions (`e` may name a wait, fagain.mjs), or the world is not read yet.
  */
-export async function readDevnetPlay({ origin, pin, rulesetHash, localPlay = null, post = postLocalAct }) {
+export async function readDevnetPlay({ origin, pin, rulesetHash, localPlay = null, post = postLocalAct, lost = null }) {
   if (localPlay || !pin || pin.cluster !== 'devnet' || typeof origin !== 'string' || !origin) return null;
   const season = pin.addresses?.season ?? pin.seasonAddress ?? null, hash = hexOf(rulesetHash);
-  if (!address(pin.programId) || !address(season) || !/^[0-9a-f]{64}$/.test(hash ?? '')) return null;
+  if (!address(pin.programId) || !address(season)) return null;
+  if (!/^[0-9a-f]{64}$/.test(hash ?? '')) { lost?.({}); return null; }
   let v;
-  try { v = await post(origin, DEVNET_ACT_CONTEXT_PATH, { schema: DEVNET_ACT_INFO_SCHEMA }); } catch { return null; }
+  try { v = await post(origin, DEVNET_ACT_CONTEXT_PATH, { schema: DEVNET_ACT_INFO_SCHEMA }); }
+  catch (e) { if (e?.refused !== true || (e.status === 429 || e.status >= 500) && e.code !== 'NoRelay') lost?.(e); return null; }
   return devnetPlayOf(v, { origin, programId: pin.programId, season, seasonId: String(pin.seasonId), rulesetHash: hash });
 }
 
@@ -62,7 +66,19 @@ export function devnetPlayOf(v, { origin, programId, season, seasonId, rulesetHa
   // (item25-1-village, r0ze Q-I25-1-2 b: and the player's FIRST village — PlaceHome, or the rim FileTicket — once per
   //  wallet, through the relay's POST /f/relay in the same daily caps; only with the sponsored Join)
   const sponsoredVillage = sponsoredJoin && object(v.first_village) && v.first_village.sponsored === true;
-  return Object.freeze({ relay: origin, programId, seasonAddress: season, seasonId, rulesetHash, lane, sponsoredJoin, sponsoredVillage });
+  // (p2-w4-console-noise-cleanup: the gateway's OPTIONAL feeds, from its own configuration — `prize: false` only when it
+  //  says in so many words that it has no prize pool; null = it says nothing (an older gateway): the page asks as before)
+  const feeds = Object.freeze({ prize: object(v.feeds) && typeof v.feeds.prize === 'boolean' ? v.feeds.prize : null });
+  // (p2-w4-guest-join-jp-audit, item25-actions: the acts whose FEE the operator pays when the Citizen's session key signs
+  //  them — what a player who started with the browser key, fbrowserkey.mjs, can send; empty without --sponsor-acts)
+  const sponsoredActs = Object.freeze(sponsoredJoin && object(v.actions) && v.actions.sponsored === true && Array.isArray(v.actions.commands)
+    ? v.actions.commands.filter(n => typeof n === 'string' && lane.names.includes(n)) : []);
+  // (launch-lane3, item25-depart: the marches whose fee and escrow the operator pays for such a player, behind a switch of
+  //  its own — `--sponsor-marches`, off by default —; empty when it is off, and for a gateway from before the switch)
+  const sponsoredMarches = Object.freeze(object(v.marches) && v.marches.sponsored === true && Array.isArray(v.marches.commands)
+    ? v.marches.commands.filter(n => DEVNET_SPONSORED_MARCH_COMMANDS.includes(n)) : []);
+  // (launch-lane3, 2026-12-27, `villageTries`: how many requests for it the operator pays for while the player holds none; a gateway that names no number pays for one)
+  return Object.freeze({ relay: origin, programId, seasonAddress: season, seasonId, rulesetHash, lane, sponsoredJoin, sponsoredVillage, villageTries: v.first_village?.tries, sponsoredActs, sponsoredMarches, feeds });
 }
 
 /**

@@ -22,7 +22,7 @@
 //      transaction whose payer, actor or sole signer is not this wallet; the program refuses what it refuses a person.
 // Its own limits (its choice, not the world's): at most --max-sends sends, one per --min-gap-ms. No model, no paid API,
 // no network beyond loopback. One JSON line per step on stdout; a summary line at the end. SIGINT/SIGTERM: stops.
-import { pathToFileURL } from 'node:url';
+import { startedAs } from '../../src/started-as.mjs';
 import { existsSync } from 'node:fs';
 import { submitLocalAct, followLocalAct, localLaneFor } from '../../../../../permutation-server/web/frontier/flocalplay-act.mjs';
 import { createKeyFile, loadKeyFile } from './key.mjs';
@@ -162,4 +162,4 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
   return 0;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) process.exitCode = await main();
+if (startedAs(import.meta.url)) process.exitCode = await main();

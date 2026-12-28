@@ -123,15 +123,22 @@ pub struct App {
     /// Opt-in local-play bootstrap provenance (`/h/status.localPlay`);
     /// `None` (and no such key) for every other herald.
     pub local_play: Option<Value>,
+    /// loud-keeper: the keeper's health file (`--keeper-health`,
+    /// `/h/status.keeper`; `crate::settling`). `None`: no such key.
+    pub keeper_health: Option<PathBuf>,
     /// The hosts `Host` (and a WS `Origin`) may name (B13).
     pub hosts: HostPolicy,
-    /// Nation chat (`crate::chat`; `--chat-dir`), or `None`: every `/h/chat/*` path answers 404 ChatOff.
+    /// Nation chat (`crate::chat`; `--chat-dir`), or `None`: `GET /h/chat/info` answers 200 `{ok:false, code:"ChatOff"}`, every
+    /// other `/h/chat/*` path 404 ChatOff.
     pub chat: Option<Arc<crate::chat::Chat>>,
     cache: Mutex<LiveCache>,
     /// Open sockets per client address ([`WS_PER_CLIENT`]).
     ws_clients: Mutex<std::collections::HashMap<IpAddr, usize>>,
     /// v1-load-test: the per-address limit on the `/h/*` reads (`crate::readlimit`; `--read-limit`).
     pub reads: crate::readlimit::ReadLimiter,
+    /// This herald has no world to show (its archive is damaged): the code every `/h/*` read is refused with. The
+    /// page itself is served, so a visitor is told, instead of finding a dead address.
+    pub down: Option<&'static str>,
     /// v1-herald-harden: the accept loop's header timeout and connection cap (`crate::conn`;
     /// `--header-timeout`, `--max-connections`).
     pub conn: crate::conn::ConnCfg,
@@ -273,8 +280,9 @@ impl HostPolicy {
     }
 }
 
-/// `(fold version, live clock)`: what a cached season answer depends on.
-type SeasonKey = (u64, Option<(u64, i64)>);
+/// `(fold version, live clock, unread seconds)`: what a cached season answer
+/// depends on.
+type SeasonKey = (u64, Option<(u64, i64)>, Option<u64>);
 /// A season answer: body and ETag.
 type SeasonAnswer = Arc<(Vec<u8>, String)>;
 /// A territory answer (`/h/world/wide/territory`): gzip, JSON and ETag.
@@ -312,11 +320,13 @@ impl App {
             ws: WsCfg::default(),
             ws_stats: Arc::new(WsStats::default()),
             local_play: None,
+            keeper_health: None,
             hosts: HostPolicy::default(),
             chat: None,
             cache: Mutex::new(LiveCache::default()),
             ws_clients: Mutex::new(std::collections::HashMap::new()),
             reads: crate::readlimit::ReadLimiter::new(Some(crate::readlimit::READ_LIMIT_DEFAULT)),
+            down: None,
             conn: crate::conn::ConnCfg::default(),
         }
     }
@@ -357,19 +367,24 @@ pub fn router(app: Shared) -> Router {
         // MC hook: the conquest read paths (CONQUEST-CONTRACT §4.5, §8.4)
         .merge(crate::cqroutes::mount())
         // MC hook end
-        // nation chat (owner Q-PT-11 (a) / Q-PT-12; off without --chat-dir: 404 ChatOff)
+        // nation chat (owner Q-PT-11 (a) / Q-PT-12; off without --chat-dir: 404 ChatOff, info a quiet 200 ChatOff)
         .merge(crate::chat::mount());
     // ⑥ creation records + manifests (`creation.rs`; feature `creation-records`, TEST-ONLY):
     // without the feature nothing is added, so those paths answer 404 NotFound as before.
     #[cfg(feature = "creation-records")]
     let r = r.merge(crate::creation::mount());
-    r.route("/", get(|| async { redirect("/frontier/") }))
-        .route("/frontier", get(|| async { redirect("/frontier/") }))
-        .route("/frontier/", get(web))
+    r.route("/", get(home))
+        .route("/frontier", get(home))
+        .route("/frontier/", get(web_root))
         .route("/frontier/{*path}", get(web))
+        // ① the co-op board is the launcher's / the board server's, never this herald's: its two page reads are
+        // "not here" (Q-P2W4N-2), every other `/coop/*` path 404 NotFound as before
+        .route("/coop/config", get(|| async { absent() }))
+        .route("/coop/outcomes", get(|| async { absent() }))
         .route("/gw", any(gw))
         .route("/gw/{*path}", any(gw))
         .fallback(|| async { err(StatusCode::NOT_FOUND, "NotFound") })
+        .layer(middleware::from_fn_with_state(app.clone(), down_guard))
         .layer(middleware::from_fn_with_state(reads, read_guard))
         .layer(middleware::from_fn_with_state(guard, host_guard))
         .layer(middleware::from_fn(security_headers))
@@ -409,6 +424,16 @@ async fn read_guard(State(app): State<Shared>, req: Request, next: Next) -> Resp
         }
     }
     next.run(req).await
+}
+
+/// `503` with [`App::down`]'s code for every `/h/*` read of a herald without a world.
+async fn down_guard(State(app): State<Shared>, req: Request, next: Next) -> Response {
+    match app.down {
+        Some(code) if req.uri().path().starts_with("/h/") => {
+            err(StatusCode::SERVICE_UNAVAILABLE, code)
+        }
+        _ => next.run(req).await,
+    }
 }
 
 /// Serves `router(app)` on `listener` until the future is dropped, with
@@ -462,8 +487,57 @@ fn err(status: StatusCode, code: &str) -> Response {
         .into_response()
 }
 
-fn redirect(to: &'static str) -> Response {
-    (StatusCode::FOUND, [(header::LOCATION, to)]).into_response()
+/// Where the game page is (owner Q-P2F5-3): `--web permutation-server/web` holds the game in its `frontier/`
+/// directory, beside an older page at its root that no herald serves a game for — so the home is
+/// `/frontier/frontier/`. A `--web` that is the game's own directory (no `frontier/index.html` in it; the load
+/// stack, the tests' small trees) keeps `/frontier/`, as does a herald with no `--web` (404 NoWebClient there).
+const GAME_HOME: &str = "/frontier/frontier/";
+const FLAT_HOME: &str = "/frontier/";
+
+fn nested_game(app: &App) -> bool {
+    app.web
+        .as_ref()
+        .is_some_and(|w| w.join("frontier/index.html").is_file())
+}
+
+/// `302` to `to`, with the request's query kept (`?lang=en` and the like; a fragment never reaches a server and
+/// a browser carries it over a redirect by itself).
+fn redirect(to: &'static str, uri: &Uri) -> Response {
+    let with_query = uri
+        .query()
+        .filter(|q| !q.is_empty())
+        .and_then(|q| HeaderValue::from_str(&format!("{to}?{q}")).ok());
+    let loc = with_query.unwrap_or(HeaderValue::from_static(to));
+    (StatusCode::FOUND, [(header::LOCATION, loc)]).into_response()
+}
+
+/// `/` and `/frontier`: to the game page.
+async fn home(State(app): State<Shared>, uri: Uri) -> Response {
+    let to = if nested_game(&app) {
+        GAME_HOME
+    } else {
+        FLAT_HOME
+    };
+    redirect(to, &uri)
+}
+
+/// `/frontier/`: to the game page when it is one directory down (Q-P2F5-3), else this directory's own page.
+async fn web_root(State(app): State<Shared>, uri: Uri, h: HeaderMap) -> Response {
+    if nested_game(&app) {
+        return redirect(GAME_HOME, &uri);
+    }
+    web(State(app), uri, h).await
+}
+
+/// Q-P2W4N-2: an optional surface this herald does not have, answered `204 No Content` — the page reads that
+/// as "not here" (hud/coopboard.mjs, hud/coopoutcomes.mjs) and a browser logs no error for it, as it does for
+/// a 404 on every page load.
+fn absent() -> Response {
+    (
+        StatusCode::NO_CONTENT,
+        [(header::CACHE_CONTROL, "no-store")],
+    )
+        .into_response()
 }
 
 fn json_answer(v: &Value, cache: &str) -> Response {
@@ -555,9 +629,11 @@ fn read_fold(app: &App) -> std::sync::RwLockReadGuard<'_, Fold> {
 async fn season(State(app): State<Shared>, h: HeaderMap) -> Response {
     let entry = {
         let f = read_fold(&app);
+        // (`unreadSecs` goes on while nothing else does)
+        let key = (f.version, f.live, crate::settling::unread_secs(&f));
         let mut c = app.cache.lock().unwrap_or_else(|e| e.into_inner());
         match &c.season {
-            Some((v, e)) if *v == (f.version, f.live) => e.clone(),
+            Some((v, e)) if *v == key => e.clone(),
             _ => {
                 let Some(v) = views::season_json(&f, &app.season) else {
                     return err(StatusCode::SERVICE_UNAVAILABLE, "NoSeasonYet");
@@ -565,7 +641,7 @@ async fn season(State(app): State<Shared>, h: HeaderMap) -> Response {
                 let body = serde_json::to_vec(&v).unwrap_or_default();
                 let etag = format!("\"{}\"", &hex::encode(Sha256::digest(&body))[..32]);
                 let e = Arc::new((body, etag));
-                c.season = Some(((f.version, f.live), e.clone()));
+                c.season = Some((key, e.clone()));
                 e
             }
         }
@@ -602,6 +678,10 @@ async fn season(State(app): State<Shared>, h: HeaderMap) -> Response {
 }
 
 async fn status(State(app): State<Shared>) -> Response {
+    let keeper = app
+        .keeper_health
+        .as_ref()
+        .map(|p| crate::settling::read_file(p));
     let f = read_fold(&app);
     let a = f.st.alarms;
     let mut v = json!({
@@ -622,6 +702,13 @@ async fn status(State(app): State<Shared>) -> Response {
     let ss = crate::views::season_state(&f);
     if !ss.is_empty() {
         v["season"] = Value::Object(ss.into_iter().map(|(k, x)| (k.to_string(), x)).collect());
+    }
+    // loud-keeper: whether the turns are being settled (from the chain), and the keeper's own money and pace
+    v["settling"] = crate::settling::settling_json(&f);
+    v["unreadSecs"] = json!(crate::settling::unread_secs(&f));
+    if let Some(file) = keeper {
+        let now = f.live.map_or(f.st.last_time, |l| l.1);
+        v["keeper"] = crate::settling::keeper_json(file.as_deref(), now);
     }
     json_answer(&v, "no-store")
 }
@@ -1772,6 +1859,10 @@ async fn wide_index_events(State(_app): State<Shared>) -> Response {
 #[cfg(test)]
 #[path = "wide_route_http_tests.rs"]
 mod wide_route_http_tests;
+
+#[cfg(test)]
+#[path = "quiet_home_tests.rs"]
+mod quiet_home_tests;
 
 /// herald-load-50: the web client's file cache (read, hashed and gzipped once per path, size and modification time).
 #[cfg(test)]

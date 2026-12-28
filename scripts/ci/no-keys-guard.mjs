@@ -14,10 +14,44 @@
 // (sign, getPublicKey, utils.randomPrivateKey / randomSecretKey) and the vendored noble BLS12-381
 // of the web SDK (sign, getPublicKey). Not covered (limits): any other ed25519 implementation a test
 // brings itself; the guard does not prove absence, it refuses what it knows.
+//
+// It also refuses a run without a test list. `node --test` with no file after it (an empty glob, an empty $(cat list), a
+// `split` that made no part) runs every test it finds from there down, the ones with keys and the ones that open a
+// world's ports too. The runner starts each file in a process of its own with this guard first: a file that the runner's
+// command line does not name stops here, before its first line.
+//
+// And what a test file leaves in the temp folder goes with it: each file of a run gets a temp folder of its own, removed when
+// its process ends, also after a failure. (One run of one file left 42,144 folders on a developer's Mac, 2026-12-25, and some
+// 90 test files remove nothing.) WYLLS_KEEP_TEST_TMP=1 keeps the folder and says where it is.
+// Not for the screen checks (*.screen.mjs): some write their pictures there. Limit: a run that is killed leaves the folders of the
+// files it was at.
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import { isMainThread } from 'node:worker_threads';
+
+const testFile = isMainThread && process.env.NODE_TEST_CONTEXT;   // (a worker that a test starts loads this file too)
+if (testFile && process.argv[1]) {
+  let runner = '';   // the parent's command line; not readable: nothing is known, nothing is refused
+  try { runner = process.platform === 'linux' ? readFileSync(`/proc/${process.ppid}/cmdline`, 'utf8').replaceAll('\0', ' ') : execFileSync('ps', ['-ww', '-o', 'args=', '-p', String(process.ppid)], { encoding: 'utf8', maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { /* as said */ }
+  if (/\s--test(?:\s|$)/.test(runner) && !runner.includes(basename(process.argv[1]))) {
+    console.error(`NoTestList: ${basename(process.argv[1])} is not named on the command line of node --test: a run without a list of files finds every test and runs it. Name the files (scripts/ci/node-keyfree.sh). Not run.`);
+    process.exit(7);
+  }
+}
+
+// (what a test starts uses the test's; a screen check is left alone: its pictures, that of a failure too, are for a person to look at)
+if (testFile && !process.env.WYLLS_TEST_TMP && !/\.screen\.mjs$/.test(process.argv[1] ?? '')) {
+  // (a short name: a socket's whole path may have 103 letters on macOS, whose own temp folder takes 49 of them)
+  const dir = process.env.TMPDIR = process.env.WYLLS_TEST_TMP = mkdtempSync(join(tmpdir(), 'wt-'));
+  process.on('exit', () => {
+    if (process.env.WYLLS_KEEP_TEST_TMP) { console.error(`kept: ${dir} (${basename(process.argv[1] ?? '')})`); return; }
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); } catch { /* something still writes there: no reason to fail a run that passed */ }
+  });
+}
 
 const refuse = what => function noKeys() {
   const e = new Error(`NoKeysGuard: ${what} is refused in a key-free CI run`);

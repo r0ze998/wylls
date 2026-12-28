@@ -123,10 +123,21 @@ export const SHORT_SHEET = '(max-width: 759px) and (max-height: 460px) and (poin
  *  667x360, 568x320): the card's header ~4 px shorter and the pre-join win rule smaller, nothing else. 375 px and taller
  *  (667x375, 759x375, 720x400, 844x390) never match. */
 export const SIDE_SHORT = `${SIDEWAYS} and (max-height: 365px)`;
+// (fix-phone-goal-card-cut-1222: the first-load script stood 1,002 bytes under its 4,608 KiB budget. The stylesheet below
+//  is shipped as written, comments and all, so its longest notes stand here instead, each under the tag left in its place.)
+//  (The others stand under "stylesheet notes" further down: the demo guide names a line of this file by its number,
+//  docs/frontier/PLAY-DEMO*.md → uprightFence, so the lines above it keep their count.)
+// [fix-360h]
+//   (fix-360h, Q-BHG-1 (a): on a 360 px high phone — 740x360 — the sheet begins at 155 px (JA 153) and a TWO-line race line
+//   under the 29 px header ended at 156: 1–3 px into the sheet, over its handle. Here the header is 4 px shorter — the Show
+//   button 20 px high, the padding 2 px — so the line ends at 152. Q-VP495-1 (a): the pre-join win rule (goalhud.mjs
+//   pickLine) was 3 lines in EN over the nation banners (30 px of them showed, 40 needed): here a size smaller and at most
+//   two lines)
+/** (fix-phone-goal-card-cut-1222) The "more below" strip's height at a capped goal card's foot, px (above the stylesheet that names it: bundled, a later `const` reads as undefined there). */
+export const MORE_STRIP = 16;
 const CSS = `
 #demo-upright{display:none}
-/* (fix-flp66, owner Q-FLP66-1 (a)) the castle-only nation's picker line (goalhud.mjs castlePick): the long line upright,
-   the short one (castleOnlyPickSide) on a phone held sideways, where the line is clamped to two lines */
+/* (fix-flp66, owner Q-FLP66-1 (a)) the castle-only nation's picker line (goalhud.mjs castlePick): the long line upright, the short one (castleOnlyPickSide) on a phone held sideways, where the line is clamped to two lines */
 .dg-castle-only>.dg-co-side{display:none}
 @media ${SIDEWAYS}{body:not(.dpl-sideways-ok) #demo-upright{display:flex}}
 #demo-upright{position:fixed;inset:0;z-index:1000;align-items:center;justify-content:center;padding:16px;background:#12261f;color:#f3ead2;font:var(--t3)/1.45 var(--ui);text-align:center}
@@ -155,11 +166,7 @@ body.dpl-sideways-ok .nc-what .nc-pitch{font-size:12px;line-height:1.3;display:-
 body.dpl-sideways-ok .nc-what .nc-pitch:has(+ .nc-bonus){display:none}
 body.dpl-sideways-ok .nc-go .nc-btn{min-height:44px;padding-top:4px;padding-bottom:4px}
 body.dpl-sideways-ok .dg-castle-only>.dg-co-full{display:none}body.dpl-sideways-ok .dg-castle-only>.dg-co-side{display:inline}
-/* (typography-2, owner Q-TP-2: (a) "banners down" if S4 still passes, else (b). The leaders' portraits stood 6–10 px over
-   the win rule's last line, and the white names lay on the portraits' light art — 1.3–2.8:1. With the banners 9 px lower
-   alone, English (a three-line rule at 667x375) left 36 px of banner above the confirm line: S4 (≥ 40) failed, so (b):
-   the rule is two lines sideways (a tap shows it whole, below; the goal card has it whole after Join) and the banners
-   stand under its last line. Each name has a dark plate of its own) */
+/* typography-2: stylesheet notes */
 body.dpl-sideways-ok #panel .dg-pickline{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 body.dpl-sideways-ok .banners{padding-top:18px}
 body.dpl-sideways-ok .bn-name{position:relative;z-index:1;justify-self:center;margin:0 -4px;padding:0 4px;border-radius:4px;background:rgba(10,24,20,.86);text-shadow:none}
@@ -167,11 +174,7 @@ body.dpl-sideways-ok .bn-name{position:relative;z-index:1;justify-self:center;ma
 body.dpl-sideways-ok .bn-hex .leader-hex{width:36px;height:36px}
 }
 @media ${SIDE_SHEET}{
-/* (fix-loop48, loop-play48 BREAK-1: sideways — 667x375 — the goal card stood at the portrait phone's top, 150 px, and the
-   resting sheet begins at 170 px: the sheet covered the header's lower half and the whole race line, the one line #429
-   keeps on screen with the card folded. Sideways the card stands in the map's strip between the top row (search, the demo
-   tag) and the sheet: right of the map buttons' column, its header one compact row, the race line
-   under it. goalhud.mjs fit() lifts it if a long race line would still reach the sheet (SIDE_TOP_MIN) */
+/* fix-loop48: stylesheet notes */
 body.dpl-sideways-ok #demo-goal{top:${SIDE_TOP}px;left:58px;width:calc(100vw - 153px);max-width:calc(100vw - 153px)}
 }
 /* (fix-432b, verify-pr432 HOLD: the rules above were for every phone held sideways; 844x390, 852x393, 896x414 have the
@@ -212,11 +215,7 @@ body.dpl-sideways-ok #demo-goal:is(.dpl-full-head *) header,body.dpl-sideways-ok
 body.dpl-sideways-ok #demo-goal:is(.dpl-full-head *) header>span,body.dpl-sideways-ok #demo-goal:has(:focus-visible) header>span{white-space:normal;overflow:visible}
 body.dpl-sideways-ok :is(#panel .dg-pickline,.nc-what .nc-pitch,#demo-goal .dg-race,#demo-goal header>span){cursor:pointer}
 }
-/* (typography-2, owner Q-TP-4 (a) with Q-VTP-2 (b), 12-05: 320 px wide — a 1280 px window at 400 % — with the sheet open
-   (half or full), the folded card's three-column header ran under the sheet: "Council 0/2" and the title's last line were
-   hidden. While the sheet is open the folded card is its one-line pill and its Show button (one line, never broken
-   inside the word: 「ひら/く」); the title comes back with the sheet down or the card shown. A tap on the pill shows the
-   card, as Show does (the whole pill and the rule are in it)) */
+/* typography-2 #2: stylesheet notes */
 @media ${UPRIGHT_SMALL}{
 #demo-goal.dg-auto-fold header>span:not(.dg-pill){display:none}
 #demo-goal.dg-auto-fold header .dg-pill{margin-left:0;flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -243,11 +242,7 @@ body:has(#panel:is([data-sheet="half"],[data-sheet="full"])) #demo-goal.folded .
 #demo-goal.dg-high:not(.folded){width:calc(100vw - 153px)}
 body:has(#panel) #demo-goal.dg-high.folded:not(.dg-off) .dg-race{display:block;padding:1px 8px;font-size:11px;line-height:1.25}
 }
-/* (fix-360h, Q-BHG-1 (a): on a 360 px high phone — 740x360 — the sheet begins at 155 px (JA 153) and a TWO-line race line
-   under the 29 px header ended at 156: 1–3 px into the sheet, over its handle. Here the header is 4 px shorter — the Show
-   button 20 px high, the padding 2 px — so the line ends at 152. Q-VP495-1 (a): the pre-join win rule (goalhud.mjs
-   pickLine) was 3 lines in EN over the nation banners (30 px of them showed, 40 needed): here a size smaller and at most
-   two lines) */
+/* fix-360h: stylesheet notes */
 @media ${SIDE_SHORT}{
 body.dpl-sideways-ok #demo-goal header{padding-top:2px;padding-bottom:2px}
 body.dpl-sideways-ok #demo-goal header button{min-height:20px}
@@ -271,10 +266,15 @@ body.dpl-pick .hand,body.dpl-pick .hand-pop,body.dpl-pick #demo-goal{visibility:
 .hand-pop .dpl-castles button.dpl-fold[aria-expanded="true"]{margin-bottom:4px}
 .hand-pop .dpl-castles li button{flex:none;min-height:44px;padding:4px 12px;border-radius:8px;border:0;background:#c9a24a;color:#1a1408;font:inherit;font-weight:700;cursor:pointer;touch-action:manipulation}
 #demo-goal.dpl-cap:not(.folded){max-height:var(--dpl-cap)!important}
+/* fix-phone-goal-card-cut-1222 / fix-goal-card-wide-cut-1223: stylesheet notes (dpl-snap: upright; dpl-fit, dpl-more / dpl-fin: sideways and wide, the same strip) */#demo-goal.dpl-fit:not(.folded){max-height:var(--dpl-fit)!important}#demo-goal.dpl-more:not(.folded){scroll-padding-bottom:${MORE_STRIP + 4}px}#demo-goal.dpl-more.dpl-fin:not(.folded)::after{content:"";background:none;box-shadow:none}
+#demo-goal.dpl-cap.dpl-snap:not(.folded){scroll-padding-bottom:${MORE_STRIP + 4}px}
+#demo-goal.dpl-more:not(.folded)::after,
+#demo-goal.dpl-cap.dpl-snap:not(.folded)::after{content:"\\25BE";position:sticky;bottom:0;z-index:1;display:block;box-sizing:border-box;height:${MORE_STRIP}px;padding-top:3px;font-size:14px;line-height:${MORE_STRIP - 5}px;text-align:center;color:#c9a24a;background:linear-gradient(to bottom,rgba(18,38,34,0),rgb(18,38,34) 1px);box-shadow:0 2px 0 rgb(18,38,34);border-radius:0 0 9px 9px;pointer-events:none}
+#demo-goal.dpl-cap.dpl-snap.dpl-end:not(.folded)::after{content:"";background:none;box-shadow:none}
 #feed[data-dpl-hold]{visibility:hidden!important}
 #panel.dpl-band #panel-body{margin-top:var(--dpl-band)}
 #panel.dpl-band{scroll-padding-top:calc(var(--target, 44px) + var(--dpl-band))}
-#panel.dpl-band .sheet-handle::after{content:"";position:absolute;left:0;right:0;top:100%;height:var(--dpl-band);background:#19352f;box-shadow:0 1px 0 rgba(240,212,138,.25)}
+#panel.dpl-band .sheet-handle::after{content:"";position:absolute;left:0;right:0;top:100%;height:var(--dpl-band);background:#19352f;box-shadow:0 1px 0 rgba(240,212,138,.25)}/* p2-w4-console-noise-cleanup (on this line: the demo guide cites lines of this file): an open sheet's handle ends short of the close button (frontier.css, the end); the band under a two-line title still spans the sheet */#panel.dpl-band[data-drawer="open"] .sheet-handle::after{right:calc(-1 * (var(--target, 44px) + 12px))}
 #dpl-held{position:fixed;left:8px;right:8px;z-index:41;display:flex;align-items:center;gap:8px;padding:6px 8px;background:rgba(18,38,34,.94);color:#f3ead2;border:1px solid #c9a24a;border-radius:10px;font:var(--t2)/1.3 var(--ui)}
 #dpl-held p{margin:0;flex:1;min-width:0}
 #dpl-held button{flex:none;min-width:44px;min-height:44px;border-radius:8px;border:1px solid rgba(243,234,210,.45);background:none;color:inherit;font:inherit;cursor:pointer}
@@ -481,6 +481,53 @@ export function sideWideRoom(card, doc = globalThis.document) {
   const boxes = [...doc.querySelectorAll('.map-tools > *, #minimap, .minimap, #tabs')].filter(shown).map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0).map(r => ({ l: r.left, t: r.top, r: r.right }));
   return wideRoom(parseFloat(getComputedStyle(card).top) || c.top, c.left, c.right, boxes, globalThis.innerHeight);
 }
+/** (fix-demo-sideways-goal-card-overlap-1223) The narrowest the card is made beside an open sheet, and the lowest it is kept (its header), px. */
+export const WIDE_MIN_W = 180, WIDE_MIN_H = 40;
+/**
+ * (fix-demo-sideways-goal-card-overlap-1223) The card's room on a phone held sideways with the wide layout, among what stands
+ * in its place: `c` {l, t, r} the card at its own width, `boxes` {l, t, r, b} — the strip of marks, the village/host bar and
+ * its cards, an open sheet. A box beside the card's first rows (it begins above `c.t + minH` and ends
+ * under `c.t`) ends the card 6 px left of it, or sends it away when less than `minW` is left; the first box under the card
+ * ends it 8 px above (wideRoom's rule), and under `minH` of room the card is away too. Pure.
+ * → { off, w (the card's width when it is narrowed, else 0), room }
+ */
+export const wideClear = (c, boxes, vh, minW = WIDE_MIN_W, minH = WIDE_MIN_H) => {
+  let r = c.r;
+  for (const b of boxes) if (b.t < c.t + minH && b.b > c.t && b.l < r && b.r > c.l) r = Math.min(r, b.l - 6);
+  if (r - c.l < minW) return { off: true, w: 0, room: 0 };
+  const room = Math.floor(Math.min(vh, ...boxes.filter(b => b.t >= c.t + minH && b.l < r && b.r > c.l).map(b => b.t)) - c.t - 8);
+  return { off: room < minH, w: r < c.r ? Math.floor(r - c.l) : 0, room };
+};
+/** What wideClear keeps the card clear of (sideWideFit adds an open sheet; the map's own controls stay sideWideRoom's, for a card opened by hand). */
+export const WIDE_CLEAR = '#tabs, .hand, .hand-pop';
+/**
+ * (fix-demo-sideways-goal-card-overlap-1223) wideClear over the page, for goalhud.mjs fit(): on 812x375 / 844x390 / 896x414
+ * the strip of marks stood 6–7 px over the card's foot, and with More open the bar and the sheet lay over the card. The card
+ * is measured at its own width (an earlier narrowing taken off, a card that was away brought back and lifted first), then
+ * narrowed (inline max-width) or left. `mh`: fit()'s max-height — a card opened by hand (its sideWideRoom), '' at rest (the
+ * stylesheet's cap, WIDE_CAP_LESS): never more than the room, never less than the race line. → { off: the card is away (fit(): dg-off), mh }
+ */
+export function sideWideFit(card, doc = globalThis.document, mh = '') {
+  if (card.style.maxWidth) card.style.maxWidth = '';
+  if (card.classList.contains('dg-off')) { card.classList.remove('dg-off'); sideLift(card, doc); }
+  const c = card.getBoundingClientRect(), vh = globalThis.innerHeight, panel = doc.getElementById('panel');
+  const els = [...doc.querySelectorAll(WIDE_CLEAR), ...(panel?.dataset?.drawer === 'open' ? [panel] : [])];
+  const boxes = els.filter(shown).map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0).map(r => ({ l: r.left, t: r.top, r: r.right, b: r.bottom }));
+  const fit = wideClear({ l: c.left, t: parseFloat(getComputedStyle(card).top) || c.top, r: c.right }, boxes, vh);
+  if (fit.off) return { off: true, mh };
+  if (fit.w) card.style.maxWidth = `${fit.w}px`;
+  // (Q-LP46-1 (a): the race line is never cut — measured after the narrowing, which wraps it; no room for it whole: away)
+  const race = card.querySelector('.dg-race') ?? card.querySelector('.dg-reopen');
+  const need = race?.getClientRects?.().length ? Math.ceil(race.getBoundingClientRect().bottom - card.getBoundingClientRect().top + 2) : 0;
+  if (need > fit.room) { if (fit.w) card.style.maxWidth = ''; return { off: true, mh }; }
+  const cap = parseFloat(mh) || vh - WIDE_CAP_LESS;
+  const room = Math.min(fit.room, cap);
+  if (room === cap && (mh || !fit.w)) return { off: false, mh };
+  // (the card at rest — its header and first rows, "Show" opens the rest —, shortened or narrowed here, ends under a whole
+  //  row of them, 2 px clear, not through the next one; a card opened by hand has snapWide's strip)
+  const whole = mh ? 0 : wholeFootIn(card, room - 2);
+  return { off: false, mh: `${Math.max(need, whole >= WIDE_MIN_H ? Math.ceil(whole) + 2 : room)}px` };
+}
 /**
  * (fix-432b) The card's top on a sideways phone with the wide layout: SIDE_TOP, or under the lowest of the top row's
  * controls above it (`boxes` {l, t, r, b}: "Start over", the dial, the lens row — it stands lower on a taller phone:
@@ -599,6 +646,131 @@ function drawerBand(doc, px) {
  * never cutting the race line (`raceFoot`: its foot in the card + 2; fix-loop48's sideTop lifts the card for it). Pure.
  */
 export const sideCardCap = (cap, raceFoot, room) => Math.max(raceFoot, Math.min(cap, Math.floor(room - 2)));
+// stylesheet notes (fix-phone-goal-card-cut-1222: moved out of the shipped stylesheet string, see above it)
+// [typography-2]
+//   (typography-2, owner Q-TP-2: (a) "banners down" if S4 still passes, else (b). The leaders' portraits stood 6–10 px over
+//   the win rule's last line, and the white names lay on the portraits' light art — 1.3–2.8:1. With the banners 9 px lower
+//   alone, English (a three-line rule at 667x375) left 36 px of banner above the confirm line: S4 (≥ 40) failed, so (b):
+//   the rule is two lines sideways (a tap shows it whole, below; the goal card has it whole after Join) and the banners
+//   stand under its last line. Each name has a dark plate of its own)
+// [fix-loop48]
+//   (fix-loop48, loop-play48 BREAK-1: sideways — 667x375 — the goal card stood at the portrait phone's top, 150 px, and the
+//   resting sheet begins at 170 px: the sheet covered the header's lower half and the whole race line, the one line #429
+//   keeps on screen with the card folded. Sideways the card stands in the map's strip between the top row (search, the demo
+//   tag) and the sheet: right of the map buttons' column, its header one compact row, the race line
+//   under it. goalhud.mjs fit() lifts it if a long race line would still reach the sheet (SIDE_TOP_MIN)
+// [typography-2 #2]
+//   (typography-2, owner Q-TP-4 (a) with Q-VTP-2 (b), 12-05: 320 px wide — a 1280 px window at 400 % — with the sheet open
+//   (half or full), the folded card's three-column header ran under the sheet: "Council 0/2" and the title's last line were
+//   hidden. While the sheet is open the folded card is its one-line pill and its Show button (one line, never broken
+//   inside the word: 「ひら/く」); the title comes back with the sheet down or the card shown. A tap on the pill shows the
+//   card, as Show does (the whole pill and the rule are in it))
+// [fix-phone-goal-card-cut-1222]
+//   (fix-phone-goal-card-cut-1222, verify-pr858: the open card on an upright phone ended in the middle of its rules' paragraph —
+//   390x844: "…the flag castles, science, the great" hard against its lower edge, the sentence going on under it. The card is a
+//   scroll box (its rules run to ~2,800 px), so it cannot show them all: its cap now ends just under a WHOLE line (snapCap), and
+//   a strip at its foot — the card's own colour, solid under a 1-px fade, 1 px under the line (the next line's ink begins lower, also in a 17.5-px line — 360x640 JA: nothing of it
+//   shows at rest), with a small "more below" mark — says that it scrolls. Lines that pass under it while scrolling go under
+//   the strip instead of being sliced at the border; at the end of the card the mark is gone and the strip is plain room
+//   under the last line. Taps go through it. Its 2-px shadow of the same colour closes the half pixel a sticky box can stand
+//   above the card's edge (390x844 @2x JA: the next line's ink showed in that sliver).)
+/**
+ * (fix-phone-goal-card-cut-1222) The foot of the last WHOLE line above `limit`: `rects` [{t, b}] are a block's line and
+ * inline boxes. A box that `limit` cuts (t < limit < b) is not whole, nor is any box on its line (one that shares more than
+ * half its height with it: a word beside a taller mark). 0: none. Pure.
+ */
+export const wholeFoot = (rects, limit) => {
+  const cut = rects.filter(r => r.b > limit && r.t < limit);
+  const beside = r => cut.some(c => Math.min(r.b, c.b) - Math.max(r.t, c.t) > (r.b - r.t) / 2);
+  return rects.filter(r => r.b <= limit && r.b > r.t && !beside(r)).reduce((a, r) => Math.max(a, r.b), 0);
+};
+/**
+ * (fix-phone-goal-card-cut-1222) The open card's max-height on an upright phone when its content does not fit in `cap`: it
+ * ends `strip` px (the "more below" strip) + 1 px under `whole`, the foot of the last whole line that leaves that room
+ * (px from the card's top edge, its 1-px border counted) — never more than `cap`, never less than `floor` (the race line). `whole` 0
+ * (no such line): `cap` as it was. Pure.
+ */
+export const snapCap = (cap, floor, whole, strip = MORE_STRIP) => (whole > 0 ? Math.max(floor, Math.min(cap, Math.ceil(whole) + 1 + strip + 1)) : cap);
+/** (fix-phone-goal-card-cut-1222) How far down a snapped card's lines may reach under `cap` (px from its top edge): above the strip, 1 px clear, the border. Pure. */
+export const snapLimit = (cap, strip = MORE_STRIP) => cap - 1 - strip - 1;
+const FLOW = new Set(['block', 'list-item', 'flow-root']);
+/**
+ * (fix-phone-goal-card-cut-1222) wholeFoot over the card: the foot (px from the card's top edge, as with the card scrolled to
+ * its top) of the lowest whole line or whole box that ends at or above `limit`. Only the blocks `limit` passes through are
+ * opened: a block of blocks is walked, a block of text is read by its line boxes, anything else (a row of chips, a flex row,
+ * a table) is whole or not at all. The sticky header and race line are passed over (the cap's floor keeps them).
+ */
+export function wholeFootIn(card, limit) {
+  const y0 = card.getBoundingClientRect().top - card.scrollTop, view = card.ownerDocument?.defaultView ?? globalThis;
+  let best = 0;
+  const visit = el => {
+    for (const e of el.children) {
+      if (!e.getClientRects().length) continue;
+      const cs = view.getComputedStyle(e);
+      if (cs.position !== 'static' && cs.position !== 'relative') continue;
+      const r = e.getBoundingClientRect(), t = r.top - y0, b = r.bottom - y0;
+      if (b <= limit) { best = Math.max(best, b); continue; }
+      if (t >= limit || !FLOW.has(cs.display)) continue;
+      const text = [...e.childNodes].some(n => n.nodeType === 3 && n.nodeValue.trim());
+      if (!text && e.children.length && [...e.children].every(k => { const d = view.getComputedStyle(k).display; return !d.startsWith('inline') && d !== 'contents'; })) { visit(e); continue; }
+      const range = card.ownerDocument.createRange(); range.selectNodeContents(e);
+      best = Math.max(best, wholeFoot([...range.getClientRects()].map(x => ({ t: x.top - y0, b: x.bottom - y0 })), limit));
+    }
+  };
+  visit(card);
+  return best;
+}
+const snapWatched = new WeakSet();
+/** (fix-phone-goal-card-cut-1222) Whether the card is scrolled to its end (2 px of slack): the strip's mark goes. */
+const atEnd = card => card.scrollTop + card.clientHeight >= card.scrollHeight - 2;
+/**
+ * (fix-phone-goal-card-cut-1222) The upright phone's open card, capped at `cap`: when its content is taller, the cap is
+ * snapped to a whole line (snapCap) and the card takes `dpl-snap` (the strip; `dpl-end` at its end). → the cap to set.
+ */
+function snapCard(card, cap, floor, k = 'dpl-snap', e = 'dpl-end', had = card.classList.contains('dpl-cap') && card.classList.contains(k)) {
+  // (the strip is part of scrollHeight while it stands: the content's own height is read without it)
+  const over = card.scrollHeight - (had ? MORE_STRIP : 0) > cap - 2;
+  const whole = over ? wholeFootIn(card, snapLimit(cap)) : 0;
+  card.classList.toggle(k, whole > 0);
+  if (!(whole > 0)) {
+    card.classList.remove(e);
+    // (no room for a line above a strip — 320x568: a 90-px card, its header two lines: it ends under its last whole box
+    //  without one, 3 px clear, instead of on the next line's top. Under the 90-px floor if need be, never the race line's)
+    const bare = over ? wholeFootIn(card, cap - 3) : 0;
+    return bare > 0 ? Math.max(floor > 90 ? floor : 0, Math.min(cap, Math.ceil(bare) + 3)) : cap;
+  }
+  if (!snapWatched.has(card)) { snapWatched.add(card); card.addEventListener('scroll', () => card.classList.toggle(card.classList.contains('dpl-more') ? 'dpl-fin' : 'dpl-end', atEnd(card)), { passive: true }); }
+  card.classList.toggle(e, had && atEnd(card));
+  return snapCap(cap, floor, whole);
+}
+/** (fix-goal-card-wide-cut-1223) The stylesheet's cap of an open card that has no max-height of its own on a phone held
+ *  sideways with the wide layout (goalhud.mjs: `#demo-goal{…max-height:calc(100vh - 260px)…}`): 100vh less this, px. */
+export const WIDE_CAP_LESS = 260;
+/**
+ * (fix-goal-card-wide-cut-1223, follow-up to #864) The same whole-line ending and "more below" strip for the open card where
+ * an upright phone's rule (placeNotices → snapCard) does not reach — main cut a row or a line there too (844x390: the "Great Work
+ * 0%" row; 667x375: "Castles 0/3"; 1280x800: the first rule's paragraph). The cap that stands is read, never written:
+ *   - a wide screen (a desktop; a phone held sideways with the wide layout): goalhud.mjs fit()'s max-height, set before it
+ *     calls placeNotices (on that phone, while its card is not opened by hand, the stylesheet's: WIDE_CAP_LESS);
+ *   - a phone held sideways with the sheet layout: placeNotices' `--dpl-cap`.
+ * The snapped height is `--dpl-fit` (class `dpl-fit`: its rule stands over both caps), and the card takes `dpl-more` (the
+ * strip; `dpl-fin` at its end) — never `dpl-snap`, the upright phone's. Never taller than the cap, never under the header
+ * and the race line. An upright phone, a folded card, a card that fits, a card without a cap: nothing of it is left.
+ */
+export function snapWide(card, doc = globalThis.document) {
+  if (!card?.classList || !card.querySelector || !card.style?.setProperty) return;
+  const cap = card.classList.contains('folded') ? 0
+    : !narrow() ? parseFloat(card.style.maxHeight) || (sideWide(doc) ? (doc.defaultView?.innerHeight ?? 0) - WIDE_CAP_LESS : 0)
+      : card.classList.contains('dpl-cap') && sideSheet(doc) ? parseFloat(card.style.getPropertyValue('--dpl-cap')) : 0;
+  let v = 0;
+  if (cap > 0) {
+    const s = card.querySelector('.dg-race') ?? card.querySelector('.dg-reopen') ?? card.querySelector('header');
+    v = snapCard(card, cap, s?.getClientRects?.().length ? Math.ceil(s.getBoundingClientRect().bottom - card.getBoundingClientRect().top + 2) : 0, 'dpl-more', 'dpl-fin', card.classList.contains('dpl-more'));
+  } else card.classList.remove('dpl-more', 'dpl-fin');
+  const fit = v > 0 && v < cap ? `${v}px` : '';
+  if (card.style.getPropertyValue('--dpl-fit') !== fit) { if (fit) card.style.setProperty('--dpl-fit', fit); else card.style.removeProperty('--dpl-fit'); }
+  card.classList.toggle('dpl-fit', !!fit);
+}
 /** (fix-landscape-notice) A phone held sideways with the sheet layout (SIDE_SHEET), after "Continue sideways anyway". */
 export const sideSheet = (doc = globalThis.document) => !!globalThis.matchMedia?.(SIDE_SHEET).matches && !!doc.body?.classList.contains('dpl-sideways-ok');
 /**
@@ -608,12 +780,53 @@ export const sideSheet = (doc = globalThis.document) => !!globalThis.matchMedia?
 export function buildPickShort(doc = globalThis.document) {
   return (doc.defaultView?.innerHeight ?? 900) <= 500 && !!doc.querySelector?.('#hand-pop[data-pick="build"]:not([hidden])');
 }
+/**
+ * (lane6-notices, 2026-12-26) Where the notices stand on a wide screen. 'corner': just above the goal card (the corner HUD,
+ * owner r0ze 2026-12-18), while the room between the top bar and the card holds the first notice whole. Else 'top': the
+ * right column under the top bar — the rule and the place the live page has for this (hud/livehud.mjs feedSpot, LI-6; the
+ * demo does not load that file). With the village bar and a sheet open the card begins right under the bar, and the
+ * notices above it were drawn behind the bar and past the screen's top: from 1280x800 to 1920x1080 a player saw 20-40 % of
+ * one notice and nothing of a second — also of "an enemy host is on its way to your castle".
+ * `cardTop` the card's top, `under` the top bar's foot, `first` the first notice's height, `whole` the column's, `across`
+ * the feet of what stands across the right column's head (a milestone's line, an error line, the dial of a narrow window),
+ * `keys` the top of what stands under it (the map's keys, an online room's card, a wide card of the bar). A column taller
+ * than its place scrolls inside (`cap`, 0: none). `row` (lane6-corner): the foot of the row at the head of the corner, headRow. Pure.
+ */
+export const WIDE_NOTICE = 72;
+/**
+ * (lane6-corner, 2026-12-26) The foot of the row with "Search the map" and "Start over", at the head of the left column (`#hud-tl`), screen px; 0 without one.
+ * On a wide screen the goal card and the notices stand under it: at nine of thirteen window sizes the folded card lay on both buttons, at two more a notice.
+ * With the search open: under its hits. `right`: only what begins left of it.
+ */
+export const headRow = (doc, right = 372) => Math.max(0, ...[...(doc.querySelectorAll?.('#hud-tl .search-row > *') ?? [])].filter(shown).map(e => e.getBoundingClientRect())
+  .filter(r => r.width > 0 && r.height > 0 && r.left < right).map(r => Math.ceil(r.bottom)));
+export function wideNotices({ cardTop, under, row = 0, first, whole, across = [], keys }) {
+  const room = Math.floor(cardTop - Math.max(under, row) - 16), top = Math.ceil(Math.max(under + 12, ...across.map(b => b + 8))), right = Math.floor(keys - 8 - top);
+  const cap = r => (whole > r ? Math.max(40, r) : 0);
+  if (room >= Math.max(WIDE_NOTICE, first) || room >= right) return { spot: 'corner', top: 0, cap: cap(room) };
+  return { spot: 'top', top, cap: cap(right) };
+}
+/** The page's side of it: what is measured for `wideNotices`, or null without a notice or a window. */
+function wideSpot(doc, feed, cardTop) {
+  const win = doc.defaultView, vw = win?.innerWidth, vh = win?.innerHeight;
+  const list = [...(feed.children ?? [])].filter(e => shown(e) && !e.classList?.contains('leaving'));
+  if (!vw || !vh || !list.length) return null;
+  const boxes = sel => [...doc.querySelectorAll(sel)].filter(shown).map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
+  const w = feed.getBoundingClientRect().width, l = vw - 12 - w, r = vw - 12, meets = b => b.right > l && b.left < r;
+  const under = Math.max(0, ...boxes('.topbar').map(b => b.bottom));
+  return wideNotices({
+    cardTop, under, row: headRow(doc, 12 + w), first: list[0].getBoundingClientRect().height, whole: feed.scrollHeight,
+    across: boxes('#mile-banner, #stale-banner, #error-line, .dial').filter(b => meets(b) && b.top < vh / 3).map(b => b.bottom),
+    keys: Math.min(vh, ...boxes('.lenses, .map-tools, .minimap, #war-next, #wylls-online.play, #hand-pop[data-mode="card"]').filter(b => meets(b) && b.top > under + 40).map(b => b.top)),
+  });
+}
 export function placeNotices(card, doc = globalThis.document) {
   const st = started, feed = doc.getElementById('feed');
   if (!feed || !st) return;
   play?.lineToasts(doc);   // (phone-play, Q-LP89-1 (a): a notice during play is one line — before anything below reads its height)
   const choice = st.choice.notices;
   if (!narrow()) {
+    snapWide(card, doc);   // (fix-goal-card-wide-cut-1223: before the notices read the card's top)
     // (fix-432b: a phone held sideways with the wide layout — the card in the map's strip, SIDE_WIDE — the notices, at the
     //  top right, lay over the card's right half: its Show button and the race line's end. They begin under the card there,
     //  lifted back over it only when they would pass the screen's foot)
@@ -624,13 +837,17 @@ export function placeNotices(card, doc = globalThis.document) {
       drawerBand(doc, 0);
       const viewH = doc.defaultView?.innerHeight ?? 0;
       const cr = card.getClientRects?.().length ? card.getBoundingClientRect() : null;
-      const bottom = cr && cr.height > 0 && viewH ? Math.max(8, Math.ceil(viewH - cr.top + 8)) : 0;
-      feed.style.top = 'auto';
-      feed.style.right = 'auto';
-      feed.style.left = '12px';
-      feed.style.bottom = bottom ? `${bottom}px` : '';
+      // (lane6-corner: the card is away for want of room, goalhud.mjs fit — the notices take its place, above what stands below)
+      const gap = cr || !card.classList.contains('dg-off') ? NaN : parseFloat(card.style.getPropertyValue('--dg-corner-bottom'));
+      const edge = cr && cr.height > 0 ? cr.top : viewH - gap + 8, bottom = viewH && Number.isFinite(edge) ? Math.max(8, Math.ceil(viewH - edge + 8)) : 0;
+      // (lane6-notices: no room there for one notice, under the top bar at the right: wideNotices)
+      const at = bottom ? wideSpot(doc, feed, edge) : null, top = at?.spot === 'top';
+      feed.style.top = top ? `${at.top}px` : 'auto';
+      feed.style.right = top ? '12px' : 'auto';
+      feed.style.left = top ? 'auto' : '12px';
+      feed.style.bottom = top ? 'auto' : bottom ? `${bottom}px` : '';
       if (feed.style.marginTop) feed.style.marginTop = '';
-      capFeed(feed, 0);
+      capFeed(feed, at?.cap ?? 0);
       if (feed.style.zIndex) feed.style.zIndex = '';
       card.classList.remove('dpl-cap'); holdNotices(feed, buildPickShort(doc)); return;
     }
@@ -684,10 +901,17 @@ export function placeNotices(card, doc = globalThis.document) {
     //  resting sheet's top — 667x375: card 98–188, sheet 168 — and its rows ran out under the sheet. It ends above the sheet
     //  there, as fix-loop48 keeps its race line: sideCardCap)
     const sr = side ? card.querySelector?.('.dg-race') ?? card.querySelector?.('.dg-reopen') : null;
+    // (fix-phone-goal-card-cut-1222: upright, the cap ends under a whole line and the card says that it scrolls — snapCard.
+    //  A phone held sideways keeps its own rule above; its strip is snapWide's, just below: dpl-more)
+    //  (read before the cap is set: one layout a pass, and the card's scroll is not clamped by a cap set twice)
+    if (!upright) card.classList.remove('dpl-snap', 'dpl-end');
+    const snapped = upright ? snapCard(card, cap, floor) : 0;
     const v = `${side ? sideCardCap(cap, sr?.getClientRects?.().length ? Math.ceil(sr.getBoundingClientRect().bottom - ct + 2) : 0, foot - ct) : cap}px`;
-    if (card.style.getPropertyValue('--dpl-cap') !== v) card.style.setProperty('--dpl-cap', v);
+    const w = snapped ? `${snapped}px` : v;
+    if (card.style.getPropertyValue('--dpl-cap') !== w) card.style.setProperty('--dpl-cap', w);
     card.classList.add('dpl-cap');
   } else card.classList.remove('dpl-cap');
+  snapWide(card, doc);   // (fix-goal-card-wide-cut-1223: sideways with the sheet layout, the cap above ends under a whole line; upright: cleared)
   // (a) a notice that would not fit under the open card folds it (once per notice); the card opens again when the
   // notices are gone, unless the player pressed Show / Fold in between
   if (choice === 'a') {

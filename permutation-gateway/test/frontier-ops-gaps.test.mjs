@@ -1,15 +1,16 @@
 // v1-ops-gaps: the gateway's read-only RPC fallback and URL redaction (G-2), the operator token from a file (G-3)
 // and --data-dir (G-9). Key-free, no network, no listening port: every RPC is an injected fetch / call.
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { PublicKey } from '@solana/web3.js';
-import { DATA_DIR_FILES, FRONTIER_DEFAULTS, loadFrontierConfig, readOperatorTokenFile } from '../src/frontier/config.mjs';
+import { DATA_DIR_FILES, FRONTIER_DEFAULTS, loadFrontierConfig, readOperatorTokenFile, runIdentity } from '../src/frontier/config.mjs';
 import { devnetPlayConfigProblems } from '../src/frontier/devnet-play-act.mjs';
 import { devnetPlayRpc } from '../src/frontier/app.mjs';
-import { relayConnection } from '../src/frontier/server.mjs';
+import { relayConnection, startAgentWallet } from '../src/frontier/server.mjs';
+import { PayerPool } from '../src/frontier/payers.mjs';
 import { fallbackLogger, isReadMethod, readFallbackFetch, readFallbackRpc, redactRpcUrl, rpcFallbackList } from '../src/frontier/rpc-fallback.mjs';
 
 const PROGRAM = new PublicKey(Buffer.alloc(32, 7)).toBase58();
@@ -210,4 +211,55 @@ test('--data-dir / FRONTIER_DATA_DIR (G-9): moves the file defaults; explicit fl
   assert.equal(mixed.inviteSecretFile, `${D}/invite.secret`);
   assert.equal(loadFrontierConfig(BASE, { FRONTIER_DATA_DIR: D }).stateFile, `${D}/relay-state.json`);
   assert.throws(() => loadFrontierConfig([...BASE, '--data-dir', 'relative/dir']), /--data-dir must be an absolute path/);
+});
+
+// launch lane 2: a fee payer that still waits for the outcome of its last send is passed over. Here because this file reads
+// the payer pool already (through server.mjs); the pool's own tests derive keys, so CI leaves them out. No key here: the
+// pool's code runs on names.
+test('the payer pool: a waiting payer is passed over while another funded one is left; one is always named, and never a poor one for a waiting one', () => {
+  const pool = (balances, minLamports = 0) => {
+    const p = Object.create(PayerPool.prototype);
+    Object.assign(p, { keys: balances.map((_, i) => ({ publicKey: { toBase58: () => `P${i}` } })), balances, minLamports });
+    // every payer this draw can name, in order
+    return avoid => { const names = []; let n = 1; for (let i = 0; i < n; i++) { p.randomIndex = k => { n = k; return i; }; names.push(p.draw(avoid).publicKey.toBase58()); } return names; };
+  };
+  const fresh = pool([null, null, null]);
+  for (const none of [undefined, {}, { avoid: null }, { avoid: new Set() }, { avoid: new Set(['someone else']) }]) assert.deepEqual(fresh(none), ['P0', 'P1', 'P2']);
+  assert.deepEqual(fresh({ avoid: new Set(['P0']) }), ['P1', 'P2']);
+  assert.deepEqual(fresh({ avoid: new Set(['P0', 'P2']) }), ['P1']);
+  assert.deepEqual(fresh({ avoid: new Set(['P0', 'P1', 'P2']) }), ['P0', 'P1', 'P2'], 'all wait: one is still named, and the relay answers for it');
+  const mixed = pool([9, 1, 9], 5);   // P1 is below the floor
+  assert.deepEqual(mixed({ avoid: new Set(['P0']) }), ['P2']);
+  assert.deepEqual(mixed({ avoid: new Set(['P0', 'P2']) }), ['P0', 'P2']);
+  assert.deepEqual(pool([1, 1], 5)({ avoid: new Set(['P0']) }), ['P0', 'P1'], 'none is funded: as before');
+});
+
+// A gateway killed inside a write leaves its half-written copy beside the file. For the relay's own state file the start takes
+// it away; the agent wallet has a state file of its own. (Found by the independent check of that repair.)
+test('the agent wallet: once its state file is locked and known as this run\'s, the copies a killed gateway left beside it go; a start refused before that takes nothing', t => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'agent-state-')), at = f => path.join(dir, f), FILE = 'agent-wallet.json';
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // (no key is read: every start here ends, at the latest, where the custody key's file is missing)
+  const cfg = { programId: PROGRAM, seasonId: '1', stateFile: at('relay-state.json'), agentCustodyKeyFile: at('missing-custody.key') };
+  const ours = { runIdentity: runIdentity(cfg), agentWallet: { agents: {}, deposits: {}, ownerNonces: {}, depositSends: {} } };
+  const left = [`${FILE}.4242.0123456789abcdef.tmp`, `${FILE}.7.${'f'.repeat(16)}.tmp`], stay = [FILE, `${FILE}.bak`, 'relay-state.json.4242.0123456789abcdef.tmp'];
+  const begin = (state, why, lock = null) => {
+    for (const f of [...left, ...stay]) writeFileSync(at(f), 'x');
+    if (state === null) rmSync(at(FILE)); else writeFileSync(at(FILE), state);
+    if (lock) writeFileSync(at(`${FILE}.lock`), lock);
+    assert.throws(() => startAgentWallet(cfg, {}, { connection: {}, pool: {}, log() {} }), why);
+    if (state !== null) assert.equal(readFileSync(at(FILE), 'utf8'), state);
+    const now = readdirSync(dir).sort(); rmSync(at(`${FILE}.lock`), { force: true });
+    return now;
+  };
+  // a file that is empty, another run's or damaged: whoever repairs it by hand still finds the copies
+  for (const [state, why] of [['', /JSON/], [JSON.stringify({ ...ours, runIdentity: { ...ours.runIdentity, seasonId: '2' } }), /another run/], [JSON.stringify({ ...ours, agentWallet: {} }), /records are invalid/]]) {
+    assert.deepEqual(begin(state, why), [...left, ...stay].sort());
+  }
+  // no file at all: a copy may be the last there is of the agents' balances. (`requireExistingState` here only so that no key is made.)
+  cfg.requireExistingState = true;
+  assert.deepEqual(begin(null, /custody key is missing/), [...left, ...stay].filter(f => f !== FILE).sort());
+  // a gateway that runs is using the file: the copy may be the one it is writing
+  assert.deepEqual(begin(JSON.stringify(ours), /in use by process/, `${process.ppid}\n`), [...left, ...stay, `${FILE}.lock`].sort());
+  assert.deepEqual(begin(JSON.stringify(ours), /custody key is missing/), [...stay].sort());
 });

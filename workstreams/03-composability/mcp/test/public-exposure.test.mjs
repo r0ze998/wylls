@@ -439,7 +439,8 @@ test('E9 settings: the public server and the owner server opt-ins', () => {
   const bin = readFileSync(new URL('../bin/wylls-mcp.mjs', import.meta.url), 'utf8');
   assert.match(bin, /const exposure = ownerExposureSettings\(env\);\nif \(exposure\.error\) \{ console\.error\(exposure\.error\); process\.exit\(2\); \}/);
   const pub = readFileSync(new URL('../bin/wylls-mcp-public.mjs', import.meta.url), 'utf8');
-  assert.match(pub, /await listen\(handler, \{ port: s\.port, host: s\.host \}\)/);
+  // (p1-mcp-world4-public: the pin had gone stale on main since v1-herald-harden added the timeouts' createServer, #814)
+  assert.match(pub, /await listen\(handler, \{ port: s\.port, host: s\.host, createServer: createPublicServer \}\)/);
   assert.doesNotMatch(pub.replace(/\/\/.*$/gm, ''), /WYLLS_MCP_TEST_AS|\bAuth\b|JsonStore|\bGame\b|relay/i, 'no authorization server, store, game or relay in the public server (code, not comments)');
 });
 

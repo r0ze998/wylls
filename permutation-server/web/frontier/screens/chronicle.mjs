@@ -22,6 +22,7 @@ import { viewRecord, viewClash, keepTileIn } from '../map/fog.mjs';
 import { current as goalsCurrent, sameWorld } from '../hud/worldgoals.mjs';
 import { techName } from '../hud/research.mjs';
 import { TECHS } from '../flocalplay-research.mjs';
+import { renderDigest } from './digest.mjs';
 
 /** A site by its place name (the name a village there carries), in the page's language. */
 const nameAt = (p, q, site) => placeName(Number(p), Number(q), Number(site))[lang() === 'en' ? 'en' : 'ja'];
@@ -219,7 +220,8 @@ export function readLine(FS) {
   if (s.state === 'stale') return html`<p class="muted read-state" role="status" data-read="stale">${icon('alert')}${L`最新の出来事の記録を読み込めませんでした（${s.code ?? '?'}）。ここに出ているのは前に読めた分です`}</p>`;
   return '';
 }
-export function render(FS) {
+/** `digest` false: without the "recent wars & expansions" digest over the card (the spectator page shows it at its top). */
+export function render(FS, { digest = true } = {}) {
   const all = chronicleRows(FS.chronicle ?? [], FS.isMine ?? (() => false), 60, FS);
   const filter = CHRON_FILTERS.includes(FS.chronFilter) ? FS.chronFilter : 'all';
   const rows = all.filter(r => inChronFilter(r, filter));
@@ -231,7 +233,8 @@ export function render(FS) {
   const turns = [];
   for (const r of rows) { const t = turns[turns.length - 1]; if (t && t.bell === r.bell) t.rows.push(r); else turns.push({ bell: r.bell, rows: [r] }); }
   const first = turns.slice(0, TURNS_SHOWN), rest = turns.slice(TURNS_SHOWN);
-  return html`<section class="vcard chronicle-card" aria-labelledby="chronicle-title" data-filter="${filter}">${cardHead({ id: 'chronicle-title', ic: 'quill', title: L`年代記` })}
+  // (p2-ai-residents-chronicle: who fights whom, what changed hands, who is surging — over the record itself; screens/digest.mjs)
+  return html`${digest ? renderDigest(FS) : ''}<section class="vcard chronicle-card" aria-labelledby="chronicle-title" data-filter="${filter}">${cardHead({ id: 'chronicle-title', ic: 'quill', title: L`年代記` })}
     ${line}${seg}${rows.length ? html`<ol class="chron">${first.map(t => turnBlock(t.bell, t.rows))}</ol>
     ${rest.length ? fold('chron-old', L`それより前の記録（${fmtNum(rest.reduce((a, t) => a + t.rows.length, 0))}）`, html`<ol class="chron">${rest.map(t => turnBlock(t.bell, t.rows))}</ol>`) : ''}`
     : html`<p class="muted">${L`この絞り込みに当たる記録はまだありません`}</p>`}</section>`;

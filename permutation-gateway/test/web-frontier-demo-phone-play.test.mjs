@@ -202,7 +202,9 @@ test('Q-PP-2 (a), owner r0ze 2026-12-11 03:26: a warning with a deadline is one 
   assert.match(lines, /stay: first\.getAttribute\('data-dpl-line'\) === 'stay'/);
   assert.match(lines, /if \(first\.getAttribute\('data-dpl-line'\) !== 'stay'\) lineState\.timer = setTimeout\(/);
   // goalhud marks its warnings `lead` (and closes them at the result: endWarnings, Q-V373-1 (a))
-  assert.match(gh, /demoGoal: a\.kind, lead: WARNING\(a\) \}/);
+  // (lane6: and "all castles held: keep them until the turn is resolved" — no warning, but it may not wait behind one)
+  assert.match(gh, /demoGoal: a\.kind, lead: LEADS\(a\) \}/);
+  assert.match(gh, /const LEADS = a => WARNING\(a\) \|\| a\.kind === 'held';/);
 });
 
 // ------------------------------------------------------------------ Q-PP-3 (a)

@@ -53,6 +53,12 @@ test('LP75-1: the free map for the fan counts the goal card and the wait panel d
   assert.equal(fanRoom(page({ sampleTag: box(66, 120, 54, 337) })).top, 120, 'a taller tag lowers the top');
 });
 
+test('a drawer in the left corner (the corner HUD, 2026-12-18) counts for the fan and for the card above the bar: both keep right of it', async () => {
+  const { fanRoom, cardRoom } = await room(), ins = { top: 58, right: 0, bottom: 232, left: 532 };   // hud/insets.mjs at 1440x900: "More" open, the village in hand
+  assert.deepEqual(fanRoom(page({ wait: null }), ins), { left: 532, top: 100, right: 1440, bottom: 668 });
+  assert.deepEqual(cardRoom(page({ wait: null }), { top: 427, bottom: 668 }, {}, ins), { left: 532, right: 1440 });
+});
+
 test('LP75-1: the village where loop-play75 had it (x 500) does not fit any more; the spot does, and the pan keeps the zoom', async () => {
   const { fanRoom, fanFits, fanSpot, panToSpot } = await room();
   const r = fanRoom(page());

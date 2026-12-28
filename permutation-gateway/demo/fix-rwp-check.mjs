@@ -82,7 +82,7 @@ for (const run of opt.runs.split(',')) {
   const banner = page.locator('#demo-council');
   const shown = await banner.waitFor({ state: 'visible', timeout: 5_000 }).then(() => true, () => false);
   const btxt = shown ? (await banner.innerText()).replace(/\s+/g, ' ') : '';
-  check(shown && (JA ? btxt.includes('世界会議：あなたの国が選ばれました（1/2）') && btxt.includes('あと1回続けて選ばれると勝ちです。') : btxt.includes('World council: your nation chosen (1/2)') && btxt.includes('Chosen once more in a row, and you win.')), `C1 the council banner: "${btxt}"`);
+  check(shown && (JA ? btxt.includes('世界会議：あなたの国が選ばれました（1/2）') && /次の会議（ターン \d+）でもう1回選ばれると勝ちです。/.test(btxt) : btxt.includes('World council: your nation chosen (1/2)') && /Chosen once more at the next council \(turn \d+\), you win\./.test(btxt)), `C1 the council banner: "${btxt}"`);
   check(await banner.getAttribute('role') === 'status' && await banner.getAttribute('aria-live') === 'polite', 'C1 a polite status');
   const box1 = await banner.boundingBox();
   check(!!box1 && box1.x >= 0 && box1.x + box1.width <= w + 1 && box1.y >= 0, `C1 inside the screen (${JSON.stringify(box1)})`);

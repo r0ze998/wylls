@@ -25,7 +25,8 @@ export const PACT_CHRON_TEXT = {
     check: (n, p) => `${n} is one step from a win by ${p}`,
     // (ai-stamp-words, owner r0ze 2026-12-16 22:00 Q-LCW-2 (a)) a check whose turns to a win are longer than the war has left
     // (warvisuals.mjs lateToWin, the moment's `late`): the banner's own words and the progress, not "one step from a win"
-    checkLate: (n, p, prog) => `${n} cannot win by ${p} before the war ends${prog ? ` (${prog})` : ''}`,
+    // (r0ze 2026-12-27: "cannot win" only when it is `out` — demowar.mjs outOfReach; else it "came near")
+    checkLate: (n, p, prog) => `${n} cannot win by ${p}${prog ? ` (${prog})` : ''}`,
   },
   ja: {
     path: { territory: '旗城', science: '科学', economy: '大事業', exploration: '未踏マーカー', diplomacy: '評議会' },
@@ -37,7 +38,7 @@ export const PACT_CHRON_TEXT = {
     exiled: n => `${n}が10ターン追放された`,
     near: (n, p) => `${n}が${p}で勝利に近づいた`,
     check: (n, p) => `${n}が${p}で勝利まであと一歩になった`,
-    checkLate: (n, p, prog) => `${n}は${p}では、この戦争のあいだには勝てない${prog ? `（${prog}）` : ''}`,
+    checkLate: (n, p, prog) => `${n}は、${p}の道では勝てない${prog ? `（${prog}）` : ''}`,
   },
 };
 const words = f => inEachLang(() => f(PACT_CHRON_TEXT[lang() === 'en' ? 'en' : 'ja']));
@@ -72,7 +73,7 @@ export function pactEvents(prev, g, threat = []) {
   for (const e of threat ?? []) {
     if (e.kind !== 'near' && e.kind !== 'check') continue;
     out.push({ key: `threat:${e.key}`, bell: e.bell, kind: 'war', pact: e.kind, mine: e.nation === me, ...castleAt(e.nation),
-      words: words(t => (e.kind === 'check' && e.late === true
+      words: words(t => (e.kind === 'check' && e.late === true && e.out !== true ? t.near(nationName(e.nation), t.path[e.path] ?? e.path) : e.kind === 'check' && e.late === true
         ? t.checkLate(nationName(e.nation), t.path[e.path] ?? e.path, WAR_TEXT[t === PACT_CHRON_TEXT.en ? 'en' : 'ja'].prog(e.prog))
         : t[e.kind](nationName(e.nation), t.path[e.path] ?? e.path))) });
   }

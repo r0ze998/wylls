@@ -140,6 +140,7 @@ impl WideFindex {
             self.poisoned = true;
             IngestError::Store(e)
         })?;
+        self.archive.observe_source(src.observed().as_ref());
         let stored = self.archive.append(&got, src.cursor()).map_err(|e| {
             self.poisoned = true;
             IngestError::Store(e.to_string())

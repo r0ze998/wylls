@@ -19,6 +19,10 @@
 //      stack: the left column, the village bar, the dock tabs, an open village sheet). Without them the bar lay over the
 //      left column's plate and the notices stood at a fixed 420 px, over "While you wait" and, with the sheet open, over
 //      the village bar. A column too tall for the room under the search button scrolls inside.
+//      (fix-host-bar-desktop-overlap-1223: under 1400 px the stylesheet stands the column above the bar instead, and a
+//      host's bar — the one bar the column shows beside — keeps the corner there whatever `--corner-rail` says.
+//      fix-host-bar-desktop-1400-1223, Q-FHBD-1 (a): from 1400 px too — a host's bar keeps the corner at every width
+//      and the column stands above it; `--corner-rail` is 0 under a village's bar and no longer places a host's.)
 // Layout only: nothing is saved, nothing is sent.
 import { FS } from '../fstate.mjs';
 import { SIDEWAYS, startPhoneLines, lineToasts } from './phonelines.mjs';
@@ -42,6 +46,16 @@ export function stackTop(boxes, vh) {
   return tops.length ? Math.min(...tops) : vh - 12;
 }
 /**
+ * (p3-livehud-phone-readability-1225) The bar's box with the strip of five marks that rides its top edge: from the strip's
+ * top when the strip stands on the bar (it meets the bar's top edge, within its width). The strip alone is not enough for
+ * stackTop: with a sheet open in the corner the bar is lifted, the strip's own foot is then above CORNER_LOW of the screen,
+ * and it did not count — at 1440 × 900 EN and 1280 × 800 it lay over the last 27 px of the notice, across its "View". Pure.
+ */
+export function barBox(bar, strip) {
+  const on = bar && strip && strip.width > 0 && strip.top < bar.top && strip.bottom >= bar.top - GAP && strip.left >= bar.left && strip.left + strip.width <= bar.left + bar.width;
+  return on ? { top: strip.top, bottom: bar.bottom, left: bar.left, width: bar.width, height: bar.bottom - strip.top } : bar;
+}
+/**
  * Where the notices stand on a wide screen: `bottom` (px from the screen's foot) just above the stack's top `top`, and
  * `cap`, the column's max-height down from `under` (the foot of what stands at the top left: the search button), at least
  * 72 px (one notice; it scrolls inside). Pure.
@@ -55,7 +69,21 @@ const shown = el => {
   const s = globalThis.getComputedStyle?.(el);
   return !s || (s.display !== 'none' && s.visibility !== 'hidden' && Number(s.opacity) >= 0.05);
 };
-const boxes = (doc, sel) => [...doc.querySelectorAll(sel)].filter(shown).map(e => e.getBoundingClientRect());
+/**
+ * (fix-notice-band-lag-1222, D-playlocal-823-main-1) The milestone's line where it will stand: it comes in faded, 12 px
+ * higher (frontier.css `mile-in`, .5 s). The pass that comes with its showing saw nothing (opacity 0 is not `shown`), or
+ * later a foot up to 12 px too high, and the notices stayed under its right part until the slow pass. `box` its box now,
+ * `transform` its computed transform now (`matrix(a, b, c, d, tx, ty)`), `moving` while an animation runs on it: the box
+ * less the rise still to go (at rest the line has no vertical shift). Pure.
+ */
+export function restBox(box, transform = '', moving = false) {
+  const dy = moving ? Number(/^matrix\(([^)]+)\)$/.exec(String(transform).trim())?.[1].split(',')[5]) : 0;
+  return Number.isFinite(dy) && dy !== 0 ? { left: box.left, right: box.right, top: box.top - dy, bottom: box.bottom - dy, width: box.width, height: box.height } : box;
+}
+const isLine = e => e?.id === 'mile-banner';
+const lineBox = e => { const r = e.getBoundingClientRect(); let moving = false; try { moving = (e.getAnimations?.().length ?? 0) > 0; } catch { moving = false; } return moving ? restBox(r, globalThis.getComputedStyle?.(e)?.transform, true) : r; };
+// (the line counts from its first frame, whatever its opacity, at its resting box: laidOut, below)
+const boxes = (doc, sel) => [...doc.querySelectorAll(sel)].filter(e => (isLine(e) ? laidOut(e) : shown(e))).map(e => (isLine(e) ? lineBox(e) : e.getBoundingClientRect()));
 // (FS.wideHoldings is fwide.mjs parseWideInventory's record — {status, slots: [{holding}]} —, not a list: verify-pr810)
 const joined = () => (FS.holdings?.length ?? 0) > 0 || (FS.wideHoldings?.slots ?? []).some(s => s?.holding);
 const setVar = (root, k, v) => { if (v === null) { if (root.style.getPropertyValue(k)) root.style.removeProperty(k); } else if (root.style.getPropertyValue(k) !== v) root.style.setProperty(k, v); };
@@ -95,6 +123,23 @@ function railFit(rail, under, narrow, side = false, drawerOpen = false) {
   const cap = on ? railCap(rail.scrollHeight, bottom, under) : 0;
   const v = cap ? `${cap}px` : '';
   if (rail.style.maxHeight !== v) { rail.style.maxHeight = v; rail.style.overflowY = cap ? 'auto' : ''; }
+  // (what the stylesheet's mark needs: the room itself — not `on`, which reads whether a part of the column shows, and
+  //  "While you wait" starts hidden by that mark until this says it fits)
+  return !narrow && !rShown && !hideWait && !!waitp && !waitp.hidden && (waitp.getClientRects?.().length ?? 0) > 0 && bottom - under - GAP >= 60;
+}
+/**
+ * (fix-sideways-wait-column-1223, D-playlocal-823-main-2) What a phone held sideways tells the stylesheet about "While you
+ * wait" (`<body data-live-wait>`, frontier.css): 'fit' — the village bar is up and this pass measured 60 px or more for
+ * it under the search button (`fits`, railFit) and no card of the bar is open (`card`: the room is then measured down to
+ * the card's foot, not the bar) —, 'fold' — the bar is up and it does not fit —, 'side' with no village in hand; `null`
+ * (no mark) off such a phone. The stylesheet shows it above the bar only under 'fit', and keeps its box
+ * under the search button by itself: every other state starts hidden. Hiding it after measuring (Q-PL823-1) came a frame
+ * or more late each time the bar went up — it stood at y −7…55, over the search button and under the top bar, for 1–3
+ * frames — and an open card of the bar or the More sheet left it behind them. Pure.
+ */
+export function waitMark({ side, narrow, hand, fits, card = false }) {
+  if (!side || narrow) return null;
+  return hand !== 'village' ? 'side' : fits && !card ? 'fit' : 'fold';
 }
 
 /**
@@ -103,8 +148,21 @@ function railFit(rail, under, narrow, side = false, drawerOpen = false) {
  * (frontier.css `#feed[data-live-spot="top"]`). With the village bar and "While you wait" up at 1280 × 800 the room was
  * 0 and the 72 px column stood over the search button and the provinces-held strip. Pure.
  */
+//  (fix-host-bar-desktop-1400-1223) `need` the first notice's own height: a room of 72 px or more that is still shorter
+//   than the notice cut it there — at 1440 × 900 JA with a host in hand the room above the column was 83 px and the
+//   102 px notice lost its last line (11 of 17 px shown). Such a room does not hold one notice: 'top'
 export const ONE_NOTICE = 72;
-export const feedSpot = (top, vh, under) => (Math.floor(top - GAP - under - GAP) >= ONE_NOTICE ? 'corner' : 'top');
+/**
+ * (fix-sideways-bar-dial-overlap-1223, D-fix-host-bar-desktop-1400-1223-5) A phone held sideways: the one notice's cap
+ * (px) in a room `room` px high, from the notice's top down to the top of what stands under it (the bar's strip of five
+ * marks, the bar, the dock). GAP less than the room when that holds one notice (ONE_NOTICE) or more; in a shorter room
+ * the notice gives up the gap first and then its own height, down to a finger's 44 px, and it scrolls inside. Before, it
+ * kept ONE_NOTICE whatever stood under it: at 812 × 375 with a host in hand the room is 65 px and the notice lay 7 px
+ * over the strip (22 px at 800 × 360). Pure.
+ */
+export const SIDE_NOTICE_MIN = 44;
+export const sideCap = room => Math.max(Math.floor(room - GAP), Math.min(ONE_NOTICE, Math.max(SIDE_NOTICE_MIN, Math.floor(room))));
+export const feedSpot = (top, vh, under, need = 0) => (Math.floor(top - GAP - under - GAP) >= Math.max(ONE_NOTICE, need) ? 'corner' : 'top');
 /**
  * (v1-fix-li LI-4) A phone held sideways, 760 px and wider (844 × 390, 932 × 430): where the notices stand — 'side', one
  * at a time under the dial (a phone's rule: frontier.css `.feed .toast:nth-child(n + 2)`; More → Notifications lists them
@@ -176,8 +234,24 @@ function holeLine(doc, feed, on) {
 const cssPx = (root, k, d) => { const v = parseFloat(globalThis.getComputedStyle?.(root)?.getPropertyValue?.(k)); return Number.isFinite(v) ? v : d; };
 
 const setSpot = (feed, spot) => { if (!feed?.dataset) return; if (spot) { if (feed.dataset.liveSpot !== spot) feed.dataset.liveSpot = spot; } else if (feed.dataset.liveSpot) delete feed.dataset.liveSpot; };
-const setCap = (feed, cap) => {
+/**
+ * (fix-host-bar-desktop-overlap-1223, D-fix-notice-band-lag-1222-5) The notices' cap, brought up to the foot of the last
+ * notice that stands whole under it: `ends` each notice's foot from the column's top (px, in order). A cap between two
+ * feet cut the next notice where it fell — at 1024 × 768 with the bar up the third notice showed 75 of its 103 px, its
+ * last line a 3 px strip under the one above. The notices under the cap are still reached by scrolling the column and
+ * in More → Notifications. `cap` itself when not even the first stands whole (one notice, cut: it scrolls inside) or
+ * when all do. Pure.
+ */
+export function wholeCap(cap, ends) {
+  const whole = ends.filter(e => e <= cap);
+  return whole.length && whole.length < ends.length ? Math.ceil(Math.max(...whole)) : cap;
+}
+// (offsetTop / offsetHeight: the column is each notice's offset parent, and a notice sliding in or out — a transform —
+//  keeps its place in them)
+const noticeEnds = feed => [...(feed.children ?? [])].filter(c => Number.isFinite(c.offsetTop) && c.offsetHeight > 0).map(c => c.offsetTop + c.offsetHeight);
+const setCap = (feed, cap0) => {
   if (!feed) return;
+  const cap = cap0 === null ? null : wholeCap(cap0, noticeEnds(feed));
   if (cap === null) { if (feed.dataset.liveCap) { feed.style.maxHeight = ''; feed.style.overflowY = ''; delete feed.dataset.liveCap; } return; }
   const v = `${cap}px`; if (feed.style.maxHeight !== v) { feed.style.maxHeight = v; feed.style.overflowY = 'auto'; } feed.dataset.liveCap = '1';
 };
@@ -205,7 +279,18 @@ export function fitLive(doc = globalThis.document) {
   const feed = doc.getElementById('feed');
   const under = underOf(doc);
   const drawerOpen = body.dataset.drawer === 'open' || doc.getElementById('panel')?.dataset.drawer === 'open';
-  railFit(doc.getElementById('rail'), under, narrow, side, drawerOpen);
+  // (p3-livehud-phone-readability-1225) a village's bar hides the column on a wide screen, and its `--corner-rail` is 0 from
+  //  then on: written before the measuring, for the column's foot stands on it there (frontier.css). Written after it (below)
+  //  the cap was measured from the foot the column was leaving, and for a frame "While you wait" stood over the search
+  //  button (1440 × 900 EN: its top at y 81, the button's foot at 100; 1024 × 768: y 74)
+  if (!side && (win.innerWidth ?? 0) >= CORNER_MIN_W && !shown(doc.getElementById('rail'))) setVar(root, '--corner-rail', '0px');
+  // (fix-sideways-wait-column-1223: the column's top on a phone held sideways, for the stylesheet — set before the measuring,
+  //  which reads the column's foot — and what the measuring found)
+  setVar(root, '--live-under', side && !narrow ? `${Math.ceil(under + GAP)}px` : null);
+  const fits = railFit(doc.getElementById('rail'), under, narrow, side, drawerOpen);
+  const pop = doc.getElementById('hand-pop');
+  const mark = waitMark({ side, narrow, hand: body.dataset.hand, fits, card: pop?.dataset?.mode === 'card' && laidOut(pop) });
+  if (mark === null) { if (body.dataset.liveWait) delete body.dataset.liveWait; } else if (body.dataset.liveWait !== mark) body.dataset.liveWait = mark;
   const vh = win.innerHeight;
   if (side || (win.innerWidth ?? 0) < CORNER_MIN_W) {
     setVar(root, '--corner-rail', null); setVar(root, '--corner-feed-bottom', null); setWidth(feed, null);
@@ -231,7 +316,7 @@ export function fitLive(doc = globalThis.document) {
       if (here && shown(feed)) {
         const f = feed.getBoundingClientRect();
         const below = boxes(doc, '.hand:not([hidden]), .tabs').filter(r => r.top >= f.top && r.left < f.right && r.right > f.left);
-        setCap(feed, Math.max(ONE_NOTICE, Math.floor(Math.min(vh - GAP, ...below.map(r => r.top)) - GAP - f.top)));
+        setCap(feed, sideCap(Math.min(vh - GAP, ...below.map(r => r.top)) - f.top));
       } else setCap(feed, null);
       holeLine(doc, feed, spot === 'line');
     } else { setSpot(feed, null); setCap(feed, null); setTop(feed, null); setRight(feed, null); holeLine(doc, feed, false); }
@@ -243,10 +328,11 @@ export function fitLive(doc = globalThis.document) {
   setVar(root, '--corner-rail', `${shown(rail) ? Math.ceil(rail.getBoundingClientRect().height) : 0}px`);
   const panel = doc.getElementById('panel');
   const sheet = panel?.dataset.drawer === 'open' && panel.dataset.doc !== 'wide' && panel.dataset.doc !== 'stage' && body.dataset.doc !== 'wide' && body.dataset.doc !== 'stage';
-  const top = stackTop([...boxes(doc, '#rail, #rail > *, .hand:not([hidden]), .tabs'), ...(sheet ? boxes(doc, '#panel') : [])], vh);
+  const strip = boxes(doc, '.tabs')[0];
+  const top = stackTop([...boxes(doc, '#rail, #rail > *, .tabs'), ...boxes(doc, '.hand:not([hidden])').map(b => barBox(b, strip)), ...(sheet ? boxes(doc, '#panel') : [])], vh);
   const { bottom, cap } = feedPlace(top, vh, under);
   setVar(root, '--corner-feed-bottom', `${bottom}px`);
-  const spot = feedSpot(top, vh, under);
+  const spot = feedSpot(top, vh, under, (feed && noticeEnds(feed)[0]) || 0);
   setSpot(feed, spot === 'top' ? 'top' : null);
   if (spot === 'top' && shown(feed)) {
     // (LI-6) the right column: from under the top bar down to the map's keys, the lens row and the minimap
@@ -300,22 +386,55 @@ export function startLiveHud(doc = globalThis.document) {
   // (v1-polish-1220 A8) …and what hides the line by its visibility (frontier.css): the turn's banner in #bell-toll
   //  (fix-lp87 LP87-9, ~1.6 s) and an open card of the bar (#hand-pop). The line came back over the order's status and
   //  stood there, uncut, up to a second (the slow pass) after the turn's banner ended
-  let mo = null;
+  let mo = null, waitMo = null, noteRo = null;
   const seen = new Map();
   const watchLine = () => {
     for (const [id, attributeFilter] of [['mile-banner', ['hidden']], ['bell-toll', ['hidden', 'class']], ['hand-pop', ['hidden', 'data-mode']]]) {
       const el = doc.getElementById(id);
-      if (mo && el && seen.get(id) !== el) { seen.set(id, el); mo.observe(el, { attributes: true, attributeFilter }); }
+      if (mo && el && seen.get(id) !== el) {
+        seen.set(id, el); mo.observe(el, { attributes: true, attributeFilter });
+        // (fix-notice-band-lag-1222) …and a pass when the line's entrance ends: what was cut or placed during its rise
+        if (id === 'mile-banner') el.addEventListener?.('animationend', ask);
+      }
     }
   };
-  const ask = () => { if (queued) return; queued = true; (win.requestAnimationFrame ?? (f => setTimeout(f, 16)))(() => { queued = false; fitLive(doc); markPlayed(doc); watchLine(); }); };
+  const watchWait = () => {
+    for (const [id, attributeFilter] of [['hand-pop', ['hidden', 'data-mode']], ['local-play-session', ['hidden', 'data-fold']]]) {
+      const el = doc.getElementById(id);
+      if (waitMo && el && seen.get(`wait:${id}`) !== el) { seen.set(`wait:${id}`, el); waitMo.observe(el, { attributes: true, attributeFilter }); }
+    }
+    // (fix-local-note-tab-jump-1223) …and the note's own box (noteRo, below)
+    const note = doc.getElementById('local-play-session');
+    if (noteRo && note && seen.get('size:local-play-session') !== note) { seen.set('size:local-play-session', note); noteRo.observe(note); }
+  };
+  const ask = () => { if (queued) return; queued = true; (win.requestAnimationFrame ?? (f => setTimeout(f, 16)))(() => { queued = false; fitLive(doc); markPlayed(doc); watchLine(); watchWait(); }); };
   win.addEventListener?.('resize', ask);
   win.addEventListener?.('orientationchange', ask);
   if (globalThis.MutationObserver) {
-    mo = new MutationObserver(ask);
-    mo.observe(doc.body, { attributes: true, attributeFilter: ['data-drawer', 'data-doc', 'class'] });
+    // (fix-notice-band-lag-1222) what shows or hides the milestone's line — its own `hidden`, its making, the turn's
+    //  banner — is answered in the same frame, before it is painted (the page writes these inside an animation frame: a
+    //  pass asked for the next one left the line over the notices for a frame); a frame's pass follows as for the rest
+    const lineChange = r => r.target?.id === 'mile-banner' || r.target?.id === 'bell-toll' || (r.type === 'childList' && [...(r.addedNodes ?? [])].some(isLine));
+    // (fix-sideways-wait-column-1223) "While you wait" on a phone held sideways (waitMark): the village bar going up or
+    //  down (`data-hand` on the body), a card of the bar opening or closing, and the local test world's note folding (the
+    //  column starts under it; it is mounted after this) are answered the same way, by an observer of their own — the
+    //  frame after the bar went up, or after a card closed, showed it where the last pass had measured it
+    waitMo = new MutationObserver(() => { fitLive(doc); ask(); });
+    mo = new MutationObserver(recs => { if (recs?.some?.(lineChange)) { watchLine(); fitLive(doc); } ask(); });
+    // (fix-notice-band-lag-1222: `childList` — the milestone's line is a body child app.mjs makes on its first showing;
+    //  nothing announced it, and the notices stood under it until the slow pass, up to a second)
+    mo.observe(doc.body, { childList: true, attributes: true, attributeFilter: ['data-drawer', 'data-doc', 'class'] });
+    waitMo.observe(doc.body, { attributes: true, attributeFilter: ['data-hand'] });
     for (const id of ['feed', 'panel', 'rail', 'hand']) { const el = doc.getElementById(id); if (el) mo.observe(el, { childList: true, attributes: true, attributeFilter: ['hidden', 'data-drawer', 'data-doc', 'data-sheet', 'class'] }); }
   }
+  // (fix-local-note-tab-jump-1223, D-fix-sideways-wait-column-1223-4) the local test world's folded note changes its height
+  //  with no mark of its own changing: at 1024 × 768 an opening sheet narrows it (flocalplay.css, 760–1279 px: 340 → 244
+  //  px wide) and its words wrap to one more line, 116–209 → 116–226. The column starts under it (underOf), but the pass
+  //  that measures it was only asked for the next frame (`data-drawer`, above): for one painted frame the "While you
+  //  wait" tab (218) stood 8 px into the note, and a frame late again when the sheet closed. An observer of the note's box
+  //  runs after the frame's layout and before its paint: the pass is made there, in the frame the note changes in
+  if (globalThis.ResizeObserver) noteRo = new ResizeObserver(() => { fitLive(doc); ask(); });
+  watchWait();
   watchLine();
   if (globalThis.ResizeObserver) { const ro = new ResizeObserver(ask); for (const sel of ['#rail', '.hand', '#panel', '.tabs']) { const el = doc.querySelector(sel); if (el) ro.observe(el); } }
   // (a slow pass too: the village (dpl-play) comes with the viewer's record, which no element above announces)

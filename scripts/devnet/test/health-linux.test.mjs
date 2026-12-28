@@ -68,7 +68,9 @@ test('--host linux: a healthy VPS is OK without caffeinate, ps, driver logs, a q
 test('--host linux: a failed, inactive, crash-looped or missing unit is a FAIL; restarts a WARN; world-goals only when installed', async () => {
   const set = (over) => LINUX_UNITS.map((u) => unitBlock(u.id, over[u.id] ?? {})).filter(Boolean).join('\n\n');
   const r = await vps({ units: set({ 'wylls-gateway.service': { active: 'failed', sub: 'failed', result: 'exit-code' }, 'wylls-keeper.service': { restarts: 3 },
-    'wylls-tunnel.service': { active: 'inactive', sub: 'dead' }, 'wylls-world-goals.service': { load: 'not-found', active: 'inactive', sub: 'dead' } }) });
+    'wylls-tunnel.service': { active: 'inactive', sub: 'dead' }, 'wylls-world-goals.service': { load: 'not-found', active: 'inactive', sub: 'dead' },
+    // (p1-vps-migration-blockers) no judge at all: world 4's judge unit is not installed either
+    'wylls-world4-judges.service': { load: 'not-found', active: 'inactive', sub: 'dead' } }) });
   assert.equal(r.by['unit.gateway'].level, 'FAIL');
   assert.equal(r.by['unit.keeper'].level, 'WARN');
   assert.match(r.by['unit.keeper'].detail, /3 restart/);
@@ -103,4 +105,35 @@ test('health.mjs CLI: --host takes mac or linux only; --public-host takes a bare
   const url = run('--host', 'linux', '--public-host', 'https://play.example/x');
   assert.equal(url.status, 2);
   assert.match(url.stderr, /--public-host needs a host name/);
+});
+
+// ---- p1-vps-migration-blockers: WORLD 4's judge unit (wylls-world4-judges.service, archive-w4.jsonl) ----
+test('--host linux, world 4: the world4-judges unit is the judge when it is the installed one; goals.judge reads archive-w4.jsonl', async () => {
+  const { LINUX_JUDGE_ARCHIVES } = await import('../health.mjs');
+  assert.deepEqual(LINUX_JUDGE_ARCHIVES, { 'wylls-world-goals.service': 'archive.jsonl', 'wylls-world4-judges.service': 'archive-w4.jsonl' });
+  assert.ok(LINUX_UNITS.some((u) => u.id === 'wylls-world4-judges.service' && u.want === 'if-installed'));
+  const w4 = LINUX_UNITS.map((u) => unitBlock(u.id, u.id === 'wylls-world-goals.service' ? { load: 'not-found', active: 'inactive', sub: 'dead' } : {})).join('\n\n');
+  // vps() writes archive.jsonl only: world 4's judge has not written its own archive yet → FAIL naming the right file
+  const none = await vps({ units: w4 });
+  assert.equal(none.by['unit.world4-judges'].level, 'OK');
+  assert.equal(none.by['unit.world-goals'].level, 'OK', 'world 3\'s judge is not installed on a world-4 host: not wanted');
+  assert.equal(none.by['goals.judge'].level, 'FAIL');
+  assert.match(none.by['goals.judge'].detail, /no archive-w4\.jsonl/);
+  // with its archive: OK, and the line names it
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'health-w4-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'archive-w4.jsonl'), '{}\n');
+    fs.writeFileSync(path.join(dir, 'answer.json'), JSON.stringify({ kind: 'world-goals', bell: 5, judge: { observations: 3 }, wideFlags: { flags: [] }, achievements: [] }));
+    const ok = await vps({ units: w4, extra: { goalsDir: dir } });
+    assert.equal(ok.by['goals.judge'].level, 'OK', ok.by['goals.judge'].detail);
+    assert.match(ok.by['goals.judge'].detail, /\/archive-w4\.jsonl\)/);
+    assert.deepEqual(ok.out.filter((c) => c.level !== 'OK'), []);
+    // a stopped world-4 judge is a FAIL like any installed unit
+    const dead = await vps({ units: LINUX_UNITS.map((u) => unitBlock(u.id, u.id === 'wylls-world-goals.service' ? { load: 'not-found', active: 'inactive', sub: 'dead' }
+      : u.id === 'wylls-world4-judges.service' ? { active: 'failed', sub: 'failed', result: 'exit-code' } : {})).join('\n\n'), extra: { goalsDir: dir } });
+    assert.equal(dead.by['unit.world4-judges'].level, 'FAIL');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  // neither judge installed: not wanted, as before
+  const neither = await vps({ units: LINUX_UNITS.map((u) => unitBlock(u.id, /world/.test(u.id) ? { load: 'not-found', active: 'inactive', sub: 'dead' } : {})).join('\n\n') });
+  assert.match(neither.by['goals.judge'].detail, /not installed/i);
 });

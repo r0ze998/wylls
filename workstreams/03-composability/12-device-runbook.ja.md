@@ -25,7 +25,7 @@
 - 照らす項目：401 と `resource_metadata`、`resource` が入力した URL と一致すること、S256、DCR、そのクライアントのリダイレクトで登録できること、トークン端点。
 - loopback のサーバーにだけ使える。OAuth のクライアントを登録するため。
 
-この作業機での結果（[results/mcp-preflight.log](results/mcp-preflight.log)）:
+この作業機での結果（`results/mcp-preflight.log`。実行ログで、リポジトリには入れていない）:
 
 | クライアント | 結果 | 通らない項目 |
 |---|---|---|

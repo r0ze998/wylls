@@ -10,6 +10,14 @@
 //
 //   node race-side-check.mjs [--dir dist-pages] [--origin https://r0ze998.github.io] [--prefix /wylls/] [--shots DIR] [--view 667x375,844x390,852x393,896x414,375x667,390x844,1440x900] [--lang en,ja]
 //
+// NEEDS A CLASSIC-MODE BUILD (fix-race-side-check-classic-hint-1223): this is a check of the CLASSIC demo's goal card, so
+// --dir must hold a build made with `--default-mode classic`, as CI's walletless-demo job makes dist-pages (ci.yml):
+//   node build.mjs --out dist-pages --default-mode classic        (CI adds --base / --live-url / --site-url)
+// A build without that switch plays the WAR at the bare address (solo-war-p6); the war has no race line at the start
+// and every view failed — 112 FAIL lines, none naming the cause. Now the check asks the first page which mode it
+// started in (`__wyllsDemo.mode`) and, in the war, stops at once: exit 2 with that build line, nothing measured
+// (race-side-mode.mjs). Exit 1 stays "a check failed"; a classic build runs exactly as before.
+//
 // Each view × language, a fresh context: joined by the in-page world's KEYLESS test join (testPlay.join: the start button
 // is never pressed, no session key, nothing signed), 12 turns, the drawer closed (the resting sheet), then:
 //   R1  the race line is there, and the element at its centre (and at its left and right ends) is the race line itself:
@@ -49,6 +57,7 @@ import { TYPES } from './serve.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 import { TEXT, raceLine, raceModel } from './src/goalhud.mjs';
+import { modeProblem } from './race-side-mode.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist-pages', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' },
@@ -131,6 +140,10 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
   const turns = async n => { for (let i = 0; i < n; i++) { await page.evaluate(() => globalThis.__wyllsDemo.skip(12_000)); await sleep(80); } };
   const shot = async name => { if (opt.shots) await page.screenshot({ path: `${opt.shots}/race-side-${lang}-${v}-${name}.png` }).catch(() => {}); };
   await page.goto(`${o}${pre}?lang=${lang}`);
+  // (fix-race-side-check-classic-hint-1223: a war-mode build — no `--default-mode classic` — has no race line at the start.
+  //  Asked of every page before anything is measured; the page's own handle, ≤ 30 s as the wait below. No handle: on as before)
+  const bad = modeProblem(await page.waitForFunction(() => globalThis.__wyllsDemo?.mode, null, { timeout: 30_000 }).then(m => m.jsonValue(), () => null), { dir: opt.dir });
+  if (bad) { await browser.close(); console.error(`\n${bad.join('\n')}\n`); process.exit(2); }
   await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'attached', timeout: 30_000 });
   await sleep(1200);
   if (side) {

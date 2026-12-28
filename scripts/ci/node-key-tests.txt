@@ -93,6 +93,7 @@ permutation-gateway/test/tickscan.test.mjs
 permutation-gateway/test/tx-size.test.mjs
 permutation-gateway/test/web-chainio.test.mjs
 permutation-gateway/test/web-frontier-agent.test.mjs
+permutation-gateway/test/web-frontier-browser-key.test.mjs
 permutation-gateway/test/web-frontier-chainio.test.mjs
 permutation-gateway/test/web-frontier-controller.test.mjs
 permutation-gateway/test/web-frontier-coopboard-local.test.mjs
@@ -109,6 +110,7 @@ permutation-gateway/test/web-frontier-expedition-depart-prepare.test.mjs
 permutation-gateway/test/web-frontier-fix-loop25-chat-read.test.mjs
 permutation-gateway/test/web-frontier-fplay-profile.test.mjs
 permutation-gateway/test/web-frontier-fx.test.mjs
+permutation-gateway/test/web-frontier-guest-march-page.test.mjs
 permutation-gateway/test/web-frontier-local-march-open-other-village.test.mjs
 permutation-gateway/test/web-frontier-local-play-conquest.test.mjs
 permutation-gateway/test/web-frontier-local-play-depart.test.mjs
@@ -120,6 +122,7 @@ permutation-gateway/test/web-frontier-local-play.test.mjs
 permutation-gateway/test/web-frontier-nation-chat.test.mjs
 permutation-gateway/test/web-frontier-people.test.mjs
 permutation-gateway/test/web-frontier-prize.test.mjs
+permutation-gateway/test/web-frontier-recovery-key.test.mjs
 permutation-gateway/test/web-frontier-rekey-delegation-round2.test.mjs
 permutation-gateway/test/web-frontier-rekey-delegation.test.mjs
 permutation-gateway/test/web-frontier-relay.test.mjs
@@ -158,6 +161,7 @@ workstreams/03-composability/mcp/test/local-play-territory.test.mjs
 workstreams/03-composability/mcp/test/local-play-world-goals.test.mjs
 workstreams/03-composability/mcp/test/lost-answer.test.mjs
 workstreams/03-composability/mcp/test/owner.test.mjs
+workstreams/03-composability/mcp/test/play-bridge-e2e.test.mjs
 workstreams/03-composability/mcp/test/play.test.mjs
 workstreams/03-composability/mcp/test/protocol-auth.test.mjs
 workstreams/03-composability/mcp/test/public-adversarial.test.mjs
@@ -209,6 +213,7 @@ permutation-gateway/test/frontier-local-play-operator-wide-march.test.mjs
 permutation-gateway/test/frontier-local-play-test-form-bounds.test.mjs
 permutation-gateway/test/frontier-local-play-wide-land.test.mjs
 permutation-gateway/test/frontier-relay-resume.test.mjs
+permutation-gateway/test/frontier-rpc-health.test.mjs
 permutation-gateway/test/frontier-world-goals-launcher.test.mjs
 permutation-gateway/test/package.test.mjs
 permutation-gateway/test/server.test.mjs
@@ -225,6 +230,8 @@ permutation-gateway/test/web-frontier-fix-b6-b9.test.mjs
 permutation-gateway/test/web-frontier-fix-loop11.test.mjs
 permutation-gateway/test/web-frontier-fix-loop12.test.mjs
 permutation-gateway/test/web-frontier-fix-loop29.test.mjs
+permutation-gateway/test/web-frontier-fix-war-relations-btn-1223.test.mjs
+permutation-gateway/test/web-frontier-guest-join.test.mjs
 permutation-gateway/test/web-frontier-infinite-zoomout.test.mjs
 permutation-gateway/test/web-frontier-leader-art.test.mjs
 permutation-gateway/test/web-frontier-live.test.mjs
@@ -251,6 +258,7 @@ permutation-gateway/test/web-frontier-prep-503hit.test.mjs
 permutation-gateway/test/web-frontier-s1-fort-checks.test.mjs
 permutation-gateway/test/web-frontier-s1.test.mjs
 permutation-gateway/test/web-frontier-seal-wide.test.mjs
+permutation-gateway/test/web-frontier-search-readable.test.mjs
 permutation-gateway/test/web-frontier-shield-after-war.test.mjs
 permutation-gateway/test/web-frontier-territory.test.mjs
 permutation-gateway/test/web-frontier-trace.test.mjs
@@ -264,6 +272,7 @@ permutation-nft-resident-spike/test/browser.localnet.test.mjs
 permutation-nft-resident-spike/test/browser.mint.test.mjs
 permutation-nft-resident-spike/test/real-bytes.test.mjs
 permutation-nft-resident-spike/test/sale-terms.test.mjs
+scripts/devnet/test/server-move.test.mjs
 workstreams/01-national-strategy/test/coop.continuity.test.mjs
 workstreams/01-national-strategy/test/coop.destination.test.mjs
 workstreams/01-national-strategy/test/coop.e2e.test.mjs
@@ -403,6 +412,7 @@ permutation-gateway/test/web-frontier-live-bgm-herald.test.mjs
 permutation-gateway/test/web-frontier-local-play-world-expiry.test.mjs
 permutation-gateway/test/web-sdk.test.mjs
 scripts/demo/sixnation/test/cli.test.mjs
+scripts/devnet/test/state-backup.test.mjs
 workstreams/01-national-strategy/test/coop.entry-focus-world.test.mjs
 workstreams/03-composability/mcp/test/initialize-params.test.mjs
 workstreams/03-composability/mcp/test/public-recs-mcp.test.mjs

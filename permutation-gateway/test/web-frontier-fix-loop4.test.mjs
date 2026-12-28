@@ -30,8 +30,9 @@ test('B-11: a march with no seal copy here: a local world says its own runner op
 
 test('B-7: local play has no in-game key to fix — the key card is never its view (its rim request\'s wait view instead)', () => {
   const join = src('screens/join.mjs');
-  // (verify-pr172: devnet play is exempt too — web-frontier-own-wait.test.mjs renders it)
-  assert.match(join, /if \(!FS\.resident && !FS\.localPlay && !FS\.devnetPlay && \(!FS\.session \|\| FS\.sessionProblem\)\) return renderSessionFix\(FS\);\n  if \(stage === 'ticket'\) return renderTicket\(FS\);/);
+  // (verify-pr172: devnet play is exempt too — web-frontier-own-wait.test.mjs renders it; launch-lane3, 2026-12-27: and a
+  //  devnet page whose gateway has not answered yet — web-frontier-refusal-times.test.mjs renders that one)
+  assert.match(join, /if \(!FS\.resident && !FS\.localPlay && !FS\.devnetPlay && !FS\.devnetPlayPending && \(!FS\.session \|\| FS\.sessionProblem\)\) return renderSessionFix\(FS\);\n  if \(stage === 'ticket'\) return renderTicket\(FS\);/);
   // (the controller asks for no session in local play either)
   assert.match(src('controller.mjs'), /if \(!localPlay && !devnetPlay && !FS\.resident && \(!FS\.session \|\| FS\.sessionProblem\)\) \{/);
 });
@@ -64,9 +65,9 @@ test('B-12: the title says a faster TEST clock\'s real turn length; the launcher
 test('B-7\'s neighbour: local play\'s nation choice says the page\'s test wallet signs by itself (no wallet prompts, no in-game key)', () => {
   // (verify-pr110: the devnet play sentence (#110) sits between the local-play one and the ordinary wallet one)
   const join = src('screens/join.mjs');
-  assert.match(join, /: FS\.localPlay \? L`この試験用の世界では、このページのテスト用ウォレットが自分で署名します（ウォレットの確認画面も、ゲーム内の鍵もありません）。` : (?:FS\.devnetPlay\?\.sponsoredVillage === true \? L`[^`]+` : )?(?:FS\.devnetPlay\?\.sponsoredJoin === true \? L`[^`]+` : )?FS\.devnetPlay \? L`devnet では、あなたのウォレットが命令ごとに1回だけ署名し、手数料と家賃もウォレットから払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS\.wallet \?/);
+  assert.match(join, /: FS\.localPlay \? L`この試験用の世界では、このページのテスト用の鍵が自分で署名します（確認画面も、ゲーム内の鍵もありません）。` : (?:FS\.devnetPlay\?\.sponsoredVillage === true \? L`[^`]+` : )?(?:FS\.devnetPlay\?\.sponsoredJoin === true \? L`[^`]+` : )?FS\.devnetPlay \? L`devnet では、あなたの鍵が命令ごとに1回だけ署名し、手数料と家賃もその鍵から払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS\.wallet \?/);
   setLang('en');
-  const en = L`この試験用の世界では、このページのテスト用ウォレットが自分で署名します（ウォレットの確認画面も、ゲーム内の鍵もありません）。`;
+  const en = L`この試験用の世界では、このページのテスト用の鍵が自分で署名します（確認画面も、ゲーム内の鍵もありません）。`;
   assert.doesNotMatch(en, CJK); assert.match(en, /signs on its own/);   // (re-pinned 2026-11-21: "by itself" is off the play screen, web-frontier-words.test.mjs / round 40)
 });
 

@@ -11,9 +11,10 @@ Description=WYLLS devnet keeper A (frontier-keeper)
 Documentation=file:///opt/wylls/current/src/docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md
 After=network-online.target
 Wants=network-online.target
-# a crash loop stops after 5 starts in 330 s and fires the alert unit (needs a person)
-StartLimitIntervalSec=330
-StartLimitBurst=5
+# It never gives up. Without the keeper the world stands still, and what ended it (a node that is away, a full disk) may be over long before
+# a person looks. So there is no start limit, and the pauses between two starts grow instead (RestartSteps= below). A person is told all
+# the same: by the watch when it dies again and again, and each failed run fires the alert unit (a line in the journal)
+StartLimitIntervalSec=0
 OnFailure=wylls-alert@%n.service
 X-Wylls-Runtime=native
 
@@ -27,18 +28,30 @@ LoadCredential=keeper.token:/etc/wylls/credentials/keeper.token
 LoadCredential=keeper.seed:/etc/wylls/credentials/keeper.seed
 StateDirectory=wylls/keeper
 StateDirectoryMode=0700
+# the keeper's report for the herald (its money and its pace: no address, no key), /run/wylls/keeper/health.json = `health_file` in
+# keeper.toml. The herald is another user and may not enter the state directory; UMask below would hide the file from it, so the keeper
+# itself gives it the mode 0644. Preserve: a dead keeper leaves its last report behind,
+# and the herald says "silent" (the watch: FAIL), not "none" (a WARN)
+RuntimeDirectory=wylls/keeper
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
 LogsDirectory=wylls/keeper
 WorkingDirectory=/var/lib/wylls/keeper
 ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA256SUMS
 ExecStart=/opt/wylls/current/bin/frontier-keeper --config %d/keeper.toml
 # keeper.toml is a credential too (its rpc = [...] may carry a provider key): token_file / master_seed_file = the
 # credential paths /run/credentials/wylls-keeper.service/keeper.{token,seed}, journal = /var/lib/wylls/keeper/keeper.journal.sqlite. A fatal journal error
-# exits 1 on purpose (RUN-A-KEEPER §6): StartLimitBurst stops the loop so a person looks.
-# rpc = [primary, fallback] (v1-rpc-fallback). Header-auth provider: add
+# exits 1 on purpose (RUN-A-KEEPER §6) and needs a person: the watch says so, and trying again every 5 minutes does no harm.
+# rpc = [primary, fallback] (v1-rpc-fallback); cluster = "devnet" (G-15: another chain on any rpc URL stops the keeper
+# at start; vps-release.mjs preflight FAILs without the line). Header-auth provider: add
 # LoadCredential=rpc-header:/etc/wylls/credentials/rpc-header and rpc_header_file = "/run/credentials/wylls-keeper.service/rpc-header".
 KillSignal=SIGTERM
 Restart=always
+# after 5, 10, 20, 39, 77 and 152 seconds, and from then on every 300: half a turn. systemd counts all the starts since a person's, so after
+# a long good time too the pause may be the longest at once. (systemd 254 or later. An older one goes on every 5 seconds)
 RestartSec=5
+RestartSteps=6
+RestartMaxDelaySec=300
 TimeoutStopSec=60
 KillMode=control-group
 # --- resource limits ---

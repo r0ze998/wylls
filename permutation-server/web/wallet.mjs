@@ -20,12 +20,8 @@ import { L, lazyTable } from './lang.mjs';
 /** Wallet Standard chain id of a cluster. */
 export const chainOf = cluster => ({ localnet: 'solana:localnet', devnet: 'solana:devnet', testnet: 'solana:testnet', mainnet: 'solana:mainnet', 'mainnet-beta': 'solana:mainnet' })[cluster] ?? `solana:${cluster}`;
 
-/** Where to get a wallet when none is installed. */
-export const INSTALL = Object.freeze([
-  { name: 'Phantom', url: 'https://phantom.com/download' },
-  { name: 'Solflare', url: 'https://solflare.com/download' },
-  { name: 'Backpack', url: 'https://backpack.app/downloads' },
-]);
+/** Where to get a wallet when none is installed (wallet-install.mjs: the list alone, for a screen that only links). */
+export { INSTALL } from './wallet-install.mjs';
 /** How to point each wallet at devnet (balances and simulation otherwise run on mainnet); read in the current language. */
 export const DEVNET_HINTS = lazyTable({
   Phantom: () => L`Phantom：設定 → 開発者設定 →「テストネットモード」をオン（Solana Devnet）`,
@@ -88,7 +84,7 @@ export function discover(target = globalThis.window) {
 /** Why a wallet cannot be used on `chain` (in the current language), or null. */
 export function unsupported(w, chain) {
   const f = w?.features || {};
-  if (typeof f['standard:connect']?.connect !== 'function') return L`接続に対応していません`;
+  if (typeof f['standard:connect']?.connect !== 'function') return L`このページからは使えません`;
   const st = f['solana:signTransaction'];
   if (typeof st?.signTransaction !== 'function') return L`取引の署名に対応していません`;
   if (!(st.supportedTransactionVersions || []).includes('legacy')) return L`従来形式（legacy）の取引に対応していません`;

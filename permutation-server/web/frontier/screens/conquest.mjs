@@ -223,11 +223,14 @@ export function renderKeep(FS, keep) {
   // the act (a host to send) stands before the history of another nation's keep; a keep of the viewer's own nation says its
   // history first: the capture and the signature of its record are what is looked at there
   const others = m.hosts.filter(h => !hereIds.has(String(h.id)));
+  // (launch-lane6, 2026-12-27: no army at all — the troops' card of the chosen village, as the guide's button of the same name
+  //  (screens/onboarding.mjs marchObjective), not the village's drawer, where no order is in sight; no village yet: its screen)
+  const own = activeHolding(FS);
   const orders = FS.mode === 'play' && !ended && (m.mine || m.canContest) && here.length && !others.length && !waits.length ? html`<div class="conquest-orders kp-orders">${holding}</div>`
     : FS.mode === 'play' && !ended && (m.mine || m.canContest) ? html`<div class="conquest-orders kp-orders">${holding}<p class="kp-orders-k">${m.mine ? L`守りに送る軍勢を選ぶ` : L`この砦へ送る軍勢を選ぶ`}</p>
       ${others.length ? html`<div class="actions">${others.map(h => html`<button type="button" class="btn primary kp-go" data-act="cq-march" data-host="${String(h.id)}" data-p="${m.p}" data-q="${m.q}" data-tile="${m.tile}" ${raw(busy(FS) ? 'disabled' : '')}>${icon(m.mine ? 'shield' : 'march')}${UNITS[UNIT_ORDER[h.unit]]} ${fmtNum(h.troops)} · ${m.mine ? L`守りに送る` : L`進軍を準備`}</button>`)}</div>${!m.mine && keepUnreachable(FS, m) ? html`<p class="blocked" role="note">${L`この砦へは届く道がありません（進軍は4州まで）`} ${reachLink(FS)}</p>` : ''}${renderWaits(FS, waits, { max: m.mine ? 1 : 2 })}`
         : waits.length ? html`${renderWaits(FS, waits, { max: m.mine ? 1 : 3 })}<div class="actions"><button type="button" class="btn" data-act="tab" data-tab="hosts">${icon('sword')}${L`軍勢を見る`}</button></div>`
-          : html`<p class="muted">${L`出発できる戦闘部隊がいません。兵を訓練し、軍勢を編成してください。`}</p><button type="button" class="btn" data-act="tab" data-tab="holding">${L`村で兵を準備する`}</button>`}
+          : html`<p class="muted">${L`出発できる戦闘部隊がいません。兵を訓練し、軍勢を編成してください。`}</p><button type="button" class="btn" ${raw(own ? `data-act="next-army" data-holding="${FS.holdings.indexOf(own)}"` : 'data-act="tab" data-tab="holding"')}>${L`村で兵を準備する`}</button>`}
     </div>` : '';
   return html`<section class="conquest-keep hpanel kp kh-n${m.holder < 6 ? m.holder : 6}${m.mine ? ' kp-mine' : ''}" aria-label="${L`この州の砦`} · ${L`マス ${fmtNum(m.tile + 1)}`}">
     <header class="kp-head">${crest(m.holder < 6 ? m.holder : null, 46)}<div class="kp-titles"><h4 class="kp-kicker">${icon('flag')}${L`この州の砦`}</h4>

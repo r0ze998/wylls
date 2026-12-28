@@ -29,6 +29,7 @@
 //   chronicle: pactchron.mjs lines into FS.demoCastles; vision: FS.allySight (app.mjs adds the ally's sight to the fog).
 import { shareWeight, warSightAll, pactLinks, statusMarks, allyNations, livingStages, livingChanges, livingTiles, threatsNow, threatRows, warEvents, pickBanner, bannerWords, anchorsOf, seatPoints, stageRank, WAR_TEXT } from './warvisuals.mjs';
 import { pactEvents } from './pactchron.mjs';
+import { outOfReach } from '../../screens/demowar.mjs';
 // (Pot PR 4: the pot box's hook — who is on course to take the pot — lives in this lazy chunk too; it reads this file's record)
 import { startPotBox } from './potbox-hud.mjs';
 import { setPathLayer, pathTileState, pathTilesNow } from '../../../permutation-server/web/frontier/map/pathtiles.mjs';
@@ -183,7 +184,7 @@ function leftDisc(ctx, x, y, left, px, rim) {
  * The threat marks at the path objects: `objs` = [{x, y, level, left, late, prog, path, nation, stage}] (warvisuals threat ×
  * anchors). rising: one thin amber ring; near: a double ring with four ticks + the progress words; check: a toothed thick
  * ring + the turns left (or "!") big, a light column for science / the marker; victory: a ring of twelve rays.
- * (leader-countdown-words, Q-V775-1 (a)) A check that cannot win this war (`late`): the toothed ring stays (the strip still
+ * (leader-countdown-words, Q-V775-1 (a)) A check that cannot be finished in this war (`late`): the toothed ring stays (the strip still
  * says ‼), the turns-left disc is not drawn — a number longer than the war would contradict the card, and "!" means "one
  * step from a win".
  */
@@ -265,6 +266,8 @@ const progressWords = (g, n, axis) => {
 };
 
 // ------------------------------------------------------------------ the banner (#war-news, the council banner's dress)
+// (lane6: on a phone it stands beside the map's two buttons, search and layers, and under the world council's own notice (goalhud.mjs, 190): that one
+//  comes with it, says the same council in full and stays twice as long)
 export const CSS = `
 #war-news{position:fixed;left:50%;top:74px;transform:translateX(-50%);z-index:195;display:flex;flex-direction:column;align-items:center;gap:2px;max-width:min(600px,92vw);padding:9px 22px 11px;background:#f6efdc;color:#1d2a26;border:2px solid #c9a24a;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.45);font:15px/1.35 system-ui,sans-serif;text-align:center;cursor:pointer;animation:wn-in .3s ease-out;pointer-events:auto}
 #war-news[hidden]{display:none}
@@ -280,7 +283,7 @@ export const CSS = `
 #war-news[data-tone="near"]{border-color:#c07a12}
 @keyframes wn-in{from{opacity:0;transform:translate(-50%,-10px)}to{opacity:1;transform:translate(-50%,0)}}
 @media (prefers-reduced-motion:reduce){#war-news{animation:none}}
-@media (max-width:700px){#war-news{top:58px;left:8px;right:8px;transform:none;max-width:none;padding:5px 12px 6px;animation-name:wn-in-phone}#war-news .wn-title{font-size:14.5px}#war-news .wn-sub{font-size:12px}}
+@media (max-width:700px){#war-news{top:58px;left:58px;right:8px;z-index:189;transform:none;max-width:none;padding:5px 12px 6px;animation-name:wn-in-phone}#war-news .wn-title{font-size:14.5px}#war-news .wn-sub{font-size:12px}}
 @keyframes wn-in-phone{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:none}}
 #demo-goal ol.dg-war li[data-wf-level]{position:relative;flex-wrap:wrap;row-gap:1px}
 #demo-goal ol.dg-war li[data-wf-level] .dg-war-v{white-space:nowrap}
@@ -288,7 +291,7 @@ export const CSS = `
 #demo-goal .dg-war .wf-lv[data-wf="rising"]{background:#fff3d6;color:#7a4b00;border:1px solid #c07a12}
 #demo-goal .dg-war .wf-lv[data-wf="near"]{background:#ffe2a8;color:#5a3500;border:2px double #c07a12}
 #demo-goal .dg-war .wf-lv[data-wf="check"]{background:#81242c;color:#fff;border:2px solid #2a0b0d}
-#demo-goal .dg-war .wf-lv[data-wf-late="1"]{background:#5b5550;border-color:#2b2824}
+#demo-goal .dg-war .wf-lv[data-wf-late="1"]{background:#5b5550;border-color:#2b2824;color:#fff}
 #demo-goal .dg-war li[data-wf-level="rising"]{box-shadow:inset 3px 0 0 #f0a830}
 #demo-goal .dg-war li[data-wf-level="near"]{box-shadow:inset 5px 0 0 #f0a830;background:rgba(240,168,48,.12)}
 #demo-goal .dg-war li[data-wf-level="check"]{box-shadow:inset 6px 0 0 #e2553d;background:rgba(226,85,61,.16)}
@@ -311,18 +314,21 @@ export function toneMark(tone, statusSvg) {
 /**
  * The strip's badge (pure): a shape for the level (▲ rising, ◆ near, ‼ check), the nation, the turns left.
  * (leader-countdown-words, owner r0ze 2026-12-16 18:31 Q-V775-1 (a)) A check whose turns left are longer than the war's
- * (`r.late`, warvisuals.mjs lateToWin) says its progress and words, not "about to win · N turns left": "‼ Dunmar 3/3 ·
- * cannot win this war" / 「‼ ダンマール 3/3 · この戦争のあいだには勝てません」 (a dimmed badge).
+ * (`r.late`, warvisuals.mjs lateToWin) says its progress and words, not "about to win · N turns left". (r0ze 2026-12-27) When it
+ * cannot be first on time by it either (`r.out`): "‼ Dunmar 3/3 · cannot win this way" / 「‼ ダンマール 3/3 · この道では勝てません」
+ * (a dimmed badge); else "‼ Dunmar 3/3 · may win in the final ranking" / 「… · 最後の順位で勝つかも」, not dimmed. (lane6) One castle
+ * short, when no hold can end before the war any more, it says the progress alone, dimmed: not "near a win", and no more than that.
  */
 export function stripBadge(r, { name = n => String(n), l = 'en' } = {}) {
   const t = WAR_TEXT[l] ?? WAR_TEXT.en;
   const shape = r.level === 'check' ? '‼' : r.level === 'near' ? '◆' : '▲';
   const who = r.you ? t.you : name(r.nation);
-  const late = r.level === 'check' && r.late === true;
+  const late = r.late === true;
   const what = late ? t.prog(r.prog) : t.level[r.level];
-  const tail = late ? ` · ${t.late}` : r.level === 'check' && Number.isInteger(r.left) ? ` · ${t.left(r.left)}` : '';
+  // (lane6: a hold that is complete, or a council that meets this turn, awaits its result — "0 turns left" read as won)
+  const tail = r.level !== 'check' ? '' : late ? ` · ${r.out ? t.late : t.rank}` : Number.isInteger(r.left) ? ` · ${r.left === 0 ? t.pending : t.left(r.left)}` : '';
   const words = `${who}${what ? ` ${what}` : ''}${tail}`;
-  return `<span class="wf-lv" data-wf="${r.level}"${late ? ' data-wf-late="1"' : ''} title="${esc(late ? words : `${who}: ${t.level[r.level]}${tail}`)}"><b aria-hidden="true">${shape}</b>${esc(words)}</span>`;
+  return `<span class="wf-lv" data-wf="${r.level}"${late && (r.out || r.level !== 'check') ? ' data-wf-late="1"' : ''} title="${esc(late ? words : `${who}: ${t.level[r.level]}${tail}`)}"><b aria-hidden="true">${shape}</b>${esc(words)}</span>`;
 }
 
 // ------------------------------------------------------------------ the start
@@ -520,6 +526,8 @@ export function startWarVisuals(doc = globalThis.document, deps = {}) {
   look();
   const handle = {
     look, goal: () => g, rows: () => (g ? threatRows(g, th ?? threatsNow(g)) : []),
+    /** (r0ze 2026-12-27) Whether nation n cannot win by a path any more, not even on time: goalhud.mjs asks before it says "cannot win this way". */
+    out: outOfReach,
     /** The war strip's badge for `path` (goalhud.mjs warStripHtml asks): `{level, html}` or null — who is rising / near / in check. */
     badge: path => { const r = g ? threatRows(g, th ?? threatsNow(g)).find(x => x.path === path) : null; return r?.level ? { level: r.level, html: stripBadge(r, { name, l: L() }) } : null; }, stages: () => stages, links: () => links, objects: () => objs, status: () => status, played: () => [...played],
     news: () => (news.hidden ? null : { kind: news.dataset.kind, tone: news.dataset.tone, text: news.innerText }),

@@ -289,7 +289,7 @@ test('G6: PR CI runs the two browser checks of test-gaps-32 (walletless-demo, mu
   const job = next < 0 ? ci.slice(at) : ci.slice(at, at + 5 + next);
   for (const [name, run, pins] of [
     ['Walletless demo, the whole goal card stands as judged', /^node test-gaps-32-card\.mjs --dir dist-pages --origin "\$ORIGIN" --prefix "\$BASE"$/, [/chromium\.launch\(muted\(/, /reload\(/, /data-dg-sci-frozen|dgSciFrozen/, /demoCastles/]],
-    ['Walletless demo, a press on a figure selects its village', /^node test-gaps-32-real\.mjs --dir dist-pages --origin "\$ORIGIN" --prefix "\$BASE"/, [/chromium\.launch\(muted\(/, /testPlay\.join/, /touchscreen\.tap/, /mouse\.click/, /lordAt/, /testPlay\.economyShare/]],
+    ['Walletless demo, a press on a figure selects its village', /^node test-gaps-32-real\.mjs --dir dist-pages --origin "\$ORIGIN" --prefix "\$BASE"/, [/chromium\.launch\(muted\(/, /testPlay\.join/, /touch \? board\.tap\(how\) : board\.click\(how\)/, /lordAt/, /testPlay\.economyShare/]],
   ]) {
     const step = job.match(new RegExp(`- name: ${name}[^\\n]*\\n(?:\\s{8}[^\\n]*\\n)+?\\s{8}run: ([^\\n]+)`));
     assert.ok(step, `the step "${name} …" is in the walletless-demo job`);
@@ -298,5 +298,8 @@ test('G6: PR CI runs the two browser checks of test-gaps-32 (walletless-demo, mu
     assert.match(step[0], /timeout-minutes: \d+/);
     const h = readFileSync(new URL(`../demo/${step[1].match(/test-gaps-32-\w+\.mjs/)[0]}`, import.meta.url), 'utf8');
     for (const p of pins) assert.match(h, p);
+    // (its presses are a player's own, made through the board's locator. A raw one is lost when a press with a time limit gave
+    //  up just before it and left Playwright's guard in the page: red by chance, nothing wrong with the page)
+    if (name.includes('a press on a figure')) assert.doesNotMatch(h, /page\.(mouse|touchscreen)\.\w+\(/, 'no raw press');
   }
 });

@@ -148,6 +148,21 @@
   .nc-fig .lfig { height: 60px; }
 }
 
+/* ---- the join screen's words (p3-join-phone-readability): a Japanese line breaks between phrases, not inside a word, where
+   the browser knows Japanese phrases (elsewhere as before) */
+:is(.nations, .wait-card, [aria-labelledby="join-wallet"], [aria-labelledby="join-key"], [aria-labelledby="join-agent"], [aria-labelledby="join-nft"]):lang(ja) { word-break: auto-phrase; }
+/* the links to the key apps, on the confirm line's dark plate: the page's link green is for paper (2.2-2.7 : 1 here) */
+.nc-wallet .wallet-get a { color: var(--brass-hi); }
+/* the plate's quiet line (the land is being read) and the notice of a press that was let go: the first had the paper's ink on the dark
+   plate, the second the plate's light ink on the paper's pale box (1.1 : 1) — drawn as the plate's other notice (frontier.css) */
+.nation-confirm > .muted { color: var(--hud-ink-2); }
+.nation-confirm > .notice[data-home-dropped] { border: 1px solid var(--brass-lo); border-radius: 3px; background: rgba(0,0,0,.3); color: var(--hud-ink); }
+/* the resident card over the banners: its ink is for paper, but the nation sheet is dark on a phone (it could not be read)
+   and is no sheet at all on a wide screen (it lay on the bare map): the confirm line's plate, words and keys */
+.panel[data-kind="nation"] [aria-labelledby="join-nft"] { margin: 0 0 var(--s3); padding: 10px 12px; border: 1px solid var(--brass-lo); border-radius: 12px; background: var(--tex-metal, none), var(--plate-bg); box-shadow: var(--shadow), var(--plate-edge); color: var(--hud-ink); }
+.panel[data-kind="nation"] [aria-labelledby="join-nft"] :is(.muted, .blocked) { color: var(--hud-ink-2); }
+.panel[data-kind="nation"] [aria-labelledby="join-nft"] .btn { border: 1px solid rgba(201,162,74,.7); background: linear-gradient(180deg, #24463e, #152b26); color: var(--ivory); box-shadow: inset 0 1px 0 rgba(240,212,138,.22), 0 2px 0 #06100e; }
+
 /* ---- the leader's line cards: the leader stands beside the words */
 .mile-banner { overflow: visible; }
 .mile-inner .mile-fig { flex: none; align-self: flex-end; margin: -40px 0 -12px -8px; }
@@ -164,3 +179,15 @@
 .nation-creed { font-size: var(--t1); color: var(--ink-2); }
 .nation-note { margin: 0 0 8px; font-size: var(--t1); line-height: 1.6; color: var(--ink-2); }
 @media (max-width: 420px) { .nation-legend { grid-template-columns: 1fr; } }
+
+/* ---- the holding screen's lines (screens/holding.mjs, screens/sampleclaim.mjs; p3-holding-phone-readability-1225). Here
+   because this sheet follows frontier.css on every page that draws the screen; each rule names that screen's own parts */
+/* a Japanese word is not broken over two lines (the action bar's note and its cards too: hud/hand.mjs. On the card itself, not on a
+   box round what it shows: the demo folds the March card to its head by hiding the card's other children) */
+:lang(ja) :is(.village-head, .village-read, .hand-note, .hand-pop, .village-hosts, #hp-harvest, #hp-wide, #hp-land-claim, #hp-build, #hp-train, #hp-muster, .vcard-folds, .village-research) { word-break: auto-phrase; }
+/* a reason inside a line is one framed block: over two lines its dashed frame was drawn through the words */
+:is(#hp-wide, #hp-land-claim) span.blocked { display: inline-block; max-width: 100%; box-sizing: border-box; }
+/* a quarter of the sheet is too narrow for "Crossbowman" (it ran over the next kind's card) and for 「探索できます。」 kept whole */
+:is(:lang(en) #hp-muster, :lang(ja) #hp-train) .unit-picks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* 30,000 is five figures, and a mouse page keeps room for the field's arrows: 29999 read "2999" */
+@media (min-width: 760px) { :is(#hp-train, #hp-muster, #hp-garrison) .count-row > input { width: 5.6em; } }

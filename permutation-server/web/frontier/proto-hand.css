@@ -230,3 +230,7 @@ html[lang="en"] body[data-proto="banners"] .next-btn[data-next="guide"] .next-do
 }
 @keyframes proto-tick { 0%, 14% { translate: 0 0; } 50%, 64% { translate: var(--pt-shift, -190px) 0; } 100% { translate: 0 0; } }
 @media (max-width: 759px) and (prefers-reduced-motion: reduce) { .proto-ticker:not(.open) { grid-template-columns: 1fr; } .proto-ticker:not(.open) .pt-rows { flex-wrap: wrap; gap: 2px 8px; } }
+
+/* ---- not the prototype's: the march tracker (screens/tracker.mjs, p3-tracker-phone-readability). Japanese breaks between phrases
+   where the browser can (「解 / 散」, 「ターン」). It stands here because this sheet is loaded and frontier.css is under other work */
+:lang(ja) [aria-labelledby="tracker-title"] { word-break: auto-phrase; }

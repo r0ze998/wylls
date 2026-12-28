@@ -12,6 +12,8 @@
   font: 15px/1.5 system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
   line-break: strict; word-break: normal; overflow-wrap: break-word;
 }
+/* Japanese breaks between phrases, not inside a word (a browser without the value keeps the line above). */
+:root:lang(ja) { word-break: auto-phrase; }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
 body { margin: 0; background: var(--land); color: var(--ink); min-width: 0; }
@@ -52,7 +54,8 @@ ul { padding: 0; list-style: none; }
   html, body { height: 100%; }
   body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
   .layout { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(260px, 300px) minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 12px; overflow: hidden; padding-bottom: 0; width: 100%; }
-  .col { overflow-y: auto; margin-bottom: 0; padding-bottom: 12px; }
+  /* (positioned: a hidden label inside is measured in its column; without it the page itself grew past the screen and could be scrolled off it) */
+  .col { position: relative; overflow-y: auto; margin-bottom: 0; padding-bottom: 12px; }
   .jump { display: none; }
 }
 
@@ -200,7 +203,9 @@ meter { width: 90px; height: 10px; vertical-align: middle; }
   .topbar .chip-who { margin-left: 0; }
   .meter, meter { width: 70px; }
   .event-list, .chron-list, .msg-list { max-height: 300px; }
-  .jump a { min-height: var(--target); }
+  .jump { gap: 4px 2px; padding-left: 8px; padding-right: 8px; }
+  .jump a { min-height: var(--target); min-width: var(--target); padding: 0 4px; justify-content: center; }
+  .cand-box summary, .cand-box .cand-facts summary, .scope summary, .sig summary { min-height: var(--target); padding: 12px 0; }
   .tab { min-width: var(--target); }
   .inline { min-height: var(--target); }
   input[type="checkbox"] { width: 22px; height: 22px; }

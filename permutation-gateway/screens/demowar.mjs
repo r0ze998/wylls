@@ -11,6 +11,7 @@
 // then by its territory tiles, then the same rank (1, 1, 3 …).
 
 import { PATH_KEYS } from './demowin.mjs';
+import { countStart } from './demoexplore.mjs';
 
 /**
  * The war's numbers. The five path objects are OVERRIDES passed into each path's own rules (DEMO_GOAL, DEMO_SCIENCE,
@@ -43,7 +44,9 @@ export const DEMO_WAR = Object.freeze({
   //  match ended at T39–42 — Fjordal's great work, Dunmar's marker — and the council never chose anyone in time)
   //  (judge-lines, owner Q-JL-1 (b) / Q-JL-5 (b) 2026-12-15: 10 → 24 — an engaged castle player won at T45–49, a 9.8-min
   //  match; 24 puts every scripted style's mean result at T65+ (the 14-day line 13–17 min). reports/judge-lines.md Round 3)
-  goal: Object.freeze({ holdBells: 24 }),
+  //  (r0ze 2026-12-27, "as recommended" — early wins, F2; measured in lane 5's report: 24 → 20, and no castle counts before
+  //  turn `countFrom` of the match, so no win by the castles comes before T60: before, the fastest came at T35)
+  goal: Object.freeze({ holdBells: 20, countFrom: 40 }),
   /** (solo-war-p3, Q-SW3-2 ★: 36 → 38 — with the persona AIs stopping the other four paths, science, the one path no
    *  army can stand on, decided 42 % of the matches at 36; 38 is the 40-seed measurement's balance, reports/solo-war-p3.md) */
   //  (judge-lines Round 3, owner Q-JL-5 (b): 38 → 54 — a focused science player finished at T59; the AI science nations'
@@ -51,14 +54,24 @@ export const DEMO_WAR = Object.freeze({
   science: Object.freeze({ cost: 54, aiSciencePerHour: 3 }),
   /** (tuned: the handoff's [420, 315, 105] finished at T39; 500 at T57, 560 at T72 — caravan-sized steps) */
   //  (judge-lines Round 3, owner Q-JL-5 (b): [520, 390, 130] → [600, 450, 150] — a focused great-work player finished at T62)
-  economy: Object.freeze({ cost: Object.freeze([600, 450, 150]) }),
+  //  (r0ze 2026-12-27, F2: [600, 450, 150] → [640, 480, 160] and the AI's share 5,000 → 4,500; `lootAs` 'food': what is taken
+  //  from a caravan feeds the raider's village and builds no great work — three raids finished one at T38)
+  economy: Object.freeze({ cost: Object.freeze([640, 480, 160]), aiShareBps: 4_500, lootAs: 'food' }),
   /** (tuned: aiFromBells 15 → 30 — a marker planted at T~20 was founded at T40–43; solo-war-p3, Q-SW3-2 ★: 30 → 33 —
    *  the persona AIs' contests rarely reach the far marker in time, and Dunmar's marker decided 30–50 % of the matches;
    *  judge-lines Round 3, owner Q-JL-6 (c): holdBells 20 → 40 and aiFromBells 33 → 20 — a player who rushed the marker at
    *  T~10 held it to a T30–35 win; the AI marker nation (Dunmar) sets out earlier to stay in the race) */
-  exploration: Object.freeze({ holdBells: 40, aiFromBells: 20, aiEvery: 10 }),
+  //  (r0ze 2026-12-27, F2: the hold counts from turn `countFrom` of the match, however early the marker was planted)
+  exploration: Object.freeze({ holdBells: 40, countFrom: 20, aiFromBells: 20, aiEvery: 10 }),
   /** (tuned: aiFromBells — the favoured nation's aid — 50 → 5, so Aster can be chosen at the T25/T45/T65 councils) */
   diplomacy: Object.freeze({ firstSession: 25, sessionEvery: 20, needStreak: 2, aiFromBells: 5 }),
+  /** (r0ze 2026-12-27, F2) What a ruin near the marker gives (demomapchanges.mjs DEMO_MAP_CHANGES.ruinCache elsewhere:
+   *  120 / 120 / 40 / 20): two ruins paid a third of a great work and half a tech at T12. */
+  ruinCache: Object.freeze({ wood: 20, stone: 20, gold: 40, science: 0 }),
+  /** (r0ze 2026-12-27, F2) An AI nation answers strong troops with pikes: its army against a place whose defenders' nation
+   *  has any of `units` (pikes, crossbows, knights) comes as `answer`, else as spearmen (liveworld.mjs answerUnit). Crossbows
+   *  and knights were never beaten by the spearmen every AI army was. */
+  strong: Object.freeze({ units: Object.freeze([3, 4, 5]), answer: 3 }),
 });
 
 /** The path override objects of DEMO_WAR (the keys a world option of the same name takes). */
@@ -142,6 +155,44 @@ export function timeoutRanks(g, tiles = [], nations = 6) {
   rows.sort((a, b) => b.frac - a.frac || b.tiles - a.tiles || a.nation - b.nation);
   rows.forEach((r, i) => { const p = rows[i - 1]; r.rank = p && p.frac === r.frac && p.tiles === r.tiles ? p.rank : i + 1; });
   return rows;
+}
+
+/**
+ * (r0ze 2026-12-27: "cannot win this way" is said only when it is true) The most `path` can still give nation `n` when the match
+ * is over on time (pathFracs' own measure), whatever happens until then: a castle held long by the last turn 1, every other one of
+ * the need a half — one taken to the end counts half; the marker from the turn it counts from (demoexplore.mjs countStart) to the
+ * last; a council streak as it stands once no council meets again. 1 where nothing bounds it. A place taken but not judged yet is
+ * the nation's from the turn of its arrival on: the first turn the world has still to judge (`judgeNext`), up to two before the dial's. Pure.
+ */
+export function mostAtEnd(g, n, path) {
+  const end = g.posted + g.war.rules.matchBells, first = Number.isInteger(g.judgeNext) ? Math.min(g.turn, g.judgeNext) : g.turn;
+  if (path === 'territory') {
+    const need = Number(g.need) || 0, hold = Number(g.rules?.holdBells) || 0;
+    if (!need || Math.max(first, g.posted + (Number(g.rules?.countFrom) || 0)) + hold <= end) return 1;   // (a castle taken now can still be held long)
+    const long = Math.min(need, ((g.progress ?? []).find(x => x.nation === n)?.castles ?? []).filter(c => c.longAt <= end).length);
+    return (long + 0.5 * (need - long)) / need;
+  }
+  if (path === 'exploration') {
+    const x = g.exploration, hold = Number(x?.rules?.holdBells) || 0;
+    return hold > 0 ? Math.max(0, Math.min(1, (end - countStart(x, x.holder === n && Number.isInteger(x.since) ? x.since : first)) / hold)) : 1;
+  }
+  if (path === 'diplomacy') {
+    const d = g.diplomacy, last = d?.nextSession - d?.rules?.sessionEvery;
+    if (!(d?.nextSession > end) || !((d.sessions ?? []).some(s => s.bell === last) || last < d.start + d.rules.firstSession)) return 1;
+    return d.streak?.nation === n ? Math.min(1, d.streak.count / d.rules.needStreak) : 0;
+  }
+  return 1;
+}
+/**
+ * (r0ze 2026-12-27) Whether nation `n`, which can no longer complete `path` before the match is over, cannot win by it on time either
+ * (timeoutRanks): the most it can still have there is less than what some nation has for certain — a tech known and a great
+ * work's share are never lost again. (Less, not equal: a tie is broken by land.) Pure.
+ */
+export function outOfReach(g, n, path) {
+  if (!g?.war || g.result || ![g.posted, g.turn, g.war.rules?.matchBells].every(Number.isInteger)) return false;
+  let sure = 0;
+  for (let m = 0; m < 6; m++) for (const x of pathFracs(g, m)) if (x.path === 'science' || x.path === 'economy') sure = Math.max(sure, x.frac);
+  return mostAtEnd(g, n, path) < sure;
 }
 
 /**

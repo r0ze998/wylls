@@ -41,7 +41,8 @@ import * as orders from '../../permutation-server/web/frontier/proto/orders.mjs'
 afterEach(() => { setLang('ja'); orders.enable(false); });
 const WEB = new URL('../../permutation-server/web/', import.meta.url);
 const read = f => readFileSync(new URL(f, WEB), 'utf8');
-const flat = x => [x].flat(Infinity).map(String).join('');
+// (as it reads: without the joiners, the no-break spaces and the spans that keep a word on one line, lang/ja-lines.mjs)
+const flat = x => [x].flat(Infinity).map(String).join('').replaceAll('\u2060', '').replaceAll('\u00a0', ' ').replace(/<span class="nowrap">([^<]*)<\/span>/g, '$1');
 const text = x => flat(x).replace(/<[^>]+>/g, ' ').replace(/&#39;/g, '\'').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 const SEASON = decode('Season', Buffer.from(JSON.parse(readFileSync(new URL('fixtures/frontier/season.json', import.meta.url), 'utf8')).bytes_b64, 'base64'));
 const acct = (kind, values) => decode(kind, encodeAccount(kind, { SEASON_ID: 1n, ...values }), { seasonId: 1 });
@@ -1312,7 +1313,7 @@ test('the truth of the words: territory only for the prototype\'s score, no chai
 });
 
 // ------------------------------------------------------------------ from the last play-through (the basic game's own words, with or without the prototype)
-test('the harvest button says what an hour brings when nothing waits to be settled; an exploration\'s result is named by its true turn', async () => {
+test('the harvest button says what an hour brings; an exploration\'s result is named by its true turn', async () => {
   const { exploreResultTurn, exploreResultWords } = await import('../../permutation-server/web/frontier/hud/orderparts.mjs');
   const { seasonClock } = await import('../../permutation-server/web/frontier/clock.mjs');
   const dialcard = await import('../../permutation-server/web/frontier/hud/dialcard.mjs');
@@ -1324,7 +1325,8 @@ test('the harvest button says what an hour brings when nothing waits to be settl
   assert.match(b.hint, /いまは納めるものがありません（命令のたびに蔵は納められます）。蔵は毎時 \+186 増えています/);
   FS.chain = { now: () => 3_600 };
   b = select(FS, 30).buttons.find(x => x.id === 'harvest');
-  assert.equal(b.figure, '+186', 'an hour later: what has grown, as before');
+  assert.equal(b.figure, '毎時 +186', 'an hour later too: the stores above count what has grown — "+186" promised it once more (lane6, playtest 2026-12-27)');
+  assert.match(b.hint, /^前の収穫から .*（上の数字にもう入っています）/, 'how much that was, the hint says');
   // the result of an Explore of turn b is drawn from that turn's own seed: readable a window and a margin after the turn ends
   const clock = seasonClock(SEASON), turn = 42;
   const got = exploreResultTurn({ clock, nowBell: turn }, turn);

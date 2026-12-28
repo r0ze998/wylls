@@ -22,6 +22,7 @@ import { RESEARCH_ACTS, RESEARCH_PLEDGE, researchApplyIntent, researchMessage, r
 import { WIDE_HOST_ACTS, WIDE_BUILT_ACTS, WIDE_VILLAGE_ACTS, wideHostIntent, wideHostMessage } from './flocalplay-wide-host.mjs';
 import { worldIdOf } from './map/wide.mjs';
 import { seasonAddresses } from './faddr.mjs';
+import { againOf, againPart } from './fagain.mjs';
 import { ringPosition } from './map/wide.mjs';
 import { profileForHash } from '../sdk/frontier/profile.mjs';
 import { compileMessage, wireTransaction } from '../sdk/solana-tx.mjs';
@@ -196,13 +197,14 @@ export async function withLocalActSlot(ledger, scope, key, work) {
  * A NOTE OF A SENT ORDER, ASKED ABOUT AGAIN (the home choice's "pending" Join or PlaceHome, when the player comes
  * back to it): the same rule as every local order — asked ONCE, at the relay of this scope, only while the page is
  * still this scope; nothing is sent.
- *   'landed' | 'failed'  the chain's own word: the ledger lets go of the order that holds this signature under THIS
- *                        scope (and only then may the caller clear its note)
+ *   'landed' | 'failed'  the chain's own word, or the gateway's proof that it can no longer land (localActRead): the
+ *                        ledger lets go of the order that holds this signature under THIS scope (and only then may the
+ *                        caller clear its note)
  *   'unconfirmed'        pending, processed only, or no answer: the note and the held order STAY — it is not a
  *                        failure, and nothing may be sent in its place
  *   'left'               the page is not this scope (any more): nothing was asked or, if it was, nothing of it is used;
  *                        nothing is released and the caller must not touch its note
- * There is no "expired" here: this path never settles a transaction as "did not take effect" by time.
+ * By time this path never settles a transaction as "did not take effect": it waits for one of these two words.
  */
 // `note` = `{signature, scope}`: the note as it was written when the order was SENT — with the scope (wallet, world AND
 // relay) it was sent under. The home record's own key has no relay in it, so the note itself must say where its
@@ -382,7 +384,7 @@ export function localActMessage(intent, identity, rulesetHash, blockhash, lane =
   return Uint8Array.from(compileMessage({ feePayer: wallet, recentBlockhash: blockhash, instructions: [...prefix, built.expected] }));
 }
 
-/** One bounded POST of JSON to one of the three loopback routes; never a retry, never credentials. → the parsed answer; a refusal throws its code with `refused: true`. */
+/** One bounded POST of JSON to one of the three loopback routes; never a retry, never credentials. → the parsed answer; a refusal throws its code with `refused: true` and, where the relay names one, when to ask again (fagain.mjs). */
 export async function postLocalAct(origin, path, body, { fetch: fetcher = (...a) => globalThis.fetch(...a), timeoutMs = LOCAL_ACT_TIMEOUT_MS } = {}) {
   check(ACT_PATHS.includes(path), 'BadLocalActPath');
   const text = JSON.stringify(body); check(text.length <= LOCAL_ACT_MAX_BYTES, 'LocalActTooLarge');
@@ -394,7 +396,7 @@ export async function postLocalAct(origin, path, body, { fetch: fetcher = (...a)
   } catch { fail('LocalActNoAnswer'); } finally { clearTimeout(timer); }
   check(typeof raw === 'string' && raw.length <= LOCAL_ACT_MAX_BYTES, 'LocalActTooLarge');
   let value; try { value = JSON.parse(raw); } catch { fail('LocalActNoAnswer'); }
-  if (!res.ok) throw Object.assign(new Error('refused'), { code: codeOf(value, 'LocalActRefused'), refused: true, status: res.status, detail: value?.detail });
+  if (!res.ok) throw Object.assign(new Error('refused'), { code: codeOf(value, 'LocalActRefused'), refused: true, status: res.status, detail: value?.detail, ...againOf(value, res.headers) });
   return value;
 }
 
@@ -410,7 +412,7 @@ export async function postLocalAct(origin, path, body, { fetch: fetcher = (...a)
 export async function submitLocalAct({ name, v, fields }, { allowed, identity, rulesetHash, signer, post = postLocalAct, lane = LOCAL_LANE, sign = null } = {}) {
   // (`httpStatus`: when the relay answered with a status, or did not answer at all (503) — the page's existing notice
   //  texts say "unavailable" for 5xx and "busy" for 429 from it (fi18n.mjs `failureText`); no new sentence is made)
-  const no = (code, httpStatus = undefined) => ({ ok: false, code, error: code, ...(Number.isInteger(httpStatus) ? { httpStatus } : {}) });
+  const no = (code, httpStatus = undefined, e = null) => ({ ok: false, code, error: code, ...(Number.isInteger(httpStatus) ? { httpStatus } : {}), ...againPart(e) });
   const statusOf = e => (e?.refused === true && Number.isInteger(e.status) ? e.status : codeOf(e, '') === 'LocalActNoAnswer' ? 503 : undefined);
   let sig = null, attempted = false, message = null, height = null, bytes = 0, wallet = null;
   try {
@@ -449,7 +451,7 @@ export async function submitLocalAct({ name, v, fields }, { allowed, identity, r
     const code = codeOf(e, 'LocalActFailed');
     // before the POST nothing left this page: not sent. (A relay that does not serve these routes — its context
     // answers 404 — is said as that: local play there is reads only, as it always was.)
-    if (!attempted) return e?.refused === true && e.status === 404 ? no('LocalActNotServed') : no(code, statusOf(e));
+    if (!attempted) return e?.refused === true && e.status === 404 ? no('LocalActNotServed') : no(code, statusOf(e), e);
     // AFTER the POST began, "not sent" is said ONLY for a refusal the relay makes BEFORE its send, by its own closed
     // list of codes (LOCAL_ACT_PRESEND_REFUSALS): the request was refused on what it states or on the accounts read.
     // Everything else keeps the signature and is "sent — outcome unknown": no answer, an unbelievable answer, any
@@ -458,7 +460,7 @@ export async function submitLocalAct({ name, v, fields }, { allowed, identity, r
     //   LocalActMessageUsed   these bytes were submitted before, or the runner already knows this signature.
     // In both the transaction may be, or already is, on the chain. Losing the signature there would let the same
     // order be built again on a new blockhash and done twice. It is followed by its signature and never sent again.
-    if (e?.refused === true && LOCAL_ACT_PRESEND_REFUSALS.includes(code)) return no(code, statusOf(e));
+    if (e?.refused === true && LOCAL_ACT_PRESEND_REFUSALS.includes(code)) return no(code, statusOf(e), e);
     // (2026-11-19) the runner's definite "not taken": not sent, with the program's code
     if (e?.refused === true && LOCAL_ACT_REJECTED.includes(code)) {
       const pc = e.detail?.program_code;
@@ -471,20 +473,23 @@ export async function submitLocalAct({ name, v, fields }, { allowed, identity, r
 /**
  * The status read fplay.mjs `track` follows a signature with (`track(signature, {read})`): the relay's word, as
  * `{ok: true, state: 'landed' | 'failed' | 'pending', slot?, code?}`, or `{ok: false}` when no answer came.
- * `pending` is not a failure and not an expiry: this path has no "did not take effect" settlement, so a command that
- * never lands stays "not confirmed" — never "failed", never "done".
+ * `pending` is not a failure and not an expiry: a command that never lands stays "not confirmed" — never "failed", never
+ * "done" — until the gateway itself says `expired`.
+ * (launch-lane3, 2026-12-27: that word is its proof that the send can no longer reach the chain — as a march's status has it,
+ * devnet-play-act.mjs marchStatus —, so it is over as one that the chain refused. Before, a player whose own wallet had paid was held by
+ * that send in this browser for good. A gateway that does not say it leaves everything as it was; no answer and no other word count as it.)
  */
 export function localActRead({ allowed, post = postLocalAct, lane = LOCAL_LANE } = {}) {
   return async signature => {
     try {
       const a = allowed(); if (!a?.ok) return { ok: false, code: a?.code ?? 'LocalActNotAllowed' };
       const v = await post(a.relay, lane.paths.status, { schema: lane.schemas.status, signature });
-      check(object(v) && v.signature === signature && ['pending', 'processed', 'confirmed', 'finalized', 'failed'].includes(v.status), 'BadLocalActStatus');
+      check(object(v) && v.signature === signature && ['pending', 'processed', 'confirmed', 'finalized', 'failed', 'expired'].includes(v.status), 'BadLocalActStatus');
       if (v.status === 'confirmed' || v.status === 'finalized') return { ok: true, state: 'landed', slot: Number.isSafeInteger(v.slot) ? v.slot : null };
       // (fix-loop11, LP11-1 audit: with the program's error number when the chain's error carries one — the page then says
       //  the program's reason, and the W2 card waits a turn after NotResident as it does for one refused before sending)
       if (v.status === 'failed') { check(v.err !== null && v.err !== undefined, 'BadLocalActStatus'); const pc = Array.isArray(v.err?.InstructionError) ? v.err.InstructionError[1]?.Custom : undefined; return { ok: true, state: 'failed', code: 'TransactionFailed', ...(Number.isInteger(pc) && pc >= 0 && pc <= 0xffffffff ? { programCode: pc } : {}) }; }
-      return { ok: true, state: 'pending' };
+      return v.status === 'expired' ? { ok: true, state: 'failed', code: 'Expired' } : { ok: true, state: 'pending' };
     } catch (e) { return { ok: false, code: codeOf(e, 'LocalActNoAnswer') }; }
   };
 }

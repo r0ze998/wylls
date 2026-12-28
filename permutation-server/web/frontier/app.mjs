@@ -22,7 +22,7 @@ import { localPlayRequested, localLauncherRequested, openLocalPlayGate, localPla
 import { localPersistPage } from './flocalplay.mjs';
 import { sessionSettled } from './flocalplay-session.mjs';
 import { currentEphemeralWallet } from './fephemeral-wallet.mjs';
-import { staleBannerView, endedBannerView, rereadLabel } from './stale-banner.mjs';
+import { staleBannerView, endedBannerView, settlingBannerView, rereadLabel } from './stale-banner.mjs';
 import { isNotOpen, notOpenBannerView, readWorldOpen } from './world-not-open.mjs';
 import { createWorldWatch, worldStateOf, worldEndedWord } from './flocalplay-ended.mjs';
 // B21: the launcher that stopped answering (a plain line, not only the dial's red mark) and the test-world box that is told
@@ -35,7 +35,7 @@ import { EXPEDITION_POP, clearInspection } from './fexpedition.mjs';
 import { OUTBOUND_POP, clearOutbound } from './fexpedition-compose.mjs';
 import { inspectOriginalExpedition, prepareOriginalExpedition, reconcileExpedition, openOriginalOutbound, editOriginalOutbound, tapOriginalOutbound, originalOutboundMap, inspectOriginalOutboundRoute, inspectOriginalOutboundContext, useEarliestOriginalOutboundArrival, sendLocalPlayDeparture, reconcileLocalPlayDeparture, prepareDevnetPlayDeparture, sendDevnetPlayDeparture, reconcileDevnetPlayDeparture, clearDevnetPlayDeparture, checkLocalPlayReveal, sendLocalPlayReveal, reconcileLocalPlayReveal, clearLocalPlayReveal, prepareLocalPlayReturn, sendLocalPlayReturn, reconcileLocalPlayReturn, prepareLocalPlayConquest, sendLocalPlayConquest, reconcileLocalPlayConquest, readLocalPlayConquestOrders } from './controller.mjs';
 import { createHerald, nextPoll, staleness } from './herald.mjs';
-import { setTermsPace, realTail, realShort } from './seasonterms.mjs';
+import { setTermsPace, realTail, realShort, turnsLine } from './seasonterms.mjs';
 import { setPin, setRelay } from './fchainio.mjs';
 import { checkBeacon } from './seal.mjs';
 import { ChainClock, bellChip, bellAt, countdown, seasonClock, bellStart, pollCap, worldContinues, setTurnTerms, setWarLeft, setWarOver, pastWar } from './clock.mjs';
@@ -50,6 +50,7 @@ import { FOG_RULES, LOCAL_FOG, createFogger, fogActive, fogModeOf, fogMemoryKey,
 import { mountTerritoryTiles, territoryLand, tagNations, territoryCandidates, ownTileAnchors, createTerritoryMemory, territoryMemoryKey, rememberTerritory, rememberedOf } from './map/territorytiles.mjs';
 import { territoryMapReads } from './controller.mjs';
 import { placeHomeNotice } from './controller.mjs';
+import { noWayTo } from './controller.mjs';
 import { surveyInput } from './map/viewer.mjs';
 import { fxNow, setBlankChart } from './map/chart.mjs';   // (milliseconds on the effects clock; the fog of war's plain paper)
 import { reducedMotion } from './map/camera.mjs';
@@ -94,9 +95,10 @@ import { setBoardCharacters, landingAge } from './people/onboard.mjs';
 import { placeName, villageLine } from './map/names.mjs';
 import { lastWalletName } from '../wallet.mjs';
 import { SEASON_STATUS_TEXT, clientText, factionName, TIERS, BUILDINGS, FATES, unitCount } from './fi18n.mjs';
+import { againTexts } from './fagain.mjs';
 import { L, fmtNum, mountLangToggle, onLangChange, lang, t as tKey, EN, normalizeKey } from '../lang.mjs';
 import { toHex } from '../sdk/bytes.mjs';
-import { html, setHtml } from '../util.mjs';
+import { html, raw, setHtml } from '../util.mjs';
 import * as returnSum from './hud/returnsum.mjs';
 import * as returnWords from './hud/returnwords.mjs';
 import * as returnRead from './hud/awayread.mjs';
@@ -116,6 +118,8 @@ import * as protoHud from './hud/proto.mjs';
 import * as pm from './proto/hand-model.mjs';
 import { renderTabs, factionChip, quotaChip, mountSheet, PHONE_MAX, row, lamports, setClockPace, setChainNow } from './screens/shell.mjs';
 import { cardHead, fold, label } from './screens/parts.mjs';
+import { joinOpen, joinKind } from './hud/drawer.mjs';
+import { withDevnetResearch } from './fdevnet-research.mjs';
 import { drawerOf, closeDrawer, drawerTitle, holdsLand, viewerState, LIFTS, DRAWER_ICON, WIDE, STAGE, settleRows, releaseRows, lowFirstLook, SIDEWAYS_PHONE } from './hud/drawer.mjs';
 import { icon, iconizeMapTools, watchArtIcons } from './hud/icons.mjs';
 import { hudInsets, noGoRects, CARDS_OVER_BOARD } from './hud/insets.mjs';
@@ -124,7 +128,7 @@ import { fanRoom, fanFits, fanSpot, panToSpot, cardRoom, cardSpan } from './hud/
 import { mountTextures } from './hud/textures.mjs';
 import { createTerrain } from './map/terrain.mjs';
 import { provincePixel } from './map/layers.mjs';
-import { startFx, motion as fxMotion, on as fxOn } from './fx/index.mjs';
+import { startFx, motion as fxMotion, on as fxOn, fx as pageFx } from './fx/index.mjs'; import { startBuildingWork } from './map/bldwork-start.mjs';   // (one line: docs/frontier/PLAY-DEMO*.md name this file's lines)
 import { audio as fxAudio } from './fx/audio.mjs';
 import { speakerOn, speakerPress } from './fx/speaker.mjs';
 import { emit as fxEmit } from './fx/bus.mjs';
@@ -389,6 +393,8 @@ function renderChip() {
     if (!FS.worldEnded && FS.launcherLost) Object.assign(v, launcherLostBannerView({ kept: FS.localPlay?.wideLand || FS.localPlay?.clockScale ? false : undefined }));
     // (page-not-open-yet) the world is not created yet: said here, calmly, with when it opens — never on the red line
     if (FS.notOpen && !FS.season && !FS.worldEnded && !FS.launcherLost) Object.assign(v, notOpenBannerView(FS.notOpen));
+    // (loud-keeper) the world's turns are resolved late or not at all: stale-banner.mjs says whether this or what stands on the line goes first
+    Object.assign(v, settlingBannerView(FS.record, v));
     if (banner.dataset && (banner.dataset.notOpen === '1') !== !!v.notOpen) { if (v.notOpen) banner.dataset.notOpen = '1'; else delete banner.dataset.notOpen; }
     if (banner.dataset && (banner.dataset.lost === '1') !== !!v.lost) { if (v.lost) banner.dataset.lost = '1'; else delete banner.dataset.lost; }
     banner.hidden = v.hidden;
@@ -515,7 +521,7 @@ export function myReports(FS) {
  */
 export function recentClashes(FS) {
   const out = [];
-  for (const x of [...myReports(FS), ...reportScreen.clashesFrom(shownChronicle() ?? [])]) if (!out.some(y => y.p === x.p && y.q === x.q && y.bell === x.bell)) out.push(x);
+  for (const x of [...myReports(FS), ...reportScreen.clashesFrom(shownChronicle() ?? [])]) if (ownEngagements(FS, x.p, x.q, x.bell) !== 0 && !out.some(y => y.p === x.p && y.q === x.q && y.bell === x.bell)) out.push(x);
   return out.sort((a, b) => b.bell - a.bell).slice(0, 12);
 }
 
@@ -656,7 +662,8 @@ export function panelMarkup(FS, d = drawerOf(FS)) {
   if (d.kind === 'report') return [...parts, reportScreen.render(FS, mineOf(FS.holdings), { ownerOf: reportOwner, forecastOf: (id, bell) => forecastFor(uiStorage, scope()?.seasonId, id, bell) })];
   if (d.kind === 'march' || d.kind === 'inspect') {
     // an order being written on the map is the one document in the drawer (hud/marchcard.mjs); else what is selected
-    if (FS.compose) return [...parts, marchCard.render(FS)];
+    // (launch-lane3: a player who started with this browser's own key reads the card without its words about a wallet)
+    if (FS.compose) { const card = marchCard.render(FS), own = FS.guestCard; return [...parts, own ? raw(own(card)) : card]; }
     // tiles picked on the map for a Scout's exploration (map/actions.mjs): the explore card stands with the map too
     if (FS.explore?.host && FS.mode === 'play') return [...parts, exploreScreen.render(FS)];
     if (FS.selected) parts.push(inspect.render(FS, terrainRef, mapRef?.art?.activities ?? null), protoLandCard());
@@ -669,16 +676,16 @@ export function panelMarkup(FS, d = drawerOf(FS)) {
   if (d.kind === 'nation') return [...parts, joinScreen.render(FS)];
   if (d.kind === 'wait' || d.kind === 'join') return [...parts, joinScreen.render(FS)];
   // a dock tab keeps one line of the selection (the inspector itself opens from the map)
-  if (FS.selected) parts.push(inspect.renderBrief(FS, terrainRef));
+  if (FS.selected) parts.push(inspect.renderBrief(FS, terrainRef)); if (d.kind === 'holding') parts.push(FS.recovery?.top?.() ?? '');   // (launch-lane3: a village without a wallet: which device moves it, and last, below, its key; frecovery-ui.mjs)
   // (fix-lp85-advice, owner Q-LP85-2 ★a: while the guide runs the village drawer repeats its current step on top, and the
   //  card that does it stands first — screens/onboarding.mjs guideStepNow; after 6/6 or dismissed, as before)
-  if (d.kind === 'holding') { const g = onboardingCard.guideStepNow(FS); parts.push(onboardingCard.renderGuideRepeat(FS, g), holdingScreen.render(FS, { guideStep: g?.id ?? null })); }
+  if (d.kind === 'holding') { const g = onboardingCard.guideStepNow(FS); parts.push(onboardingCard.renderGuideRepeat(FS, g), holdingScreen.render(FS, { guideStep: g?.id ?? null })); } if (d.kind === 'holding') parts.push(FS.recovery?.card?.() ?? '');
   // (fix-loop5, L5-10: the exploration card only where there is a scout or an exploration to speak of)
   else if (d.kind === 'hosts') parts.push(hostScreen.render(FS), exploreScreen.exploreRelevant(FS, hostScreen.hostRows(FS)) ? exploreScreen.render(FS) : '');
   else if (d.kind === 'marches') {
     // a warning of arrivals stands first; with none, its quiet line closes the screen
     const warned = (FS.incoming ?? []).length > 0;
-    parts.push(warned ? incomingScreen.render(FS) : '', marchScreen.render(FS), trackerScreen.render(FS), reportScreen.renderLinks(myReports(FS), L`あなたの衝突の報告`, { FS }), warned ? '' : incomingScreen.render(FS));
+    parts.push(warned ? incomingScreen.render(FS) : '', marchScreen.render(FS), trackerScreen.render(FS), reportScreen.renderLinks(myReports(FS).filter(c => ownEngagements(FS, c.p, c.q, c.bell) !== 0), L`あなたの衝突の報告`, { FS }), warned ? '' : incomingScreen.render(FS));
   }
   else parts.push(feed.renderCentre(FS.feed ?? [], FS.feedFilter ?? 'all'), chronicleScreen.render(FS), coopTitles.render(FS, coopTitles.current()), reportScreen.renderLinks(recentClashes(FS), L`最近の衝突`, { FS }),
     settingsMarkup(FS), notifyMarkup(FS), ...surveyHelpWithProto(), moreFolds(FS), detailsMarkup(FS));
@@ -870,7 +877,7 @@ export function keepState(el, render, scroller = el) {
 let settleAt = null, scrollGen = 0;
 function settleSoon() {
   if (settleAt !== null || !_G.requestAnimationFrame) return;
-  settleAt = _G.requestAnimationFrame(() => { settleAt = null; try { settleRows(); paintVillagePics(); } catch { /* a page without the drawer */ } });
+  settleAt = _G.requestAnimationFrame(() => { settleAt = null; try { marchCard.settleForecast($('panel'), settleRows); paintVillagePics(); } catch { /* a page without the drawer */ } });
 }
 _G.addEventListener?.('resize', settleSoon);
 /** The phone sheet (screens/shell.mjs `mountSheet`): `{set, state}` or null. */
@@ -945,13 +952,13 @@ function applyDrawer(d) {
   //  report does not come back over the drawer that the report's closing left)
   nationChatSide(d);
   nationChatPlace();
-  if (kind === drawerKind) return false;
+  if (kind === drawerKind && !FS.lift) return false;   // (launch-lane3, `lift`: the card that is there already has something new to say, fagain-text.mjs meRead)
   // the camera comes back when the drawer closes (hud/camkeep.mjs): where it was when the drawer opened, unless the
   // player moved it in between. (An order card is not a drawer in this sense: its route frames the picture on purpose.)
   if (kind && !drawerKind && kind !== 'march') camKeep.keep('drawer');
   else if (!kind && drawerKind !== undefined) { if (drawerKind === 'march' || FS.departed?.fresh) camKeep.drop('drawer'); else camKeep.back('drawer', { ms: calm() ? 0 : 260 }); }
   if (FS.departed) FS.departed.fresh = false;
-  drawerKind = kind;
+  drawerKind = kind; FS.lift = false;
   // what the drawer covers changes while it slides: the map frames its subject again (a camera nobody moved follows)
   for (const ms of [0, 130, 260, 420]) setTimeout(() => { mapRef?.tick(); if (ms >= 260) publishNoGo(); }, ms);
   if (d?.kind === 'home' && sideways() && FS.openingLow === undefined) FS.openingLow = true;
@@ -994,6 +1001,23 @@ export function makePressGate({ maxHoldMs = 2000, now = () => Date.now() } = {})
     /** True when `redraw` is kept for the release instead of running now. */
     hold(redraw) { if (downAt !== null && now() - downAt < maxHoldMs) { pending = redraw; return true; } if (downAt !== null) { downAt = null; pending = null; } return false; },
   };
+}
+/**
+ * (lane6, verify 2026-12-27) A double tap on a button that opens a card: the second press fell on what the card had put under
+ * the finger — on a phone "Train 100 Spearmen", which was ordered and paid for. The function given back is called as such a
+ * card opens: from then until `ms` after the card's first picture no press is taken, wherever it lands, nor the click it ends
+ * in. The keys and the page's own click() (`detail` 0) are. A press counts from when it was made, not from when a slow phone
+ * comes to it; one a second old or older as a second old, one still to come (WebKit, a mouse that a program moves) as made
+ * now, so that a clock read wrongly neither leaves the page deaf nor lets the second press through.
+ */
+export function makeDeafness(win, ms) {
+  let until = 0, deaf = false;
+  const now = () => win.performance.now(), hear = e => {
+    if (e.type === 'pointerdown') deaf = Math.min(now(), Math.max(e.timeStamp, now() - 1e3)) < until; else if (!e.detail) return;
+    if (deaf) { e.preventDefault(); e.stopImmediatePropagation(); }
+  };
+  for (const k of ['pointerdown', 'click']) win.addEventListener?.(k, hear, true);
+  return () => { until = Infinity; (win.requestAnimationFrame ?? setTimeout)(() => setTimeout(() => { until = now() + ms; })); };
 }
 const drawerPress = makePressGate();
 // (fix-kb2: the name of the drawer control the keyboard was on, carried across a write — hud/kbfocus.mjs)
@@ -1565,9 +1589,9 @@ function showMilestone() {
   mileNow = m;
   setHtml(el, milestones.renderBanner(m, FS.citizen?.faction));
   el.hidden = false;
-  // a phone: the line stands just above the sheet (never over the map's buttons) and leaves after about four seconds or at the first touch
+  // a phone: the line stands just above the sheet (placeMilestone) and leaves after about four seconds or at the first touch
   const small = phone();
-  if (small) { const top = $('panel')?.getBoundingClientRect?.().top; if (Number.isFinite(top)) el.style.setProperty('--foot', `${Math.max(0, Math.round((_G.innerHeight ?? 0) - top + 8))}px`); }
+  placeMilestone();
   mileAt = Date.now();
   // (fix-lp87, LP87-9: while the turn's banner plays the milestone steps back — frontier.css —; one that opens under it
   //  gets that time back, so a phone's 4.2 s line is read whole)
@@ -1575,6 +1599,19 @@ function showMilestone() {
   mileTimer = setTimeout(closeMilestone, (small ? MILE_PHONE_MS : milestones.BANNER_MS) + (underToll ? Math.round((TOLL_BANNER_AT + TOLL_BANNER_SECS) * 1000) : 0));
   mileEnd = mileAt + (small ? MILE_PHONE_MS : milestones.BANNER_MS) + (underToll ? TOLL_MS : 0);
   publishNoGo();
+}
+/**
+ * A phone's line of a milestone stands just above the sheet. A village or a host in hand puts the sheet away, its box all zeros:
+ * the line stood above the TOP of the screen then, read by nobody. So: no sheet, then above the bar, or above a pick's own strip
+ * when the bar is folded; with a card of the bar open over the bar, the card whole; else above the tabs. A line taller than the
+ * room left begins at the top of the screen. (measureHand asks again: the bar grows at the very toll that brings the line)
+ */
+function placeMilestone() {
+  const el = $('mile-banner');
+  if (!el || el.hidden || !phone()) return;
+  const at = id => { const r = $(id)?.getBoundingClientRect?.(); return r?.height > 0 ? r.top : 0; };
+  const bar = at('hand'), card = at('hand-pop'), top = at('panel') || (bar && card ? 0 : bar || card) || at('tabs');
+  if (top) el.style.setProperty('--foot', `${Math.round(_G.innerHeight - Math.max(top, el.offsetHeight + 16)) + 8}px`);
 }
 /** How many tokens the resource strip has room for at the width it was last measured at (renderHudTick). */
 let stripFit = { w: 0, max: 8 };
@@ -1775,6 +1812,16 @@ function refusalText(code, hit = null) {
   if (code === 'NoPath') return () => L`道がありません（山や水にふさがれています）`;
   if (code === 'PlannerBudget') return () => L`道を調べきれませんでした（届かないとは限りません）`;
   return NOTE_TEXT.unreachable;
+}
+/**
+ * (launch-lane3 2026-12-25) A tile the open order certainly cannot go to — water, a mountain, no way round them, too far — is
+ * answered on the map with the rule, as it is for a host in hand (mapTap), and the draft keeps the place it had: it took the
+ * tile, and the order then stood with no road and its seal off. True when it was said.
+ */
+function saidNoWay(hit) {
+  const no = noWayTo({ p: hit.p, q: hit.q, tile: hit.idx });
+  if (no) mapNote(hit, refusalText(no, hit));
+  return !!no;
 }
 /** The map's live line (`#map-summary`): `say()` gives its words, again when the language changes. */
 let summarySay = null;
@@ -2012,6 +2059,10 @@ function renderHand() {
   renderLocalRevealStrip();
   reconcileExpedition();
   const model = handNow();
+  // (launch-lane3 2026-12-25) the village on the card is the open village: the bar finds its card by the selected tile, its orders go
+  // to the open village (controller.mjs activeHolding), and a chip, a feed line, a pin or a search hit selects a village's tile without
+  // opening it — the card of village B then trained, built and harvested for village A
+  if (model?.kind === 'village' && model.subject.holdingIndex !== (FS.activeHolding ?? 0)) { FS.activeHolding = model.subject.holdingIndex; invalidate('panel', 'tabs', 'rail'); }
   // (buildings on tiles: the lens goes with its card — the build card closed, another village or host chosen)
   if (FS.buildPick && model?.pop !== 'build' && mapRef?.picking) { try { mapRef.pickCancel(); } catch { /* the board's own */ } }
   syncRaisePreview(model);
@@ -2108,6 +2159,7 @@ function measureHand() {
   set('--hand-h', `${Math.round(handEl.offsetHeight || 0)}px`);
   set('--hand-l', `${Math.round(r.left)}px`);
   set('--hand-t', `${Math.round(r.top)}px`);
+  placeMilestone();
 }
 _G.addEventListener?.('resize', () => { measureHand(); setTimeout(measureHand, 260); });
 /** The fan's seven places on an arc over the village (degrees from the right, counter-clockwise; px from the village). */
@@ -2253,7 +2305,7 @@ function clearOfCard(at) {
   // the room a banner's land takes round its tile on screen (a tile and a half each way, the board is flattened), and the box it must lie in
   const rx = RADIUS * 2.7 * zoom, ry = RADIUS * 2.0 * zoom;
   const top = cv.top + (ins.top ?? 0) + (narrow ? 100 : 40), bottom = Math.min(k.top, cv.bottom - (ins.bottom ?? 0)) - 24;
-  const left = cv.left + (narrow ? 8 : (ins.left ?? 0) + 240), right = cv.left + size.width - (narrow ? 8 : (ins.right ?? 0) + 340);
+  const left = cv.left + (narrow ? 8 : Math.max(ins.left ?? 0, 240)), right = cv.left + size.width - (narrow ? 8 : Math.max(ins.right ?? 0, 340));
   const p = mapRef.project(c.x, c.y);
   const fits = zoom === mapRef.view.zoom && p.x - rx >= left && p.x + rx <= right && p.y - ry >= top && p.y + ry <= bottom;
   if (fits) return;
@@ -2272,6 +2324,18 @@ function handHost(id) {
   FS.explore = null; FS.mapNote = null; FS.actor = null;
   invalidate('map', 'panel', 'tabs');
 }
+/**
+ * (launch-lane3 2026-12-25) Village `i` is about to be opened from outside the bar — its number on the plate, the plate pressed again,
+ * the hosts and the exploration screens: a card of ANOTHER village still in the bar is put away, as its 「閉じる」 does — but the
+ * keyboard stays on what was pressed. It would order for `i`, or (renderHand) take the open village back. A host in hand stays: its
+ * orders go to its own village.
+ */
+function dropOtherVillageCard(i) {
+  const sub = hand.subjectOf(FS);
+  if (sub?.kind === 'village' && sub.holdingIndex !== i) putHandAway();
+}
+/** What the hand holds is put away, with its card and its selection (「閉じる」, which then gives the keyboard to the map). */
+function putHandAway() { clearInspection(FS); clearOutbound(FS); endPick(); FS.selected = null; FS.hand = null; FS.inspectOpen = false; FS.actor = null; FS.mapNote = null; FS.explore = null; invalidate('map', 'panel', 'tabs', 'rail'); }
 /** Select one of the viewer's hosts wherever it stands: its tile is the selection and it has the hand. `fly`: bring it into view. */
 function selectHost(row, { fly = false } = {}) {
   if (!row) return false;
@@ -2284,7 +2348,7 @@ function selectHost(row, { fly = false } = {}) {
   if (fly && mapRef) {
     // (only when it is not in the picture already: a host that is in sight is not flown to)
     const c = (x => project(x.q, x.r))(tileHex(row.p, row.q, row.tile)), at = mapRef.project(c.x, c.y, { logical: true }), size = mapRef.size(), ins = hudInsets();
-    const seen = FS.view.lod === 'tile' && at.x > 80 && at.x < size.width - ins.right - 80 && at.y > ins.top + 80 && at.y < size.height - ins.bottom - 120;
+    const seen = FS.view.lod === 'tile' && at.x > ins.left + 80 && at.x < size.width - ins.right - 80 && at.y > ins.top + 80 && at.y < size.height - ins.bottom - 120;
     if (!seen) { camKeep.touch(); mapRef.flyTo({ p: row.p, q: row.q, tile: row.tile, zoom: Math.max(mapRef.view.zoom, 1.0) }); }
   }
   wantProvince(row.p, row.q, () => { mapRef?.invalidate(); invalidate('panel'); });
@@ -2292,23 +2356,32 @@ function selectHost(row, { fly = false } = {}) {
   invalidate('map', 'panel', 'tabs', 'rail');
   return true;
 }
+const deafen = makeDeafness(_G, GHOST_CLICK_MS);
 /** Select one of the viewer's own villages on the board (it has the hand), with a card of its bar open when `pop` names one. */
 function selectVillage(i, pop = null) {
   const h = (FS.holdings ?? [])[i >= 0 ? i : FS.activeHolding ?? 0];
   if (!h || !Number.isInteger(h.tile)) return false;
+  // (lane6, verify 2026-12-27: a card whose button orders and pays takes no second press of the same tap; asked for again while it
+  //  stands open for this village, it stays as it is — the kind, the number and the place chosen on it were gone)
+  const pays = !!pop && pop !== 'build', stands = pays && hand.cardStands(FS, h, pop);
+  // (2026-12-28) on a phone the first village's welcome has the foot of the screen and no card is drawn while it stands (handNow): a
+  //  newcomer's first golden button opened nothing. A card asked for puts it away for good, as its own button and its × do; the card
+  //  comes up under the finger, so here the card of buildings too takes no second press of the same tap
+  const met = !!pop && phone() && ackHomeGrant();
+  if (pays || met) deafen();
   clearInspection(FS); clearOutbound(FS);
-  endPick();
+  if (!stands) endPick();
   clearWideSelect(FS);   // (a legacy village chosen: the wide card leaves the village screen)
   FS.activeHolding = FS.holdings.indexOf(h);
   FS.selected = { kind: 'tile', p: h.p, q: h.q, idx: h.tile };
-  FS.hand = { host: null, pop: null };
+  if (!stands) FS.hand = { host: null, pop: null };
   FS.inspectOpen = false; FS.explore = null; FS.mapNote = null; FS.actor = null; FS.tab = 'map'; FS.report = null; FS.practice = null; FS.guideOpen = false; FS.todoOpen = false;
-  if (mapRef) {
+  if (mapRef && !stands) {
     const c = (x => project(x.q, x.r))(tileHex(h.p, h.q, h.tile)), at = mapRef.project(c.x, c.y, { logical: true }), size = mapRef.size(), ins = hudInsets();
-    const seen = FS.view.lod === 'tile' && at.x > 320 && at.x < size.width - ins.right - 320 && at.y > ins.top + 240 && at.y < size.height - ins.bottom - 240;
+    const seen = FS.view.lod === 'tile' && at.x > ins.left + 320 && at.x < size.width - ins.right - 320 && at.y > ins.top + 240 && at.y < size.height - ins.bottom - 240;
     if (!seen) { camKeep.touch(); mapRef.flyTo({ p: h.p, q: h.q, tile: h.tile, zoom: Math.max(mapRef.view.zoom, 1.0) }); }
   }
-  if (pop) setPop(pop); else invalidate('map', 'panel', 'tabs', 'rail');
+  if (pop && !stands) setPop(pop); else invalidate('map', 'panel', 'tabs', 'rail');
   return true;
 }
 /** The next (dir +1) or previous (−1) of the viewer's hosts, those that can act this turn first (Civ's "next unit"). */
@@ -3535,7 +3608,7 @@ const S1_NEWS = new Set(['CARAVAN_RAIDED', 'RAID_OPENED', 'CARAVAN_SETTLED', 'VA
 /** The ends of caravans the away reader read: a caravan gone from the road's list is no longer "state unknown" once read. */
 const awayEnds = records => { for (const x of records ?? []) if (x.record?.name === 'CARAVAN_SETTLED' || x.record?.name === 'CARAVAN_RAIDED') { const k = returnSum.caravanKey(x.record); if (k) caravanWatchOf(FS).ended(k); } };
 /** The away head notice's words: what the summary covers and what "seen" will do (or why it is not offered). */
-const awayHeadText = (s, saved = undefined) => `${returnWords.headText(s)} ${saved === undefined ? returnWords.confirmText(s) : returnWords.confirmedText(saved)}`;
+const awayHeadText = (s, saved = undefined) => `${returnWords.headText(s, FS.guest)} ${saved === undefined ? returnWords.confirmText(s) : returnWords.confirmedText(saved, FS.guest)}`;
 /** The shortest time between two reads of the away pages after the last one read (awayPump). */
 const AWAY_MORE_MS = 2000;
 let awayMoreAt = 0;
@@ -3613,18 +3686,22 @@ function awayTake() {
   const sc = awayScopeNow();
   const out = awayQueue.splice(0).filter(x => sc !== null && x.scope === sc);
   awayPump();
-  return out;
+  return out.map(awayWorded);
 }
 /** One item of the away summary as a notice; `awayOf` keeps the item so that a change of language words it again. */
 const awayItem = i => ({ id: `aw:${i.seq}`, kind: i.battle ? 'battle' : 's1', bell: i.bell, text: returnWords.itemText(i), hint: returnWords.itemDetail(i) || undefined, awayOf: i, ...(i.at ? { p: i.at.p, q: i.at.q, ...(Number.isInteger(i.at.tile) ? { tile: i.at.tile } : {}) } : {}), ...(i.battle ? { battle: i.battle } : {}) });
+/** The summary's own notice, in the words of this moment: the page's language, and whether this player has a wallet (`FS.guest`). */
+const awayWorded = x => (x.away?.summary ? { ...x, text: awayHeadText(x.away.summary, x.away.saved) } : x);
 /** The away notices in the page's language (they are kept as words; the language may change after they were told). */
 // (B11, loop-play2: and every other notice, by the words it keeps in every language — hud/words.mjs)
-const reword = () => { if (FS.feed?.some(x => x.awayOf || x.away || x.words)) FS.feed = FS.feed.map(x => (x.awayOf ? { ...x, text: returnWords.itemText(x.awayOf), hint: returnWords.itemDetail(x.awayOf) || undefined } : x.away?.summary ? { ...x, text: awayHeadText(x.away.summary, x.away.saved) } : reworded(x))); };
+const reword = () => { if (FS.feed?.some(x => x.awayOf || x.away || x.words)) FS.feed = FS.feed.map(x => (x.awayOf ? { ...x, text: returnWords.itemText(x.awayOf), hint: returnWords.itemDetail(x.awayOf) || undefined } : x.away?.summary ? awayWorded(x) : reworded(x))); };
 onLangChange(() => { reword(); try { renderFeed(); } catch { /* before the page is built */ } });
-let feedBell = null;
+let feedBell = null, feedGuest;
 /** Compare what the page knows with the last tick's; new changes become notifications; a new bell folds the last one into a summary. */
 function tickFeed() {
   if (FS.mode !== 'play' || !FS.citizen || !FS.chronicle) return;
+  // (launch-lane3: whether this player has a wallet is known only after the gateway's answer, and the record is read before it: what was told until then is worded again — and awayTake words what still waits)
+  if (feedGuest !== FS.guest) { feedGuest = FS.guest; reword(); invalidate('panel'); }
   const snap = feed.snapshot(FS, undefined, feedPrev);
   let fresh = [...feed.diffFeed(feedPrev, snap), ...(!s1On() ? [] : awayTake())];
   // (fix-loop22, LP22-4: the viewer's own clashes outlive their march rows — the report list, "Other → Battles", the guide)
@@ -3718,7 +3795,7 @@ function statusNow() {
   // (fix-opening, Q-LP86-1 (a): a "done" held while the first village's sheet is up — hud/feed.mjs openingHold — is told
   //  in full once the sheet is down: its time counts from then)
   if (openingWaits() && n?.ok) noticeSeen.at = Date.now();
-  const st = status.statusOf(FS, { age: Date.now() - noticeSeen.at, canRetry: !!FS.lastAct });
+  const st = status.statusOf(FS, { age: Date.now() - noticeSeen.at, canRetry: !!FS.lastAct && againTexts.pressHelps?.(n) !== false });
   // a hook for effects and sound (they are another track's): `wylls:status` {state: busy | done | refused | null, act} when it changes
   const key = st?.state ?? null;
   if (key !== statusShown) {
@@ -4266,7 +4343,7 @@ function renderMinimap() {
     const recs = miniOverview.recs;
     const sv = FS.survey ?? null, pulse = !!sv?.home && !sv.showAll && !reducedMotion();
     minimap.paintMinimap(cv.getContext('2d'), { recs, revision: miniOverview, rings: ringsOpenNow(), seeded: worldNow().seeded ?? null, own: (FS.holdings ?? []).map(h => ({ p: h.p, q: h.q })),
-      view: mapRef.shown ?? mapRef.view, size: mapRef.size(), quad: mapRef.viewQuad?.() ?? null, px, dpr, lens: FS.view.lens ?? 'realm', pins: FS.pins ?? [], survey: sv, now: fxNow() });
+      view: mapRef.shown ?? mapRef.view, size: mapRef.size(), quad: mapRef.viewQuad?.() ?? null, px, dpr, lens: FS.view.lens ?? 'realm', pins: FS.pins ?? [], survey: sv, now: pulse ? fxNow() : 0 });   // (0: with less motion the pip's ring stands, the same at every paint)
     // the viewer's pip breathes: a few small repaints a second while it shows
     if (pulse && !miniPulse) miniPulse = setTimeout(() => { miniPulse = null; renderMinimap(); }, 110);
   });
@@ -4513,7 +4590,7 @@ function notifyBackgroundSync() {
 const notifyNames = {
   village: (p, q, site) => { const h = (FS.holdings ?? []).find(o => o.p === p && o.q === q && o.site === site); return h ? holdingName(h) : holdingName({ p, q, site }, 0); },
   // (fix-loop24, BREAK-4: one form for a province in every notice — hud/place.mjs noticeProvince)
-  province: (p, q) => noticeProvince(p, q),
+  province: (p, q) => noticeProvince(p, q), stays: (a, line) => againTexts.homeStays?.(FS, turnsLine, a, line),
 };
 /** Every host of the viewer's villages the page holds: whether it can march now (the to-do rail's "idle" rule), or rests / is on the road. */
 function notifyHostRows() {
@@ -4635,6 +4712,8 @@ function cycleHolding(dir) {
 
 /** Close the drawer ("Map", the drawer's ×, Escape): back to the world. */
 function shutDrawer({ focus = false } = {}) {
+  // (lane6, 2026-12-26) The order card goes as its own 「やめる」 puts it away. The order stood on, so the card was back at once: its × and Escape did nothing
+  if (FS.mode === 'play' && FS.compose && !FS.compose.sending && drawerOf(FS)?.kind === 'march') ACTIONS['compose-close']();
   clearInspection(FS); clearOutbound(FS);
   // the details of what the hand holds were open: they close, the hand keeps its thing
   if (FS.mode === 'play' && FS.inspectOpen && drawerOf(FS)?.kind === 'inspect' && hand.subjectOf(FS)) { FS.inspectOpen = false; invalidate('map', 'panel', 'tabs', 'rail'); if (focus) handEl?.querySelector('.hand-btn')?.focus?.({ preventScroll: true }); return; }
@@ -4782,12 +4861,14 @@ export const HUD_ACTIONS = {
   'proto-march-best': d => protoMarchBest({ p: num(d.p), q: num(d.q), tile: num(d.tile) }),
   'proto-more': () => { FS.hand = { ...(FS.hand ?? {}), more: FS.hand?.more ? undefined : true }; invalidate('panel'); renderHand(); },
   'proto-ticker': () => { if (FS.proto) { FS.proto.tickerOpen = !FS.proto.tickerOpen; renderProto(); } },
+  // (launch-lane3) the inspector's 「ここを進軍の行き先にする」: a tile no march can reach is answered on the map, as a tap on it is
+  'dest-from-map': () => (FS.compose && Number.isInteger(FS.selected?.idx) && saidNoWay(FS.selected) ? undefined : ACTIONS['dest-from-map']()),
   // ---- the hand (hud/hand.mjs): the bar's buttons and its cards
   'hand-pop': d => { const sub = hand.subjectOf(FS); if (!sub) return; setPop(d.pop && hand.popOf(FS, sub) !== d.pop ? d.pop : null); },
   'hand-host': d => handHost(d.host || null),
   'hand-next': () => nextHost(1),
   // 進軍: the board is armed as soon as a host that can march has the hand; the button opens the line that says how far it may go
-  'hand-march': () => { const sub = hand.subjectOf(FS); if (sub?.kind === 'host') setPop(hand.popOf(FS, sub) === 'march' ? null : 'march'); },
+  'hand-march': () => { const sub = hand.subjectOf(FS); if (sub?.kind === 'host' && !FS.marchShut?.()) setPop(hand.popOf(FS, sub) === 'march' ? null : 'march'); },
   // 村へ戻す: a march like any other, with the village as its destination; the order card is its confirmation
   'hand-return': async d => {
     const sub = hand.subjectOf(FS);
@@ -4814,7 +4895,7 @@ export const HUD_ACTIONS = {
   'hand-n': d => { FS.hand = { ...(FS.hand ?? {}), n: num(d.n) }; invalidate('panel'); },
   'hand-troops': d => { FS.hand = { ...(FS.hand ?? {}), troops: num(d.n), troopsAll: d.all === '1' }; invalidate('panel'); },
   'hand-info': () => { clearInspection(FS); clearOutbound(FS); endPick(); FS.inspectOpen = true; FS.hand = { ...(FS.hand ?? {}), pop: null }; FS.tab = 'map'; invalidate('map', 'panel', 'tabs', 'rail'); },
-  'hand-close': () => { clearInspection(FS); clearOutbound(FS); endPick(); FS.selected = null; FS.hand = null; FS.inspectOpen = false; FS.actor = null; FS.mapNote = null; FS.explore = null; invalidate('map', 'panel', 'tabs', 'rail'); $('frontier-map')?.focus?.({ preventScroll: true }); },
+  'hand-close': () => { putHandAway(); $('frontier-map')?.focus?.({ preventScroll: true }); },
   'hand-turn': () => { FS.dialOpen = true; closeTermPop(); renderDialPop(); $('dial-pop')?.querySelector('button')?.focus?.({ preventScroll: true }); },
   'hand-far': d => farChoice(d.how),
   // the orders of the bar and its cards: the controller's own, and the card closes once the order is accepted
@@ -4853,6 +4934,8 @@ export const HUD_ACTIONS = {
     const open = drawerOf(FS)?.kind === d.tab;
     // on a phone a press on the open tab while the sheet rests at its peek lifts the sheet instead
     if (open && phone() && sheetRef?.state() === 'peek') { sheetRef.set('half'); return; }
+    // ("Map" pressed under the order card: the order stays, as before)
+    if (d.tab === 'map' && open === false && drawerOf(FS)?.kind === 'march') return;
     if (d.tab === 'map' || open) { shutDrawer(); return; }
     FS.report = null; FS.practice = null; FS.guideOpen = false;
     ackHomeGrant();
@@ -4891,13 +4974,13 @@ export const HUD_ACTIONS = {
     if (v && hs.length > 1) {
       const at = hs.map(h => (c => Math.hypot(c.x - v.x, c.y - v.y))((x => project(x.q, x.r))(tileHex(h.p, h.q, h.tile))));
       const i = at.indexOf(Math.min(...at));
-      if (i >= 0 && i !== (FS.activeHolding ?? 0)) { FS.activeHolding = i; invalidate('panel', 'rail'); }
+      if (i >= 0 && i !== (FS.activeHolding ?? 0)) { dropOtherVillageCard(i); FS.activeHolding = i; invalidate('panel', 'rail'); }
     }
   },
   'holding-go': d => {
     const i = num(d.i), h = FS.holdings?.[i];
     if (!h) return;
-    clearWideSelect(FS);
+    clearWideSelect(FS); dropOtherVillageCard(i);
     FS.activeHolding = i;
     const c = (x => project(x.q, x.r))(tileHex(h.p, h.q, h.tile));
     camKeep.touch();
@@ -4980,9 +5063,9 @@ export const HUD_ACTIONS = {
     requestAnimationFrame(() => requestAnimationFrame(() => mapRef?.flyTo({ ...at, zoom })));
   },
   // (item 25-2: the guest from the demo asks for the wallet itself — it is not shown before; the walletless Join's press
-  //  is wired with item 25-1 / 25-3: until then its button stays disabled, realworld.mjs GUEST_JOIN_READY)
+  //  is the controller's `guest-join`: the browser key, fbrowserkey.mjs — p2-w4-guest-join-jp-audit. The empty stub
+  //  that stood here is gone, so the press reaches the controller's action)
   'guest-wallet': () => { FS.guestWallet = true; invalidate('panel'); },
-  'guest-join': () => {},
   'intro-close': () => closeIntro(),
   'intro-open': () => openIntro(),
   'feed-go': d => { const x = (FS.feed ?? []).find(y => y.id === d.id); if (x?.banner && flyToBanner(x.banner)) return; goToItem(x); },
@@ -5107,7 +5190,7 @@ export const HUD_ACTIONS = {
     const p = num(d.p), q = num(d.q), site = num(d.site), gen = num(d.gen);
     const i = (FS.holdings ?? []).findIndex(o => o.p === p && o.q === q && o.site === site && (o.gen ?? 0) === gen);
     if (i < 0) { invalidate('panel'); return; }
-    clearWideSelect(FS);
+    clearWideSelect(FS); dropOtherVillageCard(i);
     FS.activeHolding = i; FS.explore = null;
     invalidate('panel', 'tabs', 'rail', 'map');
   },
@@ -5173,7 +5256,7 @@ export const HUD_ACTIONS = {
   'explore-village': d => {
     const i = num(d.i), h = FS.holdings?.[i];
     if (!h || FS.mode !== 'play') return;
-    clearWideSelect(FS);
+    clearWideSelect(FS); dropOtherVillageCard(i);
     FS.activeHolding = i; FS.explore = null; leaveReport(); FS.tab = 'hosts';
     invalidate('panel', 'tabs', 'rail', 'map');
     ACTIONS['explore-check']?.();
@@ -6194,7 +6277,7 @@ export async function boot() {
         const c = FS.compose;
         // (2026-11-17, ⑦: the refusal is said only by the request that asked for THIS place of THIS draft in THIS world —
         //  draftAims: the place's own object, taken before the wait — not for a place the person chose since)
-        if (FS.mode === 'play' && c && !c.sending && Number.isInteger(hit.idx) && !(hit.p === c.origin.p && hit.q === c.origin.q && hit.idx === c.host.tile)) {
+        if (FS.mode === 'play' && c && !c.sending && Number.isInteger(hit.idx) && !(hit.p === c.origin.p && hit.q === c.origin.q && hit.idx === c.host.tile) && !saidNoWay(hit)) {
           const world = momentWorld(), going = ACTIONS['dest-from-map'](), aim = c.dest;
           Promise.resolve(going).then(() => { if (draftAims(c, aim, world) && c.routeError) mapNote(hit, refusalText(c.routeError, hit)); }).catch(() => {});
         }
@@ -6295,6 +6378,7 @@ export async function boot() {
     // (fix-loop5, B-13: an illustrated icon that failed to load — the server out of reach for a moment — is asked again)
     watchArtIcons(globalThis.document);
     startFx({ map, canvas, effects: () => FS.ui?.effects, shake: () => FS.ui?.shake });   // the effects layer and, with ?fx=, its demo switch (fx/index.mjs)
+    startBuildingWork({ FS, fx: pageFx });   // the own buildings at work on their tiles (map/bldwork.mjs, asked for on demand; ?bldwork=off / ?tiles=off: none)
     // `?fx=hand-…`: the conquest panels alone, from records of finished runs, under the demo tag (hud/handdemo.mjs; loaded on demand)
     try { const q = new URLSearchParams(_G.location?.search ?? ''); if (/(^|,)\s*hand-/.test(q.get('fx') ?? '')) import('./hud/handdemo.mjs').then(m => m.startHandDemo({ params: q })).catch(e => console.warn('hand demo:', e)); } catch { /* no address */ }
     renderLenses();
@@ -6363,7 +6447,18 @@ export async function boot() {
         const goalsBase = cfg.localPlay ? worldGoals.localGoalsBase(cfg.herald) : null;
         // (fix-loop13, LP13-9: an achievement is also a feed line — a notice when it happens while the page is open)
         let goalsFirst = true;
-        const goalNews = b => { const items = worldGoals.achievementNews(FS, b, { first: goalsFirst }); if (!items) return; goalsFirst = false; if (items.length) { FS.feed = feed.pushFeed(FS.feed ?? [], items); renderFeed(); } };
+        // (p1-live-w4-audio: what the live page's music reads of the page — livemusic.mjs liveSources: the nation sheet standing
+        //  by itself, the judge's answer when it is a good read of THIS world, and of the devnet judge's flags only those the
+        //  viewer may see under the fog. Read at each look of the music, twice a second: nothing is fetched here)
+        FS.musicSources = () => {
+          let g = null;
+          try { const b = withDevnetResearch(worldGoals.current()); g = b?.read === 'ok' && worldGoals.sameWorld(FS, b.goals) ? b.goals : null; } catch { g = null; }
+          let flags = [];
+          try { if (g?.ruleset === worldGoals.WIDE_FLAGS_RULESET) flags = worldGoals.wideFlagRows(FS, g).rows; } catch { flags = []; }
+          return { picking: FS.mode === 'play' && joinOpen(FS) && joinKind(FS) === 'nation', goals: g, flags };
+        };
+        const goalsHeard = new Set();   // (p1-live-w4-audio: an achievement rings once on this page — fx/stage.mjs `goal:achieved`; every read lists them all again)
+        const goalNews = b => { const items = worldGoals.achievementNews(FS, b, { first: goalsFirst }); if (!items) return; goalsFirst = false; if (items.length) { FS.feed = feed.pushFeed(FS.feed ?? [], items); renderFeed(); for (const x of items) { if (!x.quiet && !goalsHeard.has(x.id)) fxEmit('goal:achieved', { id: x.id, bell: x.bell }); goalsHeard.add(x.id); } } };
         // (pt-world-goals-devnet: a devnet page reads its relay's off-chain judge, /gw/f/goals/state, once a minute; the card
         //  shows the goals as planned until a good answer comes — a relay without the judge answers 404 and is not asked again)
         const goalsDevnet = !cfg.localPlay && worldGoals.devnetGoalsPage(FS);

@@ -96,7 +96,7 @@ test('Q-RWP-3 (a) councilBanners: every new session that chose a nation — also
   const s1 = { bell: 100, chosen: 0, streak: 1, total: [4, 0, 1, 0, 0, 0] }, s2 = { bell: 110, chosen: 0, streak: 2, total: [4, 0, 1, 0, 0, 0] };
   const sN = { bell: 120, chosen: null, streak: 0, total: [1, 1, 1, 1, 1, 1] }, sR = { bell: 130, chosen: 3, streak: 1, total: [0, 0, 0, 4, 0, 0] };
   const prev = record({ extra: { diplomacy: dip([s1]) } });
-  assert.deepEqual(councilBanners(prev, record({ extra: { diplomacy: dip([s1, s2]) } })), [{ key: 'cb:110', nation: 0, k: 2, need: 2, bell: 110, mine: true }]);
+  assert.deepEqual(councilBanners(prev, record({ extra: { diplomacy: dip([s1, s2]) } })), [{ key: 'cb:110', nation: 0, k: 2, need: 2, bell: 110, next: 110 + rules.sessionEvery, per: rules.favourPerVote, mine: true }]);
   const withResult = record({ result: { state: 'won', bell: 110, nations: [0], paths: [{ path: 'diplomacy', nations: [0] }] }, extra: { diplomacy: dip([s1, s2]) } });
   assert.equal(councilBanners(prev, withResult).length, 1, 'the deciding council is shown even when the result came in the same look');
   assert.deepEqual(councilBanners(record({ extra: { diplomacy: dip([s1, s2]) } }), record({ extra: { diplomacy: dip([s1, s2, sN, sR]) } })).map(b => [b.bell, b.nation, b.mine]), [[130, 3, false]], 'a council that chose nobody: no banner');
@@ -221,6 +221,24 @@ test('item 16 a phone\'s council banner: after the turn banner, in the band unde
   assert.deepEqual(councilBand({ vw: 390, dial: { l: 206, b: 78 }, cardTop: null, heightAt: () => 51 }), { left: 8, top: 82, width: 374 });
   assert.deepEqual(councilBand({ vw: 390, dial: { l: 206, b: 78 }, cardTop: 100, barBottom: 52, heightAt: () => 51 }), { left: 8, top: 82, width: 374 });
   assert.deepEqual(councilBand({ vw: 844, dial: { l: 660, b: 78 }, cardTop: 98, barBottom: 52, heightAt: () => 42 }), { left: 8, top: 54, width: 560 }, 'never wider than the desktop banner');
+  // (lane6, 2026-12-26: it stood on the button for the map's layers) beside the map's own buttons at the left (search and layers, x 8-52), as wide as
+  // the rest of the screen; the numbers are the built page's: dial foot 94, goal card from 166, layers button y 110-154
+  const phone = (vw, h, more = {}) => councilBand({ vw, dial: { l: vw / 2 - 4, b: 94 }, cardTop: 166, barBottom: 52, heightAt: () => h, keep: 52, ...more });
+  assert.deepEqual(phone(390, 44), { left: 58, top: 98, width: 324 });
+  assert.deepEqual(phone(390, 66), { left: 58, top: 98, width: 324 }, 'the band is 66 px high');
+  assert.deepEqual(phone(360, 77), { left: 58, top: 87, width: 294 }, 'taller (the longest names at 360 px): up over the dial\'s foot, never down over the card, never on the buttons');
+  assert.deepEqual(phone(320, 130), { left: 58, top: 54, width: 254 }, 'never behind the top bar');
+  assert.deepEqual(phone(390, 44, { cardTop: null }), { left: 58, top: 98, width: 324 });
+  // held sideways: 667 x 375 as upright; where the card begins right under the row of buttons, left of the dial and beside the search button
+  assert.deepEqual(councilBand({ vw: 667, dial: { l: 484, b: 82 }, cardTop: 150, barBottom: 52, heightAt: () => 42, keep: 52 }), { left: 58, top: 86, width: 560 });
+  assert.deepEqual(councilBand({ vw: 932, dial: { l: 418, b: 99 }, cardTop: 110, barBottom: 52, heightAt: () => 42, keep: 48 }), { left: 54, top: 66, width: 358 });
+  assert.deepEqual(councilBand({ vw: 844, dial: { l: 374, b: 99 }, cardTop: null, barBottom: 52, heightAt: () => 42, keep: 48 }), { left: 142, top: 103, width: 560 }, 'wide enough: in the middle, as before');
+  assert.match(GH, /const keep = Math\.max\(\.\.\.\['\.lens-toggle', '#search-btn'\]\.map\(s => box\(doc\.querySelector\(s\)\)\?\.right \?\? 0\)\) \|\| null;/, 'both buttons, where they are shown');
+  assert.match(GH, /const at = councilBand\(\{.*, keep \}\);/, 'and handed on: without it the notice stands on them again');
+  assert.match(GH, /#demo-council\.dcb-phone:not\(\[hidden\]\)\{display:block;/, 'put away, it stays away');
+  // the war's news beside them too, and under this notice when both are up (seen in the browser: two lines high there, it lay on the notice's words and took its tap)
+  const news = /@media \(max-width:700px\)\{#war-news\{top:58px;left:58px;right:8px;z-index:(\d+);/.exec(src('../demo/src/warvisuals-hud.mjs')), own = /#demo-council\{[^}]*z-index:(\d+)/.exec(GH);
+  assert.ok(news && own && Number(news[1]) < Number(own[1]), JSON.stringify([news?.[1], own?.[1]]));
   // what is not said twice: the notice of the council choice the banner shows — and nothing else
   const b = { key: 'cb:123', nation: 3, k: 1, need: 2, bell: 123, mine: false };
   assert.equal(bannerSays({ kind: 'dipRival', nation: 3, bell: 123 }, b), true);

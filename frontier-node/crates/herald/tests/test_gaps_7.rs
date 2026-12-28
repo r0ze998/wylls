@@ -16,6 +16,8 @@
 //!   binary by hand): the real `frontier-herald` binary, every Clock read
 //!   failing, writes ONE log line for hundreds of failures while its ingest
 //!   archives everything.
+//! - a damaged archive: the herald that serves the page stays up, without a
+//!   world (`App::down`).
 //!
 //! Loopback fake RPC only (127.0.0.1:0, the herald binary on
 //! `--listen 127.0.0.1:0`), unsigned wires with placeholder signatures: no
@@ -172,15 +174,16 @@ async fn a_chunked_herald_archives_and_folds_the_same_as_an_unchunked_one() {
         Duration::from_millis(10),
         stop,
     ));
-    // the second failure armed after the first one has happened
+    // the second failure armed after the first one has happened (six chunks,
+    // a read each; the fifth read comes three chunks later)
     let t0 = Instant::now();
-    while chain_b.count("getMultipleAccounts") < gma_before + 4 {
+    while chain_b.count("getMultipleAccounts") < gma_before + 2 {
         assert!(t0.elapsed() < Duration::from_secs(60));
         tokio::time::sleep(Duration::from_millis(2)).await;
     }
     chain_b
         .fail_accounts_call
-        .store(chain_b.count("getMultipleAccounts") + 3, Ordering::SeqCst);
+        .store(gma_before + 5, Ordering::SeqCst);
     caught_up(&fold_b, LAST, 120).await;
     let state_b = fold_b.read().unwrap().st.clone();
     h.abort();
@@ -341,6 +344,140 @@ async fn a_get_transaction_429_storm_never_freezes_the_live_slot() {
     );
 }
 
+/// The herald that serves the page (`--web`) stays up when its archive is
+/// damaged, says why there is no world, and leaves the archive alone. One
+/// without a page ends, as ever.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_damaged_archive_does_not_take_the_page_down() {
+    use std::io::BufRead;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let data = tmp("tg7-damaged-bin");
+    drop(open(cfg(&data, 1)));
+    let archive = data.join("findex/archive");
+    std::fs::write(archive.join("manifest.json"), b"{").unwrap();
+    let before = common::tree(&archive);
+    assert!(before.contains(&("manifest.json".into(), b"{".to_vec())));
+    let web = data.join("web");
+    std::fs::create_dir_all(&web).unwrap();
+    std::fs::write(web.join("index.html"), "<title>PAGE</title>").unwrap();
+    let herald = |extra: &[&std::ffi::OsStr]| {
+        let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_frontier-herald"));
+        c.arg("--data").arg(&data);
+        c.args(["--program", &recipient().to_string(), "--season", "1"]);
+        c.args(["--rpc", "http://127.0.0.1:9", "--source", "rpc"]);
+        c.args(["--cluster", "localnet", "--listen", "127.0.0.1:0"]);
+        c.args(extra);
+        c.stdin(std::process::Stdio::null());
+        c.stdout(std::process::Stdio::null());
+        c.stderr(std::process::Stdio::piped());
+        c
+    };
+    let out = herald(&[]).output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains(findex::DAMAGED));
+
+    let mut child = herald(&["--web".as_ref(), web.as_os_str()])
+        .spawn()
+        .unwrap();
+    let mut log = std::io::BufReader::new(child.stderr.take().unwrap()).lines();
+    let mut line = |has: &str| {
+        log.by_ref()
+            .map(Result::unwrap)
+            .find(|l| l.contains(has))
+            .unwrap_or_else(|| panic!("the herald ended without {has:?}"))
+    };
+    let on = line(" on http://");
+    let addr = on.rsplit("http://").next().unwrap().to_string();
+    assert!(line("only the page is served").contains(findex::DAMAGED));
+    for (path, status, has) in [
+        ("/h/status", "503", "ArchiveRefused"),
+        ("/frontier/", "200", "PAGE"),
+    ] {
+        let mut s = tokio::net::TcpStream::connect(&addr).await.unwrap();
+        let ask = format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+        s.write_all(ask.as_bytes()).await.unwrap();
+        let mut answer = String::new();
+        s.read_to_string(&mut answer).await.unwrap();
+        assert!(
+            answer.starts_with(&format!("HTTP/1.1 {status} ")),
+            "{answer}"
+        );
+        assert!(answer.contains(has), "{answer}");
+    }
+    assert!(child.try_wait().unwrap().is_none(), "the herald exited");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert_eq!(common::tree(&archive), before);
+    let _ = std::fs::remove_dir_all(&data);
+    let _ = std::fs::remove_file(data.with_extension("lock"));
+}
+
+/// A second herald on one data directory (here by another name of it) says so and ends before it opens the store: that
+/// would cut what the running one has written and its manifest does not name yet. The lock goes with its process. Two
+/// worlds side by side have a lock each; one of them has `--cluster devnet`, as all the real ones have.
+#[test]
+fn a_second_herald_leaves_the_running_ones_store_alone() {
+    struct Herald(std::process::Child);
+    impl Drop for Herald {
+        fn drop(&mut self) {
+            let _ = self.0.kill().and_then(|()| self.0.wait());
+        }
+    }
+    let root = tmp("tg7-two-bin");
+    std::fs::create_dir_all(&root).unwrap();
+    // Until it serves or has ended, a minute at most: the herald, its exit code, what it said.
+    let start = |data: &std::path::Path, cluster: &str, listen: &str| {
+        let log = root.join(format!("{cluster} {listen}"));
+        let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_frontier-herald"));
+        c.arg("--data").arg(data);
+        c.args(["--program", &recipient().to_string(), "--season", "1"]);
+        c.args(["--rpc", "http://127.0.0.1:9", "--source", "rpc"]);
+        c.args(["--cluster", cluster, "--listen", listen]);
+        c.stderr(std::fs::File::create(&log).unwrap());
+        let mut herald = Herald(c.spawn().unwrap());
+        let t0 = Instant::now();
+        loop {
+            let ended = herald.0.try_wait().unwrap();
+            let said = std::fs::read_to_string(&log).unwrap();
+            if ended.is_some() || said.contains(" on http://") {
+                return (herald, ended.and_then(|s| s.code()), said);
+            }
+            let late = t0.elapsed() > Duration::from_secs(60);
+            assert!(!late, "{cluster}: neither serves nor ends: {said}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let worlds = [("x.v3", "localnet"), ("x.v4", "devnet")].map(|(name, cluster)| {
+        let data = root.join(name);
+        let (first, _, said) = start(&data, cluster, "127.0.0.1:0");
+        assert!(said.contains(" on http://"), "{name}: {said}");
+        (data, cluster, first)
+    });
+    for (data, cluster, mut first) in worlds {
+        let batch = data.join("findex/archive/seg-000001.log");
+        std::fs::write(&batch, "written, not named yet").unwrap();
+        // (there is no such address: a herald that opens the store ends right after that)
+        let next = |data: &std::path::Path| {
+            let (_, code, said) = start(data, cluster, "203.0.113.1:0");
+            (code, said, batch.exists())
+        };
+        let lock = format!("{}.lock", data.canonicalize().unwrap().display());
+        let line = format!(
+            "frontier-herald: another herald runs on this directory and holds {lock} (do not \
+             delete it): this one ends, nothing was changed\n"
+        );
+        assert_eq!(next(&data.join(".")), (Some(2), line, true), "{cluster}");
+        assert!(first.0.try_wait().unwrap().is_none(), "{cluster}: it ended");
+        first.0.kill().unwrap(); // SIGKILL
+        first.0.wait().unwrap();
+        let (_, third, uncut) = next(&data);
+        assert!(third.contains("203.0.113.1:0: ") && !uncut, "{third}");
+        // (it stays: whoever deletes it lets two in, one on the old file and one on the new)
+        assert!(std::path::Path::new(&lock).is_file(), "{lock}");
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_failing_clock_is_logged_once_a_minute_by_the_herald_binary() {
     const TOTAL: u64 = 120;
@@ -420,4 +557,5 @@ async fn a_failing_clock_is_logged_once_a_minute_by_the_herald_binary() {
     );
     assert_eq!(records(&data).len(), TOTAL as usize);
     let _ = std::fs::remove_dir_all(&data);
+    let _ = std::fs::remove_file(data.with_extension("lock"));
 }

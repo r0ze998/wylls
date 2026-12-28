@@ -253,3 +253,72 @@ test('what the HUD covers: a document over the map is not an edge; the nation ch
   assert.deepEqual(hudInsets(page({ panel: rect(270, 106, 900, 500), doc: 'wide' })), { top: 48, right: 0, bottom: 74, left: 0 }, 'a report or a practice battle');
   assert.deepEqual(hudInsets(page({ panel: rect(12, 440, 1416, 374), doc: 'stage' })), { top: 48, right: 0, bottom: 460, left: 0 }, 'the six banners');
 });
+
+// ================================================================== p1-live-w4-onboarding (Phase 1 pillar 2)
+// The live World 4 first five minutes — three places where the page said nothing, or world 3's fact:
+//   - the first village's card names the starter host a world-4 founding gives (pacing byte 1, starterHost > 0)
+//   - the march hints say "next turn" in a world whose minimum lead is 1 (they said 2 turns; the march card was right)
+//   - the nation screen of a visitor with no key lists where to get one (it was a sentence with nowhere to go)
+import { readFileSync as p1Read } from 'node:fs';
+import { pacingOf, minLeadOf } from '../../permutation-server/web/frontier/fpacing.mjs';
+import { INSTALL } from '../../permutation-server/web/wallet-install.mjs';
+const p1Src = f => p1Read(new URL(`../../permutation-server/web/${f}`, import.meta.url), 'utf8');
+const P1_W4 = { minLead: 1, conquestParams: { pacing: 1, departStamina: 74, starterHost: 500 } };
+const P1_W3 = { minLead: 2, conquestParams: { pacing: 0 } };
+const p1Text = h => String(h?.html ?? h?.__html ?? h);
+const P1_BANNED = /wallet|connect|sign.?up/i;
+
+test('p1-live-w4-onboarding: the first village\'s card: a world-4 founding names its starter host; world 3 (and a demo) say nothing of one', async () => {
+  assert.equal(pacingOf(P1_W4).starterHost, 500);
+  assert.equal(pacingOf(P1_W3).starterHost, 0);
+  const grant = season => ({ season, homeGrant: { state: 2, p: 0, q: 0, tile: 3, stores: [] }, holdings: [] });
+  for (const lang of ['ja', 'en']) {
+    await setLang(lang);
+    const w4 = p1Text(joinScreen.renderGrant(grant(P1_W4))), w3 = p1Text(joinScreen.renderGrant(grant(P1_W3)));
+    assert.match(w4, /data-starter-host="500"/, lang);
+    assert.match(w4, lang === 'en' ? /your first village starts with 500 Spearmen\. They can usually march as a host from the next turn\./ : /最初の村に槍兵 500 がはじめからついています。ふつうは次のターンから、軍勢として進軍できます。/);
+    assert.doesNotMatch(w3, /data-starter-host/, lang);
+    assert.match(w4, /data-act="home-begin"/, 'the card\'s own next step stays');
+    if (lang === 'en') assert.doesNotMatch(/<p class="muted home-starter"[^>]*>([^<]*)</.exec(w4)[1], P1_BANNED);
+  }
+  await setLang('ja');
+});
+
+test('p1-live-w4-onboarding: the march hints: "next turn" where the minimum lead is 1; the two-turn words elsewhere, unchanged', () => {
+  assert.equal(minLeadOf(P1_W4), 1);
+  assert.equal(minLeadOf(P1_W3), 2);
+  assert.equal(minLeadOf(null), 2);
+  const hand = p1Src('frontier/hud/hand.mjs'), en = p1Src('lang/en-frontier-hand.mjs');
+  assert.match(hand, /import \{ minLeadOf \} from '\.\.\/fpacing\.mjs';/);
+  assert.equal(hand.split('minLeadOf(FS.season) === 1 ? L`').length, 3, 'both hints ask the Season');
+  for (const [next, two] of [
+    ['行き先のマスを押します。体力を {0} 使い、着くのは次のターンからです', '行き先のマスを押します。体力を {0} 使い、着くのは 2 ターン先からです'],
+    ['どこへ行っても体力を {0} 使います（1 ターンに 1 戻ります）。着くのは次のターンから。山と水は通れません。', 'どこへ行っても体力を {0} 使います（1 ターンに 1 戻ります）。着くのは 2 ターン先から。山と水は通れません。'],
+  ]) {
+    for (const k of [next, two]) {
+      assert.ok(hand.includes(k.replace('{0}', '${fmtNum(DEPART_STAMINA)}')), `page: ${k}`);
+      assert.ok(en.includes(`'${k}': '`), `English: ${k}`);
+    }
+    const said = new RegExp(`'${next.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}': '([^']*)'`).exec(en)[1];
+    assert.match(said, /arrives next turn at the earliest/);
+    assert.doesNotMatch(said, P1_BANNED);
+  }
+});
+
+test('p1-live-w4-onboarding: the nation screen with no key found: the three places to get one, by name, each in its own tab', async () => {
+  assert.equal(INSTALL.length, 3);
+  const FS = { mode: 'play', playReady: true, wallet: null, walletList: [], citizen: null, holdings: [], land: { stage: 'none' }, joinDraft: {}, season: P1_W4, overviews: new Map(), provinces: new Map(), view: {}, pin: { cluster: 'devnet' }, record: {} };
+  for (const lang of ['ja', 'en']) {
+    await setLang(lang);
+    let out;
+    try { out = p1Text(joinScreen.renderNations(FS)); } catch (e) { assert.fail(`renderNations threw (${lang}): ${e?.stack ?? e}`); }
+    assert.match(out, /data-wallet-install="3"/, lang);
+    for (const w of INSTALL) assert.ok(out.includes(`<a href="${w.url}" target="_blank" rel="noopener">${w.name}</a>`), `${lang}: ${w.name}`);
+    assert.doesNotMatch(out, /data-act="connect"/, 'no key to press: the links are the way on');
+  }
+  // with a key found the list of keys stands as before, and no install line
+  await setLang('ja');
+  const withKey = p1Text(joinScreen.renderNations({ ...FS, walletList: [{ name: 'Phantom' }] }));
+  assert.match(withKey, /data-act="connect" data-i="0"/);
+  assert.doesNotMatch(withKey, /data-wallet-install/);
+});

@@ -68,8 +68,9 @@ The run directory is `~/wylls-devnet-run` (`health.mjs --run-dir` default): put 
    under the same supervisor as the herald (restart on exit; SIGTERM stops it between reads). Its log line per read:
    `world goals: read N, bell B, F flags, A achievements`.
 3. Restart the gateway with `--world-goals-file ~/wylls-devnet-run/world-goals-3/answer.json` (or
-   `FRONTIER_WORLD_GOALS_FILE`). Until the judge has written an answer the route answers 409 `WorldGoalsNotYet` and the
-   page keeps showing the planned card.
+   `FRONTIER_WORLD_GOALS_FILE`). Until the judge has written an answer the route answers 200
+   `{"ok": false, "code": "WorldGoalsNotYet"}` (an expected state, so no error status; it was 409) and the page keeps
+   showing the planned card.
 4. Swap the page (herald `--web`) to the same commit. Without steps 2–3 the new page shows the planned card only.
 5. Check: `curl -s http://127.0.0.1:<gateway public port>/f/goals/state | jq '.ruleset, .judge'`, and the page's
    "Nation & territory" → "World goals" in EN and JA.

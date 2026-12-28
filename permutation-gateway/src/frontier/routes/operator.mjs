@@ -5,7 +5,12 @@
 //   GET  /f/operator/keeper-guard      keeper A's public routes: refusal / dedupe / forward counters (fix-gw-highs)
 //   GET  /f/operator/sponsor-join      item25-1: today's sponsored Joins against the caps, in flight, refusals by code
 //                                      (counts only: no addresses, no keys) → {on: false} without --sponsor-join
+//   GET  /f/operator/rpc               (p1-vps-migration-blockers) the RPC URL list's health: per URL its circuit
+//                                      (closed / open / half-open / refused), ok / fail counts, last failure, cluster
+//                                      check; scheme + host only, never a URL path or key → {fallback: false} without
+//                                      --rpc-fallback
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { rpcHealthReport } from '../rpc-fallback.mjs';
 import { RouteError } from '../../routes/errors.mjs';
 
 const digest = s => createHash('sha256').update(String(s)).digest();
@@ -40,6 +45,11 @@ export const operatorRoutes = {
   'GET /f/operator/sponsor-join': async (ctx, req) => {
     requireFrontierOperator(ctx, req);
     return { body: ctx.joinSponsor ? ctx.joinSponsor.snapshot() : { on: false } };
+  },
+
+  'GET /f/operator/rpc': async (ctx, req) => {
+    requireFrontierOperator(ctx, req);
+    return { body: rpcHealthReport(ctx.cfg) };
   },
 
   'GET /f/operator/keeper-guard': async (ctx, req) => {

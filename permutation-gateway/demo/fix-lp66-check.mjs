@@ -198,7 +198,13 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
   }
   const held = () => page.evaluate(() => !!document.getElementById('feed')?.hasAttribute('data-dpl-hold'));
   const short = await page.evaluate(() => innerHeight <= 500);
-  const A3 = await page.evaluate(look), h3 = await held(), k3 = await pickKind();
+  // (fix-ci-demo-flakes-1222: the lens (data-pick="build") is set a frame before the page's next layout pass holds the
+  //  notices — 22–24 ms here, also with the page slowed 6x — and the three reads below were three round trips: on a loaded
+  //  runner the notice was read in that frame ("shown") and the hold after it ("held"), main #858 attempt 1. So: the hold
+  //  is waited for as the release is after Escape below (≤ 3 s; upright, where nothing is held, a wrong hold is given 1 s
+  //  to come), and the notice and the hold are then read in ONE pass of the page. What is checked is unchanged.)
+  if ((await pickKind()) === 'build') { if (short) { for (let i = 0; i < 20 && !(await held()); i++) await sleep(150); } else await sleep(1000); }
+  const [A3, h3, k3] = await page.evaluate(f => { const A = (0, eval)(f)(); return [A, !!document.getElementById('feed')?.hasAttribute('data-dpl-hold'), document.getElementById('frontier-map')?.dataset.pick ?? null]; }, `(${look})`);
   if (short) check(t1 === 'ok' && k3 === 'build' && h3 && !A3.toast, `[${tag}] B3 a real tap on Build (${t1}) opens the lens (${k3}); short screen: the notices held (${h3 ? 'held' : 'not held'}, notice ${A3.toast ? 'shown' : 'hidden'})`);
   else check(t1 === 'ok' && k3 === 'build' && !h3 && !!A3.toast, `[${tag}] B3 a real tap on Build (${t1}) opens the lens (${k3}); the notice still up (${A3.toast ? 'yes' : 'no'}, ${h3 ? 'held' : 'not held'})`);
   await shot('lens');

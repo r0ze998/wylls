@@ -50,7 +50,9 @@ test('DEMO_WAR: the handoff\'s times, the five path overrides, waves off; warRul
   assert.equal(DW.DEMO_WAR.matchBells, 75);
   assert.deepEqual([DW.DEMO_WAR.allyFrom, DW.DEMO_WAR.guardsLeaveAt, DW.DEMO_WAR.exileAt, DW.DEMO_WAR.lastBell, DW.DEMO_WAR.pinLock], [10, 40, 45, 60, 65]);
   assert.equal(DW.DEMO_WAR.waves, false);
-  assert.equal(DW.DEMO_WAR.goal.holdBells, 24);   // (judge-lines, owner Q-JL-1 (b) / Q-JL-5 (b): 10 → 24)
+  assert.deepEqual(DW.DEMO_WAR.goal, { holdBells: 20, countFrom: 40 });   // (judge-lines, owner Q-JL-1 (b) / Q-JL-5 (b): 10 → 24; r0ze 2026-12-27, F2: 20 turns, counted from turn 40)
+  assert.deepEqual([[...DW.DEMO_WAR.economy.cost], DW.DEMO_WAR.economy.aiShareBps, DW.DEMO_WAR.economy.lootAs], [[640, 480, 160], 4500, 'food']);   // (F2)
+  assert.deepEqual([DW.DEMO_WAR.exploration.countFrom, DW.DEMO_WAR.ruinCache, DW.DEMO_WAR.strong], [20, { wood: 20, stone: 20, gold: 40, science: 0 }, { units: [3, 4, 5], answer: 3 }]);   // (F2)
   assert.equal(DW.DEMO_WAR.science.cost, 54);   // (solo-war-p3, Q-SW3-2 ★: 36 → 38 with the persona AIs; judge-lines Q-JL-5 (b): 38 → 54)
   assert.equal(DW.DEMO_WAR.science.aiSciencePerHour, 3);   // (judge-lines Q-JL-5 (b): the AI science nations' own pace)
   assert.equal(DW.DEMO_WAR.diplomacy.firstSession, 25);
@@ -61,7 +63,7 @@ test('DEMO_WAR: the handoff\'s times, the five path overrides, waves off; warRul
   const r = DW.warRules({ science: { cost: 30 }, matchBells: 60 });
   assert.equal(r.science.cost, 30);
   assert.equal(r.matchBells, 60);
-  assert.equal(r.goal.holdBells, 24, 'the other paths keep their war numbers');
+  assert.equal(r.goal.holdBells, 20, 'the other paths keep their war numbers');
   assert.deepEqual(DW.warRules(true), DW.warRules({}));
   // the classic numbers are untouched (the war's are override objects)
   assert.deepEqual([DEMO_GOAL.holdBells, DEMO_SCIENCE.cost, DEMO_ECONOMY.cost, DEMO_EXPLORATION.holdBells, DEMO_DIPLOMACY.firstSession], [20, 60, [700, 525, 175], 65, 50]);
@@ -124,7 +126,7 @@ test('compression applies ONLY with war: the classic world plays DEMO_* as they 
   assert.equal(cg.war, undefined);
   assert.ok(c.live.camps && c.live.travelers, 'the classic page world keeps its camps and travelers');
   const w = await world({ war: true }), wg = w.live.goal();
-  assert.equal(wg.rules.holdBells, 24);
+  assert.deepEqual([wg.rules.holdBells, wg.rules.countFrom, cg.rules.countFrom, cg.exploration.rules.countFrom], [20, 40, 0, 0]);   // (F2: only the War counts from a turn of its own)
   assert.equal(wg.science.rules.cost, 54);
   assert.deepEqual(wg.economy.rules.cost, [...DW.DEMO_WAR.economy.cost]);
   assert.equal(wg.exploration.rules.holdBells, 40);
@@ -371,7 +373,7 @@ test('Q-LPT-8: per-turn rates — the War says every rate per turn (÷ 6, one de
     assert.match(String(renderLedger(stores)), /<th scope="col">毎時<\/th>[\s\S]*\+40\/時[\s\S]*\+5\/時/);
     assert.equal(landUpkeepWords(990), '土地の維持費: 食料 0.99/時');
     assert.equal(TEXT.ja.sciVillage(3, 5), 'あなたの村の科学：3（毎時 +5。書庫1つで +3）');
-    assert.match(outlookLine(lever), /食料 \+12\/時/);
+    assert.match(outlookLine(lever).replace(/\u2060/g, '').replace(/\u00a0/g, ' '), /食料 \+12\/時/);
     // on (the War): per turn
     C.setTurnTerms(() => true);
     assert.equal(C.rateShown(40), 6.7);
@@ -388,7 +390,7 @@ test('Q-LPT-8: per-turn rates — the War says every rate per turn (÷ 6, one de
     assert.equal(foodStalledWords(-3), '食料の増え方はもう 0 以下です（−0.5/ターン）。次の1マスの維持費は、本拠地が毎ターン作る食料では払えません。');
     assert.equal(landPart(landRow), '（土地 −0.165）');
     assert.equal(landSplit(landRow), '（村 +6.7 · 土地 −0.165）');
-    assert.match(outlookLine(lever), /食料 \+2\/ターン/);
+    assert.match(outlookLine(lever).replace(/\u2060/g, '').replace(/\u00a0/g, ' '), /食料 \+2\/ターン/);
     // the goal card's science: one figure, per turn — "+0.8 a turn" as the outlook's science line says it
     assert.equal(TEXT.en.sciVillageTurn(3, 5), 'Your village\'s science: 3 (+0.8 a turn; each Library adds 0.5)');
     assert.equal(TEXT.ja.sciVillageTurn(3, 5), 'あなたの村の科学：3（毎ターン +0.8。書庫1つで +0.5）');
@@ -399,7 +401,7 @@ test('Q-LPT-8: per-turn rates — the War says every rate per turn (÷ 6, one de
     assert.equal(H.perRate('+2.5'), '+2.5/turn');
     assert.match(String(renderLedger(stores)), /<th scope="col">Per turn<\/th>[\s\S]*\+6\.7\/turn/);
     assert.equal(landUpkeepWords(990), 'land upkeep: 0.165 food per turn');
-    assert.match(outlookLine(lever), /Food \+2 a turn/);
+    assert.match(outlookLine(lever).replace(/\u2060/g, '').replace(/\u00a0/g, ' '), /Food \+2 a turn/);
   } finally { C.setTurnTerms(false); setLang('ja'); }
   assert.match(H.resourceTitle(food), /毎時 \+40/, 'off again: the hour');
   // the page's sources: every hourly rate line of the War's screens has its per-turn twin behind turn terms

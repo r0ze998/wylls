@@ -48,12 +48,13 @@ const DO = {
   // stage-neutral (a returning or refugee player too), following the automatic ticket (review finding 9)
   join: FS => {
     const stage = FS.land?.stage ?? 'none', st = FS.autoTicket?.state;
-    if (stage === 'none') return L`六つの国から一つを選び、ゲーム内の鍵を作って参加します。選ぶのは国だけです。`;
+    if (stage === 'none') return L`六つの国から一つを選んで参加します。選ぶのは国だけです。`;
     if (stage === 'ticket' || st === 'sent') return L`村の申し込みは済んでいます。次のターンに変わったあと（約11〜21分後）に村が決まります。待つあいだに練習で戦ってみましょう。`;
     if (st === 'nofree') return L`空いた場所が見つかりません。ターンごとに自動で探し直します。`;
     if (st === 'room') return L`このターンの申し込みの枠がいっぱいです。次のターンに自動で出します。`;
     if (st === 'failed') return L`村の申し込みができませんでした。次のターンに自動でやり直します（「様子を見る」からすぐやり直せます）。`;
-    return L`空いた場所に、村の申し込みを自動で出しています。`;
+    // (where the page has no key of its own to send with, as on devnet, no request leaves by itself: controller.mjs autoTicket)
+    return FS.resident || (FS.session && !FS.sessionProblem) ? L`空いた場所に、村の申し込みを自動で出しています。` : L`村はまだありません。「様子を見る」に、いまの様子と、次にできることが出ます。`;
   },
   // (fix-loop36, loop-play36 nit-1: the step is done by the first building — onboarding.mjs hasBuilt —; it said 「農場と伐採場」
   //  and was ticked after a Farm alone)
@@ -63,7 +64,7 @@ const DO = {
   // (walletless demo, demo-claim-1: a `landClaim` world takes no land on arrival — tiles are claimed with ore)
   claim: FS => (landClaimOn(FS) ? L`近くの州のマスを、村の画面の「1マス取る」で鉱石を払って1つずつ自分の土地にします。` : L`空き地は到着して確保します。敵の土地は戦いに勝って占領します。`),
   // (fix-loop32: the walletless demo's sixth step, onboarding.mjs GOAL_STEPS)
-  castle: () => L`ほかの国の旗の城へ軍勢を進軍させて取りましょう（目標カードの「ここへ進軍」）。城を取ると、勝利までの保持の時間が数え始めます。`,
+  castle: () => L`ほかの国の旗の城へ軍勢を進軍させて取りましょう（目標カードの「ここへ進軍」）。取った城を守り続けると、勝利に数えます。`,
   scout: () => L`斥候を訓練して軍勢に編成し、隣の2マスを探索します。`,
   practice: () => L`練習モードで蛮族の野営地を襲ってみます。チェーンには何も送りません。`,
   // (the seal in the one sentence the order card, the legend and the help say: hud/glossary.mjs sealLine)
@@ -80,6 +81,12 @@ const GO_ACT = {
   march: () => ({ act: 'tab', data: { tab: 'hosts' }, label: L`軍勢を開く` }),
   claim: FS => (landClaimOn(FS) ? { act: 'tab', data: { tab: 'holding' }, label: L`村を開く` } : null),
 };
+/**
+ * A card's heading with 「準備」, 「終わりました」 and 「待つ」 in one piece (word joiners): the headings that ended a line inside them,
+ * 「…兵を準 / 備」 on a phone, 「…の確保を待 / つ」 on one of 375 px and 「…ゲームは終 / わりました」 on a wide screen. Only the heading as
+ * drawn: the title itself — the map's row, a key's name — is as written, and the English has none of these words.
+ */
+const whole = head => String(head).replace(/\u6e96\u5099|\u5f85\u3064|\u7d42\u308f\u308a\u307e\u3057\u305f/g, w => [...w].join('\u2060'));
 const attrs = d => raw(Object.entries(d ?? {}).map(([k, v]) => `data-${String(k).replace(/[^\w-]/g, '')}="${String(v).replace(/[^\w.,:-]/g, '')}"`).join(' '));
 const goButton = (g, c = '') => (g ? html`<button type="button" class="btn ${c}" data-act="${g.act}" ${attrs(g.data)}>${g.label}</button>` : '');
 const GO = Object.fromEntries(Object.keys(GO_ACT).map(k => [k, (c = '', FS = null) => goButton(GO_ACT[k](FS), c)]));
@@ -158,7 +165,7 @@ export function arrivalObjective(FS, st = onboardingState(factsOf(FS), FS.ui?.di
     title = L`空き地へ最初の進軍`;
     text = L`軍勢を選び、届く範囲の空き地を押します。進軍の費用と到着するターンを確かめて出発しましょう。`;
     // (the walletless demo's goal, demo-solo-goal: the first march may go straight to a rival nation's flag castle)
-    if (demoGoal(FS)) text = L`軍勢を選び、届く範囲の空き地か、ほかの国の旗の城（目標カードの「ここへ進軍」）を選んで出発しましょう。城を取ると、勝利までの保持の時間が数え始めます。`;
+    if (demoGoal(FS)) text = L`軍勢を選び、届く範囲の空き地か、ほかの国の旗の城（目標カードの「ここへ進軍」）を選んで出発しましょう。取った城を守り続けると、勝利に数えます。`;
     go = marchObjective(FS);
     // (walletless demo, demo-npc-camps: the bandit camps on the map pay loot)
     if (campsOn(FS)) text += L`地図のテントは蛮族の野営地で、数は守り手です。倒すと食料・鉱石・金が手に入ります（見えているマスを押すと戦利品が出ます）。`;
@@ -206,7 +213,7 @@ function renderArrivalGuide(FS, st, open) {
       <button type="button" class="btn small quiet" data-act="ob-dismiss">${L`ガイドを閉じる`}</button></div>`;
   const head = L`ガイド ${o.n}/${o.total}：${o.title}`;
   if (!open) return html`<details class="callout onboarding"><summary>${head}</summary>${body}</details>`;
-  return html`<section class="vcard onboarding" aria-labelledby="ob-title">${cardHead({ id: 'ob-title', ic: 'compass', title: head })}${body}</section>`;
+  return html`<section class="vcard onboarding" aria-labelledby="ob-title">${cardHead({ id: 'ob-title', ic: 'compass', title: whole(head) })}${body}</section>`;
 }
 
 /** Pick the first useful action for the military loop, without spending resources implicitly. */
@@ -219,7 +226,10 @@ export function marchObjective(FS) {
     && !actionBlocks('Depart', { holding: h, citizen: FS.citizen, province: r.province, now: FS.chain?.now?.() ?? 0, nowBell: bell, host: r }).length);
   if (ready) return { act: 'compose', data: { host: String(ready.id), stay: 'map' }, label: L`移動する土地を選ぶ` };
   if (rows.length) return { act: 'tab', data: { tab: 'hosts' }, label: L`軍勢の準備を確かめる` };
-  return { act: 'tab', data: { tab: 'holding' }, label: L`村で兵を準備する` };
+  // (launch-lane6, 2026-12-27: the troops' card itself — training, or forming when the reserve holds a host's worth; it sends
+  //  nothing and stays at a second press. This opened the village's drawer, whose head repeats this very button
+  //  (renderGuideRepeat), and pressed there the open drawer closed: 14 turns of 14 led nowhere. No village yet: its screen says so)
+  return h ? { act: 'next-army', data: { holding: FS.holdings.indexOf(h) }, label: L`村で兵を準備する` } : GO_ACT.build();
 }
 
 // (workstream 07) the village's own province not read yet: "no Scout host" is not known — the guide offers no Train or
@@ -309,7 +319,7 @@ export function guideStepNow(FS) {
 /** (fix-lp85-advice) The guide's current step at the head of the village drawer: its count, words and the same one press. */
 export function renderGuideRepeat(FS, o = guideStepNow(FS)) {
   if (!o) return '';
-  return html`<section class="vcard ob-repeat" aria-labelledby="ob-repeat-h" data-guide-repeat="${o.id}">${cardHead({ id: 'ob-repeat-h', ic: 'compass', title: L`ガイド ${o.n}/${o.total}：${o.title}` })}
+  return html`<section class="vcard ob-repeat" aria-labelledby="ob-repeat-h" data-guide-repeat="${o.id}">${cardHead({ id: 'ob-repeat-h', ic: 'compass', title: whole(L`ガイド ${o.n}/${o.total}：${o.title}`) })}
     <p>${o.text}</p>${o.go ? html`<div class="actions">${goButton(o.go, 'primary')}</div>` : ''}</section>`;
 }
 

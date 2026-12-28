@@ -21,8 +21,8 @@ exactly as before. The quotes below are the classic demo's, by the hour.
 **The War's prize from Wylls** (owner r0ze 2026-12-15; `permutation-gateway/screens/demopot.mjs` `DEMO_PRIZE`): Wylls
 puts up a prize of 100 Demo USDC for each war and the winner receives it; a shared first place (the same turn, or a tie
 at time-up) splits it equally. There is no entry fee: nobody pays anything to play, nothing is taken from anyone, and
-no amount you see goes down because of the prize. The goal card says "Prize from Wylls: 100 Demo USDC" from the start
-and who received it after the result; the result screen has a "Prize from Wylls" line ("You received 35."). Demo USDC
+no amount you see goes down because of the prize. The goal card says "Prize from Wylls: 100 Demo USDC" once you have
+joined a nation (the first screen shows no prize, #917) and who received it after the result; the result screen has a "Prize from Wylls" line ("You received 35."). Demo USDC
 is practice money with no value, and nothing leaves the browser. The classic demo has no prize.
 **Play online** (online-match, rebuilt from #761; `demo/src/onlinebtn.mjs`, `matchplay.mjs`, `matchnet.mjs`): on the War's
 first screen a **Play online** pill stands right of **Relations** until you choose a nation. It opens nothing until you
@@ -106,7 +106,7 @@ before and after (one match more), and the timeline tells the prize's story — 
 a betrayal (with the betrayer's rate), and who won the prize from Wylls and the shares passed on.
 **Your result and the result card** (Pot PR 6; `demo/src/sharecard.mjs`): under the prize's flow a "Your result" box
 gives your prize row (who received the prize and what you received, and one line per alliance share you received or
-passed on) and your alliance record for this war ("My record: kept 2, broke 1 · 0 matches → 67% · 1 match"). There
+passed on) and your alliance record for this war ("Alliance record: kept 2, broke 1 · 0 matches → 67% · 1 match"). There
 is no entry, no net and no "you paid" figure. The result card's text and its 1200×630 picture carry the same lines —
 every share line, however many. Amounts are shown to the cent, rounded down. The challenge link is unchanged
 (`?war=1&seed=N`) and the War # does not include the prize. In filming mode (`film=1`) the prize row says "PRIZE" with
@@ -125,7 +125,10 @@ on a phone held sideways (667x375) it is wider, so an alliance can be offered th
 result headline.
 Japanese: [PLAY-DEMO.ja.md](PLAY-DEMO.ja.md). How the demo is built and hosted: [permutation-gateway/demo/README.md](../../permutation-gateway/demo/README.md).
 
-Matches main as of 2026-12-18 (main 8a7505408, through #796, then #706 and #687; merge trains 1–24: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #446, #448, #450, #454, #455, #458, #462, #463, #465, #466, #469, #476, then #480, #484, #485, #488, #489, #492, #493, #496, #500, #502, #504, #508, #511, #513, #515, #517, #525, #526, #531, #532, #536, #544, then #565, #572, #578, #581, #594, #595, #604, #613, #619, #620, then #507, #512, #514, #530, #535, #632, #630, #631, #641, #643, #647, #646, #625, #626, #634, #649, #652, #654, then #661 are in; §5c and §5d describe the tile looks, the water, the sea, the weather, the big buildings and the battle playback (#579, #613, #622, #625, #629, #631, #634, #643, #649, #652); train 13 (#660: #659, tests only) and train 15 (#664: #662, docs only) change nothing described here; train 14 (#663: #661 fix-lp83) is in section 2 "After the result", sections 3 and 3a and section 7a (the result screen's first focus on a short screen, "Your village is placed", the guide's count for a village by a lake, the map keys above the village bar on a wide screen); trains 16–19 (#676: #668, #665; #681: #669, #671, #670, #556, #568, #674, #666; #684: #503, #569, #588, #522, #537, #541, #542; #692: #677, #679, #682) are in sections 2, 2a, 2c, 3, 3a, 5a, 5b, 5c, 6 and 7a (the opening zoom, the goal card's title row, the nation sigils on the map marks, the Travelers button's rules, the turn's captions folded by village, the map's captions and name plates clear of the HUD and the goal card, the wait panel after the result, standing pieces cut at the fog's edge, the nation picker's taps on a phone held sideways, the leader figure's spot, the looks only you see, `?villagelife=on`, notices clear of the open drawer's buttons (#522), the first-building drawer at the build card and no great-work banner behind the result with effects off (#670); #668 and #671 are tests and a focus fix with nothing new to read here, #669 is docs only, #568 is local play only: PLAY-LOCAL.md); trains 20–24 (#697: #683, #680, #685, #686, #688, #689, #690, #658; #698: #693, #678, #675; #701: #691, #696; #702: #700; #708: #705, #699) are in sections 2, 2a, 3, 5a, 5c and 7a (the goal card's title on its own row and its strip right after you join on a phone, the nation sigils on the card's castle rows and in the Final standings, "Game Over · Play again" after the result, no turn banner or turn summary under the result, the guide as the one voice until its sixth step, a forming host's wait in plain words, the opening zoom chosen by the map's width, the low first look on a phone held sideways, the sea without an end and the map with no edge, the nation picker's banners that stay still under the pointer, the home tab put away under the HUD, the milestone line clear of the goal card and of the turn banner; #683, #680 and #658 are tests and tools with nothing to read here, #696 is docs only, and #699 besides the home tab is tests); since train 24 every pull request that changes something described here writes its own sentences into this guide — #695, #719, #723, #725, #726, #727, #728, #729, #730, #731, #734, #736, #742, #743, #744, #746, #765, #774, #776, #777, #779, #781, #783, #784, #785, #786, #787, #789, #791, #792, #795, #796, #706 and #687 (the War at the plain address, its prize from Wylls, alliance shares, masks and result card, Play online, buildings on tiles, ui-trim-1217, the per-turn words, the Travelers and Relations buttons' places) — and the other merges up to #796 (the War's own build steps #712–#718, #720–#722, MCP, CI and test fixes) add nothing to read here; section 7a describes the keys, the goal card's and the drawer's keyboard focus and the result screen's (#458, #460, #462, #466, #469)). Every number below is read from the code:
+Matches main as of 2026-12-18 (main 8a7505408, through #796, then #706 and #687; merge trains 1–24: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #446, #448, #450, #454, #455, #458, #462, #463, #465, #466, #469, #476, then #480, #484, #485, #488, #489, #492, #493, #496, #500, #502, #504, #508, #511, #513, #515, #517, #525, #526, #531, #532, #536, #544, then #565, #572, #578, #581, #594, #595, #604, #613, #619, #620, then #507, #512, #514, #530, #535, #632, #630, #631, #641, #643, #647, #646, #625, #626, #634, #649, #652, #654, then #661 are in; §5c and §5d describe the tile looks, the water, the sea, the weather, the big buildings and the battle playback (#579, #613, #622, #625, #629, #631, #634, #643, #649, #652); train 13 (#660: #659, tests only) and train 15 (#664: #662, docs only) change nothing described here; train 14 (#663: #661 fix-lp83) is in section 2 "After the result", sections 3 and 3a and section 7a (the result screen's first focus on a short screen, "Your village is placed", the guide's count for a village by a lake, the map keys above the village bar on a wide screen); trains 16–19 (#676: #668, #665; #681: #669, #671, #670, #556, #568, #674, #666; #684: #503, #569, #588, #522, #537, #541, #542; #692: #677, #679, #682) are in sections 2, 2a, 2c, 3, 3a, 5a, 5b, 5c, 6 and 7a (the opening zoom, the goal card's title row, the nation sigils on the map marks, the Travelers button's rules, the turn's captions folded by village, the map's captions and name plates clear of the HUD and the goal card, the wait panel after the result, standing pieces cut at the fog's edge, the nation picker's taps on a phone held sideways, the leader figure's spot, the looks only you see, `?villagelife=on`, notices clear of the open drawer's buttons (#522), the first-building drawer at the build card and no great-work banner behind the result with effects off (#670); #668 and #671 are tests and a focus fix with nothing new to read here, #669 is docs only, #568 is local play only: PLAY-LOCAL.md); trains 20–24 (#697: #683, #680, #685, #686, #688, #689, #690, #658; #698: #693, #678, #675; #701: #691, #696; #702: #700; #708: #705, #699) are in sections 2, 2a, 3, 5a, 5c and 7a (the goal card's title on its own row and its strip right after you join on a phone, the nation sigils on the card's castle rows and in the Final standings, "Game Over · Play again" after the result, no turn banner or turn summary under the result, the guide as the one voice until its sixth step, a forming host's wait in plain words, the opening zoom chosen by the map's width, the low first look on a phone held sideways, the sea without an end and the map with no edge, the nation picker's banners that stay still under the pointer, the home tab put away under the HUD, the milestone line clear of the goal card and of the turn banner; #683, #680 and #658 are tests and tools with nothing to read here, #696 is docs only, and #699 besides the home tab is tests); since train 24 every pull request that changes something described here writes its own sentences into this guide — #695, #719, #723, #725, #726, #727, #728, #729, #730, #731, #734, #736, #742, #743, #744, #746, #765, #774, #776, #777, #779, #781, #783, #784, #785, #786, #787, #789, #791, #792, #795, #796, #706 and #687 (the War at the plain address, its prize from Wylls, alliance shares, masks and result card, Play online, buildings on tiles, ui-trim-1217, the per-turn words, the Travelers and Relations buttons' places) — and the other merges up to #796 (the War's own build steps #712–#718, #720–#722, MCP, CI and test fixes) add nothing to read here; after that, up to main 8469a48e3 (2026-12-23), #710, #707, #704, #800, #801, #551, #574, #822 and #892 wrote their own sentences here, and check-war-relations-wide-1223 re-read in a browser where the Relations button stands in the War on a wide screen (#883, #892) — the other merges of that range (#797–#891) have not been re-read against this guide; section 7a describes the keys, the goal card's and the drawer's keyboard focus and the result screen's (#458, #460, #462, #466, #469)). Every number below is read from the code:
+
+Checked again on 2026-12-25 (main 3fa0d2929), and only this: the rule numbers of the files below, the quoted texts
+(looked up in the code, not read on the screen), the prize line and §11.
 
 - `DEMO_GOAL` in `permutation-gateway/screens/demogoal.mjs` (the flag castles);
 - `WIN_PATHS` / `NATION_PATHS` / `firstWin` in `permutation-gateway/screens/demowin.mjs` (any one path, the tie rule);
@@ -165,9 +168,18 @@ You win when your nation reaches **any one** of five goals before any rival nati
 item ㉑; `screens/demowin.mjs`). All five are on in the demo:
 
 The numbers in this table are the older demo's (`?classic=1`; `screens/demogoal.mjs`, `demoscience.mjs`, `demoeconomy.mjs`,
-`demoexplore.mjs`, `demodiplo.mjs`). The War (the plain address) uses its own (`screens/demowar.mjs` `DEMO_WAR`, readme-refresh-1217):
-each flag castle held **24 turns**, a tech costs **54** science, the great work **600 wood, 450 stone, 150 gold**, the marker held
-**40 turns**, and the world council meets at turns **25, 45 and 65** (the first 25 turns after the start, then one every 20).
+`demoexplore.mjs`, `demodiplo.mjs`). The War (the plain address) uses its own (`screens/demowar.mjs` `DEMO_WAR`, readme-refresh-1217;
+owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 on**, a tech costs **54** science, the great work
+**640 wood, 480 stone, 160 gold**, the marker held **40 turns, counted from turn 20 on**, and the world council meets at turns
+**25, 45 and 65** (the first 25 turns after the start, then one every 20). Only in the War, too (the goal card says each of the first four in one sentence):
+
+- A nation that lost its own flag castle may come back for it with a large army until turn 45 (in test games it did for about
+  half of them): up to **400** troops for one loss, up to **600** against a nation that took 3 castles.
+- Against a nation with pikemen, crossbowmen or knights the rival nations come with pikemen.
+  (In an online war these two are true of the built-in rulers; a person decides for themselves, and the card says so.)
+- A ruin near the marker gives **20 wood, 20 stone and 40 gold** (the older demo's are in §2f).
+- What your host takes from a rival caravan reaches your village as **food**.
+- A pact holds through the battle of its last turn: while the page says "1 turn left", the two nations' hosts still do not fight.
 
 | path | the goal (the first nation to …) | section |
 |---|---|---|
@@ -251,9 +263,12 @@ each flag castle held **24 turns**, a tech costs **54** science, the great work 
   ("You: science 1/3, about 40 turns"); your great work: its share, no turns; your
   council path: the same exact facts as a rival's, no turn estimate, with the next council's countdown ("You: council 1/2, 3 votes (3 needed), next council turn
   113 (in 12 turns)"; it counts as begun once the council has chosen you or a nation would vote for you now). "You: nothing started yet" (after you lost the marker or a council streak and have no other path: "You: marker lost at turn 120 (held 64/65)" — the turn the hold ended: the count you saw goes on for about 2 turns until the world judges the capture, so the held count is the one of that turn (fix-loop60, loop-play60 nit-3) — / "You: council streak lost (chosen 1/2)", and the start row stays hidden — owner Q-LP54-2 (b), recs-race) until you capture
-  a castle, give science, deliver to your work, hold the marker or have a council vote; then the card's body also drops its "Your best path at
+  a castle, give science, deliver to your work, hold the marker or have a council vote; then the card's body also drops its line on where to
+  begin. In the War it is "Your best path at the start: science. In test games, going for it from the first turn won after about 63
+  turns, for every nation." (measured 2026-12-27 for the War's rules: 234 of 240 and 135 of 144 games won, at turn 63 in the middle; going for
+  three castles from the start instead won none of 240). On the older demo (`?classic=1`), whose rules are others: "Your best path at
   the start: the flag castles. In test games it is the fastest win for every nation (about 56 turns; Dunmar about 58);
-  science takes about 90." (reports/paths-balance.md §1–2). Playing Ember, that row says instead "Your fastest path: the flag
+  science takes about 90." (reports/paths-balance.md §1–2). Playing Ember there, that row says instead "Your fastest path: the flag
   castles (about 56 turns in test games). Aster races you there: in test games it wins by them about 73 turns after your
   first village (about turn N), before any other path can finish." (N = your first village's turn + 73), and the nation
   picker shows "Fastest path for this nation: the flag castles. Aster races you there: …" under Ember's doctrine while
@@ -340,7 +355,7 @@ each flag castle held **24 turns**, a tech costs **54** science, the great work 
     counts beside the title ("Held long 0/3 · Techs 0/3 · Work 0% · …") left it 60–70 px in three or four rows: the title has its
     own line and the counts wrap under it beside "Fold" / "Show"; the flag left of the title keeps its full size
     (fix-goaltitle, owner Q-LP87-1 (a)).
-    The castle part's rival lines, the race line and "To attack: …" are gone, and so are the science part's rival
+    The castle part's rival lines and the race line are gone, and so are the science part's rival
     lines and the great work's rival bars (Q-F389M-1 (a)). The buttons that would still spend are gone too: no
     "Contribute N" in the science part and no "Send caravan" in the great-work part (#396; "Send caravan" is also hidden
     while your road is blocked).
@@ -436,7 +451,7 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   "Show" or a tap on the progress opens the card, "Fold" folds it back to the strip, and at the result the title is back
   (in the War the folded card is its header row with the title, phone-goalcard-village, owner Q-VBOT-2 (a)). Right after
   you join the camera keeps your village between it and the sheet, until you press "Show" or touch the map; the notices
-  (your village's "… was founded · Show", the turn's
+  (your village's "You now have … · View", the turn's
   summary) wait until you put the "First village" sheet away (owner r0ze 2026-12-10 Q-LP86-1 (a)). On a phone held
   sideways (667x375) the first look goes one step further: the "First village" sheet stays low — its handle and title
   row only — and the village bar is one row of buttons (icon and word; the figures and reasons come back later), so
@@ -457,21 +472,29 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     the result comes in 2 turns" ("next turn", "this turn") until the result screen, about 3 turns later (the old "in a
     few turns" only when the world does not say its judgement's turn);
   - **In the War, a count longer than the war says words** (#773 vln-followups, #775 goal-countdown-words,
-    leader-countdown-words; owner Q-VLN-4 (a), Q-V773-1 (a), Q-V775-1 (a)): when a rival's turns to a win are more than the
-    turns the war has left (read from the same goal record, not the page's turn chip, which can run a few turns behind),
-    the card says "Rival Dunmar: 3/3 — cannot win this way before the war ends" and its warnings drop "take one back".
-    The same rule holds on the rest of the War screen: the card's "Who is close to a win" strip says "‼ Dunmar 3/3 · cannot
-    win this war" (a dimmed badge) instead of "about to win · 21 turns left"; the top banner says "Dunmar cannot win by the
-    flag castles before the war ends" with its progress ("3/3") instead of "wins by the flag castles in 21 turns / Stop the
-    leader", in the amber "near" dress, and a betrayal's banner comes before it; the next-step button does not raise
-    "Dunmar is close to winning"; the map's toothed ring over the rival's castles stays but its turns-left disc is not
-    drawn (no number, no "!"). A count equal to the turns left stays a number and keeps its push ("Stop the leader",
+    leader-countdown-words; owner Q-VLN-4 (a), Q-V773-1 (a), Q-V775-1 (a); the words changed by r0ze 2026-12-27): when a
+    rival's turns to a win are more than the turns the war has left (read from the same goal record, not the page's turn
+    chip, which can run a few turns behind), it can no longer finish that way — but the ranking at turn 75 may still make
+    it the winner by the same way. So the page says one of two things, on the card, its "Who is close to a win" strip, the
+    top banner and the chronicle alike:
+    - **"cannot win this way"**, only when it cannot come first by that way in the ranking either (`screens/demowar.mjs`
+      `outOfReach`: the most it can still have there is less than what some nation has for certain). The card: "Rival
+      Dunmar: 3/3 — cannot win this way", and its warnings drop "take one back"; the strip: "‼ Dunmar 3/3 · cannot win this
+      way" (a dimmed badge); the banner: "Dunmar cannot win by the flag castles" with its progress ("3/3"); the
+      chronicle: "Dunmar cannot win by the flag castles (3/3)".
+    - **"may win in the final ranking"** otherwise. The card: "Rival Dunmar: 3/3 — may win in the final ranking", and its warning
+      says why ("… The war ends before 20 turns are up; if nobody wins first, the nation furthest along then wins. Take a castle back."); the
+      strip: "‼ Dunmar 3/3 · may win in the final ranking" (not dimmed); the banner: "Dunmar is closing in on a win by the flag
+      castles (3/3)" / "may win in the final ranking"; the chronicle: "Dunmar came near to a win by the flag castles".
+
+    In both cases the banner wears the amber "near" dress and a betrayal's banner comes before it; the next-step button does
+    not raise "Dunmar is close to winning"; the map's toothed ring over the rival's castles stays but its turns-left disc is
+    not drawn (no number, no "!"). A count equal to the turns left stays a number and keeps its push ("Stop the leader",
     the urgent next step). Your own "You win by … in N turns" follows the same rule. An AI's chat stamp "Stop the leader"
     over its flag (and in its Diplomacy card) reads "The leader is out of time" while every other nation about to win
-    (in check) cannot win before the war ends; one that still can keeps "Stop the leader" (ai-stamp-words, owner
-    Q-LCW-2 (a): only the words — what the AI says and does is unchanged). The chronicle's "Dunmar is one step from a win
-    by the flag castles" becomes "Dunmar cannot win by the flag castles before the war ends (3/3)". Outside the War
-    nothing changes;
+    (in check) cannot win this way; one that still can keeps "Stop the leader" (ai-stamp-words, owner
+    Q-LCW-2 (a): only the words — what the AI says and does is unchanged). Outside the War
+    nothing changes. One castle short of the need, from turn 56 on (lane6): no hold that begins then ends before the war does, so the strip says "◆ Dunmar 2/3" (dimmed), not "near a win", and neither a notice nor the banner tells it;
   - "Next rival attack wave in N turns (rival hosts about 100; their leader about 120)" ("in 1 turn"; "this turn" when the
     wave is due now): the other nations' hosts of that wave and your rival leader's, which marches 20 % more (owner
     Q-BH7-2 (b), fix-bh7). Once both are at the 30,000 cap it reads "(about 30,000 troops a host)".
@@ -854,8 +877,8 @@ question as recommended: Q-DIP2-1..10, Q-VDIP-1..3, Q-FDIP-1..3, Q-V392B-1 (b), 
 Civ V's United Nations vote, Twilight Imperium's agenda phase.)
 
 - **The council banner** (fix-rwp, owner Q-RWP-3 (a)): each council that chooses a nation shows a banner over the map for
-  about 6 s (a click closes it): "Turn 93 · World council: your nation chosen (1/2) · Chosen once more in a row, and you
-  win." / "World council: Aster chosen (2/2) · Aster's diplomacy win is being confirmed." — also at the deciding council,
+  about 6 s (a click closes it): "Turn 93 · World council: your nation chosen (1/2) · Chosen once more at the next
+  council (turn 123), you win." (a rival chosen: "…, Aster wins. Vote against it in the goal card, under Diplomacy (20 favour).") / "World council: Aster chosen (2/2) · Aster's diplomacy win is being confirmed." — also at the deciding council,
   whose result screen comes about 2 turns later (when both come in the same look, the banner stands above the dimmed
   screen, at the top). A council that chose nobody: on a desktop the effects layer shows its own short banner, "World
   council — nobody chosen (3 nations needed)", and the notice says what it counted (fix-rwp's banner does not tell it;
@@ -866,7 +889,7 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   line keeps the count (fix-lp81, loop-play81 LP81-1; owner 07:30 item 16 = Q-LP77-2 ★a; `goalhud.mjs` `councilNobody`).
   **On a phone** (upright, or held sideways; fix-0730-ui, owner 07:30 12-09 item 16 = Q-LP77-2 ★a) the banner comes after
   the turn banner — 1.5 s after the council's choice is read, later while "Turn N / A new turn" is still up, 3.5 s at the
-  most —, smaller, in the band under the dial (sideways: left of the dial, its foot on the goal card's top), so it stands
+  most —, smaller, in the band under the dial, right of the map's two buttons (search, layers), which stay free (sideways: left of the dial, its foot on the goal card's top), so it stands
   neither on the open goal card nor on the turn banner; and the notice with the same words ("Warning: the world council
   chose Aster (1/2)…", "The world council chose your nation (1/2).") is not written there — the banner says it once (the
   card still flashes; the card's council line and "Race" line carry it afterwards). A desktop is as before: at once, in the
@@ -933,9 +956,8 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   enough: aid received from it (10 units = +1) and each kept truce it made for that nation (+8), minus troops lost to
   it (25 = −1) and flag castles it took (−12 each), over the last 60 turns. "Enough" is **+6**, and **+12** for a
   nation the council has already chosen at any earlier council; below that the voter turns to the nation it likes
-  next, or abstains. **Your castle rival never votes for you**, however much you help it — the card says so first:
-  "Ember, your castle rival, never votes for you. A nation votes for the nation it likes most, if it likes it at least
-  +6; for a nation the council already chose, at least +12." (Q-VDIP-1 (b)). So you need 3 of the other four.
+  next, or abstains. **Your castle rival never votes for you**, however much you help it (Q-VDIP-1 (b); the card no
+  longer says so in a sentence since ui-trim-1217). So you need 3 of the other four.
   Under "What the other nations think of you" the card lists each nation's standing and whom it would vote for if the
   council met now — "Cinder: +7 · would vote for you", "Dunmar: -3 · would vote for nobody" — and sums it up: "If the
   council met now, 2 of 5 nations would vote for you (3 needed)."
@@ -946,7 +968,7 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   council chose Aster last time (1/2). Chosen once more, it wins." The last councils stay listed ("Turn 80: the council
   chose Aster." / "… chose nobody."). Notices: your nation chosen is a success notice ("The world council chose your
   nation (1/2)."); a rival chosen is a warning with the card's flash ("Warning: the world council chose Aster (1/2).
-  Chosen once more, it wins. Win its voters over, or vote against it."). It has no "what you can do now" tail (that
+  Chosen once more at the next council (turn 123), it wins. Win its voters over, or vote against it in the goal card, under Diplomacy (it takes 20 favour)."; at 2/2: "Aster's diplomacy win is being confirmed."). It has no "what you can do now" tail (that
   tail is for the warnings that ask for troops, §2a); when your own council count stands at 1/2, the tails of the other
   warnings name it ("Your own race goes on: council 1/2.").
 - **In the race line** (§2) the council gives exact facts and never a turn estimate: "Race: Aster (council 1/2) — wins if
@@ -986,7 +1008,7 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
     Aster wins by the council at 80.
 - **After the result** (Q-V392B-2 (a)) the council part stands as it was judged, like the rest of the card (#389): "Your
   nation at the end (turn N): chosen at k / 2 councils in a row; favour F.", the rival the council had chosen then ("At
-  the end the council had chosen Aster (1/2)."), the last council lines; no vote rule line, no standings of the
+  the end the council had chosen Aster (1/2)."), the last council lines; no standings of the
   nations, no requests, wars, vote or favour buttons. The world holds no council after the result, so the "Since then"
   line never gets a council line in this demo (the card would show "the world council chose X (turn T)"). A reload
   shows the same part (the save keeps it).
@@ -1030,7 +1052,7 @@ hand bar (Build, Train, Form) is open; after an order you started from the guide
 hand bar closes by itself, so the next step shows (Q-LP38-2 a). Its six steps:
 
 1. **"Nation and village"**: press "Choose a nation", pick one and press "Join (nation)". When your first village stands, one notice says
-   so: "… was founded · Show" (ui-trim-1217: the order's own "Confirming your village…" / "Your village is placed" no
+   so: "You now have … · View" (ui-trim-1217: the order's own "Confirming your village…" / "Your village is placed" no
    longer stand above it in the demo). The pick screen says "Pick a
    nation to start. To win, hold 3 flag castles of other nations for 20 turns each, before a rival nation does.",
    followed by "Win by ONE path before any rival nation does: the flag castles, science, the great work, the
@@ -1063,20 +1085,21 @@ hand bar closes by itself, so the next step shows (Q-LP38-2 a). Its six steps:
    The cards still cap it at what your stores pay for and what your reserve holds. (Before: 200, which lost to the
    camp in a village's own province.)
 5. **"Your first march to empty land"**: "Select a host, then choose an empty tile within reach or another nation's
-   flag castle ("March here" on the goal card). Once you take a castle, its hold toward victory starts
-   counting." The same step also explains the camps: "The tents on the map are barbarian camps, with their defenders:
+   flag castle ("March here" on the goal card). Hold a castle you took, and it counts toward your
+   win." The same step also explains the camps: "The tents on the map are barbarian camps, with their defenders:
    beat one for food, ore and gold (press a camp in sight to see its loot)."
 6. **"Take a flag castle"** (#327): "March a host on another nation's flag castle and take it ("March here" on the goal
-   card). Once you take a castle, its hold time toward the win starts." The step is done while your nation
+   card). Hold a castle you took, and it counts toward your win." The step is done while your nation
    holds a flag castle of another nation, and it comes back if you lose that castle and hold no other. Claiming a tile
    is no longer a guide step: "Claim a tile" stays on the village screen (§5). When every host you have must rest more
    than 5 turns before it can march (a camp fight costs stamina) and your stores pay for at least 200 troops, the step's
    button is "Train a new host for the castle" (the village's Train card, set to what the stores pay for), then "Form
    the new host for the castle"; otherwise "Choose land to march to" or "Check your host's readiness" (Q-LP36-2 (a)).
 
-While step 6 is done the guide shows "Next, the goal: the flag castles": "Take 3 flag castles of other nations and hold each for
-20 turns to win. The other nations want the same castles and will attack the castles you capture. They also send hosts
-onto your land, but marching never takes land. The goal card shows the castles and their hold times."
+While step 6 is done and the list of steps is open, the guide shows "Next, the goal: the flag castles": "Take 3 flag castles
+of other nations and hold each for 20 turns to win. The other nations want the same castles and will attack the castles you
+capture. They also send hosts onto your land, but marching never takes land. The goal card shows the castles and their hold
+times." Once you have closed the list, this card does not come; the goal card is there all the time.
 
 Every march costs the host 74 stamina. Stamina comes back 1 a turn, up to 120, so the same host can march again only
 after about 28 turns. The rival wave hosts start with full stamina. To defend a castle you hold, train and send a new host.
@@ -1394,7 +1417,7 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   first ring of the map that is not open, where there is no province, nothing to claim and nowhere to march; past them
   the water goes on without an end in every direction (infinite-map, #675, owner r0ze 2026-12-10). The map has no edge
   any more: no sheet of paper with a frame and a compass rose, no table under it. You can drag the picture out over the
-  water until the land still fills about 40 % of it, and no further; the Home button (H) and "World chart" (M) bring you
+  water until the land still fills about 40 % of it, and no further; the Home button (H) brings you
   back from anywhere. The round minimap has no rim either: the sea fills its face. The far sea is painted from the
   place alone — the same on every load, for every player — and shows nothing of land you have not seen
   (`map/surround.mjs`, `map/camera.mjs` `SEA_SHARE`). One river of 8 tiles runs
@@ -1463,6 +1486,24 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   the selected tile. Reduced motion: the hands stand still at their work, no chips, dust or sparks. Effects off: none.
   A phone gets one hand a building and a slower frame. Visual only (no rule, number or save changes). Loaded after the
   page (not in the first-load script). `?bldwork=off` (or `?tiles=off`) turns it off. Code: `map/bldwork.mjs`.
+  - **The buildings themselves move too** (bldwork-live-anim, 2026-12-24). A thin wisp of smoke rises from the Farm's
+    barn; the Lumber camp has a small fire behind the woodcutter, with a wisp; embers rise from the Mint's forge; the
+    Quarry's pick throws a second, wider cloud of stone dust; the Mine's cart jolts as it rolls; from tier 2 a reading
+    lamp stands at the end of the Library scholars' walk; a building going up throws chips and, just after each blow, a
+    spark. With the earlier code-drawn pictures (`?bld2=off`) the
+    painter also turns the tier-3 Farm's windmill sails, sends the Mint's smoke up from its chimney with embers in it,
+    lifts a block on the Quarry's hoist (tier 2+), lights a lantern in the Mine's mouth and makes the Library's tall
+    windows shimmer (tier 2+, not on a phone). With the bigger building art the pictures turn their own sails, smoke
+    their own chimneys and light their own lamps, so the painter adds none of those there. Every puff, ember and spark
+    is worked out from the clock and the tile alone (nothing is stored between frames). Reduced motion: the sails
+    stand at rest, the Mint's smoke is three still puffs, lamps and the camp's fire are steady, no wisp, ember or
+    spark. Effects off: none. A phone gets fewer puffs and embers and no halo round the camp's fire.
+  - **On the local and devnet pages too.** Those pages ask for the same painter once the map is up
+    (`map/bldwork-start.mjs`; never part of the first-load script). It is on by default and `?bldwork=off` or
+    `?tiles=off` turns it off. A chain world records how many of each building your village has, not a tile for each, so
+    there the hands work where the map already draws them: one hand on one of your fields for each Farm, and at your
+    timber yard, quarry and mine (when the land in sight has a fitting tile). Beside the village, one on each side, stand
+    the first two of: a builder while something is being built, the Mint's smith, the Library's scholars.
 - **Your standard makes room** (bot-standard-move, owner r0ze 2026-12-14 Q-BOT-4 (a)): your village's standard stands
   at its right-hand side. When one of your buildings (finished or going up) stands on the tile up-right of the village
   (where the pennon flies) or on the tile to its right (where the pole is planted) — on the demo's map Borealis's first
@@ -1496,7 +1537,7 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   | `?tiles=off` | all ten above at once: the map as it was before the tile work |
   | `?pathtiles=off` | every win-path picture on the tiles, the path-linked buildings included (not part of `?tiles=off`; only `off`) |
   | `?bld2=off` | the bigger building art (not part of `?tiles=off`; only `off`) |
-| `?bldwork=off` | your buildings at work (also off with `?tiles=off`) |
+  | `?bldwork=off` | your buildings at work (also off with `?tiles=off`) |
 
   Two previews, not defaults: `?propsbiome=sand` (or `snow`, `ash`, `mist`, `swamp`, `temperate`) shows one region's
   decoration everywhere; `?edgegrid=soft` draws the tile grid fainter on land. One more is off unless asked for:
@@ -1601,10 +1642,10 @@ a nation with a pact), **crossed swords** in a doubled ring = hostile (a nation 
 Your own village keeps its gold double rule; bandit camps keep their tents and travelers their pack marker (neutral:
 no nation's). In this world no nation makes a pact, so every other nation is hostile.
 
-The **"Relations"** button stands right beside "Travelers": the two move together, on open map only ("Relations · 2
+The **"Relations"** button stands right beside "Travelers" and the two move together — the War has no Travelers button, so there Relations finds its own place — on open map only ("Relations · 2
 fighting you" while two nations are fighting yours; recs-lp41-43, owner Q-LP42-2 b). On a wide screen both keep the top
-row beside the "Playable demo" tag (Relations under Travelers when the row is too long), or the bottom-left corner when that place cannot be used — Travelers first: Relations never stands there while Travelers is hidden; on an upright phone neither
-stands over the selected village's name plate (fix-chips-plate, owner Q-LP85-1 a, Q-LP84B-1 a, Q-VPR687-1 a). It opens a card: your nation and
+row beside the "Playable demo" tag (Relations under Travelers when the row is too long), or the bottom-left corner when that place cannot be used — Travelers first: Relations never stands there while Travelers is hidden. In the War, where Relations stands alone, it takes that top-row place itself: right of the tag, where Travelers stands in the classic demo (`?classic=1`), turn after turn, and its card opens under it (read in a browser at 1280 × 800, 1440 × 900 and 1920 × 1080, in English and Japanese: nothing lies on it and it lies on nothing). Right of it stands the "Play online" pill until you choose a nation, and after that the "Open a seat" pill (for a ruler from outside the page: `docs/wylls-mcp/TAB.md`). Where the top-row place cannot be used — once you have joined, the turn dial covers it in a window of about 760–1024 px, or a notice lies on it (with the village drawer open the notices stand at the top left) — it stands in the bottom-left corner, and while the open village drawer covers that corner too, just above the bar or beside the left column; it is back in the top row as soon as that is free (check-war-relations-wide-1223: before, with the drawer open and a notice up, it was hidden at 1280 × 800 and 1440 × 900 for as long as the notice stood). Before you choose a nation the tag is not up yet: the button mostly stands where the tag will be, now and then at the map's left edge under the top bar until you join. On an upright phone neither
+stands over a town's name plate or the selected village's name plate, and in the War, where Relations stands alone, it may stand right of the goal card or just above it while its usual places are taken or lie on a town's name plate (back to a usual place once one is free; hidden while there is no place at all) (fix-chips-plate, owner Q-LP85-1 a, Q-LP84B-1 a, Q-VPR687-1 a; fix-war-relations-btn-1223, #883, Q-FWRB-1 a). It opens a card: your nation and
 always your own villages, pacts (none here), every hostile nation — the ones fighting you now first — with the villages
 of theirs the map shows now (nothing more when it shows none), then the neutral camps and
 travelers. "Fighting you" counts every province the page has read, not only the screen (owner Q-LP42-1 a). "Marks on
@@ -1680,7 +1721,7 @@ changes (`demo/src/bgmhud.mjs`):
   1 "Nations", 2 "Military", 3 "Terrain", 4 "Free sites" — before you join too; each view button shows its number in
   its tooltip ("Nations (1)"). No key does anything while you type in a field, or with Ctrl, ⌘ or Alt held.
   With the focus on the map itself: the arrow keys move it, `+` (or `=`) and `-` zoom, `H` flies to your village
-  (pressed again there: your next village), `M` flies out to the "World chart" and, pressed again, back to where you were,
+  (pressed again there: your next village), `M` zooms out as far as the camera goes (a second press changes nothing),
   and Enter selects the tile at the middle of the picture (`map/fmap.mjs`).
 - **The way home.** When your village is off the screen a gold tab stands at the edge of the map where the line to the
   village leaves the picture, with how far it is ("5 tiles away"); pressing it flies home. It slides along its edge to
@@ -1690,8 +1731,9 @@ changes (`demo/src/bgmhud.mjs`):
   wider screen puts the side drawer away (never out of a field you are typing in). When the drawer closes by Escape, or
   by its "Close" button pressed with the keyboard (on a phone too), the focus goes back to what opened it — the dock's
   tab, the map, the hand's button — not to the map or the top of the page (Q-A11Y-4).
-- **Skip links.** From the top of the page (nothing has the focus, e.g. after a reload) the first Tab shows "Skip to
-  the goal card" and the second "Skip to the village tabs" (each hidden until it has the focus). After joining with the
+- **Skip links.** "Skip to the goal card" and "Skip to the village tabs" are the first two stops of the page (each hidden
+  until it has the focus). After a reload the first Tab lands just behind them, on the "Wylls" mark: Shift+Tab once shows
+  the second link, twice the first. After joining with the
   keyboard the focus rests on the "First village" group (#462), so Tab goes on from there into the card and the skip
   links are behind it: 15–54 Shift+Tabs back (reports/loop-play61). Enter on the first puts the focus on the goal card
   (the next Tab goes into it); Enter on the second puts it on the dock's Village tab (Q-LP54-1).
@@ -1731,14 +1773,14 @@ changes (`demo/src/bgmhud.mjs`):
   resource bump, the card's warning flash, a visiting traveler's bob), as the system's "reduce motion" setting does
   (Q-A11Y-5).
 
-Code: `permutation-server/web/frontier/app.mjs:5572`–`5576` (the keys), `hud/minimap.mjs:24`–`25` (the four views),
-`app.mjs:4281` (the number in the tooltip), `app.mjs:5550`–`5570` (Escape), `app.mjs:3498`–`3499` (the speaker's name),
-`app.mjs:4652` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3797`
-(`sayFeed`) and `hud/feed.mjs:468` (`said`), `app.mjs:918` (`syncMotionClass`) and `frontier.css:920`,
-`permutation-gateway/demo/src/goalhud.mjs:2973`–`3048` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:3093` (`revealInCard`), `goalhud.mjs:3241` (`resultClosedFocus`), `goalhud.mjs:3280` (`resultKeys`),
+Code: `permutation-server/web/frontier/app.mjs:5655`–`5659` (the keys), `hud/minimap.mjs:24`–`25` (the four views),
+`app.mjs:4358` (the number in the tooltip), `app.mjs:5633`–`5653` (Escape), `app.mjs:3571`–`3572` (the speaker's name),
+`app.mjs:4731` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3874`
+(`sayFeed`) and `hud/feed.mjs:527` (`said`), `app.mjs:925` (`syncMotionClass`) and `frontier.css:943`,
+`permutation-gateway/demo/src/goalhud.mjs:3117`–`3192` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:3237` (`revealInCard`), `goalhud.mjs:3385` (`resultClosedFocus`), `goalhud.mjs:3424` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:308` (`uprightFence`),
-`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`129` (`landFocus` / `nameRest`), `app.mjs:1063`–`1067` (the drawer
+`permutation-server/web/frontier/hud/kbfocus.mjs:89`–`129` (`landFocus` / `nameRest`), `app.mjs:1087`–`1091` (the drawer
 write that calls them).
 
 ## 8. Saving, Start over, Play again (#308)
@@ -1769,7 +1811,7 @@ cannot do it, the picker says "This browser can't start the demo" in place of th
 
 - "The demo uses your browser's signing feature (Ed25519 in WebCrypto), and this browser doesn't support it. Please open
   the demo in Chrome or Edge 137 or later, Firefox 129 or later, or Safari 17 or later."
-- "This page isn't open over a secure connection (https), so the browser's signing feature is turned off. Open the demo
+- "This page isn't open over https, so the browser's signing feature is turned off. Open the demo
   at its https address."
 
 Nothing is saved or replayed then.
@@ -1777,7 +1819,7 @@ Nothing is saved or replayed then.
 ## 10. What the demo is not
 
 - **Not the real world.** Nothing you do leaves your browser, nothing costs anything, and no other player is in your
-  world. The real world's guide is [PLAY-DEVNET.md](PLAY-DEVNET.md); the full local game is [PLAY-LOCAL.md](PLAY-LOCAL.md).
+  world (the one exception is the War's **Play online**, at the top of this page). The real world's guide is [PLAY-DEVNET.md](PLAY-DEVNET.md); the full local game is [PLAY-LOCAL.md](PLAY-LOCAL.md).
 - **Some rules exist only in the demo:**
   - the castles, the waves and the result screen;
   - the five win paths as they are here: science compressed (a tech costs 60, its effect is not applied), the great
@@ -1809,7 +1851,8 @@ Nothing is saved or replayed then.
 ## 11. Join the real world (item 25-2)
 
 Only when the demo was built with the real world's address (`--live-url https://…`, the `DEMO_LIVE_URL` variable of the
-Pages build; empty = none of this shows), three places offer to go there (owner r0ze 2026-12-07, Q1 b and Q2 a):
+Pages build; empty = none of this shows; **it is empty on the public demo today, 2026-12-25**, and World 4 is
+closed), three places offer to go there (owner r0ze 2026-12-07, Q1 b and Q2 a):
 
 - the title scene: "Join the real world" under its one button;
 - the result screen: under its buttons, "The same six nations, shared with other rulers, in a world that never ends."
@@ -1823,8 +1866,9 @@ seed, the same for every guest, and it never leaves the demo — nor the save, t
 
 On the real world's page you see your language, your nation already chosen on the nation screen ("Welcome from the demo.
 Cinder is chosen, as in the demo; press another banner to change it.") and **nothing to set up**. That join without any setup is
-paid by the operator (item 25-1) and is **not open yet**: the button "Join Cinder" stays off, and the real world's page
-says so in its own words: "Joining without any setup is not open yet. Until it opens, you can join with a wallet." The
-other way to join shows only after its button "Join with a wallet instead" (both lines are that page's, not the
-demo's). The fragment leaves the address bar at once, so a reload or a copied address is an ordinary visit.
+paid by the operator (item 25-1): on a world whose operator pays the Join and the first village (World 4) the button
+"Join Cinder" starts you with a key this browser makes and keeps (PLAY-DEVNET.md §1); on a world that does not, it stays
+off and the page says so in its own words: "Joining without any setup is not open yet. Until it opens, you can join with
+your own key." The other way to join shows only after its button "Join with your own key instead" (these lines are that
+page's, not the demo's). The fragment leaves the address bar at once, so a reload or a copied address is an ordinary visit.
 

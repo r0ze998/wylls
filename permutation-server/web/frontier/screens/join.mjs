@@ -6,6 +6,7 @@
 // a displaced or ended ticket is filed again automatically. There is no site
 // picker. On screen the M1 ticket is called the
 // "village request" (村の申し込み) and a bell by its turn's number (UX design 11.13).
+import { keepNotes } from '../fkeepvillage.mjs';
 import { activeHolding } from '../fstate.mjs';
 import { territoryEnabled } from '../territory.mjs';
 import { html, raw } from '../../util.mjs';
@@ -13,7 +14,7 @@ import { L, Lh, fmtNum, lang } from '../../lang.mjs';
 import { factionName, DOCTRINE_NAMES, HOLDING_STATES, failureText } from '../fi18n.mjs';
 import { doctrineBonusLine } from '../hud/doctrinetext.mjs';
 import { freeByNation, ticketTimes, accrualAt } from '../fland.mjs';
-import { heartlandFull, noFreeHome, homeRingsOpen, seasonPlace, homesLoadingLine } from '../home.mjs';
+import { heartlandFull, noFreeHome, homeRingsOpen, seasonPlace, homesLoadingLine, farSaid, sameHome } from '../home.mjs';
 import { contiguousRings, worldOf } from '../map/world.mjs';
 import { dueHtml } from './shell.mjs';
 import { leaderFigure, leaderHex, leaderSvg, DOCTRINE_PITCH } from '../people/leaders.mjs';
@@ -30,11 +31,14 @@ import { cardHead, stamp, fold, ring } from './parts.mjs';
 import { bellStart, BELL_SECS } from '../clock.mjs';
 import { leaderWords } from '../map/waitview.mjs';
 import { renderJoinTerms } from './prize.mjs';
-import { guestEntry } from '../realworld.mjs';
+import { guestEntry, keyAppCount } from '../realworld.mjs';
+import { againTexts, waitNamed } from '../fagain.mjs';
 import { tokenUnits } from '../fprize.mjs';
 import { delegationOf, keyHint, registeredKey, renderDelegated } from '../fdelegation.mjs';
 import { deadlineLine, wrongStatusWhy } from '../seasonterms.mjs';
 import { renderWorldLines } from '../hud/worldclock.mjs';
+import { INSTALL } from '../../wallet-install.mjs';
+import { pacingOf } from '../fpacing.mjs';
 
 const FACTIONS = [0, 1, 2, 3, 4, 5];
 /** A candidate place by the name a village there would carry, never by its number or its coordinates (the row flies there). */
@@ -43,12 +47,15 @@ const siteText = s => placeName(s.p, s.q, s.site)[lang() === 'en' ? 'en' : 'ja']
 function walletButtons(FS) {
   const list = FS.walletList ?? [];
   return list.length ? html`<ul class="wallet-list">${list.map((w, i) => html`<li><button type="button" class="btn" data-act="connect" data-i="${i}" ${raw(w.why ? 'disabled' : '')}>${w.name}</button>${w.why ? html` <span class="muted">${w.why}</span>` : ''}</li>`)}</ul>`
-    : html`<p class="muted">${L`ウォレットが見つかりません。Solana のウォレットを入れてから読み込み直してください。`}</p>`;
+    // (p1-live-w4-onboarding: the line named no place to get one — a visitor with none had nowhere to go from here. The
+    //  three the page knows (wallet.mjs INSTALL, as the v9 page lists them), by name, each opening in its own tab)
+    : html`<p class="muted">${L`ウォレットが見つかりません。Solana のウォレットを入れてから読み込み直してください。`}</p>
+      <p class="muted wallet-get" data-wallet-install="${INSTALL.length}">${INSTALL.map((w, i) => html`${i ? L`・` : ''}<a href="${w.url}" target="_blank" rel="noopener">${w.name}</a>`)}</p>`;
 }
 
 function renderWallets(FS) {
-  return html`<section class="vcard" aria-labelledby="join-wallet">${cardHead({ id: 'join-wallet', ic: 'seal', title: L`ウォレットをつなぐ` })}
-    <p>${L`ウォレットを使うのは、参加の署名のときだけです。そのあとの操作はこの端末のゲーム内の鍵が署名し、手数料はゲーム側が立て替えます（テスト用の SOL で、価値はありません）。`}</p>
+  return html`<section class="vcard" aria-labelledby="join-wallet">${cardHead({ id: 'join-wallet', ic: 'seal', title: L`自分の鍵を選ぶ` })}
+    <p>${L`自分の鍵を使うのは、参加の署名のときだけです。そのあとの操作はこの端末のゲーム内の鍵が署名し、手数料はゲーム側が立て替えます（テスト用の SOL で、価値はありません）。`}</p>
     ${walletButtons(FS)}</section>`;
 }
 
@@ -113,8 +120,17 @@ const homeErrorActions = (FS, busy) => (FS.homeChoice?.error?.retry
  */
 const fallbackLine = () => html`<p class="muted" data-home-fallback="request">${L`すぐに村を置ける本国の土地は、いま空いていません。代わりに、空いている土地へ村の申し込みを出します。`}</p>`;
 const fallbackNation = (FS, busy) => { const again = homeReread(FS, busy); return html`<p class="nc-early" role="status" data-home-fallback="nation">${L`この国は、すぐに村を置ける本国の土地がいま空いていません。この国で始めると、代わりに空いている土地へ村の申し込みを出します（村が決まるまで約11〜21分）。本国に空きのある国なら、すぐに村を置けます。`}</p>${again}`; };
-/** Whether the nation choice says that line: a wallet that has not joined, in play (not local play: no FileTicket there), the chosen nation full. */
-const nationFull = FS => { const f = FS.joinDraft?.faction; return Number(FS.season?.programVersion ?? 1) >= 2 && FS.mode === 'play' && !FS.localPlay && !FS.citizen && !FS.resident && (noFreeHome(FS.homeChoice, f) || (Number.isInteger(f) && FS.homeChoice?.full === f)); };
+/**
+ * (launch-lane3, 2026-12-27) The first village would stand far from everybody (home.mjs homeFar): said before the press, on both
+ * cards, right above the start: whoever can press the one has the other in sight, also on a small phone or one held sideways, where
+ * what stands below is off the screen (a guest reads it within their own lines: join-readable.screen.mjs measures it).
+ * The sentences come after the first load (fagain-text.mjs farHome); without them the line says that a part of the page is missing.
+ */
+// (2026-12-27: also that the chosen nation has no free land, where a press starts nobody in it: `noneHere`)
+const noneHere = FS => FS.devnetPlay && !FS.citizen && FS.homeChoice?.error?.code === 'NoFreeHome';
+const farLine = (FS, cls = 'home-status') => { const c = FS.homeChoice, none = noneHere(FS); return none || farSaid(c) ? html`<p class="${cls}" role="status" data-home-far="${none ? 'none' : '1'}">${none ? c.error.text : againTexts.farHome?.(sameHome(c.selected, c.candidates?.[0]), !!FS.citizen) ?? failureText({ code: 'PagePart' })}</p>` : ''; };
+/** Whether the nation choice says that line: a wallet that has not joined, in play (not local play: no FileTicket there; nor devnet: none by itself), the chosen nation full. */
+const nationFull = FS => { const f = FS.joinDraft?.faction; return Number(FS.season?.programVersion ?? 1) >= 2 && FS.mode === 'play' && !FS.localPlay && !FS.devnetPlay && !FS.devnetPlayPending && !FS.citizen && !FS.resident && (noFreeHome(FS.homeChoice, f) || (Number.isInteger(f) && FS.homeChoice?.full === f)); };
 
 export function renderNations(FS) {
   // (⑧ doc 31 §1-A: a full heartland is not a failed reading on this screen — the press joins and the village request
@@ -149,21 +165,26 @@ export function renderNations(FS) {
       <span class="nc-pitch">${DOCTRINE_PITCH[c.faction]()}</span><span class="nc-pitch nc-bonus">${doctrineBonusLine(c.faction)}</span>${c.ai ? html`<span class="nc-pitch nc-ai">${L`この国にはAIの住民がいます。選ぶと、そのAIは同じ国の仲間になります。`}</span>` : ''}</div></div>`);
   const confirm = html`<div class="nation-confirm${pick ? '' : ' nc-empty'}">
     <div class="nc-what" data-stable="join-says">${says}${pick ? '' : html`<div class="nc-item nc-def"><span class="nc-hint">${icon('banner')}</span><div class="nc-text"><strong class="nc-name">${L`旗を一つ選んでください`}</strong></div></div>`}</div>
-    <div class="nc-go">
+    ${!FS.wallet && guest.show ? '' : farLine(FS, 'nc-early')}
+    <div class="nc-go">${FS.recovery?.panel?.() ?? html`
       ${gated ? html`<label class="field nc-invite">${L`招待コード`}<input name="invite" autocomplete="off" data-bind="invite" value="${FS.joinDraft?.invite ?? ''}"></label>` : ''}
       ${demoCrypto ? demoCryptoNotice(demoCrypto) : FS.wallet ? html`<button type="button" class="btn primary nc-btn" data-stable="join-go" data-act="${instant ? 'home-confirm' : 'join'}" ${raw(pick && !busy && !early && !closed ? '' : 'disabled')}>${icon('banner')}${busy ? L`村を準備しています…` : early ? L`最初のターンの始まりを待っています` : pick ? L`${pick.name}で始める` : L`国を選んで始める`}</button>${early ? html`<p class="nc-early" role="status">${L`最初のターンが始まると参加できます（あと約 ${early} 分）。国はいま選んでおけます。`}</p>` : ''}${closed ? html`<p class="nc-early" role="status">${closed}</p>` : ''}`
         : guest.show ? guestJoin(FS, guest, pick, busy)
-        : html`<div class="nc-wallet"><span class="nc-wallet-k">${L`始めるには、先にウォレットをつなぎます。`}</span>${walletButtons(FS)}</div>`}
+        // (p2-w4-guest-join-jp-audit: a devnet page that has not read its gateway's word yet, and no key app found — whether
+        //  this world starts a visitor without one is not known for a moment: a waiting line, not a prompt for a key)
+        : FS.devnetPlayPending && keyAppCount(FS.walletList) === 0 ? html`<p class="nc-early" role="status" data-guest-entry="pending">${waitingLine(FS)}</p>`
+        : html`<div class="nc-wallet"><span class="nc-wallet-k">${L`始めるには、先に自分の鍵を選びます。`}</span>${walletButtons(FS)}</div>`}
+      ${FS.recovery?.way?.() ?? ''}`}
     </div>
-    ${instant && FS.homeChoice?.error ? html`<p class="notice error" role="alert">${FS.homeChoice.error.text ?? failureText(FS.homeChoice.error)}</p>${homeErrorActions(FS, busy)}` : ''}
+    ${noneHere(FS) ? homeReread(FS, busy) : instant && FS.homeChoice?.error ? html`<p class="notice error" role="alert">${FS.homeChoice.error.text ?? failureText(FS.homeChoice.error)}</p>${homeErrorActions(FS, busy)}` : ''}
     ${instant ? ownWaitLine(FS, 'nc-early') : ''}
     ${instant && homesLoadingLine(FS.homeChoice) ? html`<p class="muted" role="status" data-homes="loading">${L`土地の候補を読み込んでいます…`}</p>` : ''}
     ${instant && FS.homeDropped && !busy && !FS.citizen ? html`<p class="notice" role="status" data-home-dropped="${FS.homeDropped.why ?? 'context'}">${FS.homeDropped.why === 'unread'
       ? L`土地の候補を読み終えられなかったので、さきほどの「始める」は取り消しました（何も送っていません）。もう一度押してください。`
-      : L`読み込みの間に世界かウォレットの状態が変わったので、さきほどの「始める」は取り消しました（何も送っていません）。もう一度押してください。`}</p>` : ''}
+      : L`読み込みの間に世界か鍵の状態が変わったので、さきほどの「始める」は取り消しました（何も送っていません）。もう一度押してください。`}</p>` : ''}
     ${nationFull(FS) ? fallbackNation(FS, busy) : ''}
     ${FS.sample?.demo ? demoRestoreNote(FS.sample.demo) : ''}
-    <p class="nc-note">${FS.sample?.demo?.war === true ? '' : FS.sample?.demo ? (FS.sample.demo.save?.on ? L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、進み具合はこのブラウザに保存されます（遊び始めてから、画面上の「最初から」でやり直せます）。` : L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、ページを開き直すと最初からになります。`) : guest.show ? L`国を選ぶだけで始められます。最初の村の場所は自動で決まります。` : territoryEnabled(FS) ? L`国を選ぶだけで始められます。この開発版の進行は、サーバーを再起動すると最初からになります。` : FS.localPlay ? L`この試験用の世界では、このページのテスト用ウォレットが自分で署名します（ウォレットの確認画面も、ゲーム内の鍵もありません）。` : FS.devnetPlay?.sponsoredVillage === true ? L`devnet では、参加と最初の村の手数料と家賃は運営が立て替えます（1回ずつ、1日の上限があります）。そのあとは、あなたのウォレットが命令ごとに1回だけ署名し、手数料と家賃もウォレットから払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.devnetPlay?.sponsoredJoin === true ? L`devnet では、参加の手数料と家賃は運営が立て替えます（1日の上限があります）。参加のあとは、あなたのウォレットが命令ごとに1回だけ署名し、手数料と家賃もウォレットから払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.devnetPlay ? L`devnet では、あなたのウォレットが命令ごとに1回だけ署名し、手数料と家賃もウォレットから払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.wallet ? L`ウォレットが2回、確認を求めます。ゲーム内の鍵を作るための署名と、参加のための署名です。` : L`ウォレットを使うのは、参加の署名のときだけです。そのあとの操作はこの端末のゲーム内の鍵が署名し、手数料はゲーム側が立て替えます（テスト用の SOL で、価値はありません）。`}${pick && !FS.sample?.demo ? html` ${pick.free === null ? L`この国の土地に村を置ける場所の数は、いまは分かりません。` : L`この国の土地には、村を置ける場所があと約 ${fmtNum(pick.free)} あります。`}` : ''}${deadlineLine(FS) ? html` <span class="nc-deadline-in">${deadlineLine(FS)}</span>` : ''}</p>
+    <p class="nc-note">${FS.sample?.demo?.war === true ? '' : FS.sample?.demo ? (FS.sample.demo.save?.on ? L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、進み具合はこのブラウザに保存されます（遊び始めてから、画面上の「最初から」でやり直せます）。` : L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、ページを開き直すと最初からになります。`) : guest.show || FS.browserKey ? L`国を選ぶだけで始められます。最初の村の場所は自動で決まります。` : FS.devnetPlayPending ? '' : territoryEnabled(FS) ? L`国を選ぶだけで始められます。この開発版の進行は、サーバーを再起動すると最初からになります。` : FS.localPlay ? L`この試験用の世界では、このページのテスト用の鍵が自分で署名します（確認画面も、ゲーム内の鍵もありません）。` : FS.devnetPlay?.sponsoredVillage === true ? L`devnet では、参加と最初の村の手数料と家賃は運営が立て替えます（1日の上限があります）。そのあとは、あなたの鍵が命令ごとに1回だけ署名し、手数料と家賃もその鍵から払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.devnetPlay?.sponsoredJoin === true ? L`devnet では、参加の手数料と家賃は運営が立て替えます（1日の上限があります）。参加のあとは、あなたの鍵が命令ごとに1回だけ署名し、手数料と家賃もその鍵から払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.devnetPlay ? L`devnet では、あなたの鍵が命令ごとに1回だけ署名し、手数料と家賃もその鍵から払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.wallet ? L`鍵アプリが2回、確認を求めます。ゲーム内の鍵を作るための署名と、参加のための署名です。` : L`自分の鍵を使うのは、参加の署名のときだけです。そのあとの操作はこの端末のゲーム内の鍵が署名し、手数料はゲーム側が立て替えます（テスト用の SOL で、価値はありません）。`}${pick && !FS.sample?.demo ? html` ${pick.free === null ? L`この国の土地に村を置ける場所の数は、いまは分かりません。` : L`この国の土地には、村を置ける場所があと約 ${fmtNum(pick.free)} あります。`}` : ''}${deadlineLine(FS) ? html` <span class="nc-deadline-in">${deadlineLine(FS)}</span>` : ''}</p>
     ${deadlineLine(FS) ? html`<p class="nc-note nc-deadline">${deadlineLine(FS)}</p>` : ''}
     ${FS.localPlay?.aiNear ? html`<p class="nc-note nc-ai-near">${L`起動オプション --ai-near：あなたの最初の村が建つと、AIの住民が1人、いちばん近いほかの国に入り、近くに村を出します（その1人は、上の「AIあり」の印には入っていません）。`}</p>` : ''}
     ${renderWorldLines(FS)}
@@ -171,32 +192,47 @@ export function renderNations(FS) {
   </div>`;
   return html`<section class="nations" aria-labelledby="join-faction">
     <header class="nations-head"><h3 id="join-faction">${L`国を選ぶ`}</h3></header>
+    ${keepNotes.above?.(guest) ?? ''}
     <ul class="banners" data-stable="join-banners">${banners}</ul>
     ${confirm}
   </section>`;
 }
 
+/** (launch-lane3) While the gateway has not said yet whether this world starts a visitor without a key: it is being prepared; after about a minute ('long') that nobody answers, and that the page goes on asking (controller.mjs `gateway`). Nor is it known then who signs and who pays: the small print says nothing of it. */
+const waitingLine = FS => (FS.devnetPlayPending === 'long' ? againTexts.noAnswer?.() : null) ?? L`参加の準備をしています…`;
 /** The guest entry's state for this page (realworld.mjs guestEntry over FS). */
-export const guestOf = FS => guestEntry({ arrival: FS.arrival ?? null, mode: FS.mode, sample: FS.sample ?? null, localPlay: FS.localPlay ?? null, wallet: FS.wallet ?? null, joined: !!FS.citizen || !!FS.resident, sponsor: FS.sponsor ?? null, walletShown: !!FS.guestWallet });
+// (p2-w4-guest-join-jp-audit: `sponsored` — this world's gateway pays the Join and the first village, fdevnetplay.mjs;
+//  `wallets` — the key apps found, null before the page listed them: a visitor with none gets the guest entry without the demo)
+export const guestOf = FS => guestEntry({ arrival: FS.arrival ?? null, mode: FS.mode, sample: FS.sample ?? null, localPlay: FS.localPlay ?? null, wallet: FS.wallet ?? null, joined: !!FS.citizen || !!FS.resident, sponsor: FS.sponsor ?? null, walletShown: !!FS.guestWallet, sponsored: FS.devnetPlay?.sponsoredVillage === true, wallets: keyAppCount(FS.walletList) });
 
 /**
- * (item 25-2) The nation screen's confirm for a guest who came from the walletless demo (r0ze 2026-12-07 Q1 b, Q2 a):
- * a welcome line, "Join <nation>" — sent without a wallet once the operator-paid Join is open (item 25-1) — and the
- * wallet only behind "Join with a wallet instead". No crypto words in the guest's own lines.
+ * (item 25-2) The nation screen's confirm for a guest (r0ze 2026-12-07 Q1 b, Q2 a; 2026-12-24 Q-P2F5-1 (a), Q-P1AO-6): a
+ * visitor who came from the walletless demo (a welcome line), or one with no key app on a world whose operator pays the
+ * Join and the first village. "Start as <nation>" is sent with the browser's own key (fbrowserkey.mjs; controller.mjs
+ * `guest-join`) while the operator-paid Join is open; a key app the visitor already has is only behind "Join with your
+ * own key instead" (not offered when none was found). No crypto words in the guest's own lines.
  */
 export function guestJoin(FS, g, pick, busy = false) {
   const go = g.open && pick && !busy;
-  const status = g.asking ? L`準備なしで参加できるか確かめています…`
+  // (launch-lane3: `later`: when a place opens, in the visitor's own clock, or that the read failed; until those words are here
+  //  — fagain-text.mjs — the waiting line: the page does ask again by itself, controller.mjs askSponsorAgain)
+  const later = g.open || g.asking ? null : g.unread ? againTexts.notKnown : waitNamed(g) ? againTexts.placesAgain : null;
+  const status = FS.devnetPlayPending ? waitingLine(FS) : g.asking || (later === undefined) ? L`準備なしで参加できるか確かめています…`
     : g.open ? L`インストールもいりません。参加の手続きは運営が引き受けます。`
+    : later ? later(g)
     : g.why === 'SponsorCapReached' ? L`今日の分の、準備なしの参加はいっぱいになりました。明日また来てください。`
-    : L`準備なしの参加は、まだ開いていません。開くまでは、ウォレットを使って参加できます。`;
-  const hi = g.nation !== null && pick?.faction === g.nation ? L`体験版からようこそ。体験版と同じ${pick.name}を選んであります。ほかの旗を押せば変えられます。` : pick ? L`体験版からようこそ。` : L`体験版からようこそ。旗を一つ選んでください。`;
-  return html`<div class="nc-guest" data-guest-entry="${g.asking ? 'asking' : g.open ? 'open' : 'closed'}" data-guest-why="${g.why ?? ''}">
-    <p class="nc-guest-hi">${hi}</p>
+    : L`準備なしの参加は、まだ開いていません。開くまでは、自分の鍵を使って参加できます。`;
+  // (the welcome is for a guest from the demo; `arrived` is absent on an entry made before this slice: then it is one)
+  const hi = g.arrived === false ? null : g.nation !== null && pick?.faction === g.nation ? L`体験版からようこそ。体験版と同じ${pick.name}を選んであります。ほかの旗を押せば変えられます。` : pick ? L`体験版からようこそ。` : L`体験版からようこそ。旗を一つ選んでください。`;
+  return html`<div class="nc-guest" data-guest-entry="${FS.devnetPlayPending ? 'pending' : g.asking ? 'asking' : g.open ? 'open' : 'closed'}" data-guest-why="${g.why ?? ''}">
+    ${hi === null ? '' : html`<p class="nc-guest-hi">${hi}</p>`}
+    ${farLine(FS, 'nc-early')}
     <button type="button" class="btn primary nc-btn" data-stable="join-go" data-act="guest-join" ${raw(go ? '' : 'disabled')}>${icon('banner')}${pick ? L`${pick.name}で始める` : L`国を選んで始める`}</button>
     <p class="nc-early" role="status">${status}</p>
-    ${g.walletShown ? html`<div class="nc-wallet"><span class="nc-wallet-k">${L`ウォレットで参加する：`}</span>${walletButtons(FS)}</div>`
-      : html`<button type="button" class="btn small nc-guest-alt" data-act="guest-wallet">${L`代わりにウォレットで参加する`}</button>`}
+    ${keepNotes.html ? keepNotes.html(g) : g.open ? html`<p class="nc-early nc-guest-key">${L`あなたの鍵は、このブラウザが作って覚えておきます。同じブラウザで開けば、続きから遊べます。`}</p>` : ''}
+    ${g.walletShown ? html`<div class="nc-wallet"><span class="nc-wallet-k">${L`自分の鍵で参加する：`}</span>${walletButtons(FS)}</div>`
+      : g.wallets === 0 ? ''
+      : html`<button type="button" class="btn small nc-guest-alt" data-act="guest-wallet">${L`代わりに自分の鍵で参加する`}</button>`}
   </div>`;
 }
 
@@ -204,7 +240,7 @@ export function guestJoin(FS, g, pick, busy = false) {
 export function demoCryptoNotice(code) {
   return html`<div class="notice error nc-crypto" role="alert" data-demo-crypto="${code}"><strong>${L`このブラウザでは体験版を始められません`}</strong>
     <p>${code === 'InsecureContext'
-    ? L`このページは安全な接続（https）で開かれていないため、ブラウザの署名の機能が使えません。体験版の https の住所で開いてください。`
+    ? L`このページは https で開かれていないため、ブラウザの署名の機能が使えません。体験版の https の住所で開いてください。`
     : L`体験版は、ブラウザの署名の機能（WebCrypto の Ed25519）を使います。このブラウザはそれに対応していません。Chrome または Edge 137 以降、Firefox 129 以降、Safari 17 以降で開いてください。`}</p></div>`;
 }
 
@@ -229,11 +265,13 @@ function renderSessionFix(FS) {
   const held = delegationOf(FS);
   if (held) return renderDelegated(held, { kept: !!held.foreign && FS.keyKept === held.agentKey });
   return html`<section class="vcard" aria-labelledby="join-key">${cardHead({ id: 'join-key', ic: 'lock', title: L`ゲーム内の鍵` })}
-    <p>${L`この端末にはこの世界のゲーム内の鍵がありません。ウォレットで同じ文面に署名すると、同じ鍵を作り直せます。`}</p>
+    <p>${L`この端末にはこの世界のゲーム内の鍵がありません。自分の鍵で同じ文面に署名すると、同じ鍵を作り直せます。`}</p>
     ${registeredKey(FS.citizen) ? keyHint() : ''}
     <div class="actions"><button type="button" class="btn primary" data-act="session">${L`鍵を作り直す`}</button></div></section>`;
 }
 
+/** (launch-lane3, 2026-12-27) Whether this page sends village requests by itself (controller.mjs autoTicket): only with a key of its own, or as an NFT's resident. On devnet each one is a press. */
+const byItself = FS => FS.session || FS.resident;
 /** Why the last village or village request ended (stored with its turn, review finding 7), as a line. */
 function endLine(FS) {
   const e = FS.landRec?.landEnd;
@@ -242,7 +280,8 @@ function endLine(FS) {
     lost: () => L`ターン ${fmtNum(e.bell)}：村を失いました。`,
     ended: () => L`ターン ${fmtNum(e.bell)}：前の申し込みは場所を得られずに終わりました。` }[e.why];
   // once the new request has left, the line says so in the past (re-check 7)
-  return t ? html`<p class="callout">${t()} ${e.refiled ? L`新しい村の申し込みを自動で出しました。` : L`空いた場所に、村の申し込みを自動でもう一度出します。`}</p>` : '';
+  // (launch-lane3, 2026-12-27: where only a press asks again, no request leaves by itself: the line says how the last one ended, no more)
+  return t ? html`<p class="callout">${t()} ${e.refiled ? L`新しい村の申し込みを自動で出しました。` : byItself(FS) ? L`空いた場所に、村の申し込みを自動でもう一度出します。` : ''}</p>` : '';
 }
 
 /**
@@ -343,7 +382,7 @@ function renderPlacing(FS) {
   const stuck = a?.state === 'failed' || a?.state === 'nofree';
   if (stuck) {
     const why = a.state === 'nofree' ? L`近くに空いた場所がありません` : L`受け付けられませんでした`;
-    const more = a.state === 'nofree' ? L`新しい輪がひらけば、そこも探します。` : failureText({ code: a.code });
+    const more = a.state === 'nofree' ? L`新しい輪がひらけば、そこも探します。` : failureText(a);
     return html`<section class="vcard wait-card wait-stuck" aria-labelledby="join-sites">
       ${waitHead(FS, L`村の申し込みが通っていません`, a.state)}
       ${heartlandFull(FS) ? fallbackLine() : ''}
@@ -359,7 +398,7 @@ function renderPlacing(FS) {
     sent: () => L`村の申し込みを出しました。記録に現れるのを待っています。`,
     waiting: () => L`このターンの申し込みはもう試しました。次のターンに自動でもう一度出します。`,
     room: () => L`空いた場所はありますが、このターンの申し込みの枠がいっぱいです。次のターンに自動で出します。`,
-  }[a?.state] ?? (() => L`まもなく村の申し込みを自動で出します。`);
+  }[a?.state] ?? (() => (byItself(FS) ? L`まもなく村の申し込みを自動で出します。` : ''));
   return html`<section class="vcard wait-card" aria-labelledby="join-sites">
     ${waitHead(FS, again ? L`新しい村の場所を探しています` : L`村の申し込みを出しています`, a?.state ?? null)}
     ${heartlandFull(FS) ? fallbackLine() : ''}
@@ -387,7 +426,7 @@ function renderTicket(FS) {
     <ol class="doc-rows site-rows">${t.sites.map((s, i) => html`<li ${raw(i < t.next ? 'class="done"' : '')}><button type="button" class="doc-row site-row" data-act="site-go" data-i="${i}" data-p="${s.p}" data-q="${s.q}" data-site="${s.site}" aria-label="${L`${siteText(s)}を地図で見る`}"><span class="site-n" aria-hidden="true">${i + 1}</span><span class="doc-row-t">${siteText(s)}${i < t.next ? html` <span class="muted">${L`（ふさがっていた）`}</span>` : ''}</span>${icon('pin', 'doc-row-go')}</button></li>`)}</ol>
     ${endLine(FS)}
     ${practiceOffer()}
-    ${howFold(html`<p class="muted">${FS.landRec?.ticketSource === 'overflow' ? L`自分の国の土地に空きがなかったため、候補地は隣の国の土地のいちばん外の輪から自動で選びました。場所を得られなければ、自動でもう一度申し込みます。` : L`候補地は自分の国の土地から自動で選びました。場所を得られなければ、自動でもう一度申し込みます。`}</p>
+    ${howFold(html`<p class="muted">${againTexts.ifNone?.(FS)}</p>
       <p class="muted">${L`同じターンの申し込みは、そのターンのくじでまとめて公平に決まります（申し込んでから約11〜21分）。`}</p>`)}</section>`;
 }
 
@@ -411,11 +450,16 @@ export function renderGrant(FS) {
   //  read as they are now, the store's accrual at the chain's time; with no clock or no accrual fields, as written)
   const now = FS.chain?.now?.() ?? null;
   const unitsOf = a => { const v = Number(a?.value ?? 0); try { return Number.isFinite(now) && now > 0 && a?.t0 !== undefined && a?.rate !== undefined && a?.cap !== undefined ? Number(accrualAt({ ...a, frac: a.frac ?? 0 }, now)) : v; } catch { return v; } };
+  // (p1-live-w4-onboarding: a world whose founding gives a starter host — world 4, permutation-frontier proc/host.rs
+  //  starter_host — says so here: the guide's next step spoke of Spearmen "forming" that the player never trained)
+  const starter = pacingOf(FS.season).starterHost;
   return html`<section class="vcard wait-card home-grant" aria-labelledby="join-sites">
     ${waitHead(FS, holdingName(h), 'granted')}
     ${stores.length ? html`<dl class="home-supplies">${kit.map(([i, name]) => html`<div><dt>${name}</dt><dd>${fmtNum(Math.floor(unitsOf(stores[i]) / 1000))}</dd></div>`)}</dl>` : ''}
     ${FS.prizePayment ? html`<p class="prize-receipt">${L`参加費 ${tokenUnits(FS.prizePayment.fee)} テストUSDC を支払いました（支払い前 ${tokenUnits(FS.prizePayment.before)} → 支払い後 ${tokenUnits(FS.prizePayment.after ?? 0)}）。`}</p>` : ''}
+    ${starter > 0 ? html`<p class="muted home-starter" data-starter-host="${starter}">${L`この世界では、最初の村に槍兵 ${fmtNum(starter)} がはじめからついています。ふつうは次のターンから、軍勢として進軍できます。`}</p>` : ''}
     <div class="actions"><button type="button" class="btn primary" data-act="home-begin">${icon('hammer')}${L`最初の建設を選ぶ`}</button></div>
+    ${FS.recovery?.first?.() ?? ''}
   </section>`;
 }
 
@@ -432,14 +476,18 @@ function renderInstantPlacing(FS) {
         : L`辺境の村の申し込みを送りました（ターン ${fmtNum(at)}、${fmtNum(gone)} ターン前）。世界の進行役がターンの終わりに決めます。マシンの負荷が高いと数十ターン（×60 で数分）かかることがあります。このページは待ち続けます。押し直す必要はありません。`;
     },
   };
-  const title = busy ? L`村を準備しています…` : L`最初の村を置いています`;
+  // (launch-lane3, 2026-12-27: after a lost draw, and where the nation has no land for a village now: what happened, and the press that asks
+  //  again. `other`: that button stands alone, and this is what it does: a practice battle, with no request left)
+  const [name, lost, start, other] = againTexts.drawLost?.(FS) ?? [L`最初の村を置いています`, '', L`村を築いて始める`];
+  const title = busy ? L`村を準備しています…` : name;
   return html`<section class="vcard wait-card" aria-labelledby="join-sites" aria-busy="${busy ? 'true' : 'false'}">
     ${waitHead(FS, title, 'instant')}
-    ${busy ? html`<p class="home-status" role="status">${(pending[choice.pending] ?? pending.confirming)()}</p>${ownWaitLine(FS)}` : ''}
-    ${choice.error ? html`<p class="notice error" role="alert">${choice.error.text ?? failureText(choice.error)}</p>${homeErrorActions(FS, busy)}` : ''}
+    ${busy ? html`<p class="home-status" role="status">${(pending[choice.pending] ?? againTexts[choice.pending] ?? pending.confirming)()}</p>${ownWaitLine(FS)}` : ''}
+    ${choice.error ? html`<p class="notice error" role="alert">${choice.error.text ?? failureText(choice.error)}</p>${other ? '' : homeErrorActions(FS, busy)}` : ''}
+    ${lost ? html`<p>${lost}</p>` : ''}
     ${homesLoadingLine(choice) ? html`<p class="muted" role="status" data-homes="loading">${L`土地の候補を読み込んでいます…`}</p>` : ''}
-    ${!FS.citizen ? renderJoinTerms(FS) : ''}
-    ${!busy && !choice.error?.retry ? html`<div class="actions"><button type="button" class="btn primary" data-act="home-confirm">${icon('home')}${L`村を築いて始める`}</button></div>` : ''}
+    ${!FS.citizen ? renderJoinTerms(FS) : ''}${farLine(FS)}
+    ${!busy && !choice.error?.retry ? html`<div class="actions"><button type="button" class="btn primary" data-act="${other ?? 'home-confirm'}">${icon(other === 'practice-open' ? 'swords' : 'home')}${start}</button></div>` : ''}
   </section>`;
 }
 
@@ -453,12 +501,12 @@ const shortKey = k => `${String(k).slice(0, 4)}…${String(k).slice(-4)}`;
 export function renderNfts(FS) {
   if (FS.resident) {
     return html`<section class="vcard" aria-labelledby="join-nft">${cardHead({ id: 'join-nft', ic: 'seal', title: L`NFTで遊んでいます` })}
-      <p>${L`住民NFT ${shortKey(FS.resident.asset)} の住民として遊んでいます。操作のたびにウォレットが署名を求めます。NFTを譲渡すると、この端末からは操作できなくなります。`}</p>
-      <div class="actions"><button type="button" class="btn" data-act="nft-logout">${L`ウォレットの住民に戻る`}</button></div></section>`;
+      <p>${L`住民NFT ${shortKey(FS.resident.asset)} の住民として遊んでいます。操作のたびに鍵アプリが署名を求めます。NFTを譲渡すると、この端末からは操作できなくなります。`}</p>
+      <div class="actions"><button type="button" class="btn" data-act="nft-logout">${L`自分の鍵の住民に戻る`}</button></div></section>`;
   }
   // (workstream 07: a list that could not be read is not an empty one: say so, and offer nothing from it)
   if (FS.wallet && FS.nftsRead && !FS.nftsRead.ok) return html`<section class="vcard" aria-labelledby="join-nft">${cardHead({ id: 'join-nft', ic: 'seal', title: L`住民NFTで入る` })}
-    <p class="blocked" role="status" data-read="unread">${L`このウォレットの住民NFTを読み込めませんでした（${FS.nftsRead.code ?? '?'}）。NFTが無いという意味ではありません。もう一度読み込むと、また確かめます`}</p></section>`;
+    <p class="blocked" role="status" data-read="unread">${L`この鍵の住民NFTを読み込めませんでした（${FS.nftsRead.code ?? '?'}）。NFTが無いという意味ではありません。もう一度読み込むと、また確かめます`}</p></section>`;
   const list = FS.nfts?.residents ?? [];
   if (!FS.wallet || !list.length) return '';
   const pick = Number.isInteger(FS.joinDraft?.faction);
@@ -488,7 +536,8 @@ export function render(FS) {
   //  page makes no in-game key there (controller.mjs confirmHome `!devnetPlay`; the nation card says 「ゲーム内の鍵は作り
   //  ません」). This card stood over the rim request's wait — its 「記録を待っています…」 line and 「もう一度確かめる」 — and
   //  over the whole ticket turn, offering 「鍵を作り直す」 for a key devnet never uses)
-  if (!FS.resident && !FS.localPlay && !FS.devnetPlay && (!FS.session || FS.sessionProblem)) return renderSessionFix(FS);
+  // (launch-lane3: nor while a devnet page has no answer of its gateway yet)
+  if (!FS.resident && !FS.localPlay && !FS.devnetPlay && !FS.devnetPlayPending && (!FS.session || FS.sessionProblem)) return renderSessionFix(FS);
   if (stage === 'ticket') return renderTicket(FS);
   if (stage === 'provisional') return renderProvisional(FS);
   if (stage === 'final') return html`<p>${L`村が確定しました。「村」から始めましょう。`}</p>`;

@@ -5,7 +5,7 @@
 // Keys live under .local/keys (git-ignored). They are disposable
 // localnet/devnet keys; the gateway never creates or funds mainnet keys.
 import { randomBytes } from 'node:crypto';
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_GATEWAY, DEFAULT_SERVER } from '../client/src/http.mjs';
@@ -238,41 +238,5 @@ export function namedKey(name, dir = KEYS_DIR) {
   return loadOrCreateKeypairSync(path.join(dir, `${name}.json`));
 }
 
-/**
- * The season state (JSON) of one gateway, in one file. Every writer gets the
- * store explicitly, so a gateway (or script) with `--state` never writes
- * another season's file. `state` is the live object shared by the server,
- * the crank and the routes; `save()` writes it atomically.
- */
-export function createStateStore(file) {
-  return {
-    file,
-    state: null,
-    /** Read the file (null if there is none). */
-    load() {
-      this.state = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
-      return this.state;
-    },
-    /** Write `state` (and make it the live state). */
-    save(state = this.state) {
-      if (!state) throw new Error('no season state to save');
-      mkdirSync(path.dirname(file), { recursive: true });
-      const tmp = `${file}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`;
-      try {
-        const fd = openSync(tmp, 'wx', 0o600);
-        try {
-          writeFileSync(fd, JSON.stringify(state, null, 2));
-          fsyncSync(fd);
-        } finally { closeSync(fd); }
-        renameSync(tmp, file);
-        const dir = openSync(path.dirname(file), 'r');
-        try { fsyncSync(dir); } finally { closeSync(dir); }
-      } catch (e) {
-        try { unlinkSync(tmp); } catch { /* renamed or absent */ }
-        throw e;
-      }
-      this.state = state;
-      return state;
-    },
-  };
-}
+// (the season state file's store lives in state-store.mjs — no key code there —; re-exported here for its callers)
+export { createStateStore } from './state-store.mjs';

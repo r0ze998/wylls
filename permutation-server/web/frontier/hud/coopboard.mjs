@@ -77,6 +77,9 @@ export async function probeView({ fetch: f = (...a) => globalThis.fetch(...a), b
   return { read: 'ok', requests: j.requests };
 }
 
+/** (p3-coopboard-phone-readability) A count stays on the line of the words before it: 「判定できない | 123・届かなかった 1」 read as 123 not reached. */
+const counts = s => s.replace(/ (?=\d)/g, '\u00a0');
+
 /** The world a board read is of: its present context (program and Season), as `/coop/config` names it. */
 const worldKeyOf = b => (b?.read === 'ok' ? `${b.config.season.programId ?? ''}|${b.config.season.seasonId}` : null);
 
@@ -121,8 +124,8 @@ export function villageRequests(FS, b, v) {
     .filter(x => x.href.includes('&request='));
   return { links, lines: [
     L`この村あての依頼 ${mine.length} 件（受付中 ${mine.filter(q => q.stateNow === 'open').length}）`,
-    L`依頼量に届いた（下限で証明）${n('fulfilled')}・判定できない ${n('undetermined') + unknown}・届かなかった ${n('not-reached')}・まだ隊商がない ${n('none')}`,
-    ...(sends.length ? [L`送信 ${sends.length}：記録された ${c('landed')}・断られた ${c('failed')}・期限切れ ${c('expired')}・確かめが要る ${look}・まだ確かめられない ${notKnown}`] : []),
+    counts(L`依頼量に届いた（下限で証明）${n('fulfilled')}・判定できない ${n('undetermined') + unknown}・届かなかった ${n('not-reached')}・まだ隊商がない ${n('none')}`),
+    ...(sends.length ? [counts(L`送信 ${sends.length}：記録された ${c('landed')}・断られた ${c('failed')}・期限切れ ${c('expired')}・確かめが要る ${look}・まだ確かめられない ${notKnown}`)] : []),
   ] };
 }
 
@@ -168,8 +171,12 @@ export function boardHref(FS, b, requestId = null) {
 }
 
 /**
- * Register the entry and read the board now and every `every` ms while it is there or could not be read; a server
- * that says it has no board is not asked again (each ask would be one more 404 in the console every minute).
+ * Register the entry and read the board — from the first time the slot is asked for a viewer WITH a village (the slot
+ * stands in the village card, and the board's `to` is a village: `villageTo`) — and then every `every` ms while it is
+ * there or could not be read; a server that says it has no board is not asked again (each ask would be one more 404
+ * in the console every minute).
+ * (p2-w4-console-noise-cleanup, 2026-12-23: it was read when the page started. A game served by the herald alone has no
+ *  /coop/config: that was a 404 in the console of every page load, also of a visitor with no village, who has no slot.)
  * `changed()` is called after each read (the page draws the card again). → a function that stops it and removes the entry.
  */
 export const COOP_VIEW_FRESH_MS = 15_000;
@@ -196,10 +203,12 @@ export function installCoopBoard({ fetch, base = '', every = 60_000, changed = (
     changed();
     if (b.read !== 'absent') timer = timers.setTimeout?.(read, every) ?? null;
   };
+  let begun = false;
+  const begin = () => { if (begun || stopped) return; begun = true; read(); };
   const off = registerCoopEntry({
     id: 'ws01-coop',
     title: () => L`国をまたぐ依頼を開く`,
-    state: FS => boardState(FS, board),
+    state: FS => { if (!begun && villageTo(FS)) begin(); return boardState(FS, board); },
     open: FS => open(boardHref(FS, board)),
     detail: FS => {
       if (!boardState(FS, board).available) return null;
@@ -209,6 +218,7 @@ export function installCoopBoard({ fetch, base = '', every = 60_000, changed = (
     },
     // (fix-loop8, LP8-3: the caravan form's destinations — the requests this wallet accepted; read with the same view)
     destinations: FS => {
+      if (!begun && villageTo(FS)) begin();
       if (!boardState(FS, board).available) return [];
       const key = worldKeyOf(board);
       // (an answer given on the board a moment ago should reach the form soon: the view is read again when 15 s old)
@@ -216,6 +226,5 @@ export function installCoopBoard({ fetch, base = '', every = 60_000, changed = (
       return acceptedDestinations(FS, board, view && view.key === key ? view : null, FS?.wallet?.address ?? null);
     },
   });
-  read();
   return () => { stopped = true; if (timer !== null) timers.clearTimeout?.(timer); off(); };
 }

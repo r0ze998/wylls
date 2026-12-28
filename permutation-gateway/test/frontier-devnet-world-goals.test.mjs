@@ -283,17 +283,22 @@ test('the judge refuses a herald of another world against its archive, and a non
   await assert.rejects(readHerald('http://127.0.0.1:41640', { fetchImpl: bad }), /another season/);
 });
 
-test('the relay route: 404 without the file, 409 before a good answer, the answer of this season only', async () => {
+test('the relay route: 404 without the file, a 200 "not yet" before a good answer, the answer of this season only', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'wgr-'));
   try {
     const route = worldGoalsRoutes[WORLD_GOALS_ROUTE];
     await assert.rejects(route({ cfg: { seasonId: SEASON, worldGoalsFile: null } }), e => e.status === 404 && e.code === 'NotFound');
     const file = path.join(dir, 'answer.json');
-    await assert.rejects(route({ cfg: { seasonId: SEASON, worldGoalsFile: file } }), e => e.status === 409 && e.code === 'WorldGoalsNotYet');
+    // (p2-w4-console-noise-cleanup: "not judged yet" is an expected state — a 200 whose `ok` is false, not a 409 a browser
+    //  logs as a failed request; never a servable goals answer)
+    const notYet = await route({ cfg: { seasonId: SEASON, worldGoalsFile: file } });
+    assert.equal(notYet.status, undefined, 'no error status: the listener answers 200');
+    assert.deepEqual(notYet.body, { ok: false, code: 'WorldGoalsNotYet', error: 'the world goals are not judged yet' });
+    assert.equal(servableGoals(notYet.body, SEASON), false);
     const good = answerOf(initialState(), { seasonId: SEASON });
     await writeFile(file, JSON.stringify(good));
     assert.deepEqual((await route({ cfg: { seasonId: SEASON, worldGoalsFile: file } })).body, good);
-    await assert.rejects(route({ cfg: { seasonId: '4', worldGoalsFile: file } }), e => e.status === 409);
+    assert.equal((await route({ cfg: { seasonId: '4', worldGoalsFile: file } })).body.code, 'WorldGoalsNotYet', 'another season\'s answer is not served');
     assert.equal(servableGoals({ ...good, effects: { money: 'test-usdc', chain: 'none' } }, SEASON), false);
     // the reader re-reads only a changed file
     let reads = 0;

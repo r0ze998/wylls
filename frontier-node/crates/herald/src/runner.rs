@@ -8,6 +8,7 @@
 //! | `findex/archive/`, `findex/index.sqlite` | the transaction archive and its index (`findex`) |
 //! | `files/h/…` | the fold's files, served under `/h/` |
 //! | `herald.ckpt` | the fold checkpoint |
+//! | `<data>.lock` | beside the directory: one herald at a time ([`lock`]) |
 //!
 //! **Restart.** [`Ingest::open`] opens findex (the index catches up from
 //! the archive), loads the checkpoint (a checkpoint ahead of the archive
@@ -110,6 +111,15 @@ impl IngestCfg {
     pub fn index_path(&self) -> PathBuf {
         self.findex_dir().join("index.sqlite")
     }
+    /// How the archived records of this configuration are folded.
+    pub fn fold_cfg(&self) -> FoldCfg {
+        FoldCfg {
+            program: self.program,
+            season_id: self.season_id,
+            builder: self.builder.clone(),
+            exact_post: self.exact_post,
+        }
+    }
 }
 
 pub struct Ingest {
@@ -160,12 +170,7 @@ impl Ingest {
         .map_err(|e| e.to_string())?;
         let mut findex = findex;
         findex.archive.commit_every = cfg.archive_commit;
-        let fcfg = FoldCfg {
-            program: cfg.program,
-            season_id: cfg.season_id,
-            builder: cfg.builder.clone(),
-            exact_post: cfg.exact_post,
-        };
+        let fcfg = cfg.fold_cfg();
         let out = cfg.out();
         let st = checkpoint::load_full(
             &cfg.checkpoint_path(),
@@ -364,15 +369,36 @@ impl Ingest {
         }
     }
 
+    /// The chain's time as last observed (`None`: no Clock read yet).
+    fn chain_time(&self) -> Option<i64> {
+        self.fold.read().ok()?.live.map(|l| l.1)
+    }
+
+    /// loud-keeper: a pull begun at chain time `at` left nothing behind
+    /// ([`nothing_left`]).
+    pub fn note_whole(&self, at: Option<i64>) {
+        if let Ok(mut f) = self.fold.write() {
+            f.whole(at);
+        }
+    }
+
     /// Records the chain's latest slot and Clock for the live views.
     pub fn observe_clock(&self, slot: u64, unix: i64) {
         observe_clock_on(&self.fold, slot, unix);
     }
 }
 
+/// Whether a pull that worked left nothing the source knows of: its own
+/// count when it has one ([`findex::Source::backlog`]), else (an ordered
+/// feed) that it had nothing more to give.
+fn nothing_left(backlog: Option<u64>, folded: usize) -> bool {
+    backlog.map_or(folded == 0, |b| b == 0)
+}
+
 fn observe_clock_on(fold: &RwLock<Fold>, slot: u64, unix: i64) {
     if let Ok(mut f) = fold.write() {
         f.live = Some((slot, unix));
+        f.settle.watching(unix);
     }
 }
 
@@ -447,16 +473,23 @@ async fn ingest_loop<S: Source>(
     mut stop: watch::Receiver<bool>,
 ) -> Result<(), String> {
     ing.findex.resume(&mut src);
+    if let Ok(mut f) = ing.fold.write() {
+        f.heard = Some(std::time::Instant::now()); // (from now on it should)
+    }
     loop {
         if *stop.borrow() {
             break;
         }
+        let asked_at = ing.chain_time();
         let step = ing.step(&mut src).await;
         ing.note_coverage(src.coverage());
         ing.note_backlog(src.backlog());
         let n = match step {
             Ok(n) => {
                 ing.note_ingest(None);
+                if nothing_left(src.backlog(), n) {
+                    ing.note_whole(asked_at);
+                }
                 n
             }
             Err(e) => {
@@ -482,7 +515,45 @@ async fn ingest_loop<S: Source>(
     ing.checkpoint_async().await
 }
 
+/// One herald per data directory: the `flock` on `<data>.lock`, as the keeper has it for its journal. Take it before
+/// [`Ingest::open`], which cuts what a running herald wrote last, and keep the file while the process runs: the OS lets
+/// go of it at its end, `kill -9` too. (Beside the directory: `--output compact-v1` starts only in an empty one.)
+pub fn lock(data: &Path) -> Result<std::fs::File, String> {
+    let at = |e: std::io::Error| format!("{}: {e}", data.display());
+    std::fs::create_dir_all(data).map_err(at)?;
+    let mut p = data.canonicalize().map_err(at)?.into_os_string(); // (one name, however it was given)
+    p.push(".lock");
+    let p = Path::new(&p);
+    let f = std::fs::File::options().append(true).create(true).open(p);
+    let f = f.map_err(|e| format!("{}: {e}", p.display()))?;
+    match f.try_lock() {
+        Ok(()) => Ok(f),
+        Err(std::fs::TryLockError::WouldBlock) => Err(format!(
+            "another herald runs on this directory and holds {} (do not delete it): this one ends, \
+             nothing was changed",
+            p.display()
+        )),
+        Err(std::fs::TryLockError::Error(e)) => Err(format!("{}: {e}", p.display())),
+    }
+}
+
 /// Whether a data directory holds a herald store.
 pub fn has_store(data: &Path) -> bool {
     data.join("findex").exists()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::nothing_left;
+
+    #[test]
+    fn a_pull_is_whole_when_the_source_has_nothing_more() {
+        assert!(nothing_left(Some(0), 50));
+        assert!(nothing_left(Some(0), 0));
+        assert!(!nothing_left(Some(1), 50));
+        assert!(!nothing_left(Some(1), 0), "listed, not fetched yet");
+        // An ordered feed does not count: the pull that brings nothing.
+        assert!(nothing_left(None, 0));
+        assert!(!nothing_left(None, 3));
+    }
 }

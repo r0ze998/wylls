@@ -118,8 +118,8 @@ export function mountSessionNotice({ doc = globalThis.document, win = globalThis
   const box = el('section', 'local-play-session'); box.id = SESSION_NOTICE_ID;
   box.setAttribute?.('role', 'status');
   const title = el('p', 'local-play-session-title');
-  // (folded on the player's press only — no timer: the key-loss warning stays as one line, and the whole notice comes
-  // back when the key is discarded. The first-session review of 2026-11-13: the open notice covered the turn clock all session)
+  // (folded on the player's press only — no timer: the key-loss warning stays, as one sentence under the title, and the
+  // whole notice comes back when the key is discarded. The first-session review of 2026-11-13: the open notice covered the turn clock all session)
   const short = el('p', 'local-play-session-short'); short.hidden = true;
   const fold = el('button', 'local-play-session-fold'); fold.type = 'button';
   const list = el('ul', 'local-play-session-points');
@@ -216,8 +216,8 @@ export function mountSessionNotice({ doc = globalThis.document, win = globalThis
     },
     worldStateNow: () => world,
     /**
-     * (territory-video-2) The player's first village stands: the notice folds to its one key-loss line, ONCE (the
-     * player's press opens it again and it stays open). Open all session it stood over the provinces strip and the
+     * (territory-video-2) The player's first village stands: the notice folds — to its title, its one sentence about
+     * losing the key (two to four lines) and its Details key —, ONCE (the player's press opens it again and it stays open). Open all session it stood over the provinces strip and the
      * page's notices at the top of the map: 「被ってる」, the owner on the territory recording of 2026-11-24.
      */
     settled() { if (!live || destroyed || autoFolded) return; autoFolded = true; if (!folded) { folded = true; label(); paint(); } },

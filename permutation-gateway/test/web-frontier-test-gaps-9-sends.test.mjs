@@ -85,6 +85,7 @@ const OUTSIDE = Object.freeze({
   'wide-act-send': { net: 'devnet two-press send, as outpost-send' },
   'wide-host-step': { net: 'its notices carry their own `unsent` and retry: false (the net leaves those alone)' },
   'home-confirm': { net: 'the first village: Join / PlaceHome say what happened on the nation card itself (homeChoice.error), not by a retry' },
+  'guest-join': { net: 'p2-w4-guest-join-jp-audit: makes the browser key the connected key, then goes on as home-confirm (or join) — the same nation card says what happened' },
   'nft-login': { net: '⑳ provisional JoinResident: refused in local play (LOCAL_PLAY_REFUSED); elsewhere a refusal names nothing (D-test-gaps-9-1)' },
   connect: { net: 'connects a wallet, then re-reads (syncConnectedWallet → refresh): reaches a send only through the re-read' },
   'nft-logout': { net: 'a re-read (refresh) only' },

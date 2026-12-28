@@ -76,8 +76,9 @@ test('the status toast: an unknown outcome is its own state, not a refusal and n
 test('the controller marks local play\'s two order notices, and the march send\'s own', () => {
   const ctl = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8');
   assert.match(ctl, /orderUnconfirmed\(order, s\.signature\); setNotice\(\{ busy: false, text: localActUnconfirmedText\(s\.signature\), code: 'LocalActUnconfirmed' \}\);/);
-  assert.match(ctl, /orderUnconfirmed\(order, r\.signature\); setNotice\(\{ busy: false, text: localActUnconfirmedText\(r\.signature\), code: 'LocalActUnconfirmed' \}\);/);
+  // (launch-lane3, 2026-12-28: with the order's name where it was sent, not where a press only asked: web-frontier-refusal-times.test.mjs)
+  assert.match(ctl, /orderUnconfirmed\(order, r\.signature\); setNotice\(\{ busy: false, text: localActUnconfirmedText\(r\.signature, name\), code: 'LocalActUnconfirmed' \}\);/);
   assert.match(ctl, /if \(localHeld\) \{ setNotice\(\{ busy: false, text: localMarchUnconfirmedText\(r\.signature\), code: 'LocalActUnconfirmed', unsent: 'march-send' \}\); if \(localPlay\) recheckHeldMarch\(r\.signature\); \}/);
-  assert.doesNotMatch(ctl, /setNotice\(\{ busy: false, text: local(Act|March)UnconfirmedText\([a-z]\.signature\) \}\)/, 'no unmarked "sent, not confirmed" notice is left');
+  assert.doesNotMatch(ctl, /setNotice\(\{ busy: false, text: local(Act|March)UnconfirmedText\([a-z]\.signature(, name)?\) \}\)/, 'no unmarked "sent, not confirmed" notice is left');
   assert.equal(unconfirmedNotice({ busy: false, text: () => 'x', code: 'LocalActUnconfirmed', unsent: 'march-send' }), true);
 });
