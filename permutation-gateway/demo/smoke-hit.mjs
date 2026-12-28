@@ -132,8 +132,9 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
   //  line says what lay over it and how long. Still or again under something after PASSING ms: red, as before.
   //  The goal card is the same case for whatever stands below it: at a turn's end "While you wait" grows by a line, and the card
   //  steps up in one of the next frames — 30 to 88 ms at each of 18 turns looked at frame by frame, 1440 × 900. So everything
-  //  that is found under an overlay is read again in this way.)
-  const PASSING = 1000, FREE = 300;
+  //  that is found under an overlay is read again in this way. FREE was 300 ms at first: a cover that came back after 350 ms got
+  //  through — the check of 2026-12-28.)
+  const PASSING = 1000, FREE = 1000;
   const under = r => r.covered[0] ?? (r.self.startsWith('under') ? `the Travelers button ${r.self}` : '');
   const passing = async (first, named) => {
     if (!under(first)) return first;
