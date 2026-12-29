@@ -342,6 +342,17 @@ test('a rival\'s announcement: who, on which turn, the castle that stops it and 
   assert.match(hud, /where: \(axis, n\) => \{\n[^\n]*\n\s*if \(axis === 'science'\) \{ const lib = sciPoint\(g, n, seatPoints\(g\)\[n\]\);/); assert.match(hud, /#war-news \.wn-title\{font-size:18px;font-weight:800;text-wrap:balance\}/);
 });
 
+test('a partner one tech short of its announcement: the warning says that the alliance, or the truce, ends with it', async () => {
+  const w = await world(true, { seed: 10 }); w.until(g => !!w.prev && g.science.known[4] === 2); const g = w.g(); assert.deepEqual([w.prev.science.known[4], g.science.announced], [1, []], 'the premise');
+  const near = (l, ...pacts) => alerts(l, w.prev, { ...g, pact: { ...g.pact, pacts: pacts.map(([a, b, kind], id) => ({ id, a, b, kind, from: g.turn - 3, end: g.turn + 9, left: 9 })) } }).filter(x => x.kind === 'sciNear').map(x => x.words);
+  const bare = { en: 'Warning: Ember knows 2 of 3 techs. The next one announces its win, and it has won when it then holds its own flag castle for 10 turns.', ja: '警告：エンバーが技術を2つ覚えました。3つ目で発表になり、そこから自分の旗の城を10ターン守るとエンバーの勝ちです。' };
+  for (const l of LANGS) assert.deepEqual([near(l), near(l, [1, 4, 'ally'], [0, 3, 'ally'], [4, 5, 'truce'])], [[bare[l]], [bare[l]]], 'no pact with it, or only others have one');
+  for (const [a, b] of [[0, 4], [4, 0]]) {
+    assert.deepEqual([near('en', [1, 2, 'truce'], [a, b, 'ally']), near('ja', [a, b, 'ally'])], [[`${bare.en} Once it announces, your alliance with it ends.`], [`${bare.ja}発表すると、あなたとの同盟は終わります。`]]);
+    assert.deepEqual([near('en', [a, b, 'truce']), near('ja', [a, b, 'truce'])], [[`${bare.en} Once it announces, your truce with it ends.`], [`${bare.ja}発表すると、あなたとの停戦は終わります。`]]);
+  }
+});
+
 test('another nation takes the announced castle, and its nation takes it back: each said once, with what it means now', async () => {
   const w = await world({ persona: { marchFrom: 99 } }, { seed: 10 }); w.until(g => g.science.announced.some(x => x.nation === 4)); w.turn();
   w.stand(4, 2, 9_000); let g = w.g();

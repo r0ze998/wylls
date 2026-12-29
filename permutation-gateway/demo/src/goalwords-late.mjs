@@ -93,6 +93,7 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
       sciConfirming: (hold, left = null) => `Castle held for ${hold} turns ✓ Victory is being confirmed: the result comes ${whenEn(left)}.`,
       sciSay: {
         near: (n, k, need, hold) => `Warning: ${n} knows ${k} of ${need} techs. The next one announces its win, and it has won when it then holds its own flag castle for ${hold} turns.`,
+        nearPact: ally => `Once it announces, your ${ally ? 'alliance' : 'truce'} with it ends.`,
         rival: (n, turn) => `${n} wins by science on turn ${turnNo(turn)} if it holds its own flag castle until then.`,
         back: (n, turn) => `${n} took its flag castle back: it wins by science on turn ${turnNo(turn)} if it holds it until then.`,
         act: n => `Take ${n}'s flag castle to stop it.`,
@@ -187,6 +188,7 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
       sciConfirming: (hold, left = null) => `城を${hold}ターン守り切りました ✓ 勝利を確かめています。${whenJa(left)}結果が出ます。`,
       sciSay: {
         near: (n, k, need, hold) => `警告：${n}が技術を${k}つ覚えました。${need}つ目で発表になり、そこから自分の旗の城を${hold}ターン守ると${n}の勝ちです。`,
+        nearPact: ally => `発表すると、あなたとの${ally ? '同盟' : '停戦'}は終わります。`,
         rival: (n, turn) => `${n}が科学を発表：ターン ${turnNo(turn)} まで自分の旗の城を守ると、${n}の勝ちです。`,
         back: (n, turn) => `${n}が旗の城を取り返しました：ターン ${turnNo(turn)} まで守ると、科学で${n}の勝ちです。`,
         act: n => `止めるには、${n}の旗の城を取ります。`,
@@ -255,7 +257,7 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
       const said = a.kind === 'full' ? t.rankFull(n, a.need, a.hold) : a.kind === 'expRival' ? t.rankPlanted(n, a.hold) : t.rankHalf(n);
       return fact ? said : `${said}${gap}${a.kind === 'full' ? t.rankAct.full : t.rankAct.exp}`;
     }
-    if (a.kind === 'sciNear') return t.sciSay.near(nationName(a.nation), a.k, a.need, a.hold);
+    if (a.kind === 'sciNear') return `${t.sciSay.near(nationName(a.nation), a.k, a.need, a.hold)}${a.pact ? `${gap}${t.sciSay.nearPact(a.pact === 'ally')}` : ''}`;
     if (a.kind === 'sciStop') return t.sciSay.gone(nationName(a.nation), a.hold, a.past, a.out);
     if (a.kind === 'sciOwn') return a.past ? t.sciSay.ownPast(a.hold, a.out) : a.turn === null ? t.sciSay.ownLost(nationName(a.holder), a.hold) : a.again ? t.sciSay.ownAgain(a.turn) : t.sciSay.own(a.turn, t.sciSay.armies(a.siege, inRoom()));
     if (a.kind === 'sciRival' || a.kind === 'sciAgain') {
@@ -362,14 +364,14 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
   }
   /**
    * (r0ze 2026-12-29) Science in the War, between the records `prev` and `g`, added to `out`: a rival one tech short of its announcement ('sciNear'; not once it
-   * could no longer hold its castle long enough), an announcement ('sciOwn', 'sciRival'), a rival's count gone with its castle ('sciStop') and begun again
-   * ('sciAgain'). What happens to the player's own castle, or to one the player took, is said by that castle's own notice (`sci`, `count`). Pure but for `out`.
+   * could no longer hold its castle long enough; `pact`: the kind of the player's pact with it, which that announcement will end), an announcement ('sciOwn',
+   * 'sciRival'), a rival's count gone with its castle ('sciStop') and begun again ('sciAgain'). What happens to the player's own castle, or to one the player took, is said by that castle's own notice (`sci`, `count`). Pure but for `out`.
    */
   function science(prev, g, out) {
     const s = g.science, hold = Number(s?.rules?.holdBells) || 0;
     if (!(hold > 0) || !prev.science) return;
-    const past = bell => pastEnd(g, bell), need = s.rules.need ?? 3;
-    for (const [n, k] of (s.known ?? []).entries()) if (n !== g.player && k === need - 1 && k > (prev.science.known?.[n] ?? 0) && !past(g.turn + hold)) out.push({ key: `sci:${n}:${k}`, kind: 'sciNear', nation: n, k, need, hold, bell: g.turn, castle: null });
+    const past = bell => pastEnd(g, bell), need = s.rules.need ?? 3, pact = n => (g.pact?.pacts ?? []).find(p => (p.a === n && p.b === g.player) || (p.b === n && p.a === g.player))?.kind;
+    for (const [n, k] of (s.known ?? []).entries()) if (n !== g.player && k === need - 1 && k > (prev.science.known?.[n] ?? 0) && !past(g.turn + hold)) out.push({ key: `sci:${n}:${k}`, kind: 'sciNear', nation: n, k, need, hold, bell: g.turn, castle: null, ...(pact(n) ? { pact: pact(n) } : {}) });
     for (const a of s.announced ?? []) {
       const was = (prev.science.announced ?? []).find(x => x.nation === a.nation) ?? null, mine = a.nation === g.player, castle = g.castles.find(c => c.nation === a.nation) ?? null, late = past(a.winAt ?? g.turn + hold);
       const x = { nation: a.nation, hold, turn: a.winAt, castle, holder: castle?.holder ?? null, me: g.player, siege: g.pact?.siege ?? null, ...(late ? { past: true, ...outOf(g, a.nation, 'science') } : {}) };
