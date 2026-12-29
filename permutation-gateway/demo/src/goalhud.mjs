@@ -166,17 +166,17 @@ export const TEXT = {
       //  once somebody has announced is with the late words. `room`: people play some of the other nations, so the lines speak of the built-in rulers alone; and none of
       //  the orders a room carries gives science (matchsync.mjs LIVE_DO, FOR_DO): there the part says who can win by it)
       sci: {
-        any: (need, hold) => `To win by science, learn ${need} techs, which announces your win, and then hold your own flag castle for ${hold} turns.`,
+        any: (need, hold) => `To win by science, learn ${need} techs and announce it, then hold your own flag castle for ${hold} turns.`,
         title: need => `Science: learn ${need} techs, hold your castle`,
-        rule: (need, hold, cost) => `Contribute your village's science to your nation's research. With ${need} of these techs known, your nation announces its win. It has won when it then holds its own flag castle for ${hold} turns in a row. A tech costs ${cost} science.`,
+        rule: (need, hold, cost) => `Contribute your village's science to your nation's research. With ${need} of these techs known, your nation announces its science. It then wins by holding its own flag castle for ${hold} turns in a row. A tech costs ${cost} science.`,
         risk: 'Once you announce, rival armies come for that castle. In test games, almost nobody who left it unguarded won.',
-        ruleRoom: (need, hold) => `A nation that knows ${need} of these techs announces its win. It has won when it then holds its own flag castle for ${hold} turns in a row.`,
+        ruleRoom: (need, hold) => `A nation that knows ${need} of these techs announces its science. It then wins by holding its own flag castle for ${hold} turns in a row.`,
         room: 'In an online match only the built-in rulers can win this way: you cannot contribute science here.',
-        next: (siege, room) => `The next tech announces your win. Any alliance or truce you have ends that turn, and ${room ? 'armies of the built-in rulers' : 'rival armies'}${siege ? ` (${num(siege[0])} to ${num(siege[1])} troops each)` : ''} come for your flag castle. Gather troops there first.`,
+        next: (siege, room) => `With the next tech you announce your science. Any alliance or truce you have ends that turn, and ${room ? 'armies of the built-in rulers' : 'rival armies'}${siege ? ` (${num(siege[0])} to ${num(siege[1])} troops each)` : ''} come for your flag castle. Gather troops there first.`,
         nextLost: who => `${who} ${manyEn(who) ? 'hold' : 'holds'} your flag castle now: no turns count until you take it back.`,
-        nextLate: hold => `The next tech announces your win, but the war ends before you can hold your castle for ${hold} turns: only the final ranking counts the turns you hold it. Any alliance or truce you have ends all the same.`,
+        nextLate: hold => `With the next tech you announce your science, but the war ends before you can hold your castle for ${hold} turns: only the final ranking counts the turns you hold it. Any alliance or truce you have ends all the same.`,
         give: n => `Contribute ${num(n)} and announce`,
-        said: 'That announces your win.',
+        said: 'You have announced your science.',
         hold: (held, hold, turn) => `Announced: hold your own flag castle until turn ${turnNo(turn)} and you win. Held so far: ${held} of ${hold} turns.`,
         there: n => (n > 0 ? `On guard there now: ${num(n)} troops.` : 'Nobody is on guard there now.'),
         lost: (who, hold) => `Announced, but ${who} ${manyEn(who) ? 'hold' : 'holds'} your flag castle and no turns count. Take it back and hold it for ${hold} turns, and you win.`,

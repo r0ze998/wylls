@@ -203,7 +203,7 @@ if (WIN) {
   check(built >= 1 && gave >= 3, `the page built ${built} Libraries and sent ${gave} contributions`);
   check(JA ? /差し出しました/.test(saw) : /You contributed/.test(saw), `the card said what a contribution did: "${saw}"`);
   if (WAR) {
-    check(JA ? /次の技術で発表/.test(warned ?? '') && /発表$/.test((asked ?? '').trim()) : /The next tech announces your win/.test(warned ?? '') && /and announce$/.test((asked ?? '').trim()), `before the third tech the card warns and the button says so: "${warned}" / "${asked}"`);
+    check(JA ? /次の技術で発表/.test(warned ?? '') && /発表$/.test((asked ?? '').trim()) : /With the next tech you announce your science/.test(warned ?? '') && /and announce$/.test((asked ?? '').trim()), `before the third tech the card warns and the button says so: "${warned}" / "${asked}"`);
     check(!!announced && (JA ? /城/.test(count?.head ?? '') && /発表ずみ/.test(count?.line ?? '') && /旗の城/.test(count?.next ?? '') : /castle/i.test(count?.head ?? '') && /Announced/.test(count?.line ?? '') && /flag castle/.test(count?.next ?? '')), `announced (turn ${announced?.turn}): the count in the card's head, its line and the next-step button: ${JSON.stringify(count)}`);
   }
 }

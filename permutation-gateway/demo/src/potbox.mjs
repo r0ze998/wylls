@@ -30,7 +30,7 @@ export const BOX_TEXT = {
     nobody: 'On course: nobody yet',
     course: list => `On course: ${list}`,
     took: list => `Prize to: ${list}`,
-    takes: (who, amt) => `${who} takes ${amt}`,
+    takes: (who, amt, you) => `${who} ${you ? 'take' : 'takes'} ${amt}`,
     each: (who, amt) => `${who}, ${amt} each`,
     share: (who, amt, pct) => `${who} ${amt} (${pct}%)`,
     you: 'you', and: ' and ', arrow: ' → ', sep: ' · ',
@@ -106,7 +106,7 @@ export function courseText(c, { l = 'ja', name = n => String(n), me = null } = {
   if (!c.leaders.length) return t.nobody;
   const kept = n => c.split[n] - c.moves.filter(x => x.from === n).reduce((a, x) => a + x.amt, 0);
   const lead = c.leaders.length > 1 && !c.moves.length ? t.each(c.leaders.map(who).join(t.and), usdc(c.split[c.leaders[c.leaders.length - 1]]))
-    : c.leaders.map(n => (c.moves.some(x => x.from === n) || c.paid ? `${who(n)} ${usdc(kept(n))}` : t.takes(who(n), usdc(c.split[n])))).join(t.sep);
+    : c.leaders.map(n => (c.moves.some(x => x.from === n) || c.paid ? `${who(n)} ${usdc(kept(n))}` : t.takes(who(n), usdc(c.split[n]), n === me))).join(t.sep);
   const shares = c.moves.map(x => t.share(who(x.to), usdc(x.amt), x.pct)).join(t.sep);
   return (c.paid ? t.took : t.course)(shares ? `${lead}${t.arrow}${shares}` : lead);
 }

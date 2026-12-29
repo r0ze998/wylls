@@ -475,7 +475,7 @@ The demo is a complete single-player game. Its first win path is the real flag-k
 compressed (`screens/demogoal.mjs`, liveworld option `goal`); every number is `DEMO_GOAL` there. Four more paths were added and
 any one of the five wins (`screens/demowin.mjs` `WIN_PATHS`): science (`demoscience.mjs`), the great work, the unexplored
 marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontier/PLAY-DEMO.md` §2; this section is the castles.
-In the War three techs do not win at once: they announce it. The nation's alliances and truces end that turn, armies of
+In the War three techs do not win at once: with the third the nation announces its science. The nation's alliances and truces end that turn, armies of
 400 to 1,100 from the other nations come for its own flag castle, and it has won when it held that castle for 10 turns in a
 row; taken, the count is gone, and starts anew when it is won back (owner, 2026-12-29; `screens/demoscience.mjs`
 `announcedOf`, the armies in `personaworld.mjs`, the numbers in `demowar.mjs`). In the older game (`?classic=1`) three techs still win.

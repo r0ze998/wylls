@@ -1,6 +1,6 @@
 // (recs-lp41-43, owner r0ze 2026-12-02 12:04 「おまかせ」 → Q-LP41-4 (a)) The walletless demo's chronicle lines for the
 // science and economy paths, under the chronicle's "Growth" filter: a tech learned (by any nation, "first in the world"
-// when it was) and, in the War, that the last of them announced its win; the player's caravan delivered to its great work, the player's caravan taken, and a rival's caravan the
+// when it was) and, in the War, that the last of them announced its science; the player's caravan delivered to its great work, the player's caravan taken, and a rival's caravan the
 // player's host took. loop-play41: the chronicle had castles and clashes but nothing of the other two paths.
 //
 // Built like goalhud.mjs castleEvents (fix-loop38): from two goal records, keyed so a record seen twice adds nothing,
@@ -19,7 +19,7 @@ export const PATH_CHRON_TEXT = {
   en: {
     tech: ['Agriculture', 'Masonry', 'Bronze Working', 'Roads'],
     learnedFirst: (who, tech) => `${who} learned ${tech}, first in the world`,
-    learned: (who, tech) => `${who} learned ${tech}`, announced: who => `${who} announced its win by science`,
+    learned: (who, tech) => `${who} learned ${tech}`, announced: who => `${who} announced its science`,
     delivered: (who, n) => `${who}'s caravan delivered ${n} to the great work`,
     taken: (by, who, n) => `${by} took ${who}'s caravan (${n})`,
   },

@@ -87,6 +87,10 @@ test('the strip badge: = left → "about to win · N turns left"; +1 → "‼ Du
   assert.equal(txt(stripBadge(fit, { name, l: 'en' })), `‼${who} about to win · ${L} turn${L === 1 ? '' : 's'} left`);
   assert.equal(txt(stripBadge(fit, { name: n => JA[n], l: 'ja' })), `‼${JA[r.nation]} 勝利目前 · あと${L}ターン`);
   assert.doesNotMatch(stripBadge(fit, { name, l: 'en' }), /data-wf-late/);
+  // (2026-12-30: the player's own in English was "You about to win", "You near a win"; a count or a place alone needs no colon)
+  const own = (x, l = 'en') => txt(stripBadge({ ...x, you: true }, { name: n => (l === 'en' ? name(n) : JA[n]), l }));
+  assert.deepEqual([own(fit), own({ ...fit, level: 'near' }), own({ ...fit, level: 'rising' }), own(late), own(fit, 'ja')],
+    [`‼You: about to win · ${L} turn${L === 1 ? '' : 's'} left`, '◆You: near a win', '▲You: rising', '‼You 3/3 · cannot win this way', `‼あなた 勝利目前 · あと${L}ターン`]);
   const en = stripBadge(late, { name, l: 'en' }), ja = stripBadge(late, { name: n => JA[n], l: 'ja' });
   assert.equal(txt(en), `‼${who} 3/3 · cannot win this way`);
   assert.equal(txt(ja), `‼${JA[r.nation]} 3/3 · この道では勝てません`);

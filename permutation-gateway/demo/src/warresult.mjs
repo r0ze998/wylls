@@ -54,7 +54,7 @@ export const RESULT_TEXT = {
       'joint-came': (a, b) => `${b} came to ${a}'s joint attack`, 'joint-missed': (a, b) => `${b} missed ${a}'s joint attack`,
       betray: (a, b, _, e) => `${a} betrayed ${b}${e?.share ? ` — the ${e.share}% share is void` : ''}${rated(e) ? ` · ${a}: ${rateWord(e.rate.from)} → ${rateWord(e.rate.to)}` : ''}`,
       // (r0ze 2026-12-29: `said` — the one of the two whose announcement of a win by science ended it)
-      expire: (a, b, _, e) => `${Number.isInteger(e?.said) ? `${e.said === e.a ? a : b} announced its win by science: its alliance with ${e.said === e.a ? b : a} ended` : `${a} and ${b}'s alliance ran out`}${e?.share ? ` (the ${e.share}% share ended)` : ''}`,
+      expire: (a, b, _, e) => `${Number.isInteger(e?.said) ? `${e.said === e.a ? a : b} announced its science: its alliance with ${e.said === e.a ? b : a} ended` : `${a} and ${b}'s alliance ran out`}${e?.share ? ` (the ${e.share}% share ended)` : ''}`,
       exiled: a => `${a} was exiled for 10 turns`, 'last-bell': (_, __, ___, e) => `The last bell: every pact ended${e?.shares ? ` — ${e.shares} share${e.shares === 1 ? '' : 's'} void` : ''}`,
       near: (a, _, p) => `${a} neared a win by ${PATHS.en[p] ?? p}`, check: (a, _, p) => `${a} was one step from a win by ${PATHS.en[p] ?? p}`,
       castle: (a, b) => `${a} took ${b}'s flag castle`, retake: a => `${a} took back its flag castle`,

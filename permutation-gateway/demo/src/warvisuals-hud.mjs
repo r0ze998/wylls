@@ -329,7 +329,8 @@ export function stripBadge(r, { name = n => String(n), l = 'en' } = {}) {
   const what = late ? t.prog(r.prog) : t.level[r.level];
   // (lane6: a hold that is complete, or a council that meets this turn, awaits its result — "0 turns left" read as won)
   const tail = r.level !== 'check' ? '' : late ? ` · ${r.out ? t.late : t.rank}` : Number.isInteger(r.left) ? ` · ${r.left === 0 ? t.pending : t.left(r.left)}` : '';
-  const words = `${who}${what ? ` ${what}` : ''}${tail}`;
+  // ("You about to win", "You near a win": the player's own reads "You: about to win")
+  const words = `${who}${what ? `${r.you && !late && l === 'en' ? ':' : ''} ${what}` : ''}${tail}`;
   return `<span class="wf-lv" data-wf="${r.level}"${late && (r.out || r.level !== 'check') ? ' data-wf-late="1"' : ''} title="${esc(late ? words : `${who}: ${t.level[r.level]}${tail}`)}"><b aria-hidden="true">${shape}</b>${esc(words)}</span>`;
 }
 

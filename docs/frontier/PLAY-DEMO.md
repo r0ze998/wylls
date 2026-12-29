@@ -181,7 +181,7 @@ owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 o
 - What your host takes from a rival caravan reaches your village as **food**.
 - A pact holds through the battle of its last turn: while the page says "1 turn left", the two nations' hosts still do not fight.
 - **Science is won on your own castle** (owner r0ze 2026-12-29; `screens/demoscience.mjs` `announcedOf`). The third tech wins nothing by itself:
-  it **announces** the win, and everybody sees it. The nation has won when it then holds its **own flag castle for 10 turns in a row**.
+  with it the nation **announces its science**, and everybody sees it. It then wins by holding its **own flag castle for 10 turns in a row**.
   - From the announcement on it stands alone: its alliances and truces end with that turn, and nobody can make a new one with it.
   - The other nations send armies of **400 to 1,100** troops each to that castle. (In an online war the built-in rulers do; a person
     decides for themselves.) In test games almost nobody who left the castle unguarded won (2 of 938).
@@ -721,8 +721,8 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
 
 ## 2b. Science: be the first to learn 3 techs (#375)
 
-This part is about the older demo (`?classic=1`). In the War the third tech announces the win, and the nation then has to hold its own flag
-castle for 10 turns: see the War's own rules at the top of §2.
+This part is about the older demo (`?classic=1`). In the War a nation announces its science with the third tech, and then has to hold its own flag
+castle for 10 turns to win: see the War's own rules at the top of §2.
 
 The card's part "Science: be the first to learn 3 techs" lists the four techs, your village's science and the rivals
 that favour science. The header shows "Techs k/3".

@@ -84,7 +84,7 @@ export const TEXT = {
       // (lane6: why an alliance was not extended; an OFFER nobody answered is not a pact that ran out)
       endTheirs: n => `The alliance with ${n} has ended: ${n} did not say yes to extending it`, endMine: n => `The alliance with ${n} has ended: you did not say yes to extending it`,
       // (r0ze 2026-12-29: who announces a win by science stands alone from then on)
-      aloneMine: n => `Your announcement ended the pact with ${n}`, aloneTheirs: n => `${n} announced its win by science: its pact with you has ended`,
+      aloneMine: n => `Your announcement ended the pact with ${n}`, aloneTheirs: n => `${n} announced its science: its pact with you has ended`,
       lapseMine: n => `${n} did not answer your offer`, lapseTheirs: n => `The offer from ${n} has run out`,
     },
     // (solo-war-p3) set phrases, speech bubbles, the exile vote
