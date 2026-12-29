@@ -237,6 +237,8 @@ function libraryOf(n) {
   for (const [k, ids] of pathTilesNow().byTile) if (ids.includes(`library_${n}`)) { const [p, q, tile] = k.split(',').map(Number); const h = tileHex(p, q, tile); return project(h.q, h.r); }
   return null;
 }
+/** Where nation n's science stands: its library, else its flag castle (`seat`); once it has announced (r0ze 2026-12-29) that castle, which it must hold. */
+const sciPoint = (g, n, seat) => ((g.science?.announced ?? []).some(a => a.nation === n) ? null : libraryOf(n)) ?? seat ?? null;
 /** The threat marks' objects for record `g`, stages `st` and threats `th` (warvisuals). */
 export function threatObjects(g, st, th, l = 'en') {
   const out = [];
@@ -248,7 +250,7 @@ export function threatObjects(g, st, th, l = 'en') {
     if (stage !== 'victory' && !level) continue;
     const prog = level === 'near' ? t.prog(progressWords(g, n, axis)) : '';
     let at = [];
-    if (axis === 'science') { const lib = libraryOf(n) ?? seats[n]; if (lib) at = [lib]; }
+    if (axis === 'science') { const lib = sciPoint(g, n, seats[n]); if (lib) at = [lib]; }
     else if (axis === 'diplomacy') { if (seats[n]) at = [seats[n]]; }
     else at = anchorsOf(g, n, axis, stage).map(pt);
     for (const p of at) out.push({ x: p.x, y: p.y, level, stage, left: st.left[axis][n], late: st.late?.[axis]?.[n] === true, prog, path: axis, nation: n });
@@ -258,7 +260,7 @@ export function threatObjects(g, st, th, l = 'en') {
 const progressWords = (g, n, axis) => {
   const x = (axis === 'territory') ? (g.progress ?? []).find(y => y.nation === n) : null;
   if (axis === 'territory') return x ? { k: Math.min(x.captured, g.need ?? 3), need: g.need ?? 3 } : null;
-  if (axis === 'science') return { k: g.science?.known?.[n] ?? 0, need: g.science?.rules?.need ?? 3 };
+  if (axis === 'science') { const a = (g.science?.announced ?? []).find(y => y.nation === n); return a ? { held: a.held, hold: a.hold } : { k: g.science?.known?.[n] ?? 0, need: g.science?.rules?.need ?? 3 }; }
   if (axis === 'economy') { const s = (g.economy?.sites ?? []).find(z => z.nation === n); return s ? { pct: Math.floor((s.share ?? 0) * 100) } : null; }
   if (axis === 'exploration') return g.exploration?.holder === n ? { held: g.exploration.held ?? 0, hold: g.exploration.rules?.holdBells ?? 0 } : null;
   if (axis === 'diplomacy') return g.diplomacy?.streak?.nation === n ? { k: g.diplomacy.streak.count, need: g.diplomacy.rules?.needStreak ?? 2 } : null;
@@ -272,7 +274,7 @@ export const CSS = `
 #war-news{position:fixed;left:50%;top:74px;transform:translateX(-50%);z-index:195;display:flex;flex-direction:column;align-items:center;gap:2px;max-width:min(600px,92vw);padding:9px 22px 11px;background:#f6efdc;color:#1d2a26;border:2px solid #c9a24a;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.45);font:15px/1.35 system-ui,sans-serif;text-align:center;cursor:pointer;animation:wn-in .3s ease-out;pointer-events:auto}
 #war-news[hidden]{display:none}
 #war-news .wn-head{display:flex;align-items:center;gap:8px}
-#war-news .wn-title{font-size:18px;font-weight:800}
+#war-news .wn-title{font-size:18px;font-weight:800;text-wrap:balance}
 #war-news .wn-sub{font-size:13.5px}
 #war-news .wn-flag{width:16px;height:16px;border-radius:3px;border:1px solid rgba(0,0,0,.4);flex:none}
 #war-news .wn-mark{width:24px;height:24px;flex:none}
@@ -287,7 +289,7 @@ export const CSS = `
 @keyframes wn-in-phone{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:none}}
 #demo-goal ol.dg-war li[data-wf-level]{position:relative;flex-wrap:wrap;row-gap:1px}
 #demo-goal ol.dg-war li[data-wf-level] .dg-war-v{white-space:nowrap}
-#demo-goal .dg-war .wf-lv{display:inline-flex;align-items:center;gap:3px;margin-left:auto;font-size:11.5px;font-weight:800;border-radius:9px;padding:0 6px;line-height:18px;white-space:nowrap}
+#demo-goal .dg-war .wf-lv{display:inline-flex;align-items:center;gap:3px;margin-left:auto;max-width:100%;box-sizing:border-box;font-size:11.5px;font-weight:800;border-radius:9px;padding:0 6px;line-height:18px;text-wrap:balance}
 #demo-goal .dg-war .wf-lv[data-wf="rising"]{background:#fff3d6;color:#7a4b00;border:1px solid #c07a12}
 #demo-goal .dg-war .wf-lv[data-wf="near"]{background:#ffe2a8;color:#5a3500;border:2px double #c07a12}
 #demo-goal .dg-war .wf-lv[data-wf="check"]{background:#81242c;color:#fff;border:2px solid #2a0b0d}
@@ -536,7 +538,7 @@ export function startWarVisuals(doc = globalThis.document, deps = {}) {
      *  work, the marker, its council seat — as world points [{x, y}]. */
     where: (axis, n) => {
       if (!g) return [];
-      if (axis === 'science') { const lib = libraryOf(n) ?? seatPoints(g)[n]; return lib ? [lib] : []; }
+      if (axis === 'science') { const lib = sciPoint(g, n, seatPoints(g)[n]); return lib ? [lib] : []; }
       if (axis === 'diplomacy') { const s = seatPoints(g)[n]; return s ? [s] : []; }
       const st = stages?.stage?.[axis]?.[n] ?? 'early';
       const at = anchorsOf(g, n, axis, st === 'early' ? 'mid' : st);

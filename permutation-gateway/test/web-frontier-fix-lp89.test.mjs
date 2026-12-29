@@ -72,7 +72,7 @@ test('underToll: only the standing turn banner, only where the caption box meets
 test('the tag holds its clock while under the banner; the engine gives effects a hold', () => {
   const FX = readFileSync(new URL('../../permutation-server/web/frontier/fx/effects.mjs', import.meta.url), 'utf8');
   const EN = readFileSync(new URL('../../permutation-server/web/frontier/fx/engine.mjs', import.meta.url), 'utf8');
-  assert.match(FX, /const toll = underToll\(el\.ownerDocument, at, box\);\n\s+if \(toll\) \{ if \(Number\.isFinite\(el\.tollAt\)\) s\.hold\?\.\(s\.now - el\.tollAt\); el\.tollAt = s\.now; \} else el\.tollAt = undefined;\n/);
+  assert.match(FX, /const toll = waits \|\| underToll\(el\.ownerDocument, at, box\);\n\s+if \(toll\) \{ if \(Number\.isFinite\(el\.tollAt\)\) s\.hold\?\.\(s\.now - el\.tollAt\); el\.tollAt = s\.now; \} else el\.tollAt = undefined;\n/);
   assert.match(FX, /\n\s+if \(toll\) \{ if \(!el\.hidden\) el\.hidden = true; setVars\(el, \{ '--fx-o': '0\.000' \}\); return; \}\n\s+if \(el\.hidden !== off\) el\.hidden = off;/, 'stepped back before anything else is shown');
   assert.match(EN, /hold: secs => \{ if \(secs > 0 && secs < 1\) e\.t0 \+= secs; \},/);
 });

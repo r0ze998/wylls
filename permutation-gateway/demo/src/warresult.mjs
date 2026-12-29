@@ -53,7 +53,8 @@ export const RESULT_TEXT = {
       pact: (a, b, _, e) => `${a} and ${b} allied${e?.share ? ` (${e.share}% share)` : ''}`, truce: (a, b) => `${a} and ${b} made a truce`, extend: (a, b) => `${a} and ${b} extended their alliance`,
       'joint-came': (a, b) => `${b} came to ${a}'s joint attack`, 'joint-missed': (a, b) => `${b} missed ${a}'s joint attack`,
       betray: (a, b, _, e) => `${a} betrayed ${b}${e?.share ? ` — the ${e.share}% share is void` : ''}${rated(e) ? ` · ${a}: ${rateWord(e.rate.from)} → ${rateWord(e.rate.to)}` : ''}`,
-      expire: (a, b, _, e) => `${a} and ${b}'s alliance ran out${e?.share ? ` (the ${e.share}% share ended)` : ''}`,
+      // (r0ze 2026-12-29: `said` — the one of the two whose announcement of a win by science ended it)
+      expire: (a, b, _, e) => `${Number.isInteger(e?.said) ? `${e.said === e.a ? a : b} announced its win by science: its alliance with ${e.said === e.a ? b : a} ended` : `${a} and ${b}'s alliance ran out`}${e?.share ? ` (the ${e.share}% share ended)` : ''}`,
       exiled: a => `${a} was exiled for 10 turns`, 'last-bell': (_, __, ___, e) => `The last bell: every pact ended${e?.shares ? ` — ${e.shares} share${e.shares === 1 ? '' : 's'} void` : ''}`,
       near: (a, _, p) => `${a} neared a win by ${PATHS.en[p] ?? p}`, check: (a, _, p) => `${a} was one step from a win by ${PATHS.en[p] ?? p}`,
       castle: (a, b) => `${a} took ${b}'s flag castle`, retake: a => `${a} took back its flag castle`,
@@ -80,7 +81,7 @@ export const RESULT_TEXT = {
       pact: (a, b, _, e) => `${a}と${b}が同盟${e?.share ? `（取り分${e.share}%）` : ''}`, truce: (a, b) => `${a}と${b}が停戦`, extend: (a, b) => `${a}と${b}が同盟を延長`,
       'joint-came': (a, b) => `${b}が${a}の共同攻撃に来た`, 'joint-missed': (a, b) => `${b}は${a}の共同攻撃に来なかった`,
       betray: (a, b, _, e) => `${a}が${b}を裏切った${e?.share ? `。取り分${e.share}%は無効` : ''}${rated(e) ? `・${a}：${rateWord(e.rate.from)} → ${rateWord(e.rate.to)}` : ''}`,
-      expire: (a, b, _, e) => `${a}と${b}の同盟が期限切れ${e?.share ? `（取り分${e.share}%は終了）` : ''}`,
+      expire: (a, b, _, e) => `${Number.isInteger(e?.said) ? `${e.said === e.a ? a : b}が科学を発表し、${e.said === e.a ? b : a}との同盟が終了` : `${a}と${b}の同盟が期限切れ`}${e?.share ? `（取り分${e.share}%は終了）` : ''}`,
       exiled: a => `${a}が10ターン追放された`, 'last-bell': (_, __, ___, e) => `最後の鐘：すべての協定が終わった${e?.shares ? `（取り分${e.shares}件は無効）` : ''}`,
       near: (a, _, p) => `${a}が${PATHS.ja[p] ?? p}で勝利に接近`, check: (a, _, p) => `${a}が${PATHS.ja[p] ?? p}で勝利まであと一手`,
       castle: (a, b) => `${a}が${b}の旗城を奪った`, retake: a => `${a}が自国の旗城を取り戻した`,
@@ -140,7 +141,7 @@ const castleKeys = castles => new Map((castles ?? []).map(c => [`${c.p},${c.q},$
  * came / missed, betrayals, the exile, the last bell), the frames (near / check first reached; a flag castle's tile
  * changing hands after the first frame) and the result. → `[{T, kind, a, b, path?, mine}]` in turn order.
  */
-export function timelineModel({ me, log = [], frames = null, castles = [], result = null, posted, hist = null, pot = null }) {
+export function timelineModel({ me, log = [], frames = null, castles = [], result = null, posted, hist = null, pot = null, announced = [] }) {
   const out = [], T = b => b - posted;
   const push = (t, kind, a, b = null, path = null, more = null) => out.push({ T: t, kind, a, b, ...(path ? { path } : {}), mine: a === me || b === me, ...(more ?? {}) });
   // (Pot PR 5: the betrayer's rate before → after its betrayal — repHistory's step of that turn)
@@ -148,7 +149,7 @@ export function timelineModel({ me, log = [], frames = null, castles = [], resul
   for (const x of log) {
     if (x.kind === 'pact' || x.kind === 'truce' || x.kind === 'joint-came' || x.kind === 'joint-missed') push(T(x.bell), x.kind, x.a, x.b, null, x.share ? { share: x.share } : null);
     else if (x.kind === 'betray') { const r = x.what === 'ally' ? rateAt(x.a, T(x.bell)) : null; push(T(x.bell), 'betray', x.a, x.b, null, { ...(x.share ? { share: x.share } : {}), ...(r ? { rate: r } : {}) }); }
-    else if (x.kind === 'expire' && x.what === 'ally' && x.pact !== undefined) push(T(x.bell), 'expire', x.a, x.b, null, x.share ? { share: x.share } : null);
+    else if (x.kind === 'expire' && x.what === 'ally' && x.pact !== undefined) { const by = announced.find(y => (y.nation === x.a || y.nation === x.b) && (y.at + 1 === x.bell || (y.at === x.bell && y.nation !== me))); push(T(x.bell), 'expire', x.a, x.b, null, { ...(x.share ? { share: x.share } : {}), ...(by ? { said: by.nation } : {}) }); }
     else if (x.kind === 'extend' && x.done) push(T(x.bell), 'extend', x.a, x.b);
     else if (x.kind === 'exiled') push(T(x.bell), 'exiled', x.a);
     else if (x.kind === 'last-bell') { const k = (x.ended ?? []).filter(e => e.what === 'ally' && e.share).length; push(T(x.bell), 'last-bell', null, null, null, k ? { shares: k } : null); }

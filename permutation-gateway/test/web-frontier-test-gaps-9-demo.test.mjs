@@ -152,6 +152,13 @@ test('#308 a note left by the last load (a replay that differed → "failed") is
   assert.equal(four.demo.save().restore, 'none');
 });
 
+test('a page that loaded itself again, into the newer game of another tab, is told so at that load only; without a saved game the note says nothing', async () => {
+  const storage = withItems({ [NOTE_KEY]: 'tab', [SAVE_KEY]: goodSave() }), one = await load({ storage, secure: false });
+  assert.deepEqual([one.demo.save().restore, one.demo.save().tab], ['resume', true]); assert.equal(storage.getItem(NOTE_KEY), null, 'read once');
+  const two = await load({ storage, secure: false }); assert.deepEqual([two.demo.save().restore, two.demo.save().tab], ['resume', undefined]);
+  const three = await load({ storage: withItems({ [NOTE_KEY]: 'tab' }), secure: false }); assert.deepEqual([three.demo.save().restore, three.demo.save().tab], ['none', undefined]);
+});
+
 test('#308 no Ed25519: a good save is left exactly as it was (no replay, nothing written — not by POSTs, turns, pagehide or a hidden tab); the world\'s record says NoEd25519', async () => {
   const save = goodSave();
   const kept = { 'ps-wallet': 'Dev Wallet (localnet)', 'ps-lang': 'en', 'ps-something': 'x' };

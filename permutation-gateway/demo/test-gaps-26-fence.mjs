@@ -298,6 +298,9 @@ async function run(browser, v) {
       own: (e => `${e?.getAttribute('aria-hidden') ?? '-'}/${e?.getAttribute('aria-busy') ?? '-'}`)(own ? document.getElementById(own) : null),
       busy: document.querySelectorAll('[aria-busy]').length,
       target: (t => t ? (document.activeElement === t) : null)(document.querySelector('[data-tg26="target"]')),
+      // (where the focus is at this very moment: the join panel is drawn anew 0.1–0.3 s after the cover has gone and its button goes with the focus on it. `s4`,
+      //  read a moment earlier, could still name the button that is looked for here in vain: red by chance, main's page too — 2026-12-30)
+      active: (a => a ? (a.id || a.dataset?.f || a.tagName) : null)(document.activeElement),
       targetShown: (t => !!t && !t.hidden && t.getClientRects().length > 0 && getComputedStyle(t).visibility !== 'hidden')(document.querySelector('[data-tg26="target"]')),
       up: (u => !!u && getComputedStyle(u).display !== 'none')(document.getElementById('demo-upright')), onGo: !!document.activeElement?.closest?.('#demo-upright [data-du="go"]'),
     }), own);
@@ -314,7 +317,7 @@ async function run(browser, v) {
     //  under it. fix-458: CI's 667x375 run)
     if (left.up) check(left.onGo, `F7 the upright notice stands: the focus is on "Continue sideways anyway", not under it (${s4.active})`);
     else if (left.targetShown) check(left.target === true, `F7 the focus went to the control the script focused under the cover (${tgt?.id}; now ${s4.active})`);
-    else check(s4.active === 'BODY', `F7 the control focused under the cover is hidden now: the focus is on the body (${s4.active})`);
+    else check(left.active === 'BODY', `F7 the control focused under the cover is hidden now: the focus is on the body (${left.active})`);
     const ax1 = await axInteractive(cdp);
     check(ax1.n > 0, `F7 the accessibility tree has interactive nodes again (${ax1.n}; a no-cover load ${ctl.ax.n})`);
     // (the page takes its own aria-hidden back: then every control a no-cover load exposes is exposed again, travelers aside)

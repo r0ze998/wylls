@@ -1,16 +1,21 @@
 #!/usr/bin/env node
 // test-gaps-17 (#279 world-4 pacing: its merge changed the demo's world id 4d6221511ed465cc → 069cc3544d03bae2 and so every
-// saved demo world on the Pages site started over). The save's world id (src/save.mjs) is build.mjs's sha256 of the
-// built world bundle (frontier/demo-world.js). What it must do, as demo/README.md "Versions" says: a deploy that changes
-// the world bundle starts everyone over; a page-only change does not. Nothing here had a PR-CI check:
+// saved demo world on the Pages site started over). The save's world id (src/save.mjs) is build.mjs's sha256 of what a
+// saved world is made again from (src/worldrules.mjs). What it must do, as demo/README.md "Versions" says: a deploy that
+// changes the world's rules starts everyone over; a change of the page, or of its own script round the world (how the world
+// is saved, how the page's reads are answered), does not. Nothing here had a PR-CI check:
 //
 //   W0  the same sources build the same id: twice, into another --out, and from a copy of the tree at another path
 //   W1  ... also under a directory that holds a "strict" tsconfig.json (D-verify-pr345-1: esbuild reads the nearest
 //       tsconfig.json up the tree, outside the repo too, and added "use strict" → another id; fixed in build.mjs)
-//   W2  a page-only change (a line of the join screen's text, the page's app.mjs) keeps the id — the page bundle changes
+//   W2  a page-only change (a line of the join screen's text, the page's app.mjs) keeps the id — the page bundle changes;
+//       so does a change of the save itself, of the page's start script and of the live world's link — the world bundle changes
 //   W3  each world change gives a new id: the sample world (screens/liveworld.mjs), the season presets (#279 changed
-//       sdk/frontier/abi-v2-presets.mjs), the embedded presets.json, the rules' hash (a new frontier.wasm), --turn
+//       sdk/frontier/abi-v2-presets.mjs), the embedded presets.json, the rules' hash (a new frontier.wasm), the options the
+//       page makes the world with, the war's own, the pacts, the map changes, what an answer is compared by, --turn, --delay
 //   W4  the id is in the world bundle exactly once, as the save reads it (DEMO.worldId), and is 16 hex
+//   W5  it is the one written below. The checks above compare builds of one checkout with each other: a change that moves the
+//       number (every visitor's saved War ends) passed them all, and nobody was told
 //
 //   node test-gaps-17-worldid.mjs [--keep]
 //
@@ -24,6 +29,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createHash } from 'node:crypto';
+
+/**
+ * The number the saved games hang on, of these sources (W5). It moves when the world's rules do; then every saved War is over once, and the
+ * page says so. Meant so: write the new number here. A change that leaves every match as it was (a rename, a file moved): the number stays
+ * — build.mjs SAME_WORLD gets the line { '<the new one>': '<this one>' }.
+ */
+const SAVED_GAMES = 'c8a39558ad0a66be';
 
 const { values: opt } = parseArgs({ options: { keep: { type: 'boolean', default: false } } });
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -70,9 +82,8 @@ try {
   // ---------------------------------------------------------------- W0 / W4: the same sources, the same id
   const inRepo = await build(REPO, join(tmp, 'out-repo'));
   check(inRepo.ids.length === 1 && /^[0-9a-f]{16}$/.test(inRepo.id ?? ''), `W4 the world bundle names its id once, 16 hex (${inRepo.ids.join(',')})`);
-  // the id is the slot's hash, as build.mjs says (so an edit of the bundle after the build would be another world)
-  const slotted = inRepo.world.replace(`worldId:"${inRepo.id}"`, 'worldId:"demo-world-id-to-be-filled"');
-  check(createHash('sha256').update(slotted).digest('hex').slice(0, 16) === inRepo.id, `W4 the id is sha256 of the bundle as built (with the slot), first 16 hex`);
+  check(inRepo.id === SAVED_GAMES, inRepo.id === SAVED_GAMES ? `W5 it is the number the saved games hang on (${SAVED_GAMES})`
+    : `W5 the world's number moved, ${SAVED_GAMES} → ${inRepo.id}: with this page every saved War is over. Meant so: write it into SAVED_GAMES here. Not meant, and every match is as it was: build.mjs, SAME_WORLD = { '${inRepo.id}': '${SAVED_GAMES}' }`);
   const again = await build(REPO, join(tmp, 'out-repo-2'));
   check(again.id === inRepo.id && again.world === inRepo.world, `W0 a second build, another --out: the same world bundle and id (${again.id})`);
   const tree = await copyTree(join(tmp, 'a', 'b', 'tree'));
@@ -99,6 +110,16 @@ try {
     check(page2.page !== base.page, `W2 an app.mjs edit (the demo tag) changes the page bundle`);
     check(page2.id === base.id, `W2 ... and keeps the world id (${page2.id})`);
   }
+  // (2026-12-29: the page's own script round the world was in the number, so every repair of the save threw away the games it was to keep)
+  for (const [what, rel, from, to] of [
+    ['the save (demo/src/save.mjs: when it is too big)', 'permutation-gateway/demo/src/save.mjs', 'export const MAX_CHARS = 2_000_000;', 'export const MAX_CHARS = 1_999_999;'],
+    ['the page\'s start script (demo/src/boot.mjs: the question before "Start over")', 'permutation-gateway/demo/src/boot.mjs', "|| 'Start over?')", "|| 'Start over now?')"],
+  ]) {
+    const r = await withEdit(tree, rel, from, to, join(tmp, 'out-s'), `W2 ${what}`);
+    if (r) check(r.world !== base.world && r.id === base.id, `W2 ${what}: another world bundle, the same world: a save goes on (${r.id} = ${base.id})`);
+  }
+  const linked = await build(tree, join(tmp, 'out-link'), ['--live-url', 'https://example.org/live/']);
+  check(linked.world !== base.world && linked.id === base.id, `W2 --live-url (the tag's link): the same world (${linked.id})`);
 
   // ---------------------------------------------------------------- W3: world changes give a new id
   // (each edit changes one value the world uses; a missing string fails the check, so the test follows the sources)
@@ -108,6 +129,11 @@ try {
     ['the Season codec (frontier/fcodec.mjs, #279: the pacing byte the world accepts)', 'permutation-server/web/frontier/fcodec.mjs', 'if (pacing !== 0 && pacing !== 1)', 'if (pacing !== 0 && pacing !== 1 && pacing !== 2)'],
     ['the rules hash the kernel must match (frontier/abi.mjs RULESET_HASH: a new frontier.wasm)', 'permutation-server/web/frontier/abi.mjs', "RULESET_HASH = '7", "RULESET_HASH = '8"],
     ['the embedded presets.json (the quicknet genesis)', 'frontier-abi/vectors/presets.json', '"genesis": 1692803367,', '"genesis": 1692803368,'],
+    ['the options the page makes the world with (demo/src/boot.mjs)', 'permutation-gateway/demo/src/boot.mjs', 'smallStart: true, mapChanges', 'smallStart: false, mapChanges'],
+    ['the war\'s own options (demo/src/boot.mjs)', 'permutation-gateway/demo/src/boot.mjs', 'camps: false, travelers: false, seed', 'camps: true, travelers: false, seed'],
+    ['the pacts, a file of their own (screens/demopact.mjs)', 'permutation-gateway/screens/demopact.mjs', "'offer', 'accept', 'decline', 'extend', 'joint', 'gift', 'betray', 'say', 'vote'", "'offer', 'accept', 'decline', 'extend', 'joint', 'gift', 'betray', 'say'"],
+    ['the map changes, a file of their own (screens/demomapchanges.mjs)', 'permutation-gateway/screens/demomapchanges.mjs', '(cum.at(-1) - 1e-9) / speed', '(cum.at(-1) - 1e-6) / speed'],
+    ['what an answer is compared by (demo/src/save.mjs digest)', 'permutation-gateway/demo/src/save.mjs', 'let h = 0x811c9dc5;', 'let h = 0x811c9dc6;'],
   ];
   const seen = new Set([base.id]);
   for (const [what, rel, from, to] of worldEdits) {
@@ -118,6 +144,8 @@ try {
   }
   const turn = await build(tree, join(tmp, 'out-turn'), ['--turn', '13']);
   check(turn.id !== base.id && !seen.has(turn.id), `W3 --turn 13 (the world's turn length): a new world id (${turn.id})`);
+  const delay = await build(tree, join(tmp, 'out-delay'), ['--delay', '4']);
+  check(delay.id !== base.id && delay.id !== turn.id && !seen.has(delay.id), `W3 --delay 4 (when a turn is told): a new world id (${delay.id})`);
   // the built copy is back to the sources: the same id again
   const back = await build(tree, join(tmp, 'out-back'));
   check(back.id === base.id, `the copy restored: the first id again (${back.id})`);

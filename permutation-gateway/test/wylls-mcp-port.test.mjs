@@ -134,16 +134,16 @@ test('the Port vs the world played directly by hand: the same outcome', async ()
 });
 
 test('a match that was won ranks its winner first — also when another nation came to the end of its path in the two turns before the Port saw it', async () => {
-  // (seed 15, Dunmar, commits only: Ember has its third technology on turn 75, Borealis on turn 76; the Port sees it on 77)
-  const { port, live } = await createHeadlessMatch({ seed: 15, nation: 3 }), R = ids();
+  // (seed 14, Aster, commits only: Borealis has held its castle for its ten turns of science on turn 74, Ember on turn 75; the Port sees it on 76)
+  const { port, live } = await createHeadlessMatch({ seed: 14, nation: 0 }), R = ids();
   for (let s = port.state(); !s.result; s = port.state()) await port.submit({ requestId: R(), turn: s.match.turn, orders: [], commit: true });
   const r = await port.result(), late = timeoutRanks(live.goal(), r.ranks.toSorted((a, b) => a.nation - b.nation).map(x => x.tiles), 6);
-  assert.deepEqual([r.outcome, r.turn, r.winners, r.paths], ['lost', 75, [4], ['science']]);
-  assert.equal(late[0].nation, 1, 'by frac alone Borealis stands first: this seed still shows the case');
-  assert.deepEqual(r.ranks[0], { nation: 4, rank: 1, bestPath: 'science', frac: 1, tiles: r.ranks[0].tiles });
-  assert.deepEqual(r.ranks.slice(1).map(x => x.nation), late.filter(x => x.nation !== 4).map(x => x.nation), 'the others in the time-up order');
+  assert.deepEqual([r.outcome, r.turn, r.winners, r.paths], ['lost', 74, [1], ['science']]);
+  assert.equal(late[0].nation, 4, 'by frac alone Ember stands first: this seed still shows the case');
+  assert.deepEqual(r.ranks[0], { nation: 1, rank: 1, bestPath: 'science', frac: 1, tiles: r.ranks[0].tiles });
+  assert.deepEqual(r.ranks.slice(1).map(x => x.nation), late.filter(x => x.nation !== 1).map(x => x.nation), 'the others in the time-up order');
   assert.deepEqual(r.ranks.map(x => x.rank), [1, 2, 3, 4, 5, 6]);
-  assert.equal(r.you.rank, r.ranks.find(x => x.nation === 3).rank);
+  assert.equal(r.you.rank, r.ranks.find(x => x.nation === 0).rank);
 });
 
 test('the places of an ended match: a shared win is a shared first place by the path won by, equal others share theirs, a time-up keeps the world\'s ranking', () => {
@@ -228,7 +228,9 @@ test('an army that arrives on the turn `arriveBy` holds its place just long enou
       await port.submit({ requestId: id(), turn: s.match.turn, orders: [], commit: true });
     }
     const r = await port.result(), since = live.goal().castles.slice(1, 4).map(c => c.since - live.goal().posted);
-    assert.deepEqual([r.outcome, r.turn, r.winners.includes(0), Math.max(...since)], late ? ['timeout', 75, false, 56] : ['won', 75, true, 55], `held from turn ${since}`);
+    // (one turn later they are no win of the castles: the match runs to its end, and who is first in the ranking then is another matter)
+    assert.deepEqual([r.outcome, r.turn, Math.max(...since)], late ? ['timeout', 75, 56] : ['won', 75, 55], `held from turn ${since}`);
+    if (!late) assert.deepEqual([r.winners, r.paths], [[0], ['territory']]);
   }
   // the marker: held from the turn after it (a real march, from the tile beside it)
   for (const late of [0, 1]) {
@@ -516,7 +518,7 @@ test('with every march slot in use the list and the refusal give the same reason
 
 test('no army of the seat\'s is gone without news: over whole matches of marches each one that leaves the state was told, with what is left of it and where; one thrown back on arrival is home again', async () => {
   const ends = { destroyed: 0, 'goes-home': 0, reserve: 0, marches: 0, stays: 0 };
-  for (const [seed, nation] of [[1, 0], [5, 2]]) {
+  for (const [seed, nation] of [[1, 0], [7, 2]]) {
     const { port } = await createHeadlessMatch({ seed, nation }), id = ids(), told = new Map(), home = new Map();
     let since = 0, was = null;
     for (;;) {
@@ -828,9 +830,8 @@ test('realtime with orders (the scripted agent, a call set every turn) ends as l
 test('the turn limit: a lockstep seat that only commits reaches ended:true with `timeout`, the very result realtime gives; then MatchEnded and nothing moves; a turn above 77 is BadRequest (F1, Q-VMRE-1 (a))', async () => {
   assert.equal(TURN_MAX, MATCH_TURNS + 2);
   for (const tool of ['submit_orders', 'send_diplomacy', 'place_deduction_pin']) assert.equal(TOOL[tool].inputSchema.properties.turn.maximum, 77, `${tool}: turn goes up to 77`);
-  // (judge-lines-d: seeds 2 and 7 — under #762's war numbers (castles 24, science 54, marker 40) an idle nation 2 runs to
-  //  the time-up there; seeds 1 and 5 now end by a path win at T65 / T73)
-  for (const seed of [2, 7]) {
+  // (seeds 1 and 2: an idle nation 2 runs to the time-up there; since the science rule of 2026-12-29 seed 7 ends by a science win on turn 73)
+  for (const seed of [1, 2]) {
     const name = `seed ${seed}, nation 2`;
     const L = await createHeadlessMatch({ seed, nation: 2 }), R = ids();
     assert.equal(L.live.goal().war.rules.matchBells, MATCH_TURNS, 'the schema\'s match length is the war\'s');

@@ -487,6 +487,22 @@ export function campWay(FS, r, camp) {
   return { line: t ? head : '', arrive };
 }
 
+/**
+ * Somebody without a village: where the first one stands, and the button that shows more — the words of both guides (onboarding.mjs `join`; lane6, verify
+ * 2026-12-28: this one said 「国を選ぶと…」 also after the nation was chosen). `{text, go}`; `text` null before joining: each guide has its own words there.
+ * Stage-neutral (a returning or refugee player too), following the automatic ticket (review finding 9).
+ */
+export function joinStep(FS) {
+  const stage = FS?.land?.stage ?? 'none', st = FS?.autoTicket?.state, go = { act: 'join-open', data: {}, label: stage === 'none' ? L`国を選ぶ` : L`様子を見る` };
+  if (stage === 'none') return { text: null, go };
+  if (stage === 'ticket' || st === 'sent') return { text: L`村の申し込みは済んでいます。次のターンに変わったあと（約11〜21分後）に村が決まります。待つあいだに練習で戦ってみましょう。`, go };
+  if (st === 'nofree') return { text: L`空いた場所が見つかりません。ターンごとに自動で探し直します。`, go };
+  if (st === 'room') return { text: L`このターンの申し込みの枠がいっぱいです。次のターンに自動で出します。`, go };
+  if (st === 'failed') return { text: L`村の申し込みができませんでした。次のターンに自動でやり直します（「様子を見る」からすぐやり直せます）。`, go };
+  // (where the page has no key of its own to send with, as on devnet, no request leaves by itself: controller.mjs autoTicket)
+  return { text: FS.resident || (FS.session && !FS.sessionProblem) ? L`空いた場所に、村の申し込みを自動で出しています。` : L`村はまだありません。「様子を見る」に、いまの様子と、次にできることが出ます。`, go };
+}
+
 /** The current step as the one "next thing": `{id, n, total, title, text, go: {act, data, label} | null}`; null when every step is done. */
 export function conquestObjective(FS) {
   const g = conquestGuide(FS);
@@ -494,7 +510,7 @@ export function conquestObjective(FS) {
   const x = g.facts, hold = holdTurns(FS), id = g.current;
   const title = TITLE[id](hold);
   let text = '', go = null, wait = null;
-  if (id === 'village') { text = L`国を選ぶと、最初の村が自動で置かれます。`; go = { act: 'join-open', data: {}, label: L`国を選ぶ` }; }
+  if (id === 'village') { ({ text, go } = joinStep(FS)); text ??= L`国を選ぶと、最初の村が自動で置かれます。`; }
   else if (id === 'build') {
     // (pt-first-battle: the build step now comes while the first march walks — said so, with when its report is due)
     const due = ownReportDue(FS), now = FS.chain?.now?.() ?? null;

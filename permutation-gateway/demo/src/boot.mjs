@@ -15,7 +15,7 @@ import * as W from '../../screens/world.mjs';
 import { createLive as makeLive } from '../../screens/liveworld.mjs';
 import { keyFromSeed, verify } from '../../../permutation-server/web/session.mjs';
 import { initKernel } from './kernel.mjs';
-import { WAR_SAVE_KEY, adoptLegacy, createClock, createRecorder, openSlot, readSave, replay, slotKey, worldOf } from './save.mjs';
+import { WAR_SAVE_KEY, adoptLegacy, createClock, createRecorder, followPlayer, openSlot, readSave, replay, slotKey, worldOf } from './save.mjs';
 import { loadBook, revealMaterial } from '../../../permutation-server/web/frontier/marchbook.mjs';
 import { pageMode, parseSeed, newSeed, rematchUrl } from './warmode.mjs';
 import { DEMO } from 'demo:config';
@@ -23,10 +23,12 @@ import { DEMO } from 'demo:config';
 // the world's clock is the save's (save.mjs): held while a POST is taken, set by the replay
 const CLOCK = createClock();
 // (a browser without Ed25519: the world is made keyless — it shows the nation picker and its notice, and signs nothing)
-let NO_KEYS = false;
+let NO_KEYS = false, AGAIN = null;
 // (econ-levers, owner Q-FRWP-1 (b): a measurement only — `?econ-lever=escort,share` turns player-only economy levers on
 //  for a browser smoke (screens/demoeconomy.mjs LEVERS); without it the page plays with PLAYER_LEVERS (escort:200, owner
 //  Q-EL-1/2, econ-escort); `?econ-lever=none` turns them all off)
+// <world-rules> (build.mjs: what stands between these marks makes the world; it is in the number a save is known by, and
+//  a change of it starts every saved game over. The rest of this file is the page's own and is not)
 const ECON_LEVERS = new URL(globalThis.location.href).searchParams.get('econ-lever') || null;
 const ECON_OPT = ECON_LEVERS ? { economy: { levers: ECON_LEVERS } } : {};
 // (water-rules, owner Q-TW-1 (b), r0ze 2026-12-09 00:44: the walletless demo plays the water rules — fplots.mjs WATER_RULES,
@@ -34,6 +36,7 @@ const ECON_OPT = ECON_LEVERS ? { economy: { levers: ECON_LEVERS } } : {};
 //  its save is kept apart — WORLD_ID — so a game is never replayed under the other rules)
 const WATER_ON = new URL(globalThis.location.href).searchParams.get('water') !== 'off';
 const createLive = opts => makeLive({ ...opts, wall: CLOCK.wall, ...(NO_KEYS ? { keyless: true } : {}) });
+// </world-rules>
 
 const realFetch = globalThis.fetch.bind(globalThis);
 const page = new URL(globalThis.location.href);
@@ -43,7 +46,9 @@ const log = { requests: [], blocked: [], errors: [] };
 // (path-map-changes, owner r0ze 2026-12-08 07:02: each win path's lasting map change — screens/demomapchanges.mjs.
 //  pmc-enable, owner r0ze 2026-12-08 10:07: ON by default, the highway at 1.5x. `?mapchanges=0` turns it off for a
 //  comparison; such a page keeps its own save — WORLD_ID below — so a save never replays in the other world.)
+// <world-rules>
 const MAP_CHANGES = page.searchParams.get('mapchanges') !== '0';
+// </world-rules>
 // (solo-war-p1, owner r0ze 2026-12-12 18:03, wylls-solo-mvp-handoff.md PR 1: `?war=1` plays the WAR mode — a 75-turn match with
 //  the five win paths compressed (screens/demowar.mjs), no bandit camps, no travelers, no castle waves. Its save is kept apart
 //  — SAVE_WORLD ':war' —: a war save never replays in the classic world, nor a classic save in the war (war-save-split: each
@@ -84,7 +89,9 @@ const SAVE_WORLD = WORLD_ID + (WAR ? ':war' : '') + (WAR_RULES ? `:${JSON.string
 /** (solo-war-p1) The war's world options (none in the classic world): the five paths compressed, no camps, no travelers, its seed. */
 /** (war-save-split) This page's save: the war's or the classic world's, each under its own key. */
 const KEY = slotKey(SLOT);
+// <world-rules>
 const WAR_OPT = WAR ? { war: WAR_RULES ?? true, camps: false, travelers: false, seed: MODE.seed } : {};
+// </world-rules>
 /**
  * The page's own `ps-` keys a fresh world keeps: the language, and the UI sound's mute (`ps-ffx:v1`, fx/audio.mjs
  * MUTE_KEY: r0ze 2026-11-30 17:17 Q-BGM-3, the mute is the player's choice on this device, not the world's). Every
@@ -125,11 +132,13 @@ const WAS = (() => {
 const PLAYED = WAS !== null && (() => { try { return JSON.parse(LS.getItem(KEY)).events.some(e => e?.k === 'post'); } catch { return true; } })();
 /** What happened to the save at this load: 'none' | 'resume' | 'old' | 'replaced' (another war that was played, WAS) | 'corrupt' | 'failed' (a replay that differed) | 'unavailable'. */
 let RESTORE = WAS !== null ? (PLAYED ? 'replaced' : 'none') : FOUND.status;
+/** This load was the page's own: it went to the newer War of another tab (followPlayer below). */
+let FROM_TAB = false;
 /** (war-save-split) What the page is told with 'replaced': the seed that was, and this war's. */
 const SWAP = RESTORE === 'replaced' ? { was: WAS, seed: MODE.seed } : {};
 try {
   const note = LS?.getItem(NOTE_KEY);
-  if (note !== null && note !== undefined) { LS.removeItem(NOTE_KEY); if (RESTORE === 'none' && ['old', 'corrupt', 'failed'].includes(note)) RESTORE = note; }
+  if (note !== null && note !== undefined) { LS.removeItem(NOTE_KEY); if (RESTORE === 'none' && ['old', 'corrupt', 'failed'].includes(note)) RESTORE = note; else if (RESTORE === 'resume' && note === 'tab') FROM_TAB = true; }
   if (FOUND.status === 'resume') {
     const asked = page.searchParams.get('lang');
     if (asked === 'ja' || asked === 'en') LS.setItem('ps-lang', asked);
@@ -138,7 +147,9 @@ try {
     freshStorage();
   }
 } catch (e) { log.errors.push(`storage: ${e?.message ?? e}`); }
-const SAVER = createRecorder({ storage: LS, worldId: SAVE_WORLD, clock: CLOCK, from: FOUND.status === 'resume' ? FOUND.save : null, key: KEY });
+const atFront = () => globalThis.document?.visibilityState !== 'hidden';
+const SAVER = createRecorder({ storage: LS, worldId: SAVE_WORLD, clock: CLOCK, from: FOUND.status === 'resume' ? FOUND.save : null, key: KEY, front: atFront(),
+  game: (FOUND.status === 'resume' && FOUND.save.game) || Math.random().toString(36).slice(2, 10) });   // (a save of before the marks gets one)
 // (online-match) A room's page (?room=, the War): no save of its own (the room creator's list of orders is the match; a
 // reload asks the room for it again), and its clock stands pinned at 0 until the match starts — then the room creator's
 // clock runs it (matchplay.mjs). Its storage is a memory copy (onlinestore.mjs): the solo war's save is never touched.
@@ -174,8 +185,8 @@ globalThis.document?.addEventListener('click', e => {
   if (b.getAttribute('data-demo-reset') === 'now' || globalThis.confirm(b.getAttribute('data-confirm') || 'Start over?')) startOver();
   resetBy = null;
 });
-globalThis.addEventListener?.('pagehide', () => SAVER.write());
-globalThis.document?.addEventListener('visibilitychange', () => { if (globalThis.document.visibilityState === 'hidden') SAVER.write(); });
+// (lane6, verify 2026-12-28) The player is back at a tab whose War was played on in another: it loads itself again, shows that one, and says so once
+followPlayer(SAVER, () => { try { LS?.setItem(NOTE_KEY, 'tab'); } catch { /* without a word, then */ } globalThis.location.reload(); });
 
 // ------------------------------------------------------------------ the browser's Ed25519 (Q-WD-8): the page signs with it
 // (session.mjs `preflight`'s test, without its text tables in the world bundle: a secure page, and a WebCrypto that
@@ -192,6 +203,7 @@ const CRYPTO = cryptoCheck();
 
 // ------------------------------------------------------------------ the world (made at the page's first read)
 let made = null;
+// <world-rules>
 function world() {
   made ??= (async () => {
     await initKernel(new URL('wasm/frontier.wasm', import.meta.url).href, realFetch);
@@ -207,6 +219,7 @@ function world() {
   })();
   return made;
 }
+// </world-rules>
 
 const json = (status, body) => ({ status, body });
 // what screens/server.mjs answers when the live world does not (the still fixture's files)
@@ -239,10 +252,12 @@ const ready = () => (readyP ??= CRYPTO.then(c => {
   // (without Ed25519 nothing can be joined or replayed: the save is left as it is and nothing is written)
   NO_KEYS = c !== 'ok';
   if (NO_KEYS) SAVER.disable(c);
+  // (written at once: a tab this War is still open in sees that another page has it now, and writes nothing over it)
+  else if (FOUND.status === 'resume') SAVER.write();
   return world();
 }).then(async x => {
   if (FOUND.status !== 'resume' || NO_KEYS || ONLINE) return x;
-  try { await replay(x.live, FOUND.save, CLOCK); } catch (e) {
+  try { AGAIN = await replay(x.live, FOUND.save, CLOCK); } catch (e) {
     log.errors.push(`save: ${e?.message ?? e}`);
     startOver('failed');
     return new Promise(() => {});   // the page is reloading
@@ -290,6 +305,7 @@ async function serve(method, url, bodyText) {
   if (path.startsWith('/coop/')) return json(404, { code: 'NotFound' });
   const { v, live } = await ready();
   SAVER.tick(live.turn());
+  if (!SAVER.state().on || FROM_TAB) globalThis.dispatchEvent?.(new Event('wylls:unsaved'));   // (page-app.mjs: said once, in words)
   if (path.startsWith('/h/')) {
     if (path === '/h/season') SAVER.seen(live);
     const r = live.herald(path, url) ?? stillHerald(v, path, url);
@@ -299,8 +315,10 @@ async function serve(method, url, bodyText) {
   if (method === 'POST') { try { body = JSON.parse(bodyText || '{}'); } catch { body = null; } }
   // (a POST is an input of the world: saved with its clock reading, the clock held for the whole of it)
   if (method === 'POST') return (await SAVER.post(method, path, bodyText ?? null, () => live.relay(method, path, body))) ?? stillRelay(v, path, method);
-  return (await live.relay(method, path, body)) ?? stillRelay(v, path, method);
+  return (await live.relay(method, asked(path), body)) ?? stillRelay(v, path, method);
 }
+/** What the page asks after: an order it was given a signature for before the reload has another one now (save.mjs replay). */
+const asked = path => path.replace(/(\/gw\/f\/tx\/)(\w+)$/, (_, at, s) => at + (AGAIN?.get(s) ?? s));
 
 function toResponse(r) {
   const headers = { 'Cache-Control': 'no-store' };
@@ -343,7 +361,7 @@ globalThis.fetch = async function demoFetch(input, init = {}) {
 // (online: a room's page only — the lockstep clock and the POST gate for matchplay.mjs; null on every solo page)
 globalThis.__wyllsDemo = Object.freeze({ log, world: () => ready().then(x => x.live), config: DEMO, modules: {}, skip: ms => CLOCK.skip(ms),
   online: ONLINE ? Object.freeze({ room: ONLINE, wall: () => CLOCK.wall(), pin: w => CLOCK.pin(w), unpin: () => CLOCK.unpin(), pinned: () => CLOCK.pinned,
-    hold: () => CLOCK.freeze(), thaw: () => CLOCK.thaw(), gate: fn => { if (typeof fn === 'function' && !ONLINE_GATE) ONLINE_GATE = fn; }, json }) : null, save: () => ({ ...SAVER.state(), restore: RESTORE, ...SWAP, key: KEY, world: SAVE_WORLD }),
+    hold: () => CLOCK.freeze(), thaw: () => CLOCK.thaw(), gate: fn => { if (typeof fn === 'function' && !ONLINE_GATE) ONLINE_GATE = fn; }, json }) : null, save: () => ({ ...SAVER.state(), restore: RESTORE, ...(FROM_TAB ? { tab: true } : {}), ...SWAP, key: KEY, world: SAVE_WORLD }),
   section: Object.freeze({ get: name => SAVER.section(name), set: (name, value) => SAVER.setSection(name, value) }), war: WAR,
   // (solo-war-p6: the war's seed and where it came from — warmode.mjs —, the build's default mode, and the save's inputs as
   //  saved — every event, a copy — for the result's number, warhash.mjs; nothing is sent anywhere)

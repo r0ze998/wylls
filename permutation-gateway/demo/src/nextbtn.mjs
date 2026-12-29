@@ -17,6 +17,10 @@
 // low)". The same suggestion does not stand for good either (standDown), and a press first puts away the card or the unsent
 // march that lies over what it opens. r0ze's order of the groups is unchanged.
 //
+// SCIENCE IN THE WAR (r0ze 2026-12-29) is won on a castle: who has announced it must hold its own for ten turns. The urgent step
+// about it is a march there, against a rival's or to guard the player's own: the order card opens with that castle as its
+// destination, still unsent. No step of this button sends away the hosts that guard the player's castle in those turns.
+//
 // Nothing here is a new rule or a new world input. It reads what the page already shows and REUSES the page's own openers:
 //   - the app's one prompt (the top bar's guide step, #attn-pill — app.mjs nextNow / hud.mjs nextThing) and its to-do items
 //     (hud.mjs attentionItems, pressed as the to-do list's rows are: data-act="attn-go");
@@ -36,17 +40,18 @@
 // no list). Taken: Unciv's shape — an ordered list of (condition, label, action) read every refresh, the first one shown —
 // with Civ's "N more" and a list on a long press. Not taken: the end-turn press itself — turns here pass by themselves.
 import { pactCardModel, pactsEndIn, TEXT as PACT_TEXT } from './warpact-hud.mjs';
-import { threatRows } from './warvisuals.mjs';
+import { threatRows, lateToWin } from './warvisuals.mjs';
+import { outOfReach } from '../../screens/demowar.mjs';
 import { pinOf } from './guesspin.mjs';
 import { pathFxChunk } from './pathfx-load.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const int = Number.isInteger;
 
-/** The groups, in r0ze's order (a step's `kind`). */
+/** The groups, in r0ze's order (a step's `kind`; one step stands apart from it: `guard:watch`, before the guide, while the player's own win by science runs). */
 export const ORDER = Object.freeze(['pick', 'urgent', 'guide', 'village', 'march', 'todo', 'path', 'pact', 'pin', 'watch', 'result']);
 /** The urgent ones, in r0ze's order (a step's `sub`). */
-export const URGENT = Object.freeze(['offer', 'extend', 'vote', 'betrayed', 'threat', 'incoming']);
+export const URGENT = Object.freeze(['offer', 'extend', 'vote', 'betrayed', 'guard', 'threat', 'incoming']);
 /** The to-do kinds (hud.mjs attentionItems) and the group each is shown in. */
 /** What each to-do kind asks the player to order (canAsk; a kind not named here is not an order). */
 export const ITEM_ASKS = Object.freeze({ build: 'build', muster: 'muster', full: 'spend', idle: 'march', draft: 'march' });
@@ -65,6 +70,8 @@ export const TRAIN_FROM = 200;
 export const COMPACT_W = 72;
 /** A long press (ms). */
 export const LONG_PRESS_MS = 500;
+/** So many looks (four a second) the button waits behind a card just put away for what came of its order (startNextButton). */
+export const HELD_LOOKS = 8;
 
 /**
  * The page's actions (data-act) a press of this button may run: each OPENS something (a drawer, a card, a list, the march
@@ -75,7 +82,9 @@ export const LONG_PRESS_MS = 500;
 export const OPENERS = Object.freeze(['attn-go', 'join-open', 'guide-open', 'ob-go', 'tab', 'practice-open', 'report-open', 'explore-open', 'compose',
   // (lane6: the village with its building cards — never with an `item`, which would build — and with its troops' card; the
   //  unsent march put away, as its own Cancel does, and its card opened again: all four send nothing)
-  'village-build', 'next-army', 'compose-close', 'sel-open']);
+  'village-build', 'next-army', 'compose-close', 'sel-open',
+  // (… and the destination of the march in that card, as the goal card's "March here" sets it)
+  'dest-quick']);
 /** What a step's `open.do` may be: every one opens or focuses; none presses a control that sends. */
 export const OPEN_DO = Object.freeze(['join', 'act', 'attn', 'focus', 'pact', 'pin', 'path', 'home', 'result']);
 /** The only controls a step may PRESS on the page (besides OPENERS): toggles that show a choice. */
@@ -90,6 +99,9 @@ export const NEXT_TEXT = {
   en: {
     pick: 'Pick a nation', found: 'Found your village', founding: 'Your village is being founded',
     betrayed: n => `${n} betrayed you`, threat: (n, p) => `${n} is close to winning (${p})`,
+    stop: (n, p) => `Stop ${n}: ${{ science: 'march on its castle', territory: 'take a castle from it', exploration: 'march on the marker' }[p]}`,
+    gather: (lost, k) => (lost ? 'Raise troops to retake your castle' : `Get troops to your castle${k > 0 ? ` (${k} turn${k === 1 ? '' : 's'} left)` : ''}`),
+    guard: (lost, k) => (lost ? 'Take your flag castle back' : `Guard your flag castle${k > 0 ? ` (${k} turn${k === 1 ? '' : 's'} left)` : ''}`),
     vote: k => (k > 0 ? `Exile vote in ${k} turn${k === 1 ? '' : 's'}` : 'Exile vote now'),
     // (lane6, playtest 2026-12-27: an offer is gone after three turns — the button turned into another thing under the press.
     // An ally's joint attack is named without the ally: with it "Borealis" and "Dunmar" took a third line on a phone; the strip the press opens names it)
@@ -105,6 +117,9 @@ export const NEXT_TEXT = {
   ja: {
     pick: '国を選ぶ', found: '村を置く', founding: '村をつくっています',
     betrayed: n => `${n}が裏切りました`, threat: (n, p) => `${n}が勝利目前（${p}）`,
+    stop: (n, p) => `${n}を止める：${{ science: '旗の城へ進軍', territory: '城を取り返す', exploration: '未踏の印へ進軍' }[p]}`,
+    gather: (lost, k) => `兵を集めて旗の城を${lost ? '取り返す' : `守る${k > 0 ? `（あと${k}ターン）` : ''}`}`,
+    guard: (lost, k) => (lost ? '旗の城を取り返す' : `旗の城を守る${k > 0 ? `（あと${k}ターン）` : ''}`),
     vote: k => (k > 0 ? `追放投票まであと${k}ターン` : '追放投票'),
     offer: (n, kind, k) => `${{ ally: `${n}と同盟`, truce: `${n}と停戦` }[kind] ?? '共同攻撃'}？（あと${k}ターン）`,
     pact: n => `${n}と同盟する？`, pin: (n, k) => `${n}の君主を推理${k > 1 ? `（あと${k}国）` : ''}`,
@@ -153,12 +168,12 @@ export function canAsk(a, ask, host = null) {
     default: return true;
   }
 }
-/** The guide's step when its order would be refused now: `{ask, host}`; else null. Pure. */
+/** The guide's step when its order would be refused now, or would send away a host that guards the player's castle (`atCastle`): `{ask, host}`; else null. Pure. */
 export function passedGuide(page) {
   const guide = page?.guide;
   if (!guide?.act) return null;
   const ask = guideAsks(guide, page.guideKind ?? null), host = guide.act === 'compose' && guide.data?.host !== undefined ? String(guide.data.host) : null;
-  return canAsk(page.advice ?? null, ask, host) ? null : { ask, host };
+  return canAsk(page.advice ?? null, ask, host) && !(page.atCastle ?? []).includes(host) ? null : { ask, host };
 }
 /** Whether the button passes the guide's step over — only in a match under way: before it and after it the page's own prompt stands. Pure. */
 export const guideStoodDown = (g, page) => !!page?.joined && int(g?.posted) && !g.result && passedGuide(page) !== null;
@@ -197,6 +212,11 @@ export function waitLine(a, passed = null) {
  *   guideKind   what the guide's "show me" opens now (hud/guide.mjs guideTarget `kind`), or null
  *   draftHost   the host of the march being written (FS.compose), or null
  *   counter     the nation the goal card's "against …" button can buy a council vote against now, or null
+ *   hosts       while a win by science stands announced: the player's own hosts `[{id, p, q, tile, unit, troops}]` (hud/subject.mjs ownHosts)
+ *   atCastle    … and while the announcement is the player's: those of them on its own flag castle (their ids)
+ *   there       … the troops in that castle, as the goal card tells them (goalhud.mjs castleGuard), or null: not read (then those of `atCastle`)
+ *   coming      … and whether another of its hosts is on the way there
+ *   arrive(h, to)  the turn one of them would arrive at a place if it left now (marchtime.mjs arrivalsOf): Infinity, no march reaches it; null, not told yet
  * → `[{id, kind, sub?, label: {en, ja}, target: {camera?, card?}, open: {do, …}}]`. `open` says what a press does; every
  * `do` is in OPEN_DO (opens or focuses — never sends).
  */
@@ -224,7 +244,14 @@ export function nextSteps(g, page = {}) {
   //  the map" and names none — on 27 of 75 turns the scripted player had nothing to press there. The step opens the order card
   //  itself, as the guide's "Choose land to march to" does: the strongest host that can leave in hand, the castles and camps near
   //  it by name. The card brings the host's land into view, so no camera is asked for)
-  const ready = x => (a?.march.ok && a.march.host !== null ? { ...item(x), target: { card: 'march' }, open: { do: 'act', act: 'compose', data: { host: String(a.march.host), stay: 'map' } } } : item(x));
+  // (r0ze 2026-12-29: … and, while the player's own announcement stands, not one of those that guard its castle)
+  const said = g.science?.announced ?? [], own = said.find(x => x.nation === me) ?? null, guards = new Set(own ? (page.atCastle ?? []).map(String) : []);
+  const rows = new Map((page.hosts ?? []).map(h => [String(h.id), h])), troops = id => rows.get(id)?.troops ?? 0;
+  const free = !a ? [] : [...new Set([...(a.march.ok && a.march.host !== null ? [String(a.march.host)] : []), ...Object.keys(a.hosts ?? {}).filter(id => a.hosts[id].ok).sort((x, y) => troops(y) - troops(x))])].filter(id => !guards.has(id));
+  const lead = free[0] ?? null;
+  /** The turn host `id` would arrive at `to`; what cannot be told is never (a page that tells nothing at all, a test's: three turns, as far as the nearest castle). */
+  const comes = (id, to) => (!page.arrive ? bell + 3 : (rows.has(id) ? page.arrive(rows.get(id), to) : null) ?? Infinity);
+  const ready = x => (lead !== null ? { ...item(x), target: { card: 'march' }, open: { do: 'act', act: 'compose', data: { host: String(lead), stay: 'map' } } } : item(x));
   // (… and the march being written opens at its card: the to-do item's own press went to the Marches tab, where "Continue the
   //  order" had to be pressed too — 14 times in that match)
   const unsent = x => ({ ...item(x), open: { do: 'act', act: 'sel-open', data: {} } });
@@ -233,9 +260,11 @@ export function nextSteps(g, page = {}) {
   if (rec && int(me)) {
     // (verify 2026-12-28: an open offer ends with every pact on turn 60 — on turns 58 and 59 the button still said "3 turns left")
     const end = pactsEndIn(rec, bell) ?? Infinity;
-    for (const o of (rec.offers ?? []).filter(x => x.to === me)) add('urgent', { id: `offer:${o.id}`, sub: 'offer', nation: o.from, label: both(l => (int(o.left) ? words(l).offer(name(o.from), o.kind, Math.min(o.left, end)) : PACT_TEXT[l].offerIn(name(o.from), o.kind))), target: { camera: seatOf(g, o.from), card: 'strip' }, open: { do: 'focus', sel: `#demo-goal [data-wp="accept"][data-wp-offer="${o.id}"]` } });
+    // (r0ze 2026-12-29: who has announced science takes no pact any more; what stands ends with that turn)
+    const open = n => !own && !said.some(x => x.nation === n);
+    for (const o of (rec.offers ?? []).filter(x => x.to === me && open(x.from))) add('urgent', { id: `offer:${o.id}`, sub: 'offer', nation: o.from, label: both(l => (int(o.left) ? words(l).offer(name(o.from), o.kind, Math.min(o.left, end)) : PACT_TEXT[l].offerIn(name(o.from), o.kind))), target: { camera: seatOf(g, o.from), card: 'strip' }, open: { do: 'focus', sel: `#demo-goal [data-wp="accept"][data-wp-offer="${o.id}"]` } });
     // (as the strip asks it: stripRowHtml's "Extend?" line)
-    for (const p of (rec.pacts ?? []).filter(x => (x.a === me || x.b === me) && x.kind === 'ally' && x.left <= (rec.rules?.extendAsk ?? 3) && !(x.extend ?? []).includes(me) && x.end - (rec.posted ?? 0) < rec.lastBell)) {
+    for (const p of (rec.pacts ?? []).filter(x => (x.a === me || x.b === me) && x.kind === 'ally' && x.left <= (rec.rules?.extendAsk ?? 3) && !(x.extend ?? []).includes(me) && x.end - (rec.posted ?? 0) < rec.lastBell && open(x.a === me ? x.b : x.a))) {
       const n = p.a === me ? p.b : p.a;
       add('urgent', { id: `extend:${p.id}`, sub: 'extend', nation: n, label: both(l => PACT_TEXT[l].extendAsk(name(n), p.left)), target: { camera: seatOf(g, n), card: 'strip' }, open: { do: 'focus', sel: `#demo-goal [data-wp="extend"][data-wp-pact="${p.id}"]` } });
     }
@@ -253,6 +282,25 @@ export function nextSteps(g, page = {}) {
     }
   }
   const threats = (() => { try { return threatRows(g); } catch { return []; } })();
+  // (r0ze 2026-12-29: science is announced — by the player, by a rival — and then won on a castle: the march there, the win that comes first before the others. Who has
+  //  announced stands alone and can ask nobody for help: against a rival about to win another way it marches too, on the marker or a castle that rival took.
+  //  An army that comes on the very turn of the win still stops it. Named is only a march with a turn to spare, the time it takes to
+  //  write the order: at the last moment the card that opened said an arrival one turn too late)
+  const end = int(g.posted) && int(g.war?.rules?.matchBells) ? g.posted + g.war.rules.matchBells : Infinity;
+  const lost = own?.from === null, late = !!own && lateToWin(g, (lost ? bell + own.hold : own.winAt) - bell), guard = own && seatOf(g, me) && !(late && outOfReach(g, me, 'science')) && (lost || own.winAt >= bell) ? { nation: me, win: lost ? bell + own.hold : own.winAt, by: lost ? end : Math.min(own.winAt, end), at: [seatOf(g, me)] } : null;
+  const toGo = late || !own ? null : own.winAt - bell, guardWords = both(l => words(l).guard(lost, toGo));
+  const takes = r => (r.path === 'exploration' ? [g.exploration?.marker] : r.path === 'territory' ? (g.castles ?? []).filter(c => c.holder === r.nation && c.nation !== r.nation) : []).filter(c => int(c?.p) && int(c.q) && int(c.tile)).map(c => ({ p: c.p, q: c.q, tile: c.tile }));
+  const marches = [
+    ...said.filter(x => x.nation !== me && int(x.winAt) && x.winAt >= bell && !lateToWin(g, x.winAt - bell) && seatOf(g, x.nation)).map(x => ({ nation: x.nation, path: 'science', win: x.winAt, by: x.winAt, at: [seatOf(g, x.nation)] })),
+    ...(own ? threats.filter(r => r.level === 'check' && !r.late && int(r.nation) && r.nation !== me && r.path !== 'science' && int(r.left)).map(r => ({ nation: r.nation, path: r.path, win: bell + r.left, by: bell + r.left, at: takes(r) })) : []),
+    ...(guard ? [guard] : [])].sort((x, y) => x.win - y.win || (x.nation === me) - (y.nation === me));
+  for (const x of marches) {
+    // (the strongest host that is there in time; of a rival's castles the one it is at first)
+    const go = free.map(id => ({ id, ...x.at.map(to => ({ to, turn: comes(id, to) })).sort((y, z) => y.turn - z.turn)[0] })).find(y => y.turn < x.by);
+    if (!go) continue;
+    add('urgent', { ...(x === guard ? { id: `guard:${lost ? 'lost' : 'held'}`, sub: 'guard', label: guardWords } : { id: `threat:${x.nation}:${x.path}`, sub: 'threat', label: both(l => words(l).stop(name(x.nation), x.path)) }),
+      nation: x.nation, target: { camera: go.to, card: 'march' }, open: { do: 'act', act: 'compose', data: { host: go.id, stay: 'map' }, dest: go.to } });
+  }
   const near = new Set();
   for (const r of threats) {
     if (r.nation === null || r.nation === me) continue;
@@ -267,11 +315,24 @@ export function nextSteps(g, page = {}) {
     if (!against && !canPact(r.nation, ['ally', 'joint'])) continue;
     add('urgent', { id: `threat:${r.nation}:${r.path}`, sub: 'threat', nation: r.nation, label: both(l => words(l).threat(name(r.nation), PATH_WORD[l][r.path] ?? r.path)), target: { camera: seatOf(g, r.nation), card: against ? 'goal' : 'pact' }, open: against ? { do: 'path', sel: `#demo-goal [data-dg="counter"][data-n="${r.nation}"]` } : { do: 'pact', nation: r.nation } });
   }
+  // (lane 5's matches, 2026-12-30: who has put everything into science has no host at all. The castle was taken, the village could train 800 men at
+  //  once, and the button said "Put up a building" to the end) troops for that castle, while the village can raise them and they would be there in
+  //  time: after a loss, and while fewer stand in it than the largest army that comes. Those being formed or on their way are waited for
+  const raise = (() => {
+    if (!guard || !a || !canAsk(a, 'troops') || out.some(s => s.sub === 'guard') || page.coming || Object.values(a.hosts ?? {}).some(h => h.why === 'forming')) return false;
+    const there = page.there ?? [...guards].reduce((n, id) => n + troops(id), 0), first = (page.arrive && page.home ? page.arrive({ ...page.home, unit: 0, holding: null }, guard.at[0]) : null) ?? bell + 3;
+    return there < (rec?.siege?.[1] ?? 0) && first + 1 < guard.by;
+  })();
+  if (raise) add('urgent', { id: `guard:${lost ? 'lost' : 'held'}:troops`, sub: 'guard', nation: me, label: both(l => words(l).gather(lost, toGo)), target: {}, open: { do: 'act', act: 'next-army', data: { holding: page.holding ?? 0 } } });
   for (const x of items.filter(y => ITEM_GROUP[y.kind] === 'urgent')) add('urgent', item(x));
 
   // (lane6: a march being written that can be sent comes first: its card stands open, and any other step would put it away)
   const written = items.find(x => x.kind === 'draft' && a && draft !== null);
   if (written) add('march', unsent(written));
+
+  // ---- (r0ze 2026-12-29) the player's own win by science runs and there is nothing to order for it: the castle is held, so many turns to go. Before the
+  //      guide and the village's to-dos: a building ordered in these turns does nothing for it
+  if (guard && !lost && !out.some(s => s.sub === 'guard')) add('watch', { id: 'guard:watch', sub: 'guard', label: guardWords, target: { camera: seatOf(g, me) }, open: { do: 'home' } });
 
   // ---- the guide's step (build / train / muster …: the app's own one prompt), then the to-do items by group
   const asks = guideAsks(page.guide, page.guideKind ?? null), passed = passedGuide(page);
@@ -284,13 +345,13 @@ export function nextSteps(g, page = {}) {
     const xs = items.filter(y => ITEM_GROUP[y.kind] === grp);
     // (the march group: a march being written first, then the hosts ready to march)
     if (grp === 'march') xs.sort((x, y) => (x.kind === 'draft' ? 0 : 1) - (y.kind === 'draft' ? 0 : 1));
-    for (const x of xs) if (x !== written) add(grp, x.kind === 'idle' ? ready(x) : x.kind === 'draft' && draft !== null ? unsent(x) : item(x));
+    for (const x of xs) if (x !== written && !(x.kind === 'idle' && guards.size && lead === null)) add(grp, x.kind === 'idle' ? ready(x) : x.kind === 'draft' && draft !== null ? unsent(x) : item(x));
     // (lane6: the page's to-do items speak of an EMPTY building queue and of trained men only. A slot free beside a building
     //  under way, and stores that pay for a host, are an idle village too: they stood unused while the button led nowhere)
     if (grp === 'village' && a) {
       const has = ask => (asks === ask && !passed) || xs.some(x => ITEM_ASKS[x.kind] === ask);
       if (a.queue.free && canAsk(a, 'build') && !has('build')) add('village', { id: 'order:build', sub: 'slot', label: both(l => words(l).build), target: {}, open: { do: 'act', act: 'village-build', data: {} } });
-      if (a.train.ok && a.train.n >= TRAIN_FROM && !has('train') && !has('muster') && !(asks === 'troops' && !passed)) add('village', { id: 'order:train', sub: 'train', label: both(l => words(l).train(a.train.n)), target: {}, open: { do: 'act', act: 'next-army', data: { holding: page.holding ?? 0 } } });
+      if (a.train.ok && a.train.n >= TRAIN_FROM && !has('train') && !has('muster') && !raise && !(asks === 'troops' && !passed)) add('village', { id: 'order:train', sub: 'train', label: both(l => words(l).train(a.train.n)), target: {}, open: { do: 'act', act: 'next-army', data: { holding: page.holding ?? 0 } } });
     }
   }
 
@@ -344,8 +405,8 @@ export function secsToTurn(s) {
 /** The count of the OTHER things waiting (「ほか N」): every step but the first, without the "watch" line. */
 export const moreOf = steps => steps.slice(1).filter(s => s.kind !== 'watch').length;
 
-/** The steps that may stand first for as long as they last: the start, the end, the wait, and what has its own last turn (an offer, a vote, an attack on the village). */
-const STANDS = s => ['pick', 'result', 'watch'].includes(s.kind) || ['offer', 'extend', 'vote', 'incoming'].includes(s.sub);
+/** The steps that may stand first for as long as they last: the start, the end, the wait, and what has its own last turn (an offer, a vote, an attack on the village, the hold of the player's castle). */
+const STANDS = s => ['pick', 'result', 'watch'].includes(s.kind) || ['offer', 'extend', 'vote', 'incoming'].includes(s.sub) || /^guard:held/.test(s.id);
 /**
  * No suggestion stands for good (lane6, playtest 2026-12-26: 131 times in 24 matches the same one was first for 5 turns
  * and more, 61 of them without one order that the game took): one that was first on STAND_TURNS turns running and was not followed goes behind the others for REST_TURNS turns,
@@ -471,6 +532,10 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   let adviceOf = null, adviceNow = null, ordersNow = 0, asked = null, guidePassed = false;
   pathFxChunk().then(x => { adviceOf = x.adviceOf; }, () => { /* no chunk: no advice */ });
   const mem = { id: null, from: 0, back: {} };
+  // (lane6, verify 2026-12-28: the words of the step just done stood for a second and more — from behind a card the button came back with those of its last poll, on a
+  //  wide screen it kept them —, and a press on them opened the next step's card) What the words are made from, as of the last look: the page's own line, its last
+  //  reading of the village and of the marches (new lists each time); how many orders the world had taken by then; how often the button was held back (remeasure)
+  let world = null, readAt = [], ordersRead = 0, held = 0;
 
   const q = sel => { try { return doc.querySelector(sel); } catch { return null; } };
   const shown = el => !!el && el.getClientRects().length > 0 && !el.closest('[hidden]');
@@ -498,8 +563,14 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
     let guideKind = null;
     try { guideKind = guide && deps.guideTarget ? deps.guideTarget(fs)?.kind ?? null : null; } catch { guideKind = null; }
     const against = q('#demo-goal button[data-dg="counter"]:not([disabled])'), hi = Number(fs?.activeHolding);
+    const said = g?.science?.announced ?? [], c = said.some(x => x.nation === g.player) ? seatOf(g, g.player) : null;
+    let hosts = [], there = null;
+    try { hosts = said.length && fs && deps.hosts ? deps.hosts(fs) : []; } catch { hosts = []; }
+    try { there = c && fs && deps.guard ? deps.guard(fs, g) : null; } catch { there = null; }
+    const atCastle = c ? hosts.filter(h => h.p === c.p && h.q === c.q && h.tile === c.tile).map(h => String(h.id)) : [];
+    const coming = !!c && (fs?.marches ?? []).some(m => m.dest?.p === c.p && m.dest.q === c.q && m.dest.tile === c.tile);
     const h0 = fs?.holdings?.[0], home = h0 && int(h0.p) && int(h0.q) ? { p: h0.p, q: h0.q, ...(int(h0.tile) ? { tile: h0.tile } : {}) } : null;
-    return { advice: adviceNow, guideKind, draftHost: fs?.compose && !fs.compose.sending && fs.compose.host?.id !== undefined ? String(fs.compose.host.id) : null, counter: against ? Number(against.dataset.n) : null, holding: int(hi) && fs?.holdings?.[hi] ? hi : 0, home, joined, joinReady: shown(go), joinText: shown(go) ? (go.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 40) : '', guide, items, paths, guess: wr?.guess?.() ?? null, secsLeft, name };
+    return { advice: adviceNow, hosts, atCastle, there, coming, arrive: deps.arrive ?? null, guideKind, draftHost: fs?.compose && !fs.compose.sending && fs.compose.host?.id !== undefined ? String(fs.compose.host.id) : null, counter: against ? Number(against.dataset.n) : null, holding: int(hi) && fs?.holdings?.[hi] ? hi : 0, home, joined, joinReady: shown(go), joinText: shown(go) ? (go.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 40) : '', guide, items, paths, guess: wr?.guess?.() ?? null, secsLeft, name };
   }
 
   /** What the button never covers (beside the village sheet, read on its own). */
@@ -543,11 +614,15 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
     if (up) { list.style.top = ''; list.style.bottom = `${Math.round(H - r.top + 6)}px`; } else { list.style.bottom = ''; list.style.top = `${Math.round(r.bottom + 6)}px`; }
   }
 
+  const reading = () => { const fs = FS(); return [q('#attn-pill')?.dataset.key, fs?.holdings, fs?.marches]; }, behind = () => reading().some((x, i) => x !== readAt[i]);
+  /** The world has taken an order, and the page has not read yet what came of it. */
+  const unread = () => takenOrders(world?.orders) > ordersRead;
+
   function render() {
     const l = L(), resultUp = shown(q('#demo-result'));
     const s = steps[0];
-    // (never over the result screen: while it stands, the button waits behind it)
-    btn.hidden = !s || resultUp;
+    // (never over the result screen: while it stands, the button waits behind it; nor back from behind a card with the words of the order just given)
+    btn.hidden = !s || resultUp || (btn.hidden && held < HELD_LOOKS && unread());
     if (!s) return;
     if (guidePassed !== (btn.dataset.nbGuide === 'passed')) { if (guidePassed) btn.dataset.nbGuide = 'passed'; else delete btn.dataset.nbGuide; }
     const k = moreOf(steps), next = `${l}|${k}|${buttonHtml(steps, l)}`;
@@ -573,9 +648,12 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
       g = live?.goal ? live.goal() : null;
       summaryNow = live?.summary ? live.summary() : null;
       adviceNow = live?.advice && adviceOf ? live.advice(adviceOf) : null;
-      ordersNow = takenOrders(live?.orders);
+      ordersNow = takenOrders(live?.orders); world = live ?? null;
     } catch { /* the world is not made yet (or is reloading): the next poll */ }
     if (g && !g.war) { btn.hidden = true; return; }
+    const read = reading();
+    if (read[1] !== readAt[1] || read[2] !== readAt[2]) ordersRead = ordersNow;
+    readAt = read;
     try {
       const page = snapshot(), turn = g?.turn ?? 0, followed = asked !== null && asked.id === mem.id && ordersNow > asked.orders;
       if (followed) asked = null;
@@ -680,7 +758,8 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
       case 'act':
         act(o.act, o.data);
         // (the order card without a destination: the places near the host by name are what there is to choose)
-        if (o.act === 'compose' || o.act === 'sel-open') focusSoon('#panel .quick-dest button', false);
+        if (o.dest) { if (String(FS()?.compose?.host?.id) === o.data.host) act('dest-quick', o.dest); }
+        else if (o.act === 'compose' || o.act === 'sel-open') focusSoon('#panel .quick-dest button', false);
         return;
       case 'attn': {
         // (the item as it is NOW: the to-do list may have moved since the last poll)
@@ -771,12 +850,26 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   // (the sheet, the strip and the drawers move between polls: the place is measured again four times a second — rect reads only)
   // (lane6: "Order not sent" is over the moment the page sends it — the words do not stand until the next poll)
   const draftGone = () => steps[0]?.sub === 'draft' && (!FS()?.compose || !!FS().compose.sending);
-  const remeasure = () => { if (draftGone()) poll(); watchSizes(); if (steps.length && !shown(q('#demo-result'))) { const was = btn.hidden; btn.hidden = false; place(); if (!away && was) btn.hidden = false; } };
+  // (… and nothing else stands longer than a quarter second after the page has read it. Back from behind a card the button is drawn anew before it is shown)
+  const remeasure = () => {
+    if (draftGone() || behind()) poll();
+    watchSizes();
+    if (!steps.length || shown(q('#demo-result'))) return;
+    const was = btn.hidden;
+    btn.hidden = false; place();
+    if (!was) { held = 0; return; }
+    if (away) return;
+    btn.hidden = true; if (unread()) held++;
+    poll();
+  };
   // (verify-war-next-button: the sheet and the strip also GROW by themselves — a notice line at a turn change; a size change is
   //  measured before the next paint, so the button is never drawn over them for the rest of a quarter second)
   const sized = new WeakSet(), ro = win.ResizeObserver ? new win.ResizeObserver(() => remeasure()) : null;
   function watchSizes() { if (ro) for (const sel of ['#hand', '#demo-goal']) { const el = q(sel); if (el && !sized.has(el)) { sized.add(el); ro.observe(el); } } }
   setInterval(remeasure, 250);
+  // (the page's own line and the button change their words in the same frame: a press on the line's old words would open what the line says now)
+  const line = q('#attn-pill');
+  if (line && win.MutationObserver) new win.MutationObserver(() => { if (behind()) poll(); }).observe(line, { attributes: true, attributeFilter: ['data-key'] });
 
   const hooks = { steps: () => steps.map(s => ({ ...s })), press: i => run(steps[i ?? 0]), poll, list: () => openList() };
   globalThis.__wyllsNext = hooks;

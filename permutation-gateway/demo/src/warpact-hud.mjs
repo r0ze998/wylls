@@ -83,6 +83,8 @@ export const TEXT = {
       expire: n => `The pact with ${n} ran out`, extend: (n, x) => `Alliance with ${n} extended${x?.share ? ` (share stays ${x.share}%)` : ''}`,
       // (lane6: why an alliance was not extended; an OFFER nobody answered is not a pact that ran out)
       endTheirs: n => `The alliance with ${n} has ended: ${n} did not say yes to extending it`, endMine: n => `The alliance with ${n} has ended: you did not say yes to extending it`,
+      // (r0ze 2026-12-29: who announces a win by science stands alone from then on)
+      aloneMine: n => `Your announcement ended the pact with ${n}`, aloneTheirs: n => `${n} announced its win by science: its pact with you has ended`,
       lapseMine: n => `${n} did not answer your offer`, lapseTheirs: n => `The offer from ${n} has run out`,
     },
     // (solo-war-p3) set phrases, speech bubbles, the exile vote
@@ -145,6 +147,7 @@ export const TEXT = {
       'joint-came': n => `${n}が共同攻撃に来ました`, 'joint-missed': n => `${n}は共同攻撃に来ませんでした`, 'last-bell': () => '最後の鐘：すべての協定が終わりました',
       expire: n => `${n}との協定が切れました`, extend: (n, x) => `${n}との同盟を延長${x?.share ? `（取り分は${x.share}%のまま）` : ''}`,
       endTheirs: n => `${n}との同盟が終わりました。${n}が延長に賛成しませんでした`, endMine: n => `${n}との同盟が終わりました。あなたが延長に賛成しませんでした`,
+      aloneMine: n => `科学を発表したので、${n}との協定は終わりました`, aloneTheirs: n => `${n}が科学を発表し、協定は終わりました`,
       lapseMine: n => `${n}は申し込みに答えませんでした`, lapseTheirs: n => `${n}の申し込みは期限が切れました`,
     },
     say: '話す', sayTo: n => `${n}に話す`, said: (n, w) => `${n}に「${w}」`, says: (n, w) => `${n}：「${w}」`,
@@ -248,9 +251,12 @@ export function pactsEndIn(rec, bell) {
 /**
  * (lane6, playtest problem 7) What the end of a pact or an offer (`x`: an 'expire' entry of the record's log) is called for
  * nation `me`: an offer nobody answered (`lapseMine` / `lapseTheirs`), an alliance only one side wanted to extend
- * (`endTheirs`: the other side did not say yes; `endMine`: the player did not), else 'expire'. Pure.
+ * (`endTheirs`: the other side did not say yes; `endMine`: the player did not), else 'expire'. `said`: the science announcements
+ * (g.science.announced) — a pact that ended on the turn of one ended with it (`aloneMine` / `aloneTheirs`), and an offer that did is no news (null). Pure.
  */
-export function endWord(log, x, me) {
+export function endWord(log, x, me, said = []) {
+  const alone = said.filter(a => (a.nation === x.a || a.nation === x.b) && (a.at + 1 === x.bell || (a.at === x.bell && a.nation !== me)));   // (a player's own press comes in the middle of a turn: its pacts end with that turn, and one that ended as the turn began had run out)
+  if (alone.length) return x.offer !== undefined && x.pact === undefined ? null : alone.some(a => a.nation === me) ? 'aloneMine' : 'aloneTheirs';
   if (x.offer !== undefined && x.pact === undefined) return x.a === me ? 'lapseMine' : 'lapseTheirs';
   const yes = new Set();
   for (const y of log ?? []) if (y.kind === 'extend' && y.pact === x.pact) { if (y.done) yes.clear(); else yes.add(y.a); }
@@ -297,19 +303,21 @@ export function stripRowHtml(g, { name = n => String(n), l = 'en', fill = [], si
   // (Pot PR 2: an alliance offer says its share; war-seat-row, owner Q-WSR-1 (c) 12-13 23:32: the proposer's record — rate and matches — stands only under its flag in the row above, so the line is one or two rows, not three)
   // (lane6, playtest 2026-12-27: an alliance taken on turn 58 was gone on turn 60) every pact ends then: said beside an offer that would run half its length or less
   const endIn = pactsEndIn(rec, bell), short = o => endIn !== null && endIn * 2 <= ((o.kind === 'ally' ? rec.rules?.allyBells : o.kind === 'truce' ? rec.rules?.truceBells : 0) ?? 0);
-  for (const o of rec.offers.filter(x => x.to === me)) lines.push(`<p class="wp-line" data-wp-offer="${o.id}"${o.kind === 'ally' && o.share ? ` data-wp-share="${o.share}"` : ''}>${esc(t.offerIn(name(o.from), o.kind, o.share))} <button type="button" data-wp="accept" data-wp-offer="${o.id}">${esc(t.accept)}</button> <button type="button" data-wp="decline" data-wp-offer="${o.id}">${esc(t.decline)}</button>${short(o) ? ` <span class="wp-need">${esc(t.allEnd(rec.lastBell, endIn))}</span>` : ''}</p>`);
-  for (const p of rec.pacts.filter(x => (x.a === me || x.b === me) && x.kind === 'ally' && x.left <= (rec.rules?.extendAsk ?? 3) && !(x.extend ?? []).includes(me) && x.end - (rec.posted ?? 0) < rec.lastBell)) {
+  // (r0ze 2026-12-29: an announcement of science — the player's or the other's — takes every answer and every question away; the pacts end with that turn)
+  const alone = x => (g.science?.announced ?? []).some(a => [x.from, x.to, x.a, x.b].includes(a.nation));
+  for (const o of rec.offers.filter(x => x.to === me && !alone(x))) lines.push(`<p class="wp-line" data-wp-offer="${o.id}"${o.kind === 'ally' && o.share ? ` data-wp-share="${o.share}"` : ''}>${esc(t.offerIn(name(o.from), o.kind, o.share))} <button type="button" data-wp="accept" data-wp-offer="${o.id}">${esc(t.accept)}</button> <button type="button" data-wp="decline" data-wp-offer="${o.id}">${esc(t.decline)}</button>${short(o) ? ` <span class="wp-need">${esc(t.allEnd(rec.lastBell, endIn))}</span>` : ''}</p>`);
+  for (const p of rec.pacts.filter(x => (x.a === me || x.b === me) && x.kind === 'ally' && x.left <= (rec.rules?.extendAsk ?? 3) && !(x.extend ?? []).includes(me) && x.end - (rec.posted ?? 0) < rec.lastBell && !alone(x))) {
     const n = p.a === me ? p.b : p.a;
     lines.push(`<p class="wp-line" data-wp-ask="${p.id}">${esc(t.extendAsk(name(n), p.left))} <button type="button" data-wp="extend" data-wp-pact="${p.id}">${esc(t.extend)}</button> <span class="wp-need">${esc(t.extendNeed(name(n), (p.extend ?? []).includes(n)))}</span></p>`);
   }
   // (lane6: the player's yes waits for the other side's — it was told as "extended"; an alliance that ends with every pact is
   //  not asked about, and nothing said why)
-  for (const p of rec.pacts.filter(x => (x.a === me || x.b === me) && x.kind === 'ally' && x.left <= (rec.rules?.extendAsk ?? 3))) {
+  for (const p of rec.pacts.filter(x => (x.a === me || x.b === me) && x.kind === 'ally' && x.left <= (rec.rules?.extendAsk ?? 3) && !alone(x))) {
     const n = p.a === me ? p.b : p.a;
     if ((p.extend ?? []).includes(me)) lines.push(`<p class="wp-line" role="status" data-wp-yes="${p.id}">${esc(t.extendWait(name(n), p.left))}</p>`);
     else if (Number.isInteger(rec.posted) && p.end - rec.posted >= rec.lastBell) lines.push(`<p class="wp-line" data-wp-last="${p.id}">${esc(t.endAll(name(n), p.left, rec.lastBell))}</p>`);
   }
-  for (const o of rec.offers.filter(x => x.from === me)) lines.push(`<p class="wp-line wp-wait">${esc(t.waiting(name(o.to), o.kind, o.share))}</p>`);
+  for (const o of rec.offers.filter(x => x.from === me && !alone(x))) lines.push(`<p class="wp-line wp-wait">${esc(t.waiting(name(o.to), o.kind, o.share))}</p>`);
   // (solo-war-p3: the T45 exile vote — two clicks: Vote, then a nation; the result for 3 turns after it)
   const ev = rec.exileVote;
   if (ev && Number.isInteger(ev.at)) {
@@ -325,9 +333,9 @@ export function stripRowHtml(g, { name = n => String(n), l = 'en', fill = [], si
   // (lane6: one side's yes is no extension — `done` is; and a nation that asks again while the end of its older offer is still news:
   //  "has run out" under its Accept and Decline read as the end of the offer that stands; playtest 2026-12-27: nor the end of an offer, or
   //  of a pact, beside the pact the two have made since)
-  const asksNow = n => rec.offers.some(o => o.from === n && o.to === me), oldNews = x => x.kind === 'expire' && (!!pactWith(x.a === me ? x.b : x.a) || (asksNow(x.a) && endWord(rec.log, x, me) === 'lapseTheirs'));
+  const ended = x => endWord(rec.log, x, me, g.science?.announced), asksNow = n => rec.offers.some(o => o.from === n && o.to === me), oldNews = x => x.kind === 'expire' && (!!pactWith(x.a === me ? x.b : x.a) || ended(x) === null || (asksNow(x.a) && ended(x) === 'lapseTheirs'));
   const recent = (rec.log ?? []).filter(x => bell - x.bell <= 2 && (x.a === me || x.b === me || x.kind === 'last-bell') && t.log[x.kind] && !(x.kind === 'decline' && x.a === me) && !(x.kind === 'extend' && !x.done) && !oldNews(x));
-  for (const x of recent.slice(-2)) { const other = x.a === me ? x.b : x.a, mine = x.kind === 'betray' && x.a === me, k = mine ? 'betrayMine' : x.kind === 'expire' ? endWord(rec.log, x, me) : x.kind, share = x.share ?? rec.pacts.find(p => p.id === x.pact)?.share ?? null; lines.push(`<p class="wp-line wp-news" data-wp-news="${esc(k)}"${share ? ` data-wp-share="${share}"` : ''}>${esc(t.log[k](other === null || other === undefined ? '' : name(other), { share }))}</p>`); }   // (Q-VSW4-1: the player's own betrayal stays in the strip once the card is put away)
+  for (const x of recent.slice(-2)) { const other = x.a === me ? x.b : x.a, mine = x.kind === 'betray' && x.a === me, k = mine ? 'betrayMine' : x.kind === 'expire' ? ended(x) : x.kind, share = x.share ?? rec.pacts.find(p => p.id === x.pact)?.share ?? null; lines.push(`<p class="wp-line wp-news" data-wp-news="${esc(k)}"${share ? ` data-wp-share="${share}"` : ''}>${esc(t.log[k](other === null || other === undefined ? '' : name(other), { share }))}</p>`); }   // (Q-VSW4-1: the player's own betrayal stays in the strip once the card is put away)
   // (war-seat-row, owner Q-VPOTS-1 (a) 12-13: the five masked seats on ONE row — a 5-column grid, no "Nations" word in
   //  sight (it is the row's name for a screen reader); two rows of seats pushed the offers and the vote under the card's edge)
   return `<div class="wp-row" data-wp-row="1" role="group" aria-label="${esc(t.nations)}">${flags}</div>${lines.join('')}`;

@@ -60,6 +60,12 @@ export const BROKEN_TURNS = 3;
 export const BLINK_LEFT = 3;
 
 // ------------------------------------------------------------------ the science part (the 'check' input)
+/** (r0ze 2026-12-29) The turns a nation that has announced its science must hold its own flag castle (the War); 0 where the last tech wins by itself. */
+const sciHold = g => Number(g?.science?.rules?.holdBells) || 0;
+/** The war's last turn (Infinity where a match has no length). */
+const lastTurn = g => (int(g?.posted) && int(g.war?.rules?.matchBells) ? g.posted + g.war.rules.matchBells : Infinity);
+/** Nation n's announcement as the world counts it (demoscience.mjs announcedOf: `{nation, at, from, held, hold, winAt}`), or null. */
+const announcedBy = (g, n) => (g?.science?.announced ?? []).find(a => a.nation === n) ?? null;
 /**
  * (Q-SW4-1 ★) The research share of each nation's next tech, the `sciPart` demopersona.mjs pathThreat asks for 'check'
  * (one tech short and its research over half): the player's own from its pledges (the record's `techs[].pledged / cost`,
@@ -68,7 +74,7 @@ export const BLINK_LEFT = 3;
  */
 export function sciParts(g) {
   const s = g?.science, out = Array(NATIONS).fill(null);
-  if (!s || !Array.isArray(s.known)) return out;
+  if (!s || !Array.isArray(s.known) || sciHold(g)) return out;   // (in the War the last tech only announces the win: half of it is no win about to come)
   const need = s.rules?.need ?? 3;
   for (let n = 0; n < NATIONS; n++) {
     const k = Number(s.known[n]) || 0;
@@ -88,13 +94,20 @@ export function sciParts(g) {
 }
 
 // ------------------------------------------------------------------ threats (the strip, the banners, the map pulses)
-/** demopersona.mjs threatsOf over record `g` at its own turn, with the page's science parts. → `[{nation, level, path, frac, paths}]`. */
-export const threatsNow = g => threatsOf(g, g?.turn ?? null, { sciPart: sciParts(g) });
+/**
+ * demopersona.mjs threatsOf over record `g` at its own turn, with the page's science parts. → `[{nation, level, path, frac, paths}]`.
+ * (r0ze 2026-12-29) A nation that has announced its science while another holds its castle is near a win, not about to win: no count runs.
+ */
+export const threatsNow = g => threatsOf(g, g?.turn ?? null, { sciPart: sciParts(g) }).map(t => {
+  if (announcedBy(g, t.nation)?.from !== null) return t;
+  const paths = t.paths.map(x => (x.path === 'science' && x.level === 'check' ? { ...x, level: 'near' } : x)), top = [...paths].sort((x, y) => rankOf(y.level) - rankOf(x.level) || y.frac - x.frac)[0];
+  return { ...t, paths, level: top.level, path: top.path, frac: top.frac };
+});
 
 /**
  * The turns left before nation `n` wins by `path`, when the record tells it: the castles' hold (progress reachAt), the
- * marker's hold (its end, from the turn it counts from: demoexplore.mjs countStart), the next council (nextSession − turn).
- * null otherwise (science, the great work).
+ * marker's hold (its end, from the turn it counts from: demoexplore.mjs countStart), the next council (nextSession − turn),
+ * an announced science's hold of the own castle (winAt). null otherwise (science before that, the great work).
  */
 export function turnsToWin(g, n, path) {
   if (!g || !int(g.turn)) return null;
@@ -110,6 +123,11 @@ export function turnsToWin(g, n, path) {
     const d = g.diplomacy;
     return d?.streak?.nation === n && int(d.nextSession) ? Math.max(0, d.nextSession - g.turn) : null;
   }
+  if (path === 'science') {
+    // (a count that would end after the war's last turn wins nothing: the one turn on which the war is over and its result not there yet it is late, not "awaiting the result")
+    const a = announcedBy(g, n);
+    return a && int(a.winAt) ? Math.max(a.winAt > lastTurn(g) ? 1 : 0, a.winAt - g.turn) : null;
+  }
   return null;
 }
 
@@ -123,8 +141,8 @@ export function turnsToWin(g, n, path) {
  * banner, the map's turns-left disc and the next-step button all read it, so they never disagree with the goal card.
  */
 export const lateToWin = (g, left) => pastWarTurns(left, worldLeft(g));   // (verify-pr796: the world's turn, demowar.mjs worldLeft)
-/** (lane6) The same for a level: one castle short of the need, the count to a win has not begun — a whole hold is still to come. */
-const lateAt = (g, path, level, left) => lateToWin(g, level === 'near' && path === 'territory' ? g?.rules?.holdBells ?? null : left);
+/** (lane6) The same for a level: one castle short of the need — or near a win by science in the War —, the count to a win has not begun: a whole hold is still to come. */
+const lateAt = (g, path, level, left) => lateToWin(g, level === 'near' && path === 'territory' ? g?.rules?.holdBells ?? null : level === 'near' && path === 'science' ? sciHold(g) || null : left);
 
 /**
  * (ai-stamp-words, owner r0ze 2026-12-16 22:00 Q-LCW-2 (a)) Whether an AI's "Stop the leader" stamp, said by nation
@@ -132,7 +150,7 @@ const lateAt = (g, path, level, left) => lateToWin(g, level === 'near' && path =
  * "the leader" is the top of the threat levels (screens/demopersona.mjs leaderOf: 'check' above 'near'), so the stamp is
  * late when at least one other nation is in 'check' on a path the war plays and EVERY such check cannot win this way
  * (lateToWin and outOfReach, the strip's own "‼ … · cannot win this way"). One check that fits, one that the final ranking may
- * still make the winner, or a check with no count (science, the great work: never late), keeps "Stop the leader". 'near' rows have no count and never decide it. false
+ * still make the winner, or a check with no count (the great work: never late), keeps "Stop the leader". 'near' rows have no count and never decide it. false
  * while nobody is in check (as it was) and outside the War. Pure.
  */
 export function stopLate(g, speaker, threats = null) {
@@ -154,7 +172,7 @@ export function stopLate(g, speaker, threats = null) {
  * The war strip's level of each path (pure): the nation highest on it — the higher level, then the larger frac, then the
  * lower nation — with its level, its progress words' numbers and the turns left. → `[{path, nation, level, frac, left,
  * late, out, you}]` (nation null while nobody is rising; `late`: in check, but its turns left are longer than the war's — lateToWin —,
- * or near a win by castles when no hold can end before the war does; `out`: late, and not first on time by it either — outOfReach).
+ * or near a win by castles, or by science, when no hold can end before the war does; `out`: late, and not first on time by it either — outOfReach).
  */
 export function threatRows(g, threats = threatsNow(g)) {
   if (!g?.war) return [];
@@ -178,6 +196,7 @@ export function progressOf(g, n, path) {
   if (!x) return null;
   if (path === 'economy') return { pct: Math.floor((x.frac ?? 0) * 100) };
   if (path === 'exploration') return { held: Math.min(x.held ?? 0, x.hold ?? 0), hold: x.hold ?? 0 };
+  if (path === 'science' && x.hold > 0) { const a = announcedBy(g, n); return { held: Math.max(0, Math.min(x.held ?? 0, x.hold, int(a?.from) ? lastTurn(g) - a.from : x.hold)), hold: x.hold }; }   // (announced: the turns its castle is held)
   return { k: Math.min(x.k ?? 0, x.need ?? 0), need: x.need ?? 0 };
 }
 
@@ -199,7 +218,7 @@ export function midOf(g, n, axis) {
     default: return false;
   }
 }
-/** Axes whose stage the rules can take back (a castle lost, the marker lost, a council streak broken). */
+/** Axes whose stage the rules can take back (a castle lost, the marker lost, a council streak broken); in the War science too: an announced nation loses its castle. */
 const CAN_FALL = new Set(['territory', 'exploration', 'diplomacy']);
 
 /**
@@ -223,7 +242,7 @@ export function livingStages(g, prev = null, threats = null) {
       let s = won.some(w => w.path === axis && (w.nations ?? []).includes(n)) ? 'victory'
         : lv === 'check' ? 'check' : lv === 'near' ? 'near' : (lv === 'rising' || midOf(g, n, axis)) ? 'mid' : 'early';
       const was = same ? prev.stage?.[axis]?.[n] ?? 'early' : 'early';
-      if (stageRank(was) > stageRank(s)) s = CAN_FALL.has(axis) ? (stageRank(was) >= 1 && stageRank(s) < 1 ? 'mid' : s) : was;
+      if (stageRank(was) > stageRank(s)) s = CAN_FALL.has(axis) || (axis === 'science' && sciHold(g) > 0) ? (stageRank(was) >= 1 && stageRank(s) < 1 ? 'mid' : s) : was;
       out.stage[axis].push(s);
       out.level[axis].push(lv);
       const left = s === 'check' ? turnsToWin(g, n, axis) : null;
@@ -483,6 +502,8 @@ export const WAR_TEXT = {
     checkNowYou: path => `You are about to win by ${path}: not won until the result comes`,
     pending: 'awaiting the result',
     stop: 'Stop the leader — every nation can see it',
+    // (r0ze 2026-12-29: science is won by holding the own flag castle after the announcement: what stops it, and what the player has to do)
+    stopSci: 'Take its flag castle to stop it', holdSci: 'Hold your own flag castle until then',
     // (leader-countdown-words, Q-V775-1 (a): its turns to a win are longer than the war has left — words, no "Stop the leader")
     //  (r0ze 2026-12-27: "cannot win this way"; and when the ranking at the war's end can still make it the winner, `rank`)
     checkLate: (n, path) => `${n} cannot win by ${path}`,
@@ -518,6 +539,7 @@ export const WAR_TEXT = {
     checkNowYou: path => `あなたの${path}での勝利は目前：結果が出るまでは決まっていません`,
     pending: '結果待ち',
     stop: '首位を止めよう — どの国にも見えています',
+    stopSci: '止めるには、その国の旗の城を取ります', holdSci: 'それまで自分の旗の城を守ると勝ちです',
     checkLate: (n, path) => `${n}は、${path}の道では勝てません`,
     checkLateYou: path => `あなたは、${path}の道では勝てません`,
     late: 'この道では勝てません',
@@ -553,7 +575,7 @@ export function bannerWords(e, { name = n => String(n), l = 'en', matchT = null 
     //  is `out`; else the near banner's own words, and that it may win in the final ranking)
     case 'check': return e.late
       ? { title: e.out ? (e.own ? t.checkLateYou(t.path[e.path]) : t.checkLate(who(e.nation), t.path[e.path])) : e.own ? t.nearYou(t.path[e.path], t.prog(e.prog)) : t.near(who(e.nation), t.path[e.path], t.prog(e.prog)), sub: e.out ? t.prog(e.prog) : t.rank, tone: 'near', nation: e.nation }
-      : { title: e.left === 0 ? (e.own ? t.checkNowYou(t.path[e.path]) : t.checkNow(who(e.nation), t.path[e.path])) : e.own ? t.checkYou(t.path[e.path], e.left) : t.check(who(e.nation), t.path[e.path], e.left), sub: e.own ? t.prog(e.prog) : t.stop, tone: 'check', nation: e.nation };
+      : { title: e.left === 0 ? (e.own ? t.checkNowYou(t.path[e.path]) : t.checkNow(who(e.nation), t.path[e.path])) : e.own ? t.checkYou(t.path[e.path], e.left) : t.check(who(e.nation), t.path[e.path], e.left), sub: e.path === 'science' && e.prog?.hold > 0 ? (e.own ? t.holdSci : t.stopSci) : e.own ? t.prog(e.prog) : t.stop, tone: 'check', nation: e.nation };
     case 'near': return { title: e.own ? t.nearYou(t.path[e.path], t.prog(e.prog)) : t.near(who(e.nation), t.path[e.path], t.prog(e.prog)), sub: matchT !== null ? t.turn(matchT) : '', tone: 'near', nation: e.nation };
     case 'betray': return { title: t.betray(who(e.a), who(e.b)), sub: e.mark === 0 ? t.betrayFree : t.betraySub(e.mark ?? 10), tone: 'betray', nation: e.a };
     case 'exiled': return { title: t.exiled(who(e.nation)), sub: t.exiledSub, tone: 'exiled', nation: e.nation };

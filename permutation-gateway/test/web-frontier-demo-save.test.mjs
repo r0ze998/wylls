@@ -139,7 +139,7 @@ test('quota-safe: a full storage, or a save past its size, drops the save (a rel
 test('replay: the sample world made again from its save is the same world at the same clock reading; a differing answer throws', async () => {
   const ls = memStorage(), A = handClock();
   const one = await sampleWorld(A.c.wall);
-  const rec = createRecorder({ storage: ls, worldId: 'w', clock: A.c });
+  const rec = createRecorder({ storage: ls, worldId: 'w', clock: A.c, now: () => 0 });   // (not this machine's clock: three slow seconds between two looks count as a sleep)
   A.move(700);
   rec.seen(one);
   A.move(9 * 12_000 + 345);
@@ -226,7 +226,7 @@ test('the demo boot: reads answered only after the replay; every POST through th
   assert.match(boot, /if \(FOUND\.status !== 'resume' \|\| NO_KEYS \|\| ONLINE\) return x;/);
   assert.match(boot, /const r = ONLINE && method === 'POST' \? await \(ONLINE_GATE \? ONLINE_GATE\(url\.pathname, text\) : json\(409, \{ ok: false, code: 'NotStarted' \}\)\) : await route\(method, url, text\);/);
   assert.match(boot, /^import \{ ONLINE_ROOM \} from '\.\/onlinestore\.mjs';$/m);
-  assert.match(boot, /try \{ await replay\(x\.live, FOUND\.save, CLOCK\); \} catch \(e\) \{\n\s+log\.errors\.push\(`save: \$\{e\?\.message \?\? e\}`\);\n\s+startOver\('failed'\);/);
+  assert.match(boot, /try \{ AGAIN = await replay\(x\.live, FOUND\.save, CLOCK\); \} catch \(e\) \{\n\s+log\.errors\.push\(`save: \$\{e\?\.message \?\? e\}`\);\n\s+startOver\('failed'\);/);
   assert.match(boot, /const v = await W\.viewer\(\{ keyless: NO_KEYS \}\);/);
   // the page storage is cleared only for a fresh world
   assert.match(boot, /\} else if \(LS\) \{\n\s+if \(FOUND\.status === 'old' \|\| FOUND\.status === 'corrupt'\) LS\.removeItem\(KEY\);\n\s+freshStorage\(\);/);

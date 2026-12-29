@@ -15,6 +15,10 @@
 //   - the WIN is the era step itself: the first nation to know `need` = 3 of the 4 era-1 techs (Q-SCI-2);
 //   - the techs' effects (food +10 %, build −10 %, training ore −10 %, march −5 %) are NOT applied in the demo world: a
 //     tech here only counts toward the win (Q-SCI-3; the card says so);
+//   - (r0ze 2026-12-29, the War only: `holdBells`) the third tech wins nothing at once: it ANNOUNCES the win. The nation has
+//     won when it then held its own flag castle for that many turns in a row; from the announcement on it stands alone (its
+//     alliances and truces end, demopact.mjs), and the other nations come for that castle (personaworld.mjs). Before, a player
+//     who went for science from the first turn won 95 % of the matches, and no army could answer (lane 5, 20,604 matches);
 //   - research starts when the player's first village is placed (as the flag-castle round), and science stored before
 //     that does not count (the real Q-RS-3 (b) cut, done once at the start: AI and player start from 0).
 import { TECHS, RESEARCH_V1 } from '../../permutation-server/web/frontier/flocalplay-research.mjs';
@@ -135,6 +139,24 @@ export function reachedOf(st) {
 }
 
 /**
+ * (`rules.holdBells`) The nations that have announced their science by `bell`, and how long each has held its own flag castle since:
+ * `castles` = `[{nation, holder, since}]` as they stand. → `[{nation, at, from, held, hold, winAt}]` — `at` the turn of the need-th tech,
+ * `from` the turn the count runs from, `winAt` the turn it wins at. Both are null while another nation holds the castle: the count is
+ * gone, and taken back it starts again at 0. Without `holdBells` (every world but the War) nobody announces: [].
+ */
+export function announcedOf(st, castles, bell) {
+  const hold = st.rules.holdBells ?? 0;
+  return !(hold > 0) ? [] : reachedOf(st).filter(x => x.at <= bell).map(x => {
+    const c = (castles ?? []).find(y => y.nation === x.nation), from = c?.holder === x.nation ? Math.max(x.at, c.since ?? 0) : null;
+    return { ...x, from, held: from === null ? 0 : Math.max(0, Math.min(hold, bell - from)), hold, winAt: from === null ? null : from + hold };
+  });
+}
+/** The nations that have won by science at `bell`, each with its turn: the need-th tech's, or with `holdBells` the one that ended its hold. */
+export const wonOf = (st, castles, bell) => (st.rules.holdBells > 0
+  ? announcedOf(st, castles, bell).filter(x => x.winAt !== null && x.winAt <= bell).map(x => ({ nation: x.nation, at: x.winAt }))
+  : reachedOf(st).filter(x => x.at <= bell));
+
+/**
  * What an AI nation that favours science pledges this turn (deterministic): the open tech with the least left to pay
  * (ties: the lower id), at most the village's whole science; null below `aiMinPledge` (or nothing open).
  * (The operator AI residents' researchDecision, local-play-operator-policy.mjs, with the demo's smaller minimum.)
@@ -151,11 +173,12 @@ export function aiPledgeOf(st, nation, science, bell) {
 
 /**
  * The record the page reads (part of GET /h/demo/goal): for `viewer`'s nation its own pledged totals (the real fog:
- * other nations' totals are not shown), for every nation the techs it knows and the firsts.
+ * other nations' totals are not shown), for every nation the techs it knows and the firsts. With `holdBells` also who has
+ * announced and how long it has held (`castles` as they stand): public, as the marker's hold is.
  */
-export function recordOf(st, viewer, bell) {
+export function recordOf(st, viewer, bell, castles = null) {
   return {
-    rules: { ...st.rules }, start: st.start,
+    rules: { ...st.rules }, start: st.start, ...(st.rules.holdBells > 0 ? { announced: announcedOf(st, castles, bell) } : {}),
     techs: DEMO_TECHS.map(t => {
       const row = rowOf(st, t.id);
       return { id: t.id, key: t.key, first: row.firstBell === null ? null : { bell: row.firstBell, nations: row.firstNations }, knownBy: row.knownBy,
