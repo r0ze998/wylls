@@ -214,6 +214,7 @@ export function waitLine(a, passed = null) {
  *   counter     the nation the goal card's "against …" button can buy a council vote against now, or null
  *   hosts       while a win by science stands announced: the player's own hosts `[{id, p, q, tile, unit, troops}]` (hud/subject.mjs ownHosts)
  *   atCastle    … and while the announcement is the player's: those of them on its own flag castle (their ids)
+ *   there       … the troops in that castle, as the goal card tells them (goalhud.mjs castleGuard), or null: not read (then those of `atCastle`)
  *   coming      … and whether another of its hosts is on the way there
  *   arrive(h, to)  the turn one of them would arrive at a place if it left now (marchtime.mjs arrivalsOf): Infinity, no march reaches it; null, not told yet
  * → `[{id, kind, sub?, label: {en, ja}, target: {camera?, card?}, open: {do, …}}]`. `open` says what a press does; every
@@ -319,7 +320,7 @@ export function nextSteps(g, page = {}) {
   //  time: after a loss, and while fewer stand in it than the largest army that comes. Those being formed or on their way are waited for
   const raise = (() => {
     if (!guard || !a || !canAsk(a, 'troops') || out.some(s => s.sub === 'guard') || page.coming || Object.values(a.hosts ?? {}).some(h => h.why === 'forming')) return false;
-    const there = [...guards].reduce((n, id) => n + troops(id), 0), first = (page.arrive && page.home ? page.arrive({ ...page.home, unit: 0, holding: null }, guard.at[0]) : null) ?? bell + 3;
+    const there = page.there ?? [...guards].reduce((n, id) => n + troops(id), 0), first = (page.arrive && page.home ? page.arrive({ ...page.home, unit: 0, holding: null }, guard.at[0]) : null) ?? bell + 3;
     return there < (rec?.siege?.[1] ?? 0) && first + 1 < guard.by;
   })();
   if (raise) add('urgent', { id: `guard:${lost ? 'lost' : 'held'}:troops`, sub: 'guard', nation: me, label: both(l => words(l).gather(lost, toGo)), target: {}, open: { do: 'act', act: 'next-army', data: { holding: page.holding ?? 0 } } });
@@ -563,12 +564,13 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
     try { guideKind = guide && deps.guideTarget ? deps.guideTarget(fs)?.kind ?? null : null; } catch { guideKind = null; }
     const against = q('#demo-goal button[data-dg="counter"]:not([disabled])'), hi = Number(fs?.activeHolding);
     const said = g?.science?.announced ?? [], c = said.some(x => x.nation === g.player) ? seatOf(g, g.player) : null;
-    let hosts = [];
+    let hosts = [], there = null;
     try { hosts = said.length && fs && deps.hosts ? deps.hosts(fs) : []; } catch { hosts = []; }
+    try { there = c && fs && deps.guard ? deps.guard(fs, g) : null; } catch { there = null; }
     const atCastle = c ? hosts.filter(h => h.p === c.p && h.q === c.q && h.tile === c.tile).map(h => String(h.id)) : [];
     const coming = !!c && (fs?.marches ?? []).some(m => m.dest?.p === c.p && m.dest.q === c.q && m.dest.tile === c.tile);
     const h0 = fs?.holdings?.[0], home = h0 && int(h0.p) && int(h0.q) ? { p: h0.p, q: h0.q, ...(int(h0.tile) ? { tile: h0.tile } : {}) } : null;
-    return { advice: adviceNow, hosts, atCastle, coming, arrive: deps.arrive ?? null, guideKind, draftHost: fs?.compose && !fs.compose.sending && fs.compose.host?.id !== undefined ? String(fs.compose.host.id) : null, counter: against ? Number(against.dataset.n) : null, holding: int(hi) && fs?.holdings?.[hi] ? hi : 0, home, joined, joinReady: shown(go), joinText: shown(go) ? (go.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 40) : '', guide, items, paths, guess: wr?.guess?.() ?? null, secsLeft, name };
+    return { advice: adviceNow, hosts, atCastle, there, coming, arrive: deps.arrive ?? null, guideKind, draftHost: fs?.compose && !fs.compose.sending && fs.compose.host?.id !== undefined ? String(fs.compose.host.id) : null, counter: against ? Number(against.dataset.n) : null, holding: int(hi) && fs?.holdings?.[hi] ? hi : 0, home, joined, joinReady: shown(go), joinText: shown(go) ? (go.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 40) : '', guide, items, paths, guess: wr?.guess?.() ?? null, secsLeft, name };
   }
 
   /** What the button never covers (beside the village sheet, read on its own). */

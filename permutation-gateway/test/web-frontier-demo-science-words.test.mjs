@@ -386,6 +386,8 @@ test('the button, announced and nobody to send: raise troops for the castle — 
   assert.equal(first(at(-1)), 'order:build', 'over: the result is on its way');
   // enough of them there: no more are asked for, and the guide waits behind it as well
   const guide = { act: 'village-build', data: {}, short: 'Build' }, there = (n, page) => first(g, { hosts: { 8: { ok: true, turns: 0, why: null } } }, { hosts: [row('8', seat, n)], atCastle: ['8'], ...page }); assert.deepEqual([there(most - 1), there(most), there(most, { guide })], ['guard:held:troops', 'guard:watch', 'guard:watch']);
+  // (what the card says of the castle's troops is what counts: they may be the nation's and not this village's. Not read yet: the player's own hosts there)
+  assert.deepEqual([most - 1, most, 0, null].map(n => first(g, { hosts: { 8: { ok: true, turns: 0, why: null } } }, { hosts: [row('8', seat, most)], atCastle: ['8'], there: n })), ['guard:held:troops', 'guard:watch', 'guard:held:troops', 'guard:watch']);
   // a march being written keeps its card; a host at home goes itself; without an announcement of the player's nothing of it is said
   assert.deepEqual(ask(g, { train: advice(g, []).train, hosts: { 7: { ok: true, turns: 0, why: null } } }, { hosts: [row('7', VILLAGE, 300)], arrive: () => Infinity, items: [{ kind: 'draft', short: 'Continue' }], draftHost: '7' }).slice(0, 2).map(s => s.sub), ['draft', 'guard']);
   assert.deepEqual(steps(lost, { advice: { ...can(lost), ...advice(lost, ['7']), train: can(lost).train }, hosts: [row('7', VILLAGE, 300)], atCastle: [], arrive: () => lost.turn + 3, home: VILLAGE }).filter(s => s.sub === 'guard' || s.id === 'order:train').map(s => s.id), ['guard:lost', 'order:train']);
