@@ -158,6 +158,7 @@ export const TEXT = {
       title: 'Win race', strip: 'Win race: your progress on each path, and who leads it',
       timeUp: "Time's up", timeUpWon: "Victory (time's up)",
       timeUpLine: (first, what) => `1st ${first}${what ? ` (${what})` : ''}`,
+      timeUpChron: (first, what) => `Time's up: ${first} placed 1st${what ? ` (${what})` : ''}. The game is over.`,
       rank: (r, of) => (r === 1 ? 'You placed 1st.' : `You placed ${r === 2 ? '2nd' : r === 3 ? '3rd' : `${r}th`} of ${of}.`),
       ended: (who, you) => `The match is over on time: ${you ? 'you placed 1st' : `${who} placed 1st`}. Every count stands as it was at turn 75.`,
       // (r0ze 2026-12-29: science in the War. The `need`-th tech wins nothing at once: it announces the win, and the nation has won when it then held its own
@@ -550,6 +551,7 @@ export const TEXT = {
       title: '勝利レース', strip: '勝利レース：勝ち筋ごとのあなたの進み具合と首位の国',
       timeUp: '時間切れ', timeUpWon: '勝利（時間切れ）',
       timeUpLine: (first, what) => `1位 ${first}${what ? `（${what}）` : ''}`,
+      timeUpChron: (first, what) => `時間切れ：${first}が1位です${what ? `（${what}）` : ''}。ゲームは終わりました。`,
       rank: (r, of) => (r === 1 ? 'あなたは1位です。' : `あなたは${of}カ国中${r}位です。`),
       ended: (who, you) => `試合は時間切れで終わりました：${you ? 'あなたが1位' : `${who}が1位`}です。数字はすべて75ターン目のままです。`,
       sci: {
@@ -2115,7 +2117,7 @@ export function castleEvents(prev, g) {
  * (owner r0ze 2026-11-30 Q-LP40-4 (b), loop-play40: the chronicle had no line for a castle held long and none for how the
  * game ended — g4 had 4 capture lines and 0 end lines) The goal's own lines for the chronicle: every castle a nation has
  * held long ("✓", at its `longAt`, up to the result's turn: a castle held long after the end counts for nothing), and the
- * result ("Dunmar won: …", at the result's turn). Keyed, so a record seen twice adds none. Pure. Same shape as castleEvents.
+ * result ("Dunmar won: …", at the result's turn; on time the ranking, in the result screen's words). Keyed, so a record seen twice adds none. Pure. Same shape as castleEvents.
  */
 export function goalEvents(g) {
   const out = [];
@@ -2134,7 +2136,8 @@ export function goalEvents(g) {
     // (merge with item ㉑: the line names the path that won — `result.paths`; a result without paths is the castles')
     const paths = Array.isArray(g.result.paths) && g.result.paths.length ? g.result.paths : [{ path: 'territory', nations: g.result.nations }];
     const sciNeed = g.science?.rules?.need ?? 3, sciHold = sciHoldOf(g), expHold = g.exploration?.rules?.holdBells ?? 65, dipStreak = g.diplomacy?.rules?.needStreak ?? 2;
-    const words = inEachLang(() => { const t = T(); return paths.map(p => (p.path === 'science' ? (sciHold ? t.war.sci.chron : t.chronEndSci)(t.raceWith(p.nations.map(nationName)), sciNeed, sciHold) : p.path === 'economy' ? t.chronEndEco(t.raceWith(p.nations.map(nationName))) : p.path === 'exploration' ? t.chronEndExp(t.raceWith(p.nations.map(nationName)), expHold) : p.path === 'diplomacy' ? t.chronEndDip(t.raceWith(p.nations.map(nationName)), dipStreak) : t.chronEnd(t.raceWith(p.nations.map(nationName)), g.need, hold))).map((x, i, all) => (i < all.length - 1 && x.endsWith(t.chronOver) ? x.slice(0, -t.chronOver.length).trimEnd() : x)).join(t.chronJoin); });
+    // (lane6: nobody completed anything in a war that ended on time: its `paths` are the best path of who placed 1st, and the line said "it completed its great work first")
+    const words = inEachLang(() => { const t = T(), up = g.result.timeout ? warFirstWords(g.result, null, t) : null; if (up) return t.war.timeUpChron(up.names, up.what); return paths.map(p => (p.path === 'science' ? (sciHold ? t.war.sci.chron : t.chronEndSci)(t.raceWith(p.nations.map(nationName)), sciNeed, sciHold) : p.path === 'economy' ? t.chronEndEco(t.raceWith(p.nations.map(nationName))) : p.path === 'exploration' ? t.chronEndExp(t.raceWith(p.nations.map(nationName)), expHold) : p.path === 'diplomacy' ? t.chronEndDip(t.raceWith(p.nations.map(nationName)), dipStreak) : t.chronEnd(t.raceWith(p.nations.map(nationName)), g.need, hold))).map((x, i, all) => (i < all.length - 1 && x.endsWith(t.chronOver) ? x.slice(0, -t.chronOver.length).trimEnd() : x)).join(t.chronJoin); });
     out.push({ key: `end:${g.result.bell}`, bell: Number(g.result.bell), nation: null, holder: g.result.nations[0], from: null, mine: g.result.nations.includes(g.player), p: null, q: null, tile: null, words, end: g.result.state });
   }
   return out;

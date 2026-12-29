@@ -219,6 +219,23 @@ test('the war is over and its result not told yet: what stands in those two turn
   }));
 });
 
+test('a war that ended on time: the chronicle\'s last line is the ranking in the result screen\'s words, never a path "completed" or a castle "held"', async () => {
+  const w = await quick(); w.until(g => g.result); const g = w.g(), r = g.result; assert.ok(r.timeout, 'the premise');
+  const line = x => { const e = G.goalEvents(x).filter(y => y.key.startsWith('end:')); assert.deepEqual([e.length, e[0].bell, e[0].end], [1, r.bell, x.result.state]); return e[0].words; };
+  const best = [['territory', { k: 2, need: 3 }, 'Castles 2/3', '旗城 2/3'], ['science', { k: 2, need: 3 }, 'Science 2/3', '科学 2/3'], ['science', { k: 3, need: 3, held: 9, hold: 10 }, 'Science: castle 9/10', '科学 城 9/10'], ['economy', { pct: 88 }, 'Great Work 88%', '大事業 88%'], ['exploration', { held: 37, hold: 40 }, 'Marker 37/40', 'マーカー 37/40'], ['diplomacy', { k: 1, need: 2 }, 'Council 1/2', '評議会 1/2']];
+  const ranked = (path, b, ...ns) => ({ ...g, result: { ...r, state: ns.includes(0) ? 'won' : 'lost', nations: ns, paths: path ? [{ path, nations: ns }] : [], ranks: r.ranks.map(x => (ns.includes(x.nation) ? { ...x, rank: 1, path, best: path ? { path, frac: 0.9, ...b } : null } : { ...x, rank: Math.max(2, x.rank) })) } });
+  for (const [path, b, en, ja] of best) {
+    assert.deepEqual(line(ranked(path, b, 3)), { en: `Time's up: Dunmar placed 1st (${en}). The game is over.`, ja: `時間切れ：ダンマールが1位です（${ja}）。ゲームは終わりました。` });
+    // the same words as the result screen's line, there with "You" before the player's own nation
+    for (const l of LANGS) for (const n of [0, 3]) { const x = ranked(path, b, n), f = on(l, x, () => G.warFirstWords(x.result, 0, G.TEXT[l])); assert.ok(line(x)[l].includes(f.what) && f.what, `${path} ${l}`); assert.ok(f.names.includes(l === 'en' ? ['Aster', 0, 0, 'Dunmar'][n] : ['アステル', 0, 0, 'ダンマール'][n])); }
+  }
+  assert.deepEqual(line(ranked('economy', { pct: 100 }, 2, 5)), { en: "Time's up: Cinder + Fjordal placed 1st (Great Work 100%). The game is over.", ja: '時間切れ：シンダー + フィヨルダルが1位です（大事業 100%）。ゲームは終わりました。' });
+  assert.deepEqual(line(ranked(null, null, 0)), { en: "Time's up: Aster placed 1st. The game is over.", ja: '時間切れ：アステルが1位です。ゲームは終わりました。' });
+  // the world's own ranking; and a win, which is told as before
+  const first = r.ranks.find(x => x.rank === 1), own = on('en', g, () => G.warFirstWords(r, null, G.TEXT.en)); assert.equal(line(g).en, `Time's up: ${own.names} placed 1st (${own.what}). The game is over.`); assert.ok(first.path && own.what);
+  assert.match(line({ ...g, result: { state: 'lost', bell: r.bell, nations: [3], paths: [{ path: 'economy', nations: [3] }] } }).en, /^Dunmar won: it completed its great work first\. The game is over\.$/);
+});
+
 test('the race: who has announced is ahead of who knows two techs, from its first turn on; no count waits for a cheaper tech, for there is none', async () => {
   const w = await quick(); await w.research(g => g.science.known[0] === 1);
   const g = w.g(), even = { ...g, science: { ...g.science, known: [1, 2, 0, 0, 3, 0], announced: [{ nation: 4, at: g.turn, from: g.turn, held: 0, hold: 10, winAt: g.turn + 10 }] } };
