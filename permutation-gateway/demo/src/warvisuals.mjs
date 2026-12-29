@@ -521,6 +521,9 @@ export const WAR_TEXT = {
     pactSub: 'Allied nations do not fight and share their sight',
     exiled: n => `${n} is exiled for 10 turns`,
     exiledSub: 'Defence ×0.8 — any alliance with it may be broken without the mark',
+    // (2026-12-30: with the player's nation as "You" the line above read "You is exiled")
+    exiledYou: 'You are exiled for 10 turns',
+    exiledYouSub: 'Defence ×0.8 — any alliance with you may be broken without the mark',
     lastBell: 'The last bell',
     lastBellSub: 'Every pact has ended — from now on it is everyone for themselves',
     jointCame: (a, b) => `${a} came to the joint attack with ${b}`,
@@ -555,6 +558,8 @@ export const WAR_TEXT = {
     pactSub: '同盟国は戦わず、視界を共有します',
     exiled: n => `${n}が10ターン追放された`,
     exiledSub: '防御×0.8 — この国との同盟は印なしで破れます',
+    exiledYou: 'あなたの国が10ターン追放されました',
+    exiledYouSub: '防御×0.8 — あなたの国との同盟は印なしで破れます',
     lastBell: '最後の鐘',
     lastBellSub: 'すべての協定が終わった — ここからは各国が自分のために戦う',
     jointCame: (a, b) => `${a}が${b}との共同攻撃に来た`,
@@ -582,7 +587,7 @@ export function bannerWords(e, { name = n => String(n), l = 'en', matchT = null 
       : { title: e.left === 0 ? (e.own ? t.checkNowYou(t.path[e.path]) : t.checkNow(who(e.nation), t.path[e.path])) : e.own ? t.checkYou(t.path[e.path], e.left) : t.check(who(e.nation), t.path[e.path], e.left), sub: e.path === 'science' && e.prog?.hold > 0 ? (e.own ? t.holdSci : t.stopSci) : e.own ? t.prog(e.prog) : t.stop, tone: 'check', nation: e.nation };
     case 'near': return { title: e.own ? t.nearYou(t.path[e.path], t.prog(e.prog)) : t.near(who(e.nation), t.path[e.path], t.prog(e.prog)), sub: matchT !== null ? t.turn(matchT) : '', tone: 'near', nation: e.nation };
     case 'betray': return { title: t.betray(who(e.a), who(e.b)), sub: e.mark === 0 ? t.betrayFree : t.betraySub(e.mark ?? 10), tone: 'betray', nation: e.a };
-    case 'exiled': return { title: t.exiled(who(e.nation)), sub: t.exiledSub, tone: 'exiled', nation: e.nation };
+    case 'exiled': return { title: e.own ? t.exiledYou : t.exiled(who(e.nation)), sub: e.own ? t.exiledYouSub : t.exiledSub, tone: 'exiled', nation: e.nation };
     case 'last-bell': return { title: t.lastBell, sub: t.lastBellSub, tone: 'bell', nation: null };
     case 'pact': return { title: t.pact(who(e.a), who(e.b)), sub: t.pactSub, tone: 'pact', nation: null };
     case 'joint-came': return { title: t.jointCame(who(e.b), who(e.a)), sub: '', tone: 'pact', nation: e.b };
