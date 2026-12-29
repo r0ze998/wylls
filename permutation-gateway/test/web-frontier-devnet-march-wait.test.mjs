@@ -197,7 +197,7 @@ test('the words stand on the screen once: the foot has them where the outlook\'s
   assert.match(footer(html), /<\/button><p class="order-left"><span class="state-tag state-forecast">予測<\/span><span>残る兵 30〜45<\/span><span>· 不利<\/span><\/p>/, 'the word is a part of its own: where the line is too short it goes to the next one whole');
   const css = src('uplift.css').replace(/\/\*[\s\S]*?\*\//g, ''), rules = re => [...css.matchAll(re)].map(m => m[1].trim());
   assert.deepEqual(rules(/\n *([^{}\n]*\.order-left) \{ display: (?:flex|none);/g), ['.order-foot > .order-left', '.panel[data-low="true"]:not([data-sheet="peek"]) .order-foot > .order-left', '.panel[data-low="true"] .order-foot > .order-left'], 'away, but for an open sheet and a phone held sideways while the words are low');
-  assert.deepEqual(rules(/\n *([^{}\n]*\.(?:order-sum|os-left)[^{}\n]*)\{ display: [a-z]+; \}/g), ['.panel:not([data-sheet="peek"]) .order-foot .order-sum:not(.order-sum-empty)', '.panel[data-low="false"] .order-foot .os-left', '.order-foot .order-sum'], 'the row is away in those two, its part where the words are in sight');
+  assert.deepEqual(rules(/\n *([^{}\n]*\.(?:order-sum|os-left)[^{}\n]*)\{ display: [a-z]+; \}/g), ['.panel:not([data-sheet="peek"]) .order-foot .order-sum:not(.order-sum-empty)', '.panel[data-sheet="peek"] .order-sum:has(.os-left) > .os-part:not(.os-left)', '.panel[data-low="false"] .order-foot .os-left', '.order-foot .order-sum'], 'the row is away in those two, its part where the words are in sight; in the lowest folded sheet the words stand and the turn and the stance make room');
   // (what is moved together to make room for the words is moved for them alone: with the outlook in sight the order stands as it did before the foot had them)
   const all = [...css.matchAll(/\n@media ([^{}]+) \{((?:[^{}]*\{[^{}]*\})*)\s*\}|\n *([^{}@\n]+?) \{ ([^{}\n]*) \}/g)].flatMap(([, when, inner, what, how]) => (when ? [...inner.matchAll(/([^{}\n]+?) \{ ([^{}\n]*) \}/g)].map(m => [when, m[1].trim(), m[2]]) : [['', what, how]]));
   const P = '.panel[data-low="true"]', left = '.order:has(.order-left) .order-foot', sheets = `${P}:where([data-sheet="half"], [data-sheet="full"]:not(:has(.order-foot > .order-local-rule)))`;
@@ -212,7 +212,7 @@ test('the words stand on the screen once: the foot has them where the outlook\'s
   //  meant for "Cancel" sent the order. Nor does it wait for the first answer: only a body that shows the outlook — "false" — is laid out as in a high window)
   const Q = '.panel:not([data-low="false"])', open = `${Q}:not([data-sheet="peek"])`, id = ':has(#panel-body > .order)', order = '.order:has(.mc-outlook)', side = '(max-width: 759px) and (max-height: 480px)', drawer = '(min-width: 760px) and (max-height: 480px)', bars = '(min-width: 760px) and (max-height: 345px)', two = '(min-width: 760px) and (min-height: 320px) and (max-height: 345px)';
   assert.deepEqual(all.filter(r => r[1].includes(':has(.mc-outlook)')), [
-    [side, `${open} ${order} .order-foot`, 'display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; padding-top: 1px;'], [side, `${open} ${order} .order-foot > .order-irrev`, 'flex: 1 1 0;'],
+    [side, `${open} ${order} .order-foot`, 'display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; padding-top: 1px;'], [side, `${open} ${order} .order-foot > .order-irrev`, 'flex: 1 1 0; line-height: 1.35;'],
     [side, `${open} ${order} .order-foot > :is(.order-local-rule + .order-devnet-rule, .order-acts)`, 'flex: 1 0 100%;'], [side, `${open}${id} ${order} .order-foot > .order-acts`, 'padding-top: 4px;'],
     ['(max-width: 759px) and (max-height: 359px)', '.panel[data-sheet="half"]:has(.mc-outlook)', 'max-height: min(calc(100% - var(--dial) - 18px), calc(var(--vvh) - var(--dial) - 26px));'],
     [drawer, `${Q} ${order} .order-foot`, 'gap: 1px; padding-top: 1px;'], [drawer, `${Q}${id} ${order} .order-foot > .order-acts`, 'padding-top: 4px;'], [drawer, `${Q}${id} ${order} .order-body`, 'min-height: 77px;'],
@@ -223,11 +223,28 @@ test('the words stand on the screen once: the foot has them where the outlook\'s
   // (the word that judges made the words longer. Where they are too long for one line they wrap: a line of their own is never wider than the foot — cut at the right on 320 x 480 —, and in a folded sheet the
   //  small type keeps them on the line they had — one more lay behind the keys, under "Time has moved on")
   const own = all.filter(r => /\.(?:os|order)-left$/.test(r[1])); for (const x of ['.order-foot > .order-left', '.order-foot .os-left']) assert.ok(own.some(r => !r[0] && r[1] === x && / ?flex-wrap: wrap;/.test(r[2])), x);
-  assert.deepEqual(own.filter(r => /max-width|font-size/.test(r[2])), [['(max-width: 759px)', '.order-foot .os-left', 'gap: 0 4px; font-size: var(--t1);'], [side, '.order-foot > .order-left', 'flex: none; max-width: 100%; min-height: 24px;']]);
+  assert.deepEqual(own.filter(r => /max-width|font-size/.test(r[2])), [['(max-width: 759px)', '.order-foot .os-left', 'gap: 0 4px; font-size: var(--t1);'], [side, '.order-foot > .order-left', 'flex: none; max-width: 100%; min-height: 24px; font-size: var(--t1);'], [drawer, `${P} .order-foot > .order-left`, 'display: flex; min-height: auto; font-size: var(--t1); line-height: 1.2;']]);
   assert.deepEqual(all.filter(r => /(?:os|order)-left/.test(r[1]) && /white-space|overflow|flex-flow|flex-wrap: (?!wrap;)/.test(r[2])), [], 'nothing keeps the words from the next line');
   // (a row of the foot is never lower than its words: squeezed to the row's least height, two lines of them lay over the long rule of World 4's order)
   assert.deepEqual(all.filter(r => /grid-auto-rows/.test(r[2])), [['', '.order-foot', 'grid-auto-rows: max-content;']]);
   for (const c of ['order-sum', 'os-left', 'order-left', 'order-irrev', 'order-devnet-rule', 'order-local-rule', 'order-acts', 'mc-dest', 'c-label', 'mc-outlook', 'order-titles', 'c-sub', 'order-head']) assert.match(html, new RegExp(`class="[^"]*(?<![\\w-])${c}(?![\\w-])`), `${c}: a name those rules read`);
+});
+
+// ---- (launch-lane7, 2026-12-29) The three keys of a devnet order. In Japanese the sending key shrank to its shorter words when its order began to wait, and "take the waiting send back"
+// stood on its right half: the second tap of a double tap took the order back. (Measured on the page, before the press and while it waits: screens/marchcard-readable.screen.mjs)
+test('the sending key keeps its place when its order begins to wait, and in a low window the key that takes it back stands over the others, only then', () => {
+  const css = src('uplift.css').replace(/\/\*[\s\S]*?\*\//g, ''), rules = [...css.matchAll(/\n@media ([^{}]+) \{((?:[^{}]*\{[^{}]*\})*)\s*\}|\n *([^{}@\n]+?) \{ ([^{}\n]*) \}/g)].flatMap(([, when, inner, what, how]) => (when ? [...inner.matchAll(/([^{}\n]+?) \{ ([^{}\n]*) \}/g)].map(m => [when, m[1].trim(), m[2]]) : [['', what, how]]));
+  const take = '[data-act="march-wait-cancel"]', low = '(max-height: 719px) and (min-width: 760px), (max-height: 719px) and (min-height: 481px)';
+  assert.deepEqual(rules.filter(r => /march-wait-cancel|order-acts > \.(?:btn|seal)/.test(r[1])), [
+    ['(min-width: 760px), (min-height: 481px)', `.order-acts:has(> ${take}) > .seal-btn`, 'flex-basis: 100%;'],
+    [low, '.order-acts > .btn.primary.seal-btn', 'flex: 1 1 60%; min-width: 0; padding-inline: 8px;'], [low, `.order-acts:has(> ${take})`, 'flex-wrap: wrap-reverse;'],
+    [low, `.order-acts > ${take}`, 'order: 1; flex: 1 0 100%;'], [low, `.order-acts > ${take}:disabled`, 'display: none;'],
+    ['(max-width: 345px), (min-width: 760px) and (max-width: 805px) and (max-height: 480px)', '.order-acts > .seal-btn .ic', 'display: none;']]);
+  // what those rules read: the third key is off until a send waits, the sending key is the only one that grows, and nothing else in the row may
+  const s = valid(fs({ extra: DEVNET })), keys = () => acts(footer(String(marchCard(s)))); assert.deepEqual(keys(), ['march-send-wait', 'march-wait-cancel:off', 'compose-close']);
+  s.compose.pending = { untilBell: 12 }; assert.deepEqual(keys(), ['march-send-wait:off', 'march-wait-cancel', 'compose-close']);
+  assert.match(src('frontier.css'), /\n\.btn\.primary\.seal-btn \{ flex: 1 1 auto; /); assert.match(footer(String(marchCard(s))), /<div class="actions order-acts"><button type="button" class="btn primary seal-btn" data-act="march-send-wait"/);
+  assert.match(src('frontier.css'), /\n\.actions \{ display: flex; flex-wrap: wrap; /);
 });
 
 // ---- (launch-lane7, 2026-12-29) What the card warns of over its outlook lay under the edge of a phone's sheet as it opens, and of a desktop's drawer: a tired host, a host on its last march

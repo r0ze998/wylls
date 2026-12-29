@@ -411,15 +411,16 @@ export function guestMarchAnswer(r, said = null) {
 
 /**
  * What stands beside the button of an order that can be sent, waits or is being sent: the order in one line out of the card's
- * own markup (its parts are escaped there) — where to, the arrival turn, the odds of a fight where the defenders are known —, then what
- * a press does: sends it for good, or (`lags`) waits for the province's turn first.
+ * own markup (its parts are escaped there) — where to, the arrival turn, the odds of a fight where the defenders are known —, and before
+ * it what a press does: sends it for good, or (`lags`) waits for the province's turn first. (The other way round, on a phone held sideways,
+ * "Once sent, an order cannot be taken back" began on the line that lay behind the key: 2026-12-29.)
  */
 function orderInShort(text, lags) {
   const [, to, parts] = /<strong class="os-dest">([^<]*)<\/strong>([\s\S]*?)<\/button>/.exec(text) ?? [], turn = /\d[\d,]*/.exec((parts ?? '').replace(/<[^>]*>/g, ' '))?.[0], odds = /mc-odds-(?!free)[a-z]+">\s*<p class="mc-odds-head"><strong>([^<]*)</.exec(text)?.[1];
   const order = !to || !turn ? null : odds ? L`${to}へ、ターン ${turn} に到着（見込み：${odds}）。` : L`${to}へ、ターン ${turn} に到着。`;
   const press = /class="order-pending"/.test(text) ? L`州のターンの決着を待っています。整いしだい、1回だけ送ります。`
     : lags ? L`押すと、州のターンの決着を待ってから1回だけ送ります。送った命令は取り消せません。` : L`送った命令は取り消せません。`;
-  return order ? `${order}${lang() === 'ja' ? '' : ' '}${esc(press)}` : esc(press);
+  return order ? `${esc(press)}${lang() === 'ja' ? '' : ' '}${order}` : esc(press);
 }
 
 /**
