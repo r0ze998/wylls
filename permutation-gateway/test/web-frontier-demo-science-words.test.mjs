@@ -288,7 +288,9 @@ test('a rival\'s announcement: who, on which turn, the castle that stops it and 
   assert.equal(V.threatRows(g).find(x => x.path === 'science')?.level, 'near', 'near a win, not about to win'); assert.equal(V.livingStages(g, st).level.science[4], 'near', 'the map takes the mark back too');
   assert.equal(M.threatObjects(g, V.livingStages(g, st), V.threatsNow(g)).find(o => o.path === 'science' && o.nation === 4).prog, 'held 0/10', 'and says how long it has held, not "3/3"');
   // (the page: the place of a science mark is decided in one function, also for the checks and the stills; a banner's longer title breaks in the middle)
-  const hud = readFileSync(new URL('../demo/src/warvisuals-hud.mjs', import.meta.url), 'utf8'); assert.match(hud, /where: \(axis, n\) => \{\n[^\n]*\n\s*if \(axis === 'science'\) \{ const lib = sciPoint\(g, n, seatPoints\(g\)\[n\]\);/); assert.match(hud, /#war-news \.wn-title\{font-size:18px;font-weight:800;text-wrap:balance\}/);
+  // (a badge longer than its row — "Borealis held 9/10 · may win in the final ranking" on a phone — takes a second line inside the card)
+  const hud = readFileSync(new URL('../demo/src/warvisuals-hud.mjs', import.meta.url), 'utf8'), lv = hud.match(/#demo-goal \.dg-war \.wf-lv\{[^}]*\}/)?.[0] ?? ''; assert.match(lv, /max-width:100%;box-sizing:border-box;/); assert.doesNotMatch(lv, /nowrap/);
+  assert.match(hud, /where: \(axis, n\) => \{\n[^\n]*\n\s*if \(axis === 'science'\) \{ const lib = sciPoint\(g, n, seatPoints\(g\)\[n\]\);/); assert.match(hud, /#war-news \.wn-title\{font-size:18px;font-weight:800;text-wrap:balance\}/);
 });
 
 test('another nation takes the announced castle, and its nation takes it back: each said once, with what it means now', async () => {

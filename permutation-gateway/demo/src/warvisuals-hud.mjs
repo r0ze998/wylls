@@ -289,7 +289,7 @@ export const CSS = `
 @keyframes wn-in-phone{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:none}}
 #demo-goal ol.dg-war li[data-wf-level]{position:relative;flex-wrap:wrap;row-gap:1px}
 #demo-goal ol.dg-war li[data-wf-level] .dg-war-v{white-space:nowrap}
-#demo-goal .dg-war .wf-lv{display:inline-flex;align-items:center;gap:3px;margin-left:auto;font-size:11.5px;font-weight:800;border-radius:9px;padding:0 6px;line-height:18px;white-space:nowrap}
+#demo-goal .dg-war .wf-lv{display:inline-flex;align-items:center;gap:3px;margin-left:auto;max-width:100%;box-sizing:border-box;font-size:11.5px;font-weight:800;border-radius:9px;padding:0 6px;line-height:18px;text-wrap:balance}
 #demo-goal .dg-war .wf-lv[data-wf="rising"]{background:#fff3d6;color:#7a4b00;border:1px solid #c07a12}
 #demo-goal .dg-war .wf-lv[data-wf="near"]{background:#ffe2a8;color:#5a3500;border:2px double #c07a12}
 #demo-goal .dg-war .wf-lv[data-wf="check"]{background:#81242c;color:#fff;border:2px solid #2a0b0d}
