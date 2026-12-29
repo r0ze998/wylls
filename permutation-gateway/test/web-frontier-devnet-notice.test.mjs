@@ -113,6 +113,8 @@ test('a phone held sideways: the note stays whole and first, the banners under i
     }
   }
   assert.ok(low.some(([, rules]) => rules.some(([sel, what]) => sel.endsWith('.banner-pick') && /(^|; )height: 44px;/.test(what))), 'the banners\' own height');
+  // the start's words, two lines of them before a nation is chosen (English, 640 x 360), have its mark beside them and not on a third line
+  assert.ok(mine.some(([, rules]) => rules.some(([sel, what]) => sel.endsWith(' .nation-confirm .nc-btn') && what === 'flex-wrap: nowrap;')));
   // the order in the sheet: the head, this note, the banners, then the nation's words and the start
   assert.match(mod, /head\.after\(el\); else sec\.prepend\(el\);/);
 });

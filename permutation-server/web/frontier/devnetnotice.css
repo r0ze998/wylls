@@ -25,6 +25,11 @@
   .panel[data-kind="nation"] .nation-confirm { margin-top: 2px; }
   .panel[data-kind="nation"] .nation-confirm :is(.nc-go, .nc-btn) { align-self: start; }
 }
+/* (before a nation is chosen the start says "Choose a nation to begin": two lines in English at 640 x 360 and 568 x 320, with its mark on a line of its own over them, and "begin" lay under
+   the tabs. The mark stands beside the words) */
+@media (orientation: landscape) and (max-height: 380px) {
+  .panel[data-kind="nation"] .nation-confirm .nc-btn { flex-wrap: nowrap; }
+}
 @media (min-width: 760px) and (orientation: landscape) and (max-height: 380px) {
   .panel[data-kind="nation"] .nations .bn-field { padding: 0 0 var(--tail) 30px; }
   .panel[data-kind="nation"] .nations .bn-hex { display: block; left: 3px; top: 4px; translate: none; }
