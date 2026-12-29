@@ -351,13 +351,16 @@ on the wall clock.
   A war that was only looked at (no nation joined: no input in its save) is replaced without a word — nothing was lost.
   A browser from before the slots has its one save sorted once (`adoptLegacy`).
 - **One War in several tabs**: the page the player is at writes the save, and no other (`save.mjs` `take`). A tab left
-  behind writes nothing over a War that was played on in another; when the player is back at it, it loads itself again and
-  shows the newer one. (Each tab wrote what it knew, and the older one could write last: 2026-12-29.)
+  behind writes nothing over a War that was played on in another; when the player is back at it, it loads itself again,
+  shows the newer one and says so. (Each tab wrote what it knew, and the older one could write last: 2026-12-29.) Each save has a
+  mark of its own for this (`game`). A page published before the marks looks at nothing and writes over everything; left open
+  beside a new one, its text is written over in turn. Closed last, it is still the older War that stays.
 - **Versions**: `v` (the format) and `world` (sha256 of what a saved world is made again from — the world, its options,
   its pacts and map changes, its three times: `src/worldrules.mjs` —, first 16 hex, filled in by `build.mjs`). A save of
   another format or other rules, a damaged one, or one whose replay answers differently starts a fresh world, and the
   nation picker says so in one line. So a deploy that changes the rules starts everyone over; a change of the page, or of
-  its own script round the world (`src/boot.mjs`, the rest of `src/save.mjs`), does not.
+  its own script round the world (`src/boot.mjs`, the rest of `src/save.mjs`), does not. The number of the present sources is
+  written in `test-gaps-17-worldid.mjs` (W5, in PR CI): a change that moves it is red until somebody says there that it is meant.
 - **Cost**: the replay catches the world up through every turn, ≈ 4 ms a turn (1.2 s for 300 turns ≈ an hour of
   play; the fixture encoder's `snake()` was memoized for this). The cold load to the village is ≈ 4 s.
 - **Quota**: past 2 M characters, or when the storage refuses a write, the save is dropped (a reload then starts

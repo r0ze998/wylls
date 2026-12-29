@@ -2,13 +2,15 @@
 // save-tabs-check (lane 6 of the launch work, 2026-12-29): the ways a War in progress was still lost, played on the built bundle in a real
 // browser. Headless and muted; the pages sign with the keys they make themselves in this throw-away profile, as for every visitor.
 //
-//   node save-tabs-check.mjs --dir dist-war [--engine chromium|webkit] [--lang ja|en] [--phone] [--only clock,sent,tabs,asleep,other,full] [--shots DIR]
+//   node save-tabs-check.mjs --dir dist-war [--engine chromium|webkit] [--lang ja|en] [--phone] [--only clock,sent,tabs,asleep,old,other,full] [--shots DIR]
 //
 //   clock    the machine's clock is put back by 3 s and an order is given at once; the page is loaded again: the War goes on, with that order
 //   sent     the page is loaded again while its first order is on its way: the next press is answered at once (Safari's engine: after 59 s)
 //   tabs     the War is opened in a second tab and played on there; the first stands two turns longer and is closed: nothing of the second is lost.
-//            … and the player comes back to the first tab: it loads the newer War by itself; an order given there is kept as well
+//            … and the player comes back to the first tab: it loads the newer War by itself and says so; an order given there is kept as well
 //   asleep   the first tab sleeps (no script of it runs) while the second is played, and wakes: nothing is lost, and it loads the newer War
+//   old      the first tab is a page of before the marks, left open: it writes without looking, at every turn and as it is closed. The new page beside it
+//            is not loaded into that older War, keeps every order, and says nothing of another game
 //   other    another War is begun in the second tab: it is not written over, and the first tab says once that its own is no longer kept
 //   full     the storage takes nothing more: the page says so once, in the page's language, and goes on
 // Nothing leaves the static host, and no page error is allowed.
@@ -20,7 +22,7 @@ import { muted } from '../../scripts/browser/muted.mjs';
 
 const { values: opt } = parseArgs({ options: { dir: { type: 'string' }, engine: { type: 'string', default: 'chromium' }, lang: { type: 'string', default: 'ja' }, phone: { type: 'boolean', default: false }, only: { type: 'string' }, shots: { type: 'string' } } });
 if (!opt.dir || !['chromium', 'webkit'].includes(opt.engine)) { console.error('save-tabs-check: --dir <built page>, --engine chromium|webkit'); process.exit(2); }
-const JA = opt.lang === 'ja', WK = opt.engine === 'webkit', PARTS = (opt.only ?? 'clock,sent,tabs,asleep,other,full').split(','), fails = [], sleep = ms => new Promise(r => setTimeout(r, ms));
+const JA = opt.lang === 'ja', WK = opt.engine === 'webkit', PARTS = (opt.only ?? 'clock,sent,tabs,asleep,old,other,full').split(','), fails = [], sleep = ms => new Promise(r => setTimeout(r, ms));
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); return ok; };
 if (opt.shots) mkdirSync(opt.shots, { recursive: true });
 /** Before the page's first script: every sound off (WebKit has no --mute-audio: nothing is joined to the loudspeaker there), and the hands of this check. */
@@ -30,9 +32,14 @@ function before() {
   if (N && D) { const c = N.connect; N.connect = function (to, ...a) { return to instanceof D ? to : c.call(this, to, ...a); }; }
   const M = globalThis.HTMLMediaElement?.prototype;
   if (M) { const play = M.play; M.play = function () { this.muted = true; return play.call(this); }; }
-  const now = Date.now.bind(Date), set = Storage.prototype.setItem;
-  globalThis.__hand = { back: 0, full: false }; Date.now = () => now() - globalThis.__hand.back;
-  Storage.prototype.setItem = function (k, v) { if (globalThis.__hand.full && k.startsWith('wylls-demo-save')) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); return set.call(this, k, v); };
+  const now = Date.now.bind(Date), set = Storage.prototype.setItem, get = Storage.prototype.getItem, SAVE = 'wylls-demo-save:war'; let own = null;
+  globalThis.__hand = { back: 0, full: false, old: false }; Date.now = () => now() - globalThis.__hand.back;
+  Storage.prototype.setItem = function (k, v) {
+    if (globalThis.__hand.full && k.startsWith('wylls-demo-save')) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    if (globalThis.__hand.old && k === SAVE) { own = v; v = v.replace(/"game":"[^"]*",/, ''); }
+    return set.call(this, k, v);
+  };
+  Storage.prototype.getItem = function (k) { return globalThis.__hand.old && own !== null && k === SAVE ? own : get.call(this, k); };   // (it never looks: it sees its own)
 }
 const srv = await serveStatic({ dir: opt.dir, port: 0, prefix: '/wylls/' }), browser = await pw[opt.engine].launch(WK ? { headless: true } : muted({ headless: true }));
 
@@ -92,8 +99,10 @@ const runs = {
     await B.page.close(); await A.skip(); await sleep(1_500);
     // the player is back at the first tab
     const n = A.loads(), older = await A.page.evaluate(() => globalThis.__wyllsDemo.save().inputs); await A.front(); const ms = await loadedAgain(A, n); check(ms !== null, `back at the first tab (${older} orders): it loads the newer War by itself (${ms} ms)`);
-    await A.ready(); await sleep(800); const st = await A.state(); check(st.restore === 'resume' && st.inputs >= s.orders, `… with every order given in the second (${st.restore}, ${st.inputs} of ${s.orders})`);
-    await A.order(); await A.page.reload(); await A.ready(); const u = await A.state(); check(u.restore === 'resume' && u.inputs >= s.orders + 1, `… and an order given there is kept (${u.inputs})`); await A.shot('tabs'); await P.end('tabs');
+    await A.ready(); const words = JA ? /別のタブのゲームを開きました/ : /Opened the game from your other tab/, early = await A.page.evaluate(async re => { while (document.getElementById('demo-cover')) { if (new RegExp(re).test(document.getElementById('feed')?.innerText ?? '')) return true; await new Promise(r => setTimeout(r, 50)); } return false; }, words.source);
+    const said = await A.notice(words); check(!!said && !early, `… says so, once the page can be seen (${said}${early ? ', under the cover' : ''})`); await A.shot('tabs-said');
+    await sleep(800); const st = await A.state(); check(st.restore === 'resume' && st.inputs >= s.orders, `… with every order given in the second (${st.restore}, ${st.inputs} of ${s.orders})`);
+    await A.order(); await A.page.reload(); await A.ready(); const u = await A.state(); check(u.restore === 'resume' && u.inputs >= s.orders + 1, `… and an order given there is kept (${u.inputs})`); check(!u.tab, '… loaded again by the player, it says nothing of a tab'); await A.shot('tabs'); await P.end('tabs');
   },
   async asleep() {
     const P = await profile(73), { A } = P; await A.order(); const B = await P.tab(P.bare); await B.ready(); await sleep(500);
@@ -102,6 +111,19 @@ const runs = {
     await sleep(500); for (let i = 0; i < 3; i++) await B.order(); const s = await B.saved(); await woke; await sleep(100); const t = await B.saved();
     check(t.orders >= s.orders && t.last >= s.last, `the first tab wakes while the second was played: nothing is written over (${s.orders} → ${t.orders} orders)`);
     const ms = await loadedAgain(A, n); check(ms !== null, `… and it loads the newer War (${ms} ms)`); await A.ready(); await sleep(500); check((await A.state()).inputs >= s.orders, `… with every order (${(await A.state()).inputs} of ${s.orders})`); await P.end('asleep');
+  },
+  async old() {
+    const P = await profile(78), { A } = P, raw = T => T.page.evaluate(() => { const s = JSON.parse(localStorage['wylls-demo-save:war']); return { mark: 'game' in s, orders: s.events.filter(e => e.k === 'post').length }; });
+    await A.page.evaluate(() => { globalThis.__hand.old = true; }); await A.order(); check(!(await raw(A)).mark, 'the first tab writes as a page of before the marks');
+    const B = await P.tab(P.bare); await B.ready(); await sleep(800); const was = (await raw(B)).orders; for (let i = 0; i < 3; i++) await B.order(); const s = await raw(B); check(s.mark && s.orders >= was + 3, `the new page beside it goes on with that War (${was} → ${s.orders} orders)`);
+    const n = B.loads(); let w = s.orders;
+    for (const [what, f] of [['stands a turn longer', () => A.skip()], ['is given an order', () => A.order()], ['is closed', async () => { await A.page.goto('about:blank'); await A.page.close(); }]]) {
+      await f(); let over = await raw(B); for (let i = 0; i < 60 && over.mark; i++) { await sleep(250); over = await raw(B); }   // (a page in the back takes its time, in Safari's engine above all)
+      check(!over.mark, `the older page ${what}: it wrote its own over it (${over.orders} orders)`);
+      await B.front(); await B.page.keyboard.press('Shift'); await sleep(300); await B.order(); w++; const t = await raw(B); check(t.mark && t.orders >= w && B.loads() === n, `… the player presses and gives an order in the new one: everything is there again, and it was not loaded again (${t.orders} of ${w})`);
+    }
+    check((await B.state()).on && !/別のタブ|another tab|other tab/.test(await B.page.evaluate(() => document.getElementById('feed')?.innerText ?? '')), '… and nothing is said of another game');
+    await B.page.reload(); await B.ready(); const st = await B.state(); check(st.restore === 'resume' && st.inputs >= w, `loaded again: the War goes on with every order (${st.restore}, ${st.inputs} of ${w})`); await P.end('old');
   },
   async other() {
     const P = await profile(74), { A } = P; await A.order(); const B = await P.tab('&seed=75'); await B.join(2); await sleep(1_500); await B.order(); const s = await B.saved();

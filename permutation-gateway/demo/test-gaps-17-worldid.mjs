@@ -14,6 +14,8 @@
 //       sdk/frontier/abi-v2-presets.mjs), the embedded presets.json, the rules' hash (a new frontier.wasm), the options the
 //       page makes the world with, the war's own, the pacts, the map changes, what an answer is compared by, --turn, --delay
 //   W4  the id is in the world bundle exactly once, as the save reads it (DEMO.worldId), and is 16 hex
+//   W5  it is the one written below. The checks above compare builds of one checkout with each other: a change that moves the
+//       number (every visitor's saved War ends) passed them all, and nobody was told
 //
 //   node test-gaps-17-worldid.mjs [--keep]
 //
@@ -27,6 +29,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createHash } from 'node:crypto';
+
+/**
+ * The number the saved games hang on, of these sources (W5). It moves when the world's rules do; then every saved War is over once, and the
+ * page says so. Meant so: write the new number here. A change that leaves every match as it was (a rename, a file moved): the number stays
+ * — build.mjs SAME_WORLD gets the line { '<the new one>': '<this one>' }.
+ */
+const SAVED_GAMES = 'c8a39558ad0a66be';
 
 const { values: opt } = parseArgs({ options: { keep: { type: 'boolean', default: false } } });
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -73,6 +82,8 @@ try {
   // ---------------------------------------------------------------- W0 / W4: the same sources, the same id
   const inRepo = await build(REPO, join(tmp, 'out-repo'));
   check(inRepo.ids.length === 1 && /^[0-9a-f]{16}$/.test(inRepo.id ?? ''), `W4 the world bundle names its id once, 16 hex (${inRepo.ids.join(',')})`);
+  check(inRepo.id === SAVED_GAMES, inRepo.id === SAVED_GAMES ? `W5 it is the number the saved games hang on (${SAVED_GAMES})`
+    : `W5 the world's number moved, ${SAVED_GAMES} → ${inRepo.id}: with this page every saved War is over. Meant so: write it into SAVED_GAMES here. Not meant, and every match is as it was: build.mjs, SAME_WORLD = { '${inRepo.id}': '${SAVED_GAMES}' }`);
   const again = await build(REPO, join(tmp, 'out-repo-2'));
   check(again.id === inRepo.id && again.world === inRepo.world, `W0 a second build, another --out: the same world bundle and id (${again.id})`);
   const tree = await copyTree(join(tmp, 'a', 'b', 'tree'));

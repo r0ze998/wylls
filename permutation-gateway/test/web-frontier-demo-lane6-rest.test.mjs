@@ -13,7 +13,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createClock, createRecorder, readSave, replay } from '../demo/src/save.mjs';
+import { createClock, createRecorder, followPlayer, readSave, replay } from '../demo/src/save.mjs';
 import { lang, setLang } from '../../permutation-server/web/lang.mjs';
 import * as GOAL from '../demo/src/goalhud.mjs';
 import { startNextButton } from '../demo/src/nextbtn.mjs';
@@ -75,10 +75,11 @@ async function page(ls, { front = true, worldId = 'w', game = Math.random().toSt
   const mine = { getItem: k => (copy ? copy.getItem(k) : ls.getItem(k)), setItem: (k, v) => { ls.setItem(k, v); copy?.m.set(k, v); }, removeItem: k => { ls.removeItem(k); copy?.m.delete(k); } };
   const f = readSave(ls, worldId), from = f.status === 'resume' ? f.save : null;
   if (f.status === 'old') ls.removeItem('wylls-demo-save');
-  const rec = createRecorder({ storage: mine, worldId, clock: c, from, game: from ? from.game : game, front, now: () => real, later: (g, ms) => later.push([real + ms, g]) });
+  const wait = (g, ms) => later.push([real + ms, g]);
+  const rec = createRecorder({ storage: mine, worldId, clock: c, from, game: from?.game || game, front, now: () => real, later: wait });
   if (from) { if (front) rec.write(); await replay(live, from, c); } else { move(300); rec.seen(live); }
   const pass = ms => { move(ms); real += ms; };
-  return { rec, live, opened: f.status, turn: (n, ms = 1_000) => { pass(ms); rec.tick(n); }, order: n => { pass(200); return order(rec, live, n); }, close: () => { pass(100); rec.write(); },
+  return { rec, live, wait, opened: f.status, turn: (n, ms = 1_000) => { pass(ms); rec.tick(n); }, order: n => { pass(200); return order(rec, live, n); }, close: () => { pass(100); rec.write(); },
     sleep: ms => { copy = memStorage(); for (const [k, v] of ls.m) copy.m.set(k, v); return () => pass(ms); }, task: () => { copy = null; pass(300); for (const [at, g] of later.splice(0)) if (at <= real) g(); else later.push([at, g]); } };
 }
 const kept = ls => readSave(ls, 'w').save?.events.filter(e => e.k === 'post').map(e => JSON.parse(e.b).n) ?? null;
@@ -126,6 +127,57 @@ test('another War in its place, the same one begun again, or nothing: the tab\'s
   const three = memStorage(), F = await page(three); await F.order(1); three.m.clear(); assert.equal(F.rec.take(), 'gone'); F.close(); assert.equal(three.m.size, 0); assert.equal(F.rec.state().why, 'gone');
 });
 
+/** What a page of before the marks writes: the War as `ls` holds it, without a mark, its last `drop` orders not in it (it never knew them); `of`: another world's number. */
+function unmarkedText(ls, { drop = 0, of = 'w' } = {}) {
+  const { game, ...s } = JSON.parse(ls.getItem('wylls-demo-save')); assert.ok(game, 'every save of this page has a mark');
+  return JSON.stringify({ ...s, world: of, events: s.events.slice(0, s.events.length - drop) });
+}
+test('the day the marks come: a page of before them, left open, writes at every turn without looking. This page writes on over it, and is neither stopped nor sent back into the older War', async () => {
+  for (const of of ['w', 'x']) {   // (the older page has the same rules, or others)
+    const ls = memStorage(), A = await page(ls); await A.order(1); await A.order(2); await A.order(3);
+    const old = unmarkedText(ls, { drop: 2, of }), left = () => ls.setItem('wylls-demo-save', old), all = n => assert.deepEqual(kept(ls), Array.from({ length: n }, (_, i) => i + 1), of);
+    left(); A.turn(5); all(3); left(); await A.order(4); all(4);
+    left(); assert.equal(A.rec.take(), 'mine', 'the player presses, or comes back: nothing older is loaded'); await A.order(5); all(5);
+    left(); A.close(); all(5); assert.deepEqual(A.rec.state(), { on: true, why: null, inputs: 5 }); assert.equal((await page(ls)).opened, 'resume', 'the older page closed, then this one');
+    // … a text with another mark is another page's, as before: not written over
+    const theirs = JSON.stringify({ ...JSON.parse(ls.getItem('wylls-demo-save')), game: 'another' }); ls.setItem('wylls-demo-save', theirs); A.turn(6); await A.order(6); A.close(); assert.equal(ls.getItem('wylls-demo-save'), theirs); assert.equal(A.rec.take(), 'more');
+  }
+  // the War of such a page goes on here, with a mark from the first write on: of two tabs that open the same text in the same moment (a browser that brings them back) one keeps it
+  const ls = memStorage(), A = await page(ls); await A.order(1); const old = unmarkedText(ls); ls.setItem('wylls-demo-save', old);
+  const B = await page(ls); ls.setItem('wylls-demo-save', old); const C = await page(ls); assert.deepEqual([B.opened, C.opened], ['resume', 'resume']);
+  await B.order(2); await C.order(3); assert.ok(JSON.parse(ls.getItem('wylls-demo-save')).game); assert.deepEqual(kept(ls), [1, 3]); assert.equal(B.rec.take(), 'more');
+  // (the page's own script makes them so)
+  assert.match(src('../demo/src/boot.mjs'), /createRecorder\(\{[^\n]*\n\s*game: \(FOUND\.status === 'resume' && FOUND\.save\.game\) \|\| Math\.random\(\)/);
+});
+
+test('sent to the newer War, the page takes no order any more: none is answered "ok" and gone with it', async () => {
+  const ls = memStorage(), A = await page(ls); await A.order(1); const B = await page(ls); await B.order(2);
+  assert.equal(A.rec.take(), 'more'); let answered = false; A.order(3).then(() => { answered = true; }, () => { answered = true; }); await new Promise(r => setTimeout(r, 20));
+  assert.deepEqual([answered, A.live.orders, kept(ls)], [false, [1], [1, 2]]); assert.equal(A.rec.take(), 'more', 'pressed again: the load is asked for again');
+});
+
+/** A stand-in window: `fire(event)`, and which events are heard before the page's own listeners. */
+function windowOf() {
+  const on = {}, first = new Set(), add = doc => (k, f, early) => { (on[doc + k] ??= []).push(f); if (early) first.add(k); };
+  const win = { document: { visibilityState: 'visible', addEventListener: add('document ') }, addEventListener: add('') };
+  return { win, first, hear: Object.keys, fire: k => { assert.ok(on[k]?.length, `nobody listens for ${k}`); for (const f of on[k]) f(); }, hide: yes => { win.document.visibilityState = yes ? 'hidden' : 'visible'; for (const f of on['document visibilitychange']) f(); } };
+}
+test('two windows side by side: only a press tells which one the player is at — it loads the newer War; so does coming to the front, in every way a browser says it', async () => {
+  for (const how of ['pointerdown', 'keydown', 'pageshow', 'focus', 'document visibilitychange']) {
+    const ls = memStorage(), A = await page(ls); await A.order(1); const w = windowOf(); let loads = 0; followPlayer(A.rec, () => { loads++; }, { win: w.win, later: A.wait });
+    w.fire(how); assert.equal(loads, 0, `${how}: no other page`);
+    const B = await page(ls); await B.order(2); A.turn(4); assert.equal(loads, 0); w.fire(how); assert.equal(loads, 1, how); assert.deepEqual(kept(ls), [1, 2]);
+  }
+  const w = windowOf(), ls = memStorage(), A = await page(ls); let loads = 0; followPlayer(A.rec, () => { loads++; }, { win: w.win, later: A.wait });
+  assert.deepEqual([...w.first].sort(), ['keydown', 'pointerdown'], 'a press that a button keeps to itself counts too');
+  // put away, or closed: what the page has is written
+  await A.order(1); for (const put of [() => w.hide(true), () => w.fire('pagehide')]) { ls.m.clear(); ls.setItem('wylls-demo-save', '{"v":1}'); put(); assert.deepEqual(kept(ls), [1]); }
+  // pressed in the moment it wakes, with an old copy of the storage: asked again a moment later
+  w.hide(false); const wake = A.sleep(60_000), B = await page(ls); await B.order(2); wake(); w.fire('pointerdown'); assert.equal(loads, 0); A.task(); A.task(); assert.equal(loads, 1);
+  // (the page's own script: this, over its recorder; the load is a load of the page, and leaves a word for it)
+  assert.match(src('../demo/src/boot.mjs'), /^followPlayer\(SAVER, \(\) => \{ try \{ LS\?\.setItem\(NOTE_KEY, 'tab'\); \} catch \{[^}]*\} globalThis\.location\.reload\(\); \}\);$/m);
+});
+
 // ------------------------------------------------------------------ 3: a War that is not kept
 test('a War that can no longer be saved is told, in words, once there is something to lose; a room and a browser that cannot sign have words of their own', async () => {
   const { lostSaveWords } = await import('../demo/src/savewords.mjs');
@@ -142,7 +194,7 @@ test('a War that can no longer be saved is told, in words, once there is somethi
   const ls = memStorage(), { c } = handClock(), live = world(c.wall), rec = createRecorder({ storage: { ...ls, setItem() { const e = new Error('The quota has been exceeded.'); e.name = 'QuotaExceededError'; throw e; } }, worldId: 'w', clock: c });
   await order(rec, live, 1); assert.deepEqual(rec.state(), { on: false, why: 'full', inputs: 1 }); assert.ok(lostSaveWords(rec.state()));
   // wired: the world says so at the page's next read, and the page tells it as a notice that stays
-  assert.match(src('../demo/src/boot.mjs'), /SAVER\.tick\(live\.turn\(\)\);\n[^\n]*if \(!SAVER\.state\(\)\.on\) globalThis\.dispatchEvent\?\.\(new Event\('wylls:unsaved'\)\);/);
+  assert.match(src('../demo/src/boot.mjs'), /SAVER\.tick\(live\.turn\(\)\);\n[^\n]*if \(!SAVER\.state\(\)\.on \|\| FROM_TAB\) globalThis\.dispatchEvent\?\.\(new Event\('wylls:unsaved'\)\);/);
   assert.match(src('../demo/src/page-app.mjs'), /addEventListener\('wylls:unsaved', /);
 });
 

@@ -195,12 +195,18 @@ if (globalThis.document && WAR_PAGE) import('./seatbridge.mjs').then(m => whenPa
 // page's notices (the map's stack and the list), in every language (words.mjs said)
 const roomNotice = (id, words) => { fstate.FS.feed = pushFeed(fstate.FS.feed ?? [], [{ id, kind: 'order', ...saidWords(words) }]); fstate.invalidate('panel'); };
 if (globalThis.document && WAR_PAGE) import('./onlinebtn.mjs').then(m => whenParsed(() => m.startOnlineButton(document, { lang: pageLang, name: factionName, failText: failureText, toast: roomNotice }))).catch(() => {});
-// (lane6, verify 2026-12-28) the game in this tab is not kept any more (savewords.mjs): said once, as a notice that stays on a phone too
+// (lane6, verify 2026-12-28) the game in this tab is not kept any more, or was fetched from another tab (savewords.mjs): said once, as a notice that stays on a phone too
 if (globalThis.document) {
-  const tell = () => { const words = lostSaveWords(globalThis.__wyllsDemo?.save?.()); if (!words) return; globalThis.removeEventListener('wylls:unsaved', tell); fstate.FS.feed = pushFeed(fstate.FS.feed ?? [], [{ id: 'demo-unsaved', kind: 'order', lead: true, ...saidWords(words) }]); fstate.invalidate('panel'); };
+  const say = (id, words) => { fstate.FS.feed = pushFeed(fstate.FS.feed ?? [], [{ id, kind: 'order', lead: true, ...saidWords(words) }]); fstate.invalidate('panel'); };
+  let fetched = false;
+  const tell = () => {
+    const save = globalThis.__wyllsDemo?.save?.(), lost = lostSaveWords(save);
+    if (save?.tab && !fetched && !document.getElementById('demo-cover')) { fetched = true; say('demo-other-tab', otherTabWords); }   // (under the cover nobody reads it)
+    if (lost) { globalThis.removeEventListener('wylls:unsaved', tell); say('demo-unsaved', lost); }
+  };
   globalThis.addEventListener('wylls:unsaved', tell);
 }
-import { lostSaveWords } from './savewords.mjs';
+import { lostSaveWords, otherTabWords } from './savewords.mjs';
 import { pushFeed } from '../../../permutation-server/web/frontier/hud/feed.mjs';
 import { said as saidWords } from '../../../permutation-server/web/frontier/hud/words.mjs';
 import { attentionItems as warNextItems } from '../../../permutation-server/web/frontier/hud/hud.mjs';

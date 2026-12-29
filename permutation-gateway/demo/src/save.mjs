@@ -221,8 +221,11 @@ export function createRecorder({ storage, worldId, clock, from = null, maxChars 
   //  wrote the older War over the newer, and every order given in the other tab was gone. Now one page writes, the one the player is at: `mine` is the
   //  text it read or wrote last, and while another text stands there another page has written since. Then nothing is written from here until the
   //  player is back at this page — take(). A page opened behind another writes nothing before that either)
-  const there = () => { try { return storage.getItem(key) ?? null; } catch { return mine; } };
-  let mine = null, looked = now(), dozing = false;
+  // (verify 2026-12-30: a text without a mark is from a page of before the marks, left open since. It writes at every turn and as it is closed, without
+  //  looking: taken for another page's, it stopped this one for good or had it load the older War. It is written over, as it always was)
+  const unmarked = t => game !== undefined && t !== null && !/^[^[]*"game":"/.test(t);
+  const there = () => { try { const t = storage.getItem(key) ?? null; return unmarked(t) ? mine : t; } catch { return mine; } };
+  let mine = null, looked = now(), dozing = false, left = false;
   mine = storage ? there() : null;
   /** Whether what is read in the storage now is true: a page that slept (a tab in the back, a locked phone) wakes with its own old copy of it, and sees the other pages' writes from its next task on. */
   function awake() {
@@ -257,6 +260,8 @@ export function createRecorder({ storage, worldId, clock, from = null, maxChars 
     },
     /** Take one POST: the clock is held for the whole of it, and one POST at a time (as the replay takes them). */
     post(m, p, bodyText, run) {
+      // (take() said 'more': this page is being loaded again into the newer War. An order taken now was answered "ok", and gone with the page)
+      if (left) return new Promise(() => {});
       const go = async () => {
         const w = clock.freeze();
         try {
@@ -274,7 +279,7 @@ export function createRecorder({ storage, worldId, clock, from = null, maxChars 
     tick(turn) { if (on && !stopped) awake(); if (turn !== lastTurn) { lastTurn = turn; write(); } },
     /**
      * The player is at this page (it came to the front, or was pressed). 'mine': no other page did anything it does not know, and from now on this
-     * page writes. 'more': the War was played on, or begun again, in another page: this one is to load it. 'later': just waked, ask again. 'other':
+     * page writes. 'more': the War was played on, or begun again, in another page: this one is to load it, and takes no order any more. 'later': just waked, ask again. 'other':
      * another War stands there now; 'gone': none does, and this page's keys went with it. In both this page's War is kept no more, and `state()` says so.
      */
     take() {
@@ -285,7 +290,7 @@ export function createRecorder({ storage, worldId, clock, from = null, maxChars 
         let s = null;
         try { s = JSON.parse(text ?? 'null'); } catch { s = null; }
         if (s?.v !== SAVE_V || s.world !== worldId || !validSave(s)) { on = false; why = text === null ? 'gone' : 'other'; return why; }
-        if (s.game !== game || !s.events.every((e, i) => JSON.stringify(e) === JSON.stringify(events[i]))) return 'more';
+        if (s.game !== game || !s.events.every((e, i) => JSON.stringify(e) === JSON.stringify(events[i]))) { left = true; return 'more'; }
         mine = text;
       } else if (front) return 'mine';
       front = true;
@@ -307,4 +312,20 @@ export function createRecorder({ storage, worldId, clock, from = null, maxChars 
     clear() { stopped = true; try { storage?.removeItem(key); } catch { /* nothing more to do */ } },
     state: () => ({ on: on && !stopped, why, inputs: events.filter(e => e.k === 'post').length }),
   };
+}
+
+/**
+ * The page and its save (boot.mjs). The player is at this page when it comes to the front, and when it is pressed: of two windows side by side only the
+ * press tells which. Was the War played on, or begun again, in another tab meanwhile, `newer` is called — this page's own is the older, and an order
+ * given on it would be lost. As the page is put away or closed, what it has is written.
+ */
+export function followPlayer(saver, newer, { win = globalThis, doc = win.document, later = (f, ms) => setTimeout(f, ms) } = {}) {
+  const here = () => {
+    const r = saver.take();
+    if (r === 'more') newer(); else if (r === 'later') later(here, LOOK_AGAIN_MS + 50);
+  };
+  win.addEventListener?.('pagehide', () => saver.write());
+  doc?.addEventListener('visibilitychange', () => { if (doc.visibilityState !== 'hidden') here(); else saver.write(); });
+  for (const k of ['pageshow', 'focus']) win.addEventListener?.(k, here);
+  for (const k of ['pointerdown', 'keydown']) win.addEventListener?.(k, here, true);
 }

@@ -139,7 +139,7 @@ test('quota-safe: a full storage, or a save past its size, drops the save (a rel
 test('replay: the sample world made again from its save is the same world at the same clock reading; a differing answer throws', async () => {
   const ls = memStorage(), A = handClock();
   const one = await sampleWorld(A.c.wall);
-  const rec = createRecorder({ storage: ls, worldId: 'w', clock: A.c });
+  const rec = createRecorder({ storage: ls, worldId: 'w', clock: A.c, now: () => 0 });   // (not this machine's clock: three slow seconds between two looks count as a sleep)
   A.move(700);
   rec.seen(one);
   A.move(9 * 12_000 + 345);
