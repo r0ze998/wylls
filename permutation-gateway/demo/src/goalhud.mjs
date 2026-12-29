@@ -163,12 +163,15 @@ export const TEXT = {
       ended: (who, you) => `The match is over on time: ${you ? 'you placed 1st' : `${who} placed 1st`}. Every count stands as it was at turn 75.`,
       // (r0ze 2026-12-29: science in the War. The `need`-th tech wins nothing at once: it announces the win, and the nation has won when it then held its own
       //  flag castle for `hold` turns in a row — screens/demoscience.mjs announcedOf. Said only in a world with that rule, `rules.holdBells`; what is said only
-      //  once somebody has announced is with the late words. `room`: people play some of the other nations, so the lines speak of the built-in rulers alone)
+      //  once somebody has announced is with the late words. `room`: people play some of the other nations, so the lines speak of the built-in rulers alone; and none of
+      //  the orders a room carries gives science (matchsync.mjs LIVE_DO, FOR_DO): there the part says who can win by it)
       sci: {
         any: (need, hold) => `To win by science, learn ${need} techs, which announces your win, and then hold your own flag castle for ${hold} turns.`,
         title: need => `Science: learn ${need} techs, hold your castle`,
         rule: (need, hold, cost) => `Contribute your village's science to your nation's research. With ${need} of these techs known, your nation announces its win. It has won when it then holds its own flag castle for ${hold} turns in a row. A tech costs ${cost} science.`,
-        risk: room => `Once you announce, ${room ? 'armies of the built-in rulers' : 'rival armies'} come for that castle. In test games, nobody who left it unguarded won.`,
+        risk: 'Once you announce, rival armies come for that castle. In test games, nobody who left it unguarded won.',
+        ruleRoom: (need, hold) => `A nation that knows ${need} of these techs announces its win. It has won when it then holds its own flag castle for ${hold} turns in a row.`,
+        room: 'In an online match only the built-in rulers can win this way: you cannot contribute science here.',
         next: (siege, room) => `The next tech announces your win. Any alliance or truce you have ends that turn, and ${room ? 'armies of the built-in rulers' : 'rival armies'}${siege ? ` (${num(siege[0])} to ${num(siege[1])} troops each)` : ''} come for your flag castle. Gather troops there first.`,
         nextLost: who => `${who} ${manyEn(who) ? 'hold' : 'holds'} your flag castle now: no turns count until you take it back.`,
         nextLate: hold => `The next tech announces your win, but the war ends before you can hold your castle for ${hold} turns: only the final ranking counts the turns you hold it. Any alliance or truce you have ends all the same.`,
@@ -558,7 +561,9 @@ export const TEXT = {
         any: (need, hold) => `科学で勝つには、技術を${need}つ覚えて発表し、そこから自分の旗の城を${hold}ターン守ります。`,
         title: need => `科学：技術を${need}つ覚えて発表し、旗の城を守る`,
         rule: (need, hold, cost) => `村の科学を国の研究に差し出します。技術を${need}つ覚えると、勝ちの発表になります。そこから${hold}ターン続けて自分の旗の城を守ると勝ちです。技術は1つ、科学 ${cost} です。`,
-        risk: room => `発表すると、${room ? '組み込みの君主' : 'ほかの国'}の軍が城へ来ます。城を守らなかった試験対局は、1回も勝てませんでした。`,
+        risk: '発表すると、ほかの国の軍が城へ来ます。城を守らなかった試験対局は、1回も勝てませんでした。',
+        ruleRoom: (need, hold) => `技術を${need}つ覚えた国は、勝ちの発表をします。そこから${hold}ターン続けて自分の旗の城を守ると、その国の勝ちです。`,
+        room: 'みんなの戦いでは、この道で勝てるのは組み込みの君主だけです。ここでは科学を差し出せません。',
         next: (siege, room) => `次の技術で発表になります。同盟や停戦があれば、そのターンで終わります。${room ? '組み込みの君主' : 'ほかの国'}の軍${siege ? `（1つ${num(siege[0])}〜${num(siege[1])}兵）` : ''}が自分の旗の城へ来ます。先に城へ兵を集めましょう。`,
         nextLost: who => `いまは${who}が自分の旗の城を持っています。取り返すまで、守ったターンは数えません。`,
         nextLate: hold => `次の技術で発表になりますが、${hold}ターン守る前に戦争が終わります。守ったターンは、最後の順位でだけ数えます。同盟や停戦があれば、それでも終わります。`,
@@ -1154,13 +1159,13 @@ export function announcedWords(sm, t = T(), guard = null) {
 }
 /** The science part's title and rule, and in the War what is told before the announcement and after it (HTML). Pure. */
 function scienceHead(m, sm, t, guard) {
-  const w = t.war.sci, p = (cls, text, data = '') => (text ? `<p class="${cls}"${data}>${esc(text)}</p>` : '');
+  const w = t.war.sci, room = inRoom(), p = (cls, text, data = '') => (text ? `<p class="${cls}"${data}>${esc(text)}</p>` : '');
   if (!sm.hold) return `<h3 class="dg-path">${esc(t.sciTitle)}</h3>
       <p class="dg-rule">${esc(t.sciRule(sm.need, sm.cost))}</p>`;
   return `<h3 class="dg-path">${esc(w.title(sm.need))}</h3>
-      ${sm.own && !m.result ? p('dg-me', announcedWords(sm, t, guard), ` role="status" data-dg-sci-own="${sm.own.from === null ? 'lost' : sm.own.held}"`) : ''}${p('dg-rule', w.rule(sm.need, sm.hold, sm.cost))}${sm.own || m.result ? '' : p('dg-rule', w.risk(inRoom()), ' data-dg-sci-risk="1"')}`;
+      ${sm.own && !m.result ? p('dg-me', announcedWords(sm, t, guard), ` role="status" data-dg-sci-own="${sm.own.from === null ? 'lost' : sm.own.held}"`) : ''}${p('dg-rule', room ? w.ruleRoom(sm.need, sm.hold) : w.rule(sm.need, sm.hold, sm.cost))}${sm.own || m.result ? '' : room ? p('dg-rule', w.room, ' data-dg-sci-room="1"') : p('dg-rule', w.risk, ' data-dg-sci-risk="1"')}`;
 }
-/** The science rows (HTML): one row a tech, a "Contribute N" button while the village has science and the tech is open. Pure. */
+/** The science rows (HTML): one row a tech, a "Contribute N" button while the village has science and the tech is open; none in a room, where that order is refused. Pure but for the seat. */
 export function scienceRows(sm, t = T(), busy = false, over = false) {
   return sm.techs.map(x => {
     const name = t.tech[x.id] ?? x.key, give = Math.min(sm.village, x.left);
@@ -1170,7 +1175,7 @@ export function scienceRows(sm, t = T(), busy = false, over = false) {
     // (fix-rwp, owner Q-RWP-5 (a), inbox 2026-12-07-2240: nor once the player's nation knows the techs the path needs —
     //  "science 3/3, being confirmed": a contribution then changes nothing of the race; rec-winpaths still offered
     //  "Contribute 12" on Roads during the confirmation)
-    const btn = !over && !sm.frozen && !x.known && sm.started && give > 0 && !(sm.known >= sm.need) ? `<button type="button" data-dg="sci" data-tech="${x.id}" data-amount="${give}" ${busy ? 'disabled' : ''}>${esc(announces(sm) && give >= x.left ? t.war.sci.give(give) : t.sciGive(give))}</button>` : '';
+    const btn = !over && !inRoom() && !sm.frozen && !x.known && sm.started && give > 0 && !(sm.known >= sm.need) ? `<button type="button" data-dg="sci" data-tech="${x.id}" data-amount="${give}" ${busy ? 'disabled' : ''}>${esc(announces(sm) && give >= x.left ? t.war.sci.give(give) : t.sciGive(give))}</button>` : '';
     return `<li data-dg-tech="${x.id}" data-known="${x.known ? 1 : 0}"><span class="dg-name">${esc(name)}${sub.map(w => `<span class="dg-sub">${esc(w)}</span>`).join('')}${bar}</span>${btn}</li>`;
   }).join('');
 }
@@ -1345,7 +1350,7 @@ export function diplomacyRace(dm) {
 export function anyRuleOf(m, t = T()) {
   const any = m.diplomacy ? t.anyRule5 : m.exploration ? t.anyRule4 : m.economy ? t.anyRule3 : m.science ? t.anyRule : '';
   // (r0ze 2026-12-29: the War's science is no race to a number any more: said before Join, too)
-  return any && m.science?.hold ? `${any}${lang() === 'ja' ? '' : ' '}${t.war.sci.any(m.science.need, m.science.hold)}` : any;
+  return any && m.science?.hold && !inRoom() ? `${any}${lang() === 'ja' ? '' : ' '}${t.war.sci.any(m.science.need, m.science.hold)}` : any;
 }
 
 /**
@@ -1658,11 +1663,12 @@ export function ownSciJudged(g, at = Number(g?.turn)) {
  * the start" line — the measured fastest (the flag castles: reports/paths-balance.md §1–2, every nation's castle rush wins
  * in about 56 turns, Dunmar's in about 58 since fix-vpr524; science about 90) — while the race line under the header (raceModel/raceLine)
  * says "You: nothing started yet". The rival's race and the player's best path once begun are that one line. HTML. Pure.
- * (lane 6, 2026-12-27: those are the classic demo's games. The War has its own rules and its own line, `bestWar` of the late words, and no castle-only nation.)
+ * (lane 6, 2026-12-27: those are the classic demo's games. The War has its own rules and its own line, `bestWar` of the late words, and no castle-only nation. None in a room:
+ *  the two paths it names are the great work and science, and a person there can order neither a caravan nor a contribution.)
  */
 export function bestStartRow(m, t = T()) {
   // (recs-race, owner Q-LP54-2 (b): hidden too once the player has started a path, even one it lost since)
-  if (!m?.posted || m.result || !(m.science || m.economy || m.exploration) || m.race?.you || m.race?.lost) return '';
+  if (!m?.posted || m.result || inRoom() || !(m.science || m.economy || m.exploration) || m.race?.you || m.race?.lost) return '';
   // (Q-I21-1 (b)) a castle-only nation (CASTLE_ONLY): its own line, the racing nation and its turn, in place of bestStart
   const c = m.war ? null : castleOnlyOf(m.player), best = m.war ? t.bestWar?.(m.player) : t.bestStart;
   if (c) return `<p class="dg-me" data-dg-best="start" data-dg-castle-only="${c.nation}">${esc(castleOnlyCardLine(c, m.posted_, t))}</p>`;
@@ -1696,11 +1702,11 @@ export function ecoRiskRow(em, t = T(), over = false) {
  * (recs-lp41-43, owner Q-LP41-2 (b)) A path's "How to start" line with its button (HTML) — the button opens the village's
  * building cards (the page's `village-build`, app.mjs; nothing is ordered — except science's "Build a Library" in a world with
  * buildings on tiles, which builds one on the best tile, Q-BLD-11) — shown while the player has not started that
- * path: science with no tech known and nothing contributed, the great work at 0 % with no caravan on the road. Pure.
+ * path: science with no tech known and nothing contributed (not in a room, where nobody can contribute), the great work at 0 % with no caravan on the road. Pure but for the seat.
  */
 export function startRow(path, part, t = T(), over = false, plots = false, can = null) {
   if (over || !part || !part.started) return '';
-  if (path === 'science' && (part.known > 0 || part.techs.some(x => x.pledged > 0))) return '';
+  if (path === 'science' && (inRoom() || part.known > 0 || part.techs.some(x => x.pledged > 0))) return '';
   if (path === 'economy' && (part.share > 0 || part.onRoad > 0 || (part.recent ?? []).length)) return '';
   const go = path === 'science' ? (plots ? t.sciStartGoBest : t.sciStartGo) : t.ecoStartGo;
   // (buildings on tiles, bld-impl-1, Q-BLD-11 (a): "Build a Library" names one building — the page builds it on the best
@@ -2931,7 +2937,7 @@ export function outlookDigest(g, t = T()) {
   const next = open.length ? [...open].sort((a, b) => a.left - b.left || a.id - b.id)[0] : null;
   return {
     // (fix-rwp, Q-RWP-5 (a): no "next tech" — so no Contribute in "While you wait" — once the player has the techs it needs)
-    science: sm && !m.result ? { started: sm.started, village: sm.village, perHour: sm.perHour, known: sm.known, need: sm.need, next: next && !(sm.known >= sm.need) ? { id: next.id, name: t.tech[next.id] ?? next.key, left: next.left, ...(announces(sm) ? { warn: announceWords(sm, t), give: t.war.sci.give(next.left) } : {}) } : null } : null,
+    science: sm && !m.result ? { started: sm.started, village: sm.village, perHour: sm.perHour, known: sm.known, need: sm.need, next: next && !inRoom() && !(sm.known >= sm.need) ? { id: next.id, name: t.tech[next.id] ?? next.key, left: next.left, ...(announces(sm) ? { warn: announceWords(sm, t), give: t.war.sci.give(next.left) } : {}) } : null } : null,
     economy: em ? { caravan: !m.result && em.started && em.share < 1 && em.load > 0 && em.onRoad < em.max && !em.blocked.length } : null,
   };
 }

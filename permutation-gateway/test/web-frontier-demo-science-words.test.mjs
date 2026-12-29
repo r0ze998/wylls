@@ -25,6 +25,7 @@ import { pathEvents } from '../demo/src/pathchron.mjs';
 import { stripRowHtml } from '../demo/src/warpact-hud.mjs';
 import { eventText, timelineModel } from '../demo/src/warresult.mjs';
 import { arrivalsOf } from '../demo/src/marchtime.mjs';
+import { asOrder, cleanOrder } from '../demo/src/matchsync.mjs';
 import { adviceOf } from '../demo/src/demoadvice.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 import { setMatch } from '../../permutation-server/web/frontier/matchturn.mjs';
@@ -37,10 +38,11 @@ const NAMES = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'], HOL
 const name = n => NAMES[n];
 afterEach(() => { setLang('en'); setMatch(null); setTurnTerms(false); setWarLeft(null); delete globalThis.__wyllsWarFx; delete globalThis.__wyllsOnlineSeat; });
 
-async function world(war = true, { seed = 1, nation = 0 } = {}) {
+/** `people`: the nations people play in a room (this page's is `nation`); without them the page's own village alone. */
+async function world(war = true, { seed = 1, nation = 0, people = null } = {}) {
   let real = 1_000_000;
   const live = createLive({ viewer: await W.viewer({ keyless: true }), ...warWorldOptions({ seed, wall: () => real }), war }), step = ms => { real += ms; live.clock(); };
-  live.seen(); step(4_000); assert.ok(live.testPlay.join(nation, PAGE_HOMES[nation]).ok); step(6_000);
+  live.seen(); step(4_000); assert.ok((people ? live.testPlay.openMatch({ nations: people, view: nation }) : live.testPlay.join(nation, PAGE_HOMES[nation])).ok); step(6_000);
   const w = { live, step, prev: null, g: () => structuredClone(live.goal()), turn: () => { w.prev = w.g(); step(12_000); return w; },
     until: (f, max = 75) => { for (let k = 0; k < max && !f(live.goal()); k++) w.turn(); assert.ok(f(live.goal()), `not within ${max} turns: ${f}`); return w; },
     row: n => live.goal().science.announced.find(x => x.nation === n), holder: n => live.goal().castles.find(c => c.nation === n).holder,
@@ -69,7 +71,7 @@ const told = (l, w, kind) => alerts(l, w.prev, w.g()).filter(x => x.kind === kin
 
 // ------------------------------------------------------------------ the player
 
-test('before the first tech the card says what is needed, and what comes after it: in a room only the built-in rulers are spoken of', async () => {
+test('before the first tech the card says what is needed, and what comes after it', async () => {
   const w = await world(); w.turn();
   const says = { en: ['Science: learn 3 techs, hold your castle',
     "Contribute your village's science to your nation's research. With 3 of these techs known, your nation announces its win. It has won when it then holds its own flag castle for 10 turns in a row. A tech costs 42 science.",
@@ -77,12 +79,30 @@ test('before the first tech the card says what is needed, and what comes after i
   ja: ['科学：技術を3つ覚えて発表し、旗の城を守る', '村の科学を国の研究に差し出します。技術を3つ覚えると、勝ちの発表になります。そこから10ターン続けて自分の旗の城を守ると勝ちです。技術は1つ、科学 42 です。',
     '発表すると、ほかの国の軍が城へ来ます。城を守らなかった試験対局は、1回も勝てませんでした。'] };
   for (const l of LANGS) for (const s of says[l]) assert.ok(plain(sci(l, w.g())).includes(s), `${l}: ${s}\n${plain(sci(l, w.g()))}`);
-  globalThis.__wyllsOnlineSeat = 0;
-  assert.ok(marked(sci('en', w.g()), 'data-dg-sci-risk')[0].startsWith('Once you announce, armies of the built-in rulers come for that castle.'));
-  assert.ok(marked(sci('ja', w.g()), 'data-dg-sci-risk')[0].startsWith('発表すると、組み込みの君主の軍が城へ来ます。'));
-  delete globalThis.__wyllsOnlineSeat;
   // the one line of all paths names it too
   for (const [l, s] of [['en', 'To win by science, learn 3 techs, which announces your win, and then hold your own flag castle for 10 turns.'], ['ja', '科学で勝つには、技術を3つ覚えて発表し、そこから自分の旗の城を10ターン守ります。']]) assert.ok(plain(card(l, w.g())).includes(s) || on(l, w.g(), () => G.anyRuleOf(G.cardModel(w.g()), G.TEXT[l])).includes(s), l);
+});
+
+test('in a room a person can give no science: no button for it, no Library to begin with, no best path that needs it, and one line that says who can win this way', async () => {
+  // the premise, in the room's own terms: none of the orders it carries gives science, and its door for the page's own presses knows no other
+  for (const op of ['live', 'for', 'seat']) for (const what of ['research', 'science', 'sci', 'contribute', 'tech']) assert.equal(cleanOrder({ op, nation: 0, do: what, tech: 0, amount: 5 }), null);
+  assert.equal(asOrder({ tech: 0, amount: 5 }, 0), null); assert.doesNotMatch(readFileSync(new URL('../demo/src/matchplay.mjs', import.meta.url), 'utf8'), /sample\\?\/research/);
+  // … and a nation a person plays learns nothing by itself: Ember, which knows two techs by then under its built-in ruler
+  const known = async people => { const w = await world(true, { seed: 10, people }); w.until(g => g.turn - g.posted === 45); return w.g().science.known; };
+  const [solo, room] = await Promise.all([known(null), known([0, 4])]); assert.ok(solo[4] >= 1 && solo[0] === 0, JSON.stringify(solo)); assert.deepEqual([room[0], room[4]], [0, 0]); assert.ok(room.some(k => k > 0), JSON.stringify(room));
+  const w = await world(); while (!/data-dg="sci"/.test(sci('en', w.g()))) w.turn(); const g = w.g(), seen = l => [/data-dg="sci"/, /data-dg-start-go="science"/, /data-dg-best=/, /data-dg-sci-risk=/, /data-dg-sci-room=/].map(x => x.test(card(l, g)));
+  const next = () => on('en', g, () => G.outlookDigest(g)).science.next?.id ?? null, any = l => on(l, g, () => G.anyRuleOf(G.cardModel(g), G.TEXT[l]));
+  for (const l of LANGS) assert.deepEqual(seen(l), [true, true, true, true, false], 'alone: as ever'); assert.ok(next() !== null); const alone = LANGS.map(any);
+  globalThis.__wyllsOnlineSeat = 0;
+  try {
+    for (const l of LANGS) assert.deepEqual(seen(l), [false, false, false, false, true], l); assert.equal(next(), null, '"While you wait" offers none either');
+    assert.deepEqual(LANGS.map(l => marked(sci(l, g), 'data-dg-sci-room')), [['In an online match only the built-in rulers can win this way: you cannot contribute science here.'], ['みんなの戦いでは、この道で勝てるのは組み込みの君主だけです。ここでは科学を差し出せません。']]);
+    assert.ok(plain(sci('en', g)).includes('A nation that knows 3 of these techs announces its win. It has won when it then holds its own flag castle for 10 turns in a row.')); assert.ok(plain(sci('ja', g)).includes('技術を3つ覚えた国は、勝ちの発表をします。そこから10ターン続けて自分の旗の城を守ると、その国の勝ちです。'));
+    assert.doesNotMatch(plain(sci('en', g)), /your nation's research|your nation announces/); assert.doesNotMatch(plain(sci('ja', g)), /差し出します/);
+    LANGS.forEach((l, i) => { assert.ok(alone[i].startsWith(any(l)) && any(l).length < alone[i].length, 'the line of all paths ends before "To win by science, learn …"'); });
+    // over: the line of who can win is gone with the others
+    assert.deepEqual(LANGS.map(l => marked(sci(l, { ...g, result: { state: 'lost', bell: g.turn, nations: [4], paths: [{ path: 'science', nations: [4] }] } }), 'data-dg-sci-room')), [[], []]);
+  } finally { delete globalThis.__wyllsOnlineSeat; }
 });
 
 test('the turns the card foretells for the player are to the end of the hold, and they come true; the race between the nations goes by the same turns', async () => {
