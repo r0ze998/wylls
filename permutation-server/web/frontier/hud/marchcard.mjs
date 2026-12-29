@@ -39,7 +39,8 @@ import { conquestOn, crest, holdTurns } from './keephand.mjs';
 import { STANCE_PIC, RETREAT_PIC, sealPic } from './pictos.mjs';
 import { miniCardUrl, MINI_KINDS } from '../people/minis.mjs';
 import { compareKey, forecastKey } from './forecast.mjs';
-import { castleEstimate } from '../onboarding.mjs';
+import { castleEstimate, demoCastles } from '../onboarding.mjs';
+import { matchState } from '../matchturn.mjs';
 import { drillTag } from './doctrinetext.mjs';
 /** The stamina cap and what a fight on arrival costs unless refunded (permutation-rules host.rs STAMINA_CAP, ENGAGE_STAMINA). */
 const STAMINA_CAP = 120, ENGAGE_STAMINA = 20;
@@ -214,6 +215,22 @@ export function lastMarch(rt, nowB, short = false) {
   if (pastWarTurns(rt.calm - nowB)) return L`この軍勢の最後の進軍です。体力が戻る前に、戦争が終わります。`;
   if (!pastWarTurns(rt.fought - nowB)) return '';
   return short ? L`到着で戦うと、この軍勢の最後の進軍になるかもしれません。` : L`到着で戦うと、この軍勢の最後の進軍になるかもしれません。体力が戻る前に、戦争が終わるからです。`;
+}
+
+/**
+ * (launch-lane7, 2026-12-30) That this march takes a guard out of the player's own flag castle. In the War the third tech only announces the win by science
+ * (r0ze, 2026-12-29): the castle has to be held for the turns after it, and an army of the player's own that stood in it was sent off with nothing said. So from
+ * the tech before the last on, and while the turns are counted: the numbers are the goal card's (demo/src/goalhud.mjs `FS.demoOutlook`), which has none once the
+ * war is decided; a real world has no goal card, and the classic demo is no War (matchturn.mjs). A host of the nation that stays on the tile — not one that leaves
+ * with this turn: its pending SPEND, LEAVE or FORFEIT, rules.mjs OP — still guards it. '' otherwise.
+ */
+export function leavesCastle(FS, c) {
+  const s = matchState() ? FS.demoOutlook?.science : null, me = FS.citizen?.faction;
+  if (!(s?.known >= s?.need - 1)) return '';
+  const at = demoCastles(FS)?.find(x => x.nation === me && x.holder === me);
+  if (at?.p !== c.origin.p || at.q !== c.origin.q || at.tile !== c.host.tile) return '';
+  const stay = FS.provinces?.get?.(`${at.p},${at.q}`)?.province?.entries?.some(e => e?.state === 1 && e.tile === at.tile && e.faction === me && String(e.id) !== String(c.host.id) && ![1, 5, 6].includes(e.pendOp));
+  return stay ? L`この軍勢は、あなたの旗の城を守っています。出すと、守りが減ります。` : L`この軍勢は、あなたの旗の城を守っています。出すと、城が空になります。`;
 }
 
 /** Does the host arrive with too little stamina to strike with full force, where somebody stands against it? (fix-loop22, LP22-4: under ENGAGE_STAMINA) */
@@ -484,9 +501,12 @@ export function render(FS) {
   const unsent = unsentWords(FS.notice, FS.lastAct?.name, !!c.moved);
   // (lane6) …and that this is the host's last march in this war: the card at its lowest on a phone shows its foot only
   // (launch-lane7) …and, before it, that the host arrives tired: both also in the half-open sheet, while the card's own line is not in sight (settleForecast)
-  const rt = w && c.route && stam !== null && !busy && !c.step && !problems.length ? readyAgain(stam, nowB, w.value) : null;
+  const goes = w && c.route && !busy && !c.step && !problems.length, rt = goes && stam !== null ? readyAgain(stam, nowB, w.value) : null;
   const noteFoot = (cls, text) => (text ? html`<p class="mc-moved mc-moved-foot ${cls}" aria-hidden="true">${icon('hourglass')}<span>${text}</span></p>` : '');
   const lastFoot = html`${noteFoot('mc-tired-foot', arrivesTired(rt, def) && L`疲れて着きます（体力 ${fmtNum(rt.arrive)}）。打撃が下がります。`)}${noteFoot('mc-last-foot', lastMarch(rt, nowB, true))}`;
+  // (launch-lane7) …and that the player's own flag castle loses its guard by it. Nothing else on the card says so: this line stands at every height of the sheet, and for assistive technology
+  //  too. The sentence about the seal gives it its place in the line below: one line more over the keys, and not two
+  const guard = goes ? leavesCastle(FS, c) : '', guardFoot = guard && html`<p class="mc-moved mc-moved-foot mc-guard-foot">${icon('alert')}<span>${guard}</span></p>`;
   const fcNow = forecastNow(c);
   // (playtest of 2026-12-27: what the attack would leave stands here too — the outlook that says it is below the fold on a phone and on a desktop —:
   //  a part of the summary row, and a line of its own (`.order-left`) where the row does not stand, an open sheet's foot; uplift.css shows one of them.
@@ -542,7 +562,7 @@ export function render(FS) {
     ${problems.includes('NotResident') && !FS.localPlay ? html`<button type="button" class="btn small" data-act="nudge" data-p="${c.origin.p}" data-q="${c.origin.q}">${L`この州の処理を進める`}</button>` : ''}
     ${waitLine}
     ${busy || c.step ? html`<ol class="send-track" aria-label="${L`送信の段階`}">${SEND_STEPS.map(s => html`<li class="${c.step === s ? 'now' : SEND_STEPS.indexOf(s) < SEND_STEPS.indexOf(c.step) ? 'done' : ''}">${STEP_TEXT[s]()}</li>`)}</ol>` : ''}</div>
-    ${localWait ? foot(html`${takenFoot}${movedFoot}${lastFoot}${protoLine}${sum}${localRule}`, localActs) : foot(html`${unsent ? html`<p class="order-unsent" role="status">${icon('alert')}<span>${unsent}</span></p>` : ''}${takenFoot}${blockedFoot}${movedFoot}${lastFoot}${protoLine}${sum}${!busy && !c.step && !problems.length && c.route && w ? html`<p class="order-irrev">${icon('lock')}<span>${L`送ったら取り消せません。行き先と構えはターン ${fmtNum(w.value)} が終わるまで封印されます。`}</span></p>` : ''}`, html`<button type="button" class="btn primary seal-btn" data-act="march-send" ${raw(problems.length || busy || !c.route ? 'disabled' : '')} data-stable="march-seal">${icon('seal')}${L`封をして出発する`}</button>
+    ${localWait ? foot(html`${takenFoot}${movedFoot}${lastFoot}${protoLine}${sum}${localRule}`, localActs) : foot(html`${unsent ? html`<p class="order-unsent" role="status">${icon('alert')}<span>${unsent}</span></p>` : ''}${takenFoot}${blockedFoot}${movedFoot}${lastFoot}${guardFoot}${protoLine}${sum}${goes ? html`<p class="order-irrev">${icon('lock')}<span>${guard ? L`送ったら取り消せません。` : L`送ったら取り消せません。行き先と構えはターン ${fmtNum(w.value)} が終わるまで封印されます。`}</span></p>` : ''}`, html`<button type="button" class="btn primary seal-btn" data-act="march-send" ${raw(problems.length || busy || !c.route ? 'disabled' : '')} data-stable="march-seal">${icon('seal')}${L`封をして出発する`}</button>
       <button type="button" class="btn quiet" data-act="compose-close">${L`やめる`}</button>`)}
   </section>`;
 }

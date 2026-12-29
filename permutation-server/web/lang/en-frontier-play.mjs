@@ -1519,6 +1519,10 @@ export default {
   '多かった結果': 'Most often',
   '構えごとに、ルールで {0} 回ずつ試した幅です。同じターンに着くほかの進軍は封印中のため、数えていません。': 'Each stance tried {0} times with the rules. Other marches arriving that turn are sealed, so they are not counted.',
   '送ったら取り消せません。行き先と構えはターン {0} が終わるまで封印されます。': 'Once sent, this cannot be taken back. The destination and stance stay sealed until turn {0} ends.',
+  // (launch-lane7, 2026-12-30: a march that takes a guard out of the player's own flag castle, hud/marchcard.mjs leavesCastle)
+  '送ったら取り消せません。': 'Once sent, this cannot be taken back.',
+  'この軍勢は、あなたの旗の城を守っています。出すと、城が空になります。': 'This host guards your flag castle. If it leaves, nobody guards it.',
+  'この軍勢は、あなたの旗の城を守っています。出すと、守りが減ります。': 'This host guards your flag castle. If it leaves, fewer troops guard it.',
   // workstream 07: the display contract of other workstreams' states (hud/statusview.mjs) and the cooperation slot
   '状態を受け取れていません': 'State not received',
   'なし': 'None',

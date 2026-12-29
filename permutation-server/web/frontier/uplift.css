@@ -74,8 +74,9 @@
 .panel:has(.mc-tired-foot) { --more: 22px; }
 .panel:has(.mc-last-foot) { --more: 38px; }
 .panel:has(.mc-tired-foot + .mc-last-foot) { --more: 58px; }
+.panel:has(.mc-guard-foot) { --guard: 20px; }
 @media (min-width: 760px) and (min-height: 481px) {
-  body:not(.dpl-sideways-ok):not([data-doc="wide"]):not([data-doc="stage"]) .panel:has(#panel-body > .order .mc-tired-foot, #panel-body > .order .mc-last-foot) { min-height: calc(min(42vh, 440px) + var(--more) + 6px); }
+  body:not(.dpl-sideways-ok):not([data-doc="wide"]):not([data-doc="stage"]) .panel:has(#panel-body > .order :is(.mc-tired-foot, .mc-last-foot, .mc-guard-foot)) { min-height: calc(min(42vh, 440px) + var(--more, 0px) + var(--guard, 0px) + 6px); }
 }
 .order-foot > .mc-moved-foot { margin: 0; padding: 1px 6px; border-width: 0; font: 650 var(--t1)/1.35 var(--ui); }
 .order-foot > .mc-moved-foot .ic { width: 14px; height: 14px; margin-top: 1px; }
@@ -167,7 +168,7 @@
    breaks into one line more. The body gave that line, and on 390 × 664 the name of the destination went with it. Half of the space between the foot's parts
    pays for the line, while the card is low; the half-open sheet with the forecast's words gives more, below) */
 @media (max-width: 759px) and (min-height: 481px) {
-  .panel[data-sheet="half"]:has(.mc-tired-foot, .mc-last-foot) { max-height: min(54% + var(--more), calc(var(--vvh) * .5 + var(--more))); }
+  .panel[data-sheet="half"]:has(.mc-tired-foot, .mc-last-foot, .mc-guard-foot) { max-height: min(54% + var(--more, 0px) + var(--guard, 0px), calc(var(--vvh) * .5 + var(--more, 0px) + var(--guard, 0px))); }
   .panel[data-low="true"]:not([data-sheet="peek"]) .order-foot:has(> .order-local-rule) { gap: 4px; padding-top: 4px; }
   .panel[data-low="true"]:not([data-sheet="peek"]):has(#panel-body > .order) .order-foot:has(> .order-local-rule) > .order-acts { padding-top: 4px; }
 }
@@ -266,4 +267,29 @@
   .panel:not([data-low="false"]):has(#panel-body > .order) #panel-body:has(.mc-outlook) { padding-top: 4px; }
   .panel:not([data-low="false"]) .order:has(.mc-outlook) .order-head { margin-bottom: 1px; padding-bottom: 1px; }
   .panel:not([data-low="false"]):has(#panel-body > .order) .order:has(.mc-outlook) .order-body { min-height: 56px; }
+}
+/* (launch-lane7, 2026-12-30) The foot also says that the player's own flag castle loses its guard by this march (hud/marchcard.mjs leavesCastle). No other line of the card says it: it stands at
+   every height, in a low window too, and brings its own room (`--guard`, above), so that the forecast and "cannot be taken back" stay as whole as they are without it. A folded card and a
+   phone held sideways grow for it as far as the dial lets them. There the folded card says the place and the forecast alone; in the very lowest windows the rule over the foot and the space
+   between its lines go, and folded "the host's last march", which the card's own line says. A drawer there keeps the head and the place: its floor lies under them, or a row half in sight
+   (hud/drawer.mjs settleRows) took the last line's room */
+.order-foot > .mc-guard-foot { display: flex; }
+@media (max-width: 759px) {
+  .panel[data-sheet="peek"]:has(#panel-body > .order .mc-guard-foot) { max-height: min(calc(var(--vvh) * .5 + 60px), 380px, calc(100% - var(--dial) - 18px)); }
+}
+@media (max-width: 759px) and (max-height: 480px) {
+  .panel[data-sheet="peek"] .order-foot:has(> .mc-guard-foot) > .order-sum { min-height: 28px; padding-block: 0; }
+  .panel[data-sheet="peek"] .order-foot:has(> .mc-guard-foot) > .order-sum:has(.os-left) > .os-part:not(.os-left) { display: none; }
+}
+@media (max-width: 759px) and (min-height: 360px) and (max-height: 480px) { .panel[data-sheet="half"]:has(.mc-guard-foot) { max-height: min(54% + 26px, calc(100% - var(--dial) - 18px)); } }
+@media (max-width: 759px) and (max-height: 359px) { .panel[data-sheet="peek"] .order-foot:has(> .mc-guard-foot) > .mc-last-foot { display: none; } }
+@media (max-height: 359px), (min-width: 760px) and (max-height: 379px) {
+  .panel:not([data-low="false"]):has(#panel-body > .order) .order:has(.mc-outlook) .order-foot:has(> .mc-guard-foot) { gap: 0 8px; padding-top: 0; border-top: 0; }
+  .panel:not([data-low="false"]):has(#panel-body > .order) .order:has(.mc-outlook) .order-foot:has(> .mc-guard-foot) > .order-acts { padding-top: 0; }
+  .order-foot > .mc-guard-foot, .order-foot > .mc-guard-foot ~ .order-irrev { line-height: 1.2; }
+}
+@media (min-width: 760px) and (max-height: 379px) {
+  .panel:not([data-low="false"]):has(#panel-body > .order) #panel-body:has(.mc-outlook):has(.mc-guard-foot) { padding-top: 4px; }
+  .panel:not([data-low="false"]) .order:has(.mc-outlook):has(.mc-guard-foot) .order-head { margin-bottom: 1px; padding-bottom: 1px; }
+  .panel:not([data-low="false"]):has(#panel-body > .order) .order:has(.mc-outlook):has(.mc-guard-foot) .order-body { min-height: 50px; }
 }
