@@ -94,14 +94,19 @@ export const MAX_CHARS = 2_000_000;
  * from where it was held by `thaw`. `set(w)` holds it at `w` (the replay).
  */
 export function createClock(realNow = () => Date.now()) {
-  const start = realNow();
+  // (lane6, verify 2026-12-28: a machine puts its clock right now and then, by seconds, and also back. The world's clock went back with it,
+  //  an order given then was saved as earlier than the one before it, and the next load threw the whole game away as damaged. A step
+  //  back is not taken over: the clock goes on from its last reading)
+  let last = -Infinity, back = 0;
+  const now = () => { const t = realNow() + back; if (t < last) back += last - t; else last = t; return last; };
+  const start = now();
   // (online-match) `pinned`: an online match's lockstep pin — a guest's clock stands exactly where the room creator's clock
   // said, and only `pin` / `unpin` move it. freeze / thaw / release (the save recorder's holds around every POST and the
   // first `seen`) do NOT let it run: in #761 they did, so a guest's clock ran on by itself after its first recorded POST.
   // Null in every solo game: the clock is exactly what it was.
   let offset = 0, held = null, depth = 0, pinned = null;
-  const running = () => (pinned !== null ? pinned : offset + (realNow() - start));
-  const release = () => { if (held !== null && pinned === null) offset = held - (realNow() - start); held = null; depth = 0; };
+  const running = () => (pinned !== null ? pinned : offset + (now() - start));
+  const release = () => { if (held !== null && pinned === null) offset = held - (now() - start); held = null; depth = 0; };
   return {
     wall: () => (held !== null ? held : running()),
     /** Hold the clock (nested holds: it runs again when the last one thaws). */
@@ -109,7 +114,7 @@ export function createClock(realNow = () => Date.now()) {
     /** (online-match) Pin the clock at `w` (a lockstep guest): it never moves back, and holds cannot let it run. */
     pin(w) { if (Number.isFinite(w)) pinned = Math.max(pinned ?? -Infinity, w); return pinned; },
     /** (online-match) Let a pinned clock run on from where it stands (the guest becomes the room's clock). */
-    unpin() { if (pinned !== null) { offset = pinned - (realNow() - start); pinned = null; } },
+    unpin() { if (pinned !== null) { offset = pinned - (now() - start); pinned = null; } },
     get pinned() { return pinned !== null; },
     thaw() { if (depth > 0 && --depth === 0) release(); },
     /** The replay: hold the clock at `w` (until `release`). */
