@@ -373,6 +373,9 @@ on the wall clock.
   (the versions `session.mjs` states) in place of the join button.
 - `node smoke-save.mjs [--lang en|ja] [--only save,long,bad,reset,crypto] [--port N]`: the Playwright check of all of
   this (manual key-tests job, like `smoke.mjs`).
+- `node save-tabs-check.mjs --dir DIR [--engine chromium|webkit] [--lang ja|en] [--phone] [--only clock,sent,tabs,asleep,old,other,full]`:
+  the ways a War in progress was still lost, on a War build — two tabs, a page of before the marks beside a new one, the
+  machine's clock put back, a full storage (not in CI: the page joins, and signs with keys it makes itself).
 
 ## Travelers (demo-npc-merchants; owner r0ze 2026-11-28 16:21, NPCs part 2)
 
@@ -467,6 +470,10 @@ The demo is a complete single-player game. Its first win path is the real flag-k
 compressed (`screens/demogoal.mjs`, liveworld option `goal`); every number is `DEMO_GOAL` there. Four more paths were added and
 any one of the five wins (`screens/demowin.mjs` `WIN_PATHS`): science (`demoscience.mjs`), the great work, the unexplored
 marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontier/PLAY-DEMO.md` §2; this section is the castles.
+In the War three techs do not win at once: they announce it. The nation's alliances and truces end that turn, armies of
+400 to 1,100 from the other nations come for its own flag castle, and it has won when it held that castle for 10 turns in a
+row; taken, the count is gone, and starts anew when it is won back (owner, 2026-12-29; `screens/demoscience.mjs`
+`announcedOf`, the armies in `personaworld.mjs`, the numbers in `demowar.mjs`). In the older game (`?classic=1`) three techs still win.
 
 - **Flag castles**: one per nation (6), each on the tile nearest the centre of the nation's ring-1 province, guarded
   from the start by 110 troops of the nation's AI village. A castle's holder is its tile's owner. Castle tiles are the only
@@ -523,11 +530,14 @@ marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontie
   keyboard. Both change the drawer's view, and the pressed button used to take the focus to `<body>` with it. Now the
   focus goes to the same control in the new view, else to the card that held it (`#hp-build`), else to the drawer's body
   (`web/frontier/hud/kbfocus.mjs`). One Tab after Join reaches "Choose your first building". A click moves nothing.
+  Since buildings stand on tiles, Enter on "Build" gives the map the focus, with the best tile chosen: Enter there builds,
+  Escape gives the focus back to the same "Build".
   fix-462: every drawer form (Train, Muster, Garrison, Vigil …) pressed by Enter and then Enter ×3 more sends no order
-  of another kind (never a lookalike control), and 30 s with no input after Build and after the forms make at most 1
+  of another kind (never a lookalike control), and 30 s with no input on a Build and after the forms make at most 1
   focus event (the same view is patched in place while the focus is in the drawer). Joins (the page signs).
 - The other four paths and the later fixes have their own Playwright checks, each with its options in the file's header:
-  `smoke-science.mjs`, `smoke-economy.mjs`, `smoke-exploration.mjs`, `smoke-diplomacy.mjs`, `smoke-recs-lp45-46.mjs`,
+  `smoke-science.mjs` (the War's end, announced and then held: `--path science --nation 0` on a build whose bare address
+  plays the War), `smoke-economy.mjs`, `smoke-exploration.mjs`, `smoke-diplomacy.mjs`, `smoke-recs-lp45-46.mjs`,
   `peace-check.mjs` (the "Make peace" button stands only while a press would work), `race-side-check.mjs` (the race line
   on a phone held sideways; it needs a classic build, `node build.mjs --out dist-pages --default-mode classic`, and on a
   war-mode build it stops at the first page with that hint, exit 2), `fix-loop55-card.mjs` and `fix-desktop-judged-card.mjs` (the frozen goal card keeps its

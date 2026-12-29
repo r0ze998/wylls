@@ -169,7 +169,7 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
 
 The numbers in this table are the older demo's (`?classic=1`; `screens/demogoal.mjs`, `demoscience.mjs`, `demoeconomy.mjs`,
 `demoexplore.mjs`, `demodiplo.mjs`). The War (the plain address) uses its own (`screens/demowar.mjs` `DEMO_WAR`, readme-refresh-1217;
-owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 on**, a tech costs **54** science, the great work
+owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 on**, a tech costs **42** science (always the same), the great work
 **640 wood, 480 stone, 160 gold**, the marker held **40 turns, counted from turn 20 on**, and the world council meets at turns
 **25, 45 and 65** (the first 25 turns after the start, then one every 20). Only in the War, too (the goal card says each of the first four in one sentence):
 
@@ -180,6 +180,17 @@ owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 o
 - A ruin near the marker gives **20 wood, 20 stone and 40 gold** (the older demo's are in §2f).
 - What your host takes from a rival caravan reaches your village as **food**.
 - A pact holds through the battle of its last turn: while the page says "1 turn left", the two nations' hosts still do not fight.
+- **Science is won on your own castle** (owner r0ze 2026-12-29; `screens/demoscience.mjs` `announcedOf`). The third tech wins nothing by itself:
+  it **announces** the win, and everybody sees it. The nation has won when it then holds its **own flag castle for 10 turns in a row**.
+  - From the announcement on it stands alone: its alliances and truces end with that turn, and nobody can make a new one with it.
+  - The other nations send armies of **400 to 1,100** troops each to that castle. (In an online war the built-in rulers do; a person
+    decides for themselves.) In test games nobody who left the castle unguarded won.
+  - A castle that is lost takes the count with it. Taken back, it counts from the start again.
+  - A nation that announces after turn 65 cannot hold the castle long enough before the war is over. The turns it held count in the
+    final ranking only.
+  - The five AI rulers have the same rule. When one of them announces, the goal card says how many turns are left and has a button to
+    its castle: take that castle, and the win is stopped.
+  - The result then says "Your nation learned 3 techs and then held its own flag castle for 10 turns.", and the chronicle's end line the same.
 
 | path | the goal (the first nation to …) | section |
 |---|---|---|
@@ -191,7 +202,7 @@ owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 o
 
 - **The goal card** (bottom left, on a wide screen; a phone keeps it under the top row) is titled "Goal: win by any one path". Its first line is "Win by ONE path before any
   rival nation does: the flag castles, science, the great work, the unexplored marker, or the world council." Then come
-  one part per path, in this order: "Flag castles", "Science: be the first to learn 3 techs", "Great work: be the first
+  one part per path, in this order: "Flag castles", "Science: be the first to learn 3 techs" (in the War "Science: learn 3 techs, hold your castle"), "Great work: be the first
   to complete it", "Exploration: hold the unexplored marker", "Diplomacy: be chosen by the world council". The folded
   line (the header) shows all five counts: "Held long 0/3 · Techs 0/3 · Work 0% · Marker 0/65 · Council 0/2" (the marker
   count is your own hold, 0 while a rival holds it; the council count is your own councils in a row, 0 while the last
@@ -264,9 +275,11 @@ owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 o
   council path: the same exact facts as a rival's, no turn estimate, with the next council's countdown ("You: council 1/2, 3 votes (3 needed), next council turn
   113 (in 12 turns)"; it counts as begun once the council has chosen you or a nation would vote for you now). "You: nothing started yet" (after you lost the marker or a council streak and have no other path: "You: marker lost at turn 120 (held 64/65)" — the turn the hold ended: the count you saw goes on for about 2 turns until the world judges the capture, so the held count is the one of that turn (fix-loop60, loop-play60 nit-3) — / "You: council streak lost (chosen 1/2)", and the start row stays hidden — owner Q-LP54-2 (b), recs-race) until you capture
   a castle, give science, deliver to your work, hold the marker or have a council vote; then the card's body also drops its line on where to
-  begin. In the War it is "Your best path at the start: science. In test games, going for it from the first turn won after about 63
-  turns, for every nation." (measured 2026-12-27 for the War's rules: 234 of 240 and 135 of 144 games won, at turn 63 in the middle; going for
-  three castles from the start instead won none of 240). On the older demo (`?classic=1`), whose rules are others: "Your best path at
+  begin. In the War it depends on your nation (measured 2026-12-29 for the War's rules, played by scripts, not by people). Aster, Cinder, Dunmar and
+  Fjordal: "Your best path at the start: the great work. Build a Quarry and a Lumber camp first, then keep sending caravans. The test games
+  it won took about 61 to 67 turns." Ember: "Your best path at the start: science. Learn 3 techs, and from turn 30 on keep all your troops in
+  your own flag castle. The test games it won took about 73 turns." Borealis: "No path stands out for your nation. …", with exploration as one
+  path that has won test games. On the older demo (`?classic=1`), whose rules are others: "Your best path at
   the start: the flag castles. In test games it is the fastest win for every nation (about 56 turns; Dunmar about 58);
   science takes about 90." (reports/paths-balance.md §1–2). Playing Ember there, that row says instead "Your fastest path: the flag
   castles (about 56 turns in test games). Aster races you there: in test games it wins by them about 73 turns after your
@@ -707,6 +720,9 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   (reports/verify-pr325.md; r0ze chose to keep it so on 2026-11-29: Q-V325-1 (a)).
 
 ## 2b. Science: be the first to learn 3 techs (#375)
+
+This part is about the older demo (`?classic=1`). In the War the third tech announces the win, and the nation then has to hold its own flag
+castle for 10 turns: see the War's own rules at the top of §2.
 
 The card's part "Science: be the first to learn 3 techs" lists the four techs, your village's science and the rivals
 that favour science. The header shows "Techs k/3".
