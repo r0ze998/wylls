@@ -10,17 +10,20 @@
 //   3 the bare address again: the war RESUMES (same seed, village, orders, in-game key), no note; an order is accepted;
 //     the classic save is byte for byte where it was
 //   4 ?classic=1 again: the classic game resumes with its own village and key
-//   5 a challenge link ?war=1&seed=N of ANOTHER war: the picker says "You opened a different war, so the war you were
-//     playing was replaced" (EN / JA), on screen and uncovered, never "earlier version"; a reload says nothing; the
-//     classic game is still there
-//   6 the genuine old case: a war save of another world build → "from an earlier version of the demo", as before
-//   7 a war nobody joined (only looked at), then another war's link: nothing is said (nothing was lost)
+//   5 a challenge link ?war=1&seed=N of ANOTHER war: the picker says "This is a different war. The one you were playing is
+//     still saved; starting here deletes it" (EN / JA), on screen and uncovered, never "earlier version", at every load until
+//     something is ordered there. Until then the war that was played stays to the letter, with its guest and in-game key: the
+//     bare address goes on with it. Joined there, the link's war is the one that is kept. The classic game is still there
+//   6 the genuine old case: a war save of another world build → "from an earlier version of the demo", as before; the same for
+//     a war at the place where the page before 2026-12-30 kept it (save.mjs WAR_KEY_BEFORE), and never while a war of today is played
+//   7 a war nobody joined (only looked at), then another war's link: nothing is said (nothing is lost)
 // Every step: no request off the static host, no console / page / HTTP error.
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { serveStatic } from './serve.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
+import { PAGE_STASH, SAVE_KEY, SLOT_KEY, WAR_KEY_BEFORE, WAR_SAVE_KEY } from './src/save.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist-war', import.meta.url).pathname }, port: { type: 'string', default: '0' }, prefix: { type: 'string', default: '/wylls/' },
@@ -44,6 +47,7 @@ const context = await browser.newContext({ ...view, locale: JA ? 'ja-JP' : 'en-U
 await context.addInitScript(MUTE_GAME);
 // (step 6: a save put in place once, before the page's first script)
 await context.addInitScript(() => { const t = sessionStorage.getItem('wss-inject'); if (t !== null) { const [k, v] = JSON.parse(t); localStorage.setItem(k, v); sessionStorage.removeItem('wss-inject'); } });
+const putAtLoad = (k, v) => page.evaluate(t => sessionStorage.setItem('wss-inject', t), JSON.stringify([k, v]));
 const page = await context.newPage();
 const problems = [], offsite = [];
 page.on('pageerror', e => problems.push(`page error: ${e.message}`));
@@ -56,7 +60,9 @@ const shot = async name => { if (opt.shots) await page.screenshot({ path: `${opt
 const demo = () => page.evaluate(() => ({ save: globalThis.__wyllsDemo.save(), mode: globalThis.__wyllsDemo.mode, war: globalThis.__wyllsDemo.war }));
 const summary = () => page.evaluate(async () => (await globalThis.__wyllsDemo.world()).summary());
 const orders = () => page.evaluate(async () => (await globalThis.__wyllsDemo.world()).orders.map(o => `${o.name}:${o.ok}:${o.code ?? ''}`));
-const stored = () => page.evaluate(() => Object.fromEntries(Object.keys(localStorage).map(k => [k, localStorage.getItem(k)])));
+/** What the browser's storage holds (read past the page: while another war stands in the save the page's `localStorage` answers with page keys of its own), and what the page sees. */
+const stored = async () => Object.fromEntries((await context.storageState()).origins.flatMap(o => o.localStorage).map(x => [x.name, x.value]));
+const seen = () => page.evaluate(() => Object.fromEntries(Object.keys(localStorage).map(k => [k, localStorage.getItem(k)])));
 const muteOk = async what => { const m = await page.evaluate(() => [localStorage.getItem('ps-ffx:v1'), localStorage.getItem('wylls-bgm:v1'), localStorage.getItem('wylls-bell:v1')].join(' ')); check(/"muted":true/.test(m) && /"on":false.*"on":false/.test(m), `${what}: the game's sound, music and bell are off`); };
 const picker = () => page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 }).then(() => true, () => false);
 const uncovered = () => page.waitForFunction(() => !document.getElementById('demo-cover'), null, { timeout: 20_000 }).catch(() => {});
@@ -120,7 +126,7 @@ try {
   say(`\n[1] the bare address: the war (${tag})`);
   await open('');
   let d = await demo();
-  check(d.war === true && d.save.key === 'wylls-demo-save:war' && d.save.restore === 'none', `the war, saved under its own key (${d.save.key}, restore ${d.save.restore}, seed ${d.mode.seed})`);
+  check(d.war === true && d.save.key === WAR_SAVE_KEY && d.save.restore === 'none', `the war, saved under its own key (${d.save.key}, restore ${d.save.restore}, seed ${d.mode.seed})`);
   const SEED = d.mode.seed;
   const meW = await join(1);
   check(!!meW, `joined the war (village ${meW?.village})`);
@@ -130,8 +136,8 @@ try {
   const turnW = await play(3);
   await muteOk('the war');
   await shot('1-war-playing');
-  const ordersW = await orders(), lsW = await stored(), warText = lsW['wylls-demo-save:war'];
-  check(!!warText && JSON.parse(warText).world.endsWith(`:war:s${SEED}`) && lsW['wylls-demo-slot'] === 'war' && !lsW['wylls-demo-save'], `the war's save names seed ${SEED}; no classic save yet; live slot '${lsW['wylls-demo-slot']}'`);
+  const ordersW = await orders(), lsW = await stored(), warText = lsW[WAR_SAVE_KEY];
+  check(!!warText && JSON.parse(warText).world.endsWith(`:war:s${SEED}`) && lsW[SLOT_KEY] === 'war' && !lsW[SAVE_KEY], `the war's save names seed ${SEED}; no classic save yet; live slot '${lsW[SLOT_KEY]}'`);
 
   // ---------------------------------------------------------------- 2 the classic demo
   say('\n[2] ?classic=1 mid-war');
@@ -139,11 +145,11 @@ try {
   d = await demo();
   check(await picker(), 'the classic demo opens at its nation picker');
   await uncovered();
-  check(d.war === false && d.save.key === 'wylls-demo-save' && d.save.restore === 'none' && (await note().count()) === 0, `a fresh classic world, nothing said (restore ${d.save.restore}, notes ${await note().count()})`);
+  check(d.war === false && d.save.key === SAVE_KEY && d.save.restore === 'none' && (await note().count()) === 0, `a fresh classic world, nothing said (restore ${d.save.restore}, notes ${await note().count()})`);
   let ls = await stored();
-  const warKept = ls['wylls-demo-save:war'];
+  const warKept = ls[WAR_SAVE_KEY];
   check(!!warKept && JSON.parse(warKept).world === JSON.parse(warText).world && JSON.parse(warKept).events.length >= JSON.parse(warText).events.length, `the war's save is still there (${JSON.parse(warKept ?? '{"events":[]}').events.length} inputs, world ${JSON.parse(warKept ?? '{}').world})`);
-  check(!!ls['wylls-demo-page:war'] && keyOf(JSON.parse(ls['wylls-demo-page:war'])) === keyOf(lsW) && ls['wylls-demo-slot'] === 'classic', `the war's guest and in-game key wait in its stash (${Object.keys(JSON.parse(ls['wylls-demo-page:war'] ?? '{}')).length} keys)`);
+  check(!!ls[`${PAGE_STASH}war`] && keyOf(JSON.parse(ls[`${PAGE_STASH}war`])) === keyOf(lsW) && ls[SLOT_KEY] === 'classic', `the war's guest and in-game key wait in its stash (${Object.keys(JSON.parse(ls[`${PAGE_STASH}war`] ?? '{}')).length} keys)`);
   await shot('2-classic-fresh');
   const meC = await join(3);
   check(!!meC, `joined the classic demo (village ${meC?.village})`);
@@ -153,8 +159,8 @@ try {
   await play(2);
   await muteOk('the classic demo');
   await shot('2-classic-playing');
-  const ordersC = await orders(), lsC = await stored(), classicText = lsC['wylls-demo-save'];
-  check(lsC['wylls-demo-save:war'] === warKept, 'the war\'s save is byte for byte the same after the classic play');
+  const ordersC = await orders(), lsC = await stored(), classicText = lsC[SAVE_KEY];
+  check(lsC[WAR_SAVE_KEY] === warKept, 'the war\'s save is byte for byte the same after the classic play');
 
   // ---------------------------------------------------------------- 3 back to the bare address: the war resumes
   say('\n[3] the bare address again');
@@ -167,15 +173,15 @@ try {
   check(s3.turn >= turnW && JSON.stringify(o3.slice(0, ordersW.length)) === JSON.stringify(ordersW), `the turn went on from ${turnW} (${s3.turn}); the ${ordersW.length} orders taken are the same`);
   check((await note().count()) === 0, 'no note');
   ls = await stored();
-  check(keyOf(ls) === keyOf(lsW) && !ls['wylls-demo-page:war'], 'the war\'s guest and in-game key are back');
-  check(sameGame(ls['wylls-demo-save'], classicText) && keyOf(JSON.parse(ls['wylls-demo-page:classic'] ?? '{}')) === keyOf(lsC), 'the classic save holds the same game (world, every input); its guest waits in its stash');
-  const classicLeft = ls['wylls-demo-save'];
+  check(keyOf(ls) === keyOf(lsW) && !ls[`${PAGE_STASH}war`], 'the war\'s guest and in-game key are back');
+  check(sameGame(ls[SAVE_KEY], classicText) && keyOf(JSON.parse(ls[`${PAGE_STASH}classic`] ?? '{}')) === keyOf(lsC), 'the classic save holds the same game (world, every input); its guest waits in its stash');
+  const classicLeft = ls[SAVE_KEY];
   const tr3 = await train(10);
   check(tr3 === 'Train:true:', `an order after the resume is accepted (${tr3})`);
   await play(1);
   await shot('3-war-resumed');
   const lsW3 = await stored(), ordersW3 = await orders();
-  check(lsW3['wylls-demo-save'] === classicLeft, 'while the war is played the classic save is byte for byte the same');
+  check(lsW3[SAVE_KEY] === classicLeft, 'while the war is played the classic save is byte for byte the same');
   await page.reload();
   await page.waitForFunction(() => !!globalThis.__wyllsDemo?.save, null, { timeout: 30_000 });
   const meW3 = await village();
@@ -193,22 +199,24 @@ try {
   const tr4 = await train(10);
   check(tr4 === 'Train:true:', `an order after the classic resume is accepted (${tr4})`);
   await sleep(600);
-  const classicText4 = (await stored())['wylls-demo-save'];
+  ls = await stored();
+  const classicText4 = ls[SAVE_KEY], warText4 = ls[WAR_SAVE_KEY], warKeys4 = keyOf(JSON.parse(ls[`${PAGE_STASH}war`] ?? '{}'));
 
   // ---------------------------------------------------------------- 5 a challenge link of another war
   say(`\n[5] a challenge link: ?war=1&seed=${OTHER}`);
   await open(`war=1&seed=${OTHER}`);
   check(await picker(), 'the other war opens at its nation picker');
   let st = null;
-  for (let i = 0; i < 40; i++) { st = (await demo()).save; if (st.restore === 'replaced') break; await sleep(150); }
-  check(st.restore === 'replaced' && st.was === SEED && st.seed === OTHER && st.world.endsWith(`:war:s${OTHER}`), `the save is told 'replaced' (${st.restore}: seed ${st.was} → ${st.seed})`);
-  const n = page.locator('[data-demo-restore="replaced"]');
+  for (let i = 0; i < 40; i++) { st = (await demo()).save; if (st.restore === 'beside') break; await sleep(150); }
+  const beside = s => s.restore === 'beside' && s.was === SEED && s.seed === OTHER && s.world.endsWith(`:war:s${OTHER}`);
+  check(beside(st), `the page is told of the war beside it (${st.restore}: seed ${st.was}, here ${st.seed})`);
+  const n = page.locator('[data-demo-restore="beside"]');
   await n.first().waitFor({ state: 'visible', timeout: 10_000 }).catch(() => {});
   await uncovered();
   const text = (await n.count()) ? (await n.first().innerText()).replace(/\s+/g, ' ').trim() : '';
-  const want = JA ? '別の戦争を開いたので、遊んでいた戦争は置き換わりました。新しい戦争を始めます。' : 'You opened a different war, so the war you were playing was replaced. A new war starts here.';
+  const want = JA ? '別の戦争です。遊んでいた戦争はまだ残っていますが、ここで始めると消えます。' : 'This is a different war. The one you were playing is still saved; starting here deletes it.';
   const nums = (await n.count()) ? await n.first().evaluate(el => [Number(el.dataset.warSeed), Number(el.dataset.warWas)]) : [];
-  check((await note().count()) === 1 && text === want && nums[0] === OTHER && nums[1] === SEED, `the picker says so once: "${text}" (the element names both wars: ${nums.join(' over ')})`);
+  check((await note().count()) === 1 && text === want && nums[0] === OTHER && nums[1] === SEED, `the picker says so once: "${text}" (the element names both wars: ${nums.join(' beside ')})`);
   check(!/earlier version|新しくなる前|season|シーズン/i.test(text), 'not "an earlier version", no "season"');
   if (await n.count()) {
     await n.first().scrollIntoViewIfNeeded().catch(() => {});
@@ -219,18 +227,34 @@ try {
     });
     check(hit.inView && hit.mine && !hit.wide, `the note is on screen, uncovered and not cut (box ${hit.box.join(',')})`);
   }
-  await shot('5-replaced-note');
+  await shot('5-beside-note');
+  await play(2);
   ls = await stored();
-  check(sameGame(ls['wylls-demo-save'], classicText4) && !!ls['wylls-demo-page:classic'], 'the classic game is untouched by the challenge link (the same world, every input)');
-  check((await summary()).me === null && keyOf(ls) !== keyOf(lsW3), 'a new war: no village, a fresh guest');
+  check(sameGame(ls[SAVE_KEY], classicText4) && !!ls[`${PAGE_STASH}classic`], 'the classic game is untouched by the challenge link (the same world, every input)');
+  check(ls[WAR_SAVE_KEY] === warText4 && keyOf(ls) === warKeys4 && warKeys4 === keyOf(lsW3), 'and so is the war that was played: its save byte for byte, two turns on, its guest and in-game key');
+  check((await summary()).me === null && keyOf(await seen()) !== warKeys4, 'the link\'s war: no village, a guest of its own, kept to this page');
   await page.reload();
   await page.waitForFunction(() => !!globalThis.__wyllsDemo?.save, null, { timeout: 30_000 });
   await picker(); await uncovered(); await sleep(500);
   st = (await demo()).save;
-  check((await note().count()) === 0 && ['none', 'resume'].includes(st.restore) && st.was === undefined, `a reload: nothing said again (restore ${st.restore})`);
+  check((await note().count()) === 1 && beside(st), `a reload, nothing ordered yet: it is still said (${st.restore})`);
+  await open('');
+  const meW5 = await village(), d5 = await demo();
+  check(d5.save.restore === 'resume' && d5.mode.seed === SEED && String(meW5?.village) === String(meW.village) && (await note().count()) === 0, `the bare address: the war that was played goes on (restore ${d5.save.restore}, seed ${d5.mode.seed})`);
+  const tr5 = await train(10);
+  check(tr5 === 'Train:true:', `… with its own in-game key: an order is accepted (${tr5})`);
+  await sleep(600);
+  await open(`war=1&seed=${OTHER}`);
   const meN = await join(2);
-  check(!!meN, `the new war can be joined (village ${meN?.village})`);
+  check(!!meN, `the link again: its war can be joined (village ${meN?.village})`);
   await uncovered();
+  st = (await demo()).save; ls = await stored();
+  check(st.on && st.restore === 'none' && st.was === undefined && JSON.parse(ls[WAR_SAVE_KEY] ?? '{}').world === st.world, `… and then it is the war that is kept (${JSON.parse(ls[WAR_SAVE_KEY] ?? '{}').world}, restore ${st.restore})`);
+  const own = keyOf(await seen());
+  check(/ps-fsession/.test(own) && keyOf(ls) === own, '… with the page\'s guest and in-game key, in the storage again');   // (Chromium: the guest signs alike each time, so every war has the same key)
+  await open('');
+  const meN2 = await village(), dN = await demo();
+  check(dN.save.restore === 'resume' && dN.mode.seed === OTHER && String(meN2?.village) === String(meN?.village) && (await note().count()) === 0, `the bare address goes on with it (restore ${dN.save.restore}, seed ${dN.mode.seed})`);
   await open('classic=1');
   const meC3 = await village();
   check((await demo()).save.restore === 'resume' && String(meC3?.village) === String(meC.village), 'and the classic game still resumes afterwards');
@@ -239,9 +263,9 @@ try {
   say('\n[6] a war save of another world build');
   await open('');
   await village();
-  const cur = (await stored())['wylls-demo-save:war'];
+  const cur = (await stored())[WAR_SAVE_KEY];
   const oldSave = JSON.stringify({ ...JSON.parse(cur), world: `0000000000000000:war:s${OTHER}` });
-  await page.evaluate(t => sessionStorage.setItem('wss-inject', JSON.stringify(['wylls-demo-save:war', t])), oldSave);
+  await putAtLoad(WAR_SAVE_KEY, oldSave);
   await page.reload();
   await page.waitForFunction(() => !!globalThis.__wyllsDemo?.save, null, { timeout: 30_000 });
   check(await picker(), 'the picker shows');
@@ -252,15 +276,33 @@ try {
   const oldText = (await o.count()) ? (await o.first().innerText()).replace(/\s+/g, ' ').trim() : '';
   check(st.restore === 'old' && st.was === undefined && (JA ? /体験版が新しくなる前/ : /earlier version of the demo/).test(oldText) && (await note().count()) === 1, `an earlier build's war save keeps its message: "${oldText}"`);
   await shot('6-old-note');
+  // … a war at the place of the page before (the browser of everyone who played up to 2026-12-30; a tab left open with that page writes there at every turn)
+  await putAtLoad(WAR_KEY_BEFORE, oldSave);
+  await page.reload();
+  await page.waitForFunction(() => !!globalThis.__wyllsDemo?.save, null, { timeout: 30_000 });
+  await picker(); await uncovered();
+  await o.first().waitFor({ state: 'visible', timeout: 10_000 }).catch(() => {});
+  check((await demo()).save.restore === 'old' && (await note().count()) === 1 && (await o.first().innerText().catch(() => '')).replace(/\s+/g, ' ').trim() === oldText && !(WAR_KEY_BEFORE in await stored()), 'a war at the place of the page before: the same words, and it is gone from there');
+  const meO = await join(1);
+  await sleep(600);
+  await putAtLoad(WAR_KEY_BEFORE, oldSave);
+  await page.reload();
+  await page.waitForFunction(() => !!globalThis.__wyllsDemo?.save, null, { timeout: 30_000 });
+  const meO2 = await village();
+  st = (await demo()).save;
+  check(!!meO && st.restore === 'resume' && String(meO2?.village) === String(meO?.village) && (await note().count()) === 0 && !(WAR_KEY_BEFORE in await stored()), `… while a war of today is played: that one goes on, nothing is said (restore ${st.restore})`);
+  await page.evaluate(k => { sessionStorage.setItem('wss-inject', JSON.stringify([k, '{'])); }, WAR_SAVE_KEY);   // (for step 7: a war of today that nobody has joined)
+  await page.reload();
+  await picker(); await uncovered();
 
   // ---------------------------------------------------------------- 7 a war only LOOKED at is no "war you were playing"
   // (verify-war-save-split F-1: the picker opened, no nation joined — its save has no input; another war opened over it
-  //  loses nothing, so the picker says nothing: neither "replaced" nor "an earlier version")
+  //  loses nothing, so the picker says nothing: neither "a different war" nor "an earlier version")
   say('\n[7] another war over a war nobody joined');
   await sleep(600);
   await open('');
   await picker(); await uncovered();
-  const looked = JSON.parse((await stored())['wylls-demo-save:war'] ?? 'null');
+  const looked = JSON.parse((await stored())[WAR_SAVE_KEY] ?? 'null');
   check(!!looked && !looked.events.some(e => e.k === 'post') && (await summary()).me === null, `a war that was only looked at is saved without an input (${looked?.world}, ${looked?.events.length} events)`);
   await open(`war=1&seed=${OTHER + 1}`);
   check(await picker(), 'the other war opens at its nation picker');

@@ -39,7 +39,7 @@ import { createHash } from 'node:crypto';
  *   3. the rules are meant to be others: a new line here, with the date and the reason in a few words.
  */
 const SAVED_GAMES = [
-  ['ef27c78916f0cf88', '2026-12-28', 'castles count from turn 40, the marker from turn 20, no capture in the first 10 turns, a stronger answer to a lost castle (#1058)'],
+  ['ef27c78916f0cf88', '2026-12-28', 'castles count from turn 40 (held 20 turns), the marker from turn 20, a nation comes for its lost castle with a larger army, a dearer great work, smaller ruins (#1058)'],
   ['c8a39558ad0a66be', '2026-12-29', 'three techs announce a science win, and then the own flag castle is held for 10 turns'],
 ];
 

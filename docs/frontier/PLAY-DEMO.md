@@ -1813,9 +1813,9 @@ write that calls them).
   save gets "Your saved demo world couldn't be loaded, so a new world starts here."
 - **The war and the old demo are saved apart.** Opening `?classic=1` (the old demo) leaves your war where it was, and
   the plain address brings the war back; the same holds the other way round.
-- **One war at a time.** If you open another war while one is in progress (a challenge link, or an address with another
-  `seed=`), the new war replaces it. The nation picker says "You opened a different war, so the war you were playing
-  was replaced. A new war starts here."
+- **One war at a time.** The war you played last is the one that is kept. Opening another war while one is in progress (a
+  challenge link, or an address with another `seed=`) does not delete it yet. The nation picker says "This is a different war.
+  The one you were playing is still saved; starting here deletes it."
 - **A full store.** If the browser refuses to store more, or the save grows past 2 million characters, the save is
   dropped. The tag then stops offering "Start over" and says that reloading starts over. A short session is a few KB.
 - Every new world is the same map and the same start: the demo's world has a fixed seed.

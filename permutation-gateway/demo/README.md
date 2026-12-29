@@ -343,18 +343,23 @@ on the wall clock.
   `ps-*` keys (its guest wallet, in-game key, seal book) stay as they are, as in the real game. It is written after
   every POST, at every turn change and on `pagehide`.
 - **One save per mode** (war-save-split, owner Q-VSW6-3 (b)): the classic demo (`?classic=1`) saves under
-  `wylls-demo-save`, the war under `wylls-demo-save:war`, so opening one mode never takes the other mode's game away.
+  `wylls-demo-save`, the war under `wylls-demo-save:war:2`, so opening one mode never takes the other mode's game away.
   The page's own keys belong to one game: the keys of the mode that is not open wait in `wylls-demo-page:<slot>`
   and come back when that mode is opened again (`wylls-demo-slot` names the slot whose keys are live; `save.mjs`
-  `openSlot`). The war has ONE save: opening another seed (a challenge link, a typed `?seed=`) over a war in progress
-  replaces it, and the nation picker says so (`restore: 'replaced'`; both seeds on the note's `data-war-*`) — not "an earlier version".
-  A war that was only looked at (no nation joined: no input in its save) is replaced without a word — nothing was lost.
-  A browser from before the slots has its one save sorted once (`adoptLegacy`).
+  `openSlot`). The war has ONE save, the war played last. A war nobody has given an order in pushes none aside: another seed (a
+  challenge link, a typed `?seed=`) opened beside a war in progress writes nothing and keeps its page keys to itself (`createGuest`),
+  and the nation picker says at every load that the other war is still there (`restore: 'beside'`; both seeds on the note's
+  `data-war-*`). Its first order takes the place. A war that was only looked at (no nation joined: no input in its save) gives
+  way without a word — nothing is lost. A browser from before the slots has its one save sorted once (`adoptLegacy`).
+- **The war's former place**, `wylls-demo-save:war` (up to the page of 2026-12-28): read once, to say "from an earlier version" where
+  the player looks for that war, and removed (`dropFormer`). A tab with that page still open looks at nothing and writes there at every
+  turn, and once more as it is loaded again; under one name it wrote over the war played in the page of today. So when a page that is
+  still open somewhere would write a save the next one must not lose, the next one saves under a new name.
 - **One War in several tabs**: the page the player is at writes the save, and no other (`save.mjs` `take`). A tab left
   behind writes nothing over a War that was played on in another; when the player is back at it, it loads itself again,
   shows the newer one and says so. (Each tab wrote what it knew, and the older one could write last: 2026-12-29.) Each save has a
-  mark of its own for this (`game`). A page published before the marks looks at nothing and writes over everything; left open
-  beside a new one, its text is written over in turn. Closed last, it is still the older War that stays.
+  mark of its own for this (`game`). Two wars played in two tabs: the one played last is kept, and the other tab says that its own is
+  not. The classic demo has kept its place: a tab with the page of before the marks, closed last, still leaves the older game there.
 - **Versions**: `v` (the format) and `world` (sha256 of what a saved world is made again from — the world, its options,
   its pacts and map changes, its three times: `src/worldrules.mjs` —, first 16 hex, filled in by `build.mjs`). A save of
   another format or other rules, a damaged one, or one whose replay answers differently starts a fresh world, and the
@@ -373,7 +378,7 @@ on the wall clock.
   (the versions `session.mjs` states) in place of the join button.
 - `node smoke-save.mjs [--lang en|ja] [--only save,long,bad,reset,crypto] [--port N]`: the Playwright check of all of
   this (manual key-tests job, like `smoke.mjs`).
-- `node save-tabs-check.mjs --dir DIR [--engine chromium|webkit] [--lang ja|en] [--phone] [--only clock,sent,tabs,asleep,old,other,full]`:
+- `node save-tabs-check.mjs --dir DIR [--engine chromium|webkit] [--lang ja|en] [--phone] [--only clock,sent,tabs,asleep,old,link,other,full]`:
   the ways a War in progress was still lost, on a War build — two tabs, a page of before the marks beside a new one, the
   machine's clock put back, a full storage (not in CI: the page joins, and signs with keys it makes itself).
 
