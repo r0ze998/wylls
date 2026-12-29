@@ -180,7 +180,7 @@ test('two windows side by side: only a press tells which one the player is at �
 
 // ------------------------------------------------------------------ 3: a War that is not kept
 test('a War that can no longer be saved is told, in words, once there is something to lose; a room and a browser that cannot sign have words of their own', async () => {
-  const { lostSaveWords } = await import('../demo/src/savewords.mjs');
+  const { lostSaveWords, otherTabWords } = await import('../demo/src/savewords.mjs');
   const said = (s, l) => inLang(l, () => String(lostSaveWords(s)?.() ?? ''));
   for (const why of ['full', 'unavailable', 'gone']) {
     assert.equal(said({ on: false, why, inputs: 3 }, 'ja'), 'このブラウザに保存できません。ページを閉じるか読み直すと、最初からになります。');
@@ -196,6 +196,10 @@ test('a War that can no longer be saved is told, in words, once there is somethi
   // wired: the world says so at the page's next read, and the page tells it as a notice that stays
   assert.match(src('../demo/src/boot.mjs'), /SAVER\.tick\(live\.turn\(\)\);\n[^\n]*if \(!SAVER\.state\(\)\.on \|\| FROM_TAB\) globalThis\.dispatchEvent\?\.\(new Event\('wylls:unsaved'\)\);/);
   assert.match(src('../demo/src/page-app.mjs'), /addEventListener\('wylls:unsaved', /);
+  // … and so does a page that loaded itself again to fetch the War of another tab: once, when its cover is gone and it can be read
+  assert.deepEqual(['ja', 'en'].map(l => inLang(l, () => otherTabWords())), ['別のタブのゲームを開きました。', 'Opened the game from your other tab.']);
+  assert.match(src('../demo/src/page-app.mjs'), /if \(save\?\.tab && !fetched && !document\.getElementById\('demo-cover'\)\) \{ fetched = true; say\('demo-other-tab', otherTabWords\); \}/);
+  assert.match(src('../demo/src/page-app.mjs'), /^import \{ lostSaveWords, otherTabWords \} from '\.\/savewords\.mjs';$/m);
 });
 
 // ------------------------------------------------------------------ 4: the signature of an order that was on its way

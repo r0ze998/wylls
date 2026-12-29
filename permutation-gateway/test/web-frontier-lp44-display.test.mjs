@@ -151,6 +151,9 @@ test('Q-LP44-3 (a) answerOf / playerCan read the player\'s own hosts, reserve an
   assert.equal(tired.ready, false); assert.equal(tired.restTurn, 119 + 74 - 46);
   const can = playerCan(world(), goalRec());
   assert.deepEqual(can.own, { sci: { k: 1, need: 3 }, eco: null }, 'its own science race');
+  // (r0ze 2026-12-29: announced, its race is the castle it holds)
+  const held = { ...SCIENCE, rules: { ...SCIENCE.rules, holdBells: 10 }, known: [3, 1, 0, 0, 0, 0], announced: [{ nation: 0, at: 114, from: 115, held: 4, hold: 10, winAt: 125 }] };
+  assert.deepEqual(playerCan(world(), goalRec({ science: held })).own.sci, { k: 3, need: 3, held: 4, hold: 10 });
 });
 
 test('Q-LP44-3 (a) a race warning to a player with no host: the fact, what it can do now, and its own race — no ask it cannot answer (EN + JA)', () => {

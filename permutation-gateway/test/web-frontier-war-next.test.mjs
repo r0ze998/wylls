@@ -295,6 +295,11 @@ test('page: the chunk is fetched only in the war, lazily (a dynamic import after
   assert.match(line, /m\.startNextButton\(document, \{ lang: pageLang, factionName, FS: fstate\.FS, items: warNextItems, guideTarget: warGuideTarget, motion: warMotion, hosts: warHosts, arrive: warArrivals\(fstate\.FS\) \}\)/);
   assert.match(pa, /^import \{ guideTarget as warGuideTarget \} from '\.\.\/\.\.\/\.\.\/permutation-server\/web\/frontier\/hud\/guide\.mjs';$/m);
   assert.match(pa, /^import \{ attentionItems as warNextItems \} from '\.\.\/\.\.\/\.\.\/permutation-server\/web\/frontier\/hud\/hud\.mjs';$/m);
+  // (r0ze 2026-12-29: what the steps of an announced science need — the hosts, who stands in the own castle, when a host would arrive —, and the press that sets the place)
+  assert.match(pa, /^import \{ ownHosts as warHosts \} from '\.\.\/\.\.\/\.\.\/permutation-server\/web\/frontier\/hud\/subject\.mjs';$/m);
+  assert.match(pa, /^import \{ arrivalsOf as warArrivals \} from '\.\/marchtime\.mjs';$/m);
+  assert.match(src('../demo/src/nextbtn.mjs'), /return \{ advice: adviceNow, hosts, atCastle, arrive: deps\.arrive \?\? null, guideKind,/);
+  assert.match(src('../demo/src/nextbtn.mjs'), /act\(o\.act, o\.data\);\n[^\n]*\n\s*if \(o\.dest\) \{ if \(String\(FS\(\)\?\.compose\?\.host\?\.id\) === o\.data\.host\) act\('dest-quick', o\.dest\); \}/);
   assert.doesNotMatch(pa, /^import .*nextbtn/m, 'never a static import');
   assert.doesNotMatch(src('../demo/src/nextbtn.mjs'), /^import .*frontier\/hud\/hud\.mjs/m, 'the to-do items are handed in (an import from the chunk would split the first load anew)');
 });
