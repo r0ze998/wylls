@@ -48,7 +48,7 @@ import { pathFxChunk } from './pathfx-load.mjs';
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const int = Number.isInteger;
 
-/** The groups, in r0ze's order (a step's `kind`). */
+/** The groups, in r0ze's order (a step's `kind`; one step stands apart from it: `guard:watch`, before the guide, while the player's own win by science runs). */
 export const ORDER = Object.freeze(['pick', 'urgent', 'guide', 'village', 'march', 'todo', 'path', 'pact', 'pin', 'watch', 'result']);
 /** The urgent ones, in r0ze's order (a step's `sub`). */
 export const URGENT = Object.freeze(['offer', 'extend', 'vote', 'betrayed', 'guard', 'threat', 'incoming']);
@@ -100,7 +100,8 @@ export const NEXT_TEXT = {
     pick: 'Pick a nation', found: 'Found your village', founding: 'Your village is being founded',
     betrayed: n => `${n} betrayed you`, threat: (n, p) => `${n} is close to winning (${p})`,
     stop: (n, p) => `Stop ${n}: ${{ science: 'march on its castle', territory: 'take a castle from it', exploration: 'march on the marker' }[p]}`,
-    guard: (lost, k) => (lost ? 'Take your flag castle back' : `Guard your flag castle${int(k) ? ` (${k} turn${k === 1 ? '' : 's'} left)` : ''}`),
+    gather: (lost, k) => (lost ? 'Raise troops to retake your castle' : `Get troops to your castle${k > 0 ? ` (${k} turn${k === 1 ? '' : 's'} left)` : ''}`),
+    guard: (lost, k) => (lost ? 'Take your flag castle back' : `Guard your flag castle${k > 0 ? ` (${k} turn${k === 1 ? '' : 's'} left)` : ''}`),
     vote: k => (k > 0 ? `Exile vote in ${k} turn${k === 1 ? '' : 's'}` : 'Exile vote now'),
     // (lane6, playtest 2026-12-27: an offer is gone after three turns — the button turned into another thing under the press.
     // An ally's joint attack is named without the ally: with it "Borealis" and "Dunmar" took a third line on a phone; the strip the press opens names it)
@@ -117,7 +118,8 @@ export const NEXT_TEXT = {
     pick: '国を選ぶ', found: '村を置く', founding: '村をつくっています',
     betrayed: n => `${n}が裏切りました`, threat: (n, p) => `${n}が勝利目前（${p}）`,
     stop: (n, p) => `${n}を止める：${{ science: '旗の城へ進軍', territory: '城を取り返す', exploration: '未踏の印へ進軍' }[p]}`,
-    guard: (lost, k) => (lost ? '旗の城を取り返す' : `旗の城を守る${int(k) ? `（あと${k}ターン）` : ''}`),
+    gather: (lost, k) => `兵を集めて旗の城を${lost ? '取り返す' : `守る${k > 0 ? `（あと${k}ターン）` : ''}`}`,
+    guard: (lost, k) => (lost ? '旗の城を取り返す' : `旗の城を守る${k > 0 ? `（あと${k}ターン）` : ''}`),
     vote: k => (k > 0 ? `追放投票まであと${k}ターン` : '追放投票'),
     offer: (n, kind, k) => `${{ ally: `${n}と同盟`, truce: `${n}と停戦` }[kind] ?? '共同攻撃'}？（あと${k}ターン）`,
     pact: n => `${n}と同盟する？`, pin: (n, k) => `${n}の君主を推理${k > 1 ? `（あと${k}国）` : ''}`,
@@ -212,6 +214,7 @@ export function waitLine(a, passed = null) {
  *   counter     the nation the goal card's "against …" button can buy a council vote against now, or null
  *   hosts       while a win by science stands announced: the player's own hosts `[{id, p, q, tile, unit, troops}]` (hud/subject.mjs ownHosts)
  *   atCastle    … and while the announcement is the player's: those of them on its own flag castle (their ids)
+ *   coming      … and whether another of its hosts is on the way there
  *   arrive(h, to)  the turn one of them would arrive at a place if it left now (marchtime.mjs arrivalsOf): Infinity, no march reaches it; null, not told yet
  * → `[{id, kind, sub?, label: {en, ja}, target: {camera?, card?}, open: {do, …}}]`. `open` says what a press does; every
  * `do` is in OPEN_DO (opens or focuses — never sends).
@@ -283,8 +286,8 @@ export function nextSteps(g, page = {}) {
   //  An army that comes on the very turn of the win still stops it. Named is only a march with a turn to spare, the time it takes to
   //  write the order: at the last moment the card that opened said an arrival one turn too late)
   const end = int(g.posted) && int(g.war?.rules?.matchBells) ? g.posted + g.war.rules.matchBells : Infinity;
-  const lost = own?.from === null, late = !!own && lateToWin(g, (lost ? bell + own.hold : own.winAt) - bell), guard = own && seatOf(g, me) && !(late && outOfReach(g, me, 'science')) && (lost || own.winAt > bell) ? { nation: me, win: lost ? bell + own.hold : own.winAt, by: lost ? end : Math.min(own.winAt, end), at: [seatOf(g, me)] } : null;
-  const guardWords = both(l => words(l).guard(lost, late || !own ? null : own.winAt - bell));
+  const lost = own?.from === null, late = !!own && lateToWin(g, (lost ? bell + own.hold : own.winAt) - bell), guard = own && seatOf(g, me) && !(late && outOfReach(g, me, 'science')) && (lost || own.winAt >= bell) ? { nation: me, win: lost ? bell + own.hold : own.winAt, by: lost ? end : Math.min(own.winAt, end), at: [seatOf(g, me)] } : null;
+  const toGo = late || !own ? null : own.winAt - bell, guardWords = both(l => words(l).guard(lost, toGo));
   const takes = r => (r.path === 'exploration' ? [g.exploration?.marker] : r.path === 'territory' ? (g.castles ?? []).filter(c => c.holder === r.nation && c.nation !== r.nation) : []).filter(c => int(c?.p) && int(c.q) && int(c.tile)).map(c => ({ p: c.p, q: c.q, tile: c.tile }));
   const marches = [
     ...said.filter(x => x.nation !== me && int(x.winAt) && x.winAt >= bell && !lateToWin(g, x.winAt - bell) && seatOf(g, x.nation)).map(x => ({ nation: x.nation, path: 'science', win: x.winAt, by: x.winAt, at: [seatOf(g, x.nation)] })),
@@ -311,11 +314,24 @@ export function nextSteps(g, page = {}) {
     if (!against && !canPact(r.nation, ['ally', 'joint'])) continue;
     add('urgent', { id: `threat:${r.nation}:${r.path}`, sub: 'threat', nation: r.nation, label: both(l => words(l).threat(name(r.nation), PATH_WORD[l][r.path] ?? r.path)), target: { camera: seatOf(g, r.nation), card: against ? 'goal' : 'pact' }, open: against ? { do: 'path', sel: `#demo-goal [data-dg="counter"][data-n="${r.nation}"]` } : { do: 'pact', nation: r.nation } });
   }
+  // (lane 5's matches, 2026-12-30: who has put everything into science has no host at all. The castle was taken, the village could train 800 men at
+  //  once, and the button said "Put up a building" to the end) troops for that castle, while the village can raise them and they would be there in
+  //  time: after a loss, and while fewer stand in it than the largest army that comes. Those being formed or on their way are waited for
+  const raise = (() => {
+    if (!guard || !a || !canAsk(a, 'troops') || out.some(s => s.sub === 'guard') || page.coming || Object.values(a.hosts ?? {}).some(h => h.why === 'forming')) return false;
+    const there = [...guards].reduce((n, id) => n + troops(id), 0), first = (page.arrive && page.home ? page.arrive({ ...page.home, unit: 0, holding: null }, guard.at[0]) : null) ?? bell + 3;
+    return there < (rec?.siege?.[1] ?? 0) && first + 1 < guard.by;
+  })();
+  if (raise) add('urgent', { id: `guard:${lost ? 'lost' : 'held'}:troops`, sub: 'guard', nation: me, label: both(l => words(l).gather(lost, toGo)), target: {}, open: { do: 'act', act: 'next-army', data: { holding: page.holding ?? 0 } } });
   for (const x of items.filter(y => ITEM_GROUP[y.kind] === 'urgent')) add('urgent', item(x));
 
   // (lane6: a march being written that can be sent comes first: its card stands open, and any other step would put it away)
   const written = items.find(x => x.kind === 'draft' && a && draft !== null);
   if (written) add('march', unsent(written));
+
+  // ---- (r0ze 2026-12-29) the player's own win by science runs and there is nothing to order for it: the castle is held, so many turns to go. Before the
+  //      guide and the village's to-dos: a building ordered in these turns does nothing for it
+  if (guard && !lost && !out.some(s => s.sub === 'guard')) add('watch', { id: 'guard:watch', sub: 'guard', label: guardWords, target: { camera: seatOf(g, me) }, open: { do: 'home' } });
 
   // ---- the guide's step (build / train / muster …: the app's own one prompt), then the to-do items by group
   const asks = guideAsks(page.guide, page.guideKind ?? null), passed = passedGuide(page);
@@ -334,7 +350,7 @@ export function nextSteps(g, page = {}) {
     if (grp === 'village' && a) {
       const has = ask => (asks === ask && !passed) || xs.some(x => ITEM_ASKS[x.kind] === ask);
       if (a.queue.free && canAsk(a, 'build') && !has('build')) add('village', { id: 'order:build', sub: 'slot', label: both(l => words(l).build), target: {}, open: { do: 'act', act: 'village-build', data: {} } });
-      if (a.train.ok && a.train.n >= TRAIN_FROM && !has('train') && !has('muster') && !(asks === 'troops' && !passed)) add('village', { id: 'order:train', sub: 'train', label: both(l => words(l).train(a.train.n)), target: {}, open: { do: 'act', act: 'next-army', data: { holding: page.holding ?? 0 } } });
+      if (a.train.ok && a.train.n >= TRAIN_FROM && !has('train') && !has('muster') && !raise && !(asks === 'troops' && !passed)) add('village', { id: 'order:train', sub: 'train', label: both(l => words(l).train(a.train.n)), target: {}, open: { do: 'act', act: 'next-army', data: { holding: page.holding ?? 0 } } });
     }
   }
 
@@ -363,9 +379,6 @@ export function nextSteps(g, page = {}) {
     if (unset.length) add('pin', { id: 'pin', nation: unset[0], n: unset.length, label: both(l => words(l).pin(name(unset[0]), unset.length)), target: { camera: seatOf(g, unset[0]), card: 'strip' }, open: { do: 'pin', nation: unset[0] } });
   }
 
-  // ---- (r0ze 2026-12-29) the player's own win by science runs and no march is to be ordered for it: what there is to do is to hold the castle
-  if (guard && !lost && !out.some(s => s.sub === 'guard')) add('watch', { id: 'guard:watch', sub: 'guard', label: guardWords, target: { camera: seatOf(g, me) }, open: { do: 'home' } });
-
   // ---- (lane6) what can be ordered next, in how many turns and why
   const w = waitLine(a, passed), eye = { camera: page.home ?? seatOf(g, me) };
   if (w) add('watch', { id: `wait:${w.what}`, sub: 'wait', label: both(l => words(l).wait(w.what, w.turns, words(l).why[w.why]?.(w.res) ?? '')), target: eye, open: { do: 'home' } });
@@ -391,8 +404,8 @@ export function secsToTurn(s) {
 /** The count of the OTHER things waiting (「ほか N」): every step but the first, without the "watch" line. */
 export const moreOf = steps => steps.slice(1).filter(s => s.kind !== 'watch').length;
 
-/** The steps that may stand first for as long as they last: the start, the end, the wait, and what has its own last turn (an offer, a vote, an attack on the village). */
-const STANDS = s => ['pick', 'result', 'watch'].includes(s.kind) || ['offer', 'extend', 'vote', 'incoming'].includes(s.sub);
+/** The steps that may stand first for as long as they last: the start, the end, the wait, and what has its own last turn (an offer, a vote, an attack on the village, the hold of the player's castle). */
+const STANDS = s => ['pick', 'result', 'watch'].includes(s.kind) || ['offer', 'extend', 'vote', 'incoming'].includes(s.sub) || /^guard:held/.test(s.id);
 /**
  * No suggestion stands for good (lane6, playtest 2026-12-26: 131 times in 24 matches the same one was first for 5 turns
  * and more, 61 of them without one order that the game took): one that was first on STAND_TURNS turns running and was not followed goes behind the others for REST_TURNS turns,
@@ -553,8 +566,9 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
     let hosts = [];
     try { hosts = said.length && fs && deps.hosts ? deps.hosts(fs) : []; } catch { hosts = []; }
     const atCastle = c ? hosts.filter(h => h.p === c.p && h.q === c.q && h.tile === c.tile).map(h => String(h.id)) : [];
+    const coming = !!c && (fs?.marches ?? []).some(m => m.dest?.p === c.p && m.dest.q === c.q && m.dest.tile === c.tile);
     const h0 = fs?.holdings?.[0], home = h0 && int(h0.p) && int(h0.q) ? { p: h0.p, q: h0.q, ...(int(h0.tile) ? { tile: h0.tile } : {}) } : null;
-    return { advice: adviceNow, hosts, atCastle, arrive: deps.arrive ?? null, guideKind, draftHost: fs?.compose && !fs.compose.sending && fs.compose.host?.id !== undefined ? String(fs.compose.host.id) : null, counter: against ? Number(against.dataset.n) : null, holding: int(hi) && fs?.holdings?.[hi] ? hi : 0, home, joined, joinReady: shown(go), joinText: shown(go) ? (go.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 40) : '', guide, items, paths, guess: wr?.guess?.() ?? null, secsLeft, name };
+    return { advice: adviceNow, hosts, atCastle, coming, arrive: deps.arrive ?? null, guideKind, draftHost: fs?.compose && !fs.compose.sending && fs.compose.host?.id !== undefined ? String(fs.compose.host.id) : null, counter: against ? Number(against.dataset.n) : null, holding: int(hi) && fs?.holdings?.[hi] ? hi : 0, home, joined, joinReady: shown(go), joinText: shown(go) ? (go.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 40) : '', guide, items, paths, guess: wr?.guess?.() ?? null, secsLeft, name };
   }
 
   /** What the button never covers (beside the village sheet, read on its own). */

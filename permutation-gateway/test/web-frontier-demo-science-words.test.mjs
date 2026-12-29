@@ -25,6 +25,7 @@ import { pathEvents } from '../demo/src/pathchron.mjs';
 import { stripRowHtml } from '../demo/src/warpact-hud.mjs';
 import { eventText, timelineModel } from '../demo/src/warresult.mjs';
 import { arrivalsOf } from '../demo/src/marchtime.mjs';
+import { adviceOf } from '../demo/src/demoadvice.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 import { setMatch } from '../../permutation-server/web/frontier/matchturn.mjs';
 import { setTurnTerms, setWarLeft } from '../../permutation-server/web/frontier/clock.mjs';
@@ -357,6 +358,42 @@ test('the button, announced: guard the castle with a host that is there in time,
   xs = steps(g, { advice: advice(g, ['7']), hosts: [home], atCastle: [], arrive: near }); assert.deepEqual([xs[0].id, xs[0].label.en, xs[0].label.ja, xs[0].open.dest], ['guard:lost', 'Take your flag castle back', '旗の城を取り返す', seat]);
   // … with nobody who can march: what comes next, no promise
   assert.ok(!steps(g, { advice: advice(g, ['7'], []), hosts: [home], atCastle: [], arrive: near }).some(s => s.sub === 'guard'));
+});
+
+test('the button, announced and nobody to send: raise troops for the castle — after a loss, and while fewer stand in it than the largest army that comes —, and never "Put up a building" while it is held', async () => {
+  const w = await quick(); await w.research(g => g.science.announced.some(x => x.nation === 0)); w.turn();
+  const g = w.g(), a = w.row(0), seat = N.seatOf(g, 0), most = g.pact.siege[1], k = a.winAt - g.turn; w.stand(0, 3, 9_000); const lost = w.g(); assert.deepEqual([a.from === null, lost.science.announced[0].from], [false, null], 'the premise');
+  // (a village with a free place and stores for 800 men, and no host: what the world itself says of such a one is laid over the test's own)
+  const can = (x, o = {}) => ({ ...advice(x, []), march: { ok: false, host: null, turns: null, why: 'none', hosts: 0 }, train: { ok: true, n: 800, turns: 0, why: null, res: null }, builds: [{ item: 1, ok: true, turns: 0, why: null, res: null }], queue: { free: true, turns: 0 }, ...o });
+  const ask = (x, o, page = {}) => steps(x, { advice: can(x, o), hosts: [], atCastle: [], arrive: () => x.turn + 3, home: VILLAGE, ...page }), first = (...args) => ask(...args)[0].id;
+  const held = n => ({ en: `Guard your flag castle${n ? ` (${n} turn${n === 1 ? '' : 's'} left)` : ''}`, ja: `旗の城を守る${n ? `（あと${n}ターン）` : ''}` });
+  // `other`: what the button says when there is nobody to raise, or no need. Held: how long still, before every to-do of the village; lost: the to-dos
+  for (const [x, id, other, en, ja] of [[lost, 'guard:lost:troops', 'order:build', 'Raise troops to retake your castle', '兵を集めて旗の城を取り返す'], [g, 'guard:held:troops', 'guard:watch', `Get troops to your castle (${k} turns left)`, `兵を集めて旗の城を守る（あと${k}ターン）`]]) {
+    const xs = ask(x); assert.deepEqual([xs[0].id, xs[0].kind, xs[0].label, xs[0].open], [id, 'urgent', { en, ja }, { do: 'act', act: 'next-army', data: { holding: 0 } }]);
+    assert.ok(xs.some(s => s.id === 'order:build') && !xs.some(s => s.id === 'order:train') && !xs.some(s => s.id === 'guard:watch'), JSON.stringify(xs.map(s => s.id)));
+    // men stand in the village already: the same step (its card forms them); nothing to pay them with: no such step
+    assert.deepEqual([first(x, { train: can(x).muster, muster: { ok: true, n: 300, unit: 0 } }), first(x, { train: advice(x, []).train })], [id, other]);
+    // being formed, or on its way there: waited for. A host on another road is no answer
+    assert.deepEqual([first(x, { hosts: { 7: { ok: false, turns: 1, why: 'forming' } } }), first(x, {}, { coming: true }), first(x, { hosts: { 7: { ok: false, turns: 4, why: 'road' } } })], [other, other, id]);
+    // no march reaches the castle from the village; what is not known yet counts as near
+    assert.deepEqual([first(x, {}, { arrive: () => Infinity }), first(x, {}, { arrive: () => null }), first(x, {}, { arrive: null })], [other, id, id]);
+  }
+  // in time: formed on the next turn, then the march — for the hold before it ends, for a lost castle before the war does
+  const at = left => { const x = structuredClone(g), y = x.science.announced[0]; y.from -= y.winAt - x.turn - left; y.winAt = x.turn + left; return x; }; assert.deepEqual([5, 4].map(n => first(at(n))), ['guard:held:troops', 'guard:watch']);
+  const end = left => ({ ...lost, war: { ...lost.war, left, rules: { ...lost.war.rules, matchBells: lost.turn - lost.posted + left } } }); assert.deepEqual([5, 4].map(n => first(end(n))), ['guard:lost:troops', 'order:build']);
+  // … then it says how long the castle is to be held, to the last turn, and the village's to-dos stand behind it (the count beside it tells of them)
+  for (const n of [4, 1, 0]) { const xs = ask(at(n)); assert.deepEqual([xs[0].id, xs[0].kind, xs[0].label, xs[0].target.camera, xs[1].id], ['guard:watch', 'watch', held(n), seat, 'order:build']); assert.ok(N.moreOf(xs) > 0); }
+  assert.equal(first(at(-1)), 'order:build', 'over: the result is on its way');
+  // enough of them there: no more are asked for, and the guide waits behind it as well
+  const guide = { act: 'village-build', data: {}, short: 'Build' }, there = (n, page) => first(g, { hosts: { 8: { ok: true, turns: 0, why: null } } }, { hosts: [row('8', seat, n)], atCastle: ['8'], ...page }); assert.deepEqual([there(most - 1), there(most), there(most, { guide })], ['guard:held:troops', 'guard:watch', 'guard:watch']);
+  // a march being written keeps its card; a host at home goes itself; without an announcement of the player's nothing of it is said
+  assert.deepEqual(ask(g, { train: advice(g, []).train, hosts: { 7: { ok: true, turns: 0, why: null } } }, { hosts: [row('7', VILLAGE, 300)], arrive: () => Infinity, items: [{ kind: 'draft', short: 'Continue' }], draftHost: '7' }).slice(0, 2).map(s => s.sub), ['draft', 'guard']);
+  assert.deepEqual(steps(lost, { advice: { ...can(lost), ...advice(lost, ['7']), train: can(lost).train }, hosts: [row('7', VILLAGE, 300)], atCastle: [], arrive: () => lost.turn + 3, home: VILLAGE }).filter(s => s.sub === 'guard' || s.id === 'order:train').map(s => s.id), ['guard:lost', 'order:train']);
+  for (const x of [g, lost]) assert.ok(!ask({ ...x, science: { ...x.science, announced: [] } }).some(s => s.sub === 'guard'));
+  // the hold has its own last turn: its steps stand as long as it lasts; the step after a loss goes behind the others in its turn, as every suggestion that is not followed
+  const run = x => { const mem = {}, out = []; for (let t = 100; t < 108; t++) out.push(N.standDown(ask(x), mem, t)[0].id); return [...new Set(out)]; }; assert.deepEqual([run(g), run(at(4)), run(lost)], [['guard:held:troops'], ['guard:watch'], ['guard:lost:troops', 'order:build']]);
+  // the world's own word on a village without a host (scripts/playtest's `opening-science`, world 5011: 800 men could be trained on every turn after the loss)
+  const real = w.live.advice(adviceOf); assert.ok(real.train.ok || real.muster.ok, 'the premise'); assert.equal(steps(lost, { advice: { ...real, hosts: {} }, hosts: [], atCastle: [], home: VILLAGE })[0].id, 'guard:lost:troops');
 });
 
 test('the button, a rival announced: a march on its castle by the strongest host that is there in time; who comes first is first', async () => {
