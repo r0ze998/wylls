@@ -1695,18 +1695,19 @@ export function castleRows(m, t = T(), composing = false, alertAt = new Map(), n
  * `prev` null (the first record of this page — a reload) gives none: what happened before is not news. Pure.
  * → `[{key, kind, nation?, castle, holder?, k?, need?, left?, bell}]`
  */
+/** The newest council of record `g` (lane6, verify 2026-12-28: a page back after 20 turns or more said of the one before what "the next council" would bring, which had met since: a nation chosen is told of the newest only). */
+const newestCouncil = g => Math.max(...(g.diplomacy.sessions ?? []).map(x => x.bell));
 /**
  * (fix-rwp, owner Q-RWP-3 (a), inbox 2026-12-07-2240) The world council's choices to show as a banner over the map: every
- * session of record `g` that chose a nation and that the previous record `prev` did not have — also the one the result
+ * session of record `g` that chose a nation and that the previous record `prev` did not have (no other council since: newestCouncil) — also the one the result
  * comes from (goalAlerts tells nothing once the record has a result; rec-winpaths: the deciding council had no on-screen
  * moment, only a line on the card, and the Victory screen 2 turns later). `prev` null (a reload), another world or player:
- * none — what happened before is not news. Pure. → `[{key, nation, k, need, bell, next, per, mine}]`, oldest first (`next`: the next council's turn; `per`: the favour one vote costs).
+ * none — what happened before is not news. Pure. → `[{key, nation, k, need, bell, next, per, mine}]` (`next`: the next council's turn; `per`: the favour one vote costs).
  */
 export function councilBanners(prev, g) {
   if (!g?.diplomacy?.rules || !prev?.diplomacy || g.posted === null || g.posted === undefined || prev.posted !== g.posted || prev.player !== g.player) return [];
   const seen = new Set((prev.diplomacy.sessions ?? []).map(x => x.bell)), { needStreak: need, sessionEvery, favourPerVote: per } = g.diplomacy.rules;
-  return (g.diplomacy.sessions ?? []).filter(x => !seen.has(x.bell) && Number.isInteger(x.chosen))
-    .sort((a, b) => a.bell - b.bell)
+  return (g.diplomacy.sessions ?? []).filter(x => !seen.has(x.bell) && Number.isInteger(x.chosen) && x.bell === newestCouncil(g))
     .map(x => ({ key: `cb:${x.bell}`, nation: x.chosen, k: Number.isInteger(x.streak) ? x.streak : 1, need, bell: x.bell, next: x.bell + sessionEvery, per, mine: x.chosen === g.player, ...((Number.isInteger(x.streak) ? x.streak : 1) < need && lastCouncil(g, x.bell) ? { last: true } : {}) }));
 }
 /**
@@ -1882,7 +1883,7 @@ export function goalAlerts(prev, g, attacked = [], { canMarch = false } = {}) {
       const before = i > 0 ? all[i - 1] : null;
       if (before && before.chosen === g.player && x.chosen !== g.player) out.push({ key: `dipE:${x.bell}`, kind: 'dipEnded', bell: x.bell, need, castle: null });
       if ((x.chosen === null || x.chosen === undefined) && Array.isArray(x.total)) out.push({ key: `dipN:${x.bell}`, kind: 'dipNobody', bell: x.bell, session: x, me: g.player, rules: g.diplomacy.rules, castle: null });
-      if (x.chosen === null || x.chosen === undefined) continue;
+      if (x.chosen === null || x.chosen === undefined || x.bell !== newestCouncil(g)) continue;
       // (lane6: chosen by the war's last council, short of the need: "chosen once more, it wins" can no longer happen)
       const last = x.streak < need && lastCouncil(g, x.bell) ? { last: true } : {};
       out.push(x.chosen === g.player ? { key: `dipC:${x.bell}`, kind: 'dipChosen', bell: x.bell, k: x.streak, need, castle: null, ...last } : { key: `dipR:${x.bell}`, kind: 'dipRival', nation: x.chosen, bell: x.bell, next: x.bell + sessionEvery, per, k: x.streak, need, castle: null, ...last });

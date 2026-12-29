@@ -5,12 +5,17 @@
 //   3  a War that could no longer be saved was dropped without a word;
 //   4  read again while an order was on its way: Safari's engine signs the orders made again differently, and the page asked after the signature it
 //      had been given for 59 s, with every other press waiting.
+//   5  a page that missed 20 turns or more (a phone put away) told of a council overtaken by the next: "at the next council (turn 65) …", on turn 68.
 // Keyless: stand-in storages, clocks and pages; no browser, no server, nothing signed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createClock, createRecorder, readSave, replay } from '../demo/src/save.mjs';
 import { lang, setLang } from '../../permutation-server/web/lang.mjs';
+import * as GOAL from '../demo/src/goalhud.mjs';
+import { lateWords } from '../demo/src/goalwords-late.mjs';
+import { DEMO_DIPLOMACY } from '../screens/demodiplo.mjs';
+import { setMatch } from '../../permutation-server/web/frontier/matchturn.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 const inLang = (l, f) => { const was = lang(); setLang(l); try { return f(); } finally { setLang(was); } };
@@ -154,4 +159,29 @@ test('read again while an order is on its way: the signature the page was given 
   assert.equal((await replay(signing(handClock().c.wall), { ...f.save, events: f.save.events.map(({ s, ...e }) => e) }, handClock().c)).size, 0);
   // wired: what the page asks after goes by that list
   assert.match(src('../demo/src/boot.mjs'), /AGAIN = await replay\(x\.live, FOUND\.save, CLOCK\);/); assert.match(src('../demo/src/boot.mjs'), /await live\.relay\(method, asked\(path\), body\)/);
+});
+
+// ------------------------------------------------------------------ 5: a council that was overtaken
+GOAL.takeLateWords(lateWords);
+const council = (T, sessions) => ({ posted: 100, player: 0, turn: 100 + T, need: 3, castles: [], progress: [], war: { left: 75 - T, rules: { matchBells: 75 } },
+  diplomacy: { rules: { ...DEMO_DIPLOMACY, needStreak: 2, needVotes: 3, sessionEvery: 20, firstSession: 25 }, start: 100, sessions, nextSession: 165, streak: null, favour: [0, 0, 0, 0, 0, 0] } });
+const met = (T, chosen, streak) => ({ bell: 100 + T, chosen, streak, total: [0, 0, 0, 0, 0, 0] });
+
+test('a page that missed several councils tells of the newest one: what an older one says of "the next council" is over', () => {
+  setMatch({ posted: 100, of: 75 });
+  try {
+    const told = (was, is) => ({ notices: GOAL.goalAlerts(was, is).map(a => `${a.kind} ${a.bell - 100}`), banners: [...GOAL.councilBanners(was, is), ...GOAL.councilNobody(was, is)].map(b => b.bell - 100).sort((a, b) => a - b) });
+    // put away on turn 24, back on turn 68: Ember was chosen on turn 45, Aster — the player — on turn 65
+    const away = council(24, []), g = council(68, [met(25, null, 0), met(45, 4, 1), met(65, 0, 1)]);
+    assert.deepEqual(told(away, g), { notices: ['dipNobody 25', 'dipChosen 65'], banners: [25, 65] }, 'that nobody was chosen on turn 25 is as true as it was');
+    for (const l of ['en', 'ja']) for (const a of GOAL.goalAlerts(away, g)) assert.doesNotMatch(GOAL.alertNotice(a).words[l], /turn 65|ターン 65/);
+    // … a rival twice: told once, as it stands
+    assert.deepEqual(told(away, council(68, [met(45, 4, 1), met(65, 4, 2)])), { notices: ['dipRival 65'], banners: [65] });
+    // the player's streak broken on the way is still said, and who was chosen since
+    assert.deepEqual(told(council(26, [met(25, 0, 1)]), council(68, [met(25, 0, 1), met(45, null, 0), met(65, 4, 1)])), { notices: ['dipEnded 45', 'dipNobody 45', 'dipRival 65'], banners: [45, 65] });
+    // one council at a time, as in a War that is watched: as before
+    assert.deepEqual(told(council(44, []), council(46, [met(45, 4, 1)])), { notices: ['dipRival 45'], banners: [45] });
+    assert.deepEqual(told(council(44, []), council(46, [met(45, null, 0)])), { notices: ['dipNobody 45'], banners: [45] });
+    assert.match(GOAL.alertNotice(GOAL.goalAlerts(council(44, []), council(46, [met(45, 4, 1)]))[0]).words.en, /next council \(turn 65\)/);
+  } finally { setMatch(null); }
 });
