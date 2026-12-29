@@ -8,6 +8,7 @@
 //   5  a page that missed 20 turns or more (a phone put away) told of a council overtaken by the next: "at the next council (turn 65) …", on turn 68.
 //   6  in a conquest world the guide said "choose a nation, and your first village is placed" to a player who had chosen one, with a button
 //      "Choose a nation" that brought nothing: the guide stayed in front of the card it names, before joining too.
+//   7  the golden button kept the words of the step just done for up to a second and more: a press on them opened the next step's card.
 // Keyless: stand-in storages, clocks and pages; no browser, no server, nothing signed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,6 +16,7 @@ import { readFileSync } from 'node:fs';
 import { createClock, createRecorder, readSave, replay } from '../demo/src/save.mjs';
 import { lang, setLang } from '../../permutation-server/web/lang.mjs';
 import * as GOAL from '../demo/src/goalhud.mjs';
+import { startNextButton } from '../demo/src/nextbtn.mjs';
 import { lateWords } from '../demo/src/goalwords-late.mjs';
 import { DEMO_DIPLOMACY } from '../screens/demodiplo.mjs';
 import { setMatch } from '../../permutation-server/web/frontier/matchturn.mjs';
@@ -217,4 +219,47 @@ test('the guide\'s button "Choose a nation" / "See how it\'s going" brings the c
   assert.equal(press(world3({ guideOpen: true })), 'nation'); assert.equal(press(world3({ guideOpen: true, joinShut: true })), 'nation');
   assert.equal(press(world3({ ...NATION, land: { stage: 'joined' }, guideOpen: true, wallet: { address: 'A' }, session: {} })), 'wait');
   assert.equal(press(world3({ ...NATION, land: { stage: 'final' }, guideOpen: false })), 'guide', 'somebody with a village: the guide, as before');
+});
+
+// ------------------------------------------------------------------ 7: the golden button's words
+/** startNextButton on a stand-in page whose own line says `at.says`; `at.over`: a card stands over the button; `read(words)`: the page has read the world again. `look()`: one measuring (four a second), and what a person sees at once and once the page has drawn. */
+async function goldenButton(says) {
+  const every = [], keep = globalThis.setInterval, was = globalThis.__wyllsDemo, at = { says, over: false, orders: [] }, FS = { citizen: { faction: 0 }, holdings: [{ p: 0, q: 0, tile: 1 }], marches: [], activeHolding: 0 };
+  const make = () => { const e = { hidden: false, style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, setAttribute() {}, addEventListener() {}, focus() {}, contains: () => false, closest: () => null, querySelector: () => null,
+    getClientRects: () => (e.hidden ? [] : [1]), getBoundingClientRect: () => ({ left: 150, right: 370, top: 500, bottom: 544 }), appendChild() {}, remove() {} }; return e; };
+  let btn = null, told = null; const pill = () => ({ ...make(), dataset: { key: at.says, next: 'guide', act: 'ob-go' }, querySelector: () => ({ textContent: at.says }) });
+  const doc = { defaultView: { innerWidth: 390, innerHeight: 844, addEventListener() {}, MutationObserver: class { constructor(f) { told = f; } observe(e, o) { assert.deepEqual([e.dataset.key, o.attributeFilter], [says, ['data-key']]); } } }, head: make(), body: make(), createElement: k => { const e = make(); if (k === 'button') btn ??= e; return e; }, getElementById: () => null, querySelectorAll: () => [], addEventListener() {},
+    querySelector: s => (s === '#attn-pill' ? pill() : null), elementFromPoint: () => (at.over ? { closest: s => (s === '#hand-pop' ? {} : null) } : null) };
+  globalThis.setInterval = (f, ms) => { every.push([f, ms]); return 0; }; globalThis.__wyllsDemo = { world: async () => ({ goal: () => council(3, []), orders: at.orders }) };
+  const drawn = () => new Promise(r => setImmediate(r)), sees = () => (btn.hidden ? null : btn.innerHTML.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim());
+  try { startNextButton(doc, { lang: () => 'en', FS, items: () => [] }); await drawn(); } finally { globalThis.setInterval = keep; }
+  return { at, sees, done: () => { globalThis.__wyllsDemo = was; }, order: () => at.orders.push({ ok: true, name: 'Build' }), read: words => { at.says = words; FS.holdings = [...FS.holdings]; }, line: async () => { told(); await drawn(); return sees(); },
+    look: async () => { every.find(x => x[1] === 250)[0](); const now = sees(); await drawn(); return [now, sees()]; } };
+}
+
+test('the golden button comes back from behind a card with what is next now, never with the step just done; on a wide screen its words follow the page\'s own line', async () => {
+  const b = await goldenButton('Open the build list');
+  try {
+    assert.match(b.sees(), /Open the build list/);
+    b.at.over = true; assert.deepEqual(await b.look(), [null, null], 'a card stands over it');
+    b.at.over = false; { const [, then] = await b.look(); assert.match(then, /Open the build list/, 'put away without an order: as before'); }
+    // an order from the card, the page has read what came of it, the card is put away: the last poll was before all that
+    b.at.over = true; await b.look(); b.order(); b.read('Choose troops to train'); b.at.over = false;
+    { const [first, then] = await b.look(); assert.ok(first === null || /Choose troops/.test(first), `shown at once: ${first}`); assert.match(then, /Choose troops to train/); }
+    // never covered (a wide screen): the words change with the page's line, not up to a second later
+    b.order(); b.read('Form a host'); assert.match((await b.look())[1], /Form a host/);
+    b.read('Check your host\'s readiness'); assert.match(await b.line(), /Check your host/, 'in the frame in which the page writes its line');
+  } finally { b.done(); }
+});
+
+test('… and while the page has not read what came of the order it stays behind: two seconds at most', async () => {
+  const b = await goldenButton('Open the build list');
+  try {
+    b.at.over = true; await b.look(); b.order(); b.at.over = false;
+    assert.deepEqual(await b.look(), [null, null], 'the order is taken, the page does not know yet'); assert.deepEqual(await b.look(), [null, null]);
+    b.read('Choose troops to train'); assert.match((await b.look())[1], /Choose troops to train/);
+    // a page that reads nothing (a slow machine): the button is there again all the same
+    b.at.over = true; await b.look(); b.order(); b.at.over = false; let n = 0; while (!(await b.look())[1] && n < 40) n++;
+    assert.ok(n >= 4 && n <= 8, `${n} measurings`);
+  } finally { b.done(); }
 });

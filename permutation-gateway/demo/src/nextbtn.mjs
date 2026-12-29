@@ -65,6 +65,8 @@ export const TRAIN_FROM = 200;
 export const COMPACT_W = 72;
 /** A long press (ms). */
 export const LONG_PRESS_MS = 500;
+/** So many looks (four a second) the button waits behind a card just put away for what came of its order (startNextButton). */
+export const HELD_LOOKS = 8;
 
 /**
  * The page's actions (data-act) a press of this button may run: each OPENS something (a drawer, a card, a list, the march
@@ -471,6 +473,10 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   let adviceOf = null, adviceNow = null, ordersNow = 0, asked = null, guidePassed = false;
   pathFxChunk().then(x => { adviceOf = x.adviceOf; }, () => { /* no chunk: no advice */ });
   const mem = { id: null, from: 0, back: {} };
+  // (lane6, verify 2026-12-28: the words of the step just done stood for a second and more — from behind a card the button came back with those of its last poll, on a
+  //  wide screen it kept them —, and a press on them opened the next step's card) What the words are made from, as of the last look: the page's own line, its last
+  //  reading of the village and of the marches (new lists each time); how many orders the world had taken by then; how often the button was held back (remeasure)
+  let world = null, readAt = [], ordersRead = 0, held = 0;
 
   const q = sel => { try { return doc.querySelector(sel); } catch { return null; } };
   const shown = el => !!el && el.getClientRects().length > 0 && !el.closest('[hidden]');
@@ -543,11 +549,15 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
     if (up) { list.style.top = ''; list.style.bottom = `${Math.round(H - r.top + 6)}px`; } else { list.style.bottom = ''; list.style.top = `${Math.round(r.bottom + 6)}px`; }
   }
 
+  const reading = () => { const fs = FS(); return [q('#attn-pill')?.dataset.key, fs?.holdings, fs?.marches]; }, behind = () => reading().some((x, i) => x !== readAt[i]);
+  /** The world has taken an order, and the page has not read yet what came of it. */
+  const unread = () => takenOrders(world?.orders) > ordersRead;
+
   function render() {
     const l = L(), resultUp = shown(q('#demo-result'));
     const s = steps[0];
-    // (never over the result screen: while it stands, the button waits behind it)
-    btn.hidden = !s || resultUp;
+    // (never over the result screen: while it stands, the button waits behind it; nor back from behind a card with the words of the order just given)
+    btn.hidden = !s || resultUp || (btn.hidden && held < HELD_LOOKS && unread());
     if (!s) return;
     if (guidePassed !== (btn.dataset.nbGuide === 'passed')) { if (guidePassed) btn.dataset.nbGuide = 'passed'; else delete btn.dataset.nbGuide; }
     const k = moreOf(steps), next = `${l}|${k}|${buttonHtml(steps, l)}`;
@@ -573,9 +583,12 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
       g = live?.goal ? live.goal() : null;
       summaryNow = live?.summary ? live.summary() : null;
       adviceNow = live?.advice && adviceOf ? live.advice(adviceOf) : null;
-      ordersNow = takenOrders(live?.orders);
+      ordersNow = takenOrders(live?.orders); world = live ?? null;
     } catch { /* the world is not made yet (or is reloading): the next poll */ }
     if (g && !g.war) { btn.hidden = true; return; }
+    const read = reading();
+    if (read[1] !== readAt[1] || read[2] !== readAt[2]) ordersRead = ordersNow;
+    readAt = read;
     try {
       const page = snapshot(), turn = g?.turn ?? 0, followed = asked !== null && asked.id === mem.id && ordersNow > asked.orders;
       if (followed) asked = null;
@@ -771,12 +784,26 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   // (the sheet, the strip and the drawers move between polls: the place is measured again four times a second — rect reads only)
   // (lane6: "Order not sent" is over the moment the page sends it — the words do not stand until the next poll)
   const draftGone = () => steps[0]?.sub === 'draft' && (!FS()?.compose || !!FS().compose.sending);
-  const remeasure = () => { if (draftGone()) poll(); watchSizes(); if (steps.length && !shown(q('#demo-result'))) { const was = btn.hidden; btn.hidden = false; place(); if (!away && was) btn.hidden = false; } };
+  // (… and nothing else stands longer than a quarter second after the page has read it. Back from behind a card the button is drawn anew before it is shown)
+  const remeasure = () => {
+    if (draftGone() || behind()) poll();
+    watchSizes();
+    if (!steps.length || shown(q('#demo-result'))) return;
+    const was = btn.hidden;
+    btn.hidden = false; place();
+    if (!was) { held = 0; return; }
+    if (away) return;
+    btn.hidden = true; if (unread()) held++;
+    poll();
+  };
   // (verify-war-next-button: the sheet and the strip also GROW by themselves — a notice line at a turn change; a size change is
   //  measured before the next paint, so the button is never drawn over them for the rest of a quarter second)
   const sized = new WeakSet(), ro = win.ResizeObserver ? new win.ResizeObserver(() => remeasure()) : null;
   function watchSizes() { if (ro) for (const sel of ['#hand', '#demo-goal']) { const el = q(sel); if (el && !sized.has(el)) { sized.add(el); ro.observe(el); } } }
   setInterval(remeasure, 250);
+  // (the page's own line and the button change their words in the same frame: a press on the line's old words would open what the line says now)
+  const line = q('#attn-pill');
+  if (line && win.MutationObserver) new win.MutationObserver(() => { if (behind()) poll(); }).observe(line, { attributes: true, attributeFilter: ['data-key'] });
 
   const hooks = { steps: () => steps.map(s => ({ ...s })), press: i => run(steps[i ?? 0]), poll, list: () => openList() };
   globalThis.__wyllsNext = hooks;
