@@ -7,7 +7,8 @@
 // Measured: nothing is cut, runs out of the sheet or lies over other words; no word is on two lines; words stand out from
 // their ground (4.5:1); keys are large enough; every line and key can be brought clear of the bars; the main key is in
 // sight without scrolling. And in small and low windows every key stands still while the forecast and its words over the keys
-// come and go, from the first draw on, and those words are not cut (2026-12-28). Muted; the seal is never pressed, nothing is
+// come and go, from the first draw on, and those words are not cut (2026-12-28). And as the card opens, a tired host's warning and
+// the last march's are in sight with the key that sends (2026-12-29). Muted; the seal is never pressed, nothing is
 // sent. Not run in CI. (The plain order and the marches: march-readable.screen.mjs; every answer of the forecast:
 // forecast-readable.screen.mjs.)
 //   PORT=<port> (default: any free one)   SHOTS=<directory for pictures and measurements>
@@ -174,6 +175,19 @@ function decides() {
 }
 /** Whether the name of the place the order goes to is whole in the card as it opens. */
 function place() { const b = document.querySelector('#panel-body .order-body'); b.scrollTop = 0; const v = b.getBoundingClientRect(), r = b.querySelector('.mc-dest-name').getBoundingClientRect(); return r.height > 0 && r.top >= v.top - 1 && r.bottom <= v.bottom + 1; }
+/** The host of `put('tired')` on its last march in this war, with the plain order's keys or World 4's: how many times each of the two warnings stands whole in sight as the card opens, nothing scrolled, and whether the key that sends does. */
+async function warned(devnet) {
+  const { FS, invalidate } = await import('/frontier/fstate.mjs'), { setTurnTerms, setWarLeft } = await import('/frontier/clock.mjs'), root = '#panel-body > .order';
+  setTurnTerms(true); setWarLeft(() => 1); globalThis.__back.push(() => { setTurnTerms(false); setWarLeft(null); });
+  const hold = (o, k, v) => { const d = Object.getOwnPropertyDescriptor(o, k); globalThis.__back.push(() => (d ? Object.defineProperty(o, k, d) : delete o[k])); Object.defineProperty(o, k, { configurable: true, enumerable: true, get: () => v, set() {} }); };
+  // (the fixture's own village is under its founding shield, and an order it cannot send says that over its keys and nothing else)
+  hold(FS, 'holdings', FS.holdings.map(h => ({ ...h, shieldUntil: 0 }))); if (devnet) hold(FS, 'marchWaitOn', true);
+  invalidate('panel'); for (let i = 0; i < 12; i++) await new Promise(r => requestAnimationFrame(r));
+  const on = (e, x, y) => e.contains(document.elementFromPoint(x, y)), rows = e => { const g = document.createRange(); g.selectNodeContents(e.querySelector('span')); return [...g.getClientRects()].filter(r => r.width > 1); };
+  const times = q => [...document.querySelectorAll(`${root} :is(${q})`)].filter(e => { const l = rows(e); return l.length && l.every(r => on(e, r.left + 3, r.top + 3) && on(e, r.right - 3, r.bottom - 3)); }).length;
+  const k = document.querySelector(`${root} .seal-btn`).getBoundingClientRect();
+  return { there: document.querySelectorAll(`${root} .order-body :is(.mc-tired, .mc-last)`).length, tired: times('.mc-tired, .mc-tired-foot'), last: times('.mc-last, .mc-last-foot'), send: [k.top + 4, k.bottom - 4].every(y => on(document.querySelector(`${root} .seal-btn`), (k.left + k.right) / 2, y)) };
+}
 /** Windows too low for the outlook: phones held sideways, with their browser's bars and without; a small one; a folded sheet. `true`: the words over the keys have their room there; 'devnet': in World 4's foot only (this world's plain order cannot be sent, and on the small phone the reason stands above its words, where they had their place). */
 const LOW = [[480, 320], [653, 280], [667, 331, true], [667, 375, true], [760, 304], [812, 331, true], [844, 340, true], [844, 390, true], [320, 480, 'devnet'], [375, 667, true]];
 
@@ -222,6 +236,13 @@ describe('the sealed order card', { concurrency: 12 }, () => { for (const [name,
       const { made, ...others } = await page.evaluate(stand), id = `${w} x ${h}, ${at}, ${foot}`; assert.equal(made.keys.length, foot === 'order' ? 2 : 3, id); assert.equal(made.words, 3, `${id}: the foot says what the attack would leave, and the word for it`);
       if (fits === true || fits === foot) assert.deepEqual([made.whole, others['made again'].whole], [true, true], `${id}: its words are whole`);
       for (const [when, x] of Object.entries(others)) assert.deepEqual(x.keys, made.keys, `${id}: the keys where they stand with the words, ${when}`);
+    }
+    // (launch-lane7, 2026-12-29: the card opens half-high or folded, and both lay under its edge on every upright phone, and in a desktop's drawer)
+    if (k === 1) for (const [w, h] of phone ? [[390, 844], [390, 664], [375, 667], [375, 553]] : [[1440, 900], [1280, 720], [1024, 768], [768, 1024]]) for (const foot of ['order', 'devnet']) for (const at of phone ? ['half', 'peek'] : ['drawer']) {
+      await page.setViewportSize({ width: w, height: h }); if (phone) await sheet(at); let s = null;
+      for (let i = 0; i < 6 && s?.there !== 2; i++) { await page.evaluate(put, 'tired'); s = await page.evaluate(warned, foot === 'devnet'); }
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${lang}-warned-${w}x${h}-${at}-${foot}.png` });
+      assert.deepEqual(s, { there: 2, tired: 1, last: 1, send: true }, `${w} x ${h}, ${at}, ${foot}: each warning once, with the key that sends`);
     }
     const first = [lang === 'ja' ? '送った命令は取り消せません。' : 'Once sent, an order cannot be taken back.', true];
     // (…and with its browser's bars over it, a phone 390 px wide: in World 4 the full sheet says what decides over its keys, and where the order goes. With one line more in the foot the place was out of sight)

@@ -2899,6 +2899,7 @@ export default {
   "軍勢あり": "Hosts there",
   "{0} がマスにいます。勝ち目は命令の予測で": "{0} on the tile; see the order's forecast for the odds",
   "疲れて着く（体力 {0}）。{1}": "arrives tired (stamina {0}); {1}",
+  "疲れて着きます（体力 {0}）。打撃が下がります。": "Arrives tired (stamina {0}): weaker blows.",
   "それでも残れる見込み": "should still hold",
   "体力を回復してから": "rest it first",
   // fix-provisional-guide (loop-play23 BREAK-1): the provisional first village in the guide and the "While you wait" panel

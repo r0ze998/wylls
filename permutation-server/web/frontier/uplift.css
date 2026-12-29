@@ -65,6 +65,25 @@
 .order-foot { grid-auto-rows: max-content; }
 .order-foot .state-tag { min-height: 0; line-height: 1.2; }
 .panel[data-low="true"] .order:has(.order-left) .order-foot > .order-irrev { margin-block: 0; }
+/* (launch-lane7, 2026-12-29) what the card warns of over its outlook — the host arrives tired, this is its last march — lies under the edge as well when the card opens. The foot says
+   in a line which of the two is not in sight (`data-warn`), before all else it says, and an upright phone's half-open sheet (below) and a desktop's drawer stand that much higher: nothing else gives way.
+   Not in a low window, a phone held sideways: a line more put the words "cannot be taken back" behind the keys. The lines are small there and in a folded card of a small phone or with
+   two of them, whose forecast lay behind the keys; one alone has its frame where there is room */
+@media (min-height: 481px) { .panel[data-warn~="tired"] .mc-tired-foot, .panel[data-warn~="last"] .mc-last-foot { display: flex; } }
+@media (max-height: 480px) { .panel .order-foot > .mc-moved-foot.mc-tired-foot { display: none; } } /* (folded, sideways: it put the forecast behind the keys) */
+.panel:has(.mc-tired-foot) { --more: 22px; }
+.panel:has(.mc-last-foot) { --more: 38px; }
+.panel:has(.mc-tired-foot + .mc-last-foot) { --more: 58px; }
+@media (min-width: 760px) and (min-height: 481px) {
+  body:not(.dpl-sideways-ok):not([data-doc="wide"]):not([data-doc="stage"]) .panel:has(#panel-body > .order .mc-tired-foot, #panel-body > .order .mc-last-foot) { min-height: calc(min(42vh, 440px) + var(--more) + 6px); }
+}
+.order-foot > .mc-moved-foot { margin: 0; padding: 1px 6px; border-width: 0; font: 650 var(--t1)/1.35 var(--ui); }
+.order-foot > .mc-moved-foot .ic { width: 14px; height: 14px; margin-top: 1px; }
+.panel[data-sheet="peek"] .order-foot:has(> .mc-moved-foot ~ .mc-moved-foot) { gap: 4px; }
+@media (max-width: 759px) and (max-height: 599px) { .panel[data-sheet="peek"] .order-foot:has(> .mc-moved-foot) { gap: 4px; } }
+@media (max-width: 759px) and (min-height: 600px) {
+  .panel[data-sheet="peek"] .order-foot:not(:has(> .mc-moved-foot ~ .mc-moved-foot)) > .mc-moved-foot:not(.mc-tired-foot) { padding: 4px 8px; border-width: 1.5px; font: 700 var(--t2)/1.45 var(--ui); }
+}
 
 /* ---- the report: what was forecast beside what the record says */
 .rep-predict { margin: var(--s2) 0 var(--s3); padding: var(--s2) var(--s3); border: 1px solid var(--ink-rule); border-radius: 6px; background: #fbf6e8; }
@@ -133,6 +152,7 @@
    breaks into one line more. The body gave that line, and on 390 × 664 the name of the destination went with it. Half of the space between the foot's parts
    pays for the line, while the card is low; the half-open sheet with the forecast's words gives more, below) */
 @media (max-width: 759px) and (min-height: 481px) {
+  .panel[data-sheet="half"]:has(.mc-tired-foot, .mc-last-foot) { max-height: min(54% + var(--more), calc(var(--vvh) * .5 + var(--more))); }
   .panel[data-low="true"]:not([data-sheet="peek"]) .order-foot:has(> .order-local-rule) { gap: 4px; padding-top: 4px; }
   .panel[data-low="true"]:not([data-sheet="peek"]):has(#panel-body > .order) .order-foot:has(> .order-local-rule) > .order-acts { padding-top: 4px; }
 }

@@ -216,6 +216,9 @@ export function lastMarch(rt, nowB, short = false) {
   return short ? L`到着で戦うと、この軍勢の最後の進軍になるかもしれません。` : L`到着で戦うと、この軍勢の最後の進軍になるかもしれません。体力が戻る前に、戦争が終わるからです。`;
 }
 
+/** Does the host arrive with too little stamina to strike with full force, where somebody stands against it? (fix-loop22, LP22-4: under ENGAGE_STAMINA) */
+const arrivesTired = (rt, def) => !!rt && !!def?.total && rt.arrive < ENGAGE_STAMINA;
+
 /** The label over a forecast, its words and the tag: "Forecast", or "Forecast (estimate)" for a castle out of sight (owner Q-LP70-2 (a)). */
 const fcWord = estimate => estimate ? L`予測（推定）` : L`予測`, fcMark = estimate => html`<span class="state-tag state-forecast">${fcWord(estimate)}</span>`;
 
@@ -243,7 +246,7 @@ export function outlook({ w, awayLine, stam, nowB, def, odds, fc, sight }) {
     <button type="button" class="btn small" data-act="forecast-retry">${icon('return')}${L`見込みをもう一度計算する`}</button></p>` : '';
   // (fix-loop22, LP22-4: a host that arrives under ENGAGE_STAMINA strikes exhausted — clash.rs attacker_exhausted, its
   //  blows at 85 % (combat.rs ATTACKER_EXHAUSTED) —; the forecast counts it, and the card says why before the seal)
-  const tired = rt && def?.total && rt.arrive < ENGAGE_STAMINA ? html`<p class="mc-tired" role="note">${icon('hourglass')}<span>${L`到着したときの体力は ${fmtNum(rt.arrive)} の見込みです。${fmtNum(ENGAGE_STAMINA)} 未満なので疲れた状態で攻め、与える打撃が下がります（予測はこれを含みます）。体力を回復してから出ると強く戦えます。`}</span></p>` : '';
+  const tired = arrivesTired(rt, def) ? html`<p class="mc-tired" role="note">${icon('hourglass')}<span>${L`到着したときの体力は ${fmtNum(rt.arrive)} の見込みです。${fmtNum(ENGAGE_STAMINA)} 未満なので疲れた状態で攻め、与える打撃が下がります（予測はこれを含みます）。体力を回復してから出ると強く戦えます。`}</span></p>` : '';
   const lastLine = last ? html`<p class="mc-moved mc-last" role="note">${icon('hourglass')}<span>${last}</span></p>` : '';
   return html`${tired}${lastLine}<div class="mc-outlook" role="group" aria-label="${L`この命令の見通し`}">
     ${w ? cell(L`到着`, L`ターン ${fmtNum(w.value)}`, awayLine) : ''}
@@ -317,13 +320,17 @@ export { waitWords };
  * them are in this language, at this width, with these warnings. app.mjs settleSoon asks after each draw, each resize and each move of the sheet, and
  * always of the card as it stands without the foot's words: the answer never hangs on the last one. (Asked so, a body scrolled to its end may be
  * taller for a moment and slip: it is put back. And whole pixels are compared, so one may be lost to rounding.)
+ * (launch-lane7, 2026-12-29) The same for the two warnings that stand over the outlook, that the host arrives tired and that it marches for the last time:
+ * `data-warn` names those the foot says. The lower one is asked first: its line in the foot can push the other one under.
  */
 export function settleForecast(panel, settle) {
-  const words = panel?.querySelector('.mo-fc .mo-v'), body = words?.closest('.order-body');
-  if (!body) return settle();
-  const at = body.scrollTop, say = low => { panel.dataset.low = low; settle(); };
-  say(false);
-  if (!body.clientHeight || words.offsetTop + words.offsetHeight > body.clientHeight + 1) say(true);
+  const body = panel?.querySelector('.order-body'), [words, last, tired] = ['.mo-fc .mo-v', '.mc-last', '.mc-tired'].map(q => body?.querySelector(q));
+  if (!words && !last && !tired) return settle();
+  const at = body.scrollTop, under = e => !body.clientHeight || e.offsetTop + e.offsetHeight > body.clientHeight + 1, say = (k, v) => { panel.dataset[k] = v; settle(); };
+  panel.dataset.warn = '';
+  if (words) { say('low', false); if (under(words)) say('low', true); } else settle();
+  if (last && under(last)) say('warn', 'last');
+  if (tired && under(tired)) say('warn', 'last tired');
   if (body.scrollTop !== at) body.scrollTop = at;
 }
 
@@ -476,8 +483,10 @@ export function render(FS) {
   const movedFoot = movedLine ? html`<p class="mc-moved mc-moved-foot" aria-hidden="true">${icon('hourglass')}<span>${movedText}</span></p>` : '';
   const unsent = unsentWords(FS.notice, FS.lastAct?.name, !!c.moved);
   // (lane6) …and that this is the host's last march in this war: the card at its lowest on a phone shows its foot only
-  const lastText = w && c.route && stam !== null && !busy && !c.step && !problems.length ? lastMarch(readyAgain(stam, nowB, w.value), nowB, true) : '';
-  const lastFoot = lastText ? html`<p class="mc-moved mc-moved-foot mc-last-foot" aria-hidden="true">${icon('hourglass')}<span>${lastText}</span></p>` : '';
+  // (launch-lane7) …and, before it, that the host arrives tired: both also in the half-open sheet, while the card's own line is not in sight (settleForecast)
+  const rt = w && c.route && stam !== null && !busy && !c.step && !problems.length ? readyAgain(stam, nowB, w.value) : null;
+  const noteFoot = (cls, text) => (text ? html`<p class="mc-moved mc-moved-foot ${cls}" aria-hidden="true">${icon('hourglass')}<span>${text}</span></p>` : '');
+  const lastFoot = html`${noteFoot('mc-tired-foot', arrivesTired(rt, def) && L`疲れて着きます（体力 ${fmtNum(rt.arrive)}）。打撃が下がります。`)}${noteFoot('mc-last-foot', lastMarch(rt, nowB, true))}`;
   const fcNow = forecastNow(c);
   // (playtest of 2026-12-27: what the attack would leave stands here too — the outlook that says it is below the fold on a phone and on a desktop —:
   //  a part of the summary row, and a line of its own (`.order-left`) where the row does not stand, an open sheet's foot; uplift.css shows one of them.
