@@ -348,10 +348,11 @@ on the wall clock.
   replaces it, and the nation picker says so (`restore: 'replaced'`; both seeds on the note's `data-war-*`) — not "an earlier version".
   A war that was only looked at (no nation joined: no input in its save) is replaced without a word — nothing was lost.
   A browser from before the slots has its one save sorted once (`adoptLegacy`).
-- **Versions**: `v` (the format) and `world` (sha256 of the built `demo-world.js`, first 16 hex, filled in by
-  `build.mjs`). A save of another format or world build, a damaged one, or one whose replay answers differently
-  starts a fresh world, and the nation picker says so in one line. So a deploy that changes the world bundle starts
-  everyone over; a page-only change does not.
+- **Versions**: `v` (the format) and `world` (sha256 of what a saved world is made again from — the world, its options,
+  its pacts and map changes, its three times: `src/worldrules.mjs` —, first 16 hex, filled in by `build.mjs`). A save of
+  another format or other rules, a damaged one, or one whose replay answers differently starts a fresh world, and the
+  nation picker says so in one line. So a deploy that changes the rules starts everyone over; a change of the page, or of
+  its own script round the world (`src/boot.mjs`, the rest of `src/save.mjs`), does not.
 - **Cost**: the replay catches the world up through every turn, ≈ 4 ms a turn (1.2 s for 300 turns ≈ an hour of
   play; the fixture encoder's `snake()` was memoized for this). The cold load to the village is ≈ 4 s.
 - **Quota**: past 2 M characters, or when the storage refuses a write, the save is dropped (a reload then starts

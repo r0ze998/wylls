@@ -27,6 +27,8 @@ let NO_KEYS = false;
 // (econ-levers, owner Q-FRWP-1 (b): a measurement only — `?econ-lever=escort,share` turns player-only economy levers on
 //  for a browser smoke (screens/demoeconomy.mjs LEVERS); without it the page plays with PLAYER_LEVERS (escort:200, owner
 //  Q-EL-1/2, econ-escort); `?econ-lever=none` turns them all off)
+// <world-rules> (build.mjs: what stands between these marks makes the world; it is in the number a save is known by, and
+//  a change of it starts every saved game over. The rest of this file is the page's own and is not)
 const ECON_LEVERS = new URL(globalThis.location.href).searchParams.get('econ-lever') || null;
 const ECON_OPT = ECON_LEVERS ? { economy: { levers: ECON_LEVERS } } : {};
 // (water-rules, owner Q-TW-1 (b), r0ze 2026-12-09 00:44: the walletless demo plays the water rules — fplots.mjs WATER_RULES,
@@ -34,6 +36,7 @@ const ECON_OPT = ECON_LEVERS ? { economy: { levers: ECON_LEVERS } } : {};
 //  its save is kept apart — WORLD_ID — so a game is never replayed under the other rules)
 const WATER_ON = new URL(globalThis.location.href).searchParams.get('water') !== 'off';
 const createLive = opts => makeLive({ ...opts, wall: CLOCK.wall, ...(NO_KEYS ? { keyless: true } : {}) });
+// </world-rules>
 
 const realFetch = globalThis.fetch.bind(globalThis);
 const page = new URL(globalThis.location.href);
@@ -43,7 +46,9 @@ const log = { requests: [], blocked: [], errors: [] };
 // (path-map-changes, owner r0ze 2026-12-08 07:02: each win path's lasting map change — screens/demomapchanges.mjs.
 //  pmc-enable, owner r0ze 2026-12-08 10:07: ON by default, the highway at 1.5x. `?mapchanges=0` turns it off for a
 //  comparison; such a page keeps its own save — WORLD_ID below — so a save never replays in the other world.)
+// <world-rules>
 const MAP_CHANGES = page.searchParams.get('mapchanges') !== '0';
+// </world-rules>
 // (solo-war-p1, owner r0ze 2026-12-12 18:03, wylls-solo-mvp-handoff.md PR 1: `?war=1` plays the WAR mode — a 75-turn match with
 //  the five win paths compressed (screens/demowar.mjs), no bandit camps, no travelers, no castle waves. Its save is kept apart
 //  — SAVE_WORLD ':war' —: a war save never replays in the classic world, nor a classic save in the war (war-save-split: each
@@ -84,7 +89,9 @@ const SAVE_WORLD = WORLD_ID + (WAR ? ':war' : '') + (WAR_RULES ? `:${JSON.string
 /** (solo-war-p1) The war's world options (none in the classic world): the five paths compressed, no camps, no travelers, its seed. */
 /** (war-save-split) This page's save: the war's or the classic world's, each under its own key. */
 const KEY = slotKey(SLOT);
+// <world-rules>
 const WAR_OPT = WAR ? { war: WAR_RULES ?? true, camps: false, travelers: false, seed: MODE.seed } : {};
+// </world-rules>
 /**
  * The page's own `ps-` keys a fresh world keeps: the language, and the UI sound's mute (`ps-ffx:v1`, fx/audio.mjs
  * MUTE_KEY: r0ze 2026-11-30 17:17 Q-BGM-3, the mute is the player's choice on this device, not the world's). Every
@@ -192,6 +199,7 @@ const CRYPTO = cryptoCheck();
 
 // ------------------------------------------------------------------ the world (made at the page's first read)
 let made = null;
+// <world-rules>
 function world() {
   made ??= (async () => {
     await initKernel(new URL('wasm/frontier.wasm', import.meta.url).href, realFetch);
@@ -207,6 +215,7 @@ function world() {
   })();
   return made;
 }
+// </world-rules>
 
 const json = (status, body) => ({ status, body });
 // what screens/server.mjs answers when the live world does not (the still fixture's files)
