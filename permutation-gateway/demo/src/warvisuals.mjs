@@ -64,6 +64,11 @@ export const BLINK_LEFT = 3;
 const sciHold = g => Number(g?.science?.rules?.holdBells) || 0;
 /** The war's last turn (Infinity where a match has no length). */
 const lastTurn = g => (int(g?.posted) && int(g.war?.rules?.matchBells) ? g.posted + g.war.rules.matchBells : Infinity);
+/**
+ * The turns from now to turn `end`, on which a hold would be complete. One that would end after the war's last turn wins nothing: on the two turns on which the
+ * war is over and its result not there yet it stays late, and never "awaiting the result".
+ */
+const turnsTo = (g, end) => Math.max(end > lastTurn(g) ? 1 : 0, end - g.turn);
 /** Nation n's announcement as the world counts it (demoscience.mjs announcedOf: `{nation, at, from, held, hold, winAt}`), or null. */
 const announcedBy = (g, n) => (g?.science?.announced ?? []).find(a => a.nation === n) ?? null;
 /**
@@ -113,20 +118,19 @@ export function turnsToWin(g, n, path) {
   if (!g || !int(g.turn)) return null;
   if (path === 'territory') {
     const x = (g.progress ?? []).find(y => y.nation === n);
-    return x && int(x.reachAt) ? Math.max(0, x.reachAt - g.turn) : null;
+    return x && int(x.reachAt) ? turnsTo(g, x.reachAt) : null;
   }
   if (path === 'exploration') {
     const x = g.exploration;
-    return x && x.holder === n && x.rules?.holdBells ? Math.max(0, x.rules.holdBells - (int(x.since) ? g.turn - countStart(x, x.since) : x.held ?? 0)) : null;
+    return x && x.holder === n && x.rules?.holdBells ? (int(x.since) ? turnsTo(g, countStart(x, x.since) + x.rules.holdBells) : Math.max(0, x.rules.holdBells - (x.held ?? 0))) : null;
   }
   if (path === 'diplomacy') {
     const d = g.diplomacy;
     return d?.streak?.nation === n && int(d.nextSession) ? Math.max(0, d.nextSession - g.turn) : null;
   }
   if (path === 'science') {
-    // (a count that would end after the war's last turn wins nothing: the one turn on which the war is over and its result not there yet it is late, not "awaiting the result")
     const a = announcedBy(g, n);
-    return a && int(a.winAt) ? Math.max(a.winAt > lastTurn(g) ? 1 : 0, a.winAt - g.turn) : null;
+    return a && int(a.winAt) ? turnsTo(g, a.winAt) : null;
   }
   return null;
 }
@@ -195,7 +199,7 @@ export function progressOf(g, n, path) {
   const x = pathFracs(g, n).find(p => p.path === path);
   if (!x) return null;
   if (path === 'economy') return { pct: Math.floor((x.frac ?? 0) * 100) };
-  if (path === 'exploration') return { held: Math.min(x.held ?? 0, x.hold ?? 0), hold: x.hold ?? 0 };
+  if (path === 'exploration') return { held: Math.max(0, Math.min(x.held ?? 0, x.hold ?? 0, int(g.exploration?.since) ? lastTurn(g) - countStart(g.exploration, g.exploration.since) : Infinity)), hold: x.hold ?? 0 };
   if (path === 'science' && x.hold > 0) { const a = announcedBy(g, n); return { held: Math.max(0, Math.min(x.held ?? 0, x.hold, int(a?.from) ? lastTurn(g) - a.from : x.hold)), hold: x.hold }; }   // (announced: the turns its castle is held)
   return { k: Math.min(x.k ?? 0, x.need ?? 0), need: x.need ?? 0 };
 }

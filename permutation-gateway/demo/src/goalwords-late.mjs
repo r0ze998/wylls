@@ -36,7 +36,7 @@ export function stoodGroups(list) {
  * `k`: goalhud.mjs's small helpers (how a number, a wait, a nation is said). → `{words: {en, ja}, notWon, sentence, there, count, rivalScience, army, taken, rules, unjudged, alerts}`: the same entries in both
  * languages; the functions speak the page's current language, `t` is goalhud.mjs's words for it with these beside them. Pure.
  */
-export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, confirmIn, tooLateToHold, cardPastWar, dugBy, countStart = (x, since) => since, lateWin, fromEn, fromJa, outOf = () => ({}) }) {
+export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, confirmIn, tooLateToHold, pastEnd = () => false, cardPastWar, dugBy, countStart = (x, since) => since, lateWin, fromEn, fromJa, outOf = () => ({}) }) {
   const words = {
     en: {
       // (lane6, playtest problem 6: "Victory is being confirmed" stood while an army that would take a castle back had already
@@ -336,12 +336,13 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
    * (screens/liveworld.mjs goalJudge), so an army that arrives by then can still undo it, and none that arrives later: `now`
    * — that turn is still on the dial. `by`: the armies known to stand before one of the castles that count, their battle not
    * fought yet (the record's `arriving`; a nation at peace with `n` does not fight). `left`: turns until the result
-   * (confirmIn). null in every other case. Pure. → `{path, reach, now, left, by: [{nation, castle}]}`
+   * (confirmIn). null in every other case — also when the war is over before the hold can be: the world tells its result two turns after the last one, and a
+   * hold that would be complete in those two is not judged at all. Pure. → `{path, reach, now, left, by: [{nation, castle}]}`
    */
   function unjudged(g, n = g?.player) {
     if (!g || g.result || !Number.isInteger(g.posted) || !Number.isInteger(n)) return null;
     const x = (g.progress ?? []).find(y => y.nation === n), need = Number(g.need) || 0;
-    if (x && need > 0 && (x.capturedLong ?? 0) >= need && Number.isInteger(x.reachAt)) {
+    if (x && need > 0 && (x.capturedLong ?? 0) >= need && Number.isInteger(x.reachAt) && !pastEnd(g, x.reachAt)) {
       const counted = [...(x.castles ?? [])].sort((a, b) => (a.longAt ?? Infinity) - (b.longAt ?? Infinity) || a.p - b.p || a.q - b.q).slice(0, need);
       const by = (g.arriving ?? []).filter(a => a.nation !== n && !(a.bell > x.reachAt) && !pactPeace(g, n, a.nation, a.bell) && counted.some(c => samePlace(c, a)))
         .map(a => ({ nation: a.nation, castle: (g.castles ?? []).find(c => samePlace(c, a))?.nation ?? null })).filter(a => a.castle !== null);
@@ -349,14 +350,14 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
     }
     // (r0ze 2026-12-29: the announced science, its castle held long enough: an army that is there by that turn can still take it)
     const s = (g.science?.announced ?? []).find(a => a.nation === n), own = s && (g.castles ?? []).find(c => c.nation === n);
-    if (s && own && s.winAt !== null && g.turn >= s.winAt) {
+    if (s && own && s.winAt !== null && g.turn >= s.winAt && !pastEnd(g, s.winAt)) {
       const by = [...new Set((g.arriving ?? []).filter(a => a.nation !== n && !(a.bell > s.winAt) && !pactPeace(g, n, a.nation, a.bell) && samePlace(own, a)).map(a => a.nation))];
       return { path: 'science', reach: s.winAt, now: g.turn <= s.winAt, left: confirmIn(g, s.winAt), by: by.map(nation => ({ nation, castle: n })) };
     }
     const e = g.exploration, hold = e?.rules?.holdBells;
     // (r0ze 2026-12-27, F2: planted before turn 20 it counts from there, not from the planting)
     const reach = e && e.holder === n && Number.isInteger(e.since) && Number.isInteger(hold) ? countStart(e, e.since) + hold : null;
-    if (reach !== null && g.turn >= reach) return { path: 'exploration', reach, now: g.turn <= reach, left: confirmIn(g, reach), by: [] };
+    if (reach !== null && g.turn >= reach && !pastEnd(g, reach)) return { path: 'exploration', reach, now: g.turn <= reach, left: confirmIn(g, reach), by: [] };
     return null;
   }
   /**
@@ -365,9 +366,9 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
    * ('sciAgain'). What happens to the player's own castle, or to one the player took, is said by that castle's own notice (`sci`, `count`). Pure but for `out`.
    */
   function science(prev, g, out) {
-    const s = g.science, hold = Number(s?.rules?.holdBells) || 0, last = g.war?.rules?.matchBells;
+    const s = g.science, hold = Number(s?.rules?.holdBells) || 0;
     if (!(hold > 0) || !prev.science) return;
-    const past = bell => Number.isInteger(last) && bell - g.posted > last, need = s.rules.need ?? 3;
+    const past = bell => pastEnd(g, bell), need = s.rules.need ?? 3;
     for (const [n, k] of (s.known ?? []).entries()) if (n !== g.player && k === need - 1 && k > (prev.science.known?.[n] ?? 0) && !past(g.turn + hold)) out.push({ key: `sci:${n}:${k}`, kind: 'sciNear', nation: n, k, need, hold, bell: g.turn, castle: null });
     for (const a of s.announced ?? []) {
       const was = (prev.science.announced ?? []).find(x => x.nation === a.nation) ?? null, mine = a.nation === g.player, castle = g.castles.find(c => c.nation === a.nation) ?? null, late = past(a.winAt ?? g.turn + hold);

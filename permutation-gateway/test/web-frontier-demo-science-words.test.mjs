@@ -41,7 +41,7 @@ async function world(war = true, { seed = 1, nation = 0 } = {}) {
   let real = 1_000_000;
   const live = createLive({ viewer: await W.viewer({ keyless: true }), ...warWorldOptions({ seed, wall: () => real }), war }), step = ms => { real += ms; live.clock(); };
   live.seen(); step(4_000); assert.ok(live.testPlay.join(nation, PAGE_HOMES[nation]).ok); step(6_000);
-  const w = { live, prev: null, g: () => structuredClone(live.goal()), turn: () => { w.prev = w.g(); step(12_000); return w; },
+  const w = { live, step, prev: null, g: () => structuredClone(live.goal()), turn: () => { w.prev = w.g(); step(12_000); return w; },
     until: (f, max = 75) => { for (let k = 0; k < max && !f(live.goal()); k++) w.turn(); assert.ok(f(live.goal()), `not within ${max} turns: ${f}`); return w; },
     row: n => live.goal().science.announced.find(x => x.nation === n), holder: n => live.goal().castles.find(c => c.nation === n).holder,
     stand: (n, by, troops) => { const { p, q, tile } = live.goal().castles.find(c => c.nation === n); assert.ok(live.testPlay.standHost({ faction: by, troops, p, q, tile }).ok); return w.until(() => w.holder(n) === by, 4); },
@@ -185,6 +185,38 @@ test('announced with too few turns left: the card promises no win and counts not
   // the button: the castle is worth guarding while the ranking can still name the nation, with no count of turns; after that it is not asked for
   const first = steps(late(g), page)[0]; assert.deepEqual([first.id, first.label], ['guard:held', { en: 'Guard your flag castle', ja: '旗の城を守る' }]); assert.ok(!steps(out(g), page).some(s => s.sub === 'guard'));
   assert.ok(steps(g, page).filter(s => s.kind === 'urgent').every(s => N.URGENT.includes(s.sub)), 'the list of what is urgent names it');
+});
+
+test('the war is over and its result not told yet: what stands in those two turns counts for nothing — the announced castle, the flag castles, the marker, the player\'s and a rival\'s', async () => {
+  const at = (w, T) => w.until(g => g.turn - g.posted === T), spot = async (w, by, places) => { for (const { p, q, tile } of places(w.g())) assert.ok(w.live.testPlay.standHost({ faction: by, troops: 25_000, p, q, tile }).ok); return w; };
+  const castles = ns => g => g.castles.filter(c => ns.includes(c.nation)), marker = g => [g.exploration.marker];
+  // [the war, the hold's path, who holds, the turn it would be complete on]
+  const science = async T => { const w = await quick(); await w.research(g => g.science.known[0] === 2); at(w, T); return w.research(g => g.science.announced.some(x => x.nation === 0)); };
+  const cases = [['science', 0, 76, () => science(66)], ['territory', 0, 77, async () => spot(at(await quick(), 57), 0, castles([1, 3, 5]))], ['territory', 2, 76, async () => spot(at(await quick(), 57), 2, castles([3]))], ['exploration', 0, 77, async () => spot(at(await quick(), 37), 0, marker)],
+    ['exploration', 3, 76, async () => spot(at(await quick(), 37), 3, marker)], ['science', 0, 75, () => science(65)], ['territory', 0, 75, async () => spot(at(await quick(), 55), 0, castles([1, 3, 5]))], ['exploration', 0, 75, async () => spot(at(await quick(), 36), 0, marker)]];
+  await Promise.all(cases.map(async ([path, who, full, make]) => {
+    const w = await make(), tag = `${path} of nation ${who}, complete on turn ${full}`, last = at(w, 75).g(); at(w, 76); w.prev = w.g(); const before = w.prev;
+    for (let k = 0; k < 30 && w.g().turn === before.turn; k++) w.step(500);
+    const g = w.g(), end = w.turn().g(), mine = who === 0, won = full <= 75; assert.deepEqual([g.turn - g.posted, g.result ?? null, end.result.bell - end.posted, !!end.result.timeout], [77, null, 75, !won], tag);
+    assert.equal(G.reachTurnOf(g, who, path) - g.posted, full, `${tag}: the premise`);
+    // every count reads as on the last turn, which is what the ranking and the result go by
+    const frac = x => Math.round(1e6 * G.pathsOf(x, who).find(r => r.path === path).frac), v = on('en', g, () => V.threatRows(g)).find(x => x.path === path);
+    const counts = x => on('en', x, () => [G.warStripModel(x).rows.find(r => r.path === path), frac(x), G.cardModel(x).castles.map(c => [c.nation, c.held, c.long])]);
+    for (const x of [before, g]) assert.deepEqual(counts(x), counts(last), tag);
+    if (!won) assert.equal(frac(g), Math.round(1e6 * end.result.ranks.find(x => x.nation === who).frac), `${tag}: the ranking's own number`);
+    if (v?.nation === who) assert.deepEqual([v.late, v.left > 0], [!won, !won], `${tag}: the strip's badge`);
+    if (path === 'exploration') assert.deepEqual([G.explorationModel(g).held, ...(v?.nation === who ? [v.prog.held] : [])], [g, ...(v?.nation === who ? [v] : [])].map(() => G.explorationModel(last).held), tag);
+    assert.deepEqual([G.ownWinReached(g), on('en', g, () => G.raceModel(g))?.you?.left === 0], [mine && won, mine && won], tag);
+    // (laid over the record: the great work, complete on the last turn and on the one after it)
+    const built = T => ({ ...g, economy: { ...g.economy, sites: g.economy.sites.map(s => (s.nation === 0 ? { ...s, share: 1, done: g.posted + T } : s)) } }); if (!(mine && won)) assert.deepEqual([75, 76].map(T => G.ownWinReached(built(T))), [true, false], tag);
+    // … so no line says a hold is complete, unless it was by the last turn
+    const long = x => G.goalEvents(x).filter(e => e.key.startsWith('long:')).map(e => e.key); assert.deepEqual([long(before), long(g)], [long(last), long(last)], `${tag}: the chronicle`);
+    for (const l of LANGS) {
+      const kinds = [[last, before], [before, g]].flatMap(([a, b]) => alerts(l, a, b).map(x => x.kind)).filter(k => k === 'held' || k === 'decides'), html = card(l, g);
+      assert.deepEqual(kinds, [], `${tag}: told on those turns`); assert.equal(['dg-confirming', 'data-dg-sci-own', 'data-dg-exp-holder'].flatMap(k => marked(html, k)).some(x => x.includes('✓')), mine && won, `${tag} ${l}: "held ✓, the result comes" on the card`);
+      assert.equal(/data-dg-rival-confirming/.test(html), false, tag);
+    }
+  }));
 });
 
 test('the race: who has announced is ahead of who knows two techs, from its first turn on; no count waits for a cheaper tech, for there is none', async () => {

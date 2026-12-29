@@ -820,7 +820,7 @@ export const TEXT = {
  */
 let late = null;
 export function takeLateWords(make) {
-  const x = make({ turnsEn, whenEn, whenJa, manyEn, num, nationName, confirmIn, tooLateToHold, cardPastWar, dugBy, countStart, lateWin, fromEn, fromJa, outOf });
+  const x = make({ turnsEn, whenEn, whenJa, manyEn, num, nationName, confirmIn, tooLateToHold, pastEnd, cardPastWar, dugBy, countStart, lateWin, fromEn, fromJa, outOf });
   for (const l of ['en', 'ja']) Object.assign(TEXT[l], x.words[l]);
   return (late = x);
 }
@@ -845,9 +845,16 @@ export function elapsed(turns, turnSecs, t = T()) {
   return { real: t.mins(Math.floor(real / 60), real % 60), turns, clock: t.hours(Math.floor(clock / 60), clock % 60) };
 }
 
-/** The turn the card counts at: the result's turn once there is a result (Q-LP46-3 (a)), else the record's turn. Pure. */
+/** The war's last turn in goal record `g`, as the world numbers it; Infinity in a match without a length and before the goal is posted. Pure. */
+const lastTurnOf = g => (Number.isInteger(g?.war?.rules?.matchBells) && Number.isInteger(g.posted) ? g.posted + g.war.rules.matchBells : Infinity);
+/** Whether the war is over before turn `bell`. Pure. */
+const pastEnd = (g, bell) => bell > lastTurnOf(g);
+/**
+ * The turn the card counts at: the result's turn once there is a result (Q-LP46-3 (a)), else the record's turn, and never one after the war's last: the world
+ * tells the result two turns later, and what stands in those two counts for nothing (a hold that "was complete" in them had won nothing). Pure.
+ */
 export function turnOfCount(g) {
-  return g?.result && Number.isInteger(g.result.bell) ? Math.min(Number(g.turn), g.result.bell) : Number(g?.turn);
+  return Math.min(Number(g?.turn), g?.result && Number.isInteger(g.result.bell) ? g.result.bell : lastTurnOf(g));
 }
 /** A nation's flag-castle progress `x` (goal record `progress` row) as it stood at turn `at`: the castles taken by then. Pure. */
 export function countsAt(x, at) {
@@ -910,7 +917,7 @@ export function cardModel(g) {
     const sci = announcedBy(g, c.nation);   // (r0ze 2026-12-29) its own nation holds it with its science announced: those turns, on its row and on its flag
     return { ...c, counting: !!p, held: p ? Math.max(0, Math.min(g.rules.holdBells, at - p.from)) : null, long: p ? p.longAt <= at : false, ...(p0 && !p && !(Number(p0.since) > at) ? { waits: p0.from } : {}), ...(sci && sci.from !== null ? { sci: { held: heldOf(g, sci), hold: sci.hold } } : {}) };
   });
-  const rivals = posted ? g.progress.filter(x => x.nation !== g.player && x.captured > 0)
+  const rivals = posted ? g.progress.filter(x => x.nation !== g.player && x.captured > 0).map(x => (at === g.turn ? x : countsAt(x, at)))
     .map(x => ({ nation: x.nation, captured: x.captured, long: x.capturedLong ?? 0, left: x.reachAt !== null ? Math.max(0, x.reachAt - g.turn) : null, ...outOf(g, x.nation, 'territory'), leader: x.nation === g.leader, confirmIn: !g.result && (x.capturedLong ?? 0) >= g.need ? confirmIn(g, x.reachAt) : null, ...(late?.unjudged(g, x.nation)?.path === 'territory' ? { open: late.unjudged(g, x.nation).now } : {}) }))
     .sort((a, b) => (a.left ?? 1e9) - (b.left ?? 1e9) || b.captured - a.captured) : [];
   return { water: waterModel(g), posted, need: g.need, hold: g.rules.holdBells, captured: me?.captured ?? 0, capturedLong: me?.capturedLong ?? 0, left: me?.reachAt !== null && me?.reachAt !== undefined ? Math.max(0, me.reachAt - at) : null,
@@ -961,9 +968,7 @@ const sciHoldOf = g => Number(g?.science?.rules?.holdBells) || 0;
 /** The announcement of nation n in goal record `g` as the world counts it (`{nation, at, from, held, hold, winAt}`; `from` null while another nation has its castle), or null. Pure. */
 const announcedBy = (g, n) => (sciHoldOf(g) ? (g.science.announced ?? []).find(a => a.nation === n) ?? null : null);
 /** The turns an announced castle has been held, of those before the war was over (the record counts on until the result is there). Pure. */
-const heldOf = (g, a) => (a.from === null || !Number.isInteger(g.war?.rules?.matchBells) || !Number.isInteger(g.posted) ? a.held : Math.max(0, Math.min(a.held, g.posted + g.war.rules.matchBells - a.from)));
-/** Whether the war is over before turn `bell`. Pure. */
-const pastEnd = (g, bell) => Number.isInteger(g?.war?.rules?.matchBells) && Number.isInteger(g.posted) && bell - g.posted > g.war.rules.matchBells;
+const heldOf = (g, a) => (a.from === null ? a.held : Math.max(0, Math.min(a.held, lastTurnOf(g) - a.from)));
 /**
  * Every announcement as the card says it: the world's row with its castle and who holds that, the turns to go (`left`; null while nothing counts), `past` when the
  * war is over before the hold can be (`out`: and it cannot win this way at all), `confirmIn` once the hold is complete and not judged yet. Pure.
@@ -1034,7 +1039,7 @@ export function explorationModel(g) {
   // (fix-loop46, loop-play46 nit-1 / D-loop-play46-1: after the result the marker's count kept running — "Dunmar holds the
   //  marker: 72 / 65 turns." after a science win, "119 / 65" on the marker winner's own card — so the part stands as it
   //  was at the result's turn, as the other parts stop offering orders there)
-  const at = g.result && Number.isInteger(g.result.bell) ? markerAt(x, g.result.bell) : { holder: x.holder ?? null, held: Math.min(x.held ?? 0, x.rules.holdBells), recent: x.recent ?? [] };
+  const at = g.result && Number.isInteger(g.result.bell) ? markerAt(x, g.result.bell) : pastEnd(g, g.turn) ? markerAt(x, turnOfCount(g)) : { holder: x.holder ?? null, held: Math.min(x.held ?? 0, x.rules.holdBells), recent: x.recent ?? [] };
   return { rules: x.rules, started: x.start !== null && x.start !== undefined, marker: x.marker ?? null, holder: at.holder, held: at.held, hold: x.rules.holdBells, min: x.rules.minTroops,
     mine: at.holder !== null && at.holder === g.player, legs, steps: legs.reduce((a, l) => a + (l.steps ?? 0), 0), recent: at.recent, reach: x.reach ?? null, player: g.player, over: !!g.result,
     // (recs-lp41-43, Q-LP43-2 (a): the rival hosts marching on the marker and the player's troops on it — liveworld exploreThreat)
@@ -2068,14 +2073,14 @@ export function ownReachTurn(g) {
 export function ownWinReached(g) {
   const me = g?.player;
   if (!Number.isInteger(me) || g.result) return false;
-  const p = (g.progress ?? []).find(x => x.nation === me);
-  if (p && p.reachAt !== null && p.reachAt !== undefined && Number.isFinite(Number(g.turn)) && p.reachAt <= g.turn) return true;
+  const p = (g.progress ?? []).find(x => x.nation === me), at = turnOfCount(g);
+  if (p && p.reachAt !== null && p.reachAt !== undefined && Number.isFinite(Number(g.turn)) && p.reachAt <= at) return true;
   const s = g.science;
-  if (s && Array.isArray(s.known) && (sciHoldOf(g) ? (announcedBy(g, me)?.winAt ?? Infinity) <= g.turn : (s.known[me] ?? 0) >= (s.rules?.need ?? 3))) return true;
+  if (s && Array.isArray(s.known) && (sciHoldOf(g) ? (announcedBy(g, me)?.winAt ?? Infinity) <= at : (s.known[me] ?? 0) >= (s.rules?.need ?? 3))) return true;
   const site = (g.economy?.sites ?? []).find(x => x.nation === me);
-  if (site && ('done' in site ? site.done !== null && site.done !== undefined : site.share >= 1)) return true;   // (share is rounded: `done` when told)
+  if (site && ('done' in site ? site.done !== null && site.done !== undefined && !pastEnd(g, site.done) : site.share >= 1)) return true;   // (share is rounded: `done` when told)
   const x = g.exploration;
-  if (x && x.rules && x.holder === me && (x.held ?? 0) >= x.rules.holdBells) return true;
+  if (x && x.rules && x.holder === me && (x.held ?? 0) >= x.rules.holdBells && !pastEnd(g, reachTurnOf(g, me, 'exploration') ?? at)) return true;
   // (finish-392: item ㉑ diplomacy — chosen at the streak's councils in a row)
   const d = g.diplomacy;
   return !!(d && d.rules && d.streak && d.streak.nation === me && (d.streak.count ?? 0) >= d.rules.needStreak);
@@ -2115,10 +2120,10 @@ export function castleEvents(prev, g) {
 export function goalEvents(g) {
   const out = [];
   if (!g || !Array.isArray(g.castles) || g.posted === null || g.posted === undefined) return out;
-  const endBell = g.result ? Number(g.result.bell) : Infinity, hold = g.rules?.holdBells ?? null;
+  const at = turnOfCount(g), hold = g.rules?.holdBells ?? null;
   for (const x of g.progress ?? []) {
     for (const k of x.castles ?? []) {
-      if (!(Number(k.longAt) <= Number(g.turn)) || !(Number(k.longAt) <= endBell)) continue;
+      if (!(Number(k.longAt) <= at)) continue;
       const c = g.castles.find(o => o.p === k.p && o.q === k.q && o.tile === k.tile);
       if (!c) continue;
       const words = inEachLang(() => { const t = T(); return t.chronLong(nationName(x.nation), t.castle(nationName(c.nation)), hold); });
@@ -3059,7 +3064,7 @@ const sooner = (a, b) => { const la = raceKey(a), lb = raceKey(b); return (la !=
  */
 export function raceModel(g) {
   if (!g || g.posted === null || g.posted === undefined || g.result || !Number.isInteger(g.player)) return null;
-  const at = Number(g.turn), nations = Array.isArray(g.favours) && g.favours.length ? g.favours.length : KEYS.length;
+  const at = turnOfCount(g), nations = Array.isArray(g.favours) && g.favours.length ? g.favours.length : KEYS.length;
   // (fix-loop49, loop-play49 BREAK-3) once the player's own win is reached, a rival can still be named only for a path it
   //  reached too (`left` 0) and no later than the player's own reach turn: the judge takes the earliest turn, a same turn
   //  ties (demowin.mjs firstWin). Loop-play49 game e: the player's 3rd tech at 134, Ember's castles reached 135 — the line
