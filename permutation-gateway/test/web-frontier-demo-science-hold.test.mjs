@@ -91,6 +91,7 @@ test('the count: from the third tech while the nation holds its own castle; gone
   assert.deepEqual([S.wonOf(st, own, 35), S.wonOf(st, own, 36)], [[], [{ nation: 0, at: 36 }]]);
   assert.deepEqual([row(castles([3, 34]), 50), S.wonOf(st, castles([3, 34]), 50)], [[[null, 0, null]], []], 'another nation took it');
   assert.deepEqual(row(castles([0, 40]), 42), [[40, 2, 46]], 'taken back on turn 40');
+  assert.deepEqual([36, 37, 50].map(b => row(own, b)[0]), [[30, 6, 36], [30, 6, 36], [30, 6, 36]], 'complete: it stands there and never counts on to 7 of 6');
   assert.deepEqual([row(castles([3, 12]), 33), row(castles([null, 34]), 50)], [[[null, 0, null]], [[null, 0, null]]], 'lost before the announcement, or nobody\'s: no count');
   assert.deepEqual(S.wonOf(state({ holdBells: 6 }, [[1, 2, 30], [], [3, 9, 30]]), castles([0, null], [1, null], [2, null]), 36), [{ nation: 0, at: 36 }, { nation: 2, at: 36 }]);
   assert.deepEqual(S.wonOf(state({}, [[10, 20, 30]]), null, 30), [{ nation: 0, at: 30 }], 'without the hold: the tech itself');
