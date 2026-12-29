@@ -6,6 +6,8 @@
 //   4  read again while an order was on its way: Safari's engine signs the orders made again differently, and the page asked after the signature it
 //      had been given for 59 s, with every other press waiting.
 //   5  a page that missed 20 turns or more (a phone put away) told of a council overtaken by the next: "at the next council (turn 65) …", on turn 68.
+//   6  in a conquest world the guide said "choose a nation, and your first village is placed" to a player who had chosen one, with a button
+//      "Choose a nation" that brought nothing: the guide stayed in front of the card it names, before joining too.
 // Keyless: stand-in storages, clocks and pages; no browser, no server, nothing signed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,6 +18,9 @@ import * as GOAL from '../demo/src/goalhud.mjs';
 import { lateWords } from '../demo/src/goalwords-late.mjs';
 import { DEMO_DIPLOMACY } from '../screens/demodiplo.mjs';
 import { setMatch } from '../../permutation-server/web/frontier/matchturn.mjs';
+import { conquestObjective } from '../../permutation-server/web/frontier/screens/conquestguide.mjs';
+import { objectiveModel, arrivalObjective } from '../../permutation-server/web/frontier/screens/onboarding.mjs';
+import { drawerOf, holdsLand } from '../../permutation-server/web/frontier/hud/drawer.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 const inLang = (l, f) => { const was = lang(); setLang(l); try { return f(); } finally { setLang(was); } };
@@ -184,4 +189,32 @@ test('a page that missed several councils tells of the newest one: what an older
     assert.deepEqual(told(council(44, []), council(46, [met(45, null, 0)])), { notices: ['dipNobody 45'], banners: [45] });
     assert.match(GOAL.alertNotice(GOAL.goalAlerts(council(44, []), council(46, [met(45, 4, 1)]))[0]).words.en, /next council \(turn 65\)/);
   } finally { setMatch(null); }
+});
+
+// ------------------------------------------------------------------ 6: the guide on the way to the first village
+const world3 = x => ({ mode: 'play', season: { programVersion: 3, layoutVersion: 2, params: {} }, land: { stage: 'none' }, holdings: [], ui: {}, playReady: true, ...x });
+const NATION = { citizen: { faction: 4, flags: 0 } };
+
+test('a conquest world\'s guide says "choose a nation" only to somebody who has not: after that, where the first village stands and what can be done', () => {
+  const says = (FS, l) => { const o = inLang(l, () => conquestObjective(FS)); return [o.id, o.text, o.go.act, o.go.label]; };
+  assert.deepEqual(says(world3(), 'en'), ['village', 'Choose a nation and your first village is placed for you.', 'join-open', 'Choose a nation']);
+  for (const [name, FS, en] of [
+    ['joined, and nothing leaves by itself (World 4)', { ...NATION, land: { stage: 'joined' } }, /^You have no village yet\. /],
+    ['joined, with a key of the page\'s own', { ...NATION, land: { stage: 'joined' }, session: {} }, /^Automatically sending your village request /],
+    ['asked, the draw is ahead', { ...NATION, land: { stage: 'ticket' } }, /^Your village request is in\. /],
+    ['lost the village', { ...NATION, land: { stage: 'refugee' } }, /^You have no village yet\. /],
+  ]) {
+    const o = says(world3(FS), 'en'), ja = says(world3(FS), 'ja'); assert.match(o[1], en, name); assert.equal(o[3], 'See how it\'s going', name); assert.doesNotMatch(o[1], /hoose a nation/, name);
+    assert.doesNotMatch(ja[1], /国を選/, name); assert.deepEqual([ja[2], ja[3]], ['join-open', '様子を見る'], name);
+    // the guide of the other worlds says the same, from the same place
+    assert.equal(inLang('en', () => arrivalObjective(world3(FS), { n: 1, current: 'join', steps: [{ id: 'join', status: 'now' }] }).text), o[1], name);
+  }
+});
+
+test('the guide\'s button "Choose a nation" / "See how it\'s going" brings the card it names: the guide does not stay in front of it', () => {
+  const line = src('../../permutation-server/web/frontier/app.mjs').match(/^  'join-open': \(\) => (\{.*\}),$/m); assert.ok(line, 'app.mjs: the action of that button');
+  const press = FS => { new Function('FS', 'holdsLand', 'invalidate', line[1])(FS, holdsLand, () => {}); return drawerOf(FS)?.kind ?? null; };
+  assert.equal(press(world3({ guideOpen: true })), 'nation'); assert.equal(press(world3({ guideOpen: true, joinShut: true })), 'nation');
+  assert.equal(press(world3({ ...NATION, land: { stage: 'joined' }, guideOpen: true, wallet: { address: 'A' }, session: {} })), 'wait');
+  assert.equal(press(world3({ ...NATION, land: { stage: 'final' }, guideOpen: false })), 'guide', 'somebody with a village: the guide, as before');
 });

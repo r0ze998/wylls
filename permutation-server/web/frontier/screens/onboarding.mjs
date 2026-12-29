@@ -24,7 +24,7 @@ import { territoryEnabled } from '../territory.mjs';
 import { DEPART_STAMINA } from '../fmarch.mjs';
 import { conquestOn } from '../hud/keephand.mjs';
 import { landClaimOn } from '../territory.mjs';
-import { conquestObjective, renderConquestGuide } from './conquestguide.mjs';
+import { conquestObjective, joinStep, renderConquestGuide } from './conquestguide.mjs';
 import { turnLine } from '../seasonterms.mjs';
 import { latestVillageOrder, villageRereadOffered } from './villageorders.mjs';
 import { campsOn } from '../democamps.mjs';
@@ -45,17 +45,7 @@ const TITLE = {
 };
 const DO = {
   welcome: () => L`五つの言葉だけ覚えましょう。村（あなたの拠点）、軍勢（動かす兵）、ターン（${turnLine()}ごとの区切り）、進軍（封をした移動）、探索（斥候で周りを調べる）です。`,
-  // stage-neutral (a returning or refugee player too), following the automatic ticket (review finding 9)
-  join: FS => {
-    const stage = FS.land?.stage ?? 'none', st = FS.autoTicket?.state;
-    if (stage === 'none') return L`六つの国から一つを選んで参加します。選ぶのは国だけです。`;
-    if (stage === 'ticket' || st === 'sent') return L`村の申し込みは済んでいます。次のターンに変わったあと（約11〜21分後）に村が決まります。待つあいだに練習で戦ってみましょう。`;
-    if (st === 'nofree') return L`空いた場所が見つかりません。ターンごとに自動で探し直します。`;
-    if (st === 'room') return L`このターンの申し込みの枠がいっぱいです。次のターンに自動で出します。`;
-    if (st === 'failed') return L`村の申し込みができませんでした。次のターンに自動でやり直します（「様子を見る」からすぐやり直せます）。`;
-    // (where the page has no key of its own to send with, as on devnet, no request leaves by itself: controller.mjs autoTicket)
-    return FS.resident || (FS.session && !FS.sessionProblem) ? L`空いた場所に、村の申し込みを自動で出しています。` : L`村はまだありません。「様子を見る」に、いまの様子と、次にできることが出ます。`;
-  },
+  join: FS => joinStep(FS).text ?? L`六つの国から一つを選んで参加します。選ぶのは国だけです。`,
   // (fix-loop36, loop-play36 nit-1: the step is done by the first building — onboarding.mjs hasBuilt —; it said 「農場と伐採場」
   //  and was ticked after a Farm alone)
   build: () => L`「村」で最初の建物（農場か伐採場）を建てます。`,
@@ -74,7 +64,7 @@ const DO = {
 };
 /** What a step's one button does: the action (`data-act`), its data and its words. */
 const GO_ACT = {
-  join: FS => ({ act: 'join-open', data: {}, label: (FS?.land?.stage ?? 'none') === 'none' ? L`国を選ぶ` : L`様子を見る` }),
+  join: FS => joinStep(FS).go,
   build: () => ({ act: 'tab', data: { tab: 'holding' }, label: L`村を開く` }),
   scout: () => ({ act: 'tab', data: { tab: 'hosts' }, label: L`軍勢を開く` }),
   practice: () => ({ act: 'practice-open', data: {}, label: L`練習を開く` }),

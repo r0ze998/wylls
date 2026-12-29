@@ -4968,7 +4968,7 @@ export const HUD_ACTIONS = {
   },
   'drawer-open': () => { FS.drawerShut = false; invalidate('panel'); },
   // the join flow and the guide's steps open in the drawer from the plate and the objective
-  'join-open': () => { FS.joinShut = false; FS.tab = 'map'; FS.report = null; FS.practice = null; FS.selected = null; if (holdsLand(FS)) FS.guideOpen = true; invalidate('map', 'panel', 'tabs', 'rail'); },
+  'join-open': () => { FS.joinShut = false; FS.tab = 'map'; FS.report = null; FS.practice = null; FS.selected = null; FS.guideOpen = holdsLand(FS); invalidate('map', 'panel', 'tabs', 'rail'); },
   'guide-open': () => { FS.tab = 'map'; FS.report = null; FS.practice = null; FS.selected = null; FS.guideOpen = true; FS.joinShut = false; invalidate('map', 'panel', 'tabs', 'rail'); },
   // a selection named on a dock tab opens its inspector
   'sel-open': () => { FS.tab = 'map'; invalidate('panel', 'tabs', 'rail'); },
