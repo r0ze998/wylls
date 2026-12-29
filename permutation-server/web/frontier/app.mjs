@@ -1011,14 +1011,15 @@ export function makePressGate({ maxHoldMs = 2000, now = () => Date.now() } = {})
  * now, so that a clock read wrongly neither leaves the page deaf nor lets the second press through.
  * (2026-12-29) A finger may go on tapping: the third tap of a row came after the `ms` and ordered. So a press refused where the
  * last one that was heard fell (it opened the card; about a finger's breadth around it) starts the `ms` again. One refused
- * anywhere else is somebody who knows the card, and puts nothing off.
+ * anywhere else is somebody who knows the card, and puts nothing off; nor does one on a number or a kind of troops, which
+ * orders nothing (on a phone "+" lies that near the guide's button: pressed on, it was never heard).
  */
 export function makeDeafness(win, ms) {
   let until = 0, deaf = false, x = 0, y = 0;
   const now = () => win.performance.now(), hear = e => {
     if (e.type === 'pointerdown') {
       deaf = Math.min(now(), Math.max(e.timeStamp, now() - 1e3)) < until;
-      if (!deaf) { x = e.clientX; y = e.clientY; } else if (until < Infinity && Math.hypot(e.clientX - x, e.clientY - y) < 64) until = now() + ms;
+      if (!deaf) { x = e.clientX; y = e.clientY; } else if (until < Infinity && Math.hypot(e.clientX - x, e.clientY - y) < 64 && !e.target?.closest?.('[data-act="hand-n"], [data-act="hand-unit"]')) until = now() + ms;
     } else if (!e.detail) return;
     if (deaf) { e.preventDefault(); e.stopImmediatePropagation(); }
   };

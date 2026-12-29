@@ -52,7 +52,7 @@ function pageOf(ms = 450) {
   let t = 0; const on = { pointerdown: [], click: [] }, frames = [];
   const win = { performance: { now: () => t }, requestAnimationFrame: f => frames.push(f), addEventListener: (k, f, first) => { assert.equal(first, true, 'heard before every listener of the page'); on[k].push(f); } };
   const deafen = APP.makeDeafness(win, ms);
-  const event = (type, timeStamp, detail, [clientX, clientY] = []) => { let heard = true; for (const f of on[type]) f({ type, timeStamp, detail, clientX, clientY, preventDefault() {}, stopImmediatePropagation() { heard = false; } }); return heard; };
+  const event = (type, timeStamp, detail, [clientX, clientY, act = null] = []) => { let heard = true; for (const f of on[type]) f({ type, timeStamp, detail, clientX, clientY, target: { closest: s => (act && s.includes(`[data-act="${act}"]`) ? {} : null) }, preventDefault() {}, stopImmediatePropagation() { heard = false; } }); return heard; };
   return { deafen, at: x => { t = x; }, draw: async () => { for (const f of frames.splice(0)) f(); await new Promise(r => setTimeout(r)); },
     press: (from, to = from, seen = to, place) => { t = Math.max(t, seen); const down = event('pointerdown', from, 0, place), click = event('click', to, 1, place); return [down, click]; }, key: () => event('click', t, 0) };
 }
@@ -103,6 +103,17 @@ test('a finger that goes on tapping where it opened the card is not heard until 
   // … a card nobody has seen yet stays closed to every press, and opens 450 ms after its picture
   p.at(7_000); assert.deepEqual(tap(7_000, GOLD), HEARD); p.deafen(); assert.deepEqual(tap(8_000, GOLD), DEAF); assert.deepEqual(tap(9_000, TRAIN), DEAF); await p.draw();
   assert.deepEqual(tap(9_449, TRAIN), DEAF); assert.deepEqual(tap(9_450, TRAIN), HEARD);
+});
+
+test('"+", "−" and the kinds of troops order nothing: pressed on beside the button that opened the card, they are heard after 450 ms (on a phone "+" lies 36 to 63 px from it)', async () => {
+  for (const act of ['hand-n', 'hand-unit']) {
+    const p = pageOf(), tap = (at, place) => p.press(at, at, at, place), GOLD = [300, 700], PLUS = [300, 640, act];
+    assert.deepEqual(tap(100, GOLD), HEARD); p.deafen(); await p.draw();
+    assert.deepEqual([220, 340, 460, 549].map(t => tap(t, PLUS)), [DEAF, DEAF, DEAF, DEAF]); assert.deepEqual([550, 670, 790].map(t => tap(t, PLUS)), [HEARD, HEARD, HEARD], act);
+    // … the button that orders, just as near, is not
+    const q = pageOf(), press = (at, place) => q.press(at, at, at, place); press(100, GOLD); q.deafen(); await q.draw(); press(400, [300, 640, 'hand-train']); assert.deepEqual(press(700, [300, 640, 'hand-train']), DEAF);
+  }
+  const card = src('../../permutation-server/web/frontier/hud/hand.mjs'); assert.match(card, /countRow\('hand-n', /, 'the card\'s own names for them'); assert.match(card, /data-act="hand-unit"/);
 });
 
 /** app.mjs `selectVillage`, cut out of the file and run on `FS` with the real bar (hud/subject.mjs) and stand-ins for the rest; `did`: what it called. */
