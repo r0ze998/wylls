@@ -151,3 +151,25 @@ test('the world\'s one reader of the fixture vectors names the parts it reads, a
   // the dictionaries' split is still measured on the bundle as written (its probe build takes no trim plugin)
   assert.ok(build.includes('write: false, plugins: [blank] });'));
 });
+
+// (launcher-page first-load trim, 2026-12-28) the start page of a test world on the player's own machine (flocalplay.mjs
+// openLocalPlayGate) is about 51 KiB of script that nobody can reach in the walletless demo: the build leaves out the one
+// line of app.mjs that opens it. Read as text: this file loads no page module.
+test('the launcher\'s start page: one line of app.mjs opens it, the demo bundle leaves that line out, and nobody can come to it there', () => {
+  const build = src('../demo/build.mjs'), app = src('../../permutation-server/web/frontier/app.mjs'), page = src('../../permutation-server/web/frontier/flocalplay.mjs');
+  const said = /\bLAUNCHER_LINE = '((?:[^'\\]|\\.)*)';/.exec(build)?.[1].replaceAll('\\n', '\n');
+  assert.ok(said?.endsWith('\n') && app.split(said).length === 2, `app.mjs has the build's line once: ${said}`);
+  // without it nothing in app.mjs calls the page (the import is left, and esbuild drops what nobody calls); the page's sources keep it
+  assert.deepEqual([...app.replace(said, '').matchAll(/^.*\bopenLocalPlayGate\b.*$/gm)].map(m => /^import \{/.test(m[0])), [true]);
+  assert.match(build, /if \(src\.split\(LAUNCHER_LINE\)\.length !== 2\) throw new Error\([^\n]*\n\s*src = src\.replace\(LAUNCHER_LINE, ''\); launcherPageCut\+\+;/);
+  assert.match(build, /if \(launcherPageCut !== 1\) throw new Error\(/);
+  // who can come to it: a page on the player's own machine that asks for it. The demo's bundle says `dev` on every host, so the host decides
+  const fn = (text, name) => { const i = text.indexOf(`export function ${name}(`), j = text.indexOf('\n}\n', i); assert.ok(i >= 0 && j > i, `${name} is a function of its own`); return text.slice(i + 'export '.length, j + 2); };
+  const asked = new Function(`${fn(src('../../permutation-server/web/frontier/fephemeral-wallet.mjs'), 'isLoopbackHost')}\n${fn(page, 'localPlayRequested')}\nreturn localPlayRequested;`)(), at = href => asked({ mode: 'play', dev: true }, new URL(href));
+  for (const q of ['', '?localPlay=1', '?localPlay=1&launcher=1', '?mode=war&localPlay=1']) assert.equal(at(`https://someone.github.io/wylls/frontier/index.html${q}`), false, `a public page, ${q || 'no query'}`);
+  assert.deepEqual([at('http://127.0.0.1:41000/frontier/index.html?localPlay=1'), at('http://127.0.0.1:41000/frontier/index.html')], [true, false], 'the launcher\'s own page asks for it');
+  // the guard on the built files looks for a class that this page alone writes
+  const mark = /MARK = '(local-play-[a-z]+)'/.exec(src('../demo/check.mjs'))?.[1];
+  assert.ok(page.includes(`'btn primary ${mark}'`), `${mark} is the start page's own button`);
+  for (const f of readdirSync(new URL('../../permutation-server/web/frontier/', import.meta.url), { recursive: true })) if (/\.mjs$/.test(f) && f !== 'flocalplay.mjs') assert.equal(src(`../../permutation-server/web/frontier/${f}`).includes(mark), false, f);
+});

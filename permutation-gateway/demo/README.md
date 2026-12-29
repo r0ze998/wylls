@@ -75,6 +75,12 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   `lang.mjs` `addEnglish` — a key asked for before that re-renders the page in English when it comes. `build.mjs`
   prints the split; `check.mjs` fails if the chunk's mark `__wyllsLangRest` shows up in a first-load file. The
   unbundled pages (local play, the server pages) keep every dictionary whole: the source table is empty.
+  The launcher's start page (launcher-page first-load trim, 2026-12-28, −51 KiB, no change in play; world bundle and world id
+  unchanged): `app.mjs` opens it before the game for `?localPlay=1` on a loopback host, when a test world's launcher on the
+  player's own machine serves the page (`flocalplay.mjs` `openLocalPlayGate`). No launcher serves this demo and nobody can
+  come to that page here, so `build.mjs` leaves the one line that opens it out of the bundle's copy of `app.mjs` (it stops
+  if the line is not there exactly once), and `check.mjs` fails if that page's class `local-play-connect` shows up in the
+  page bundle. The pages served from the sources are unchanged.
   The WYL-16 path effects (economyfx, pathexplore, pathchron, diplomacyfx, pathfx-science, pathtiles-hud) are ONE
   dynamic chunk, `src/pathfx-lazy.mjs`, asked for by the first-load script as it runs (lazy-pathfx, Q-MQ66-6 (b);
   on a normal link it is in within seconds, on Slow 3G ≈ 5 s after the nation buttons): the

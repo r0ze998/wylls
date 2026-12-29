@@ -174,6 +174,27 @@ test('where a download may do nothing the share sheet stands first, and what it 
   dom.share = null; dom.coarse = false;
 });
 
+test('what became of a chosen file is brought into sight as it is drawn, each state of it once; no other redraw moves the page', async t => {
+  // (a phone held sideways, 844x390: the card is shorter while the file is read, its place jumped to the top, and the answer was drawn under the edge)
+  const w = world(), b = browser(), p = page(b, w), v = address('V'), empty = address('V'); await p.ready; w.join(v, address('P')); w.join(empty, address('P'), null);
+  const frames = [], moved = [], was = document.querySelector; globalThis.requestAnimationFrame = f => frames.push(f);
+  document.querySelector = q => (q === '[data-recovery="panel"]' && p.at.panel() ? { scrollIntoView: how => moved.push([/data-recovery-(?:file|code)="([^"]+)"/.exec(String(p.at.panel()))[1], how]) } : null);
+  t.after(() => { document.querySelector = was; delete globalThis.requestAnimationFrame; });
+  const frame = () => { frames.splice(0).forEach(f => f()); return moved.splice(0); };
+  p.do('open'); assert.deepEqual(frame(), [], 'no file yet: nothing to show');
+  let read; const slow = new File(['hello'], 'x'); slow.arrayBuffer = () => new Promise(r => { read = r; });
+  choose(slow); assert.deepEqual(frame(), [['busy', { block: 'nearest' }]], 'while it is read');
+  read(new TextEncoder().encode('hello').buffer); await until('the answer', () => /data-recovery-code/.test(String(p.at.panel())));
+  assert.deepEqual(frame(), [['RecoveryNotFile', { block: 'nearest' }]], 'its answer');
+  p.at.panel(); assert.deepEqual(frame(), [], 'drawn again by the page itself: whoever has moved it since stays there');
+  await p.choose('open', await fileOf(v)); assert.deepEqual(frame(), [['village', { block: 'nearest' }]], '"back to this village?" with its key; the state before it, over by now, is not looked for');
+  await p.choose('open', await fileOf(empty)); assert.deepEqual(frame(), [['nobody-home', { block: 'nearest' }]], 'no village there now');
+  p.FS.inFlight = 1; await p.do('back'); assert.deepEqual(frame(), [['nobody-home', { block: 'nearest' }]], 'the press came to nothing: why is said over the key'); p.FS.inFlight = 0;
+  await p.choose('open', await fileOf(v)); frame(); b.open = { address: address('V'), bad: false };
+  await p.do('back'); assert.deepEqual(frame(), [['RecoveryMoved', { block: 'nearest' }]], 'another village was opened in this browser since: that is known only after the press'); b.open = null;
+  p.do('stop'); assert.deepEqual(frame(), [], 'the start screen as it was');
+});
+
 test('back with the file in a new browser: one press, and this device moves the village; the other one sees that it does not any more, and can take it back', async () => {
   const w = world(), a = browser(), v = a.begin(w), one = page(a, w); await card(one); await one.do('save'); const file = dom.saved.at(-1).file;
   const b = browser(), two = page(b, w); await two.ready;

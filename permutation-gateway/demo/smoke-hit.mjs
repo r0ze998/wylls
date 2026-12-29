@@ -129,22 +129,26 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
   //  the button under what is about to go: the turn's summary at @12,136 in one run of many. That moment is no covered button,
   //  and it is not passed over either: the button is read again until it has been free for FREE ms in a row, which is longer
   //  than the page's own look (one free moment is not enough: a button that is covered again and again has those too), and the
-  //  line says what lay over it and how long. Still or again under something after PASSING ms: red, as before.)
-  const PASSING = 1000, FREE = 300;
-  const passing = async first => {
-    if (!first.startsWith('under')) return first;
-    const from = Date.now(); let self = first, free = 0;
+  //  line says what lay over it and how long. Still or again under something after PASSING ms: red, as before.
+  //  The goal card is the same case for whatever stands below it: at a turn's end "While you wait" grows by a line, and the card
+  //  steps up in one of the next frames — 30 to 88 ms at each of 18 turns looked at frame by frame, 1440 × 900. So everything
+  //  that is found under an overlay is read again in this way. FREE was 300 ms at first: a cover that came back after 350 ms got
+  //  through — the check of 2026-12-28.)
+  const PASSING = 1000, FREE = 1000;
+  const under = r => r.covered[0] ?? (r.self.startsWith('under') ? `the Travelers button ${r.self}` : '');
+  const passing = async (first, named) => {
+    if (!under(first)) return first;
+    const from = Date.now(); let r = first, free = 0;
     for (;;) {
-      await sleep(40); self = (await page.evaluate(probe, [])).self; const t = Date.now();
-      if (self.startsWith('under')) { free = 0; if (t - from >= PASSING) break; } else if (t - (free ||= t) >= FREE) break;
+      await sleep(40); r = await page.evaluate(probe, named); const t = Date.now();
+      if (under(r)) { free = 0; if (t - from >= PASSING) break; } else if (t - (free ||= t) >= FREE) break;
     }
-    say(`     [${TAG}] the Travelers button was ${first} when it was read; ${free ? `free ${free - from} ms later or sooner, and it stayed so` : `still or again after ${Date.now() - from} ms`}: ${self}`);
-    return self;
+    say(`     [${TAG}] when it was read: ${under(first)}; ${free ? `free ${free - from} ms later or sooner, and it stayed so` : `still or again after ${Date.now() - from} ms: ${under(r)}`}`);
+    return r;
   };
   const screen = async (label, named = [], { pill = null } = {}) => {
     await sleep(900);   // (the demo's overlays are placed on the next frame / poll; sheets slide in)
-    const r = await page.evaluate(probe, named);
-    r.self = await passing(r.self);
+    const r = await passing(await page.evaluate(probe, named), named);
     if (opt.shots) await page.screenshot({ path: `${opt.shots}/hit-${view}-${lang}-${label.replace(/\W+/g, '-')}.png` });
     check(r.covered.length === 0, `${label}: no control of ${r.n} under a demo overlay${r.covered.length ? `: ${r.covered.slice(0, 6).join(' | ')}` : ''} (Travelers ${r.self})`);
     for (const p of r.primary) check(p.ok, `${label}: ${p.sel} answers a tap at its centre${p.ok ? '' : ` (${p.why})`}`);

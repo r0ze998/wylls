@@ -7,7 +7,8 @@
 // Measured: nothing is cut, runs out of the sheet or lies over other words; no word is on two lines; words stand out from
 // their ground (4.5:1); keys are large enough; every line and key can be brought clear of the bars; the main key is in
 // sight without scrolling. And in small and low windows every key stands still while the forecast and its words over the keys
-// come and go, from the first draw on, and those words are not cut (2026-12-28). Muted; the seal is never pressed, nothing is
+// come and go, from the first draw on, and those words are not cut (2026-12-28). And as the card opens, a tired host's warning and
+// the last march's are in sight with the key that sends (2026-12-29). Muted; the seal is never pressed, nothing is
 // sent. Not run in CI. (The plain order and the marches: march-readable.screen.mjs; every answer of the forecast:
 // forecast-readable.screen.mjs.)
 //   PORT=<port> (default: any free one)   SHOTS=<directory for pictures and measurements>
@@ -166,8 +167,42 @@ async function stand() {
   }
   Object.defineProperty(c, 'forecast', { configurable: true, enumerable: true, writable: true, value: made }); return out;
 }
+/** The first sentence of the lines over the keys (that a sent order cannot be taken back), and whether all of it is above them with nothing scrolled. */
+function decides() {
+  const foot = document.querySelector('#panel-body .order-foot'), n = document.createTreeWalker(foot.querySelector('.order-irrev span'), NodeFilter.SHOW_TEXT).nextNode(), g = document.createRange(), end = n.data.search(/[。.]/) + 1;
+  foot.scrollTop = 0; g.setStart(n, 0); g.setEnd(n, end);
+  const r = g.getBoundingClientRect(); return [n.data.slice(0, end), r.top >= foot.getBoundingClientRect().top && r.bottom <= foot.querySelector('.order-acts button').getBoundingClientRect().top];
+}
+/** Whether the name of the place the order goes to is whole in the card as it opens. */
+function place() { const b = document.querySelector('#panel-body .order-body'); b.scrollTop = 0; const v = b.getBoundingClientRect(), r = b.querySelector('.mc-dest-name').getBoundingClientRect(); return r.height > 0 && r.top >= v.top - 1 && r.bottom <= v.bottom + 1; }
+/** The host of `put('tired')` on its last march in this war, with the plain order's keys or World 4's: how many times each of the two warnings stands whole in sight as the card opens, nothing scrolled, and whether the key that sends does. */
+async function warned(devnet) {
+  const { FS, invalidate } = await import('/frontier/fstate.mjs'), { setTurnTerms, setWarLeft } = await import('/frontier/clock.mjs'), root = '#panel-body > .order';
+  setTurnTerms(true); setWarLeft(() => 1); globalThis.__back.push(() => { setTurnTerms(false); setWarLeft(null); });
+  const hold = (o, k, v) => { const d = Object.getOwnPropertyDescriptor(o, k); globalThis.__back.push(() => (d ? Object.defineProperty(o, k, d) : delete o[k])); Object.defineProperty(o, k, { configurable: true, enumerable: true, get: () => v, set() {} }); };
+  // (the fixture's own village is under its founding shield, and an order it cannot send says that over its keys and nothing else)
+  hold(FS, 'holdings', FS.holdings.map(h => ({ ...h, shieldUntil: 0 }))); if (devnet) hold(FS, 'marchWaitOn', true);
+  invalidate('panel'); for (let i = 0; i < 12; i++) await new Promise(r => requestAnimationFrame(r));
+  const on = (e, x, y) => e.contains(document.elementFromPoint(x, y)), rows = e => { const g = document.createRange(); g.selectNodeContents(e.querySelector('span')); return [...g.getClientRects()].filter(r => r.width > 1); };
+  const times = q => [...document.querySelectorAll(`${root} :is(${q})`)].filter(e => { const l = rows(e); return l.length && l.every(r => on(e, r.left + 3, r.top + 3) && on(e, r.right - 3, r.bottom - 3)); }).length;
+  const k = document.querySelector(`${root} .seal-btn`).getBoundingClientRect();
+  return { there: document.querySelectorAll(`${root} .order-body :is(.mc-tired, .mc-last)`).length, tired: times('.mc-tired, .mc-tired-foot'), last: times('.mc-last, .mc-last-foot'), send: [k.top + 4, k.bottom - 4].every(y => on(document.querySelector(`${root} .seal-btn`), (k.left + k.right) / 2, y)) };
+}
 /** Windows too low for the outlook: phones held sideways, with their browser's bars and without; a small one; a folded sheet. `true`: the words over the keys have their room there; 'devnet': in World 4's foot only (this world's plain order cannot be sent, and on the small phone the reason stands above its words, where they had their place). */
-const LOW = [[480, 320], [653, 280], [667, 331, true], [667, 375, true], [760, 304], [812, 331, true], [844, 340, true], [844, 390, true], [320, 480, 'devnet'], [375, 667, true]];
+const LOW = [[480, 320], [653, 280], [640, 304, true], [667, 331, true], [667, 375, true], [760, 304], [760, 360, true], [800, 360, true], [812, 331, true], [844, 340, true], [844, 390, true], [915, 356, true], [320, 480, 'devnet'], [375, 667, true]];
+/** The plain order can be sent (the fixture's own village is under its founding shield, and an order it cannot send says that over its keys, and nothing of what cannot be taken back). */
+async function sendable() {
+  const { FS, invalidate } = await import('/frontier/fstate.mjs'), was = FS.holdings, open = was.map(h => ({ ...h, shieldUntil: 0 })), d = Object.getOwnPropertyDescriptor(FS, 'holdings');
+  globalThis.__back.push(() => (d ? Object.defineProperty(FS, 'holdings', d) : delete FS.holdings)); Object.defineProperty(FS, 'holdings', { configurable: true, enumerable: true, get: () => open, set() {} });
+  invalidate('panel'); for (let i = 0; i < 12; i++) await new Promise(r => requestAnimationFrame(r));
+}
+/** The sending key's own box, the keys in the row, and those that lie on `at`: the place where that key was pressed a moment ago. */
+function finger(at) {
+  const keys = [...document.querySelectorAll('#panel-body .order-acts button')].filter(b => b.checkVisibility()), send = keys.find(b => b.classList.contains('seal-btn')), box = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); };
+  const [x, y, w, h] = at ?? box(send), over = b => { const [l, t, W, H] = box(b); return Math.min(l + W, x + w) - Math.max(l, x) > 1 && Math.min(t + H, y + h) - Math.max(t, y) > 1; };
+  const insight = b => { const [l, t, W, H] = box(b); return b.contains(document.elementFromPoint(l + W / 2, t + H / 2)); };
+  return { box: box(send), on: keys.filter(b => b !== send && !b.disabled && over(b)).map(b => b.dataset.act), back: keys.filter(b => b.dataset.act === 'march-wait-cancel' && !b.disabled).map(insight) };
+}
 
 // (each view's states in three parts, looked at side by side: each part has its own page, and the server only answers reads)
 describe('the sealed order card', { concurrency: 12 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) for (const k of [0, 1, 2]) test(`${name}, ${lang}, part ${k + 1} of 3`, { timeout: 600_000 }, async () => {
@@ -209,16 +244,40 @@ describe('the sealed order card', { concurrency: 12 }, () => { for (const [name,
       }
     }
     // (the words come and go with every forecast: the keys stepped up to 54 px with them, and a press meant for "Cancel" sent the order. The plain order and World 4's three keys)
-    if (phone && k === 0) for (const [w, h, fits] of LOW) for (const foot of ['order', 'devnet']) for (const at of w > 759 ? ['drawer'] : h > 480 ? ['peek'] : ['half', 'full']) {
+    if (phone && k === 0) for (const [w, h, fits] of LOW) for (const foot of ['order', 'devnet']) for (const at of w > 759 ? ['drawer'] : h > 480 ? ['peek'] : ['peek', 'half', 'full']) {
       await page.setViewportSize({ width: w, height: h }); await page.evaluate(put, foot); if (at !== 'drawer') await sheet(at); await page.waitForTimeout(350);
-      const { made, ...others } = await page.evaluate(stand), id = `${w} x ${h}, ${at}, ${foot}`; assert.equal(made.keys.length, foot === 'order' ? 2 : 3, id); assert.equal(made.words, 3, `${id}: the foot says what the attack would leave, and the word for it`);
-      if (fits === true || fits === foot) assert.deepEqual([made.whole, others['made again'].whole], [true, true], `${id}: its words are whole`);
+      const { made, ...others } = await page.evaluate(stand), id = `${w} x ${h}, ${at}, ${foot}`; assert.equal(made.keys.length, foot === 'devnet' && w < 760 && h < 481 ? 3 : 2, `${id}: its keys (the one that takes a waiting send back is drawn only while one waits, but for a small phone held sideways)`); assert.equal(made.words, 3, `${id}: the foot says what the attack would leave, and the word for it`);
+      if ((fits === true || fits === foot) && (at !== 'peek' || h > 480)) assert.deepEqual([made.whole, others['made again'].whole], [true, true], `${id}: its words are whole`);
       for (const [when, x] of Object.entries(others)) assert.deepEqual(x.keys, made.keys, `${id}: the keys where they stand with the words, ${when}`);
     }
-    // (World 4's long rule under the words: in a drawer lower than its lines the words' second line lay over it)
-    if (!phone && k === 0) for (const [w, h] of [[1024, 600], [1280, 600], [1366, 657]]) {
+    // (launch-lane7, 2026-12-29: the card opens half-high or folded, and both lay under its edge on every upright phone, and in a desktop's drawer)
+    if (k === 1) for (const [w, h] of phone ? [[390, 844], [390, 664], [375, 667], [375, 553]] : [[1440, 900], [1280, 720], [1024, 768], [768, 1024]]) for (const foot of ['order', 'devnet']) for (const at of phone ? ['half', 'peek'] : ['drawer']) {
+      await page.setViewportSize({ width: w, height: h }); if (phone) await sheet(at); let s = null;
+      for (let i = 0; i < 6 && s?.there !== 2; i++) { await page.evaluate(put, 'tired'); s = await page.evaluate(warned, foot === 'devnet'); }
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${lang}-warned-${w}x${h}-${at}-${foot}.png` });
+      assert.deepEqual(s, { there: 2, tired: 1, last: 1, send: true }, `${w} x ${h}, ${at}, ${foot}: each warning once, with the key that sends`);
+    }
+    // (launch-lane7, 2026-12-29: in Japanese the sending key shrank to its shorter words when its order began to wait, and the key that takes it back stood on its right half, under the finger that had pressed)
+    if (k === 2) for (const [w, h] of phone ? [[390, 844], [375, 667], [360, 740], [430, 932], [320, 568], [667, 375], [844, 390], [812, 331]] : [[1440, 900], [1280, 720], [1366, 657], [1024, 600]]) for (const at of !phone || w > 759 ? ['drawer'] : ['half', 'peek']) {
+      await page.setViewportSize({ width: w, height: h }); if (at !== 'drawer') await sheet(at); const id = `${w} x ${h}, ${at}`;
+      await page.evaluate(put, 'devnet'); await page.waitForTimeout(350); const asked = await page.evaluate(finger, null);
+      await page.evaluate(put, 'devnetwaits'); await page.waitForTimeout(350); const waits = await page.evaluate(finger, asked.box);
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${lang}-waits-${w}x${h}-${at}.png` });
+      assert.deepEqual([asked.back, waits.back, waits.on], [[], [true], []], `${id}: while the order waits it can be taken back, and not where it was sent`); assert.deepEqual(waits.box, asked.box, `${id}: the sending key keeps its place`);
+    }
+    const first = [lang === 'ja' ? '送った命令は取り消せません。' : 'Once sent, an order cannot be taken back.', true];
+    // (…a phone held sideways: the rows of keys lay over what decides, World 4's and, in English, the plain order's)
+    if (phone && k === 2) for (const [w, h] of [[667, 331], [667, 375], [740, 360], [760, 360], [800, 360], [812, 331], [844, 340], [844, 390], [915, 356]]) for (const foot of ['order', 'devnet']) {
+      await page.setViewportSize({ width: w, height: h }); if (w < 760) await sheet('half'); await page.evaluate(put, foot); if (foot === 'order') await page.evaluate(sendable); await page.waitForTimeout(350);
+      const [says, sight] = await page.evaluate(decides); assert.ok(sight, `${w} x ${h}, ${foot}: it is in sight that ${says}`); if (foot === 'devnet') assert.equal(says, first[0]);
+    }
+    // (…and with its browser's bars over it, a phone 390 px wide: in World 4 the full sheet says what decides over its keys, and where the order goes. With one line more in the foot the place was out of sight)
+    if (phone && k === 0) { await page.setViewportSize({ width: 390, height: 664 }); await page.evaluate(put, 'devnet'); await sheet('full'); await page.waitForTimeout(350); assert.deepEqual([await page.evaluate(decides), await page.evaluate(place)], [first, true], '390 x 664'); }
+    // (World 4's long rule under the words: in a drawer lower than its lines the words' second line lay over it, and what decides, the rule's last sentence then, lay behind the keys)
+    if (!phone && k === 0) for (const [w, h] of [[1024, 600], [1100, 650], [1280, 600], [1280, 665], [1366, 625], [1366, 657], [1366, 695]]) {
       await page.setViewportSize({ width: w, height: h }); await page.evaluate(put, 'devnet'); await page.waitForTimeout(350);
       assert.deepEqual((await page.evaluate(measure, min)).out.filter(x => x.startsWith('words over words')), [], `${w} x ${h}`);
+      assert.deepEqual(await page.evaluate(decides), first, `${w} x ${h}: it is said first, and in sight`);
     }
     if (SHOTS) await writeFile(`${SHOTS}/${name}-${lang}-${k + 1}.json`, JSON.stringify(all, null, 1));
     assert.deepEqual([errors, posts], [[], []]);

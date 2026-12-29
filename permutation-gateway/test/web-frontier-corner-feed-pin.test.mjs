@@ -40,7 +40,11 @@ test('#832: frontier.css `.feed` is a grid whose rows keep their own height (ali
   // …and no later rule of either sheet sets it again
   for (const [name, css] of [['frontier.css', frontier], ['uplift.css', uplift]]) {
     const again = [...bare(css).matchAll(/([^{}]*)\{([^{}]*)\}/g)].filter(m => /(^|[\s,>+~])(\.feed|#feed)(?![\w-])[^,{]*$/.test(m[1].trim()) && /(^|;)\s*(align-content|place-content)\s*:/.test(m[2]));
-    assert.equal(again.length, name === 'frontier.css' ? 1 : 0, `${name}: align-content is set on the notices once, in the base rule`);
+    // (launch-lane7, 2026-12-29: the watching and the practice page have no hud/livehud.mjs to measure the room. There the notices stand on the foot of a box that has a top as well, and from its
+    //  top down where they have no room: `safe end`, which leaves each its own height too. Measured on the page: screens/spectate-notices.screen.mjs)
+    const pages = again.filter(m => m[1].trim() === 'body:is([data-mode="spectate"], [data-mode="practice"]) #feed');
+    assert.deepEqual(pages.flatMap(m => decl(m[2], 'align-content')), name === 'frontier.css' ? ['safe end'] : [], name);
+    assert.equal(again.length - pages.length, name === 'frontier.css' ? 1 : 0, `${name}: align-content is set on the notices once, in the base rule`);
   }
 });
 
@@ -83,4 +87,16 @@ test('the corner rule outweighs every rule that gives the notices a `top` while 
   assert.deepEqual(decl(hud[0], 'left'), ['var(--edge)']);
   // the right column is not the corner: livehud marks it and writes its top inline
   assert.match(bare(frontier), /body:not\(\.dpl-sideways-ok\) #feed\[data-live-spot="top"\] \{ top: calc\(var\(--strip\) \+ var\(--edge\)\); bottom: auto;/);
+});
+
+// ---- (launch-lane7, 2026-12-30) Those two pages have a banner of their own ("could not read the latest state") and an error line under it, both over the notices' column in a narrow window.
+test('the watching and the practice page: the notices begin under the page\'s banner, and under its error line', () => {
+  const px = (sel, from = frontier) => { const r = rulesOf(from, sel).map(b => decl(b, 'top')[0]).filter(Boolean); return Number(/^calc\(var\(--strip\) \+ (\d+)px\)$/.exec(r[0])?.[1]); };
+  const page = 'body:is([data-mode="spectate"], [data-mode="practice"])', late = `${page}:has(#stale-banner:not([hidden])) #feed`, error = `${page}:has(#error-line:not([hidden])) #feed`;
+  // (a line of either is 38 px high)
+  assert.ok(px(late) - px('.banner') >= 44, `under the banner: ${px(late)} and ${px('.banner')}`);
+  assert.ok(px(error) - px('.banner.error') >= 44, `under the error line: ${px(error)} and ${px('.banner.error')}`);
+  const b = bare(frontier), block = b.indexOf(`@media (min-width: 760px) and (max-width: 1289px) { ${late} {`);
+  assert.ok(block > b.indexOf(`@media (min-width: 760px) { ${page} #feed {`) && block > 0, 'where they reach the column, after the place without them');
+  assert.ok(b.indexOf(`${error} {`) > b.indexOf(`${late} {`), 'with both, under the lower one'); assert.ok(heavier(late, `${page} #feed`) && !heavier(late, error));
 });
