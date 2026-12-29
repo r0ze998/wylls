@@ -229,7 +229,7 @@ test('the demo boot: reads answered only after the replay; every POST through th
   assert.match(boot, /try \{ AGAIN = await replay\(x\.live, FOUND\.save, CLOCK\); \} catch \(e\) \{\n\s+log\.errors\.push\(`save: \$\{e\?\.message \?\? e\}`\);\n\s+startOver\('failed'\);/);
   assert.match(boot, /const v = await W\.viewer\(\{ keyless: NO_KEYS \}\);/);
   // the page storage is cleared only for a fresh world
-  assert.match(boot, /\} else if \(LS\) \{\n\s+if \(FOUND\.status === 'old' \|\| FOUND\.status === 'corrupt'\) LS\.removeItem\(KEY\);\n\s+freshStorage\(\);/);
+  assert.match(boot, /\} else if \(LS\) \{\n\s+if \(PLAYED\) GUEST\.out\(\); else if \(FOUND\.status === 'old' \|\| FOUND\.status === 'corrupt'\) LS\.removeItem\(KEY\);\n\s+freshStorage\(\);/);
   assert.equal(SAVE_KEY.startsWith('ps-'), false, 'the save is not one of the page keys a fresh world clears');
 });
 
@@ -249,14 +249,14 @@ test('the page: the Ed25519 notice replaces the join button in a demo world; the
     assert.match(String(demoRestoreNote({ save: { restore: 'old' } })), /earlier version of the demo/);
     assert.match(String(demoRestoreNote({ save: { restore: 'corrupt' } })), /couldn(?:'|&#39;)t be loaded/);
     assert.match(String(demoRestoreNote({ save: { restore: 'failed' } })), /data-demo-restore="failed"/);
-    // (war-save-split, owner Q-VSW6-3 (b): another war opened over the war in progress is NOT "an earlier version")
-    const swapped = String(demoRestoreNote({ war: true, save: { restore: 'replaced', was: 77, seed: 4242 } }));
-    assert.match(swapped, /data-demo-restore="replaced"/);
-    assert.match(swapped, /data-war-seed="4242" data-war-was="77">You opened a different war, so the war you were playing was replaced\. A new war starts here\.</);
-    assert.doesNotMatch(swapped, /earlier version/);
+    // (war-save-split, owner Q-VSW6-3 (b): another war opened beside the war in progress is NOT "an earlier version")
+    const beside = String(demoRestoreNote({ war: true, save: { restore: 'beside', was: 77, seed: 4242 } }));
+    assert.match(beside, /data-demo-restore="beside"/);
+    assert.match(beside, /data-war-seed="4242" data-war-was="77">This is a different war\. The one you were playing is still saved; starting here deletes it\.</);
+    assert.doesNotMatch(beside, /earlier version/);
     for (const r of ['none', 'resume', undefined]) assert.equal(String(demoRestoreNote({ save: { restore: r } })), '');
     setLang('ja');
-    assert.match(String(demoRestoreNote({ war: true, save: { restore: 'replaced', was: 77, seed: 4242 } })), />別の戦争を開いたので、遊んでいた戦争は置き換わりました。新しい戦争を始めます。</);
+    assert.match(String(demoRestoreNote({ war: true, save: { restore: 'beside', was: 77, seed: 4242 } })), />別の戦争です。遊んでいた戦争はまだ残っていますが、ここで始めると消えます。</);
     assert.match(String(demoCryptoNotice('NoEd25519')), /Chrome または Edge 137 以降、Firefox 129 以降、Safari 17 以降で開いてください。/);
   } finally { setLang('ja'); }
   const mine = Object.keys(EN).filter(k => /体験版|最初から|このブラウザ|保存されていた/.test(k) && /保存|最初から|署名|https/.test(k));

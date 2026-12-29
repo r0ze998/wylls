@@ -617,4 +617,6 @@ export default {
   'このブラウザには、この世界で確認した記録がまだありません。直近 {0} ターンだけを見ています。': 'This browser holds no "seen" mark for this world yet. Only the last {0} turns are looked at.',
   'このブラウザで前に開いていた村とは別の村です。その記録は使いません。直近 {0} ターンだけを見ています。': 'This is not the village last opened in this browser; its record is not used. Only the last {0} turns are looked at.',
   '名前は、このブラウザにだけ残ります。ほかの人の画面には、まだ出ません。': 'The name is kept in this browser only. Other players do not see it yet.',
+  // (2026-12-30: another war is open beside the one that is being played, and nothing was ordered in it yet — screens/join.mjs)
+  '別の戦争です。遊んでいた戦争はまだ残っていますが、ここで始めると消えます。': 'This is a different war. The one you were playing is still saved; starting here deletes it.',
 };

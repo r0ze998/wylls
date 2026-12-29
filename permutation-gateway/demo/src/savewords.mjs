@@ -15,6 +15,6 @@ export const otherTabWords = words('tab');
  * a browser that cannot sign). Pure.
  */
 export function lostSaveWords(save) {
-  const k = !save || save.on || !(save.inputs > 0) ? null : save.why === 'other' ? 'other' : ['full', 'unavailable', 'gone'].includes(save.why) ? 'lost' : null;
+  const k = !save || save.on || !(save.inputs > 0) ? null : save.why === 'other' ? 'other' : ['full', 'unavailable'].includes(save.why) ? 'lost' : null;
   return k && words(k);
 }

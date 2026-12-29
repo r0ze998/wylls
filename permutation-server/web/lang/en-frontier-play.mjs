@@ -26,7 +26,6 @@ export default {
   "体験版は、ブラウザの署名の機能（WebCrypto の Ed25519）を使います。このブラウザはそれに対応していません。Chrome または Edge 137 以降、Firefox 129 以降、Safari 17 以降で開いてください。": "The demo uses your browser's signing feature (Ed25519 in WebCrypto), and this browser doesn't support it. Please open the demo in Chrome or Edge 137 or later, Firefox 129 or later, or Safari 17 or later.",
   "保存されていた体験版の世界は、体験版が新しくなる前のものなので、続きから遊べません。新しい世界で始めます。": "Your saved demo world is from an earlier version of the demo, so it can't be continued. A new world starts here.",
   "保存されていた体験版の世界を読み込めなかったので、新しい世界で始めます。": "Your saved demo world couldn't be loaded, so a new world starts here.",
-  "別の戦争を開いたので、遊んでいた戦争は置き換わりました。新しい戦争を始めます。": "You opened a different war, so the war you were playing was replaced. A new war starts here.",
   "体験版": "Playable demo",
   // (solo-war-p6, Q-VSW6-1: the war's entrance — no wallet word; the other five nations are AI, said honestly in the war)
   "ブラウザだけで遊べる無料の練習戦です。進み具合はこのブラウザに保存され、ページを開き直すと続きから遊べます。時間表示はゲーム内の時間です（{0}）。": "A free practice war that runs in your browser. Your progress is saved in this browser, so you can reopen the page and carry on. Times are game time ({0}).",

@@ -116,15 +116,17 @@ test('a tab that slept wakes with an old copy of the storage: it looks once more
   const alone = memStorage(), F = await page(alone); await F.order(1); F.sleep(60_000)(); await F.order(2); assert.deepEqual(kept(alone), [1]); F.task(); assert.deepEqual(kept(alone), [1, 2]);
 });
 
-test('another War in its place, the same one begun again, or nothing: the tab\'s own is not written there again, and its state says why', async () => {
+test('another War that is played in its place: the tab\'s own is not written there again, and its state says why. An empty place, or a game nobody has given an order in, does not keep a played one out', async () => {
   const ls = memStorage(), A = await page(ls); await A.order(1);
-  const B = await page(ls, { worldId: 'x' }), text = ls.getItem('wylls-demo-save'); assert.equal(B.opened, 'old');
+  const B = await page(ls, { worldId: 'x' }); assert.equal(B.opened, 'old'); await B.order(7); const text = ls.getItem('wylls-demo-save');
   A.turn(4); await A.order(2); A.close(); assert.equal(ls.getItem('wylls-demo-save'), text);
   assert.equal(A.rec.take(), 'other'); assert.deepEqual(A.rec.state(), { on: false, why: 'other', inputs: 2 }); assert.equal(ls.getItem('wylls-demo-save'), text);
   // "Start over" in the other tab: the same world, begun at the very same moment of its clock
   const two = memStorage(), C = await page(two); await C.order(1); const D = await page(two); D.rec.clear();
-  C.turn(5); assert.equal(two.m.size, 0, 'not brought back by a turn'); const E = await page(two); assert.equal(E.opened, 'none'); assert.equal(C.rec.take(), 'more');
-  const three = memStorage(), F = await page(three); await F.order(1); three.m.clear(); assert.equal(F.rec.take(), 'gone'); F.close(); assert.equal(three.m.size, 0); assert.equal(F.rec.state().why, 'gone');
+  C.turn(5); assert.equal(two.m.size, 0, 'not brought back by a turn'); const E = await page(two); assert.equal(E.opened, 'none'); assert.equal(C.rec.take(), 'mine', 'the player is back at it'); assert.deepEqual(kept(two), [1]);
+  assert.equal(E.rec.take(), 'more', 'and the page that was begun again, not played, loads it');
+  const more = await page(two); await more.order(2); assert.equal(C.rec.take(), 'more', 'begun again and played: the newer one');
+  const three = memStorage(), F = await page(three); await F.order(1); three.m.clear(); F.turn(5); assert.equal(three.m.size, 0); assert.equal(F.rec.take(), 'mine'); await F.order(2); assert.deepEqual(kept(three), [1, 2]);
 });
 
 /** What a page of before the marks writes: the War as `ls` holds it, without a mark, its last `drop` orders not in it (it never knew them); `of`: another world's number. */
@@ -182,7 +184,7 @@ test('two windows side by side: only a press tells which one the player is at �
 test('a War that can no longer be saved is told, in words, once there is something to lose; a room and a browser that cannot sign have words of their own', async () => {
   const { lostSaveWords, otherTabWords } = await import('../demo/src/savewords.mjs');
   const said = (s, l) => inLang(l, () => String(lostSaveWords(s)?.() ?? ''));
-  for (const why of ['full', 'unavailable', 'gone']) {
+  for (const why of ['full', 'unavailable']) {
     assert.equal(said({ on: false, why, inputs: 3 }, 'ja'), 'このブラウザに保存できません。ページを閉じるか読み直すと、最初からになります。');
     assert.equal(said({ on: false, why, inputs: 3 }, 'en'), 'This game can\'t be saved in this browser. If you close or reload the page, it starts over.');
     assert.equal(lostSaveWords({ on: false, why, inputs: 0 }), null, 'nothing was ordered yet: nothing to lose');

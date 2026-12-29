@@ -24,13 +24,25 @@
 // each traveler says next) rides in `sections: {<name>: {v, ...}}` — each section carries its own version, and a
 // reader takes only the sections (and versions) it knows. A save without `sections` (written before them) is still
 // this format; a reader that knows no sections ignores the field. Nothing in a section is replayed or checked.
+import { MemoryStorage } from './onlinestore.mjs';
+
 export const SAVE_KEY = 'wylls-demo-save';
 // (war-save-split, owner Q-VSW6-3 (b), r0ze 2026-12-13 10:35: the classic demo and the war keep SEPARATE saves — opening
 //  ?classic=1 never takes the war in progress away, nor the war the classic game. The classic world's save stays under
 //  SAVE_KEY (where every save was before); the war's is under WAR_SAVE_KEY. The page's own keys — the guest wallet, the
 //  in-game key, the seal book: what a resumed world is played with — belong to ONE game, so the mode that is not open
 //  keeps its page keys in a stash (PAGE_STASH + its slot) next to its save; SLOT_KEY names the slot whose keys are live.)
-export const WAR_SAVE_KEY = 'wylls-demo-save:war';
+export const WAR_SAVE_KEY = 'wylls-demo-save:war:2';
+/**
+ * Where the War was saved up to the page published on 2026-12-28. A tab with that page still open writes there without looking, at every turn and once
+ * more as it is loaded again: over the War played in the page of today, as long as both used one name (lane6, verify 2026-12-30). No War there can be
+ * played on (its rules are older): it is read once, to say so, and removed.
+ */
+export const WAR_KEY_BEFORE = 'wylls-demo-save:war';
+/** Whether a War stands at the former place; it does no more afterwards. */
+export function dropFormer(storage) {
+  try { if (storage.getItem(WAR_KEY_BEFORE) === null) return false; storage.removeItem(WAR_KEY_BEFORE); return true; } catch { return false; }
+}
 export const PAGE_STASH = 'wylls-demo-page:';
 export const SLOT_KEY = 'wylls-demo-slot';
 /** The save's key of a slot ('war' | 'classic'). */
@@ -84,6 +96,44 @@ export function openSlot(storage, slot, isPageKey) {
     storage.setItem(SLOT_KEY, slot);
     return out;
   } catch { return 'unavailable'; }
+}
+/**
+ * The page keys (`isGuest`) of this page's game. The browser's storage has room for those of ONE game, the one whose save stands in the `slot`; a page that was only
+ * opened beside a War being played put its own there, and that War, loaded again, had no in-game key (lane6, 2026-12-30; before the marks as well).
+ * `keep()`: this page's game has the place, and these are its keys now. `out()`: another game has it: from here on this page's keys are in memory (its
+ * `localStorage` answers with them), and those in the storage stay the other game's. `in()`: this page's game has taken the place, its keys go there.
+ * `store()`: what this page reads and writes. (Every module of the page reads `localStorage` anew each time: onlinestore.mjs does the same for a room.)
+ */
+export function createGuest(storage, slot, isGuest, win = globalThis) {
+  let kept = {}, apart = false, fixed = false;
+  const here = k => apart && isGuest(String(k)), copy = s => Object.fromEntries(Object.keys(s).filter(isGuest).map(k => [k, s.getItem(k)]));
+  const own = new (class extends MemoryStorage {
+    getItem(k) { return here(k) ? super.getItem(k) : storage.getItem(k); }
+    setItem(k, v) { if (here(k)) super.setItem(k, v); else storage.setItem(k, v); }
+    removeItem(k) { if (here(k)) super.removeItem(k); else storage.removeItem(k); }
+  })();
+  const store = () => (apart ? own : storage);
+  return {
+    store,
+    // (the other mode's page may have been opened meanwhile: then the keys in the storage are its game's)
+    keep() { try { if (storage.getItem(SLOT_KEY) === slot) kept = copy(storage); } catch { /* storage refused: nothing to keep */ } },
+    out() {
+      if (apart || !storage) return;
+      try { Object.defineProperty(win, 'localStorage', { configurable: true, enumerable: true, get: store }); } catch { fixed = true; return; }   // (then the page's keys stay in the storage, as they always did)
+      apart = true;
+      for (const [k, v] of Object.entries(kept)) own.setItem(k, v);
+    },
+    in() {
+      if (fixed) return;
+      if (apart) kept = copy(own);
+      apart = false; own.clear();
+      try {
+        openSlot(storage, slot, isGuest);
+        for (const k of Object.keys(storage)) if (isGuest(k)) storage.removeItem(k);
+        for (const [k, v] of Object.entries(kept)) storage.setItem(k, v);
+      } catch { /* no room: the page goes on with what it has in memory */ }
+    },
+  };
 }
 export const SAVE_V = 1;
 /** Above this many characters the save is given up (localStorage holds about 5 M characters per origin, shared). */
@@ -198,16 +248,24 @@ export async function replay(live, save, clock) {
   return again;
 }
 
+/** Whether an order was given in this game (`events`: a save's). A game that was only opened has none. */
+export const ordered = events => events.some(e => e?.k === 'post');
+/** The world of the game that stands in the place, if an order was given in it (one that cannot be read counts: the safe side), or null. */
+export function playedAt(storage, key) {
+  const world = worldOf(storage, key);
+  try { return world !== null && ordered(JSON.parse(storage.getItem(key)).events) ? world : null; } catch { return world; }
+}
+
 /** A page that has not looked at the storage for this long may have slept (ms), and looks again this much later (`awake`). */
 export const SLEPT_MS = 3_000, LOOK_AGAIN_MS = 250;
 /**
  * The recorder: `seen(live)`, `post(m, p, bodyText, run)` (run = the world's answer), `tick(turn)` (a write when the
  * turn changed), `write()` (also on pagehide), `take()` (the player is at this page), `clear()` ("Start over"). `state()`
  * says whether saving works: `{on, why, inputs}` (why: 'full' when the storage refused or the save grew too big,
- * 'unavailable' without storage, 'other' / 'gone': take()). `game`: this game's own mark (two games of one world — begun
- * again — are not one); `front`: the page is the one looked at.
+ * 'unavailable' without storage, 'other': take()). `game`: this game's own mark (two games of one world — begun
+ * again — are not one); `front`: the page is the one looked at; `away`: another game stands in the place (below); `guest`: this game's page keys (createGuest).
  */
-export function createRecorder({ storage, worldId, clock, from = null, maxChars = MAX_CHARS, key = SAVE_KEY, game = from?.game, front = true, now = () => Date.now(), later = (f, ms) => setTimeout(f, ms) }) {
+export function createRecorder({ storage, worldId, clock, from = null, maxChars = MAX_CHARS, key = SAVE_KEY, game = from?.game, front = true, away = false, guest = null, now = () => Date.now(), later = (f, ms) => setTimeout(f, ms) }) {
   const events = from ? [...from.events] : [];
   // (the page's own sections: kept as they were read, written with every save; a damaged field is dropped)
   const sections = {};
@@ -225,7 +283,11 @@ export function createRecorder({ storage, worldId, clock, from = null, maxChars 
   //  looking: taken for another page's, it stopped this one for good or had it load the older War. It is written over, as it always was)
   const unmarked = t => game !== undefined && t !== null && !/^[^[]*"game":"/.test(t);
   const there = () => { try { const t = storage.getItem(key) ?? null; return unmarked(t) ? mine : t; } catch { return mine; } };
-  let mine = null, looked = now(), dozing = false, left = false;
+  // (verify 2026-12-30: a War that was only opened — a challenge link in another tab, an old tab loaded again — took the place of the one being played, which was
+  //  saved no more. A game nobody has given an order in pushes none aside: while another stands in the place this page is `away`, writes nothing and
+  //  keeps its page keys to itself, until its own first order. That order takes the place (`claim`: it is given, and not written yet). And a game that is
+  //  played takes an empty place, or one with a game nobody has given an order in, back)
+  let mine = null, looked = now(), dozing = false, left = false, claim = false;
   mine = storage ? there() : null;
   /** Whether what is read in the storage now is true: a page that slept (a tab in the back, a locked phone) wakes with its own old copy of it, and sees the other pages' writes from its next task on. */
   function awake() {
@@ -236,17 +298,25 @@ export function createRecorder({ storage, worldId, clock, from = null, maxChars 
   }
   function fail(reason) {
     on = false; why = reason;
-    // a save that can no longer follow the world is dropped: a reload then starts fresh, page storage and all
-    try { storage?.removeItem(key); } catch { /* nothing more to do */ }
+    // a save that can no longer follow the world is dropped: a reload then starts fresh, page storage and all (another game's stays)
+    if (!away) try { storage?.removeItem(key); } catch { /* nothing more to do */ }
     return false;
   }
   function write() {
-    if (!on || stopped || !front || !awake() || there() !== mine) return false;
+    if (!on || stopped || !front || !awake() || (!claim && (there() !== mine || (away && !ordered(events))))) return false;
     // (until the saved game is made again the clock stands before its last input: a page closed or put away in that moment
     //  wrote a save that ends before its own orders, which the next load took for a damaged one)
     const text = JSON.stringify({ v: SAVE_V, world: worldId, w: Math.max(Math.floor(clock.wall()), from?.w ?? 0), savedAt: Date.now(), ...(game === undefined ? {} : { game }), events, ...(Object.keys(sections).length ? { sections } : {}) });
     if (text.length > maxChars) return fail('full');
-    try { storage.setItem(key, text); mine = text; return true; } catch (e) { return fail(/quota/i.test(String(e?.name ?? '') + String(e?.message ?? '')) || e?.code === 22 ? 'full' : 'unavailable'); }
+    try { storage.setItem(key, text); mine = text; } catch (e) { return fail(/quota/i.test(String(e?.name ?? '') + String(e?.message ?? '')) || e?.code === 22 ? 'full' : 'unavailable'); }
+    if (away) { away = claim = false; guest?.in(); } else guest?.keep();
+    return true;
+  }
+  /** An order, in the list and in the save. The first one gives this game the place, whatever other game stands there. */
+  function add(e) {
+    if (!ordered(events) && worldOf(storage, key) !== worldId) claim = away = true;
+    events.push(e);
+    write();
   }
   return {
     events,
@@ -266,9 +336,8 @@ export function createRecorder({ storage, worldId, clock, from = null, maxChars 
         const w = clock.freeze();
         try {
           let r;
-          try { r = await run(); } catch (err) { events.push({ w, k: 'post', m, p, b: bodyText ?? null, r: `throw:${digest(String(err?.message ?? err))}` }); write(); throw err; }
-          events.push({ w, k: 'post', m, p, b: bodyText ?? null, r: digest(r), ...(r?.body?.signature ? { s: r.body.signature } : {}) });
-          write();
+          try { r = await run(); } catch (err) { add({ w, k: 'post', m, p, b: bodyText ?? null, r: `throw:${digest(String(err?.message ?? err))}` }); throw err; }
+          add({ w, k: 'post', m, p, b: bodyText ?? null, r: digest(r), ...(r?.body?.signature ? { s: r.body.signature } : {}) });
           return r;
         } finally { clock.thaw(); }
       };
@@ -280,23 +349,39 @@ export function createRecorder({ storage, worldId, clock, from = null, maxChars 
     /**
      * The player is at this page (it came to the front, or was pressed). 'mine': no other page did anything it does not know, and from now on this
      * page writes. 'more': the War was played on, or begun again, in another page: this one is to load it, and takes no order any more. 'later': just waked, ask again. 'other':
-     * another War stands there now; 'gone': none does, and this page's keys went with it. In both this page's War is kept no more, and `state()` says so.
+     * another War that is played stands there now: this page's is kept no more, and `state()` says so. 'away': the same, and in this page's no order was given yet: its first
+     * will take the place.
      */
     take() {
       if (!on || stopped) return 'off';
       if (!awake()) return 'later';
       const text = there();
-      if (text !== mine) {
+      if (!claim && text !== mine) {
         let s = null;
         try { s = JSON.parse(text ?? 'null'); } catch { s = null; }
-        if (s?.v !== SAVE_V || s.world !== worldId || !validSave(s)) { on = false; why = text === null ? 'gone' : 'other'; return why; }
-        if (s.game !== game || !s.events.every((e, i) => JSON.stringify(e) === JSON.stringify(events[i]))) { left = true; return 'more'; }
-        mine = text;
-      } else if (front) return 'mine';
+        if (s?.v !== SAVE_V || !validSave(s)) s = null;
+        const same = s?.world === worldId, idle = text === null || (s && !ordered(s.events));
+        if (same && s.game === game && s.events.every((e, i) => JSON.stringify(e) === JSON.stringify(events[i]))) mine = text;
+        else if (idle && ordered(events)) { away = true; mine = text; }   // (its page keys went with the place, and come back with it: write)
+        else if (same) { left = true; return 'more'; }
+        else {
+          away = true; guest?.out();
+          if (ordered(events)) { on = false; why = 'other'; return why; }
+        }
+      } else if (front) return away ? 'away' : 'mine';
       front = true;
       write();
-      return 'mine';
+      return away ? 'away' : 'mine';
     },
+    /** Another page has written `k` (the storage's own event): is it another game's save, the page keys in the storage are that game's from now on, and this page goes on with its own in memory. */
+    moved(k) {
+      if (k !== key && k !== null) return;
+      let s = null;
+      try { s = JSON.parse(there() ?? 'null'); } catch { s = null; }
+      if (s?.world !== worldId || s.game !== game) guest?.out();
+    },
+    /** The world of the game being played that this page's first order will take the place of, or null. */
+    beside: () => (away && !ordered(events) ? playedAt(storage, key) : null),
     /** A section of the page's own (`{v, ...}`, a JSON object with an integer version), or null. */
     section: name => (Object.hasOwn(sections, name) ? structuredClone(sections[name]) : null),
     /** Keep a section (written at once). A value that is not `{v: integer, ...}` is refused (false). */
@@ -308,8 +393,8 @@ export function createRecorder({ storage, worldId, clock, from = null, maxChars 
     write,
     /** Stop writing and leave the save as it is (a browser that cannot replay it: `why` says why). */
     disable(reason) { on = false; why = String(reason); },
-    /** "Start over": the save is removed and nothing more is written from this page. */
-    clear() { stopped = true; try { storage?.removeItem(key); } catch { /* nothing more to do */ } },
+    /** "Start over": the save is removed and nothing more is written from this page (another game's stays). */
+    clear() { stopped = true; if (!away) try { storage?.removeItem(key); } catch { /* nothing more to do */ } },
     state: () => ({ on: on && !stopped, why, inputs: events.filter(e => e.k === 'post').length }),
   };
 }
@@ -317,7 +402,7 @@ export function createRecorder({ storage, worldId, clock, from = null, maxChars 
 /**
  * The page and its save (boot.mjs). The player is at this page when it comes to the front, and when it is pressed: of two windows side by side only the
  * press tells which. Was the War played on, or begun again, in another tab meanwhile, `newer` is called — this page's own is the older, and an order
- * given on it would be lost. As the page is put away or closed, what it has is written.
+ * given on it would be lost. As the page is put away or closed, what it has is written. (`storage`: another page of this browser wrote something)
  */
 export function followPlayer(saver, newer, { win = globalThis, doc = win.document, later = (f, ms) => setTimeout(f, ms) } = {}) {
   const here = () => {
@@ -325,6 +410,7 @@ export function followPlayer(saver, newer, { win = globalThis, doc = win.documen
     if (r === 'more') newer(); else if (r === 'later') later(here, LOOK_AGAIN_MS + 50);
   };
   win.addEventListener?.('pagehide', () => saver.write());
+  win.addEventListener?.('storage', e => saver.moved(e.key));
   doc?.addEventListener('visibilitychange', () => { if (doc.visibilityState !== 'hidden') here(); else saver.write(); });
   for (const k of ['pageshow', 'focus']) win.addEventListener?.(k, here);
   for (const k of ['pointerdown', 'keydown']) win.addEventListener?.(k, here, true);
