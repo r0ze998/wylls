@@ -177,11 +177,16 @@ test('the goal card says each new rule in one sentence, as long as it holds, in 
   assert.deepEqual(rulesOnCard(classic.live.goal(), 'en'), {});
 });
 
-test('the card\'s "best path at the start" is the War\'s own measurement, the same for every nation; the classic demo keeps its own', async () => {
+test('the card\'s "best path at the start" is the War\'s own measurement, nation by nation; the classic demo keeps its own', async () => {
   GOAL.takeLateWords(lateWords);
-  const said = { en: 'Your best path at the start: science. In test games, going for it from the first turn won after about 63 turns, for every nation.', ja: 'はじめのおすすめの道：科学。試験対局では、はじめから力を入れると、どの国でもおよそ63ターンで勝てました。' };
+  // (r0ze 2026-12-29, measured by lane 5: the great work for four nations — and how, since "the great work" alone won a third to two thirds of what this way won —, science for Ember, nothing that stands out for Borealis)
+  const work = { en: 'Your best path at the start: the great work. Build a Quarry and a Lumber camp first, then keep sending caravans. The test games it won took about 61 to 67 turns.', ja: 'はじめのおすすめの道：大建造物。先に石切り場と伐採場を建て、隊商を送り続けます。試験対局で勝てたのは、およそ61〜67ターンです。' };
+  const said = { 1: { en: 'No path stands out for your nation. One that has won test games is exploration: build a Farm, a Mine and another Farm, train all the troops you can, and send them to hold the unexplored marker. The games it won took about 60 turns.', ja: 'この国には、はっきり良い道がありません。試験対局で勝てた道の1つは探検です。農場、鉱山、農場の順に建て、兵をできるだけ増やし、未踏の印へ送って守ります。勝てたのは、およそ60ターンです。' },
+    4: { en: 'Your best path at the start: science. Learn 3 techs, and from turn 30 on keep all your troops in your own flag castle. The test games it won took about 73 turns.', ja: 'はじめのおすすめの道：科学。技術を3つ覚えます。ターン 30 からは、全部の兵で自分の旗の城を守ります。試験対局で勝てたのは、およそ73ターンです。' } };
   const best = (g, l) => inLang(l, () => [...GOAL.cardHtml(GOAL.cardModel(g), l === 'ja' ? JA : EN).matchAll(/data-dg-best="start"([^>]*)>([^<]*)</g)].map(m => [m[1], m[2]]));
-  for (let n = 0; n < 6; n++) { const w = await world({ nation: n }); w.turns(2); for (const l of ['en', 'ja']) assert.deepEqual(best(w.live.goal(), l), [['', said[l]]], `${NAMES[n]} ${l}`); }
+  for (let n = 0; n < 6; n++) { const w = await world({ nation: n }); w.turns(2); for (const l of ['en', 'ja']) assert.deepEqual(best(w.live.goal(), l), [['', (said[n] ?? work)[l]]], `${NAMES[n]} ${l}`); }
+  // (before a nation is picked no row of it stands; asked without one, the words are the great work's)
+  for (const l of ['en', 'ja']) assert.equal(inLang(l, () => (l === 'ja' ? JA : EN).bestWar(null)), work[l]);
   // the older demo, whose rules were measured then: the castles, and Ember's own line
   const old = await world({ war: false, pacts: null }), ember = await world({ war: false, pacts: null, nation: 4 });
   old.turns(2); ember.turns(2);
@@ -422,7 +427,7 @@ test('the card gets the calculation from the War\'s visuals and says what it ans
       seen.row[r.out ? 'out' : 'open']++;
     }
     for (const a of i ? asked(g, x => GOAL.goalAlerts(war[i - 1], x)) : []) if (GOAL.lateWin(a)) {
-      assert.equal(a.out === true, outOfReach(g, a.nation, a.kind === 'full' ? 'territory' : 'exploration'), a.key);
+      assert.equal(a.out === true, outOfReach(g, a.nation, a.kind === 'full' ? 'territory' : /^sci/.test(a.kind) ? 'science' : 'exploration'), a.key);
       assert.equal(/cannot win this way/.test(words(a).en), a.out === true, words(a).en); assert.equal(/この道では勝てません/.test(words(a).ja), a.out === true, words(a).ja);
       seen.told[a.out ? 'out' : 'open']++;
     }

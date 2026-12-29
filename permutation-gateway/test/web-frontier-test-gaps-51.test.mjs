@@ -123,13 +123,14 @@ function fakeDoc() {
     querySelector(sel) { const m = /^#panel \.nc-item\[data-n="(\d+)"\] \.nc-text$/.exec(sel); return m ? boxes[m[1]] ?? null : null; } };
 }
 
-// (lane 6 and lane 5, 2026-12-27: with the War's new rules going for the castles from the start won none of 240 test games, and going for science 234 of 240, with every nation)
+// (r0ze 2026-12-29: science is announced and then held; by lane 5's test games of that rule the great work is the best start of four nations, science Ember's, and none stands out for Borealis)
 test('in a War no nation is castle-only: its own best path on the card, for every nation, and nothing under any nation in the picker', () => {
   const war = { rules: { matchBells: 75 }, left: 70, T: 5 }, row = (player, l) => { const m = H.cardModel({ ...record(), player, war }); assert.ok(m.war, 'the card knows the war'); return H.bestStartRow(m, TEXT[l]); };
   const each = f => { for (const l of ['en', 'ja']) { setLang(l); for (let n = 0; n < 6; n++) f(n, l); } };
   each((n, l) => assert.equal(row(n, l), '', `${l} ${n}: before the page's late words are here, not the classic demo's advice`));
   H.takeLateWords(lateWords);
-  each((n, l) => { assert.match(row(n, l), l === 'en' ? /data-dg-best="start">Your best path at the start: science\./ : /data-dg-best="start">はじめのおすすめの道：科学。/); assert.doesNotMatch(row(n, l), /data-dg-castle-only|56|58|73|90/, `${l} ${n}`); });
+  const says = { en: n => (n === 4 ? 'Your best path at the start: science.' : n === 1 ? 'No path stands out for your nation.' : 'Your best path at the start: the great work.'), ja: n => (n === 4 ? 'はじめのおすすめの道：科学。' : n === 1 ? 'この国には、はっきり良い道がありません。' : 'はじめのおすすめの道：大建造物。') };
+  each((n, l) => { assert.ok(row(n, l).includes(`data-dg-best="start">${says[l](n)}`), `${l} ${n}: ${row(n, l)}`); assert.doesNotMatch(row(n, l), /data-dg-castle-only|56|58|90/, `${l} ${n}`); });
   for (const l of ['en', 'ja']) { setLang(l); const doc = fakeDoc(), pick = castlePickOf(doc); pick({ ...record({ posted: null }), war }); for (let n = 0; n < 6; n++) assert.equal(doc.boxes[n].kids.length, 0, `${l} ${n}`); }
 });
 

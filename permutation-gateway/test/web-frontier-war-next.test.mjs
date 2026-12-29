@@ -292,7 +292,7 @@ test('page: the chunk is fetched only in the war, lazily (a dynamic import after
   // (solo-war-p6 #720: the war is the page's default — WAR_PAGE = __wyllsDemo.war, warmode.mjs; ?classic=1 has no war chunk)
   assert.match(line, /^if \(globalThis\.document && WAR_PAGE\) import\('\.\/nextbtn\.mjs'\)/);
   assert.match(pa, /^const WAR_PAGE = globalThis\.__wyllsDemo\?\.war === true;$/m);
-  assert.match(line, /m\.startNextButton\(document, \{ lang: pageLang, factionName, FS: fstate\.FS, items: warNextItems, guideTarget: warGuideTarget, motion: warMotion \}\)/);
+  assert.match(line, /m\.startNextButton\(document, \{ lang: pageLang, factionName, FS: fstate\.FS, items: warNextItems, guideTarget: warGuideTarget, motion: warMotion, hosts: warHosts, arrive: warArrivals\(fstate\.FS\) \}\)/);
   assert.match(pa, /^import \{ guideTarget as warGuideTarget \} from '\.\.\/\.\.\/\.\.\/permutation-server\/web\/frontier\/hud\/guide\.mjs';$/m);
   assert.match(pa, /^import \{ attentionItems as warNextItems \} from '\.\.\/\.\.\/\.\.\/permutation-server\/web\/frontier\/hud\/hud\.mjs';$/m);
   assert.doesNotMatch(pa, /^import .*nextbtn/m, 'never a static import');

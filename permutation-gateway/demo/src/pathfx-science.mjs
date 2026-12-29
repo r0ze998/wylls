@@ -47,6 +47,8 @@ export const SCI_FX_TEXT = {
     rival: (who, tech) => `${who} learned ${tech}`,
     complete: 'An age of learning',
     completeSub: need => `Your nation knows ${need} techs — the science path is complete`,
+    // (r0ze 2026-12-29: in the War the last tech announces the win; the own flag castle is then held for `hold` turns)
+    announced: 'Science announced', announcedSub: hold => `Hold your own flag castle for ${hold} turns and you win`, announcedLate: hold => `The war ends before the ${hold} turns are up`,
   },
   ja: {
     learned: tech => `「${tech}」を覚えた`,
@@ -59,6 +61,7 @@ export const SCI_FX_TEXT = {
     rival: (who, tech) => `${who}が「${tech}」を覚えた`,
     complete: '学びの時代',
     completeSub: need => `あなたの国が技術を ${need} つ覚えた — 科学の道が完成`,
+    announced: '科学を発表', announcedSub: hold => `自分の旗の城を${hold}ターン守ると勝ち`, announcedLate: hold => `${hold}ターン守る前に戦争が終わります`,
   },
 };
 const W = () => SCI_FX_TEXT[lang() === 'en' ? 'en' : 'ja'];
@@ -75,7 +78,7 @@ export function capPct(x, rules) {
  * The science beats between two goal records (oldest first). Nothing for the page's first record (`prev` null: a reload
  * replays nothing) nor across a change of player or a world without science. Pure: reads, never writes.
  * → [{kind: 'give', tech, amount} | {kind: 'learned', tech, first, k, need} | {kind: 'rival', tech, nation, first, cap}
- *    | {kind: 'complete', k, need}]
+ *    | {kind: 'complete', k, need, hold?, late?, castle?}]  (`hold`: the War — the last tech announces the win, and the nation's own flag castle is to be held that long; `late`: the war ends before that)
  */
 export function scienceBeats(prev, g) {
   const out = [];
@@ -97,7 +100,9 @@ export function scienceBeats(prev, g) {
     }
   }
   const k0 = Number(ps.known?.[me] ?? 0), k1 = Number(s.known?.[me] ?? 0);
-  if (k0 < need && k1 >= need) out.push({ kind: 'complete', k: k1, need });
+  const hold = Number(s.rules?.holdBells) || 0, c = hold ? (g.castles ?? []).find(x => x.nation === me) : null;
+  const late = hold > 0 && (s.announced?.find(a => a.nation === me)?.winAt ?? g.turn + hold) > g.posted + (g.war?.rules?.matchBells ?? Infinity);
+  if (k0 < need && k1 >= need) out.push({ kind: 'complete', k: k1, need, ...(hold ? { hold } : {}), ...(late ? { late } : {}), ...(c ? { castle: { p: c.p, q: c.q, tile: c.tile } } : {}) });
   return out;
 }
 
@@ -317,12 +322,14 @@ export function playBeat(fx, b, ctx = {}) {
       break;
     }
     case 'complete': {
-      play('banner', { title: t.complete, sub: t.completeSub(b.need), tone: 'win', color: SCI_TONE.brass, y: 0.3, dur: 3.6, delay: 3.0, seed: `${seed}|band` });
+      play('banner', { title: b.hold ? t.announced : t.complete, sub: b.late ? t.announcedLate(b.hold) : b.hold ? t.announcedSub(b.hold) : t.completeSub(b.need), tone: 'win', color: SCI_TONE.brass, y: 0.3, dur: 3.6, delay: 3.0, seed: `${seed}|band` });
       if (home) {
         play('stamp', { ...home, size: 64, lift: 1.2, hold: 1.8, delay: 3.1, seed });
         play('ripple', { ...home, color: SCI_TONE.brass, radius: 6, delay: 3.15, seed: `${seed}|r` });
         play('burst', { ...home, kind: 'spark', n: 30, height: 1.4, power: 1.1, delay: 3.2, seed: `${seed}|s`, colors: [SCI_TONE.core, SCI_TONE.lamp, SCI_TONE.brass] });
       }
+      // (announced: the same light on the castle that must now be held)
+      if (b.castle) { play('ripple', { ...b.castle, color: SCI_TONE.brass, radius: 4.6, delay: 3.15, seed: `${seed}|castle` }); play('flash', { ...b.castle, color: SCI_TONE.lamp, delay: 3.15, seed: `${seed}|castle` }); }
       libs.forEach((at, i) => play('pillar', { ...at, color: SCI_TONE.core, delay: 3.25 + 0.1 * i, seed: `${seed}|p${i}` }));
       try { fx.sound?.('bell', { delay: 3.1, seed }); } catch { /* muted */ }
       break;
