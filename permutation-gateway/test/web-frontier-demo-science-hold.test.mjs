@@ -162,6 +162,9 @@ test('"cannot win this way" is true of science too: what its hold can still give
   assert.ok(near(mostAtEnd(g(168, 166), 0, 'science'), 2.9 / 3) && near(mostAtEnd(g(168, null), 0, 'science'), 2.7 / 3), 'nine turns are left to it; its castle lost: seven, from now on');
   assert.ok(near(mostAtEnd({ ...g(168), judgeNext: 167 }, 1, 'science'), 2.8 / 3), 'not announced: from the first turn still to be judged');
   assert.deepEqual([outOfReach(g(168, 166, 0.96), 0, 'science'), outOfReach(g(168, 166, 0.97), 0, 'science'), outOfReach(g(168, null, 0.96), 0, 'science')], [false, true, true]);
+  // … another nation nine turns into its own hold is ahead of that, and may lose its castle yet: not beaten for certain
+  const two = g(170, null, 0, { known: [3, 0, 3, 0, 0, 0], announced: [{ nation: 0, at: 150, from: null, held: 0, hold: 10, winAt: null }, { nation: 2, at: 160, from: 161, held: 9, hold: 10, winAt: 171 }] });
+  assert.ok(near(mostAtEnd(two, 0, 'science'), 2.5 / 3) && near(pathFracs(two, 2)[0].frac, 2.9 / 3)); assert.equal(outOfReach(two, 0, 'science'), false);
 });
 
 // ------------------------------------------------------------------ alone from the announcement on
