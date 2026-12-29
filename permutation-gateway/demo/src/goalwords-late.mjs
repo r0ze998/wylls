@@ -89,6 +89,7 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
       bestWar: n => (n === 4 ? 'Your best path at the start: science. Learn 3 techs, and from turn 30 on keep all your troops in your own flag castle. The test games it won took about 73 turns.'
         : n === 1 ? 'No path stands out for your nation. One that has won test games is exploration: build a Farm, a Mine and another Farm, train all the troops you can, and send them to hold the unexplored marker. The games it won took about 60 turns.'
           : 'Your best path at the start: the great work. Build a Quarry and a Lumber camp first, then keep sending caravans. The test games it won took about 61 to 67 turns.'),
+      bestGuard: n => (n === 4 ? 'From turn 30 on, keep all your troops in your own flag castle.' : ''),
       // (r0ze 2026-12-29: science in the War, once somebody has announced it: the card's lines, the notices. `who` null: the player)
       sciConfirming: (hold, left = null) => `Castle held for ${hold} turns ✓ Victory is being confirmed: the result comes ${whenEn(left)}.`,
       sciSay: {
@@ -185,6 +186,7 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
       bestWar: n => (n === 4 ? 'はじめのおすすめの道：科学。技術を3つ覚えます。ターン 30 からは、全部の兵で自分の旗の城を守ります。試験対局で勝てたのは、およそ73ターンです。'
         : n === 1 ? 'この国には、はっきり良い道がありません。試験対局で勝てた道の1つは探検です。農場、鉱山、農場の順に建て、兵をできるだけ増やし、未踏の印へ送って守ります。勝てたのは、およそ60ターンです。'
           : 'はじめのおすすめの道：大建造物。先に石切り場と伐採場を建て、隊商を送り続けます。試験対局で勝てたのは、およそ61〜67ターンです。'),
+      bestGuard: n => (n === 4 ? 'ターン 30 からは、全部の兵で自分の旗の城を守ります。' : ''),
       sciConfirming: (hold, left = null) => `城を${hold}ターン守り切りました ✓ 勝利を確かめています。${whenJa(left)}結果が出ます。`,
       sciSay: {
         near: (n, k, need, hold) => `警告：${n}が技術を${k}つ覚えました。${need}つ目で発表になり、そこから自国の旗の城を${hold}ターン守ると${n}の勝ちです。`,

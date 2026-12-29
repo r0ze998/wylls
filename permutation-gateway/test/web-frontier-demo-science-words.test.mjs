@@ -378,6 +378,21 @@ test('「あと7ターン」 stays in one piece on a narrow line: a span round i
   assert.match(CSS, /#demo-goal \.dg-keep\{white-space:nowrap\}/); assert.match(CSS, /#demo-goal :is\(\.dg-sci-alarm>span,header \.dg-hold,\.dg-war \.wf-lv\)\{word-break:keep-all;overflow-wrap:anywhere\}/);
 });
 
+test('Ember\'s "from turn 30 on" stays on the card once science is begun, until the announcement; nobody else has the line', async () => {
+  const row = (g, l) => [...card(l, g).matchAll(/data-dg-best="([^"]*)"[^>]*>([^<]*)</g)].map(m => [m[1], m[2]]), says = { en: 'From turn 30 on, keep all your troops in your own flag castle.', ja: 'ターン 30 からは、全部の兵で自分の旗の城を守ります。' };
+  const make = async nation => { const w = await world(true, { nation }); w.until(g => g.science.village > 0); return w; }, w = await make(4), whole = row(w.g(), 'ja');
+  assert.equal(whole.length, 1); assert.ok(whole[0][0] === 'start' && whole[0][1].includes(says.ja), 'nothing begun: the whole advice, the guard in it');
+  await w.give(); const g = w.g(); assert.ok(g.science.known[4] === 0 && g.science.techs.some(t => t.pledged > 0), 'the premise: the first contribution, no tech yet'); for (const l of LANGS) assert.deepEqual(row(g, l), [['guard', says[l]]]);
+  // laid over that record: with techs too; the announcement, the last turn for one, the castle lost, the end, a room: gone
+  const c = g.castles.find(x => x.nation === 4), as = x => ({ ...g, ...x }), sc = x => ({ science: { ...g.science, ...x } }), ann = { nation: 4, at: g.turn, from: g.turn, held: 0, hold: HOLD, winAt: g.turn + HOLD }, T = n => ({ turn: g.posted + n, war: { ...g.war, left: 75 - n, T: n } });
+  const two = sc({ known: g.science.known.map((k, n) => (n === 4 ? 2 : k)) }); for (const x of [two, T(30), T(65)]) assert.deepEqual(row(as(x), 'ja'), [['guard', says.ja]]);
+  for (const x of [sc({ known: two.science.known, announced: [ann] }), T(66), { castles: g.castles.map(y => (y === c ? { ...y, holder: 2 } : y)) }, { result: { state: 'lost', bell: g.turn, nations: [1], paths: [{ path: 'science', nations: [1] }] } }]) assert.deepEqual(row(as(x), 'ja').filter(r => r[0] === 'guard'), []);
+  globalThis.__wyllsOnlineSeat = 4; assert.deepEqual(row(g, 'ja'), []); delete globalThis.__wyllsOnlineSeat;
+  // another path begun and no science: not science's advice. And another nation's card has no such line
+  const other = sc({ techs: g.science.techs.map(t => ({ ...t, pledged: 0 })) }); assert.deepEqual(row(as({ ...other, economy: { ...g.economy, sites: g.economy.sites.map(s => (s.nation === 4 ? { ...s, share: 0.2 } : s)) } }), 'ja'), []);
+  const a = await make(0); await a.give(); assert.ok(a.g().science.techs.some(t => t.pledged > 0)); assert.deepEqual(row(a.g(), 'ja'), []);
+});
+
 test('whose guard is not idle (guardPost): the own flag castle, held, once the next tech announces in time or the announcement stands; the page is told', async () => {
   const w = await quick(), seat = N.seatOf(w.g(), 0), post = (x = {}) => on('en', { ...w.g(), ...x }, () => G.guardPost({ ...w.g(), ...x }));
   const known = n => ({ science: { ...w.g().science, known: w.g().science.known.map((k, i) => (i === 0 ? n : k)), announced: [] } }), held = by => ({ castles: w.g().castles.map(c => (c.nation === 0 ? { ...c, holder: by } : c)) }), at = T => ({ turn: w.g().posted + T, war: { ...w.g().war, left: 75 - T, T } });

@@ -1681,9 +1681,16 @@ export function ownSciJudged(g, at = Number(g?.turn)) {
  * (lane 6, 2026-12-27: those are the classic demo's games. The War has its own rules and its own line, `bestWar` of the late words, and no castle-only nation. None in a room:
  *  the two paths it names are the great work and science, and a person there can order neither a caravan nor a contribution.)
  */
+/** (2026-12-30) The one part of that advice with a turn in it: Ember's guard "from turn 30 on" went with the whole line at the first contribution, on turn 5. Once science is begun it stays, until the announcement or until it is too late for one. HTML. Pure. */
+function guardRow(m, t) {
+  const s = m.war ? m.science : null, on = s && !s.own && !s.tooLate && s.castleOf === m.player && (s.known > 0 || s.techs.some(x => !x.known && x.pledged > 0));
+  const words = on ? t.bestGuard?.(m.player) : '';
+  return words ? `<p class="dg-me" data-dg-best="guard">${esc(words)}</p>` : '';
+}
 export function bestStartRow(m, t = T()) {
   // (recs-race, owner Q-LP54-2 (b): hidden too once the player has started a path, even one it lost since)
-  if (!m?.posted || m.result || inRoom() || !(m.science || m.economy || m.exploration) || m.race?.you || m.race?.lost) return '';
+  if (!m?.posted || m.result || inRoom() || !(m.science || m.economy || m.exploration)) return '';
+  if (m.race?.you || m.race?.lost) return guardRow(m, t);
   // (Q-I21-1 (b)) a castle-only nation (CASTLE_ONLY): its own line, the racing nation and its turn, in place of bestStart
   const c = m.war ? null : castleOnlyOf(m.player), best = m.war ? t.bestWar?.(m.player) : t.bestStart;
   if (c) return `<p class="dg-me" data-dg-best="start" data-dg-castle-only="${c.nation}">${esc(castleOnlyCardLine(c, m.posted_, t))}</p>`;
