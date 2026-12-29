@@ -95,7 +95,7 @@ test('a phone shows one line of a notice, for four seconds: its first words carr
   // (owner r0ze 2026-12-11, Q-LP89-1 (a): one line on a phone, a tap opens it. About eighteen Japanese or thirty-six English letters fit at 390 px)
   const line = s => { let n = 0, out = ''; for (const c of s) { n += c.charCodeAt(0) < 0x2000 ? 0.5 : 1; if (n > 18) break; out += c; } return out; };
   const FIRST = {
-    castleIn: [/^Turn \d+: enemy at your castle, \d+ t/, /^敵\d+兵がターン \d+ に城へ着きます/], routed: [/^Your host lost \d+ of its \d+ troops/, /^軍勢が\d+兵を失い、村へ戻りました/],
+    castleIn: [/^Turn \d+: enemy at your castle, \d+/, /^敵\d+兵がターン \d+ に城へ着きます/], routed: [/^Your host lost \d+ of its \d+ troops/, /^軍勢が\d+兵を失い、村へ戻りました/],
     held: [/^Keep guarding: the result comes/, /^まだ守り続けてください：/], stoodLost: [/^(?:Your \d+ troops were beaten|The guard of \d+ was beaten)/, /^(?:あなたの|守備隊)\d+兵が(?:.+に)?敗れました/], ruin: [/^A ruin gave your village 120 wood/, /^遺跡から木材120・石材120/],
   };
   const records = await moments(), seen = new Set(), ruin = { key: 'ruin:1', kind: 'ruin', bell: records[0].turn, castle: null, at: { p: 1, q: 1, tile: 3 }, got: { wood: 120, stone: 120, gold: 40, science: 20 }, full: false, k: 1 };

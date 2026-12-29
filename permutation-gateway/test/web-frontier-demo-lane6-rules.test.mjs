@@ -408,7 +408,7 @@ test('the card gets the calculation from the War\'s visuals and says what it ans
   try { assert.equal(globalThis.__wyllsWarFx, fx); assert.equal(fx.out, outOfReach); } finally { fx.stop(); delete globalThis.__wyllsWarFx; }
   // … and the card and its notices with it: in this war rivals hold three castles, or the marker, too late, first while the ranking may still name them, then out of reach
   GOAL.takeLateWords(lateWords); setTurnTerms(true); setWarLeft(() => 999);
-  const war = await idle(2, 0), seen = { row: { out: 0, open: 0 }, told: { out: 0, open: 0 } };
+  const war = await idle(5, 0), seen = { row: { out: 0, open: 0 }, told: { out: 0, open: 0 } };
   const asked = (g, fn) => { globalThis.__wyllsWarFx = { out: outOfReach }; try { return fn(g); } finally { delete globalThis.__wyllsWarFx; } };
   for (const [i, g] of war.entries()) {
     if (g.result) break;

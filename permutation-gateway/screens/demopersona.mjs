@@ -421,7 +421,7 @@ export function lossTurn(m, losses) {
  * goal record (for the territory's hold count and the council's next session), `bell` = now. → null | 'rising' | 'near' | 'check'.
  *   territory    check: holds the need's castles (the last ones counting down); near: frac ≥ 0.75, or need − 1 held long.
  *   science      check: one tech short and its research over half (`sciPart`, the world's; the page has none) — or none
- *                short; near: one tech short (2/3).
+ *                short; near: one tech short (2/3). Announced (`hold`): check, only the hold of its castle is missing.
  *   economy      check: ≥ 90 %; near: ≥ 75 %.
  *   exploration  check: ≤ holdLeft turns of the hold left; near: more than half held.
  *   diplomacy    check: chosen once and the next council within sessionIn turns; near: chosen once.
@@ -436,7 +436,7 @@ export function pathThreat(x, { g = null, bell = null, sciPart = null, nation = 
     if (need > 0 && (pr?.capturedLong ?? 0) >= need - 1 && need > 1) near = true;
   } else if (x.path === 'science') {
     const need = x.need ?? 3;
-    if ((x.k ?? 0) >= need - 1) { near = true; if (sciPart !== null && sciPart >= 0.5) check = true; }
+    if ((x.k ?? 0) >= need - 1) { near = true; if ((sciPart !== null && sciPart >= 0.5) || x.hold > 0) check = true; }
   } else if (x.path === 'economy') {
     if (f >= THREAT.economyCheck) check = true;
   } else if (x.path === 'exploration') {

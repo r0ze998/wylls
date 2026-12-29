@@ -130,6 +130,7 @@ export const WHY = {
     LastBell: () => 'The last bell has rung: no more pacts',
     Traitor: a => `Traitor's mark: ${a.left} turn${a.left === 1 ? '' : 's'} left`,
     TheirMark: a => `${a.name ?? 'They'} carry the traitor's mark (${a.left} turn${a.left === 1 ? '' : 's'} left)`,
+    Announced: a => (a.mine ? 'You have announced your science: no more pacts' : `${a.name ?? 'They'} announced their science: they make no more pacts`),
     Already: () => 'You already have this pact',
     Pending: () => 'An offer is already waiting',
     NoOffer: () => 'That offer is gone',
@@ -162,6 +163,7 @@ export const WHY = {
     LastBell: () => '最後の鐘が鳴りました。もう協定は結べません',
     Traitor: a => `裏切り者の印があと${a.left}ターン`,
     TheirMark: a => `${a.name ?? '相手'}は裏切り者の印があと${a.left}ターン`,
+    Announced: a => (a.mine ? 'あなたの国は科学を発表したので、もう協定を結べません' : `${a.name ?? '相手'}は科学を発表したので、もう協定を結びません`),
     Already: () => 'この協定はもう結んでいます',
     Pending: () => '申し込みが返事を待っています',
     NoOffer: () => 'その申し込みはもうありません',
@@ -203,6 +205,7 @@ export function offerWhy(st, { from, to, kind, bell, name = null, accepting = fa
   if (from === to) return refuse('Self');
   if (T >= st.lastBell) return refuse('LastBell');
   if (T < st.allyFrom) return refuse('TooEarly', { from: st.allyFrom, kind });
+  if (st.alone?.includes(from) || st.alone?.includes(to)) return refuse('Announced', { mine: st.alone.includes(from), name });
   const mine = traitorLeft(st, from, bell), theirs = traitorLeft(st, to, bell);
   if (kind !== 'joint' && mine) return refuse('Traitor', { left: mine });
   if (kind !== 'joint' && theirs) return refuse('TheirMark', { left: theirs, name });
@@ -373,12 +376,15 @@ export function exile(st, { nation, bell, votes = null }) {
  * `extendAsk` turns before their end ask both sides, the last bell ends everything (no mark). Pending joint attacks whose
  * turn has come are judged by `arrived(joint)` (→ true / false, or null: not known yet — the castle's turn is not
  * resolved). → `{expired: [pacts], lapsed: [offers], asks: [pacts], judged: [joints], lastBell: bool}`.
+ * `st.alone` (r0ze 2026-12-29): the nations that have announced their science stand alone — their pacts and offers end now,
+ * whatever turns they had left (kept, not broken: no mark), and offerWhy lets them make no new ones.
  */
 export function step(st, bell, { arrived = () => null } = {}) {
   const out = { expired: [], lapsed: [], asks: [], judged: [], lastBell: false };
   if (st.posted === null) return out;
   const T = turnOf(st, bell);
-  for (const o of [...st.offers]) if (bell >= o.expires) { st.offers.splice(st.offers.indexOf(o), 1); out.lapsed.push(o); st.log.push({ kind: 'expire', bell, a: o.from, b: o.to, offer: o.id, what: o.kind }); }
+  const alone = (a, b) => !!st.alone?.some(n => n === a || n === b);
+  for (const o of [...st.offers]) if (bell >= o.expires || alone(o.from, o.to)) { st.offers.splice(st.offers.indexOf(o), 1); out.lapsed.push(o); st.log.push({ kind: 'expire', bell, a: o.from, b: o.to, offer: o.id, what: o.kind }); }
   if (T >= st.lastBell && !st.lastBellRung) {
     st.lastBellRung = bell;
     const ended = st.pacts.filter(p => bell <= p.end);
@@ -389,7 +395,7 @@ export function step(st, bell, { arrived = () => null } = {}) {
     out.lastBell = true;
   }
   for (const p of [...st.pacts]) {
-    if (bell >= p.end) { st.pacts.splice(st.pacts.indexOf(p), 1); out.expired.push(p); st.log.push({ kind: 'expire', bell, a: p.a, b: p.b, pact: p.id, what: p.kind, ...(p.share ? { share: p.share } : {}) }); continue; }
+    if (bell >= p.end || alone(p.a, p.b)) { st.pacts.splice(st.pacts.indexOf(p), 1); out.expired.push(p); st.log.push({ kind: 'expire', bell, a: p.a, b: p.b, pact: p.id, what: p.kind, ...(p.share ? { share: p.share } : {}) }); continue; }
     if (p.kind === 'ally' && !p.askedExtend && p.end - bell <= st.rules.extendAsk && p.end < st.posted + st.lastBell) { p.askedExtend = true; out.asks.push(p); }
   }
   for (const j of st.joints) {
@@ -481,6 +487,6 @@ export function stateFromRecord(rec, { matchBells = 75, ended = false } = {}) {
   if (!rec) return null;
   return { rules: { ...DEMO_PACT, ...rec.rules }, allyFrom: rec.allyFrom, lastBell: rec.lastBell, matchBells, posted: rec.posted, seq: 0, ended, lastBellRung: rec.lastBellRung ?? null,
     pacts: (rec.pacts ?? []).map(p => ({ ...p, extend: [...(p.extend ?? [])] })), offers: (rec.offers ?? []).map(o => ({ ...o })), joints: (rec.joints ?? []).map(j => ({ ...j })),
-    traitor: new Map(Object.entries(rec.traitor ?? {}).map(([n, u]) => [Number(n), u])), exiled: rec.exiled ?? null,
+    traitor: new Map(Object.entries(rec.traitor ?? {}).map(([n, u]) => [Number(n), u])), exiled: rec.exiled ?? null, alone: [...(rec.alone ?? [])],
     gifts: new Map(Object.entries(rec.gifts ?? {}).map(([n, b]) => [Number(n), b])), log: [] };
 }

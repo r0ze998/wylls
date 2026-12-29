@@ -171,9 +171,9 @@ const RULES = await (async () => {
     ...await Promise.all(['demo-mapchanges.js', 'demo-pacts.js'].map(f => readFile(join(OUT, 'frontier', f), 'utf8'))), JSON.stringify([DEMO.turnSecs, DEMO.delaySecs, DEMO.landMs])];
   return createHash('sha256').update(parts.join('\n\0\n')).digest('hex').slice(0, 16);
 })();
-// (the page published on 2026-12-28 has these rules under the number its whole script gave: the games saved there go on. The line
-//  goes with the next change of the rules, when nothing answers to it any more)
-const SAME_WORLD = { b0af8eea933f7ee7: 'ef27c78916f0cf88' };
+// (the page published on 2026-12-28 stood here, its own number under the one these rules had then. The War's science is another rule
+//  since 2026-12-29, so a game saved there cannot go on, and is said to be over. For a build whose rules only LOOK different: { its own number: the published one })
+const SAME_WORLD = {};
 const WORLD_ID = SAME_WORLD[RULES] ?? RULES;
 const worldFile = join(OUT, 'frontier', 'demo-world.js');
 const worldSrc = await readFile(worldFile, 'utf8');

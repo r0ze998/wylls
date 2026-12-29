@@ -1366,7 +1366,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       // (Q-VP436-1 (b), owner 12-04: the judge compares learn bells — only the nations whose need-th tech came at the
       //  earliest bell win; a learn later than the judged bell b (a pledge or settle of the next turn, landed before this
       //  judgement ran) is not counted here: its own bell's judgement counts it. A true same bell ties, as the castles do.)
-      const now = S.reachedOf(SCI).filter(x => x.at <= b), first = now.length ? Math.min(...now.map(x => x.at)) : null;
+      // (r0ze 2026-12-29: in the War the bell that counts is the one that ended the hold after the need-th tech)
+      const now = S.wonOf(SCI, castlesNow(), b), first = now.length ? Math.min(...now.map(x => x.at)) : null;
       if (!SCI.reach && now.length) SCI.reach = { bell: first, nations: now.filter(x => x.at === first).map(x => x.nation) };
       if (SCI.reach) found.push({ path: 'science', ...SCI.reach });
     }
@@ -1395,7 +1396,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     const castles = castlesNow().map(c => ({ ...c, holder: c.holder === 255 ? null : c.holder }));
     return { paths: WP.WIN_PATHS.filter(p => p.key === 'territory' || (p.key === 'science' && SCI) || (p.key === 'economy' && ECO) || (p.key === 'exploration' && EXP) || (p.key === 'diplomacy' && DIP)).map(p => p.key),
       need: G.needOf(castles.length, GOAL.rules, G.mostOwn(castles)), progress: goalProgress(b),
-      ...(SCI ? { science: S.recordOf(SCI, GOAL.player, b) } : {}), ...(ECO ? { economy: E.recordOf(ECO, GOAL.player, b) } : {}),
+      ...(SCI ? { science: S.recordOf(SCI, GOAL.player, b, castles) } : {}), ...(ECO ? { economy: E.recordOf(ECO, GOAL.player, b) } : {}),
       ...(EXP ? { exploration: X.recordOf(EXP, GOAL.player, b) } : {}), ...(DIP ? { diplomacy: D.recordOf(DIP, GOAL.player, b, { votes: {}, acceptsOf: () => false }) } : {}) };
   }
   /** Every nation's territory tiles now (the time-up ranking's tie-break): the land's owners, every province. */
@@ -1408,7 +1409,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   // (alliance, truce, joint attack, gift, betrayal — POST /gw/f/sample/pact; screens/pactworld.mjs attachPacts, its own
   //  bundle that the page fetches only with ?war=1 — the classic page's first load carries none of it. Off without both)
   let liveActImpl = () => ({ ok: false, code: 'NoVillage' });
-  const PACT = WAR && typeof pacts === 'function' ? pacts({ WAR, GOAL, R, hostId, provinces, castleTiles, pick, put, scriptMarch: (...a) => scriptMarch(...a), inTransit: (H, id) => inTransit(H, id), all: () => all(), me: () => ME, bellOf, rec: goalRecord, xs: exploreSend, answerUnit, land: territories, seats: () => humans, homeOf: n => homes.get(n) ?? null, releaseSeat: n => { humans.delete(n); }, liveAct: (n, o, t, dry = false, sh = null) => liveActImpl(n, o, t, dry, sh), shadowKernel: (H, sh, t) => shadowKernel(H, sh, t) }) : null;
+  const PACT = WAR && typeof pacts === 'function' ? pacts({ WAR, GOAL, R, hostId, provinces, castleTiles, pick, put, scriptMarch: (...a) => scriptMarch(...a), inTransit: (H, id) => inTransit(H, id), all: () => all(), me: () => ME, bellOf, rec: goalRecord, announced: b => (SCI ? S.announcedOf(SCI, null, b).map(x => x.nation) : []), xs: exploreSend, answerUnit, land: territories, seats: () => humans, homeOf: n => homes.get(n) ?? null, releaseSeat: n => { humans.delete(n); }, liveAct: (n, o, t, dry = false, sh = null) => liveActImpl(n, o, t, dry, sh), shadowKernel: (H, sh, t) => shadowKernel(H, sh, t) }) : null;
   /** At T = guardsLeaveAt (the first npc step at or after it): every castle's starting guard that still stands on it disbands. */
   function warGuards(b) {
     if (!WAR || !GOAL || GOAL.posted === null || GOAL.result || WAR_ST.guardsLeft !== null || !DW.guardsGone(b, GOAL.posted, WAR)) return;
@@ -1539,7 +1540,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       ...(WATER ? { water: { ...WATER, own: ME ? fishOf(ME) : null } } : {}),
       ...(EXP ? { exploration: { ...X.recordOf(EXP, GOAL.player, b), legs: exploreLegs(), ...exploreThreat(b) } } : {}),
       ...(ECO ? { economy: { ...E.recordOf(ECO, GOAL.player, b), reach: ECO.reach, village: mine ? E.MATERIALS.map(m => Math.max(0, Math.floor(mine.stores[m.res].value / MILLI))) : null, roads: econRoads(econHosts(), b) } } : {}),
-      ...(SCI ? { science: { ...S.recordOf(SCI, GOAL.player, b), reach: SCI.reach, village: mine ? Math.max(0, Math.floor(mine.stores[R.RES.Science].value / MILLI)) : 0,
+      ...(SCI ? { science: { ...S.recordOf(SCI, GOAL.player, b, castles), reach: SCI.reach, village: mine ? Math.max(0, Math.floor(mine.stores[R.RES.Science].value / MILLI)) : 0,
         villageEnd: mine ? Math.max(0, R.settledCopy(ME, be(b) - 1).stores[R.RES.Science].value) / MILLI : 0, perHour: mine ? mine.stores[R.RES.Science].rate / MILLI : 0 } } : {}) };
   }
   // the next wave not yet sent: this bell's own until its npc step has run (demo-dgp1-waves: in that part of a wave's
