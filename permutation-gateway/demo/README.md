@@ -337,7 +337,9 @@ on the wall clock.
   (`wylls-demo-save`) is the world's **inputs**, not its state: the clock reading of the page's first read, and every
   POST the page sent (signed join / orders / reveals, as text) with the world clock reading it was taken at and a
   digest of the answer. At load the same seeded world is made and the inputs are replayed at their readings; the
-  world is deterministic, so it is the same world (every answer is checked against its digest). The page's own
+  world is deterministic, so it is the same world (every answer is checked against its digest). Only signatures differ
+  (Safari's engine signs the same bytes differently each time), so an order keeps the one the page was given (`s`), and
+  what the page asks after with it is answered as the order made again. The page's own
   `ps-*` keys (its guest wallet, in-game key, seal book) stay as they are, as in the real game. It is written after
   every POST, at every turn change and on `pagehide`.
 - **One save per mode** (war-save-split, owner Q-VSW6-3 (b)): the classic demo (`?classic=1`) saves under

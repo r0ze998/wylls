@@ -2,7 +2,9 @@
 //   1  the machine's clock put back by some seconds: the next order was saved as given before the one before it, and the next load threw
 //      the whole War away as damaged;
 //   2  one War open in two tabs: the tab left behind, a turn later or as it was closed, wrote its older War over the newer one;
-//   3  a War that could no longer be saved was dropped without a word.
+//   3  a War that could no longer be saved was dropped without a word;
+//   4  read again while an order was on its way: Safari's engine signs the orders made again differently, and the page asked after the signature it
+//      had been given for 59 s, with every other press waiting.
 // Keyless: stand-in storages, clocks and pages; no browser, no server, nothing signed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -130,4 +132,26 @@ test('a War that can no longer be saved is told, in words, once there is somethi
   // wired: the world says so at the page's next read, and the page tells it as a notice that stays
   assert.match(src('../demo/src/boot.mjs'), /SAVER\.tick\(live\.turn\(\)\);\n[^\n]*if \(!SAVER\.state\(\)\.on\) globalThis\.dispatchEvent\?\.\(new Event\('wylls:unsaved'\)\);/);
   assert.match(src('../demo/src/page-app.mjs'), /addEventListener\('wylls:unsaved', /);
+});
+
+// ------------------------------------------------------------------ 4: the signature of an order that was on its way
+/** A stand-in world whose engine never signs the same words the same way (Safari's): an order lands 1.5 s after it was sent, and is known by its signature. */
+const signing = wall => { let n = 0; const sent = new Map(), tag = Math.random().toString(36).slice(2); return { orders: [], seen() {}, turn: () => Math.floor(wall() / 12_000),
+  async relay(m, path, b) { if (m === 'GET') { const s = sent.get(path.split('/').pop()); return { status: 200, body: s && s.at <= wall() ? { ok: true, state: 'landed', slot: s.n } : { ok: true, state: 'unknown' } }; } this.orders.push(b.n); const signature = `${tag}-${++n}`; sent.set(signature, { n, at: wall() + 1_500 }); return { status: 200, body: { ok: true, signature } }; } }; };
+
+test('read again while an order is on its way: the signature the page was given before is answered as the same order\'s, made again; one that no saved order had stays unknown', async () => {
+  const ls = memStorage(), A = handClock(), one = signing(A.c.wall), rec = createRecorder({ storage: ls, worldId: 'w', clock: A.c }), given = [];
+  for (const n of [1, 2]) { A.move(5_000); given.push((await rec.post('POST', '/gw/f/relay', JSON.stringify({ n }), () => one.relay('POST', '/gw/f/relay', { n }))).body.signature); }
+  A.move(300); rec.write(); assert.equal((await one.relay('GET', `/gw/f/tx/${given[1]}`)).body.state, 'unknown', 'on its way');
+  const f = readSave(ls, 'w'), B = handClock(), two = signing(B.c.wall), again = await replay(two, f.save, B.c);
+  assert.equal((await two.relay('GET', `/gw/f/tx/${given[0]}`)).body.state, 'unknown', 'the world made again does not know it: 40 questions, 59 s');
+  assert.deepEqual([...again.keys()], given); const state = async s => (await two.relay('GET', `/gw/f/tx/${again.get(s) ?? s}`)).body;
+  assert.deepEqual([await state(given[0]), (await state(given[1])).state], [{ ok: true, state: 'landed', slot: 1 }, 'unknown'], 'the first landed long ago; the second is still on its way');
+  B.move(1_300); assert.deepEqual(await state(given[1]), { ok: true, state: 'landed', slot: 2 }, 'and lands when it would have'); assert.equal((await state('somebody')).state, 'unknown');
+  // read again once more: still by the signature the page was given first
+  const rec2 = createRecorder({ storage: ls, worldId: 'w', clock: B.c, from: f.save }); rec2.write(); const C = handClock(), three = signing(C.c.wall), third = await replay(three, readSave(ls, 'w').save, C.c); assert.deepEqual([...third.keys()], given);
+  // a save from before this, and an order that was refused, have none: as before
+  assert.equal((await replay(signing(handClock().c.wall), { ...f.save, events: f.save.events.map(({ s, ...e }) => e) }, handClock().c)).size, 0);
+  // wired: what the page asks after goes by that list
+  assert.match(src('../demo/src/boot.mjs'), /AGAIN = await replay\(x\.live, FOUND\.save, CLOCK\);/); assert.match(src('../demo/src/boot.mjs'), /await live\.relay\(method, asked\(path\), body\)/);
 });

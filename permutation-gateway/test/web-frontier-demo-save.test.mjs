@@ -226,7 +226,7 @@ test('the demo boot: reads answered only after the replay; every POST through th
   assert.match(boot, /if \(FOUND\.status !== 'resume' \|\| NO_KEYS \|\| ONLINE\) return x;/);
   assert.match(boot, /const r = ONLINE && method === 'POST' \? await \(ONLINE_GATE \? ONLINE_GATE\(url\.pathname, text\) : json\(409, \{ ok: false, code: 'NotStarted' \}\)\) : await route\(method, url, text\);/);
   assert.match(boot, /^import \{ ONLINE_ROOM \} from '\.\/onlinestore\.mjs';$/m);
-  assert.match(boot, /try \{ await replay\(x\.live, FOUND\.save, CLOCK\); \} catch \(e\) \{\n\s+log\.errors\.push\(`save: \$\{e\?\.message \?\? e\}`\);\n\s+startOver\('failed'\);/);
+  assert.match(boot, /try \{ AGAIN = await replay\(x\.live, FOUND\.save, CLOCK\); \} catch \(e\) \{\n\s+log\.errors\.push\(`save: \$\{e\?\.message \?\? e\}`\);\n\s+startOver\('failed'\);/);
   assert.match(boot, /const v = await W\.viewer\(\{ keyless: NO_KEYS \}\);/);
   // the page storage is cleared only for a fresh world
   assert.match(boot, /\} else if \(LS\) \{\n\s+if \(FOUND\.status === 'old' \|\| FOUND\.status === 'corrupt'\) LS\.removeItem\(KEY\);\n\s+freshStorage\(\);/);

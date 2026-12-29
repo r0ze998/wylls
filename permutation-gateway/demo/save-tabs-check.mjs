@@ -2,9 +2,10 @@
 // save-tabs-check (lane 6 of the launch work, 2026-12-29): the ways a War in progress was still lost, played on the built bundle in a real
 // browser. Headless and muted; the pages sign with the keys they make themselves in this throw-away profile, as for every visitor.
 //
-//   node save-tabs-check.mjs --dir dist-war [--engine chromium|webkit] [--lang ja|en] [--phone] [--only clock,tabs,asleep,other,full] [--shots DIR]
+//   node save-tabs-check.mjs --dir dist-war [--engine chromium|webkit] [--lang ja|en] [--phone] [--only clock,sent,tabs,asleep,other,full] [--shots DIR]
 //
 //   clock    the machine's clock is put back by 3 s and an order is given at once; the page is loaded again: the War goes on, with that order
+//   sent     the page is loaded again while its first order is on its way: the next press is answered at once (Safari's engine: after 59 s)
 //   tabs     the War is opened in a second tab and played on there; the first stands two turns longer and is closed: nothing of the second is lost.
 //            … and the player comes back to the first tab: it loads the newer War by itself; an order given there is kept as well
 //   asleep   the first tab sleeps (no script of it runs) while the second is played, and wakes: nothing is lost, and it loads the newer War
@@ -19,7 +20,7 @@ import { muted } from '../../scripts/browser/muted.mjs';
 
 const { values: opt } = parseArgs({ options: { dir: { type: 'string' }, engine: { type: 'string', default: 'chromium' }, lang: { type: 'string', default: 'ja' }, phone: { type: 'boolean', default: false }, only: { type: 'string' }, shots: { type: 'string' } } });
 if (!opt.dir || !['chromium', 'webkit'].includes(opt.engine)) { console.error('save-tabs-check: --dir <built page>, --engine chromium|webkit'); process.exit(2); }
-const JA = opt.lang === 'ja', WK = opt.engine === 'webkit', PARTS = (opt.only ?? 'clock,tabs,asleep,other,full').split(','), fails = [], sleep = ms => new Promise(r => setTimeout(r, ms));
+const JA = opt.lang === 'ja', WK = opt.engine === 'webkit', PARTS = (opt.only ?? 'clock,sent,tabs,asleep,other,full').split(','), fails = [], sleep = ms => new Promise(r => setTimeout(r, ms));
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); return ok; };
 if (opt.shots) mkdirSync(opt.shots, { recursive: true });
 /** Before the page's first script: every sound off (WebKit has no --mute-audio: nothing is joined to the loudspeaker there), and the hands of this check. */
@@ -35,8 +36,8 @@ function before() {
 }
 const srv = await serveStatic({ dir: opt.dir, port: 0, prefix: '/wylls/' }), browser = await pw[opt.engine].launch(WK ? { headless: true } : muted({ headless: true }));
 
-/** A new browser profile, its first page with a War joined and one order given. */
-async function profile(seed) {
+/** A new browser profile, its first page with a War joined (`joined` false: a nation chosen, no more). */
+async function profile(seed, joined = true) {
   const context = await browser.newContext({ viewport: opt.phone ? { width: 390, height: 844 } : { width: 1280, height: 800 }, ...(opt.phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2, ...(WK ? { userAgent: pw.devices['iPhone 14'].userAgent } : {}) } : {}), locale: JA ? 'ja-JP' : 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
   await context.addInitScript(before);
   const problems = [], tab = async (q = '') => {
@@ -47,11 +48,12 @@ async function profile(seed) {
     /** Joined, and the picker gone. */
     const ready = async () => { for (let i = 0; i < 300; i++) { if (await world(w => !!w.summary().me).catch(() => false)) return true; await sleep(100); } return false; };
     const press = async l => { if (opt.phone) await l.tap(); else await l.click(); };
-    const join = async nation => {
+    const choose = async nation => {
       const pick = page.locator('[data-act="pick-faction"]'); await pick.first().waitFor({ state: 'visible', timeout: 60_000 }); await page.waitForFunction(() => !document.getElementById('demo-cover'), null, { timeout: 30_000 }).catch(() => {});
       const up = page.locator('#demo-upright button').first(); if (await up.isVisible().catch(() => false)) { await press(up); await sleep(400); }
-      await press(pick.nth(nation)); const go = page.locator('[data-stable="join-go"]:not([disabled])').first(); await go.waitFor({ state: 'visible', timeout: 30_000 }); await press(go); return ready();
+      await press(pick.nth(nation)); const go = page.locator('[data-stable="join-go"]:not([disabled])').first(); await go.waitFor({ state: 'visible', timeout: 30_000 }); await press(go);
     };
+    const join = async nation => { await choose(nation); return ready(); };
     /** An order of the War that needs no village: two words to a neighbour (saved and made again as every order). */
     const order = () => page.evaluate(() => fetch('/gw/f/sample/pact', { method: 'POST', body: JSON.stringify({ op: 'say', to: 1, n: 0 }) }).then(r => r.status));
     const saved = () => page.evaluate(() => { const s = JSON.parse(localStorage.getItem('wylls-demo-save:war') ?? 'null'); return s && { orders: s.events.filter(e => e.k === 'post').length, last: Math.max(-1, ...s.events.map(e => e.w)), sorted: s.events.every((e, i) => !i || e.w >= s.events[i - 1].w), world: s.world, w: s.w }; });
@@ -59,9 +61,9 @@ async function profile(seed) {
     const skip = () => page.evaluate(() => globalThis.__wyllsDemo.skip(12_000));
     const front = () => page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); }).catch(() => {});   // (headless pages are never hidden: only told)
     const notice = async re => { for (let i = 0; i < 60; i++) { const t = await page.evaluate(() => (document.getElementById('feed')?.innerText ?? '').replace(/\u2060/g, '')).catch(() => ''); if (re.test(t)) return t.replace(/\s+/g, ' ').trim(); await sleep(250); } return null; };
-    return { page, world, ready, press, join, order, saved, state, skip, front, notice, loads: () => loads, shot: async n => { if (opt.shots) await page.screenshot({ path: `${opt.shots}/${opt.engine}-${opt.lang}-${opt.phone ? 'phone' : 'desktop'}-${n}.png` }); } };
+    return { page, world, ready, press, choose, join, order, saved, state, skip, front, notice, loads: () => loads, shot: async n => { if (opt.shots) await page.screenshot({ path: `${opt.shots}/${opt.engine}-${opt.lang}-${opt.phone ? 'phone' : 'desktop'}-${n}.png` }); } };
   };
-  const A = await tab(`&seed=${seed}`); if (!await A.join(1)) throw new Error('not joined'); await sleep(2_500);
+  const A = await tab(`&seed=${seed}`); if (!joined) await A.choose(1); else { if (!await A.join(1)) throw new Error('not joined'); await sleep(2_500); }
   return { context, tab, A, problems, bare: `&seed=${seed}`, end: async what => { check(problems.length === 0, `${what}: no page error, nothing sent anywhere${problems.length ? `: ${problems.slice(0, 3).join(' | ')}` : ''}`); await context.close(); } };
 }
 const loadedAgain = async (T, n, ms = 15_000) => { const t = Date.now(); while (Date.now() - t < ms) { if (T.loads() > n) return Date.now() - t; await sleep(50); } return null; };
@@ -73,6 +75,15 @@ const runs = {
     check(s.sorted, 'the clock put back by 3 s, an order at once: the save is in order');
     await A.page.reload(); await sleep(500); const joined = await A.ready(), st = await A.state();
     check(joined && st.restore === 'resume' && st.inputs >= s.orders, `… and the page loaded again goes on with the War (${st.restore}, ${st.inputs} of ${s.orders} orders)`); await P.end('clock');
+  },
+  async sent() {
+    const P = await profile(77, false), { A } = P, sent = () => A.page.evaluate(() => Object.keys(localStorage).some(k => { try { return JSON.parse(localStorage.getItem(k))?.pending?.kind === 'Join'; } catch { return false; } }));
+    for (let i = 0; i < 400 && !await sent(); i++) await sleep(5);
+    await A.page.reload(); await A.page.waitForFunction(() => !!globalThis.__wyllsDemo && !document.getElementById('demo-cover'), null, { timeout: 60_000 }); await sleep(1_000);
+    const go = A.page.locator('button:visible', { hasText: JA ? /村を築いて始める/ : /Found a village and begin/ }).first(), there = await A.world(w => !!w.summary().me);
+    check(!there && await go.count() > 0, 'loaded again while the first order is on its way: the page offers to go on'); if (there) return P.end('sent');
+    const t = Date.now(); await A.press(go); await A.ready(); let me = await A.world(w => !!w.summary().me); while (!me && Date.now() - t < 80_000) { await sleep(200); me = await A.world(w => !!w.summary().me); }
+    const s = (Date.now() - t) / 1_000; check(me && s < 10, `… and the village stands ${s.toFixed(1)} s after the press`); await P.end('sent');
   },
   async tabs() {
     const P = await profile(72), { A } = P, B = await P.tab(P.bare); await B.ready(); await sleep(800); const was = (await B.saved()).orders;

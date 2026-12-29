@@ -23,7 +23,7 @@ import { DEMO } from 'demo:config';
 // the world's clock is the save's (save.mjs): held while a POST is taken, set by the replay
 const CLOCK = createClock();
 // (a browser without Ed25519: the world is made keyless — it shows the nation picker and its notice, and signs nothing)
-let NO_KEYS = false;
+let NO_KEYS = false, AGAIN = null;
 // (econ-levers, owner Q-FRWP-1 (b): a measurement only — `?econ-lever=escort,share` turns player-only economy levers on
 //  for a browser smoke (screens/demoeconomy.mjs LEVERS); without it the page plays with PLAYER_LEVERS (escort:200, owner
 //  Q-EL-1/2, econ-escort); `?econ-lever=none` turns them all off)
@@ -265,7 +265,7 @@ const ready = () => (readyP ??= CRYPTO.then(c => {
   return world();
 }).then(async x => {
   if (FOUND.status !== 'resume' || NO_KEYS || ONLINE) return x;
-  try { await replay(x.live, FOUND.save, CLOCK); } catch (e) {
+  try { AGAIN = await replay(x.live, FOUND.save, CLOCK); } catch (e) {
     log.errors.push(`save: ${e?.message ?? e}`);
     startOver('failed');
     return new Promise(() => {});   // the page is reloading
@@ -323,8 +323,10 @@ async function serve(method, url, bodyText) {
   if (method === 'POST') { try { body = JSON.parse(bodyText || '{}'); } catch { body = null; } }
   // (a POST is an input of the world: saved with its clock reading, the clock held for the whole of it)
   if (method === 'POST') return (await SAVER.post(method, path, bodyText ?? null, () => live.relay(method, path, body))) ?? stillRelay(v, path, method);
-  return (await live.relay(method, path, body)) ?? stillRelay(v, path, method);
+  return (await live.relay(method, asked(path), body)) ?? stillRelay(v, path, method);
 }
+/** What the page asks after: an order it was given a signature for before the reload has another one now (save.mjs replay). */
+const asked = path => path.replace(/(\/gw\/f\/tx\/)(\w+)$/, (_, at, s) => at + (AGAIN?.get(s) ?? s));
 
 function toResponse(r) {
   const headers = { 'Cache-Control': 'no-store' };

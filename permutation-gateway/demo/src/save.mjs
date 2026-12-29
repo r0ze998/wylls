@@ -180,18 +180,22 @@ const bodyOf = text => { try { return JSON.parse(text || '{}'); } catch { return
 /**
  * Make the saved world again: every input at its clock reading, then the clock at the saved reading, running.
  * `live` is a new world made with `clock.wall`. Throws ReplayMismatch when an answer differs from the saved one.
+ * → the signatures the orders were sent with (`s`, given to the page) → those they have now: Safari's engine signs anew (`digest`), and the page
+ * asked this world for 59 s after an order it had been given before the reload (lane6, verify 2026-12-28).
  */
 export async function replay(live, save, clock) {
+  const again = new Map();
   for (let i = 0; i < save.events.length; i++) {
     const e = save.events[i];
     clock.set(e.w);
     if (e.k === 'seen') { live.seen(); continue; }
     let r;
-    try { r = digest(await live.relay(e.m, e.p, bodyOf(e.b))); } catch (err) { r = `throw:${digest(String(err?.message ?? err))}`; }
+    try { const a = await live.relay(e.m, e.p, bodyOf(e.b)); r = digest(a); if (e.s && a?.body?.signature) again.set(e.s, a.body.signature); } catch (err) { r = `throw:${digest(String(err?.message ?? err))}`; }
     if (r !== e.r) throw new ReplayMismatch(i, e.r, r);
   }
   clock.set(save.w);
   clock.release();
+  return again;
 }
 
 /** A page that has not looked at the storage for this long may have slept (ms), and looks again this much later (`awake`). */
@@ -258,7 +262,7 @@ export function createRecorder({ storage, worldId, clock, from = null, maxChars 
         try {
           let r;
           try { r = await run(); } catch (err) { events.push({ w, k: 'post', m, p, b: bodyText ?? null, r: `throw:${digest(String(err?.message ?? err))}` }); write(); throw err; }
-          events.push({ w, k: 'post', m, p, b: bodyText ?? null, r: digest(r) });
+          events.push({ w, k: 'post', m, p, b: bodyText ?? null, r: digest(r), ...(r?.body?.signature ? { s: r.body.signature } : {}) });
           write();
           return r;
         } finally { clock.thaw(); }
