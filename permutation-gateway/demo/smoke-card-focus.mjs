@@ -100,7 +100,8 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
       await page.locator('[data-act="drawer-close"]').first().click({ timeout: 2_000 }).catch(() => {}); await sleep(600);
     }
     if (await page.evaluate(() => document.getElementById('demo-goal')?.classList.contains('folded'))) { await page.locator('#demo-goal [data-dg="fold"]').evaluate(e => e.click()); await sleep(400); }
-    await page.mouse.click(Math.round(vw / 2), 6).catch(() => {});   // the top edge: no control, the focus off the fold button
+    // (the focus off the fold button. Not by a press at the window's top edge, as before: the map lies there, the press
+    //  chose a tile, and on a phone the sheet it opened folds the card, so no Tab reached a vote)
     await page.evaluate(() => { document.activeElement?.blur?.(); globalThis.__cardWrites = 0; new MutationObserver(() => { globalThis.__cardWrites++; }).observe(document.getElementById('demo-goal'), { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'disabled', 'aria-pressed', 'data-amount', 'data-load', 'hidden'] }); globalThis.__focusins = 0; document.addEventListener('focusin', () => { globalThis.__focusins++; }, true); });
     await shot('01-joined');
     // F1/F2: the votes at a person's pace
