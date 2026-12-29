@@ -40,7 +40,11 @@ test('#832: frontier.css `.feed` is a grid whose rows keep their own height (ali
   // …and no later rule of either sheet sets it again
   for (const [name, css] of [['frontier.css', frontier], ['uplift.css', uplift]]) {
     const again = [...bare(css).matchAll(/([^{}]*)\{([^{}]*)\}/g)].filter(m => /(^|[\s,>+~])(\.feed|#feed)(?![\w-])[^,{]*$/.test(m[1].trim()) && /(^|;)\s*(align-content|place-content)\s*:/.test(m[2]));
-    assert.equal(again.length, name === 'frontier.css' ? 1 : 0, `${name}: align-content is set on the notices once, in the base rule`);
+    // (launch-lane7, 2026-12-29: the watching and the practice page have no hud/livehud.mjs to measure the room. There the notices stand on the foot of a box that has a top as well, and from its
+    //  top down where they have no room: `safe end`, which leaves each its own height too. Measured on the page: screens/spectate-notices.screen.mjs)
+    const pages = again.filter(m => m[1].trim() === 'body:is([data-mode="spectate"], [data-mode="practice"]) #feed');
+    assert.deepEqual(pages.flatMap(m => decl(m[2], 'align-content')), name === 'frontier.css' ? ['safe end'] : [], name);
+    assert.equal(again.length - pages.length, name === 'frontier.css' ? 1 : 0, `${name}: align-content is set on the notices once, in the base rule`);
   }
 });
 
