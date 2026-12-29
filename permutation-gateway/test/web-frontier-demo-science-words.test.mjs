@@ -371,12 +371,14 @@ test('whose castle it is, in Japanese: 「自分の」 is never said beside anot
   assert.ok(row('en').includes('your nation’s (not counted for the castle path)'), row('en')); assert.ok(row('ja').includes('自分の国の城（旗の城の道では数えません）'), row('ja'));
 });
 
-test('「あと7ターン」 stays in one piece on a narrow line: a span round it in every line of the card, the text and the attributes as they are', async () => {
+test('「あと7ターン」 and 「残り55ターン」 stay in one piece on a narrow line: a span round it in every line of the card, the text and the attributes as they are', async () => {
   assert.equal(G.keepTurns('<p title="あと7ターン">城まで、あと7ターン。あと約1,234ターン</p><b>あと 3 ターン</b>'), '<p title="あと7ターン">城まで、<span class="dg-keep">あと7ターン</span>。<span class="dg-keep">あと約1,234ターン</span></p><b><span class="dg-keep">あと 3 ターン</span></b>');
-  for (const s of ['<p>あとで見る</p>', '<p>残り7ターン</p>', '<p>7 turns left</p>', '']) assert.equal(G.keepTurns(s), s);
+  assert.equal(G.keepTurns('<p>練習戦 · 残り55ターン</p><p>残り 5 ターン：いまから</p>'), '<p>練習戦 · <span class="dg-keep">残り55ターン</span></p><p><span class="dg-keep">残り 5 ターン</span>：いまから</p>');
+  for (const s of ['<p>あとで見る</p>', '<p>残り3つ</p>', '<p>7ターン守る</p>', '<p>7 turns left</p>', '']) assert.equal(G.keepTurns(s), s);
   // the headline of the player's own announcement, and (laid over the record) the red strip of a rival's
   const w = await quick(); await w.research(g => g.science.announced.some(x => x.nation === 0)); w.turn();
   const g = w.g(), a = w.row(0), row = { ...g, castles: g.castles.map(c => (c.nation === 5 ? { ...c, holder: 5 } : c)), science: { ...g.science, announced: [{ ...a, nation: 5 }] } };
+  assert.match(card('ja', g), /練習戦：他の5カ国はすべてAI · <span class="dg-keep">残り\d+ターン<\/span>/, 'the first line of the card, on every screen of the war');
   assert.match(head('ja', g), /data-dg-hold="\d+">城を守る：<span class="dg-keep">あと\d+ターン<\/span><\/span>/);
   assert.match(card('ja', row), /data-dg-sci-alarm="5"><span>フィヨルダルが科学で勝つまで、<span class="dg-keep">あと\d+ターン<\/span><\/span>/);
   assert.ok(!/dg-keep/.test(card('en', g) + card('en', row)));

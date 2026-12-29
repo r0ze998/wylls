@@ -48,8 +48,8 @@ const nationName = n => (Number.isInteger(n) && n >= 0 && n < 6 ? CIV_NAMES[KEYS
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /** (fix-lp89, loop-play89 LP89-8) One stat of the card's line, its name and its value kept on one line: 「建造 / 0%」 broke between them in JA. An inline block: the pair goes to the next line whole, and only a pair wider than the line wraps inside (a no-wrap pair scrolled the header sideways: polish-vtp7-check). */
 const pair = s => `<span class="dg-pair">${esc(s)}</span>`;
-/** (2026-12-30) 「あと7ターン」 in one piece in every line of `html`: narrow lines broke inside it (「あと7ター」 / 「ン」). A span, so the text itself stays as it is; an attribute is never touched. Pure. */
-export const keepTurns = html => html.replace(/>[^<]*あと[^<]*/g, s => s.replace(/あと約? ?[\d,]+ ?ターン/g, '<span class="dg-keep">$&</span>'));
+/** (2026-12-30) 「あと7ターン」, 「残り55ターン」 in one piece in every line of `html`: narrow lines broke inside it (「残り55ター」 / 「ン」). A span, so the text itself stays as it is; an attribute is never touched. Pure. */
+export const keepTurns = html => html.replace(/>[^<]*(?:あと|残り)[^<]*/g, s => s.replace(/(?:あと約?|残り) ?[\d,]+ ?ターン/g, '<span class="dg-keep">$&</span>'));
 
 /** Science an hour → a turn's worth (a demo turn is 10 minutes of the world's clock), one decimal: 11 → "1.8". */
 export const perTurnOf = perHour => num(Math.round((Number(perHour) || 0) / 6 * 10) / 10);
