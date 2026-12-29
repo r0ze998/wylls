@@ -158,11 +158,12 @@ try {
   GUEST.keep();
 } catch (e) { log.errors.push(`storage: ${e?.message ?? e}`); }
 const atFront = () => globalThis.document?.visibilityState !== 'hidden';
-const SAVER = createRecorder({ storage: LS, worldId: SAVE_WORLD, clock: CLOCK, from: FOUND.status === 'resume' ? FOUND.save : null, key: KEY, front: atFront(), away: PLAYED, guest: GUEST,
+const SAVER = createRecorder({ storage: LS, worldId: SAVE_WORLD, clock: CLOCK, from: FOUND.status === 'resume' ? FOUND.save : null, key: KEY, front: atFront(), away: PLAYED, guest: ONLINE_ROOM ? null : GUEST,
   game: (FOUND.status === 'resume' && FOUND.save.game) || Math.random().toString(36).slice(2, 10) });   // (a save of before the marks gets one)
 // (online-match) A room's page (?room=, the War): no save of its own (the room creator's list of orders is the match; a
 // reload asks the room for it again), and its clock stands pinned at 0 until the match starts — then the room creator's
-// clock runs it (matchplay.mjs). Its storage is a memory copy (onlinestore.mjs): the solo war's save is never touched.
+// clock runs it (matchplay.mjs). Its storage is a memory copy (onlinestore.mjs): the solo war's save is never touched, and
+// its page keys are the match's all along (`guest` above: a War saved in another tab put them away as they were at its load).
 const ONLINE = ONLINE_ROOM && WAR ? ONLINE_ROOM : null;
 let ONLINE_GATE = null;
 if (ONLINE) { SAVER.disable('online'); CLOCK.pin(0); }

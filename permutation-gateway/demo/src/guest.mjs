@@ -37,7 +37,7 @@ export function createGuest(storage, slot, isGuest, win = globalThis) {
         openSlot(storage, slot, isGuest);
         for (const k of Object.keys(storage)) if (isGuest(k)) storage.removeItem(k);
         for (const [k, v] of Object.entries(kept)) storage.setItem(k, v);
-      } catch { /* no room: the page goes on with what it has in memory */ }
+      } catch { this.out(); /* no room: the page goes on with what it has in memory */ }
     },
   };
 }

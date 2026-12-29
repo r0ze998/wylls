@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as save from '../demo/src/save.mjs';
 import { createGuest } from '../demo/src/guest.mjs';
+import { isolate } from '../demo/src/onlinestore.mjs';
 import { pageMode, parseSeed, newSeed, rematchUrl } from '../demo/src/warmode.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8'), BOOT = src('../demo/src/boot.mjs');
@@ -16,23 +17,24 @@ const PLACE = save.WAR_SAVE_KEY, FORMER = save.WAR_KEY_BEFORE, ME = 'ps-fsession
 
 /** One browser. `open(address)` → a tab with the page in it, as it stands after its load. */
 function browser() {
-  const items = new Map(), tabs = new Set(), now = { t: 1_000_000 }, timers = [], state = { full: false };
+  const items = new Map(), tabs = new Set(), now = { t: 1_000_000 }, timers = [], state = { full: false, tight: false };
   const tell = (from, key) => { for (const x of tabs) if (x !== from) queueMicrotask(() => x.alive && !x.deaf && x.fire('storage', { key })); };
   /** The storage as one tab has it: its items are its own keys, and the other tabs hear of every change. */
-  const view = tab => new Proxy({ getItem: k => items.get(String(k)) ?? null, setItem: (k, v) => { if (k === PLACE) { if (state.full) throw Object.assign(new Error('The quota has been exceeded.'), { name: 'QuotaExceededError' }); tab.saves++; } items.set(String(k), String(v)); tell(tab, k); }, removeItem: k => { if (items.delete(String(k))) tell(tab, k); } },
+  const view = tab => new Proxy({ getItem: k => items.get(String(k)) ?? null, setItem: (k, v) => { if (k === PLACE) { if (state.full) throw Object.assign(new Error('The quota has been exceeded.'), { name: 'QuotaExceededError' }); tab.saves++; } else if (state.tight && k.startsWith('ps-f')) throw new Error('no room for the page keys'); items.set(String(k), String(v)); tell(tab, k); }, removeItem: k => { if (items.delete(String(k))) tell(tab, k); } },
     { ownKeys: () => [...items.keys()], getOwnPropertyDescriptor: (_, k) => (items.has(k) ? { configurable: true, enumerable: true, value: items.get(k) } : undefined) });
   const wait = async (ms = 0) => { now.t += ms; for (const [at, f, tab] of timers.splice(0)) if (!tab.alive) continue; else if (at <= now.t) f(); else timers.push([at, f, tab]); await new Promise(r => setImmediate(r)); };
-  async function open(query = '', { front = true, build = 'new' } = {}) {
+  async function open(query = '', { front = true, build = 'new', room = null } = {}) {
     const tab = { alive: true, reloads: 0, saves: 0 }, on = {}, hear = pre => (k, f) => { (on[pre + k] ??= []).push(f); };
     tabs.add(tab); await new Promise(r => setTimeout(r, 2));   // (a save carries the time of day: no two pages write the same text)
     const document = { visibilityState: front ? 'visible' : 'hidden', addEventListener: hear('document ') };
     const href = `https://demo.test/wylls/${query ? `?${query}` : ''}`;
     const win = { localStorage: view(tab), document, addEventListener: hear(''), navigator: { language: 'ja' }, location: { href, reload() { tab.reloads++; } }, history: { state: null, replaceState(_, __, u) { win.location.href = String(u); } }, confirm: () => true };
+    if (room) isolate(win, win.localStorage);   // (a room's page: its storage is in memory from its first line on)
     tab.fire = (k, e = {}) => { for (const f of on[k] ?? []) f(e); };
     /** The world: a joined player's in-game key is the only one it takes an order from. */
     const live = { key: null, orders: [], turn: () => Math.floor(env.CLOCK.wall() / TURN) + 1, seen() {}, relay: async b => { if (b.join) { live.key = b.key; return { status: 200, body: { ok: true } }; } if (b.key !== live.key) return { status: 200, body: { ok: false, code: 'NoKey' } }; live.orders.push(b.n); return { status: 200, body: { ok: true, n: b.n } }; } };
     const env = {
-      ...save, pageMode, parseSeed, newSeed, rematchUrl, globalThis: win, page: new URL(href), DEMO: { defaultMode: 'war', worldId: build }, MAP_CHANGES: true, WATER_ON: true, WAR: false, WAR_RULES: null, NO_KEYS: false, AGAIN: null, ONLINE_ROOM: null, log: { errors: [] },
+      ...save, pageMode, parseSeed, newSeed, rematchUrl, globalThis: win, page: new URL(href), DEMO: { defaultMode: 'war', worldId: build }, MAP_CHANGES: true, WATER_ON: true, WAR: false, WAR_RULES: null, NO_KEYS: false, AGAIN: null, ONLINE_ROOM: room, log: { errors: [] },
       W: { storageFor: (_, { lang }) => ({ 'ps-lang': lang, 'ps-wallet': 'guest' }) }, CLOCK: save.createClock(() => now.t), CRYPTO: Promise.resolve('ok'), world: async () => ({ live }),
       createRecorder: o => save.createRecorder({ ...o, now: () => now.t, later: (f, ms) => timers.push([now.t + ms, f, tab]) }), followPlayer: (s, newer) => save.followPlayer(s, newer, { win, doc: document, later: (f, ms) => timers.push([now.t + ms, f, tab]) }),
       createGuest: (a, b, c) => createGuest(a, b, c, win), replay: (l, s, c) => save.replay({ seen: () => l.seen(), relay: (m, p, b) => l.relay(b) }, s, c),
@@ -151,6 +153,18 @@ test('two Wars, neither of them played: each keeps to itself, and the first orde
 
 test('the storage takes nothing more as the link\'s War is begun: it is told to be unsaved, and the War that was played stays', async () => {
   const b = browser(), A = await b.open(); await A.join(); await A.order(1); await A.close(); const C = await b.open('seed=4242'), text = b.items.get(PLACE); b.state.full = true; assert.equal(await C.join(), true); assert.deepEqual(C.SAVER.state(), { on: false, why: 'full', inputs: 1 }); assert.equal(b.items.get(PLACE), text); b.state.full = false; await C.close(); await goesOn(b, [1]);
+});
+
+test('the storage takes the save and then refuses the page keys: the page goes on with its own in memory, its orders are taken, and nothing of the game before is left in their place', async () => {
+  const b = browser(), A = await b.open(); await A.join(); await A.order(1); await A.close(); const C = await b.open('seed=4242'); C.ls().setItem('ps-fmarch:x', 'a march of the link\'s War'); b.state.tight = true;
+  assert.equal(await C.join(), true); assert.deepEqual(b.kept('new:war:s4242'), ['join'], 'the save went in'); assert.deepEqual(b.guest(), {}, 'the keys did not'); assert.equal(C.ls().getItem(ME), C.live.key); assert.equal(C.ls().getItem('ps-fmarch:x'), 'a march of the link\'s War');
+  assert.equal(await C.order(5), true, 'signed with the key it has in memory'); await C.turns(); assert.equal(await C.order(6), true); assert.deepEqual(b.kept('new:war:s4242'), ['join', 5, 6]);
+});
+
+test('a room\'s page (an online match) keeps the page keys it has, however often a War is saved in another tab, and that War goes on', async () => {
+  const b = browser(), R = await b.open('room=ABCD2345', { room: 'ABCD2345' }); assert.equal(await R.join(), true); R.ls().setItem('ps-fmarch:x', 'a march of the match'); const its = { ...R.ls() }; assert.equal(its[ME], R.live.key); assert.equal(b.items.has(ME), false, 'nothing of it in the browser\'s storage');
+  const A = await b.open(); await A.join(); await A.order(1); await A.turns(2); assert.deepEqual({ ...R.ls() }, its); assert.equal(await R.order(2), true); assert.deepEqual(R.SAVER.state(), { on: false, why: 'online', inputs: 2 });
+  assert.equal(await R.look(), R); await A.byItself(2); assert.deepEqual({ ...R.ls() }, its); await R.close(); await A.close(); await goesOn(b, [1, 2]);
 });
 
 test('the first order comes in the very moment the page wakes: it takes the place all the same', async () => {
