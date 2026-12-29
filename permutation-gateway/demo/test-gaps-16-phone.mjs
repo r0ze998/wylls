@@ -19,7 +19,8 @@
 //      hits it (verify-pr345 B1: the plate dropped from the clamp's foot left notices behind it).
 //   M  Q-LPP-2 = b: the March card lists (behind one folded row, Q-LP36-1 a) every flag castle the player does not hold (the own nation's castle too while a
 //      rival holds it — Q-LP33-1) with "March here" (≥ 44 px, tappable); a tap opens the order with THAT castle's tile as
-//      its destination (verify-pr345 B3: the row no longer set the destination, 0/10 marches went to the castle).
+//      its destination (verify-pr345 B3: the row no longer set the destination, 0/10 marches went to the castle). The own
+//      castle taken back: it stands first, "Your own flag castle: reinforce it", and its tap leads there too.
 import { chromium } from 'playwright-core';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
@@ -63,8 +64,8 @@ const page = lang => shell.replace(/<html lang="[^"]*"/, `<html lang="${lang}"`)
   .replace('<div id="panel-body"></div>', `<div id="panel-body">${PLATE}</div>`)
   .replace('</body>', `<script type="module" src="${BOOT}"></script></body>`);
 const boot = `
-globalThis.__tg16 = { dest: [], ready: false };
 const REC = ${JSON.stringify(REC)};
+globalThis.__tg16 = { dest: [], ready: false, rec: REC };
 globalThis.__wyllsDemo = { world: async () => ({ goal: () => REC, records: () => [] }), section: { get: () => null, set: () => {} } };
 document.addEventListener('click', e => { const b = e.target.closest?.('[data-act="dest-quick"]'); if (b && b.hidden) globalThis.__tg16.dest.push({ p: b.dataset.p, q: b.dataset.q, tile: b.dataset.tile }); }, true);
 const { startPhoneLayout } = await import('${SRC}permutation-gateway/demo/src/phonelayout.mjs');
@@ -229,8 +230,19 @@ try {
       check(rows.every(r => r.h >= 44 && r.host === 'H7'), `${tag} each "March here" ≥ 44 px, for the host of the card (${rows.map(r => r.h)})`);
       check(rows.length > 0 && rows[0].before, `${tag} the castle list stands above the card's "pick from the chart" foot`);
       // tap the row of the own nation's castle (held by the rival Cinder): the order opens with that tile as destination
-      for (const n of [0, 3]) {
-        const c = castles.find(k => k.nation === n), sel = `.hand-pop [data-dpl-castle="${n}"]`;
+      for (const n of [0, 3, 'own']) {
+        // (then that castle taken back: the list — read every 1.5 s, drawn when something on the page changes, as the game's
+        //  countdown does every second — names it as the player's own and has it first)
+        if (n === 'own') {
+          await p.evaluate(player => { globalThis.__tg16.rec.castles[0].holder = player; }, REC.player);
+          let own = null;
+          for (let i = 0; i < 20 && own?.name !== TEXT[lang].castleOwn; i++) {
+            await p.evaluate(i => { document.querySelector('.hand-pop p').textContent = `Where to march? (${i})`; }, i); await p.waitForTimeout(400);
+            own = await p.evaluate(() => { const li = document.querySelector('.hand-pop .dpl-castles li'); return li && { nation: li.dataset.castle, name: li.querySelector('span').textContent, h: Math.round(li.querySelector('button').getBoundingClientRect().height), fold: document.querySelector('.hand-pop .dpl-castles .dpl-fold span').textContent }; });
+          }
+          check(own?.nation === '0' && own.name === TEXT[lang].castleOwn && own.h >= 44 && own.fold === TEXT[lang].castlesFold(NOT_HELD.length), `${tag} the own castle taken back: first in the list, "${TEXT[lang].castleOwn}", ≥ 44 px (${JSON.stringify(own)})`);
+        }
+        const c = castles.find(k => k.nation === (n === 'own' ? 0 : n)), sel = `.hand-pop [data-dpl-castle="${c.nation}"]`;
         await p.locator(sel).scrollIntoViewIfNeeded();
         const hit = await p.evaluate(s => { const b = document.querySelector(s), r = b.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && b.contains(e); }, sel);
         check(hit, `${tag} castle ${n}'s "March here" answers a tap at its centre`);
