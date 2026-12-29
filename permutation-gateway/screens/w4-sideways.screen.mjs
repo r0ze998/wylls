@@ -4,8 +4,8 @@
 // This page says that it is of a test network, so the note "this world is a test trial" (devnetnotice.mjs) stands on the card. join-readable.screen.mjs opens
 // a world without that note: it called the start whole in windows where a visitor of World 4 saw not a letter of it.
 //   1  The card as it opens: the note, the six names, the chosen nation's line and the start, each of them whole, before a nation is chosen and after.
-//   2  What is said of a chosen recovery file, whole and with its keys, as it is drawn. A wrong file is really chosen; the other answers are put where the page
-//      keeps them (its module is served with one line more), so that no right file is made or read here, and no key.
+//   2  What is said of a chosen recovery file, whole and with its keys, as it is drawn, its longest form too: a file saved under another address. A wrong file is
+//      really chosen; the other answers are put where the page keeps them (its module is served with one line more), so that no right file is made or read here, and no key.
 // Muted; nothing leaves this machine.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,7 +18,7 @@ const SHOTS = process.env.W4_SHOTS ?? null, SAFARI = process.env.W4_SAFARI === '
 /** Windows of a phone held sideways, most of them with the browser's bars. (653 x 280 and 800 x 304 have no room for the note and the whole start.) */
 const CARD = [[844, 390], [844, 340], [852, 343], [873, 337], [812, 375], [812, 331], [760, 331], [800, 360], [667, 331], [740, 360], [740, 304], [640, 360], [568, 320]];
 const FILE = [[844, 390], [844, 340], [896, 414], [915, 412], [812, 331], [667, 375], [740, 360], [640, 360], [568, 320], [390, 844]];
-const ANSWERS = { village: { p: 2, q: 1, site: 0, tier: 1, faction: 2 }, 'nobody home': null };
+const HOME = { p: 2, q: 1, site: 0, tier: 1, faction: 2 }, ANSWERS = { village: { home: HOME }, 'nobody home': { home: null }, 'another address': { home: HOME, page: 'https://wylls-world4.example.org' } };
 
 let browser, srv;
 before(async () => { srv = await startW4({ turn: 31 }); browser = await (SAFARI ? webkit : chromium).launch(muted({ headless: true })); if (SHOTS) mkdirSync(SHOTS, { recursive: true }); });
@@ -73,9 +73,9 @@ for (const lang of ['ja', 'en']) {
         const size = `${width}x${height}`; await page.evaluate(() => globalThis.w4Answer(null)); await page.setViewportSize({ width, height }); await page.waitForTimeout(300);
         const picked = page.waitForEvent('filechooser'); await page.locator('[data-recovery="way"] button').tap(); await (await picked).setFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('no recovery file') });
         await page.locator('[data-recovery="panel"] [data-recovery-code="RecoveryNotFile"]').waitFor(); await look(size, 'no such file');
-        for (const [name, home] of Object.entries(ANSWERS)) {
+        for (const [name, what] of Object.entries(ANSWERS)) {
           await page.evaluate(() => { globalThis.w4Answer({ busy: true }); }); await page.waitForTimeout(100);
-          await page.evaluate(home => globalThis.w4Answer({ village: 'x'.repeat(40), pair: null, was: null, here: false, page: null, nation: 2, home }), home); await look(size, name);
+          await page.evaluate(what => globalThis.w4Answer({ village: 'x'.repeat(40), pair: null, was: null, here: false, page: null, nation: 2, ...what }), what); await look(size, name);
         }
       }
     } finally { await ctx.close(); }

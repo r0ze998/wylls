@@ -54,6 +54,11 @@
   .panel[data-kind="nation"] [data-recovery="panel"] > .nc-early:nth-last-child(2) { grid-column: 1; align-self: center; }
   .panel[data-kind="nation"] [data-recovery="panel"] > .actions { grid-column: 2; align-self: center; }
 }
+/* (…and in the lowest of these windows, 568 x 320, its first line, whose village it is, was half under the title: less space between the lines) */
+@media (max-width: 759px) and (orientation: landscape) and (max-height: 339px) {
+  .panel[data-kind="nation"] [data-recovery="panel"] { row-gap: 1px; }
+  .panel[data-kind="nation"] [data-recovery="panel"] > .callout { padding-block: 1px; }
+}
 /* (it is scrolled to: the banners pass under the sheet's title. They stand over it for the start line of a player with a wallet, which is not there now) */
 @media (max-width: 759px) and (orientation: landscape) and (max-height: 500px) { .panel[data-kind="nation"] .nations:has([data-recovery="panel"]) .banners { z-index: 2; } }
 /* the More sheet's foot (an "About" line, as a site footer): the sheet's own section rule stands above it (frontier.css) */
