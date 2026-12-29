@@ -53,13 +53,21 @@ export function createPaths({ live, seat, posted }) {
   const risky = risk => { const going = risk.filter(x => Number.isInteger(x.arrive)).sort((a, b) => a.arrive - b.arrive), near = risk.filter(x => !Number.isInteger(x.arrive)).sort((a, b) => b.troops - a.troops);
     return [...going.slice(0, 2), ...near.slice(0, 1)].map(x => ({ nation: x.nation, troops: x.troops, ...(Number.isInteger(x.arrive) ? { arriveTurn: T(x.arrive) } : {}) })); };
 
+  /**
+   * (r0ze 2026-12-29, the War's `holdBells`) The last technology needed only announces the win: the nation then has to hold its own flag castle for
+   * `holdTurns` turns in a row. `announced`: every nation that has, the turns it has held since, and the turn it wins at as long as nobody takes the
+   * castle (`winTurn`; null while another nation holds it: the count is gone). Nothing in a world where the technologies win at once.
+   */
+  const scienceHold = ({ rules, announced = [] }) => (rules.holdBells > 0
+    ? { holdTurns: rules.holdBells, announced: announced.map(x => ({ nation: x.nation, heldTurns: x.held, winTurn: x.winAt === null ? null : T(x.winAt) })) } : {});
+
   function paths(s) {
     const g = s.goal, e = g.economy, x = g.exploration, road = e?.roads?.find(r => r.own) ?? null, stops = x?.legs ?? [], found = g.mapChanges?.finds ?? [];
     // (`arriveBy`: an army that arrives later cannot hold the place long enough before the last turn; a castle is held from the turn of the arrival, the marker from the turn after it)
     const last = g.war.rules.matchBells;
     return {
       territory: { need: g.need, holdTurns: g.rules.holdBells, ...countsFrom(g.rules), arriveBy: last - g.rules.holdBells, heldLong: NATIONS.map(n => g.progress.find(p => p.nation === n)?.capturedLong ?? 0) },
-      ...(g.science ? { science: { need: g.science.rules.need, techs: g.science.techs.map(t => ({ tech: t.id, name: t.key, cost: t.cost, given: t.pledged, known: t.known, knownBy: [...t.knownBy] })) } } : {}),
+      ...(g.science ? { science: { need: g.science.rules.need, ...scienceHold(g.science), techs: g.science.techs.map(t => ({ tech: t.id, name: t.key, cost: t.cost, given: t.pledged, known: t.known, knownBy: [...t.knownBy] })) } } : {}),
       ...(e ? { economy: { need: named(e.rules.cost), delivered: named(e.delivered), lack: named(e.lack), load: e.rules.capacity, onRoad: e.onRoad, onRoadMax: e.rules.maxOnRoad,
         roadTurns: road?.turns ?? null, blocked: (road?.blocked ?? []).map(b => ({ nation: b.nation, troops: b.troops, p: b.p, q: b.q, tile: b.tile })), ...(road && !road.blocked.length ? { risk: risky(road.risk ?? []) } : {}) } } : {}),
       ...(x ? { exploration: { marker: at(x.marker), holdTurns: x.rules.holdBells, ...countsFrom(x.rules), arriveBy: last - x.rules.holdBells - 1, minTroops: x.rules.minTroops, holder: x.holder, heldTurns: x.held, ...(x.marker ? { standing: standing(x.marker, s) } : {}),
