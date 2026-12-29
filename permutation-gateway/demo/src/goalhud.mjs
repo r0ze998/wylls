@@ -2937,7 +2937,8 @@ export function outlookDigest(g, t = T()) {
   const next = open.length ? [...open].sort((a, b) => a.left - b.left || a.id - b.id)[0] : null;
   return {
     // (fix-rwp, Q-RWP-5 (a): no "next tech" — so no Contribute in "While you wait" — once the player has the techs it needs)
-    science: sm && !m.result ? { started: sm.started, village: sm.village, perHour: sm.perHour, known: sm.known, need: sm.need, next: next && !inRoom() && !(sm.known >= sm.need) ? { id: next.id, name: t.tech[next.id] ?? next.key, left: next.left, ...(announces(sm) ? { warn: announceWords(sm, t), give: t.war.sci.give(next.left) } : {}) } : null } : null,
+    // (`by`: in the War, the last turn on which an announcement still leaves the turns the castle is held)
+    science: sm && !m.result ? { started: sm.started, village: sm.village, perHour: sm.perHour, known: sm.known, need: sm.need, ...(sm.hold ? { hold: sm.hold, by: sm.tooLate ? null : lastTurnOf(g) - sm.hold } : {}), next: next && !inRoom() && !(sm.known >= sm.need) ? { id: next.id, name: t.tech[next.id] ?? next.key, left: next.left, ...(announces(sm) ? { warn: announceWords(sm, t), give: t.war.sci.give(next.left) } : {}) } : null } : null,
     economy: em ? { caravan: !m.result && em.started && em.share < 1 && em.load > 0 && em.onRoad < em.max && !em.blocked.length } : null,
   };
 }

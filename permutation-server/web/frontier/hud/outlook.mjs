@@ -93,13 +93,14 @@ export function idleUses(m, digest = null, { idle = [], out = null, noTile = () 
 
 /**
  * The science outlook from the goal digest: `{village, perTurn, next: {id, name, left, secs}}` or null (no science path, not started). Pure.
- * (`next.warn`, `next.give`: the goal card's own words when the next tech announces the win — what ends, what comes, and the button that says so.)
+ * (`next.warn`, `next.give`: the goal card's own words when the next tech announces the win — what ends, what comes, and the button that says so. `hold`: the
+ * War, where science wins only by an announcement and a hold after it; `by` the last turn on which announcing can still win, null once that is over.)
  */
 export function scienceOutlook(digest) {
   const s = digest?.science;
   if (!s || !s.started || !s.next) return null;
   const perHour = Number(s.perHour ?? 0), village = Number(s.village ?? 0), left = Number(s.next.left ?? 0);
-  return { village, perHour, perTurn: (perHour * BELL_SECS) / 3600, next: { id: Number.isInteger(s.next.id) ? s.next.id : null, name: s.next.name ?? null, left, secs: secsTo(village, perHour, left), ...(s.next.warn ? { warn: String(s.next.warn), give: s.next.give ?? null } : {}) } };
+  return { village, perHour, perTurn: (perHour * BELL_SECS) / 3600, ...(s.hold > 0 ? { hold: s.hold, by: s.by ?? null } : {}), next: { id: Number.isInteger(s.next.id) ? s.next.id : null, name: s.next.name ?? null, left, secs: secsTo(village, perHour, left), ...(s.next.warn ? { warn: String(s.next.warn), give: s.next.give ?? null } : {}) } };
 }
 
 const combat = r => r && r.unit !== SCOUT && r.unit !== SETTLER;
@@ -250,8 +251,10 @@ function lineOf(x) {
   if (x.kind === 'science') {
     const n = x.next;
     const when = n.secs === 0 ? L`いま覚えられます（「差し出す」を1回）` : x.turn === null ? L`今の産出では届きません` : L`ターン ${fmtNum(x.turn)} ごろに届きます`;
-    const line = L`科学：村に ${fmtNum(x.village)}（1ターン +${one(x.perTurn)}）。次の技術（${n.name ?? ''}、あと ${fmtNum(n.left)}）は${when}。科学はひとりでに増え、待っても損はしません。`;
-    return n.warn ? `${line}${lang() === 'ja' ? '' : ' '}${n.warn}` : line;
+    // ("waiting loses nothing" is the owner's Q-LP44-2 (c), of a game without an end: in the War an announcement comes too late one day, so it says until when)
+    const line = x.hold > 0 ? L`科学：村に ${fmtNum(x.village)}（1ターン +${one(x.perTurn)}）。次の技術（${n.name ?? ''}、あと ${fmtNum(n.left)}）は${when}。科学はひとりでに増えます。`
+      : L`科学：村に ${fmtNum(x.village)}（1ターン +${one(x.perTurn)}）。次の技術（${n.name ?? ''}、あと ${fmtNum(n.left)}）は${when}。科学はひとりでに増え、待っても損はしません。`;
+    return [line, x.hold > 0 && x.by !== null ? L`科学で勝つには、ターン ${fmtNum(x.by)} までに発表します。` : '', n.warn ?? ''].filter(Boolean).join(lang() === 'ja' ? '' : ' ');
   }
   return '';
 }

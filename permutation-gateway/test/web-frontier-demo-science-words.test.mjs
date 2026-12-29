@@ -145,6 +145,26 @@ test('one tech short: the warning stands right above the techs, and the button t
   const early = await quick(); early.turn(); assert.deepEqual(marked(sci('en', early.g()), 'data-dg-sci-next'), []);
 });
 
+test('"While you wait": science grows by itself — and, in the War, until which turn announcing it can still win; the world counts by the same turn, and the older demo\'s line is as it was', async () => {
+  const w = await quick(); await w.research(g => g.science.known[0] === 2); const g = w.g(), at = T => ({ ...g, turn: g.posted + T, war: { ...g.war, left: 75 - T, T } });
+  const line = (l, x) => on(l, x, () => outlookLine({ kind: 'science', turn: null, ...scienceOutlook(G.outlookDigest(x, G.TEXT[l])) })).replace(/[\u2060\u00a0]/g, m => (m === '\u00a0' ? ' ' : ''));
+  const grows = { en: 'Science grows on its own.', ja: '科学はひとりでに増えます。' }, by = { en: ' To win by science, announce by turn 65.', ja: '科学で勝つには、ターン 65 までに発表します。' };
+  for (const l of LANGS) {
+    for (const T of [g.turn - g.posted, 40, 65]) assert.ok(line(l, at(T)).includes(`${grows[l]}${by[l]}`), `turn ${T}: ${line(l, at(T))}`);
+    // from turn 66 on it is too late: no turn is named any more, and the words of the announcement that follow say so themselves
+    for (const T of [66, 75]) { const s = line(l, at(T)); assert.ok(s.includes(grows[l]), s); assert.doesNotMatch(s, l === 'en' ? /announce by turn/ : /までに発表/); assert.match(s, l === 'en' ? /the war ends before/ : /守る前に戦争が終わります/); }
+    assert.doesNotMatch(line(l, g), /nothing is lost|待っても/, 'waiting too long loses it here');
+  }
+  // two techs short nothing follows it: the line ends with the turn
+  const early = (await quick()).turn().g(); for (const l of LANGS) assert.ok(line(l, early).endsWith(by[l].trim()), line(l, early));
+  // the world itself: announced on turn 65 and held, it wins on the war's last turn; on turn 66 it does not
+  const ends = await Promise.all([65, 66].map(async T => { const x = await quick(); await x.research(r => r.science.known[0] === 2); x.until(r => r.turn - r.posted === T && r.science.village >= 5); await x.give(); assert.equal(x.row(0)?.at - x.g().posted, T); x.until(r => !!r.result, 14); return x.g(); }));
+  assert.deepEqual(ends.map(r => [r.result.state, r.result.timeout === true, r.result.bell - r.posted]), [['won', false, 75], [ends[1].result.state, true, 75]]);
+  // the older demo has no last turn to announce by: the owner's sentence stays
+  const old = await world(false); old.until(r => r.science.start !== null && r.science.start !== undefined && r.science.village > 0); const r = old.g(); setTurnTerms(false);
+  for (const [l, s] of [['en', 'Science grows on its own; nothing is lost by waiting.'], ['ja', '科学はひとりでに増え、待っても損はしません。']]) { setLang(l); setMatch(null); assert.ok(outlookLine({ kind: 'science', turn: null, ...scienceOutlook(G.outlookDigest(r, G.TEXT[l])) }).endsWith(s), l); }
+});
+
 test('announced, lost, taken back, held: the count stands in the card\'s head, the castle\'s guard beside it, and each change is a notice', async () => {
   const w = await quick(); await w.research(g => g.science.announced.some(x => x.nation === 0));
   let g = w.g(), a = w.row(0); const T = b => b - g.posted;
