@@ -131,8 +131,9 @@ await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visibl
 const WAR = await page.evaluate(() => globalThis.__wyllsDemo.war === true);
 say(WAR ? `the War, seed ${opt.seed}: the third tech announces, the castle is held after it` : 'the classic demo: the third tech wins');
 await noWalletPrompt('the nation picker');
-const preCard = (await page.locator('#demo-goal').innerText().catch(() => '')).replace(/\s+/g, ' ');
-check(JA ? /どれか一つの道/.test(preCard) && (opt.mobile || /科学/.test(preCard)) : /any one path/.test(preCard) && (opt.mobile || /science/.test(preCard)), `the picker's goal card names the paths (a phone: its folded title): "${preCard.slice(0, 160)}"`);
+// (the card stands folded over the picker, on a desktop too since fix-opening: its title is what is read there, the paths are in it once it is opened)
+const flat = s => (s ?? '').replace(/\s+/g, ' '), preCard = flat(await page.locator('#demo-goal').innerText().catch(() => '')), inCard = flat(await page.locator('#demo-goal').textContent().catch(() => ''));
+check(JA ? /どれか一つの道/.test(preCard) && /科学/.test(inCard) : /any one path/.test(preCard) && /science/i.test(inCard), `the picker's goal card names the paths (folded: its title): "${preCard.slice(0, 160)}"`);
 await shot(page, '01-picker');
 await page.locator('[data-act="pick-faction"]').nth(Number(opt.nation)).click();
 await page.locator('[data-stable="join-go"]:not([disabled])').first().click({ timeout: 30_000 });
@@ -178,7 +179,9 @@ while (!result && Date.now() < deadline) {
       const put = await page.evaluate(async n => { const w = await globalThis.__wyllsDemo.world(), c = w.goal().castles.find(x => x.nation === n); return w.testPlay.standHost({ faction: n, troops: 9_000, p: c.p, q: c.q, tile: c.tile }).ok; }, Number(opt.nation));
       say(`  announced on turn ${announced.turn}; the test's hand puts 9,000 troops on the castle: ${put}`);
       await shot(page, '05-announced');
-      await wait(1); await sleep(1_500);
+      // (an idle nation's castle is another's by then: the page counts once the world says that it is the player's again, and hears of it at its next look)
+      for (let i = 0; i < 4; i++) { await wait(1); if ((await W()).g.castles.find(c => c.nation === Number(opt.nation)).holder === Number(opt.nation)) break; }
+      await sleep(4_000);
       count = await page.evaluate(() => ({ head: document.querySelector('#demo-goal [data-dg-hold]')?.textContent ?? null, line: document.querySelector('#demo-goal [data-dg-sci-own]')?.textContent ?? null, next: document.getElementById('war-next')?.textContent ?? null }));
       await shot(page, '06-held');
     }
@@ -223,7 +226,8 @@ check(want.test(txt) && (byRank || txt.includes((JA ? '勝った道：' : 'Win p
 check(byRank || await box.getAttribute('data-path') === wantPaths.join('+'), `data-path="${await box.getAttribute('data-path')}"`);
 check(!/season|シーズン/i.test(txt), 'the result screen never says "season"');
 await shot(page, '07-result');
-await page.locator('#demo-result [data-demo-reset="now"]').click();
+// (the War's result offers two: the same war once more, and a new one)
+await page.locator(WAR ? '#demo-result [data-war-new="1"]' : '#demo-result [data-demo-reset="now"]').click();
 await page.waitForEvent('load', { timeout: 30_000 }).catch(() => {});
 await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 }).then(() => check(true, 'Play again: the nation picker again'), () => check(false, 'Play again: the nation picker again'));
 const again = await W();
