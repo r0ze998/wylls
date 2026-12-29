@@ -173,7 +173,8 @@ export const uprightPhone = view => view.w < 760 && view.h >= view.w;
  * top-row home — it hopped to the bottom-left corner and back twice at every turn (4 moves in 0.8 s). While it swings the
  * dial counts by its box as last seen at rest; every other piece (and a dial never seen at rest) by its client box, as before.
  * (lane 7, 2026-12-30: `swings`, not the class: the page leaves `toll` on the dial after the swing — app.mjs ringToll —, so
- * from the first turn on the box at rest was never read again, also not in a window of another size)
+ * from the first turn on the box at rest was never read again, also not in a window of another size. And that box counts in its
+ * own window only (`at`): a phone turned while the dial swung had "Relations" half under the dial for the rest of the swing)
  */
 const restBox = new WeakMap(), SLIDES = '.toast,.mile-banner';
 const runs = (e, ...names) => e?.getAnimations?.().some(a => names.includes(a.animationName) && a.playState !== 'finished');
@@ -187,8 +188,9 @@ export function hudBox(e) {
     return { l: b.l - dx, t: b.t - y, r: b.r - dx, b: b.b - y };
   }
   if (!e.matches?.('.dial')) return b;
-  if (!swings(e)) { restBox.set(e, b); return b; }
-  return restBox.get(e) ?? b;
+  const at = `${globalThis.innerWidth}x${globalThis.innerHeight}`, rest = restBox.get(e);
+  if (swings(e)) return rest?.at === at ? rest.b : b;
+  restBox.set(e, { at, b }); return b;
 }
 /**
  * (lane 7, 2026-12-30) Whether a HUD piece stands on the screen now, for a slot finder: `hudSeen(document)(e)`. A milestone's

@@ -548,6 +548,21 @@ test('the page leaves the class on the dial after the swing: its box is read ane
   assert.deepEqual(hudBox(dial), ltrb(narrow), 'the next swing: the new box at rest');
 });
 
+test('the window turned or resized while the dial swings: its box at rest is the old window\'s and counts no more', () => {
+  // (the check of 2026-12-30: a phone turned from 390x844 to 844x390 within the swing had "Relations" half under the dial until the swing was over, 1.5 s; 0 ms with this)
+  const dial = dialAt(), sideways = { left: 368, top: 1, right: 477, bottom: 110 }, was = [globalThis.innerWidth, globalThis.innerHeight];
+  try {
+    [globalThis.innerWidth, globalThis.innerHeight] = [390, 844];
+    assert.deepEqual(hudBox(dial), ltrb(STILL));
+    Object.assign(dial, { rect: SWUNG, toll: true, runs: SWINGS });
+    assert.deepEqual(hudBox(dial), ltrb(STILL), 'the same window: its box at rest, as before');
+    dial.rect = sideways;
+    for (const size of [[844, 390], [390, 390], [844, 844]]) { [globalThis.innerWidth, globalThis.innerHeight] = size; assert.deepEqual(hudBox(dial), ltrb(sideways), `${size.join('x')}: where it is seen now`); }
+    [globalThis.innerWidth, globalThis.innerHeight] = [390, 844];
+    assert.deepEqual(hudBox(dial), ltrb(STILL), 'turned back within the same swing: the box at rest is this window\'s again');
+  } finally { [globalThis.innerWidth, globalThis.innerHeight] = was; }
+});
+
 test('the AI seat\'s pill stands around "Relations" and makes room for it: it never pushes the button away', () => {
   // (seatbridge.mjs places #wylls-seat at the right end of Relations and looks again every half second. When the label grew to
   //  "Relations · 1 fighting you", 1280x800 EN, the pill still stood on the button's new end: Relations went (349,67) → (349,598)
