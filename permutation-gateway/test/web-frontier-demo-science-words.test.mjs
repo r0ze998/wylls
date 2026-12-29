@@ -378,6 +378,22 @@ test('「あと7ターン」 stays in one piece on a narrow line: a span round i
   assert.match(CSS, /#demo-goal \.dg-keep\{white-space:nowrap\}/); assert.match(CSS, /#demo-goal :is\(\.dg-sci-alarm>span,header \.dg-hold,\.dg-war \.wf-lv\)\{word-break:keep-all;overflow-wrap:anywhere\}/);
 });
 
+test('whose guard is not idle (guardPost): the own flag castle, held, once the next tech announces in time or the announcement stands; the page is told', async () => {
+  const w = await quick(), seat = N.seatOf(w.g(), 0), post = (x = {}) => on('en', { ...w.g(), ...x }, () => G.guardPost({ ...w.g(), ...x }));
+  const known = n => ({ science: { ...w.g().science, known: w.g().science.known.map((k, i) => (i === 0 ? n : k)), announced: [] } }), held = by => ({ castles: w.g().castles.map(c => (c.nation === 0 ? { ...c, holder: by } : c)) }), at = T => ({ turn: w.g().posted + T, war: { ...w.g().war, left: 75 - T, T } });
+  assert.deepEqual([0, 1, 2].map(n => post(known(n))), [null, null, seat]);
+  assert.deepEqual([post({ ...known(2), ...held(3) }), post({ ...known(2), result: { state: 'lost', bell: 1, nations: [4], paths: [] } }), G.guardPost(null)], [null, null, null], 'another nation has it; the war is over; no record');
+  // an announcement on turn 65 is the last that leaves ten turns
+  assert.deepEqual([65, 66].map(T => post({ ...known(2), ...at(T) })), [seat, null]);
+  // the older demo wins with the third tech itself: no castle decides it
+  const old = await world(false); old.until(g => g.turn > 0 && !!g.science); const g1 = old.g(); assert.equal(G.guardPost({ ...g1, science: { ...g1.science, known: g1.science.known.map(() => 2) } }), null);
+  // announced: until the end, also when the war is over first (the turns held count in the final ranking); lost: nobody guards it
+  await w.research(g => g.science.announced.some(x => x.nation === 0)); w.turn(); assert.deepEqual([post(), post(at(74)), post(held(3))], [seat, seat, null]);
+  // on the page: the goal card tells it, turn by turn
+  const FS = { ui: {}, holdings: [], sample: { demo: {} }, provinces: new Map() }; setLang('en'); setTurnTerms(true); const p = await page(w.live, FS);
+  try { assert.deepEqual(FS.demoGuard, seat); w.stand(0, 3, 9_000); await p.look(); assert.equal(FS.demoGuard, null); } finally { p.done(); }
+});
+
 test('a phone shows one line: the first letters of each notice carry the news', async () => {
   const w = await world(true, { seed: 10 }), seen = {};
   w.until(g => { for (const l of LANGS) if (w.prev) for (const x of alerts(l, w.prev, structuredClone(g))) if (/^sci/.test(x.kind)) (seen[x.kind] ??= {})[l] ??= x; return !!g.result; }, 80);
@@ -506,8 +522,10 @@ test('the button, announced: guard the castle with a host that is there in time,
   // one there, one at home: the one at home goes, and "ready" speaks of it too
   xs = steps(g, { advice: advice(g, ['8', '7']), hosts: [there, home], atCastle: ['8'], arrive: near, items });
   assert.deepEqual([xs[0].open.data.host, xs.find(s => s.sub === 'idle').open.data.host], ['7', '7']);
-  // … and without an announcement of the player's, a host in the castle is a host like any other
+  // … and without an announcement of the player's, a host in the castle is a host like any other — but for the turns when the next tech announces
   const before = { ...g, science: { ...g.science, announced: [] } }; assert.equal(steps(before, { advice: advice(before, ['8']), hosts: [], atCastle: [], items })[0].open.data.host, '8');
+  xs = steps(before, { advice: advice(before, ['8']), hosts: [there], atCastle: ['8'], items, guide }); assert.ok(!xs.some(s => s.open.data?.host === '8' || s.kind === 'guide' || s.sub === 'guard'), JSON.stringify(xs.map(s => s.id)));
+  xs = steps(before, { advice: advice(before, ['8', '7']), hosts: [there, home], atCastle: ['8'], items }); assert.equal(xs.find(s => s.sub === 'idle').open.data.host, '7');
   // the castle lost
   w.stand(0, 3, 9_000); g = w.g();
   xs = steps(g, { advice: advice(g, ['7']), hosts: [home], atCastle: [], arrive: near }); assert.deepEqual([xs[0].id, xs[0].label.en, xs[0].label.ja, xs[0].open.dest], ['guard:lost', 'Take your flag castle back', '旗の城を取り返す', seat]);

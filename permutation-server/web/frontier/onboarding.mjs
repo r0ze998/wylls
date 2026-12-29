@@ -53,6 +53,15 @@ export function demoEnded(FS) {
   return s === 'won' || s === 'lost' ? s : null;
 }
 /**
+ * (2026-12-30) Whether the viewer's host `r` stands guard for a win by science: on its own flag castle, while the walletless demo's goal card says that
+ * this castle decides it (`FS.demoGuard` {p, q, tile}: demo/src/goalhud.mjs guardPost). The to-do list, the waiting panel and the guide do not call such
+ * a host idle: they sent it to other castles, and the count was gone. Only the advice: its own march button stays. False outside the demo.
+ */
+export function standsGuard(FS, r) {
+  const c = FS?.sample?.demo ? FS.demoGuard : null;
+  return !!c && !!r && r.p === c.p && r.q === c.q && r.tile === c.tile;
+}
+/**
  * Whether the viewer's nation holds a flag castle of another nation now (its tile's arrival-control owner): the world
  * record's own `holder` of the castle where it says one (verify-pr327: the page stops reading a castle's province once no
  * host of the viewer's is left there, so a castle lost in the clash that killed the last of them stayed "held" in the

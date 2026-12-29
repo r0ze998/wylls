@@ -9,7 +9,7 @@
 import { html, raw } from '../../util.mjs';
 import { L, Lh, fmtNum } from '../../lang.mjs';
 import { PIPELINE_TEXT, errorText } from '../fi18n.mjs';
-import { STEPS, onboardingState, factsOf, reportOffer, overflowProvinces, demoEnded } from '../onboarding.mjs';
+import { STEPS, onboardingState, factsOf, reportOffer, overflowProvinces, demoEnded, standsGuard } from '../onboarding.mjs';
 import { timeHtml } from './shell.mjs';
 import { guideLevel, guideTarget, goText, castleNewHost } from '../hud/guide.mjs';
 import { sealLine } from '../hud/glossary.mjs';
@@ -211,7 +211,8 @@ export function marchObjective(FS) {
   const bell = FS.nowBell ?? 0, h = activeHolding(FS);
   // (workstream 07, workstream 16's review: hosts not known while the village's province is unread — not "train some")
   if (homeProvinceUnread(FS, h)) return { act: 'guide-open', data: {}, label: L`記録を読み込んでいます…` };
-  const rows = hostRows(FS).filter(r => r.unit !== SCOUT && r.unit !== SETTLER);
+  // (2026-12-30: never a host that guards the own flag castle for a win by science; with nobody else, the troops' card: more of them)
+  const rows = hostRows(FS).filter(r => r.unit !== SCOUT && r.unit !== SETTLER && !standsGuard(FS, r));
   const ready = rows.find(r => r.state === 1 && !r.pending && !r.inTransit && r.readyBell <= bell && r.stamina >= DEPART_STAMINA
     && !actionBlocks('Depart', { holding: h, citizen: FS.citizen, province: r.province, now: FS.chain?.now?.() ?? 0, nowBell: bell, host: r }).length);
   if (ready) return { act: 'compose', data: { host: String(ready.id), stay: 'map' }, label: L`移動する土地を選ぶ` };

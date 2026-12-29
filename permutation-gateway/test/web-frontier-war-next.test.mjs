@@ -299,6 +299,9 @@ test('page: the chunk is fetched only in the war, lazily (a dynamic import after
   assert.match(pa, /^import \{ ownHosts as warHosts \} from '\.\.\/\.\.\/\.\.\/permutation-server\/web\/frontier\/hud\/subject\.mjs';$/m);
   assert.match(pa, /^import \{ arrivalsOf as warArrivals \} from '\.\/marchtime\.mjs';$/m);
   assert.match(src('../demo/src/nextbtn.mjs'), /return \{ advice: adviceNow, hosts, atCastle, there, coming, arrive: deps\.arrive \?\? null, guideKind,/);
+  // (2026-12-30: … and from the turn on which the next tech announces, whose guard is not idle: the goal card's own answer, FS.demoGuard)
+  assert.match(src('../demo/src/nextbtn.mjs'), /const post = c \?\? fs\?\.demoGuard \?\? null;/); assert.match(src('../demo/src/nextbtn.mjs'), /hosts = \(said\.length \|\| post\) && fs && deps\.hosts \? deps\.hosts\(fs\) : \[\];/);
+  assert.match(src('../demo/src/nextbtn.mjs'), /const atCastle = post \? hosts\.filter\(h => h\.p === post\.p && h\.q === post\.q && h\.tile === post\.tile\)\.map\(h => String\(h\.id\)\) : \[\];/);
   assert.match(src('../demo/src/nextbtn.mjs'), /const coming = !!c && \(fs\?\.marches \?\? \[\]\)\.some\(m => m\.dest\?\.p === c\.p && m\.dest\.q === c\.q && m\.dest\.tile === c\.tile\);/);
   assert.match(src('../demo/src/nextbtn.mjs'), /try \{ there = c && fs && deps\.guard \? deps\.guard\(fs, g\) : null; \} catch \{ there = null; \}/);
   assert.match(src('../demo/src/nextbtn.mjs'), /act\(o\.act, o\.data\);\n[^\n]*\n\s*if \(o\.dest\) \{ if \(String\(FS\(\)\?\.compose\?\.host\?\.id\) === o\.data\.host\) act\('dest-quick', o\.dest\); \}/);

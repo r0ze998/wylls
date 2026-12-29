@@ -213,7 +213,7 @@ export function waitLine(a, passed = null) {
  *   draftHost   the host of the march being written (FS.compose), or null
  *   counter     the nation the goal card's "against …" button can buy a council vote against now, or null
  *   hosts       while a win by science stands announced: the player's own hosts `[{id, p, q, tile, unit, troops}]` (hud/subject.mjs ownHosts)
- *   atCastle    … and while the announcement is the player's: those of them on its own flag castle (their ids)
+ *   atCastle    … and while the announcement is the player's, or the next tech announces (goalhud.mjs guardPost): those of them on its own flag castle (their ids)
  *   there       … the troops in that castle, as the goal card tells them (goalhud.mjs castleGuard), or null: not read (then those of `atCastle`)
  *   coming      … and whether another of its hosts is on the way there
  *   arrive(h, to)  the turn one of them would arrive at a place if it left now (marchtime.mjs arrivalsOf): Infinity, no march reaches it; null, not told yet
@@ -245,7 +245,7 @@ export function nextSteps(g, page = {}) {
   //  itself, as the guide's "Choose land to march to" does: the strongest host that can leave in hand, the castles and camps near
   //  it by name. The card brings the host's land into view, so no camera is asked for)
   // (r0ze 2026-12-29: … and, while the player's own announcement stands, not one of those that guard its castle)
-  const said = g.science?.announced ?? [], own = said.find(x => x.nation === me) ?? null, guards = new Set(own ? (page.atCastle ?? []).map(String) : []);
+  const said = g.science?.announced ?? [], own = said.find(x => x.nation === me) ?? null, guards = new Set((page.atCastle ?? []).map(String));
   const rows = new Map((page.hosts ?? []).map(h => [String(h.id), h])), troops = id => rows.get(id)?.troops ?? 0;
   const free = !a ? [] : [...new Set([...(a.march.ok && a.march.host !== null ? [String(a.march.host)] : []), ...Object.keys(a.hosts ?? {}).filter(id => a.hosts[id].ok).sort((x, y) => troops(y) - troops(x))])].filter(id => !guards.has(id));
   const lead = free[0] ?? null;
@@ -564,10 +564,10 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
     try { guideKind = guide && deps.guideTarget ? deps.guideTarget(fs)?.kind ?? null : null; } catch { guideKind = null; }
     const against = q('#demo-goal button[data-dg="counter"]:not([disabled])'), hi = Number(fs?.activeHolding);
     const said = g?.science?.announced ?? [], c = said.some(x => x.nation === g.player) ? seatOf(g, g.player) : null;
-    let hosts = [], there = null;
-    try { hosts = said.length && fs && deps.hosts ? deps.hosts(fs) : []; } catch { hosts = []; }
+    const post = c ?? fs?.demoGuard ?? null; let hosts = [], there = null;
+    try { hosts = (said.length || post) && fs && deps.hosts ? deps.hosts(fs) : []; } catch { hosts = []; }
     try { there = c && fs && deps.guard ? deps.guard(fs, g) : null; } catch { there = null; }
-    const atCastle = c ? hosts.filter(h => h.p === c.p && h.q === c.q && h.tile === c.tile).map(h => String(h.id)) : [];
+    const atCastle = post ? hosts.filter(h => h.p === post.p && h.q === post.q && h.tile === post.tile).map(h => String(h.id)) : [];
     const coming = !!c && (fs?.marches ?? []).some(m => m.dest?.p === c.p && m.dest.q === c.q && m.dest.tile === c.tile);
     const h0 = fs?.holdings?.[0], home = h0 && int(h0.p) && int(h0.q) ? { p: h0.p, q: h0.q, ...(int(h0.tile) ? { tile: h0.tile } : {}) } : null;
     return { advice: adviceNow, hosts, atCastle, there, coming, arrive: deps.arrive ?? null, guideKind, draftHost: fs?.compose && !fs.compose.sending && fs.compose.host?.id !== undefined ? String(fs.compose.host.id) : null, counter: against ? Number(against.dataset.n) : null, holding: int(hi) && fs?.holdings?.[hi] ? hi : 0, home, joined, joinReady: shown(go), joinText: shown(go) ? (go.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 40) : '', guide, items, paths, guess: wr?.guess?.() ?? null, secsLeft, name };

@@ -1147,6 +1147,17 @@ export function economyRows(em, t = T(), { busy = false, composing = false, over
 const inRoom = () => Number.isInteger(globalThis.__wyllsOnlineSeat);
 /** (r0ze 2026-12-29) Whether the next tech is the announcement: the War, one tech short. Pure. */
 const announces = sm => sm.hold > 0 && sm.known === sm.need - 1;
+/**
+ * (2026-12-30) The own flag castle `{p, q, tile}` while it decides a win by science: the player's nation holds it, and either its announcement stands or the
+ * next tech announces in time; else null. The page (`FS.demoGuard`, frontier/onboarding.mjs standsGuard) and the golden button do not call a host there idle:
+ * the guide's march order had the only guard in hand, and five foreign castles to choose from. Pure.
+ */
+export function guardPost(g) {
+  const c = (g?.castles ?? []).find(x => x.nation === g.player), hold = c && !g.result ? sciHoldOf(g) : 0;
+  if (!hold || c.holder !== g.player) return null;
+  const own = announcedIn(g).some(a => a.nation === g.player);
+  return own || (announces({ hold, known: g.science.known?.[g.player] ?? 0, need: g.science.rules.need }) && !pastEnd(g, g.turn + hold)) ? { p: c.p, q: c.q, tile: c.tile } : null;
+}
 /** What the player is told BEFORE that tech, at the button that gives it: what ends, what comes, or that it is too late to win by it; '' at any other time. Pure. */
 export function announceWords(sm, t = T()) {
   if (!sm || !announces(sm) || sm.frozen) return '';
@@ -4202,6 +4213,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       if (FS && (FS.demoEnded?.state ?? null) !== (end?.state ?? null)) { FS.demoEnded = end; invalidate?.('all'); }
       // (Q-LP44-1 (a) / Q-LP44-2 (c): the wait panel's outlook reads the science and the caravan from here)
       if (FS) FS.demoOutlook = outlookDigest(last);
+      // (… and the to-do list, the waiting panel, the guide and the golden button: which castle's guards are not idle)
+      if (FS) FS.demoGuard = guardPost(last);
       guards = FS && last ? castleGuards(FS, last) : new Map(); guard = castleGuard(FS, last);
       card.classList.toggle('dg-flash', Date.now() < flashUntil);
       render();
