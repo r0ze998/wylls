@@ -366,6 +366,18 @@ test('whose castle it is, in Japanese: 「自分の」 is never said beside anot
   assert.ok(named.length >= 12, String(named));
 });
 
+test('「あと7ターン」 stays in one piece on a narrow line: a span round it in every line of the card, the text and the attributes as they are', async () => {
+  assert.equal(G.keepTurns('<p title="あと7ターン">城まで、あと7ターン。あと約1,234ターン</p><b>あと 3 ターン</b>'), '<p title="あと7ターン">城まで、<span class="dg-keep">あと7ターン</span>。<span class="dg-keep">あと約1,234ターン</span></p><b><span class="dg-keep">あと 3 ターン</span></b>');
+  for (const s of ['<p>あとで見る</p>', '<p>残り7ターン</p>', '<p>7 turns left</p>', '']) assert.equal(G.keepTurns(s), s);
+  // the headline of the player's own announcement, and (laid over the record) the red strip of a rival's
+  const w = await quick(); await w.research(g => g.science.announced.some(x => x.nation === 0)); w.turn();
+  const g = w.g(), a = w.row(0), row = { ...g, castles: g.castles.map(c => (c.nation === 5 ? { ...c, holder: 5 } : c)), science: { ...g.science, announced: [{ ...a, nation: 5 }] } };
+  assert.match(head('ja', g), /data-dg-hold="\d+">城を守る：<span class="dg-keep">あと\d+ターン<\/span><\/span>/);
+  assert.match(card('ja', row), /data-dg-sci-alarm="5"><span>フィヨルダルが科学で勝つまで、<span class="dg-keep">あと\d+ターン<\/span><\/span>/);
+  assert.ok(!/dg-keep/.test(card('en', g) + card('en', row)));
+  assert.match(CSS, /#demo-goal \.dg-keep\{white-space:nowrap\}/); assert.match(CSS, /#demo-goal :is\(\.dg-sci-alarm>span,header \.dg-hold,\.dg-war \.wf-lv\)\{word-break:keep-all;overflow-wrap:anywhere\}/);
+});
+
 test('a phone shows one line: the first letters of each notice carry the news', async () => {
   const w = await world(true, { seed: 10 }), seen = {};
   w.until(g => { for (const l of LANGS) if (w.prev) for (const x of alerts(l, w.prev, structuredClone(g))) if (/^sci/.test(x.kind)) (seen[x.kind] ??= {})[l] ??= x; return !!g.result; }, 80);

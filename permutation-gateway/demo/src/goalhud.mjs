@@ -48,6 +48,8 @@ const nationName = n => (Number.isInteger(n) && n >= 0 && n < 6 ? CIV_NAMES[KEYS
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /** (fix-lp89, loop-play89 LP89-8) One stat of the card's line, its name and its value kept on one line: 「建造 / 0%」 broke between them in JA. An inline block: the pair goes to the next line whole, and only a pair wider than the line wraps inside (a no-wrap pair scrolled the header sideways: polish-vtp7-check). */
 const pair = s => `<span class="dg-pair">${esc(s)}</span>`;
+/** (2026-12-30) 「あと7ターン」 in one piece in every line of `html`: narrow lines broke inside it (「あと7ター」 / 「ン」). A span, so the text itself stays as it is; an attribute is never touched. Pure. */
+export const keepTurns = html => html.replace(/>[^<]*あと[^<]*/g, s => s.replace(/あと約? ?[\d,]+ ?ターン/g, '<span class="dg-keep">$&</span>'));
 
 /** Science an hour → a turn's worth (a demo turn is 10 minutes of the world's clock), one decimal: 11 → "1.8". */
 export const perTurnOf = perHour => num(Math.round((Number(perHour) || 0) / 6 * 10) / 10);
@@ -2530,6 +2532,7 @@ const CSS = `
 #demo-goal header{display:flex;align-items:center;gap:6px;padding:7px 10px;border-bottom:1px solid rgba(201,162,74,.4);font-weight:700}
 #demo-goal header .dg-pill{margin-left:auto;font-weight:600;color:#ffd24d}
 #demo-goal .dg-pair{display:inline-block;max-width:100%}
+#demo-goal .dg-keep{white-space:nowrap}
 #demo-goal.folded .dg-pair,#demo-goal.dg-join-fold .dg-pair,body.dpl-sideways-ok #demo-goal .dg-pair{display:inline}
 #demo-goal header .dg-again{color:#ffd24d;border-color:#c9a24a}
 #demo-goal header button,#demo-goal .dg-reopen button{background:none;border:1px solid rgba(243,234,210,.4);color:inherit;border-radius:6px;padding:1px 7px;font:inherit;font-weight:500;cursor:pointer}
@@ -2572,6 +2575,8 @@ const CSS = `
 /* (the words take a second line sooner than the button goes out of sight: a phone's folded card cuts the other race lines off, by rules this one outweighs) */
 #demo-goal .dg-race.dg-sci-alarm.dg-sci-alarm.dg-sci-alarm{display:flex;align-items:center;gap:6px;white-space:normal;overflow:visible}
 #demo-goal .dg-sci-alarm>span{flex:0 1 auto;min-width:0}
+/* (2026-12-30: "フィヨルダ/ルが科学で勝つまで、あと7ター/ン": these short lines break after a comma, a colon or a space; inside a word only where nothing else fits) */
+#demo-goal :is(.dg-sci-alarm>span,header .dg-hold,.dg-war .wf-lv){word-break:keep-all;overflow-wrap:anywhere}
 #demo-goal .dg-sci-alarm button{flex:none;min-height:28px;padding:2px 10px;border:1px solid #ffb4a6;border-radius:6px;background:#81242c;color:#fff;font:inherit;cursor:pointer;touch-action:manipulation}
 /* (not one of the lines that step aside while a march is written or the rail is tight: the button it speaks of stays) */
 #demo-goal .dg-sci-next{font-weight:700;padding:5px 8px;border:1px solid #ffb4a6;border-radius:6px;color:#ffd2c8}
@@ -2910,7 +2915,7 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
   // (Pot PR 4: `m.potCourse`, set by render — the prize box's second line, who is on course to receive it: potbox-hud.mjs, the
   //  war's lazy chunk, `__wyllsPotBox.courseHtml`)
   const pot = m.pot && Number.isInteger(m.player) ? potLineHtml(m.pot, m.player, t === TEXT.en ? 'en' : 'ja', { name: nationName, course: m.potCourse ?? '' }) : '';
-  return `${head}${alarm}${pot}${warStripHtml(m.war, t, m.result)}${m.pactRow ?? ''}${race}${again}<div class="dg-body">${body}</div>`;
+  return keepTurns(`${head}${alarm}${pot}${warStripHtml(m.war, t, m.result)}${m.pactRow ?? ''}${race}${again}<div class="dg-body">${body}</div>`);
 }
 /**
  * (lp44-display, Q-LP44-3 (a)) What the player can answer a rival's race with now: hud/outlook.mjs answerOf (its hosts,
