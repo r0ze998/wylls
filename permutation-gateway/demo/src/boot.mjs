@@ -313,6 +313,7 @@ async function serve(method, url, bodyText) {
   if (path.startsWith('/coop/')) return json(404, { code: 'NotFound' });
   const { v, live } = await ready();
   SAVER.tick(live.turn());
+  if (!SAVER.state().on) globalThis.dispatchEvent?.(new Event('wylls:unsaved'));   // (page-app.mjs: said once, in words)
   if (path.startsWith('/h/')) {
     if (path === '/h/season') SAVER.seen(live);
     const r = live.herald(path, url) ?? stillHerald(v, path, url);

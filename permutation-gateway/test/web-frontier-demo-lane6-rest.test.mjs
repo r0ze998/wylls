@@ -1,11 +1,17 @@
 // WHAT STILL WENT WRONG FOR A PLAYER (lane 6 of the launch work, 2026-12-29, after the check of 2026-12-28). One part each:
 //   1  the machine's clock put back by some seconds: the next order was saved as given before the one before it, and the next load threw
 //      the whole War away as damaged;
-//   2  one War open in two tabs: the tab left behind, a turn later or as it was closed, wrote its older War over the newer one.
+//   2  one War open in two tabs: the tab left behind, a turn later or as it was closed, wrote its older War over the newer one;
+//   3  a War that could no longer be saved was dropped without a word.
 // Keyless: stand-in storages, clocks and pages; no browser, no server, nothing signed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createClock, createRecorder, readSave, replay } from '../demo/src/save.mjs';
+import { lang, setLang } from '../../permutation-server/web/lang.mjs';
+
+const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
+const inLang = (l, f) => { const was = lang(); setLang(l); try { return f(); } finally { setLang(was); } };
 
 /** A localStorage stand-in, one for every page of the "browser". */
 function memStorage() {
@@ -104,4 +110,24 @@ test('another War in its place, the same one begun again, or nothing: the tab\'s
   const two = memStorage(), C = await page(two); await C.order(1); const D = await page(two); D.rec.clear();
   C.turn(5); assert.equal(two.m.size, 0, 'not brought back by a turn'); const E = await page(two); assert.equal(E.opened, 'none'); assert.equal(C.rec.take(), 'more');
   const three = memStorage(), F = await page(three); await F.order(1); three.m.clear(); assert.equal(F.rec.take(), 'gone'); F.close(); assert.equal(three.m.size, 0); assert.equal(F.rec.state().why, 'gone');
+});
+
+// ------------------------------------------------------------------ 3: a War that is not kept
+test('a War that can no longer be saved is told, in words, once there is something to lose; a room and a browser that cannot sign have words of their own', async () => {
+  const { lostSaveWords } = await import('../demo/src/savewords.mjs');
+  const said = (s, l) => inLang(l, () => String(lostSaveWords(s)?.() ?? ''));
+  for (const why of ['full', 'unavailable', 'gone']) {
+    assert.equal(said({ on: false, why, inputs: 3 }, 'ja'), 'このブラウザに保存できません。ページを閉じるか読み直すと、最初からになります。');
+    assert.equal(said({ on: false, why, inputs: 3 }, 'en'), 'This game can\'t be saved in this browser. If you close or reload the page, it starts over.');
+    assert.equal(lostSaveWords({ on: false, why, inputs: 0 }), null, 'nothing was ordered yet: nothing to lose');
+  }
+  assert.equal(said({ on: false, why: 'other', inputs: 3 }, 'ja'), 'このタブのゲームは、もう保存されません。別のタブで新しいゲームが始まりました。');
+  assert.equal(said({ on: false, why: 'other', inputs: 3 }, 'en'), 'This tab\'s game is no longer saved. A new game was started in another tab.');
+  for (const s of [null, undefined, { on: true, why: null, inputs: 9 }, { on: false, why: 'online', inputs: 9 }, { on: false, why: 'NoEd25519', inputs: 9 }, { on: false, why: 'InsecureContext', inputs: 9 }]) assert.equal(lostSaveWords(s), null, JSON.stringify(s));
+  // the storage that takes nothing more: the recorder's own state is one of these
+  const ls = memStorage(), { c } = handClock(), live = world(c.wall), rec = createRecorder({ storage: { ...ls, setItem() { const e = new Error('The quota has been exceeded.'); e.name = 'QuotaExceededError'; throw e; } }, worldId: 'w', clock: c });
+  await order(rec, live, 1); assert.deepEqual(rec.state(), { on: false, why: 'full', inputs: 1 }); assert.ok(lostSaveWords(rec.state()));
+  // wired: the world says so at the page's next read, and the page tells it as a notice that stays
+  assert.match(src('../demo/src/boot.mjs'), /SAVER\.tick\(live\.turn\(\)\);\n[^\n]*if \(!SAVER\.state\(\)\.on\) globalThis\.dispatchEvent\?\.\(new Event\('wylls:unsaved'\)\);/);
+  assert.match(src('../demo/src/page-app.mjs'), /addEventListener\('wylls:unsaved', /);
 });

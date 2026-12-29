@@ -359,7 +359,8 @@ on the wall clock.
 - **Cost**: the replay catches the world up through every turn, ≈ 4 ms a turn (1.2 s for 300 turns ≈ an hour of
   play; the fixture encoder's `snake()` was memoized for this). The cold load to the village is ≈ 4 s.
 - **Quota**: past 2 M characters, or when the storage refuses a write, the save is dropped (a reload then starts
-  fresh) and the tag stops offering "Start over" and says a reload starts over. A short session is a few KB.
+  fresh), the page says so once (`src/savewords.mjs`), and the tag stops offering "Start over" and says a reload starts
+  over. A short session is a few KB.
 - **Start over**: the demo tag's button asks first (`confirm`), then clears the save and the `ps-*` keys and reloads.
 - **No Ed25519** (or not https): the demo tests the browser at load (the `session.mjs` preflight's test: sign and
   verify with WebCrypto Ed25519). If it fails, the world is made keyless (it shows the picker and signs nothing),
