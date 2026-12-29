@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as save from '../demo/src/save.mjs';
+import { createGuest } from '../demo/src/guest.mjs';
 import { pageMode, parseSeed, newSeed, rematchUrl } from '../demo/src/warmode.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8'), BOOT = src('../demo/src/boot.mjs');
@@ -34,7 +35,7 @@ function browser() {
       ...save, pageMode, parseSeed, newSeed, rematchUrl, globalThis: win, page: new URL(href), DEMO: { defaultMode: 'war', worldId: build }, MAP_CHANGES: true, WATER_ON: true, WAR: false, WAR_RULES: null, NO_KEYS: false, AGAIN: null, ONLINE_ROOM: null, log: { errors: [] },
       W: { storageFor: (_, { lang }) => ({ 'ps-lang': lang, 'ps-wallet': 'guest' }) }, CLOCK: save.createClock(() => now.t), CRYPTO: Promise.resolve('ok'), world: async () => ({ live }),
       createRecorder: o => save.createRecorder({ ...o, now: () => now.t, later: (f, ms) => timers.push([now.t + ms, f, tab]) }), followPlayer: (s, newer) => save.followPlayer(s, newer, { win, doc: document, later: (f, ms) => timers.push([now.t + ms, f, tab]) }),
-      createGuest: (a, b, c) => save.createGuest(a, b, c, win), replay: (l, s, c) => save.replay({ seen: () => l.seen(), relay: (m, p, b) => l.relay(b) }, s, c),
+      createGuest: (a, b, c) => createGuest(a, b, c, win), replay: (l, s, c) => save.replay({ seen: () => l.seen(), relay: (m, p, b) => l.relay(b) }, s, c),
     };
     const page = new Function(...Object.keys(env), `${LOAD}\n${READY}\nreturn { SAVER, told, ready, startOver: () => { resetBy = {}; startOver(); resetBy = null; }, world: SAVE_WORLD };`)(...Object.values(env));
     await page.ready(); assert.deepEqual(env.log.errors, []);
@@ -180,9 +181,9 @@ test('the older demo, open in a tab beside them, keeps its game and its key; and
 
 test('the page keys of a game: in a browser that lets nobody put another `localStorage` in its place they stay in the storage, as they always did', () => {
   const own = { 'ps-a': '1', other: 'x', [save.SLOT_KEY]: 'war' }, ls = Object.assign(Object.create({ getItem(k) { return Object.hasOwn(this, k) ? this[k] : null; }, setItem(k, v) { this[k] = String(v); }, removeItem(k) { delete this[k]; } }), own), win = Object.defineProperty({}, 'localStorage', { value: ls, configurable: false });
-  const g = save.createGuest(ls, 'war', k => k.startsWith('ps-'), win); g.keep(); g.out(); assert.equal(g.store(), ls); ls.setItem('ps-b', '2'); g.in(); assert.deepEqual({ ...ls }, { ...own, 'ps-b': '2' });
+  const g = createGuest(ls, 'war', k => k.startsWith('ps-'), win); g.keep(); g.out(); assert.equal(g.store(), ls); ls.setItem('ps-b', '2'); g.in(); assert.deepEqual({ ...ls }, { ...own, 'ps-b': '2' });
   // … and in any other: what was in memory once does not come back with the next time
-  const w = {}, h = save.createGuest(ls, 'war', k => k.startsWith('ps-'), w); h.keep(); h.out(); w.localStorage.setItem('ps-c', '3'); assert.deepEqual(Object.keys(w.localStorage).sort(), ['ps-a', 'ps-b', 'ps-c']); assert.equal(ls['ps-c'], undefined);
+  const w = {}, h = createGuest(ls, 'war', k => k.startsWith('ps-'), w); h.keep(); h.out(); w.localStorage.setItem('ps-c', '3'); assert.deepEqual(Object.keys(w.localStorage).sort(), ['ps-a', 'ps-b', 'ps-c']); assert.equal(ls['ps-c'], undefined);
   h.in(); assert.equal(w.localStorage, ls); assert.equal(ls['ps-c'], '3'); ls.removeItem('ps-c'); h.keep(); h.out(); assert.equal(w.localStorage.getItem('ps-c'), null);
 });
 
@@ -205,4 +206,8 @@ test('the notice of a War that is kept no more comes once, however often the pag
   const on = new Set(), said = [], win = { document: {}, addEventListener: (k, f) => { assert.equal(k, 'wylls:unsaved'); on.add(f); }, removeEventListener: (k, f) => on.delete(f), __wyllsDemo: { save: () => ({ on: false, why: 'other', inputs: 4 }) } };
   new Function('globalThis', 'document', 'fstate', 'pushFeed', 'saidWords', 'lostSaveWords', 'otherTabWords', page.slice(a, z + 2))(win, { getElementById: () => null }, { FS: {}, invalidate() {} }, (feed, x) => { said.push(...x.map(i => i.id)); return x; }, words => ({ text: words() }), s => (s.on ? null : () => s.why), () => 'tab');
   for (let i = 0; i < 5; i++) for (const f of [...on]) f(); assert.deepEqual(said, ['demo-unsaved']);
+});
+
+test('save.mjs imports nothing: the world\'s number is made of a part of it (worldrules.mjs), and would move with whatever it imports — every saved War over, and no rule changed', () => {
+  assert.match(src('../demo/src/worldrules.mjs'), /from '\.\/save\.mjs'/); assert.doesNotMatch(src('../demo/src/save.mjs'), /^(import\b|export (\*|\{).* from )/m);
 });

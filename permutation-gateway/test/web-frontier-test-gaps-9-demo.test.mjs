@@ -84,7 +84,7 @@ async function load({ storage = new Store(), secure = true, confirm = () => fals
   const q = [query, lang ? `lang=${lang}` : ''].filter(Boolean).join('&');
   const href = `https://r0ze998.github.io/wylls/frontier/index.html${q ? `?${q}` : ''}`;
   globalThis.location = { href, origin: 'https://r0ze998.github.io', hostname: 'r0ze998.github.io', protocol: 'https:', reload() { page.reloads++; } };
-  Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true, writable: true });   // (a page may have put its own view in its place: save.mjs createGuest)
+  Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true, writable: true });   // (a page may have put its own view in its place: guest.mjs)
   globalThis.document = { visibilityState: 'visible', addEventListener: (t, f) => { (page.docListeners[t] ??= []).push(f); } };
   globalThis.addEventListener = (t, f) => { (page.listeners[t] ??= []).push(f); };
   globalThis.confirm = q => { page.confirms.push(q); return confirm(q); };

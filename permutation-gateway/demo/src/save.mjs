@@ -24,8 +24,6 @@
 // each traveler says next) rides in `sections: {<name>: {v, ...}}` — each section carries its own version, and a
 // reader takes only the sections (and versions) it knows. A save without `sections` (written before them) is still
 // this format; a reader that knows no sections ignores the field. Nothing in a section is replayed or checked.
-import { MemoryStorage } from './onlinestore.mjs';
-
 export const SAVE_KEY = 'wylls-demo-save';
 // (war-save-split, owner Q-VSW6-3 (b), r0ze 2026-12-13 10:35: the classic demo and the war keep SEPARATE saves — opening
 //  ?classic=1 never takes the war in progress away, nor the war the classic game. The classic world's save stays under
@@ -96,44 +94,6 @@ export function openSlot(storage, slot, isPageKey) {
     storage.setItem(SLOT_KEY, slot);
     return out;
   } catch { return 'unavailable'; }
-}
-/**
- * The page keys (`isGuest`) of this page's game. The browser's storage has room for those of ONE game, the one whose save stands in the `slot`; a page that was only
- * opened beside a War being played put its own there, and that War, loaded again, had no in-game key (lane6, 2026-12-30; before the marks as well).
- * `keep()`: this page's game has the place, and these are its keys now. `out()`: another game has it: from here on this page's keys are in memory (its
- * `localStorage` answers with them), and those in the storage stay the other game's. `in()`: this page's game has taken the place, its keys go there.
- * `store()`: what this page reads and writes. (Every module of the page reads `localStorage` anew each time: onlinestore.mjs does the same for a room.)
- */
-export function createGuest(storage, slot, isGuest, win = globalThis) {
-  let kept = {}, apart = false, fixed = false;
-  const here = k => apart && isGuest(String(k)), copy = s => Object.fromEntries(Object.keys(s).filter(isGuest).map(k => [k, s.getItem(k)]));
-  const own = new (class extends MemoryStorage {
-    getItem(k) { return here(k) ? super.getItem(k) : storage.getItem(k); }
-    setItem(k, v) { if (here(k)) super.setItem(k, v); else storage.setItem(k, v); }
-    removeItem(k) { if (here(k)) super.removeItem(k); else storage.removeItem(k); }
-  })();
-  const store = () => (apart ? own : storage);
-  return {
-    store,
-    // (the other mode's page may have been opened meanwhile: then the keys in the storage are its game's)
-    keep() { try { if (storage.getItem(SLOT_KEY) === slot) kept = copy(storage); } catch { /* storage refused: nothing to keep */ } },
-    out() {
-      if (apart || !storage) return;
-      try { Object.defineProperty(win, 'localStorage', { configurable: true, enumerable: true, get: store }); } catch { fixed = true; return; }   // (then the page's keys stay in the storage, as they always did)
-      apart = true;
-      for (const [k, v] of Object.entries(kept)) own.setItem(k, v);
-    },
-    in() {
-      if (fixed) return;
-      if (apart) kept = copy(own);
-      apart = false; own.clear();
-      try {
-        openSlot(storage, slot, isGuest);
-        for (const k of Object.keys(storage)) if (isGuest(k)) storage.removeItem(k);
-        for (const [k, v] of Object.entries(kept)) storage.setItem(k, v);
-      } catch { /* no room: the page goes on with what it has in memory */ }
-    },
-  };
 }
 export const SAVE_V = 1;
 /** Above this many characters the save is given up (localStorage holds about 5 M characters per origin, shared). */
@@ -263,7 +223,7 @@ export const SLEPT_MS = 3_000, LOOK_AGAIN_MS = 250;
  * turn changed), `write()` (also on pagehide), `take()` (the player is at this page), `clear()` ("Start over"). `state()`
  * says whether saving works: `{on, why, inputs}` (why: 'full' when the storage refused or the save grew too big,
  * 'unavailable' without storage, 'other': take()). `game`: this game's own mark (two games of one world — begun
- * again — are not one); `front`: the page is the one looked at; `away`: another game stands in the place (below); `guest`: this game's page keys (createGuest).
+ * again — are not one); `front`: the page is the one looked at; `away`: another game stands in the place (below); `guest`: this game's page keys (guest.mjs).
  */
 export function createRecorder({ storage, worldId, clock, from = null, maxChars = MAX_CHARS, key = SAVE_KEY, game = from?.game, front = true, away = false, guest = null, now = () => Date.now(), later = (f, ms) => setTimeout(f, ms) }) {
   const events = from ? [...from.events] : [];
