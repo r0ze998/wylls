@@ -3140,7 +3140,10 @@ async function guideGo() {
   const hi = (FS.holdings ?? []).findIndex(o => o.p === g.p && o.q === g.q && o.tile === g.tile);
   if (g.kind === 'build') { selectVillage(hi, 'build'); return; }
   if (g.kind === 'train' || g.kind === 'muster') {
+    // (lane6, verify 2026-12-28: pressed again while its card stands open, the step set the kind and the number chosen on it back to its own)
+    const h = (FS.holdings ?? [])[hi >= 0 ? hi : FS.activeHolding ?? 0], stood = !!h && hand.cardStands(FS, h, g.kind);
     selectVillage(hi, g.kind);
+    if (stood) return;
     // (Q-LP33-3: in the demo, enough to beat the nearest camp — hud/guide.mjs guideTroops; 200 elsewhere)
     // (Q-LP36-2 (a): the castle step's new host comes with its own amount — what the stores pay for, or the reserve)
     const n = Number.isInteger(g.n) && g.n > 0 ? g.n : guide.guideTroops(FS, FS.holdings?.[hi] ?? hud.activeHolding(FS));

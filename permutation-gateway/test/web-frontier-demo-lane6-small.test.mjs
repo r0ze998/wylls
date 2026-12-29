@@ -162,6 +162,18 @@ test('the same button pressed again: the kind, the number and the place chosen o
   }
 });
 
+test('the guide\'s step pressed while its card stands: the kind and the number chosen on it stay; the card opened by it starts at the guide\'s own', async () => {
+  const code = app.match(/^async function guideGo\(\) \{\n[\s\S]*?^\}$/m)[0], own = { muster: 300, train: 200 };
+  const go = async (FS, pop, target = {}) => { const v = villages(FS); await new Function('FS', 'guide', 'hand', 'hud', 'selectVillage', 'invalidate', `return ${code.replace(/^async function guideGo/, 'async function')}`)(FS, { guideTarget: () => ({ kind: pop, p: HOME.p, q: HOME.q, tile: HOME.tile, ...target }), guideTroops: () => own[pop] }, hand, { activeHolding: () => FS.holdings[0] }, v.select, () => {})(); return FS.hand; };
+  for (const pop of ['muster', 'train']) {
+    assert.deepEqual(await go(store({ hand: { host: null, pop, unit: 3, n: 700, troops: 700 } }), pop), { host: null, pop, unit: 3, n: 700, troops: 700 }, `${pop}: 700 archers stay`);
+    assert.deepEqual(await go(store({ hand: { host: null, pop, unit: 3, n: 700, troops: 700 } }), pop, { n: 900 }), { host: null, pop, unit: 3, n: 700, troops: 700 }, 'also where the step names its own number');
+    // the card opened by the step: the guide's number, as before; so where another card or no card stood
+    for (const was of [{ host: null, pop: null }, { host: null, pop: pop === 'train' ? 'muster' : 'train', unit: 3, n: 700, troops: 700 }]) assert.deepEqual(await go(store({ hand: was }), pop), { host: null, pop, unit: 0, n: own[pop], troops: own[pop] }, pop);
+    assert.equal((await go(store({ hand: null }), pop, { n: 900 })).n, 900);
+  }
+});
+
 test('another card, another village, an army in hand, or no card: opened anew, as before', () => {
   const muster = { host: null, pop: 'muster', unit: 3, n: 200 };
   for (const [what, FS, i, pop] of [['the training card', store({ hand: { ...muster } }), 0, 'train'], ['the other village', store({ hand: { ...muster } }), 1, 'muster'], ['no card', store({ hand: { host: null, pop: null } }), 0, 'muster'],
