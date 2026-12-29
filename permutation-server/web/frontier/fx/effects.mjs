@@ -401,12 +401,19 @@ function tag(a, env) {
       //  STRICT_RECHECK s, its own place first: it stays, or takes the other, or is not shown)
       const spots = [want, { x: A.x, y: A.y + 20 + box.h / 2 - lifted }];
       const riseBy = a.rise > 0 && full ? Math.max(0, a.rise - lifted) : 0;
-      if (el.strictSpot === undefined || !(t - (el.strictAt ?? -Infinity) < STRICT_RECHECK)) {
+      // (two captions never stand on each other: at a village's landing its name and 「+7 マス測量」 did, and nobody could read
+      //  either. A place where one that came before stands is taken: this one goes to its other place, or waits unseen — its
+      //  clock stands still, as under the turn's banner, for TAG_WAIT s at most —; the first never moves for it)
+      const W = box.w * (full ? TAG_POP : 1) + 4, H = box.h * (full ? TAG_POP : 1) + 4, before = tagsBefore(el);
+      const taken = c => before.some(o => c.x - W / 2 < o.right && c.x + W / 2 > o.left && c.y - H / 2 - riseBy < o.bottom && c.y + H / 2 > o.top);
+      const stands = spots[el.strictSpot], waitsFor = spots[el.tagWait];
+      if (el.strictSpot === undefined || !(t - (el.strictAt ?? -Infinity) < STRICT_RECHECK) || (stands && taken(stands)) || (waitsFor && !taken(waitsFor))) {
         const order = Number.isInteger(el.strictSpot) ? [spots[el.strictSpot], ...spots.filter((_, i) => i !== el.strictSpot)] : spots;
         // (the plate lands 1.18 times its size — `pop` below — and the page is asked a little outside its edge: a plate that
         //  popped over the goal card's top by a pixel was on it, the 390×844 check of fix-maplabels)
-        const k = strictTagPlace(el, s, A, order, full ? { w: box.w * TAG_POP + 4, h: box.h * TAG_POP + 4 } : { w: box.w + 4, h: box.h + 4 }, riseBy);
-        el.strictSpot = k === null ? null : spots.indexOf(order[k]);
+        const first = list => { const k = strictTagPlace(el, s, A, list, { w: W, h: H }, riseBy); return k === null ? null : spots.indexOf(list[k]); };
+        el.strictSpot = first(order.filter(c => !taken(c)));
+        el.tagWait = el.strictSpot === null && before.length ? first(order.filter(taken)) : null;
         el.strictAt = t;
       }
       const strictAt = Number.isInteger(el.strictSpot) ? spots[el.strictSpot] : null;
@@ -425,13 +432,15 @@ function tag(a, env) {
       // (fix-lp89, loop-play89 LP89-3 — the rule of the milestone line, verify-pr688 LP87-9: while the turn's banner plays over
       //  the caption it steps back, and its clock stands still meanwhile, so it is read whole once the banner has gone. "Host
       //  formed" stood on 「Turn 53 · A new turn」 on a phone. The banner takes no taps — elementsFromPoint never saw it)
-      const toll = underToll(el.ownerDocument, at, box);
+      const waits = Number.isInteger(el.tagWait) && s.now - (el.waitAt ??= s.now) < TAG_WAIT;
+      const toll = waits || underToll(el.ownerDocument, at, box);
       if (toll) { if (Number.isFinite(el.tollAt)) s.hold?.(s.now - el.tollAt); el.tollAt = s.now; } else el.tollAt = undefined;
       const off = covered || !strictAt || A.x < st.left - 24 || A.x > st.left + st.width + 24 || A.y < st.top - 24 || A.y > st.top + st.height + 24;
       // (not on the map on screen: the tag takes no place on the page at all, so its leader never reaches past the screen's edge)
       if (toll) { if (!el.hidden) el.hidden = true; setVars(el, { '--fx-o': '0.000' }); return; }
       if (el.hidden !== off) el.hidden = off;
       if (off) { setVars(el, { '--fx-o': '0.000' }); return; }
+      el.tagBox = { left: at.x - box.w / 2, right: at.x + box.w / 2, top: at.y - box.h / 2, bottom: at.y + box.h / 2 };
       let o, lead = 1, pop = 1;
       if (full) {
         const out = span(t, dur - 0.22, dur);
@@ -512,6 +521,13 @@ export function underToll(doc, at, box) {
 }
 /** How large a tag lands before it settles (its first 0.12 s, full motion). */
 export const TAG_POP = 1.18;
+/** How long a caption waits for the place of one that came before it (s): as long as such a one stands (stage.mjs: 3 s, a sealed march's survey 4.2 s). */
+export const TAG_WAIT = 4;
+/** The boxes of the captions in sight that came onto the effects' layer before `el` (client px). */
+function tagsBefore(el) {
+  const all = [...(el.parentElement?.children ?? [])];
+  return all.slice(0, Math.max(0, all.indexOf(el))).flatMap(o => (o.tagBox && !o.hidden ? [o.tagBox] : []));
+}
 /** (fix-maplabels) How often a standing caption asks again whether its place is still free (s): the camera may have moved it onto a piece. */
 export const STRICT_RECHECK = 0.2;
 

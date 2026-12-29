@@ -63,6 +63,7 @@ function fakePage({ width, height, hud = {}, page = {} }) {
       after(k) { k.parent = e.parent; const list = e.parent?.children ?? []; list.splice(list.indexOf(e) + 1, 0, k); },
       remove() { const list = e.parent?.children ?? []; const i = list.indexOf(e); if (i >= 0) list.splice(i, 1); e.parent = null; },
       contains(k) { for (let x = k; x; x = x.parent) if (x === e) return true; return false; },
+      get parentElement() { return e.parent; },
       closest: () => null,
       getBoundingClientRect: () => ({ left: e.box[0], top: e.box[1], width: e.box[2] - e.box[0], height: e.box[3] - e.box[1], right: e.box[2], bottom: e.box[3] }),
       offsetLeft: 0, offsetTop: 0, clientWidth: width, clientHeight: height, width: 0, height: 0,
@@ -257,6 +258,56 @@ test('Q-FLP67-3 (a): a standing caption whose place is taken later (a toast come
     assert.ok(after.every(b => !onPiece(b, s.rects).length), `not on the toast (${JSON.stringify(after)})`);
     assert.ok(after.length === 0 || after[0].y > at.y, 'under its tile, or not shown');
   } finally { s.done(); }
+});
+
+/** Runs `ms` and tells which captions stood on each other, which jumped, and how long each was there to be read. */
+function read(s, ms, told = { on: new Set(), seen: {} }) {
+  const touch = (a, b) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t; let last = {};
+  for (let t = 0; t < ms; t += 50) {
+    s.run(50, 50); const list = shown(s);
+    for (const [i, a] of list.entries()) for (const b of list.slice(i + 1)) if (touch(a, b)) told.on.add(`"${a.text}" and "${b.text}"`);
+    for (const b of list) { told.seen[b.text] = (told.seen[b.text] ?? 0) + 50; if (Math.abs(b.y - (last[b.text] ?? b.y)) > 20) told.on.add(`"${b.text}" jumped`); }
+    last = Object.fromEntries(list.map(b => [b.text, b.y]));
+  }
+  return told;
+}
+test('two captions never stand on each other: a newcomer\'s first moments — the village lands, the survey grows round it, the turn brings food —, each is there to be read', () => {
+  setLang('ja');
+  for (const view of ['390x844', '1440x900']) {
+    const [w, h] = view.split('x').map(Number), s = staged(view, { x: w / 2, y: Math.round(h * 0.5) });
+    try {
+      S.playLanding(s.fx, { ...TILE, faction: 0, name: 'ラマールの新しい村', impact: 0.2 }); S.playGain(s.fx, { n: 7, q: HEX.q, r: HEX.r, seq: 1 }); S.playPlotYields(s.fx, { chips: [{ ...TILE, resource: 'Food', n: 3 }], home: TILE, turn: 9 });
+      const { on, seen } = read(s, 5000);
+      assert.deepEqual([...on], [], view);
+      for (const k of ['ラマールの新しい村', '+7 マス測量', '食料 +3']) assert.ok(seen[k] >= 900, `${view} "${k}" was there ${seen[k]} ms`);
+    } finally { s.done(); }
+  }
+});
+test('two captions never stand on each other: the later one goes under the tile; with both places taken it waits unseen, its clock still, and is then read whole; it waits 4 s at most; the first never moves for it', () => {
+  for (const view of ['390x844', '1440x900']) {
+    const [w, h] = view.split('x').map(Number), at = { x: w / 2, y: Math.round(h * 0.5) }, s = staged(view, at);
+    try {
+      const play = (text, dur) => s.fx.play('tag', { ...TILE, text, dur }); play('いち', 2.5); read(s, 300); play('に', 30); play('さん', 1.2);
+      const told = read(s, 1000), now = () => shown(s).map(b => [b.text, b.y < at.y ? 'over' : 'under']);
+      assert.deepEqual([[...told.on], now()], [[], [['いち', 'over'], ['に', 'under']]], view);
+      read(s, 3000, told); assert.deepEqual([[...told.on], now()], [[], [['に', 'under']]], view); assert.ok(told.seen['さん'] >= 1000, `${view}: read whole, ${told.seen['さん']} ms`);
+      play('よん', 30); play('ご', 1.2); read(s, 6000, told);
+      assert.deepEqual([[...told.on], now(), told.seen['ご'], s.fx.hud.children.length], [[], [['に', 'under'], ['よん', 'over']], undefined, 2], `${view}: it gave up and is gone`);
+    } finally { s.done(); }
+  }
+});
+test('two captions never stand on each other: held back together by the turn\'s banner, with one place free beside the goal card (a phone), they come out one after the other', () => {
+  setLang('ja');
+  for (const view of ['390x844', '1440x900']) {
+    const s = staged(view, PLACES(view)['under the goal card']), was = s.doc.querySelector, all = { left: 0, top: 0, right: s.width, bottom: s.height, width: s.width, height: s.height };
+    try {
+      let up = true; s.doc.querySelector = sel => (sel.startsWith('#bell-toll.') ? (up ? { getBoundingClientRect: () => all } : null) : was(sel));
+      S.playGain(s.fx, { n: 7, q: HEX.q, r: HEX.r, seq: 1 }); S.playPlotYields(s.fx, { chips: [{ ...TILE, resource: 'Food', n: 3 }], home: TILE, turn: 9 });
+      const { on, seen } = read(s, 3000); assert.deepEqual([[...on], seen], [[], {}], `${view}: under the banner`);
+      up = false; read(s, 5000, { on, seen }); assert.deepEqual([...on], [], view);
+      for (const k of ['+7 マス測量', '食料 +3']) assert.ok(seen[k] >= 1000, `${view} "${k}" was there ${seen[k]} ms`);
+    } finally { s.done(); }
+  }
 });
 
 // the canvas words: the sealed march's caption beside its seal and the battle's numbers over its sides
