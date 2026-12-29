@@ -26,8 +26,9 @@
 //   I1  (fix-462, verify-pr462 F2) 30 s with no input on a Build of the Village drawer while a building is under way (its
 //       countdown runs there), and after the forms: at most 1 focus event each (was 61–69 a minute: the countdown's write
 //       re-created #hp-build and focused it again)
-//   M1  the mouse as before: a click on a Build and one on its tile's row send it, and afterwards nothing shows a keyboard
-//       ring (:focus-visible) and nothing was moved onto the drawer's body or a card (no `data-kb-land` focus)
+//   M1  the mouse as before: a click on a Build and one on its tile's row (on a phone's width 0.7 s later) send it, and
+//       afterwards nothing shows a keyboard ring (:focus-visible) and nothing was moved onto the drawer's body or a card (no
+//       `data-kb-land` focus)
 //   E1  no page error, no request off the host
 import { chromium } from 'playwright-core';
 import { muted } from '../../scripts/browser/muted.mjs';
@@ -77,7 +78,7 @@ async function open(view, lang) {
   await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 });
   for (let i = 0; i < 40 && await page.evaluate(() => !!document.getElementById('demo-cover')); i++) await sleep(250);
   if (phone && vw > vh) await page.locator('#demo-upright button').first().click({ timeout: 3_000 }).catch(() => {});
-  return { ctx, page, problems };
+  return { ctx, page, problems, phone };
 }
 const AE = page => page.evaluate(() => {
   const a = document.activeElement, pb = document.getElementById('panel-body');
@@ -231,6 +232,10 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     await sleep(800);
     const ob = await orders(p);
     await p.locator(BUILD).first().click({ timeout: 5_000 });
+    // (on a phone a card hears no press for 450 ms after the tap that opened it — app.mjs makeDeafness: a finger that went on tapping
+    //  ordered what the card put under it —, so the row is pressed as a person presses it, 0.7 s later and once: a page that never
+    //  hears it stays red. With a mouse the card of buildings hears at once, and is pressed at once here)
+    if (m.phone) await sleep(700);
     // (its tile: the lens card's first row — "plot-here", the best tile —, as smoke-plots.mjs)
     await p.locator('#hand-pop [data-act="plot-here"]').first().click({ timeout: 5_000 });
     await sleep(3000);
