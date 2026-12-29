@@ -375,7 +375,7 @@ test('「あと7ターン」 stays in one piece on a narrow line: a span round i
   assert.match(head('ja', g), /data-dg-hold="\d+">城を守る：<span class="dg-keep">あと\d+ターン<\/span><\/span>/);
   assert.match(card('ja', row), /data-dg-sci-alarm="5"><span>フィヨルダルが科学で勝つまで、<span class="dg-keep">あと\d+ターン<\/span><\/span>/);
   assert.ok(!/dg-keep/.test(card('en', g) + card('en', row)));
-  assert.match(CSS, /#demo-goal \.dg-keep\{white-space:nowrap\}/); assert.match(CSS, /#demo-goal :is\(\.dg-sci-alarm>span,header \.dg-hold,\.dg-war \.wf-lv\)\{word-break:keep-all;overflow-wrap:anywhere\}/);
+  assert.match(CSS, /^#demo-goal\{overflow-anchor:none\}$/m, 'and the card does not creep while its lines change'); assert.match(CSS, /#demo-goal \.dg-keep\{white-space:nowrap\}/); assert.match(CSS, /#demo-goal :is\(\.dg-sci-alarm>span,header \.dg-hold,\.dg-war \.wf-lv\)\{word-break:keep-all;overflow-wrap:anywhere\}/);
 });
 
 test('Ember\'s "from turn 30 on" stays on the card once science is begun, until the announcement; nobody else has the line', async () => {

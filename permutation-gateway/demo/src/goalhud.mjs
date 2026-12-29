@@ -2551,6 +2551,8 @@ const CSS = `
 #demo-goal header .dg-pill{margin-left:auto;font-weight:600;color:#ffd24d}
 #demo-goal .dg-pair{display:inline-block;max-width:100%}
 #demo-goal .dg-keep{white-space:nowrap}
+/* (2026-12-30: lines above the ones in sight come and go every turn, and the browser scrolled the card to keep the same line in place: read untouched, it crept down nine times in twelve seconds) */
+#demo-goal{overflow-anchor:none}
 #demo-goal.folded .dg-pair,#demo-goal.dg-join-fold .dg-pair,body.dpl-sideways-ok #demo-goal .dg-pair{display:inline}
 #demo-goal header .dg-again{color:#ffd24d;border-color:#c9a24a}
 #demo-goal header button,#demo-goal .dg-reopen button{background:none;border:1px solid rgba(243,234,210,.4);color:inherit;border-radius:6px;padding:1px 7px;font:inherit;font-weight:500;cursor:pointer}
