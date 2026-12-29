@@ -51,7 +51,11 @@ export const DEMO_WAR = Object.freeze({
    *  army can stand on, decided 42 % of the matches at 36; 38 is the 40-seed measurement's balance, reports/solo-war-p3.md) */
   //  (judge-lines Round 3, owner Q-JL-5 (b): 38 → 54 — a focused science player finished at T59; the AI science nations'
   //  own pace (aiSciencePerHour, liveworld scienceStart) keeps them in the race at the dearer techs: without it they won 0–1 %)
-  science: Object.freeze({ cost: 54, aiSciencePerHour: 3 }),
+  //  (r0ze 2026-12-29, "put it in": science from the first turn won 95 % of the matches. The third tech now announces the win, and
+  //  the nation has to hold its own flag castle for `holdBells` turns after it — demoscience.mjs announcedOf. A tech is cheaper
+  //  for it, 54 → 42, and its price no longer falls when others know it. Lane 5's report: 0 % for who does not guard the castle,
+  //  55–60 % for the best hand, first win at T62)
+  science: Object.freeze({ cost: 42, discountBpsPerNation: 0, aiSciencePerHour: 3, holdBells: 10 }),
   /** (tuned: the handoff's [420, 315, 105] finished at T39; 500 at T57, 560 at T72 — caravan-sized steps) */
   //  (judge-lines Round 3, owner Q-JL-5 (b): [520, 390, 130] → [600, 450, 150] — a focused great-work player finished at T62)
   //  (r0ze 2026-12-27, F2: [600, 450, 150] → [640, 480, 160] and the AI's share 5,000 → 4,500; `lootAs` 'food': what is taken
@@ -102,7 +106,8 @@ export const guardsGone = (bell, posted, rules = DEMO_WAR) => { const T = matchT
 /**
  * Each path's progress of nation `n` in a goal record `g` (liveworld goalRecord's shape) at its result: the very `frac`
  * of goalhud.mjs pathsOf after a result (council leanings not counted), without its turn estimates. A path a nation has
- * not started on is absent. → `[{path, frac, k?, need?, pct?, held?, hold?}]` in PATH_KEYS order.
+ * not started on is absent. → `[{path, frac, k?, need?, pct?, held?, hold?, sure?}]` in PATH_KEYS order. (Science announced: its last
+ * tech counts as far as the castle has been held since, and nothing without the castle; `sure` is what the nation cannot lose again.)
  */
 export function pathFracs(g, n) {
   const out = [];
@@ -116,8 +121,8 @@ export function pathFracs(g, n) {
   }
   const sc = g.science;
   if (paths.includes('science') && sc && Array.isArray(sc.known)) {
-    const sn = sc.rules?.need ?? 3, k = Math.min(sn, Number(sc.known[n] ?? 0));
-    out.push({ path: 'science', frac: k / sn, k, need: sn });
+    const sn = sc.rules?.need ?? 3, k = Math.min(sn, Number(sc.known[n] ?? 0)), a = sc.announced?.find(y => y.nation === n);
+    out.push({ path: 'science', frac: a ? (sn - 1 + a.held / a.hold) / sn : k / sn, k, need: sn, ...(a ? { held: a.held, hold: a.hold, sure: (sn - 1) / sn } : {}) });
   }
   const e = g.economy;
   if (paths.includes('economy') && e && Array.isArray(e.sites)) {
@@ -161,7 +166,8 @@ export function timeoutRanks(g, tiles = [], nations = 6) {
  * (r0ze 2026-12-27: "cannot win this way" is said only when it is true) The most `path` can still give nation `n` when the match
  * is over on time (pathFracs' own measure), whatever happens until then: a castle held long by the last turn 1, every other one of
  * the need a half — one taken to the end counts half; the marker from the turn it counts from (demoexplore.mjs countStart) to the
- * last; a council streak as it stands once no council meets again. 1 where nothing bounds it. A place taken but not judged yet is
+ * last; a council streak as it stands once no council meets again; science announced, its last tech for the turns its castle can still
+ * be held. 1 where nothing bounds it. A place taken but not judged yet is
  * the nation's from the turn of its arrival on: the first turn the world has still to judge (`judgeNext`), up to two before the dial's. Pure.
  */
 export function mostAtEnd(g, n, path) {
@@ -181,6 +187,10 @@ export function mostAtEnd(g, n, path) {
     if (!(d?.nextSession > end) || !((d.sessions ?? []).some(s => s.bell === last) || last < d.start + d.rules.firstSession)) return 1;
     return d.streak?.nation === n ? Math.min(1, d.streak.count / d.rules.needStreak) : 0;
   }
+  if (path === 'science') {
+    const s = g.science, need = s?.rules?.need ?? 3, hold = Number(s?.rules?.holdBells) || 0, from = s?.announced?.find(x => x.nation === n)?.from ?? first;
+    return hold > 0 ? Math.min(1, (need - 1 + Math.max(0, end - from) / hold) / need) : 1;
+  }
   return 1;
 }
 /**
@@ -191,7 +201,7 @@ export function mostAtEnd(g, n, path) {
 export function outOfReach(g, n, path) {
   if (!g?.war || g.result || ![g.posted, g.turn, g.war.rules?.matchBells].every(Number.isInteger)) return false;
   let sure = 0;
-  for (let m = 0; m < 6; m++) for (const x of pathFracs(g, m)) if (x.path === 'science' || x.path === 'economy') sure = Math.max(sure, x.frac);
+  for (let m = 0; m < 6; m++) for (const x of pathFracs(g, m)) if (x.path === 'science' || x.path === 'economy') sure = Math.max(sure, x.sure ?? x.frac);
   return mostAtEnd(g, n, path) < sure;
 }
 

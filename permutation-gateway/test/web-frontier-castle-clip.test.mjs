@@ -8,6 +8,7 @@ import {
   annexBToAvcc, avcDecoderConfig, castleLabel, clashBells, frameAt, frameCount, isAnnexB, isCastleClip, momentFromAlert,
   muxAvc, shareKind, shareText, townPoint,
 } from '../demo/src/castleclip.mjs';
+import * as C from '../demo/src/castleclip.mjs';
 
 const alert = (over) => ({
   key: 'took:1:40', kind: 'captured', bell: 40, hold: 20, from: 1,
@@ -136,6 +137,31 @@ test('the page offers a clip only from a took or lost castle', () => {
   const clip = readFileSync(new URL('../demo/src/castleclip.mjs', import.meta.url), 'utf8');
   assert.match(clip, /export const SHARE_TEXT/);
   assert.match(clip, /else recordThenShare/);
+});
+
+/** A page with the card's castle rows and the feed's notices: elements with children, and the few selectors the buttons are put by. */
+function standIn(castles, notices) {
+  const make = (tag, dataset = {}) => { const e = { tag, dataset, children: [], parentElement: null, textContent: '', disabled: false, appendChild(c) { c.parentElement = e; e.children.push(c); return c; }, remove() { const p = e.parentElement; if (p) p.children.splice(p.children.indexOf(e), 1); e.parentElement = null; },
+    closest: sel => (sel === '.toast' ? e.toast ?? null : null), querySelector: () => null, querySelectorAll: sel => (sel === '[data-castle-clip]' ? e.children.filter(c => c.dataset.castleClip !== undefined) : []) }; return e; };
+  const rows = new Map(castles.map(n => [n, make('li', { castle: String(n) })])), toasts = notices.map(id => { const t = make('div'), x = make('button', { id }); x.toast = t; return { t, x }; });
+  let made = 0; const doc = { head: null, createElement: tag => (made++, make(tag)), getElementById: () => null, addEventListener() {}, defaultView: null, querySelectorAll: sel => (sel === '[data-act="feed-dismiss"]' ? toasts.map(x => x.x) : []), querySelector: sel => rows.get(Number(/li\[data-castle="(\d+)"\]/.exec(sel)?.[1])) ?? null };
+  return { doc, made: () => made, keys: e => e.children.filter(c => c.dataset.castleClip !== undefined).map(c => c.dataset.castleClip), row: n => rows.get(n), toast: k => toasts[k].t };
+}
+test('a castle\'s row has one Share button, its last change of hands; the notices of the older ones keep theirs', () => {
+  const flip = (kind, castle, bell, holder) => ({ kind, key: `${kind}:${castle}:${bell}`, bell, castle: { nation: castle, p: castle, q: 0, tile: 3 }, holder }), flips = [flip('lostOwn', 0, 50, 3), flip('retaken', 0, 53, 0), flip('captured', 2, 54, 0), flip('lostOwn', 0, 57, 4), flip('retaken', 0, 60, 0)];
+  const page = standIn([0, 2], flips.map(f => `goal:${f.key}`)); C.resetCastleClips();
+  try {
+    for (const [k, f] of flips.entries()) {
+      assert.ok(C.queueCastleClip(page.doc, f, { player: 0 }), f.key);
+      const own = flips.slice(0, k + 1).filter(x => x.castle.nation === 0).at(-1); assert.deepEqual(page.keys(page.row(0)), [own.key], `after ${k + 1} changes`);
+      for (let i = 0; i <= k; i++) assert.deepEqual(page.keys(page.toast(i)), [flips[i].key]);
+    }
+    assert.deepEqual(page.keys(page.row(2)), ['captured:2:54'], 'another castle\'s row is its own');
+    // the card is drawn anew (its rows are empty again): the same button comes back; said again, nothing is added
+    page.row(0).children.length = 0; C.stampShareButtons(page.doc); C.stampShareButtons(page.doc); assert.deepEqual(page.keys(page.row(0)), ['retaken:0:60']);
+    // … nothing at all changes in the page: the page watches these two places and stamps again after every change in them
+    const button = page.row(0).children[0], made = page.made(); C.stampShareButtons(page.doc); assert.deepEqual([page.made(), page.row(0).children.length, page.row(0).children[0] === button], [made, 1, true]);
+  } finally { C.resetCastleClips(); delete globalThis.__wyllsCastleClip; }
 });
 
 test('clash bells nearest the change, and only engagements in that province', () => {

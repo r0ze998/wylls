@@ -617,4 +617,9 @@ export default {
   'このブラウザには、この世界で確認した記録がまだありません。直近 {0} ターンだけを見ています。': 'This browser holds no "seen" mark for this world yet. Only the last {0} turns are looked at.',
   'このブラウザで前に開いていた村とは別の村です。その記録は使いません。直近 {0} ターンだけを見ています。': 'This is not the village last opened in this browser; its record is not used. Only the last {0} turns are looked at.',
   '名前は、このブラウザにだけ残ります。ほかの人の画面には、まだ出ません。': 'The name is kept in this browser only. Other players do not see it yet.',
+  // (2026-12-30: another war is open beside the one that is being played, and nothing was ordered in it yet — screens/join.mjs)
+  '別の戦争です。遊んでいた戦争はまだ残っていますが、ここで始めると消えます。': 'This is a different war. The one you were playing is still saved; starting here deletes it.',
+  // (2026-12-30: science in the walletless demo's War, where waiting too long loses it — hud/outlook.mjs; the first ends as the line of en-frontier-play.mjs begins)
+  '科学：村に {0}（1ターン +{1}）。次の技術（{2}、あと {3}）は{4}。科学はひとりでに増えます。': 'Science: {0} in your village (+{1} a turn). Next tech ({2}, {3} to go): {4}. Science grows on its own.',
+  '科学で勝つには、ターン {0} までに発表します。': 'To win by science, announce by turn {0}.',
 };

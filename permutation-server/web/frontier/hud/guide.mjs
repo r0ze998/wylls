@@ -8,7 +8,7 @@
 //   off    no card, no highlight, no pill (the rail's list stays)
 import { L } from '../../lang.mjs';
 import { activeHolding } from '../fstate.mjs';
-import { onboardingState, factsOf, demoCastles, demoEnded } from '../onboarding.mjs';
+import { onboardingState, factsOf, demoCastles, demoEnded, standsGuard } from '../onboarding.mjs';
 import { holdingModel } from '../screens/holding.mjs';
 import { maxTrain } from './rulebook.mjs';
 import { hostRows } from '../screens/host.mjs';
@@ -99,7 +99,7 @@ export const CASTLE_NEW_HOST = 200;
 export function castleNewHost(FS, h = activeHolding(FS)) {
   if (!h || !demoCastles(FS) || demoEnded(FS)) return null;
   const bell = FS.nowBell ?? 0;
-  const rows = hostRows(FS).filter(r => r.unit !== SCOUT && r.unit !== SETTLER);
+  const rows = hostRows(FS).filter(r => r.unit !== SCOUT && r.unit !== SETTLER && !standsGuard(FS, r));
   if (!rows.length) return null;
   for (const r of rows) {
     const w = waitOf(FS, r);

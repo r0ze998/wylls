@@ -50,7 +50,7 @@ if (globalThis.document && !tileWaterOff) pathFxChunk().then(({ startTileWater }
 // demo-sea: the sea past the land and one river into it (visual only; ?tilesea=off)
 if (globalThis.document && !tileSwitchOff('tilesea')) pathFxChunk().then(({ startTileSea }) => startTileSea({ set: setTileSea }), () => { /* no chunk: bare paper past the land */ });
 if (globalThis.document && !tilePropsOff) pathFxChunk().then(({ startTileProps }) => startTileProps({ FS: fstate.FS, invalidate: fstate.invalidate }), () => { /* no chunk: the map without the props */ });
-import { startGoalHud, flagSvg, rowSigil } from './goalhud.mjs';
+import { startGoalHud, flagSvg, rowSigil, castleGuard } from './goalhud.mjs';
 import { startTravelHud } from './travelhud.mjs';
 import { startClashKeep } from './clashkeep.mjs';
 import { startPhoneLayout } from './phonelayout.mjs';
@@ -186,7 +186,7 @@ import { NATION_FILL } from '../../../permutation-server/web/frontier/palette.mj
 import { lang as pageLang } from '../../../permutation-server/web/lang.mjs';
 if (globalThis.document && WAR_PAGE) import('./warpact-hud.mjs').then(m => whenParsed(() => m.startWarPacts(document, { lang: pageLang, factionName, fill: NATION_FILL, sigil: rowSigil, flag: flagSvg, setDepartStamina, invalidate: fstate.invalidate, fx: pathFx, FS: fstate.FS }))).catch(() => {});
 // war-next-button (owner r0ze 2026-12-13 08:01, §4.2): the war's bottom-right "next step" button — a chunk of its own, war only (nextbtn.mjs)
-if (globalThis.document && WAR_PAGE) import('./nextbtn.mjs').then(m => whenParsed(() => m.startNextButton(document, { lang: pageLang, factionName, FS: fstate.FS, items: warNextItems, guideTarget: warGuideTarget, motion: warMotion }))).catch(() => {});
+if (globalThis.document && WAR_PAGE) import('./nextbtn.mjs').then(m => whenParsed(() => m.startNextButton(document, { lang: pageLang, factionName, FS: fstate.FS, items: warNextItems, guideTarget: warGuideTarget, motion: warMotion, hosts: warHosts, guard: castleGuard, arrive: warArrivals(fstate.FS) }))).catch(() => {});
 // (seat-carve, from #745) "Open a seat" for a ruler someone brought (seatbridge.mjs, its own chunk, war only). Nothing is sent until it is pressed.
 if (globalThis.document && WAR_PAGE) import('./seatbridge.mjs').then(m => whenParsed(() => m.startSeatBridge(document, { lang: pageLang }))).catch(() => {});
 // (online-match) "Play online" (onlinebtn.mjs, its own small chunk, war only): it opens nothing and sends nothing until pressed;
@@ -195,10 +195,24 @@ if (globalThis.document && WAR_PAGE) import('./seatbridge.mjs').then(m => whenPa
 // page's notices (the map's stack and the list), in every language (words.mjs said)
 const roomNotice = (id, words) => { fstate.FS.feed = pushFeed(fstate.FS.feed ?? [], [{ id, kind: 'order', ...saidWords(words) }]); fstate.invalidate('panel'); };
 if (globalThis.document && WAR_PAGE) import('./onlinebtn.mjs').then(m => whenParsed(() => m.startOnlineButton(document, { lang: pageLang, name: factionName, failText: failureText, toast: roomNotice }))).catch(() => {});
+// (lane6, verify 2026-12-28) the game in this tab is not kept any more, or was fetched from another tab (savewords.mjs): said once, as a notice that stays on a phone too
+if (globalThis.document) {
+  const say = (id, words) => { fstate.FS.feed = pushFeed(fstate.FS.feed ?? [], [{ id, kind: 'order', lead: true, ...saidWords(words) }]); fstate.invalidate('panel'); };
+  let fetched = false;
+  const tell = () => {
+    const save = globalThis.__wyllsDemo?.save?.(), lost = lostSaveWords(save);
+    if (save?.tab && !fetched && !document.getElementById('demo-cover')) { fetched = true; say('demo-other-tab', otherTabWords); }   // (under the cover nobody reads it)
+    if (lost) { globalThis.removeEventListener('wylls:unsaved', tell); say('demo-unsaved', lost); }
+  };
+  globalThis.addEventListener('wylls:unsaved', tell);
+}
+import { lostSaveWords, otherTabWords } from './savewords.mjs';
 import { pushFeed } from '../../../permutation-server/web/frontier/hud/feed.mjs';
 import { said as saidWords } from '../../../permutation-server/web/frontier/hud/words.mjs';
 import { attentionItems as warNextItems } from '../../../permutation-server/web/frontier/hud/hud.mjs';
 import { guideTarget as warGuideTarget } from '../../../permutation-server/web/frontier/hud/guide.mjs';
+import { ownHosts as warHosts } from '../../../permutation-server/web/frontier/hud/subject.mjs';
+import { arrivalsOf as warArrivals } from './marchtime.mjs';
 
 // Trailer / director (src/trailer/director.mjs). The import runs only when the address asks for it, so a
 // normal demo load does not fetch the mode and does not touch the camera, the HUD or the world.

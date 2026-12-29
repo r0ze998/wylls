@@ -15,7 +15,8 @@ import * as W from '../../screens/world.mjs';
 import { createLive as makeLive } from '../../screens/liveworld.mjs';
 import { keyFromSeed, verify } from '../../../permutation-server/web/session.mjs';
 import { initKernel } from './kernel.mjs';
-import { WAR_SAVE_KEY, adoptLegacy, createClock, createRecorder, openSlot, readSave, replay, slotKey, worldOf } from './save.mjs';
+import { WAR_SAVE_KEY, adoptLegacy, createClock, createRecorder, dropFormer, followPlayer, openSlot, ordered, playedAt, readSave, replay, slotKey, worldOf } from './save.mjs';
+import { createGuest } from './guest.mjs';
 import { loadBook, revealMaterial } from '../../../permutation-server/web/frontier/marchbook.mjs';
 import { pageMode, parseSeed, newSeed, rematchUrl } from './warmode.mjs';
 import { DEMO } from 'demo:config';
@@ -23,10 +24,12 @@ import { DEMO } from 'demo:config';
 // the world's clock is the save's (save.mjs): held while a POST is taken, set by the replay
 const CLOCK = createClock();
 // (a browser without Ed25519: the world is made keyless — it shows the nation picker and its notice, and signs nothing)
-let NO_KEYS = false;
+let NO_KEYS = false, AGAIN = null;
 // (econ-levers, owner Q-FRWP-1 (b): a measurement only — `?econ-lever=escort,share` turns player-only economy levers on
 //  for a browser smoke (screens/demoeconomy.mjs LEVERS); without it the page plays with PLAYER_LEVERS (escort:200, owner
 //  Q-EL-1/2, econ-escort); `?econ-lever=none` turns them all off)
+// <world-rules> (build.mjs: what stands between these marks makes the world; it is in the number a save is known by, and
+//  a change of it starts every saved game over. The rest of this file is the page's own and is not)
 const ECON_LEVERS = new URL(globalThis.location.href).searchParams.get('econ-lever') || null;
 const ECON_OPT = ECON_LEVERS ? { economy: { levers: ECON_LEVERS } } : {};
 // (water-rules, owner Q-TW-1 (b), r0ze 2026-12-09 00:44: the walletless demo plays the water rules — fplots.mjs WATER_RULES,
@@ -34,6 +37,7 @@ const ECON_OPT = ECON_LEVERS ? { economy: { levers: ECON_LEVERS } } : {};
 //  its save is kept apart — WORLD_ID — so a game is never replayed under the other rules)
 const WATER_ON = new URL(globalThis.location.href).searchParams.get('water') !== 'off';
 const createLive = opts => makeLive({ ...opts, wall: CLOCK.wall, ...(NO_KEYS ? { keyless: true } : {}) });
+// </world-rules>
 
 const realFetch = globalThis.fetch.bind(globalThis);
 const page = new URL(globalThis.location.href);
@@ -43,7 +47,9 @@ const log = { requests: [], blocked: [], errors: [] };
 // (path-map-changes, owner r0ze 2026-12-08 07:02: each win path's lasting map change — screens/demomapchanges.mjs.
 //  pmc-enable, owner r0ze 2026-12-08 10:07: ON by default, the highway at 1.5x. `?mapchanges=0` turns it off for a
 //  comparison; such a page keeps its own save — WORLD_ID below — so a save never replays in the other world.)
+// <world-rules>
 const MAP_CHANGES = page.searchParams.get('mapchanges') !== '0';
+// </world-rules>
 // (solo-war-p1, owner r0ze 2026-12-12 18:03, wylls-solo-mvp-handoff.md PR 1: `?war=1` plays the WAR mode — a 75-turn match with
 //  the five win paths compressed (screens/demowar.mjs), no bandit camps, no travelers, no castle waves. Its save is kept apart
 //  — SAVE_WORLD ':war' —: a war save never replays in the classic world, nor a classic save in the war (war-save-split: each
@@ -73,6 +79,8 @@ try { LS = globalThis.localStorage ?? null; } catch { LS = null; }
 //  before the slots has its one save put in its own slot first)
 const SLOT = pageMode(page.searchParams, { defaultMode: DEMO.defaultMode ?? 'war' }).war ? 'war' : 'classic';
 adoptLegacy(LS, SLOT, String(DEMO.worldId ?? 'dev'));
+/** A War of the page before this one stood here (save.mjs WAR_KEY_BEFORE). */
+let BEFORE = SLOT === 'war' && dropFormer(LS);
 /** (solo-war-p6) The world id of the WAR saved in this browser, before it is read (a bare address resumes the saved war's seed). */
 const SAVED_WORLD = worldOf(LS, WAR_SAVE_KEY);
 /** (solo-war-p6) The page's mode and the war's seed (warmode.mjs pageMode): `{war, mode, seed, seedFrom, challenge}`. */
@@ -84,7 +92,9 @@ const SAVE_WORLD = WORLD_ID + (WAR ? ':war' : '') + (WAR_RULES ? `:${JSON.string
 /** (solo-war-p1) The war's world options (none in the classic world): the five paths compressed, no camps, no travelers, its seed. */
 /** (war-save-split) This page's save: the war's or the classic world's, each under its own key. */
 const KEY = slotKey(SLOT);
+// <world-rules>
 const WAR_OPT = WAR ? { war: WAR_RULES ?? true, camps: false, travelers: false, seed: MODE.seed } : {};
+// </world-rules>
 /**
  * The page's own `ps-` keys a fresh world keeps: the language, and the UI sound's mute (`ps-ffx:v1`, fx/audio.mjs
  * MUTE_KEY: r0ze 2026-11-30 17:17 Q-BGM-3, the mute is the player's choice on this device, not the world's). Every
@@ -93,55 +103,67 @@ const WAR_OPT = WAR ? { war: WAR_RULES ?? true, camps: false, travelers: false, 
 const KEEP_PS = new Set(['ps-lang', 'ps-ffx:v1']);
 const pageKey = k => k.startsWith('ps-') && !KEEP_PS.has(k);
 function freshStorage() {
-  const lang = chooseLang();
-  for (const k of Object.keys(LS)) if (pageKey(k)) LS.removeItem(k);
+  const lang = chooseLang(), ls = GUEST.store();
+  for (const k of Object.keys(ls)) if (isGuest(k)) ls.removeItem(k);
   // stage none: no Citizen yet (the page shows the nation picker); W.storageFor reads the viewer only for later stages
-  for (const [k, v] of Object.entries(W.storageFor(null, { stage: 'none', lang, live: true }))) LS.setItem(k, v);
+  for (const [k, v] of Object.entries(W.storageFor(null, { stage: 'none', lang, live: true }))) ls.setItem(k, v);
 }
 // (war-save-split: the page keys of the mode that is not open wait in its stash, this mode's come back — a resumed world
 //  is played with its own guest; the first-village notes `wylls-home:` go with them, freshstart.mjs)
-openSlot(LS, SLOT, k => pageKey(k) || k.startsWith('wylls-home:'));
+const isGuest = k => pageKey(k) || k.startsWith('wylls-home:'), GUEST = createGuest(LS, SLOT, isGuest);
+openSlot(LS, SLOT, isGuest);
 // A director take (?trailer=1 or ?director=) is always a new world of the fixed seed. A saved
 // game would move the villages, and the shot would not match the last one. Any other load is unchanged.
 if ((page.searchParams.has('trailer') || page.searchParams.has('director')) && LS) {
+  BEFORE = false;
   try { LS.removeItem(KEY); } catch { /* the load below still starts fresh when the save cannot be read */ }
 }
 const FOUND = readSave(LS, SAVE_WORLD, KEY);
 /**
- * (war-save-split) The seed of the war this page replaced: the war's one save was this build's war under ANOTHER seed (a
- * challenge link, a typed ?seed=) — not an older version, and the page says so (join.mjs demoRestoreNote 'replaced').
+ * (war-save-split) The seed of the war that stands in the save where this page plays another: this build's war under ANOTHER seed (a
+ * challenge link, a typed ?seed=) — not an older version, and the page says so (join.mjs demoRestoreNote 'beside').
  */
+const seedOf = world => { const pre = SAVE_WORLD.slice(0, SAVE_WORLD.lastIndexOf(':s') + 2); return world?.startsWith(pre) ? parseSeed(world.slice(pre.length)) : null; };   // (only a war's world id ends in a seed)
 const WAS = (() => {
-  const pre = SAVE_WORLD.slice(0, SAVE_WORLD.lastIndexOf(':s') + 2);
-  const was = WAR && FOUND.status === 'old' && SAVED_WORLD?.startsWith(pre) ? parseSeed(SAVED_WORLD.slice(pre.length)) : null;
+  const was = FOUND.status === 'old' ? seedOf(SAVED_WORLD) : null;
   // (the same seed: the save's FORMAT is another — an old save, not another war)
   return was === MODE.seed ? null : was;
 })();
 /**
- * (verify-war-save-split F-1) Was the replaced war PLAYED? A war that was only looked at — the picker opened, no nation
- * joined: its save holds no input — is no "war you were playing": nothing was lost, so nothing is said ('none').
+ * (verify-war-save-split F-1) Was that war PLAYED? A war that was only looked at — the picker opened, no nation
+ * joined: its save holds no input — is no "war you were playing": it is replaced, and nothing is said ('none').
  * (A save that cannot be read here counts as played: the note is the safe side.)
+ * (lane6, verify 2026-12-30: a war that was played stays where it is, its page keys too, until the first order in this page's
+ *  (save.mjs createRecorder `away`): a link that is only opened takes nothing away)
  */
-const PLAYED = WAS !== null && (() => { try { return JSON.parse(LS.getItem(KEY)).events.some(e => e?.k === 'post'); } catch { return true; } })();
-/** What happened to the save at this load: 'none' | 'resume' | 'old' | 'replaced' (another war that was played, WAS) | 'corrupt' | 'failed' (a replay that differed) | 'unavailable'. */
-let RESTORE = WAS !== null ? (PLAYED ? 'replaced' : 'none') : FOUND.status;
-/** (war-save-split) What the page is told with 'replaced': the seed that was, and this war's. */
-const SWAP = RESTORE === 'replaced' ? { was: WAS, seed: MODE.seed } : {};
+const PLAYED = WAS !== null && playedAt(LS, KEY) !== null;
+/** What became of the save at this load: 'none' | 'resume' | 'old' | 'corrupt' | 'failed' (a replay that differed) | 'unavailable'. */
+let RESTORE = WAS !== null ? 'none' : FOUND.status;
+// (said where the player looks for that war: on the first screen of a war in which no order was given yet)
+if (BEFORE && (RESTORE === 'none' || (RESTORE === 'resume' && !ordered(FOUND.save.events)))) RESTORE = 'old';
+/** This load was the page's own: it went to the newer War of another tab (followPlayer below). */
+let FROM_TAB = false;
+/** What the page is told: that, or 'beside' with that war's seed and this one's: another war that is played stands in the save, and the first order in this one deletes it. */
+const told = () => { const was = seedOf(SAVER.beside()); return was === null ? { restore: RESTORE } : { restore: 'beside', was, seed: MODE.seed }; };
 try {
   const note = LS?.getItem(NOTE_KEY);
-  if (note !== null && note !== undefined) { LS.removeItem(NOTE_KEY); if (RESTORE === 'none' && ['old', 'corrupt', 'failed'].includes(note)) RESTORE = note; }
+  if (note !== null && note !== undefined) { LS.removeItem(NOTE_KEY); if (RESTORE === 'none' && ['old', 'corrupt', 'failed'].includes(note)) RESTORE = note; else if (RESTORE === 'resume' && note === 'tab') FROM_TAB = true; }
   if (FOUND.status === 'resume') {
     const asked = page.searchParams.get('lang');
     if (asked === 'ja' || asked === 'en') LS.setItem('ps-lang', asked);
   } else if (LS) {
-    if (FOUND.status === 'old' || FOUND.status === 'corrupt') LS.removeItem(KEY);
+    if (PLAYED) GUEST.out(); else if (FOUND.status === 'old' || FOUND.status === 'corrupt') LS.removeItem(KEY);
     freshStorage();
   }
+  GUEST.keep();
 } catch (e) { log.errors.push(`storage: ${e?.message ?? e}`); }
-const SAVER = createRecorder({ storage: LS, worldId: SAVE_WORLD, clock: CLOCK, from: FOUND.status === 'resume' ? FOUND.save : null, key: KEY });
+const atFront = () => globalThis.document?.visibilityState !== 'hidden';
+const SAVER = createRecorder({ storage: LS, worldId: SAVE_WORLD, clock: CLOCK, from: FOUND.status === 'resume' ? FOUND.save : null, key: KEY, front: atFront(), away: PLAYED, guest: ONLINE_ROOM ? null : GUEST,
+  game: (FOUND.status === 'resume' && FOUND.save.game) || Math.random().toString(36).slice(2, 10) });   // (a save of before the marks gets one)
 // (online-match) A room's page (?room=, the War): no save of its own (the room creator's list of orders is the match; a
 // reload asks the room for it again), and its clock stands pinned at 0 until the match starts — then the room creator's
-// clock runs it (matchplay.mjs). Its storage is a memory copy (onlinestore.mjs): the solo war's save is never touched.
+// clock runs it (matchplay.mjs). Its storage is a memory copy (onlinestore.mjs): the solo war's save is never touched, and
+// its page keys are the match's all along (`guest` above: a War saved in another tab put them away as they were at its load).
 const ONLINE = ONLINE_ROOM && WAR ? ONLINE_ROOM : null;
 let ONLINE_GATE = null;
 if (ONLINE) { SAVER.disable('online'); CLOCK.pin(0); }
@@ -160,7 +182,8 @@ function startOver(note = null) {
   }
   SAVER.clear();
   try {
-    for (const k of Object.keys(LS ?? {})) if (pageKey(k)) LS.removeItem(k);
+    const ls = GUEST.store();
+    for (const k of Object.keys(ls ?? {})) if (pageKey(k)) ls.removeItem(k);
     if (note) LS?.setItem(NOTE_KEY, note);
   } catch { /* the reload starts fresh anyway: there is no save */ }
   globalThis.location.reload();
@@ -174,8 +197,8 @@ globalThis.document?.addEventListener('click', e => {
   if (b.getAttribute('data-demo-reset') === 'now' || globalThis.confirm(b.getAttribute('data-confirm') || 'Start over?')) startOver();
   resetBy = null;
 });
-globalThis.addEventListener?.('pagehide', () => SAVER.write());
-globalThis.document?.addEventListener('visibilitychange', () => { if (globalThis.document.visibilityState === 'hidden') SAVER.write(); });
+// (lane6, verify 2026-12-28) The player is back at a tab whose War was played on in another: it loads itself again, shows that one, and says so once
+followPlayer(SAVER, () => { try { LS?.setItem(NOTE_KEY, 'tab'); } catch { /* without a word, then */ } globalThis.location.reload(); });
 
 // ------------------------------------------------------------------ the browser's Ed25519 (Q-WD-8): the page signs with it
 // (session.mjs `preflight`'s test, without its text tables in the world bundle: a secure page, and a WebCrypto that
@@ -192,6 +215,7 @@ const CRYPTO = cryptoCheck();
 
 // ------------------------------------------------------------------ the world (made at the page's first read)
 let made = null;
+// <world-rules>
 function world() {
   made ??= (async () => {
     await initKernel(new URL('wasm/frontier.wasm', import.meta.url).href, realFetch);
@@ -207,6 +231,7 @@ function world() {
   })();
   return made;
 }
+// </world-rules>
 
 const json = (status, body) => ({ status, body });
 // what screens/server.mjs answers when the live world does not (the still fixture's files)
@@ -239,10 +264,12 @@ const ready = () => (readyP ??= CRYPTO.then(c => {
   // (without Ed25519 nothing can be joined or replayed: the save is left as it is and nothing is written)
   NO_KEYS = c !== 'ok';
   if (NO_KEYS) SAVER.disable(c);
+  // (written at once: a tab this War is still open in sees that another page has it now, and writes nothing over it)
+  else if (FOUND.status === 'resume') SAVER.write();
   return world();
 }).then(async x => {
   if (FOUND.status !== 'resume' || NO_KEYS || ONLINE) return x;
-  try { await replay(x.live, FOUND.save, CLOCK); } catch (e) {
+  try { AGAIN = await replay(x.live, FOUND.save, CLOCK); } catch (e) {
     log.errors.push(`save: ${e?.message ?? e}`);
     startOver('failed');
     return new Promise(() => {});   // the page is reloading
@@ -255,7 +282,7 @@ ready().catch(e => log.errors.push(`world: ${e?.message ?? e}`));   // (made at 
  * The demo's own field on the season record: the page says "playable demo", links the live world, says whether the
  * world is saved in this browser (and what became of an old save), and whether this browser can sign (Ed25519).
  */
-const withDemo = (body, crypto) => (body && typeof body === 'object' && body.sample ? { ...body, sample: { ...body.sample, demo: { live: DEMO.liveUrl, save: { ...SAVER.state(), restore: RESTORE, ...SWAP }, crypto, war: WAR } } } : body);
+const withDemo = (body, crypto) => (body && typeof body === 'object' && body.sample ? { ...body, sample: { ...body.sample, demo: { live: DEMO.liveUrl, save: { ...SAVER.state(), ...told() }, crypto, war: WAR } } } : body);
 
 /**
  * (lane6-asleep) A march is sealed, and the page opens the seal in the first seconds of its arrival turn. A tab in the
@@ -268,8 +295,9 @@ const KEEP_PATH = '/gw/f/sample/keep';
 const LEFT = new Set();
 async function leaveMarches(live) {
   if (ONLINE || live.orders.at(-1)?.name !== 'Depart' || !live.orders.at(-1).ok) return;
-  for (const k of Object.keys(LS ?? {}).filter(k => k.startsWith('ps-fmarch:'))) {
-    for (const e of loadBook({ get: x => LS.getItem(x) }, k)) {
+  const ls = GUEST.store();
+  for (const k of Object.keys(ls ?? {}).filter(k => k.startsWith('ps-fmarch:'))) {
+    for (const e of loadBook({ get: x => ls.getItem(x) }, k)) {
       if (['revealed', 'settled', 'failed'].includes(e.state) || e.arriveBell < live.turn() || LEFT.has(e.commit_hex)) continue;
       const body = JSON.stringify(revealMaterial(e));
       const r = await SAVER.post('POST', KEEP_PATH, body, () => live.relay('POST', KEEP_PATH, JSON.parse(body)));
@@ -290,6 +318,7 @@ async function serve(method, url, bodyText) {
   if (path.startsWith('/coop/')) return json(404, { code: 'NotFound' });
   const { v, live } = await ready();
   SAVER.tick(live.turn());
+  if (!SAVER.state().on || FROM_TAB) globalThis.dispatchEvent?.(new Event('wylls:unsaved'));   // (page-app.mjs: said once, in words)
   if (path.startsWith('/h/')) {
     if (path === '/h/season') SAVER.seen(live);
     const r = live.herald(path, url) ?? stillHerald(v, path, url);
@@ -299,8 +328,10 @@ async function serve(method, url, bodyText) {
   if (method === 'POST') { try { body = JSON.parse(bodyText || '{}'); } catch { body = null; } }
   // (a POST is an input of the world: saved with its clock reading, the clock held for the whole of it)
   if (method === 'POST') return (await SAVER.post(method, path, bodyText ?? null, () => live.relay(method, path, body))) ?? stillRelay(v, path, method);
-  return (await live.relay(method, path, body)) ?? stillRelay(v, path, method);
+  return (await live.relay(method, asked(path), body)) ?? stillRelay(v, path, method);
 }
+/** What the page asks after: an order it was given a signature for before the reload has another one now (save.mjs replay). */
+const asked = path => path.replace(/(\/gw\/f\/tx\/)(\w+)$/, (_, at, s) => at + (AGAIN?.get(s) ?? s));
 
 function toResponse(r) {
   const headers = { 'Cache-Control': 'no-store' };
@@ -343,7 +374,7 @@ globalThis.fetch = async function demoFetch(input, init = {}) {
 // (online: a room's page only — the lockstep clock and the POST gate for matchplay.mjs; null on every solo page)
 globalThis.__wyllsDemo = Object.freeze({ log, world: () => ready().then(x => x.live), config: DEMO, modules: {}, skip: ms => CLOCK.skip(ms),
   online: ONLINE ? Object.freeze({ room: ONLINE, wall: () => CLOCK.wall(), pin: w => CLOCK.pin(w), unpin: () => CLOCK.unpin(), pinned: () => CLOCK.pinned,
-    hold: () => CLOCK.freeze(), thaw: () => CLOCK.thaw(), gate: fn => { if (typeof fn === 'function' && !ONLINE_GATE) ONLINE_GATE = fn; }, json }) : null, save: () => ({ ...SAVER.state(), restore: RESTORE, ...SWAP, key: KEY, world: SAVE_WORLD }),
+    hold: () => CLOCK.freeze(), thaw: () => CLOCK.thaw(), gate: fn => { if (typeof fn === 'function' && !ONLINE_GATE) ONLINE_GATE = fn; }, json }) : null, save: () => ({ ...SAVER.state(), ...told(), ...(FROM_TAB ? { tab: true } : {}), key: KEY, world: SAVE_WORLD }),
   section: Object.freeze({ get: name => SAVER.section(name), set: (name, value) => SAVER.setSection(name, value) }), war: WAR,
   // (solo-war-p6: the war's seed and where it came from — warmode.mjs —, the build's default mode, and the save's inputs as
   //  saved — every event, a copy — for the result's number, warhash.mjs; nothing is sent anywhere)

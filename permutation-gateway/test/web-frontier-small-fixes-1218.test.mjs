@@ -40,7 +40,7 @@ const CASTLES = [
   { nation: 4, p: 0, q: -1, tile: 30, holder: 3, since: 60 },
 ];
 const rec = war => ({
-  v: 1, kind: 'demo-goal', rules: { holdBells: 20, perNation: 1, lateEvery: 5 }, need: 3, turn: 120, turnSecs: 12, posted: 40, player: 0, castles: CASTLES,
+  v: 1, kind: 'demo-goal', rules: { holdBells: 20, perNation: 1, lateEvery: 5 }, need: 3, turn: 120, turnSecs: 12, posted: war ? 120 - war.T : 40, player: 0, castles: CASTLES,
   progress: [
     { nation: 0, captured: 1, capturedLong: 1, reachAt: null, castles: [{ p: 0, q: 1, tile: 30, from: 80, longAt: 100 }] },
     { nation: 3, captured: 3, capturedLong: 2, reachAt: 130, castles: [{ p: -1, q: 1, tile: 30, from: 70, longAt: 90 }, { p: 0, q: -1, tile: 30, from: 60, longAt: 80 }] },

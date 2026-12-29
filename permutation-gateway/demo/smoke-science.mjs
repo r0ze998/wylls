@@ -9,6 +9,13 @@
 //          "Win path: Science".
 // lose     join and do nothing: the AI nations that favour science (screens/demowin.mjs NATION_PATHS) learn 3 techs first
 //          — until the result screen says Defeat with "Win path: Science".
+//
+// The WAR (a build whose bare address plays it; the page says which game it is) has another end since 2026-12-29 (r0ze): the
+// third tech ANNOUNCES the win, and the nation has won when it then held its own flag castle for 10 turns. There `science`
+// also asks for the warning and the button's words before that tech, and for the count after it — the card's head, its own
+// line, the next-step button —; the castle's guard is the test's own hand (testPlay.standHost: whether a player's own troops
+// hold is the rule's tests' and the measured matches'). The world is fixed there (--seed), one in which no other nation wins
+// before the end against an idle Aster: `--path science --nation 0`. `lose` may end there with the last turn, the winner by rank.
 // Always: the goal card names both paths, no wallet prompt, no request leaves the host, no console / page / HTTP error,
 // "Play again" starts a new world.
 import { chromium } from 'playwright-core';
@@ -23,7 +30,7 @@ const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, path: { type: 'string', default: 'science' }, nation: { type: 'string', default: '1' },
   lang: { type: 'string', default: 'en' }, fast: { type: 'string', default: '4' }, shots: { type: 'string' }, reload: { type: 'boolean', default: false },
   origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' }, url: { type: 'string' },
-  minutes: { type: 'string', default: '60' }, headed: { type: 'boolean', default: false }, mobile: { type: 'boolean', default: false }, view: { type: 'string', default: '390x844' }, libraries: { type: 'string', default: '3' },
+  minutes: { type: 'string', default: '60' }, headed: { type: 'boolean', default: false }, mobile: { type: 'boolean', default: false }, view: { type: 'string', default: '390x844' }, libraries: { type: 'string', default: '3' }, seed: { type: 'string', default: '1' },
 } });
 const JA = opt.lang === 'ja', FAST = Math.max(1, Number(opt.fast) || 1), WIN = opt.path === 'science';
 const say = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -119,8 +126,10 @@ const showGoal = async () => { if (await page.evaluate(() => document.getElement
 
 say(`demo science smoke (${opt.path}, ${opt.lang}, nation ${opt.nation}, fast x${FAST}): ${base}`);
 const t0 = Date.now();
-await page.goto(base + `?lang=${opt.lang}`);
+await page.goto(base + `?lang=${opt.lang}&war-seed=${opt.seed}`);
 await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 });
+const WAR = await page.evaluate(() => globalThis.__wyllsDemo.war === true);
+say(WAR ? `the War, seed ${opt.seed}: the third tech announces, the castle is held after it` : 'the classic demo: the third tech wins');
 await noWalletPrompt('the nation picker');
 const preCard = (await page.locator('#demo-goal').innerText().catch(() => '')).replace(/\s+/g, ' ');
 check(JA ? /どれか一つの道/.test(preCard) && (opt.mobile || /科学/.test(preCard)) : /any one path/.test(preCard) && (opt.mobile || /science/.test(preCard)), `the picker's goal card names the paths (a phone: its folded title): "${preCard.slice(0, 160)}"`);
@@ -136,11 +145,13 @@ await showGoal();
 const card = (await page.locator('#demo-goal').textContent()).replace(/\s+/g, ' ');
 check((await page.locator('#demo-goal .dg-sci li[data-dg-tech]').count()) === 4, 'the card lists the 4 era-1 techs');
 check((await page.locator('#demo-goal li[data-castle]').count()) === 6, 'and the six flag castles');
-check(JA ? card.includes('技術を3つ、世界で最初に覚える') : card.includes('be the first to learn 3 techs'), `the science part states its goal: "${card.slice(0, 200)}"`);
+const GOAL = WAR ? (JA ? '科学：技術を3つ覚えて発表し、旗の城を守る' : 'Science: learn 3 techs, hold your castle') : JA ? '技術を3つ、世界で最初に覚える' : 'be the first to learn 3 techs';
+check(card.includes(GOAL), `the science part states its goal: "${card.slice(0, 200)}"`);
 await shot(page, '02-village');
 
 const deadline = Date.now() + Number(opt.minutes) * 60_000;
 let result = null, built = 0, tries = 0, gave = 0, saw = '', reloadedAt = 0;
+let warned = null, asked = null, announced = null, count = null;   // (the War: the line above the techs and the button's words before the third tech; the announcement; what the page says while it is held)
 const LIBS = Number(opt.libraries ?? 3);
 while (!result && Date.now() < deadline) {
   if (WIN) {
@@ -149,10 +160,27 @@ while (!result && Date.now() < deadline) {
     const btns = await page.locator('#demo-goal [data-dg="sci"]:not([disabled])').evaluateAll(bs => bs.map(b => ({ tech: Number(b.dataset.tech), amount: Number(b.dataset.amount) })));
     const g = (await W()).g, left = id => { const t = g.science.techs.find(x => x.id === id); return t.cost - t.pledged; };
     const pick = btns.sort((a, b) => left(a.tech) - left(b.tech) || a.tech - b.tech)[0];
+    if (WAR && !announced && g.science.known[Number(opt.nation)] === 2 && pick && pick.amount >= left(pick.tech)) {
+      warned = await page.locator('#demo-goal [data-dg-sci-next]').innerText().catch(() => null);
+      asked = await page.locator(`#demo-goal [data-dg="sci"][data-tech="${pick.tech}"]`).innerText().catch(() => null);
+      await shot(page, '04-before-the-third');
+    }
     if (pick && pick.amount >= Math.min(5, left(pick.tech))) {
       if (await order(`contribute ${pick.amount} to tech ${pick.tech} from the goal card`, 'ResearchPledge', () => press(`#demo-goal [data-dg="sci"][data-tech="${pick.tech}"]:not([disabled])`, { timeout: 3_000 }))) gave++;
       await sleep(900);
       saw = (await page.locator('#demo-goal .dg-sci [role="status"]').innerText().catch(() => '')) || saw;
+    }
+  }
+  if (WAR && WIN && !announced) {
+    const g = (await W()).g, a = g.science.announced.find(x => x.nation === Number(opt.nation)) ?? null;
+    if (a) {
+      announced = { turn: a.at - g.posted, winAt: a.winAt === null ? null : a.winAt - g.posted };
+      const put = await page.evaluate(async n => { const w = await globalThis.__wyllsDemo.world(), c = w.goal().castles.find(x => x.nation === n); return w.testPlay.standHost({ faction: n, troops: 9_000, p: c.p, q: c.q, tile: c.tile }).ok; }, Number(opt.nation));
+      say(`  announced on turn ${announced.turn}; the test's hand puts 9,000 troops on the castle: ${put}`);
+      await shot(page, '05-announced');
+      await wait(1); await sleep(1_500);
+      count = await page.evaluate(() => ({ head: document.querySelector('#demo-goal [data-dg-hold]')?.textContent ?? null, line: document.querySelector('#demo-goal [data-dg-sci-own]')?.textContent ?? null, next: document.getElementById('war-next')?.textContent ?? null }));
+      await shot(page, '06-held');
     }
   }
   if (opt.reload && !reloadedAt && gave >= 4) {
@@ -174,9 +202,15 @@ while (!result && Date.now() < deadline) {
 if (WIN) {
   check(built >= 1 && gave >= 3, `the page built ${built} Libraries and sent ${gave} contributions`);
   check(JA ? /差し出しました/.test(saw) : /You contributed/.test(saw), `the card said what a contribution did: "${saw}"`);
+  if (WAR) {
+    check(JA ? /次の技術で発表/.test(warned ?? '') && /発表$/.test((asked ?? '').trim()) : /With the next tech you announce your science/.test(warned ?? '') && /and announce$/.test((asked ?? '').trim()), `before the third tech the card warns and the button says so: "${warned}" / "${asked}"`);
+    check(!!announced && (JA ? /城/.test(count?.head ?? '') && /発表ずみ/.test(count?.line ?? '') && /旗の城/.test(count?.next ?? '') : /castle/i.test(count?.head ?? '') && /Announced/.test(count?.line ?? '') && /flag castle/.test(count?.next ?? '')), `announced (turn ${announced?.turn}): the count in the card's head, its line and the next-step button: ${JSON.stringify(count)}`);
+  }
 }
 check(!!result, `the game ended: ${JSON.stringify(result)}`);
 // (lose: whichever path an AI reaches first — science AIs, or the castle leader: an idle Ember or Cinder loses on castles first)
+// (the War's own end: its last turn, when nobody won before — the winner is told by the ranking, without a path)
+const byRank = WAR && !WIN && result?.timeout === true;
 check(result?.state === (WIN ? 'won' : 'lost') && (!WIN || result?.paths?.some(p => p.path === 'science')), `the ${opt.path} path ends in ${WIN ? 'a win by science' : 'a loss'} (${JSON.stringify(result?.paths)})`);
 const PN = JA ? { territory: '旗の城', science: '科学' } : { territory: 'Flag castles', science: 'Science' };
 const wantPaths = (result?.paths ?? []).filter(p => !WIN || p.nations.includes(Number(opt.nation))).map(p => p.path);
@@ -184,8 +218,9 @@ const box = page.locator('#demo-result');
 check(await box.waitFor({ state: 'visible', timeout: 15_000 }).then(() => true, () => false), 'the result screen is shown');
 const txt = (await box.innerText().catch(() => '')).replace(/\s+/g, ' ');
 const want = WIN ? (JA ? /勝利/ : /Victory/) : (JA ? /敗北/ : /Defeat/);
-check(want.test(txt) && txt.includes((JA ? '勝った道：' : 'Win path: ') + wantPaths.map(p => PN[p]).join(' + ')), `the result screen names the path (${wantPaths}): "${txt}"`);
-check(await box.getAttribute('data-path') === wantPaths.join('+'), `data-path="${await box.getAttribute('data-path')}"`);
+if (byRank) say(`  the war ended with its last turn: ${JSON.stringify(result)}`);
+check(want.test(txt) && (byRank || txt.includes((JA ? '勝った道：' : 'Win path: ') + wantPaths.map(p => PN[p]).join(' + '))), `the result screen names the path (${wantPaths}): "${txt}"`);
+check(byRank || await box.getAttribute('data-path') === wantPaths.join('+'), `data-path="${await box.getAttribute('data-path')}"`);
 check(!/season|シーズン/i.test(txt), 'the result screen never says "season"');
 await shot(page, '07-result');
 await page.locator('#demo-result [data-demo-reset="now"]').click();
@@ -198,7 +233,7 @@ const errors = await page.evaluate(() => globalThis.__wyllsDemo.log.errors);
 check(offsite.length === 0, `no request left the host (${offsite.length})`);
 check(blocked.length === 0 && errors.length === 0, `the in-page world answered every read (${errors.join(' | ')})`);
 check(problems.length === 0, `no console / page / HTTP errors / dialogs${problems.length ? `: ${[...new Set(problems)].slice(0, 5).join(' | ')}` : ''}`);
-const out = { path: opt.path, lang: opt.lang, nation: Number(opt.nation), result, turns: result ? result.bell - start.g.posted : null, built, gave, wallMs: Date.now() - t0, fails };
+const out = { path: opt.path, lang: opt.lang, nation: Number(opt.nation), war: WAR, announced, result, turns: result ? result.bell - start.g.posted : null, built, gave, wallMs: Date.now() - t0, fails };
 if (opt.shots) writeFileSync(`${opt.shots}/${TAG}-result.json`, JSON.stringify(out, null, 1));
 say(JSON.stringify(out));
 await browser.close();

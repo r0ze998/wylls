@@ -53,7 +53,7 @@ test('DEMO_WAR: the handoff\'s times, the five path overrides, waves off; warRul
   assert.deepEqual(DW.DEMO_WAR.goal, { holdBells: 20, countFrom: 40 });   // (judge-lines, owner Q-JL-1 (b) / Q-JL-5 (b): 10 → 24; r0ze 2026-12-27, F2: 20 turns, counted from turn 40)
   assert.deepEqual([[...DW.DEMO_WAR.economy.cost], DW.DEMO_WAR.economy.aiShareBps, DW.DEMO_WAR.economy.lootAs], [[640, 480, 160], 4500, 'food']);   // (F2)
   assert.deepEqual([DW.DEMO_WAR.exploration.countFrom, DW.DEMO_WAR.ruinCache, DW.DEMO_WAR.strong], [20, { wood: 20, stone: 20, gold: 40, science: 0 }, { units: [3, 4, 5], answer: 3 }]);   // (F2)
-  assert.equal(DW.DEMO_WAR.science.cost, 54);   // (solo-war-p3, Q-SW3-2 ★: 36 → 38 with the persona AIs; judge-lines Q-JL-5 (b): 38 → 54)
+  assert.equal(DW.DEMO_WAR.science.cost, 42);   // (solo-war-p3, Q-SW3-2 ★: 36 → 38 with the persona AIs; judge-lines Q-JL-5 (b): 38 → 54; r0ze 2026-12-29: 42 for everyone, then 10 turns of holding — web-frontier-demo-science-hold.test.mjs)
   assert.equal(DW.DEMO_WAR.science.aiSciencePerHour, 3);   // (judge-lines Q-JL-5 (b): the AI science nations' own pace)
   assert.equal(DW.DEMO_WAR.diplomacy.firstSession, 25);
   assert.equal(DW.DEMO_WAR.diplomacy.sessionEvery, 20);
@@ -127,7 +127,7 @@ test('compression applies ONLY with war: the classic world plays DEMO_* as they 
   assert.ok(c.live.camps && c.live.travelers, 'the classic page world keeps its camps and travelers');
   const w = await world({ war: true }), wg = w.live.goal();
   assert.deepEqual([wg.rules.holdBells, wg.rules.countFrom, cg.rules.countFrom, cg.exploration.rules.countFrom], [20, 40, 0, 0]);   // (F2: only the War counts from a turn of its own)
-  assert.equal(wg.science.rules.cost, 54);
+  assert.deepEqual([wg.science.rules.cost, wg.science.rules.holdBells, cg.science.rules.holdBells], [42, 10, undefined]);
   assert.deepEqual(wg.economy.rules.cost, [...DW.DEMO_WAR.economy.cost]);
   assert.equal(wg.exploration.rules.holdBells, 40);
   assert.equal(wg.exploration.rules.aiFromBells, DW.DEMO_WAR.exploration.aiFromBells);

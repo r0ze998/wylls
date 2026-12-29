@@ -7,6 +7,8 @@
 //   4  without an army the guide's "Prepare troops in my village" opened the village's drawer, whose head repeats that very
 //      button; pressed there it closed the drawer (14 turns of 14 in three matches led nowhere: lane 5, 2026-12-27). The
 //      castle's card of a shared world has the same button: it opened the village's drawer too, with no order in sight
+//   5  (2026-12-30) while the own flag castle decides a win by science, the host that guards it is not "ready to march": the
+//      guide's button opened a march order for it, with five foreign castles to choose from, and nobody was left on guard
 // Keyless: the wallet is a name, the herald a stand-in that answers with fixed objects; nothing is signed or sent.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,7 +23,10 @@ import { hostRows } from '../../permutation-server/web/frontier/screens/host.mjs
 import { renderKeep } from '../../permutation-server/web/frontier/screens/conquest.mjs';
 import { KEEP_4_M1, keepAt } from '../../permutation-server/web/frontier/hud/handdemo-data.mjs';
 import { guideStepNow, marchObjective, renderGuideRepeat } from '../../permutation-server/web/frontier/screens/onboarding.mjs';
-import { FLAG } from '../../permutation-server/web/frontier/onboarding.mjs';
+import { FLAG, standsGuard } from '../../permutation-server/web/frontier/onboarding.mjs';
+import { attentionItems } from '../../permutation-server/web/frontier/hud/hud.mjs';
+import { waitModel } from '../../permutation-server/web/frontier/hud/waitpanel.mjs';
+import { castleNewHost } from '../../permutation-server/web/frontier/hud/guide.mjs';
 import { drawerOf } from '../../permutation-server/web/frontier/hud/drawer.mjs';
 import { handModel, renderPop } from '../../permutation-server/web/frontier/hud/hand.mjs';
 import { hostWaits, waitOf } from '../../permutation-server/web/frontier/hud/keephand.mjs';
@@ -132,6 +137,30 @@ test('without an army the guide\'s button opens the troops\' card — training, 
     // no village at all (every step skipped before one was founded): the village's screen, which says so — not a button that does nothing
     Object.assign(FS, { holdings: [], activeHolding: 0, provinces: new Map() });
     assert.deepEqual([marchObjective(FS).act, marchObjective(FS).data], ['tab', { tab: 'holding' }]);
+  } finally { for (const k of Object.keys(FS)) if (!Object.hasOwn(saved, k)) delete FS[k]; Object.assign(FS, saved); }
+});
+
+test('a host that guards the own flag castle for a win by science is not idle: the to-do list, the waiting panel and the guide leave it there', () => {
+  const saved = { ...FS }, none = Array(8).fill(0), store = n => ({ value: BigInt(n) * 1000n, rate: 0n, cap: 100_000_000n, t0: 0n, frac: 0n }), rich = [900, 900, 400, 400, 0, 400, 0, 0];
+  const CASTLE = { p: 1, q: 0, tile: 7 }, id = seq => hostId({ p: 2, q: 0, site: 2, gen: 0, seq }), fit = { staminaValue: 120, staminaBell: 100, readyBell: 100, fromBell: 90 };
+  const guard = (x = {}) => entry({ ...fit, id: id(2), tile: CASTLE.tile, ...x }), home = (x = {}) => entry({ ...fit, ...x }), prov = (p, entries) => [`${p},0`, { province: { p, q: 0, resolvedNext: 100, entries, ticketCohorts: [] } }];
+  /** The page with these hosts at the castle's province and in the village; `post`: the castle, while it decides the win; `done`: the guide put away. */
+  const put = ({ post = CASTLE, there = [guard()], here = [], reserve = none, stores = none, done = false }) => Object.assign(FS, { mode: 'play', tab: 'map', season: { programVersion: 2 }, clock: { genesisTs: 0 }, chain: { now: () => 60_060 }, nowBell: 100, wallet: { address: 'x' }, citizen: { faction: 0, explores: 0, arrivals: 0 }, land: { stage: 'final' }, homeGrant: null, inFlight: 0, marches: [], orders: [],
+    sample: { demo: {}, territory: { mode: 'arrival-control', authority: 'local-preview' }, goal: { kind: 'flag-castles', need: 3, holdBells: 20, castles: [{ nation: 0, ...CASTLE, holder: 0 }, { nation: 1, p: 0, q: 1, tile: 30, holder: 1 }] } }, demoEnded: null, demoGuard: post, demoOutlook: null, ui: { dismissed: done ? [FLAG.dismissed] : ['build', 'train', 'muster', 'march'].map(FLAG.skip) },
+    holdings: [HOME({ reserve, stores: stores.map(store) })], activeHolding: 0, provinces: new Map([prov(1, there), prov(2, here)]), selected: null, hand: null, compose: null, report: null, practice: null, guideOpen: false, inspectOpen: false });
+  const idle = () => attentionItems(FS).filter(x => x.kind === 'idle').map(x => [x.n, x.host]), waits = () => waitModel(FS).timers.map(t => t.kind).filter(k => k === 'hostReady'), ideas = () => waitModel(FS).suggestions.map(s => s.id), go = () => [marchObjective(FS).act, marchObjective(FS).data.host ?? null];
+  try {
+    // the only host stands guard: nothing calls for a march; more troops are what is left to do
+    put({}); assert.deepEqual([idle(), waits(), go()], [[], [], ['next-army', null]]); assert.equal(guideStepNow(FS).go.act, 'next-army', 'the guide\'s castle step');
+    put({ done: true }); assert.deepEqual(ideas(), ['train', 'build']); put({ done: true, reserve: [300, ...none.slice(1)] }); assert.deepEqual(ideas(), ['muster', 'build']);
+    // a second host: that one, wherever it stands in the list
+    for (const more of [{ here: [home()] }, { there: [guard(), guard({ id: ID, tile: 3 })] }]) { put(more); assert.deepEqual([idle(), waits(), go()], [[[1, String(ID)]], ['hostReady'], ['compose', String(ID)]]); }
+    // the castle decides nothing (no second tech yet, too late for it, another nation has it, no War): as before
+    for (const post of [null, undefined, { ...CASTLE, tile: 8 }, { ...CASTLE, p: 2 }]) { put({ post }); if (post === undefined) delete FS.demoGuard; assert.deepEqual([idle(), waits(), go()], [[[1, String(id(2))]], ['hostReady'], ['compose', String(id(2))]], JSON.stringify(post ?? null)); }
+    put({}); const row = hostRows(FS)[0]; assert.equal(standsGuard(FS, row), true); FS.sample = { ...FS.sample, demo: null }; assert.equal(standsGuard(FS, row), false, 'the demo\'s card alone says so'); assert.equal(standsGuard(null, row), false); put({}); assert.equal(standsGuard(FS, null), false);
+    // Q-LP36-2 (a): a new host for the castles when the others are tired for long — the guard, fit as it is, is no reason to wait for it
+    const tired = { here: [home({ staminaValue: 10 })], stores: rich }; put(tired); assert.equal(castleNewHost(FS)?.kind, 'train'); put({ ...tired, post: null }); assert.equal(castleNewHost(FS), null);
+    put({ stores: rich }); assert.equal(castleNewHost(FS), null, 'no other host at all: the troops\' card, by the guide\'s own button');
   } finally { for (const k of Object.keys(FS)) if (!Object.hasOwn(saved, k)) delete FS[k]; Object.assign(FS, saved); }
 });
 

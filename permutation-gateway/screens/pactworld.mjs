@@ -291,6 +291,7 @@ export function attachPacts(ctx) {
       // (lane 6, problem 12) The battles of turn b − 1 are resolved after this step and before the next one (their reveal window lasts a turn). A pact
       // that runs out now, or ends with the last bell, was still standing in that turn — the page said "1 turn left" — so it holds for them.
       // A betrayal takes the pact out at once, before this, and is not here.
+      PACT.alone = ctx.announced?.(b) ?? [];
       const stood = [...PACT.pacts], out = PA.step(PACT, b, { arrived });
       PACT.over = stood.filter(p => !PACT.pacts.includes(p));
       PS.step(b, t, out);
@@ -348,7 +349,7 @@ export function attachPacts(ctx) {
       return Number.isInteger(at) ? PA.liveShares(PACT, at).map(({ from, to, pct }) => ({ from, to, pct })) : [];
     },
     /** The record (the goal record's `pact`) at bell b. */
-    record(b) { sync(); return { ...PA.pactRecord(PACT, b, GOAL.player), ...PS.record(b), says: PACT.log.filter(x => x.kind === 'say').slice(-12).map(x => ({ ...x })) }; },
+    record(b) { sync(); const alone = ctx.announced?.(b) ?? []; return { ...PA.pactRecord(PACT, b, GOAL.player), ...(alone.length ? { alone } : {}), ...PS.record(b), says: PACT.log.filter(x => x.kind === 'say').slice(-12).map(x => ({ ...x })) }; },
     /** (the council) AI nation n's council vote `v` as its persona casts it: never for a nation it stops (abstains instead). */
     vote: (n, v) => PS.councilVote(n, v),
     /** A nation's persona: null until the match is over (PR 5's reveal reads it then). */
