@@ -184,7 +184,7 @@ owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 o
   it **announces** the win, and everybody sees it. The nation has won when it then holds its **own flag castle for 10 turns in a row**.
   - From the announcement on it stands alone: its alliances and truces end with that turn, and nobody can make a new one with it.
   - The other nations send armies of **400 to 1,100** troops each to that castle. (In an online war the built-in rulers do; a person
-    decides for themselves.) In test games nobody who left the castle unguarded won.
+    decides for themselves.) In test games almost nobody who left the castle unguarded won (2 of 938).
   - A castle that is lost takes the count with it. Taken back, it counts from the start again.
   - A nation that announces after turn 65 cannot hold the castle long enough before the war is over. The turns it held count in the
     final ranking only.
@@ -478,7 +478,7 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     "next turn" or "in N turns": the turn the world's judgement runs in; fix-rwp, owner Q-RWP-4 (a));
   - each castle: who holds it and its "n/20 turns" timer, or "held long ✓"; a castle you hold also says its defenders
     as the page last read them ("305 on guard");
-  - your own castle: "your nation’s (does not count)". If a rival takes it, the row says "held by rival (nation)
+  - your own castle: "your nation’s (not counted for the castle path)". If a rival takes it, the row says "held by rival (nation)
     (counts for (nation))" with that rival's timer: it counts toward the rival's win;
   - the rival leader: "Rival (nation): k/3", with "— wins in N turns if nothing changes" when its castles are enough
     (k counts the castles it holds now). Once the last of them is held long the line says "Rival (nation) has held 3 —

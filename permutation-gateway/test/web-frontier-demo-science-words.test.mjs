@@ -76,9 +76,9 @@ test('before the first tech the card says what is needed, and what comes after i
   const w = await world(); w.turn();
   const says = { en: ['Science: learn 3 techs, hold your castle',
     "Contribute your village's science to your nation's research. With 3 of these techs known, your nation announces its win. It has won when it then holds its own flag castle for 10 turns in a row. A tech costs 42 science.",
-    'Once you announce, rival armies come for that castle. In test games, nobody who left it unguarded won.'],
+    'Once you announce, rival armies come for that castle. In test games, almost nobody who left it unguarded won.'],
   ja: ['科学：技術を3つ覚えて発表し、旗の城を守る', '村の科学を国の研究に差し出します。技術を3つ覚えると、勝ちの発表になります。そこから10ターン続けて自分の旗の城を守ると勝ちです。技術は1つ、科学 42 です。',
-    '発表すると、ほかの国の軍が城へ来ます。城を守らなかった試験対局は、1回も勝てませんでした。'] };
+    '発表すると、ほかの国の軍が城へ来ます。城を守らなかった試験対局は、ほとんど勝てませんでした。'] };
   for (const l of LANGS) for (const s of says[l]) assert.ok(plain(sci(l, w.g())).includes(s), `${l}: ${s}\n${plain(sci(l, w.g()))}`);
   // the one line of all paths names it too
   for (const [l, s] of [['en', 'To win by science, learn 3 techs, which announces your win, and then hold your own flag castle for 10 turns.'], ['ja', '科学で勝つには、技術を3つ覚えて発表し、そこから自分の旗の城を10ターン守ります。']]) assert.ok(plain(card(l, w.g())).includes(s) || on(l, w.g(), () => G.anyRuleOf(G.cardModel(w.g()), G.TEXT[l])).includes(s), l);
@@ -98,7 +98,7 @@ test('in a room a person can give no science: no button for it, no Library to be
   try {
     for (const l of LANGS) assert.deepEqual(seen(l), [false, false, false, false, true], l); assert.equal(next(), null, '"While you wait" offers none either');
     assert.deepEqual(LANGS.map(l => marked(sci(l, g), 'data-dg-sci-room')), [['In an online match only the built-in rulers can win this way: you cannot contribute science here.'], ['みんなの戦いでは、この道で勝てるのは組み込みの君主だけです。ここでは科学を差し出せません。']]);
-    assert.ok(plain(sci('en', g)).includes('A nation that knows 3 of these techs announces its win. It has won when it then holds its own flag castle for 10 turns in a row.')); assert.ok(plain(sci('ja', g)).includes('技術を3つ覚えた国は、勝ちの発表をします。そこから10ターン続けて自分の旗の城を守ると、その国の勝ちです。'));
+    assert.ok(plain(sci('en', g)).includes('A nation that knows 3 of these techs announces its win. It has won when it then holds its own flag castle for 10 turns in a row.')); assert.ok(plain(sci('ja', g)).includes('技術を3つ覚えた国は、勝ちの発表をします。そこから10ターン続けて自国の旗の城を守ると、その国の勝ちです。'));
     assert.doesNotMatch(plain(sci('en', g)), /your nation's research|your nation announces/); assert.doesNotMatch(plain(sci('ja', g)), /差し出します/);
     LANGS.forEach((l, i) => { assert.ok(alone[i].startsWith(any(l)) && any(l).length < alone[i].length, 'the line of all paths ends before "To win by science, learn …"'); });
     // over: the line of who can win is gone with the others
@@ -117,7 +117,7 @@ test('the turns the card foretells for the player are to the end of the hold, an
 test('one tech short: the warning stands right above the techs, and the button that announces says so — not one that pays only a part', async () => {
   const w = await quick(); await w.research(g => g.science.known[0] === 2);
   const warn = { en: 'The next tech announces your win. Any alliance or truce you have ends that turn, and rival armies (400 to 1,100 troops each) come for your flag castle. Gather troops there first.',
-    ja: '次の技術で発表になります。同盟や停戦があれば、そのターンで終わります。ほかの国の軍（1つ400〜1,100兵）が自分の旗の城へ来ます。先に城へ兵を集めましょう。' };
+    ja: '次の技術で発表になります。同盟や停戦があれば、そのターンで終わります。ほかの国の軍（1つ400〜1,100兵）があなたの旗の城へ来ます。先に城へ兵を集めましょう。' };
   const left = g => Math.min(...g.science.techs.filter(t => !t.known).map(t => t.cost - t.pledged));
   for (const l of LANGS) {
     const g = w.g(), rich = { ...g, science: { ...g.science, village: 999 } }, poor = { ...g, science: { ...g.science, village: Math.max(1, left(g) - 1) } };
@@ -134,13 +134,13 @@ test('one tech short: the warning stands right above the techs, and the button t
   }
   // the castle in another nation's hands, and no time left for ten turns: both are said here too
   const g = w.g(), lost = { ...g, castles: g.castles.map(c => (c.nation === 0 ? { ...c, holder: 3 } : c)) }, late = { ...g, turn: g.posted + 66, war: { ...g.war, left: 9, T: 66 } };
-  assert.match(marked(sci('en', lost), 'data-dg-sci-next')[0], /Dunmar holds your flag castle now: no turns count until you take it back\.$/); assert.match(marked(sci('ja', lost), 'data-dg-sci-next')[0], /いまはダンマールが自分の旗の城を持っています。取り返すまで、守ったターンは数えません。$/);
+  assert.match(marked(sci('en', lost), 'data-dg-sci-next')[0], /Dunmar holds your flag castle now: no turns count until you take it back\.$/); assert.match(marked(sci('ja', lost), 'data-dg-sci-next')[0], /いまはダンマールがあなたの旗の城を持っています。取り返すまで、守ったターンは数えません。$/);
   assert.equal(marked(sci('en', late), 'data-dg-sci-next="late"')[0], 'The next tech announces your win, but the war ends before you can hold your castle for 10 turns: only the final ranking counts the turns you hold it. Any alliance or truce you have ends all the same.');
   assert.equal(marked(sci('ja', late), 'data-dg-sci-next="late"')[0], '次の技術で発表になりますが、10ターン守る前に戦争が終わります。守ったターンは、最後の順位でだけ数えます。同盟や停戦があれば、それでも終わります。');
   // … and by the war strip's mark: ten turns are still to come after the tech that is missing
   for (const [has, no] of [[10, false], [9, true]]) assert.equal(V.threatRows({ ...late, turn: g.posted + 75 - has, war: { ...g.war, left: has, T: 75 - has } }).find(r => r.path === 'science').late, no, `${has} turns left`);
   // in a room people play some of the other nations: only the built-in rulers' armies are spoken of
-  globalThis.__wyllsOnlineSeat = 0; assert.match(marked(sci('en', g), 'data-dg-sci-next')[0], /and armies of the built-in rulers \(400 to 1,100 troops each\) come for your flag castle\./); assert.match(marked(sci('ja', g), 'data-dg-sci-next')[0], /組み込みの君主の軍（1つ400〜1,100兵）が自分の旗の城へ来ます。/); delete globalThis.__wyllsOnlineSeat;
+  globalThis.__wyllsOnlineSeat = 0; assert.match(marked(sci('en', g), 'data-dg-sci-next')[0], /and armies of the built-in rulers \(400 to 1,100 troops each\) come for your flag castle\./); assert.match(marked(sci('ja', g), 'data-dg-sci-next')[0], /組み込みの君主の軍（1つ400〜1,100兵）があなたの旗の城へ来ます。/); delete globalThis.__wyllsOnlineSeat;
   // two techs short: no warning yet
   const early = await quick(); early.turn(); assert.deepEqual(marked(sci('en', early.g()), 'data-dg-sci-next'), []);
 });
@@ -185,14 +185,14 @@ test('announced, lost, taken back, held: the count stands in the card\'s head, t
   assert.deepEqual([G.reachTurnOf(g, 0, 'science'), G.ownWinReached(g)], [a.winAt, false], 'three techs are no win yet: the turn it can come is the last of the ten');
   // lost: said with the castle's own notice, once
   w.stand(0, 3, 9_000); g = w.g();
-  assert.match(told('en', w, 'lostOwn')[0], /^Dunmar took Aster's castle, your nation's castle .*Your count towards winning by science is gone: take the castle back and hold it for 10 turns\./); assert.match(told('ja', w, 'lostOwn')[0], /^自分の国の城、アステルの城をダンマールに取られました.*科学の数えは消えました。取り返して、また10ターン守ると勝ちです。/);
+  assert.match(told('en', w, 'lostOwn')[0], /^Dunmar took Aster's castle, your nation's castle .*Your count towards winning by science is gone: take the castle back and hold it for 10 turns\./); assert.match(told('ja', w, 'lostOwn')[0], /^自分の国の城、アステルの城をダンマールに取られました.*科学のために守ったターンは 0 に戻りました。取り返して、また10ターン守ると勝ちです。/);
   assert.deepEqual(alerts('en', w.prev, g).filter(x => /^sci/.test(x.kind)), []);
   assert.deepEqual([marked(head('en', g), 'data-dg-hold="lost"'), marked(head('ja', g), 'data-dg-hold="lost"')], [['Take your castle back'], ['城を取り返す']]);
   assert.deepEqual([G.reachTurnOf(g, 0, 'science'), G.ownWinReached(g)], [null, false]);
   assert.deepEqual(marked(sci('en', g), 'data-dg-sci-own="lost"'), ['Announced, but Dunmar holds your flag castle and no turns count. Take it back and hold it for 10 turns, and you win.']);
   // taken back: from the start again
   w.turn(); w.stand(0, 0, 25_000); g = w.g(); a = w.row(0);
-  assert.match(told('en', w, 'retaken')[0], new RegExp(`^You took back Aster's castle, your nation's castle .*Your count starts again: hold it until turn ${T(a.winAt)} and you win by science\\.$`)); assert.match(told('ja', w, 'retaken')[0], new RegExp(`^自分の国の城、アステルの城を取り返しました.*科学の数えは始めからです：ターン ${T(a.winAt)} まで守ると勝ちです。$`));
+  assert.match(told('en', w, 'retaken')[0], new RegExp(`^You took back Aster's castle, your nation's castle .*Your count starts again: hold it until turn ${T(a.winAt)} and you win by science\\.$`)); assert.match(told('ja', w, 'retaken')[0], new RegExp(`^自分の国の城、アステルの城を取り返しました.*科学のために守るターンは、また 1 ターン目から数えます。ターン ${T(a.winAt)} まで守ると勝ちです。$`));
   // held for ten turns: no win is promised before the world has judged it
   w.until(x => x.science.announced.find(y => y.nation === 0).held >= HOLD); g = w.g();
   assert.equal(g.result ?? null, null); assert.equal(G.ownWinReached(g), true); assert.deepEqual([marked(head('en', g), 'data-dg-hold="0"'), marked(head('ja', g), 'data-dg-hold="0"')], [['Castle held: result to come'], ['守り切りました：結果待ち']]);
@@ -205,12 +205,12 @@ test('announced, lost, taken back, held: the count stands in the card\'s head, t
   w.until(x => !!x.result); g = w.g(); const m = on('en', g, () => G.cardModel(g));
   assert.equal(on('en', g, () => G.resultWords(m, G.TEXT.en)).text, 'Your nation learned 3 techs and then held its own flag castle for 10 turns.'); assert.equal(on('ja', g, () => G.resultWords(m, G.TEXT.ja)).text, 'あなたの国が、技術を3つ覚えて発表し、自分の旗の城を10ターン守り切りました。');
   assert.match(on('en', g, () => plain(G.standingsHtml(G.standingsModel(g), G.TEXT.en))), /Aster \(you\) ?Science: 3\/3 techs, castle held 10\/10 turns · won/);
-  const end = on('en', g, () => G.goalEvents(g)).at(-1); assert.match(end.words.en, /Aster won: it learned 3 techs and then held its own flag castle for 10 turns\./); assert.match(end.words.ja, /アステルの勝利：技術を3つ覚えて発表し、自分の旗の城を10ターン守り切りました。/);
+  const end = on('en', g, () => G.goalEvents(g)).at(-1); assert.match(end.words.en, /Aster won: it learned 3 techs and then held its own flag castle for 10 turns\./); assert.match(end.words.ja, /アステルの勝利：技術を3つ覚えて発表し、自国の旗の城を10ターン守り切りました。/);
   assert.deepEqual([marked(head('en', g), 'data-dg-hold'), marked(card('en', g), 'data-dg-sci-alarm')], [[], []], 'no count and no alarm once it is over');
   // (laid over the result: with another nation on the same turn, and by another nation alone)
   const by = (state, nations) => ({ ...g, result: { ...g.result, state, nations, paths: [{ path: 'science', nations }] } }), text = (l, x) => on(l, x, () => G.resultWords(G.cardModel(x), G.TEXT[l])).text;
   assert.deepEqual([text('en', by('won', [0, 4])), text('ja', by('won', [0, 4]))], ['Your nation learned 3 techs and then held its own flag castle for 10 turns, on the same turn as Ember: a shared win.', 'あなたの国が、技術を3つ覚えて発表し、エンバーと同じターンに、自分の旗の城を10ターン守り切りました。同点で、いっしょの勝ちです。']);
-  assert.deepEqual([text('en', by('lost', [4])), text('ja', by('lost', [4]))], ['Ember learned 3 techs and then held its own flag castle for 10 turns.', 'エンバーが、技術を3つ覚えて発表し、自分の旗の城を10ターン守り切りました。']);
+  assert.deepEqual([text('en', by('lost', [4])), text('ja', by('lost', [4]))], ['Ember learned 3 techs and then held its own flag castle for 10 turns.', 'エンバーが、技術を3つ覚えて発表し、自国の旗の城を10ターン守り切りました。']);
   // the page sees the result some turns late, and the record counted on meanwhile: the frozen card shows what stood at the end
   const bell = g.result.bell, ran = { ...w.prev.science, announced: [w.prev.science.announced.find(x => x.nation === 0), { nation: 4, at: bell - 3, from: bell - 3, held: 5, hold: 10, winAt: bell + 7 }, { nation: 1, at: bell + 1, from: bell + 1, held: 1, hold: 10, winAt: bell + 11 }] };
   const stood = G.frozenRecord(g, G.endCastles(g, w.prev).map(c => (c.nation === 4 ? { ...c, holder: 4, since: 0 } : c)), ran).science.announced; assert.deepEqual(stood.map(x => [x.nation, x.held, x.winAt - bell]), [[0, 10, 0], [4, 3, 7]]);
@@ -350,6 +350,22 @@ test('every sentence with a count says the same numbers in both languages', asyn
   assert.deepEqual(LANGS.map(l => Object.entries(G.TEXT[l].war.sci).filter(([k, v]) => typeof v === 'function' && !said[k]).map(([k]) => k)), [['nextLost', 'alarmShow'], ['nextLost', 'alarmShow']]);
 });
 
+test('whose castle it is, in Japanese: 「自分の」 is never said beside another nation\'s name, where it reads as that nation\'s own', async () => {
+  const g = (await quick()).g(), who = 'シンダー', at = g.posted + 60, late = on('ja', g, () => G.TEXT.ja.sciSay), card = G.TEXT.ja.war.sci;
+  const say = (t, k, ...args) => on('ja', g, () => t[k](...args));
+  // the player's castle in another nation's hands, and armies on their way to it: the player's is 「あなたの」
+  for (const s of [say(card, 'nextLost', who), say(card, 'lost', who, 10), say(late, 'ownLost', who, 10), say(card, 'next', [400, 1_100], false), say(card, 'next', [400, 1_100], true)]) assert.match(s, /あなたの旗の城/);
+  // what another nation does with its own: 「自国の」
+  for (const s of [say(card, 'ruleRoom', 3, 10), say(card, 'gone', who, 3, 10), say(card, 'chron', who, 3, 10), say(late, 'near', who, 2, 3, 10), say(late, 'rival', who, at), say(late, 'tookBack', who), say(late, 'gone', who, 10, false, false)]) assert.match(s, /自国の旗の城/);
+  // … and no sentence of the two tables that names somebody else has 「自分の」 in it — but for the shared win, whose subject is the player's nation
+  const named = [], args = [who, 3, 10, 7];
+  for (const [t, keep] of [[card, ['wonTie']], [late, []]]) for (const [k, f] of Object.entries(t)) {
+    if (typeof f !== 'function' || keep.includes(k) || !['who', 'n'].includes(String(f).match(/^\(?(\w+)/)?.[1])) continue; let s = ''; try { s = String(say(t, k, ...args)); } catch { continue; }
+    if (s.includes(who)) { named.push(k); assert.doesNotMatch(s, /自分の/, k); }
+  }
+  assert.ok(named.length >= 12, String(named));
+});
+
 test('a phone shows one line: the first letters of each notice carry the news', async () => {
   const w = await world(true, { seed: 10 }), seen = {};
   w.until(g => { for (const l of LANGS) if (w.prev) for (const x of alerts(l, w.prev, structuredClone(g))) if (/^sci/.test(x.kind)) (seen[x.kind] ??= {})[l] ??= x; return !!g.result; }, 80);
@@ -367,7 +383,7 @@ test('a rival\'s announcement: who, on which turn, the castle that stops it and 
   const w = await world(true, { seed: 10 }), before = []; w.until(g => { if ([24, 41, 57].includes(g.turn - g.posted)) before.push(structuredClone(g)); return g.science.announced.length > 0; });
   let g = w.g(); const a = w.row(4), c = g.castles.find(x => x.nation === 4), T = b => b - g.posted;
   assert.equal(T(a.at), 58, 'the premise: Ember, on turn 58');
-  assert.deepEqual(told('en', w, 'sciRival'), ["Ember wins by science on turn 68 if it holds its own flag castle until then. Take Ember's flag castle to stop it."]); assert.deepEqual(told('ja', w, 'sciRival'), ['エンバーが科学を発表：ターン 68 まで自分の旗の城を守ると、エンバーの勝ちです。止めるには、エンバーの旗の城を取ります。']);
+  assert.deepEqual(told('en', w, 'sciRival'), ["Ember wins by science on turn 68 if it holds its own flag castle until then. Take Ember's flag castle to stop it."]); assert.deepEqual(told('ja', w, 'sciRival'), ['エンバーが科学を発表：ターン 68 まで自国の旗の城を守ると、エンバーの勝ちです。止めるには、エンバーの旗の城を取ります。']);
   const row = l => card(l, g).match(/<p class="dg-race dg-sci-alarm" data-dg-sci-alarm="4"[\s\S]*?<\/p>/)[0];
   // (seen on a phone 2026-12-30: "Ember wins by science in 10 turns …" and no button — a folded card cuts a race line off at its edge. The words are a part of their own that takes a second line)
   assert.match(row('en'), /data-dg-sci-alarm="4"><span>[^<]+<\/span> <button /); assert.match(CSS, /\.dg-race(\.dg-sci-alarm){3}\{display:flex;[^}]*white-space:normal/); assert.match(CSS, /\.dg-sci-alarm button\{flex:none;/);
@@ -410,7 +426,7 @@ test('a rival\'s announcement: who, on which turn, the castle that stops it and 
 test('a partner one tech short of its announcement: the warning says that the alliance, or the truce, ends with it', async () => {
   const w = await world(true, { seed: 10 }); w.until(g => !!w.prev && g.science.known[4] === 2); const g = w.g(); assert.deepEqual([w.prev.science.known[4], g.science.announced], [1, []], 'the premise');
   const near = (l, ...pacts) => alerts(l, w.prev, { ...g, pact: { ...g.pact, pacts: pacts.map(([a, b, kind], id) => ({ id, a, b, kind, from: g.turn - 3, end: g.turn + 9, left: 9 })) } }).filter(x => x.kind === 'sciNear').map(x => x.words);
-  const bare = { en: 'Warning: Ember knows 2 of 3 techs. The next one announces its win, and it has won when it then holds its own flag castle for 10 turns.', ja: '警告：エンバーが技術を2つ覚えました。3つ目で発表になり、そこから自分の旗の城を10ターン守るとエンバーの勝ちです。' };
+  const bare = { en: 'Warning: Ember knows 2 of 3 techs. The next one announces its win, and it has won when it then holds its own flag castle for 10 turns.', ja: '警告：エンバーが技術を2つ覚えました。3つ目で発表になり、そこから自国の旗の城を10ターン守るとエンバーの勝ちです。' };
   for (const l of LANGS) assert.deepEqual([near(l), near(l, [1, 4, 'ally'], [0, 3, 'ally'], [4, 5, 'truce'])], [[bare[l]], [bare[l]]], 'no pact with it, or only others have one');
   for (const [a, b] of [[0, 4], [4, 0]]) {
     assert.deepEqual([near('en', [1, 2, 'truce'], [a, b, 'ally']), near('ja', [a, b, 'ally'])], [[`${bare.en} Once it announces, your alliance with it ends.`], [`${bare.ja}発表すると、あなたとの同盟は終わります。`]]);
@@ -421,7 +437,7 @@ test('a partner one tech short of its announcement: the warning says that the al
 test('another nation takes the announced castle, and its nation takes it back: each said once, with what it means now', async () => {
   const w = await world({ persona: { marchFrom: 99 } }, { seed: 10 }); w.until(g => g.science.announced.some(x => x.nation === 4)); w.turn();
   w.stand(4, 2, 9_000); let g = w.g();
-  assert.deepEqual(told('en', w, 'sciStop'), ['Ember lost its flag castle, and its count towards winning by science is gone. If it takes the castle back, its 10 turns start again.']); assert.deepEqual(told('ja', w, 'sciStop'), ['エンバーが自分の旗の城を失い、科学の数えは消えました。取り返すと、また10ターンの始めからです。']);
+  assert.deepEqual(told('en', w, 'sciStop'), ['Ember lost its flag castle, and its count towards winning by science is gone. If it takes the castle back, its 10 turns start again.']); assert.deepEqual(told('ja', w, 'sciStop'), ['エンバーが自国の旗の城を失い、科学のために守ったターンは 0 に戻りました。取り返すと、また 1 ターン目から数えます。']);
   assert.ok(!G.WARNING(alerts('en', w.prev, g).find(x => x.kind === 'sciStop').a), 'good news is no warning');
   w.turn(); w.stand(4, 4, 25_000); g = w.g(); const T = w.row(4).winAt - g.posted;
   assert.deepEqual(told('en', w, 'sciAgain'), [`Ember took its flag castle back: it wins by science on turn ${T} if it holds it until then. Take Ember's flag castle to stop it.`]); assert.deepEqual(told('ja', w, 'sciAgain'), [`エンバーが旗の城を取り返しました：ターン ${T} まで守ると、科学でエンバーの勝ちです。止めるには、エンバーの旗の城を取ります。`]);
