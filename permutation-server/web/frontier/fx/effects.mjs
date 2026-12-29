@@ -437,6 +437,7 @@ function tag(a, env) {
       if (toll) { if (Number.isFinite(el.tollAt)) s.hold?.(s.now - el.tollAt); el.tollAt = s.now; } else el.tollAt = undefined;
       const off = covered || !strictAt || A.x < st.left - 24 || A.x > st.left + st.width + 24 || A.y < st.top - 24 || A.y > st.top + st.height + 24;
       // (not on the map on screen: the tag takes no place on the page at all, so its leader never reaches past the screen's edge)
+      if (toll || off) el.tagBox = null;
       if (toll) { if (!el.hidden) el.hidden = true; setVars(el, { '--fx-o': '0.000' }); return; }
       if (el.hidden !== off) el.hidden = off;
       if (off) { setVars(el, { '--fx-o': '0.000' }); return; }
@@ -523,10 +524,13 @@ export function underToll(doc, at, box) {
 export const TAG_POP = 1.18;
 /** How long a caption waits for the place of one that came before it (s): as long as such a one stands (stage.mjs: 3 s, a sealed march's survey 4.2 s). */
 export const TAG_WAIT = 4;
-/** The boxes of the captions in sight that came onto the effects' layer before `el` (client px). */
+/**
+ * The boxes (client px) of the captions in sight that `el` gives way to: those that came onto the effects' layer before it; while it is not in
+ * sight itself, every one (two held back by one banner come out in the order they were asked for, which need not be the layer's).
+ */
 function tagsBefore(el) {
   const all = [...(el.parentElement?.children ?? [])];
-  return all.slice(0, Math.max(0, all.indexOf(el))).flatMap(o => (o.tagBox && !o.hidden ? [o.tagBox] : []));
+  return all.slice(0, el.tagBox ? all.indexOf(el) : all.length).flatMap(o => (o.tagBox && !o.hidden ? [o.tagBox] : []));
 }
 /** (fix-maplabels) How often a standing caption asks again whether its place is still free (s): the camera may have moved it onto a piece. */
 export const STRICT_RECHECK = 0.2;

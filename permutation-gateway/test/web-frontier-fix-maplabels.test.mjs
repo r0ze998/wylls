@@ -296,16 +296,48 @@ test('two captions never stand on each other: the later one goes under the tile;
     } finally { s.done(); }
   }
 });
-test('two captions never stand on each other: held back together by the turn\'s banner, with one place free beside the goal card (a phone), they come out one after the other', () => {
+for (const first of ['the survey', 'the harvest']) test(`two captions never stand on each other: held back together by the turn's banner, with one place free beside the goal card (a phone), they come out one after the other (${first} asked for first)`, () => {
   setLang('ja');
   for (const view of ['390x844', '1440x900']) {
     const s = staged(view, PLACES(view)['under the goal card']), was = s.doc.querySelector, all = { left: 0, top: 0, right: s.width, bottom: s.height, width: s.width, height: s.height };
     try {
       let up = true; s.doc.querySelector = sel => (sel.startsWith('#bell-toll.') ? (up ? { getBoundingClientRect: () => all } : null) : was(sel));
-      S.playGain(s.fx, { n: 7, q: HEX.q, r: HEX.r, seq: 1 }); S.playPlotYields(s.fx, { chips: [{ ...TILE, resource: 'Food', n: 3 }], home: TILE, turn: 9 });
+      // (the harvest's caption comes later than the survey's, whichever was asked for first: then the one drawn first is not the one that came onto the layer first)
+      const ask = [() => S.playGain(s.fx, { n: 7, q: HEX.q, r: HEX.r, seq: 1 }), () => S.playPlotYields(s.fx, { chips: [{ ...TILE, resource: 'Food', n: 3 }], home: TILE, turn: 9 })];
+      for (const f of first === 'the survey' ? ask : ask.reverse()) f();
       const { on, seen } = read(s, 3000); assert.deepEqual([[...on], seen], [[], {}], `${view}: under the banner`);
       up = false; read(s, 5000, { on, seen }); assert.deepEqual([...on], [], view);
       for (const k of ['+7 マス測量', '食料 +3']) assert.ok(seen[k] >= 1000, `${view} "${k}" was there ${seen[k]} ms`);
+    } finally { s.done(); }
+  }
+});
+for (const [away, why] of [['under the turn\'s banner', 'toll'], ['off the screen, the camera elsewhere', 'camera']]) test(`two captions never stand on each other: one that stood and was for a while ${away} comes back as one that was not there; the one that took its place never moves for it`, () => {
+  setLang('ja');
+  for (const view of ['390x844', '1440x900']) {
+    const home = PLACES(view)['under the goal card'], at = { ...home }, s = staged(view, at), was = s.doc.querySelector, all = { left: 0, top: 0, right: s.width, bottom: s.height, width: s.width, height: s.height };
+    try {
+      let up = false; s.doc.querySelector = sel => (sel.startsWith('#bell-toll.') ? (up ? { getBoundingClientRect: () => all } : null) : was(sel));
+      // (asked for first, drawn first; it comes onto the layer second)
+      s.fx.play('tag', { ...TILE, text: 'あと', dur: 6, delay: 1 }); s.fx.play('tag', { ...TILE, text: 'さき', dur: 6 });
+      const told = read(s, 600); assert.deepEqual(shown(s).map(b => b.text), ['さき'], view);
+      if (why === 'toll') up = true; else at.x = -5000;
+      read(s, 1000, told); assert.deepEqual(shown(s), [], `${view}: away`);
+      up = false; at.x = home.x; read(s, 9000, told);
+      assert.deepEqual([...told.on], [], view); for (const k of ['さき', 'あと']) assert.ok(told.seen[k] >= 2000, `${view} "${k}" was there ${told.seen[k]} ms`);
+    } finally { s.done(); }
+  }
+});
+test('two captions never stand on each other: the camera brings two that stand on different tiles together — the later one gives way, the first stays; one that has ended and is kept for the rewind (the demo switch) holds no place', () => {
+  const far = { p: 2, q: 0, tile: 4 };
+  // (`turned`: the one that comes onto the layer later was asked for first, so it is drawn first)
+  for (const view of ['390x844', '1440x900']) for (const turned of [false, true]) {
+    const [w, h] = view.split('x').map(Number), at = { x: w / 2, y: Math.round(h * 0.5) }, s = staged(view, at); let zoom = 1.3; s.map.project = (x, y) => ({ x: (x - W0.x) * zoom + at.x, y: (y - W0.y) * zoom + at.y });
+    try {
+      const ask = [() => s.fx.play('tag', { ...TILE, text: 'い', dur: 30 }), () => s.fx.play('tag', { ...far, text: 'ろ', dur: 30, delay: 0.2 })]; for (const f of turned ? ask.reverse() : ask) f(); s.run(600);
+      const apart = shown(s); assert.deepEqual(apart.map(b => b.text), ['い', 'ろ'], view); assert.ok(apart[0].r < apart[1].l || apart[1].r < apart[0].l || apart[0].b < apart[1].t || apart[1].b < apart[0].t, `${view}: apart`);
+      zoom = 0.05; s.run(50); const near = shown(s), a = near.find(b => b.text === 'い'); assert.ok(a && a.y < at.y, `${view}: the first stays over its tile (${JSON.stringify(near)})`);
+      const told = read(s, 2000); assert.deepEqual([...told.on], [], view); assert.ok(told.seen['い'] >= 2000 && shown(s).some(b => b.text === 'い' && Math.abs(b.y - a.y) < 1), `${view}: and goes on standing`);
+      const k = staged(view, at); try { k.fx.keep = true; k.fx.play('tag', { ...TILE, text: 'は', dur: 1 }); k.run(1500); assert.equal(k.fx.hud.children.length, 1, 'kept'); k.fx.play('tag', { ...TILE, text: 'に', dur: 3 }); k.run(300); assert.ok(shown(k).some(b => b.text === 'に' && b.y < at.y), `${view}: over its tile, where the ended one stood`); } finally { k.done(); }
     } finally { s.done(); }
   }
 });
