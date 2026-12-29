@@ -1696,6 +1696,10 @@ export function bestStartRow(m, t = T()) {
   if (c) return `<p class="dg-me" data-dg-best="start" data-dg-castle-only="${c.nation}">${esc(castleOnlyCardLine(c, m.posted_, t))}</p>`;
   return best ? `<p class="dg-me" data-dg-best="start">${esc(best)}</p>` : '';
 }
+/** (2026-12-30) The same measured advice in the nation picker, one short line, before a village stands (the card says it only after that): nation `n`'s, or — no flag pressed yet, null — what holds for most of them. '' outside the War, once joined, in an online match, and while the late words are not here. Pure. */
+export function bestPickLine(g, n = null, t = T()) {
+  return g?.war && !Number.isInteger(g.posted) && !inRoom() ? t.pickBest?.(n) ?? '' : '';
+}
 /** (Q-I21-1 (b)) The card's castle-only line for `c` (castleOnlyOf); `posted`: the goal's posting turn (null: not known). Pure. */
 export function castleOnlyCardLine(c, posted, t = T()) {
   return t.castleOnlyCard(nationName(c.rival), c.own, c.rivalAt, Number.isInteger(posted) ? posted + c.rivalAt : null);
@@ -2553,6 +2557,8 @@ const CSS = `
 #demo-goal .dg-keep{white-space:nowrap}
 /* (2026-12-30: lines above the ones in sight come and go every turn, and the browser scrolled the card to keep the same line in place: read untouched, it crept down nine times in twelve seconds) */
 #demo-goal{overflow-anchor:none}
+/* (the picker's line of advice, bestPick: a low window held sideways has no room for it beside the banners and the start button) */
+@media (orientation:landscape) and (max-height:500px){#panel .dg-best-pick{display:none}}
 #demo-goal.folded .dg-pair,#demo-goal.dg-join-fold .dg-pair,body.dpl-sideways-ok #demo-goal .dg-pair{display:inline}
 #demo-goal header .dg-again{color:#ffd24d;border-color:#c9a24a}
 #demo-goal header button,#demo-goal .dg-reopen button{background:none;border:1px solid rgba(243,234,210,.4);color:inherit;border-radius:6px;padding:1px 7px;font:inherit;font-weight:500;cursor:pointer}
@@ -4383,7 +4389,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   }
   function pickLine() {
     const g = last, head = doc.querySelector('#panel .nations-head');
-    castlePick(g);
+    castlePick(g); bestPick(g);
     const want = !!g && !!head && narrow() && (g.posted === null || g.posted === undefined) && card.classList.contains('dg-off');
     const text = want ? pickWords(cardModel(g)) : '';
     let el = doc.querySelector('#panel .dg-pickline');
@@ -4393,7 +4399,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   }
   // (Q-I21-1 (b), owner r0ze 2026-12-05 08:55) In the nation picker, a castle-only nation's (CASTLE_ONLY) own line under
   //  its doctrine pitch: shown wherever the page shows that nation's line (chosen, or the banner looked at — frontier.css
-  //  .nc-item), before Join only, in a world with more than the flag castles (not in the War: bestStartRow). Put back with the sheet's redraw (pickLine).
+  //  .nc-item), before Join only, in a world with more than the flag castles (not in the War: bestPick). Put back with the sheet's redraw (pickLine).
   function castlePick(g) {
     const on = !!g && !g.war && (g.posted === null || g.posted === undefined) && !!anyRuleOf(cardModel(g));
     for (const n of Object.keys(CASTLE_ONLY).map(Number)) {
@@ -4411,6 +4417,15 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
         el.replaceChildren(a, b);
       }
     }
+  }
+  // (2026-12-30) the War's line in the same place: under the words of the flag that is pressed, or under "choose a banner". One line of 12 px on a phone: with it the words still take the 78 px frontier.css
+  //  keeps for them there, so nothing on the sheet moves; a flag only looked at has none (its words rise over the banners' feet as they did)
+  function bestPick(g) {
+    const item = doc.querySelector('#panel .nc-item.nc-def'), box = item?.querySelector('.nc-text') ?? null, words = box ? bestPickLine(g, item.dataset.n === undefined ? null : Number(item.dataset.n)) : '';
+    let el = box?.querySelector('.dg-best-pick') ?? null;
+    if (!words) { el?.remove(); return; }
+    if (!el) { el = doc.createElement('span'); el.className = 'nc-pitch dg-best-pick'; box.appendChild(el); }
+    if (el.textContent !== words) el.textContent = words;
   }
   // (fix-flicker, D-merge-queue-1-2: the page's own redraw of the sheet — every turn, flushed in a microtask, at a turn's
   //  tick from inside an animation frame — writes the sheet's body anew and so drops this line; the redraw loop put it back

@@ -279,7 +279,8 @@ owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 o
   Fjordal: "Your best path at the start: the great work. Build a Quarry and a Lumber camp first, then keep sending caravans. The test games
   it won took about 61 to 67 turns." Ember: "Your best path at the start: science. Learn 3 techs, and from turn 30 on keep all your troops in
   your own flag castle. The test games it won took about 73 turns." Borealis: "No path stands out for your nation. …", with exploration as one
-  path that has won test games. On the older demo (`?classic=1`), whose rules are others: "Your best path at
+  path that has won test games. Once Ember has given science, the sentence about turn 30 stays on the card until the announcement. The nation picker
+  says the same path in one line before the start (not in a low window held sideways). On the older demo (`?classic=1`), whose rules are others: "Your best path at
   the start: the flag castles. In test games it is the fastest win for every nation (about 56 turns; Dunmar about 58);
   science takes about 90." (reports/paths-balance.md §1–2). Playing Ember there, that row says instead "Your fastest path: the flag
   castles (about 56 turns in test games). Aster races you there: in test games it wins by them about 73 turns after your
