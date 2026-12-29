@@ -14,8 +14,8 @@
 //       sdk/frontier/abi-v2-presets.mjs), the embedded presets.json, the rules' hash (a new frontier.wasm), the options the
 //       page makes the world with, the war's own, the pacts, the map changes, what an answer is compared by, --turn, --delay
 //   W4  the id is in the world bundle exactly once, as the save reads it (DEMO.worldId), and is 16 hex
-//   W5  it is the one written below. The checks above compare builds of one checkout with each other: a change that moves the
-//       number (every visitor's saved War ends) passed them all, and nobody was told
+//   W5  it is the last one written below, with the reason. The checks above compare builds of one checkout with each other: a change
+//       that moves the number (every visitor's saved War ends) passed them all, and nobody was told
 //
 //   node test-gaps-17-worldid.mjs [--keep]
 //
@@ -31,11 +31,17 @@ import { parseArgs } from 'node:util';
 import { createHash } from 'node:crypto';
 
 /**
- * The number the saved games hang on, of these sources (W5). It moves when the world's rules do; then every saved War is over once, and the
- * page says so. Meant so: write the new number here. A change that leaves every match as it was (a rename, a file moved): the number stays
- * — build.mjs SAME_WORLD gets the line { '<the new one>': '<this one>' }.
+ * The number the saved games hang on, of these sources (W5): [the number, since when, why the Wars saved before are over], the newest last. It
+ * moves when a file does that the world's rules are made of (src/worldrules.mjs), and then every visitor's saved War is over, once, and the page says so. So, in this order:
+ *   1. leave those files as they are: words, pictures and what the page shows belong in files the number does not look at;
+ *   2. the file has to change and every match stays as it was (a rename, a file moved): the number stays too — build.mjs SAME_WORLD gets
+ *      the line { '<the new one>': '<the last one here>' };
+ *   3. the rules are meant to be others: a new line here, with the date and the reason in a few words.
  */
-const SAVED_GAMES = 'c8a39558ad0a66be';
+const SAVED_GAMES = [
+  ['ef27c78916f0cf88', '2026-12-28', 'castles count from turn 40, the marker from turn 20, no capture in the first 10 turns, a stronger answer to a lost castle (#1058)'],
+  ['c8a39558ad0a66be', '2026-12-29', 'three techs announce a science win, and then the own flag castle is held for 10 turns'],
+];
 
 const { values: opt } = parseArgs({ options: { keep: { type: 'boolean', default: false } } });
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -82,8 +88,10 @@ try {
   // ---------------------------------------------------------------- W0 / W4: the same sources, the same id
   const inRepo = await build(REPO, join(tmp, 'out-repo'));
   check(inRepo.ids.length === 1 && /^[0-9a-f]{16}$/.test(inRepo.id ?? ''), `W4 the world bundle names its id once, 16 hex (${inRepo.ids.join(',')})`);
-  check(inRepo.id === SAVED_GAMES, inRepo.id === SAVED_GAMES ? `W5 it is the number the saved games hang on (${SAVED_GAMES})`
-    : `W5 the world's number moved, ${SAVED_GAMES} → ${inRepo.id}: with this page every saved War is over. Meant so: write it into SAVED_GAMES here. Not meant, and every match is as it was: build.mjs, SAME_WORLD = { '${inRepo.id}': '${SAVED_GAMES}' }`);
+  const [last, since] = SAVED_GAMES.at(-1), bare = SAVED_GAMES.filter(r => !(r.length === 3 && /^[0-9a-f]{16}$/.test(r[0]) && /^\d{4}-\d\d-\d\d$/.test(r[1]) && r[2].trim().length > 9));
+  check(inRepo.id === last, inRepo.id === last ? `W5 it is the number the saved games hang on (${last}, since ${since})`
+    : `W5 the world's number moved, ${last} → ${inRepo.id}: with this page every visitor's saved War is over. First: can the change stay out of the files the number is made of (src/worldrules.mjs)? Then no War is lost. Else, if every match is as it was: build.mjs, SAME_WORLD = { '${inRepo.id}': '${last}' }. Only if the rules are meant to be others: a new line in SAVED_GAMES here, with the reason`);
+  check(bare.length === 0, `W5 every number there has its date and its reason${bare.length ? ` (not: ${bare.map(r => r[0]).join(', ')})` : ''}`);
   const again = await build(REPO, join(tmp, 'out-repo-2'));
   check(again.id === inRepo.id && again.world === inRepo.world, `W0 a second build, another --out: the same world bundle and id (${again.id})`);
   const tree = await copyTree(join(tmp, 'a', 'b', 'tree'));
