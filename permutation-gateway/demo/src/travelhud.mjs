@@ -118,7 +118,10 @@ export function panelModel(rec, id, talk = {}, l = 'en') {
 export function mapUnder(stack, isMap, ...own) {
   // (the load cover too — loadcover.mjs inCover: it stands over the page for the first second, and a button placed only
   //  once it went popped in after it; verify-pr408 D-1)
-  const mine = e => inCover(e) || own.some(o => !!o && (e === o || !!o.contains?.(e)));
+  // (and a piece on its way — the turn dial while it swings, a notice or a milestone's line while it slides in: the finders
+  //  ask for its box at rest, hudBox, so for that moment it lies over a button beside it without being in its way. And the AI
+  //  seat's pill: it stands around "Relations" and makes room for it, seatbridge.mjs)
+  const mine = e => inCover(e) || own.some(o => !!o && (e === o || !!o.contains?.(e))) || swings(e.closest?.('.dial')) || !!runs(e.closest?.(SLIDES), 'toast-in', 'mile-in') || !!e.closest?.('#wylls-seat');
   return isMap((stack ?? []).find(e => !mine(e)));
 }
 
@@ -169,13 +172,52 @@ export const uprightPhone = view => view.w < 760 && view.h >= view.w;
  * grows and slides ~14 px left although the dial stays where it is, and at 1024x768 that reached the Relations button's
  * top-row home — it hopped to the bottom-left corner and back twice at every turn (4 moves in 0.8 s). While it swings the
  * dial counts by its box as last seen at rest; every other piece (and a dial never seen at rest) by its client box, as before.
+ * (lane 7, 2026-12-30: `swings`, not the class: the page leaves `toll` on the dial after the swing — app.mjs ringToll —, so
+ * from the first turn on the box at rest was never read again, also not in a window of another size)
  */
-const restBox = new WeakMap();
+const restBox = new WeakMap(), SLIDES = '.toast,.mile-banner';
+const runs = (e, ...names) => e?.getAnimations?.().some(a => names.includes(a.animationName) && a.playState !== 'finished');
+const swings = dial => !!dial?.classList.contains('toll') && (runs(dial, 'dial-swing') ?? true);
 export function hudBox(e) {
   const r = e.getBoundingClientRect(), b = { l: r.left, t: r.top, r: r.right, b: r.bottom };
+  // (a notice slides in and out from the right, a milestone's line in from above — frontier.css toast-in, .leaving, mile-in —:
+  //  by the place it comes to. The line's own -50 % is that place)
+  if (e.matches?.(SLIDES)) {
+    const [x = 0, y = 0] = (globalThis.getComputedStyle?.(e).transform?.match(/^matrix\((.+)\)$/)?.[1].split(',') ?? []).slice(4).map(Number), dx = e.id === 'mile-banner' ? 0 : x;
+    return { l: b.l - dx, t: b.t - y, r: b.r - dx, b: b.b - y };
+  }
   if (!e.matches?.('.dial')) return b;
-  if (!e.classList.contains('toll')) { restBox.set(e, b); return b; }
+  if (!swings(e)) { restBox.set(e, b); return b; }
   return restBox.get(e) ?? b;
+}
+/**
+ * (lane 7, 2026-12-30) Whether a HUD piece stands on the screen now, for a slot finder: `hudSeen(document)(e)`. A milestone's
+ * line steps back for the turn's band (frontier.css LP87-9, about 1.6 s) and comes back: once seen it keeps its place, or the
+ * buttons go home under the band and aside again at every turn of the line's 12 s. Not while a card of the bar hides it
+ * (LP14-13): for as long as that is open.
+ */
+export function hudSeen(doc) {
+  let line = false;
+  return e => {
+    const laid = !!e && e.getClientRects().length > 0, s = laid ? getComputedStyle(e) : null, up = laid && s.visibility !== 'hidden' && Number(s.opacity) > 0.05;
+    if (e?.id !== 'mile-banner') return up;
+    if (up || !laid) line = up;
+    return up || (line && !!doc.querySelector('#bell-toll.fx-banner-host:not([hidden])') && !doc.querySelector('#hand-pop[data-mode="card"]:not([hidden])'));
+  };
+}
+/**
+ * (lane 7, 2026-12-30) The places of the notices that have gone within the last second: `goneNotes()(boxes standing now, ms)`.
+ * They still count as taken: as a turn ends one notice goes and the next comes 0.2 s later, and between them the buttons
+ * went home and aside again. Each with `until`, when it is free.
+ */
+export function goneNotes(keep = 1000) {
+  const last = new Map();
+  return (boxes, now) => {
+    const here = new Set(boxes.map(b => JSON.stringify(b))), gone = [];
+    for (const k of here) last.set(k, now + keep);
+    for (const [k, until] of last) if (until <= now) last.delete(k); else if (!here.has(k)) gone.push({ ...JSON.parse(k), until });
+    return gone;
+  };
 }
 /**
  * (fix-687-n4, verify-687-delta N-4) The page's HUD pieces that move with the map's camera: the home pointer (map/homepointer.mjs,
@@ -200,6 +242,8 @@ export function setFootTops(list, rel, parts) {
  * layout too, but its top row has no room: phones keep the slot finder). Pure.
  */
 export const desktopHome = (view, sideways) => view.w >= 760 && !sideways;
+/** Where the notices' place in a desktop's left column ends, px: 12 (phonelayout.mjs placeNotices) + 348 (frontier.css `.feed`). */
+export const NOTES_R = 360;
 /**
  * (corner-hud, owner r0ze 2026-12-18, Q-R687-3) The top of the bottom-left stack, in screen px.
  * The goal card, the notices and the village sheet now share that corner, so the Travelers /
@@ -458,7 +502,7 @@ export function startTravelHud(doc = globalThis.document) {
   // the button's place: only where the map is free (fix-loop33, loop-play33 BREAK-1)
   const HUD = '#hud-tl > *,#hud-tl .search-row > *,#feed > *,#rail > *,#panel,.sheet-handle,.hand,.hand-pop,#tabs,.topbar,.dial,.map-tools > *,#minimap > *,#demo-goal,.nchat-toggle,.home-pointer,.banner,.mile-banner,.toasts > *,.toast';
   const box = hudBox;   // (verify-pr687c: the swinging dial by its layout box)
-  const seen = e => { if (!e || !e.getClientRects().length) return false; const s = getComputedStyle(e); return s.visibility !== 'hidden' && Number(s.opacity) > 0.05; };
+  const seen = hudSeen(doc), gone = goneNotes();
   const isMap = e => !!e && (e.id === 'frontier-map' || e.id === 'frontier' || !!e.closest?.('#map-clip,#demo-castles,#demo-camps,#demo-travelers'));
   const relBtn = () => doc.getElementById('demo-rel-btn'), relPanel = () => doc.getElementById('demo-rel-panel');
   const hit = b => { for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) { if (!mapUnder(doc.elementsFromPoint(b.l + (b.r - b.l) * fx, b.t + (b.b - b.t) * fy), isMap, list, panel, relBtn(), relPanel())) return false; } return true; };
@@ -488,11 +532,14 @@ export function startTravelHud(doc = globalThis.document) {
     //  sideways with the wide layout, where the card stands right of the left column: phonelayout.mjs SIDE_WIDE)
     const under = seen(card) ? { left: innerWidth >= 760 ? Math.max(edge, Math.round(box(card).l)) : edge, top: box(card).b + 8 } : { left: edge, top: 150 };
     const taken = [...doc.querySelectorAll(HUD)].filter(seen).map(box).filter(b => b.r > b.l && b.b > b.t);
+    for (const b of gone([...doc.querySelectorAll('#feed > *')].filter(seen).map(box), Date.now())) { taken.push(b); loop.wakeIn(b.until - Date.now()); }
     // (just above whatever stands at the bottom left: the phone's card or sheet, the desktop's plate, else the tabs)
     const low = Math.min(innerHeight, ...taken.filter(b => b.l < edge + w + 4 && b.b > innerHeight - 140 && b.t > 0).map(b => b.t));
     const above = { left: edge, top: low - h - 8 };
     // (a tablet's left column can be full from the goal card down to the plate: then beside that column, from low to high)
-    const col = Math.max(edge, ...taken.filter(b => b.l < edge + 4 && b.r < innerWidth / 2).map(b => b.r)) + 8;
+    // (lane 7, 2026-12-30: on a desktop always beside the notices' place in that column, also while none stands there: a pair
+    //  with no room at home stands here for many turns, and each notice pushed it 19-38 px)
+    const col = Math.max(edge, beside && desktopHome(view, sidewaysNow()) ? NOTES_R : 0, ...taken.filter(b => b.l < edge + 4 && b.r < innerWidth / 2).map(b => b.r)) + 8;
     const next = innerWidth < 760 ? [] : Array.from({ length: 8 }, (_, i) => ({ left: col, top: innerHeight - 170 - h - i * 44 }));
     // (fix-503-btn3, owner Q-503B2-1 (b), r0ze 2026-12-09 21:34) on an upright phone only the town plates are taken boxes for
     //  the FULL button (and its group) too, not only for the chip; desktop and sideways keep main's rule (a plate is map there)
