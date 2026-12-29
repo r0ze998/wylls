@@ -150,11 +150,13 @@ export function createSeatFacts({ live, K, seat, marches: before = [] }) {
   /** What each way of winning asks for and how far each nation is. */
   function progress(s) {
     const g = s.goal, w = ways.paths(s), x = w.exploration, d = g.diplomacy ? ways.council(s) : null;
+    // (a held seat's research goes on by itself: the prices of the technologies stay out)
+    const { techs, ...science } = w.science ?? {};
     return {
       race: threatsOf(g, s.turn).flatMap(t => t.paths.filter(y => y.frac > 0).map(y => ({ nation: t.nation, path: y.path, frac: round(y.frac), level: y.level ?? 'none' }))),
       ways: {
         territory: w.territory,
-        ...(g.science ? { science: { need: g.science.rules.need, known: [...g.science.known] } } : {}),
+        ...(w.science ? { science: { ...science, known: [...g.science.known] } } : {}),
         ...(g.economy ? { economy: { share: NATIONS.map(n => g.economy.sites.find(y => y.nation === n)?.share ?? 0) } } : {}),
         ...(x ? { exploration: { marker: x.marker, holdTurns: x.holdTurns, ...(x.countsFrom ? { countsFrom: x.countsFrom } : {}), arriveBy: x.arriveBy, minTroops: x.minTroops, holder: x.holder, heldTurns: x.heldTurns, ...(x.standing ? { standing: x.standing } : {}) } } : {}),
         ...(d ? { diplomacy: { needVotes: d.needVotes, needInRow: d.needInRow, meetings: d.meetings, chosen: d.chosen, ...(d.last ? { last: d.last } : {}) } } : {}),
