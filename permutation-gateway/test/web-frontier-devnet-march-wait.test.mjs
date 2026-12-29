@@ -260,6 +260,9 @@ test('the two warnings stand over the keys while the card\'s own lines are out o
   setLang('en'); assert.deepEqual(lines().map(x => x[1]), ['Arrives tired (stamina 8): weaker blows.', "This is the host's last march: the war ends before its stamina is back."]); setLang('ja');
   const keep = s.compose.dest; s.compose.dest = { ...keep, tile: (keep.tile + 1) % 61 }; assert.deepEqual(lines(), [last], 'nobody stands on that tile: no blow is struck'); s.compose.dest = keep;
   s.compose.host = { ...worn, staminaValue: 120 }; setWarLeft(() => 999); assert.deepEqual(lines(), [], 'a rested host in a long war'); s.compose.host = worn; assert.deepEqual(lines(), [tired]);
+  // (the edge itself: 19 is under 20, 20 is not, in both lines)
+  s.compose.host = { ...worn, staminaValue: 91 }; assert.deepEqual(lines(), [['mc-tired-foot', '疲れて着きます（体力 19）。打撃が下がります。']]); assert.match(String(marchCard(s)), /class="mc-tired"/);
+  s.compose.host = { ...worn, staminaValue: 92 }; assert.deepEqual(lines(), []); assert.doesNotMatch(String(marchCard(s)), /class="mc-tired"/); s.compose.host = worn;
   s.compose.sending = true; assert.deepEqual(lines(), [], 'an order on its way');
 
   // which of them the foot says: the page asks of the card as it stands without them (`per`: what one line in the foot takes from the body)

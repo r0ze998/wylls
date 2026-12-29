@@ -163,13 +163,13 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
       const s = await watch(page, 4000), bad = s.filter(x => x.body).length, wrong = s.filter(x => !x.body && !onMap(x)).length;
       check((await orders(page)) > n0 && (await lastOrder(page)) === 'Build' && !(await picking(page)) && bad === 0 && wrong === 0, `${TAG}: ${what} on item ${item}, Enter on its tile → ${(await orders(page)) > n0 ? await lastOrder(page) : 'nothing'}; <body> ${bad}/${s.length}, elsewhere ${wrong}; places: ${places(s)}`);
     };
-    /** The Village drawer by keyboard, then Tab to a Build the village can pay for; false: it has none now. */
+    /** The Village drawer by keyboard, then Tab to a Build the village can pay for; false (and red: what comes after it would be left out unseen): it has none now. */
     const toBuild = async what => {
       const t = await tabTo(page, '#tabs [data-tab="holding"]');
       check(t > 0, `${TAG}: ${what}: Tab reached the "Village" tab (×${t})`);
       // (a second press on the open drawer's own tab closes it)
       if (!(await page.evaluate(() => document.getElementById('panel')?.dataset.drawer === 'open' && !!document.querySelector('#panel-body #hp-build')))) { await page.keyboard.press('Enter'); await sleep(900); }
-      if (!(await page.locator(BUILD).count())) { say(`  --   ${TAG}: ${what}: no affordable Build now (not judged)`); return false; }
+      if (!(await page.locator(BUILD).count())) { check(false, `${TAG}: ${what}: the village can pay for no Build now, so what follows it cannot be judged`); return false; }
       const b = await tabTo(page, BUILD);
       check(b > 0, `${TAG}: ${what}: Tab reached a Build (×${b})`);
       return b > 0;
@@ -209,9 +209,9 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
       await sleep(1500);
       const got = await page.evaluate(async n => (await globalThis.__wyllsDemo.world()).orders.slice(n).map(x => x.name), n0);
       const first = got[0] ?? null, other = got.filter(x => x !== first);
-      const moved = path.filter(a => !a.body && !a.panelBody && !a.land && a.act !== null && a.act !== 'submit').length;
+      const moved = path.filter(a => !a.body && !a.panelBody && !a.land && a.act !== null && a.act !== 'submit').length, lost = path.filter(a => a.body).length;
       pressed++;
-      check(other.length === 0, `${TAG}: ${f} Enter, then Enter ×3 → orders ${got.join(', ') || 'none'}; another kind sent: ${other.length}; focus ${[...new Set(path.map(say1))].join(' → ')}${moved ? ` (on a data-act control ${moved}×)` : ''}`);
+      check(other.length === 0 && lost === 0, `${TAG}: ${f} Enter, then Enter ×3 → orders ${got.join(', ') || 'none'}; another kind sent: ${other.length}; <body> ${lost}/${path.length}; focus ${[...new Set(path.map(say1))].join(' → ')}${moved ? ` (on a data-act control ${moved}×)` : ''}`);
     }
     check(pressed > 0, `${TAG}: T1 pressed ${pressed} form(s)`);
     await idle(page, `${TAG}: after the forms`);
