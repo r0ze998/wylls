@@ -9,6 +9,22 @@
   .nation-confirm > .dn-notice { display: none; }
   .nations > .dn-notice { display: block; }
 }
+/* (launch-lane7, 2026-12-30) What is said of a chosen recovery file (frecovery-ui.mjs `answer`), on a phone held sideways: lower, so that it is in sight
+   whole as it is drawn. Its longest form, a file saved under another address, was 236 px high where 181 are in sight, and is 167 now. The last of its
+   lines stands beside the keys; every warning still stands before them. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .panel[data-kind="nation"] [data-recovery="panel"] > p { line-height: 1.35; }
+  .panel[data-kind="nation"] [data-recovery="panel"] > .callout { margin: 0; padding: 3px 10px; font-size: var(--t1); }
+  .panel[data-kind="nation"] [data-recovery="panel"] > .actions { margin-top: 0; }
+}
+@media (min-width: 560px) and (orientation: landscape) and (max-height: 500px) {
+  .panel[data-kind="nation"] [data-recovery="panel"] { grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; }
+  .panel[data-kind="nation"] [data-recovery="panel"] > * { grid-column: 1 / -1; }
+  .panel[data-kind="nation"] [data-recovery="panel"] > .nc-early:nth-last-child(2) { grid-column: 1; align-self: center; }
+  .panel[data-kind="nation"] [data-recovery="panel"] > .actions { grid-column: 2; align-self: center; }
+}
+/* (it is scrolled to: the banners pass under the sheet's title. They stand over it for the start line of a player with a wallet, which is not there now) */
+@media (max-width: 759px) and (orientation: landscape) and (max-height: 500px) { .panel[data-kind="nation"] .nations:has([data-recovery="panel"]) .banners { z-index: 2; } }
 /* the More sheet's foot (an "About" line, as a site footer): the sheet's own section rule stands above it (frontier.css) */
 #panel-body > .dn-foot { font-size: var(--t1); line-height: 1.5; color: var(--ink-2); }
 #panel-body > .dn-foot h3 { margin: 0 0 2px; font-size: var(--t2); }
