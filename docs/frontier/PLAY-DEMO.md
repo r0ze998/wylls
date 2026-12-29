@@ -209,7 +209,9 @@ owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 o
   line (the header) shows all five counts: "Held long 0/3 · Techs 0/3 · Work 0% · Marker 0/65 · Council 0/2" (the marker
   count is your own hold, 0 while a rival holds it; the council count is your own councils in a row, 0 while the last
   council chose another nation or nobody).
-- **The race line** (recs-lp45-46, owner Q-LP46-1 (a); also recs-lp41-43's Q-LP41-1 (a) "nearest rival win and your best
+- **The race line**. What this point says of science (how its turns are counted, 20 % less for a known tech, the judging at the 3rd tech) is the older demo's
+  (`?classic=1`). In the War a tech always costs the same, and the turns of a nation that has announced run until it has held its castle long enough
+  ("Race: Ember (science 3/3) — about 10 turns to win"). (recs-lp45-46, owner Q-LP46-1 (a); also recs-lp41-43's Q-LP41-1 (a) "nearest rival win and your best
   path" — the two PRs' lines are ONE line since fix-429). It stands under the header, folded or not, and the two stay at the card's top while the rest of the card scrolls under them (wheel or keyboard; a control you Tab to is shown below them — fix-loop60, loop-play60 BREAK-1: one wheel step used to scroll both out of sight) (on a short desktop window with "While you wait" open, the squeezed card is its header and this line, and the left column starts under it — owner Q-TG33-2 (a), recs-race; the same for a card you folded yourself or left open when the room above the column is too low for both, e.g. 1280×800 while the guide runs — fix-678-laned), once you have joined
   and until the result: the rival nation that wins soonest, its path and about how many turns, then your own best path:
   "Race: Borealis (science 2/3) — about 31 turns to win · You: flag castles 1/3 held long". Turns are given only where the record
@@ -320,7 +322,7 @@ owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 o
   from yours, §2a) marches every castle wave whatever path it favours. The other paths' rivals are listed in their
   own parts of the card.
 - **The first win ends the game.** The world judges every path after each turn's battles. The earliest turn wins (for
-  science: the turn each nation's 3rd tech came, owner Q-VP436-1 (b)).
+  science: on the older demo, `?classic=1`, the turn each nation's 3rd tech came, owner Q-VP436-1 (b); in the War the turn it has held its own castle for 10).
   **A tie:** every path reached on that same turn counts and its nations all win together; if your nation is among
   them, the result is **your** win (as for the castles alone). One nation that reaches two paths on one turn wins by
   both. The council chooses one nation at a time, so two nations never win by diplomacy together (§2e); a council win
@@ -331,7 +333,8 @@ owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 o
   defeat, the winners' path(s). The sentences:
   - castles: "Your nation held 3 rival flag castles for 20 turns each." / "Cinder held 3 flag castles for 20 turns each
     before you did.";
-  - science: "Your nation was the first in the world to learn 3 techs." / "Borealis + Ember learned 3 techs before you
+  - science, in the War: "Your nation learned 3 techs and then held its own flag castle for 10 turns." / "Borealis learned 3 techs and then held its
+    own flag castle for 10 turns." On the older demo (`?classic=1`): "Your nation was the first in the world to learn 3 techs." / "Borealis + Ember learned 3 techs before you
     did.";
   - economy: "Your nation was the first in the world to complete its great work." / "Fjordal completed its great work
     before you did.";
@@ -340,7 +343,7 @@ owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 o
     appears)
   - diplomacy: "The world council chose your nation, again and again: the other nations made you their leader." / "The
     world council chose Aster again and again: the other nations made it their leader."
-  - a win you share (fix-loop43): the "first" sentence becomes "Your nation learned 3 techs on the same turn as
+  - a win you share (fix-loop43; the sentence on science is the older demo's, `?classic=1`: in the War the castles were held to the end on the same turn): the "first" sentence becomes "Your nation learned 3 techs on the same turn as
     Borealis + Ember: a shared win." (economy: "…completed its great work on the same turn as …", exploration:
     "…held the unexplored marker for 65 turns on the same turn as …", castles: "…for 20 turns each, on the same turn as …"), and a
     nation that won on another path the same turn is named after it: "Fjordal also won on the same turn (Economy)."
@@ -419,7 +422,7 @@ owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 o
     still hides the card's own, rival and rule lines there to make room).
   - The chronicle (More → Chronicle) gets a line for each castle held long ("✓") and an end line naming the path that won
     (Q-LP40-4 (b)): "Cinder won: it held 3 rival flag castles for 20 turns each.", "Dunmar won: it learned 3 techs
-    first.", "Fjordal won: it completed its great work first.", "Dunmar won: it held the unexplored marker for 65 turns
+    first." (the older demo, `?classic=1`; in the War "Dunmar won: it learned 3 techs and then held its own flag castle for 10 turns."), "Fjordal won: it completed its great work first.", "Dunmar won: it held the unexplored marker for 65 turns
     first.", "Aster won: the world council chose it at 2 councils in a row." (each followed by "The game is over.");
     a tie gives one sentence per path (fix-council-text, #440).
   - The great-work part's "Your road is blocked: … Clear it with a stronger host, or wait." line and its "clear the
