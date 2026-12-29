@@ -92,6 +92,9 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
       bestGuard: n => (n === 4 ? 'From turn 30 on, keep all your troops in your own flag castle.' : ''),
       // (the same three in the nation picker, before a village stands: one line of a phone 360 px wide holds 266 px of them)
       pickBest: n => (n === null ? 'Best path for most nations: the great work' : n === 4 ? 'Best path: science (guard your own castle)' : n === 1 ? 'No clear best path (exploration has won)' : 'Best path: great work (Quarry, Lumber camp)'),
+      // (2026-12-30, what a newcomer was told nowhere: how many are enough, how far it is, until when. Measured for the War's rules of 2026-12-29 with spearmen in the castle as the count begins and nobody
+      //  sent after them, 92 wars for each number: 900 kept it in 30 % of them, 1,100 in 70, 1,300 in 93, 1,500 in 98, 1,800 in all. The march is 3 turns, Borealis' 4, horsemen's one less. Scripts played, no people)
+      sciEnough: by => `In those games 1,100 troops held it 7 times in 10, and 1,500 nearly always. The march from your first village takes about 3 to 4 turns. Announce by turn ${by}.`,
       // (r0ze 2026-12-29: science in the War, once somebody has announced it: the card's lines, the notices. `who` null: the player)
       sciConfirming: (hold, left = null) => `Castle held for ${hold} turns ✓ Victory is being confirmed: the result comes ${whenEn(left)}.`,
       sciSay: {
@@ -190,6 +193,7 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
           : 'はじめのおすすめの道：大建造物。先に石切り場と伐採場を建て、隊商を送り続けます。試験対局で勝てたのは、およそ61〜67ターンです。'),
       bestGuard: n => (n === 4 ? 'ターン 30 からは、全部の兵で自分の旗の城を守ります。' : ''),
       pickBest: n => (n === null ? '多くの国のおすすめ：大建造物' : n === 4 ? 'おすすめ：科学（自分の旗の城も守る）' : n === 1 ? 'とくに良い道はありません（勝てた例：探検）' : 'おすすめ：大建造物（石切り場と伐採場が先）'),
+      sciEnough: by => `1,100兵なら10回に7回、1,500兵ならほぼ毎回、守り切れました。最初の村から城までは約3〜4ターン、発表はターン ${by} までです。`,
       sciConfirming: (hold, left = null) => `城を${hold}ターン守り切りました ✓ 勝利を確かめています。${whenJa(left)}結果が出ます。`,
       sciSay: {
         near: (n, k, need, hold) => `警告：${n}が技術を${k}つ覚えました。${need}つ目で発表になり、そこから自国の旗の城を${hold}ターン守ると${n}の勝ちです。`,

@@ -992,7 +992,7 @@ const announcedIn = g => (sciHoldOf(g) ? g.science.announced ?? [] : []).map(a =
  * The science path's part of the card (item ㉑; null when the world has no science path): the player's techs, its village's
  * science, every tech's cost / pledged / first, and the rivals that favour science. Pure (tests read it).
  * (r0ze 2026-12-29) In the War also `hold`, who has announced (`own`, `announced`: the others, the next to win first), the army one rival brings (`siege`), who holds
- * the player's own castle (`castleOf`), and `tooLate`: announced now, the castle could not be held long enough before the war is over.
+ * the player's own castle (`castleOf`), `tooLate`: announced now, the castle could not be held long enough before the war is over, and `by`: the last turn on which it still could (null: over).
  */
 export function scienceModel(g) {
   const s = g?.science;
@@ -1007,7 +1007,7 @@ export function scienceModel(g) {
 function holdPart(g) {
   const hold = sciHoldOf(g), said = announcedIn(g);
   return !hold ? {} : { hold, own: said.find(a => a.nation === g.player) ?? null, announced: said.filter(a => a.nation !== g.player).sort((a, b) => (a.left ?? 1e9) - (b.left ?? 1e9) || a.nation - b.nation), siege: g.pact?.siege ?? null,
-    castleOf: (g.castles ?? []).find(c => c.nation === g.player)?.holder ?? null, tooLate: pastEnd(g, g.turn + hold) };
+    castleOf: (g.castles ?? []).find(c => c.nation === g.player)?.holder ?? null, tooLate: pastEnd(g, g.turn + hold), by: pastEnd(g, g.turn + hold) ? null : lastTurnOf(g) - hold };
 }
 
 const pct = x => Math.floor(100 * Math.max(0, Math.min(1, Number(x) || 0)));
@@ -1178,7 +1178,7 @@ function scienceHead(m, sm, t, guard) {
   if (!sm.hold) return `<h3 class="dg-path">${esc(t.sciTitle)}</h3>
       <p class="dg-rule">${esc(t.sciRule(sm.need, sm.cost))}</p>`;
   return `<h3 class="dg-path">${esc(w.title(sm.need))}</h3>
-      ${sm.own && !m.result ? p('dg-me', announcedWords(sm, t, guard), ` role="status" data-dg-sci-own="${sm.own.from === null ? 'lost' : sm.own.held}"`) : ''}${p('dg-rule', room ? w.ruleRoom(sm.need, sm.hold) : w.rule(sm.need, sm.hold, sm.cost))}${sm.own || m.result ? '' : room ? p('dg-rule', w.room, ' data-dg-sci-room="1"') : p('dg-rule', w.risk, ' data-dg-sci-risk="1"')}`;
+      ${sm.own && !m.result ? p('dg-me', announcedWords(sm, t, guard), ` role="status" data-dg-sci-own="${sm.own.from === null ? 'lost' : sm.own.held}"`) : ''}${p('dg-rule', room ? w.ruleRoom(sm.need, sm.hold) : w.rule(sm.need, sm.hold, sm.cost))}${sm.own || m.result ? '' : room ? p('dg-rule', w.room, ' data-dg-sci-room="1"') : p('dg-rule', [w.risk, sm.by === null ? '' : t.sciEnough?.(turnNo(sm.by))].filter(Boolean).join(lang() === 'ja' ? '' : ' '), ' data-dg-sci-risk="1"')}`;
 }
 /** The science rows (HTML): one row a tech, a "Contribute N" button while the village has science and the tech is open; none in a room, where that order is refused. Pure but for the seat. */
 export function scienceRows(sm, t = T(), busy = false, over = false) {
@@ -2971,7 +2971,7 @@ export function outlookDigest(g, t = T()) {
   return {
     // (fix-rwp, Q-RWP-5 (a): no "next tech" — so no Contribute in "While you wait" — once the player has the techs it needs)
     // (`by`: in the War, the last turn on which an announcement still leaves the turns the castle is held)
-    science: sm && !m.result ? { started: sm.started, village: sm.village, perHour: sm.perHour, known: sm.known, need: sm.need, ...(sm.hold ? { hold: sm.hold, by: sm.tooLate ? null : lastTurnOf(g) - sm.hold } : {}), next: next && !inRoom() && !(sm.known >= sm.need) ? { id: next.id, name: t.tech[next.id] ?? next.key, left: next.left, ...(announces(sm) ? { warn: announceWords(sm, t), give: t.war.sci.give(next.left) } : {}) } : null } : null,
+    science: sm && !m.result ? { started: sm.started, village: sm.village, perHour: sm.perHour, known: sm.known, need: sm.need, ...(sm.hold ? { hold: sm.hold, by: sm.by } : {}), next: next && !inRoom() && !(sm.known >= sm.need) ? { id: next.id, name: t.tech[next.id] ?? next.key, left: next.left, ...(announces(sm) ? { warn: announceWords(sm, t), give: t.war.sci.give(next.left) } : {}) } : null } : null,
     economy: em ? { caravan: !m.result && em.started && em.share < 1 && em.load > 0 && em.onRoad < em.max && !em.blocked.length } : null,
   };
 }
