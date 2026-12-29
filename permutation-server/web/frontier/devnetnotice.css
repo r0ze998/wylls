@@ -9,6 +9,32 @@
   .nation-confirm > .dn-notice { display: none; }
   .nations > .dn-notice { display: block; }
 }
+/* (launch-lane7, 2026-12-30) A phone held sideways in its browser (844x340, 812x331, 568x320): this note takes 42 px over the banners, and the
+   start lay under the edge when the card opened. The note stays whole and first; the banners are lower instead, still a finger high: from
+   760 px wide the leader's face stands beside the name, narrower the crest and the name alone. (The rest of that layout: people/leaders.css) */
+@media (min-width: 760px) and (orientation: landscape) and (max-height: 380px), (max-width: 759px) and (orientation: landscape) and (max-height: 350px) {
+  .panel[data-kind="nation"] .nations > .dn-notice { margin-bottom: 2px; }
+  .panel[data-kind="nation"] .nations .banners { padding-top: 2px; }
+  .panel[data-kind="nation"] .nations .banner-pick { --tail: 8px; height: 44px; }
+  .panel[data-kind="nation"] .nations .banner-pick:is(:hover, :focus-visible, [aria-pressed="true"]) { transform: translateY(-2px); }
+  .panel[data-kind="nation"] .nations .bn-cloth { grid-template-rows: 1fr; }
+  .panel[data-kind="nation"] .nations .bn-field { align-content: center; }
+  .panel[data-kind="nation"] .nations .bn-name { font-size: 13px; letter-spacing: 0; white-space: nowrap; }
+  .panel[data-kind="nation"] .nations .bn-crest { top: -4px; }
+  .panel[data-kind="nation"] .nations .bn-mark { top: -4px; }
+  .panel[data-kind="nation"] .nation-confirm { margin-top: 2px; }
+  .panel[data-kind="nation"] .nation-confirm :is(.nc-go, .nc-btn) { align-self: start; }
+}
+@media (min-width: 760px) and (orientation: landscape) and (max-height: 380px) {
+  .panel[data-kind="nation"] .nations .bn-field { padding: 0 0 var(--tail) 30px; }
+  .panel[data-kind="nation"] .nations .bn-hex { display: block; left: 3px; top: 4px; translate: none; }
+  .panel[data-kind="nation"] .nations .bn-hex .leader-hex { width: 28px; height: 28px; }
+  .panel[data-kind="nation"] .nations .bn-crest { left: 20px; top: 19px; translate: none; }
+  .panel[data-kind="nation"] .nations .bn-mark { left: 0; }
+}
+@media (max-width: 759px) and (orientation: landscape) and (max-height: 350px) {
+  .panel[data-kind="nation"] .nations .bn-field { padding: 12px 0 var(--tail); background: var(--tex-cloth, none) 0 0 / 48px 48px, linear-gradient(180deg, var(--bn, #8a8a80) 6px, var(--bn-d, #333) 7px); }
+}
 /* (launch-lane7, 2026-12-30) What is said of a chosen recovery file (frecovery-ui.mjs `answer`), on a phone held sideways: lower, so that it is in sight
    whole as it is drawn. Its longest form, a file saved under another address, was 236 px high where 181 are in sight, and is 167 now. The last of its
    lines stands beside the keys; every warning still stands before them. */
