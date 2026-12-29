@@ -17,6 +17,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as APP from '../../permutation-server/web/frontier/app.mjs';
 import * as hand from '../../permutation-server/web/frontier/hud/hand.mjs';
+import * as home from '../../permutation-server/web/frontier/home.mjs';
 import { arrivalObjective } from '../../permutation-server/web/frontier/screens/onboarding.mjs';
 import { setTurnTerms, setWarLeft } from '../../permutation-server/web/frontier/clock.mjs';
 import { setMatch } from '../../permutation-server/web/frontier/matchturn.mjs';
@@ -148,6 +149,19 @@ test('a phone\'s first golden button: the first village\'s welcome has the foot 
   // the ways of a phone's golden button, and World 4's
   const body = head => app.slice(app.indexOf(head), app.indexOf('\n  },', app.indexOf(head)));
   assert.match(app, /if \(g\.kind === 'build'\) \{ selectVillage\(hi, 'build'\); return; \}/); assert.match(body("  'village-build': d => {"), /selectVillage\(.*, 'build'\);/); assert.match(body("  'cg-go': d => {"), /selectVillage\(hi, d\.pop\);/);
+});
+
+test('the welcome that was put away is noted on this device: neither the next reading of the village nor the next start brings it back; another first village is welcomed', () => {
+  const ctl = src('../../permutation-server/web/frontier/controller.mjs'), cut = head => { const at = ctl.indexOf(head); assert.ok(at > 0, head); return ctl.slice(at, ctl.indexOf('\n}\n', at) + 3).replace(/^export /, ''); };
+  const kept = new Map(), storage = { get: k => kept.get(k) ?? null, set: (k, v) => { kept.set(k, String(v)); } }, key = home.homeKey({ cluster: 'demo', programId: 'P', seasonId: 7 }, 'A');
+  /** The two functions as the page has them, on a page just started with the village `h`. */
+  const start = h => { const FS = { season: {}, citizen: { flags: home.HOME_GRANTED }, holdings: [h], homeGrant: null, tab: 'map' };
+    const env = { FS, ...home, instantHomeEnabled: () => true, readHome: () => home.loadHome(storage, key), saveHomePatch: x => home.saveHome(storage, key, x), villageInUse: () => false, pacingOf: () => ({ starterHost: 0 }) };
+    return { FS, ...new Function(...Object.keys(env), `${cut('function updateHomeGrant() {')}\n${cut('export function ackHomeGrant() {')}\nreturn { read: updateHomeGrant, ack: ackHomeGrant };`)(...Object.values(env)) }; };
+  const first = { ...HOME, state: 2 }, page = start(first); page.read(); assert.equal(page.FS.homeGrant, first, 'welcomed'); page.read(); assert.equal(page.FS.homeGrant, first, 'until it is put away');
+  assert.equal(page.ack(), first); assert.equal(page.FS.homeGrant, null); page.read(); assert.equal(page.FS.homeGrant, null, 'the next reading');
+  const again = start({ ...first }); again.read(); assert.equal(again.FS.homeGrant, null, 'the next start');
+  const other = start({ ...first, p: 5, gen: 2 }); other.read(); assert.equal(other.FS.homeGrant?.p, 5, 'another village');
 });
 
 // ------------------------------------------------------------------ 2: the choice on the card
