@@ -1683,7 +1683,7 @@ export function ownSciJudged(g, at = Number(g?.turn)) {
  */
 /** (2026-12-30) The one part of that advice with a turn in it: Ember's guard "from turn 30 on" went with the whole line at the first contribution, on turn 5. Once science is begun it stays, until the announcement or until it is too late for one. HTML. Pure. */
 function guardRow(m, t) {
-  const s = m.war ? m.science : null, on = s && !s.own && !s.tooLate && s.castleOf === m.player && (s.known > 0 || s.techs.some(x => !x.known && x.pledged > 0));
+  const s = m.science, on = s && !s.own && !s.tooLate && s.castleOf === m.player && (s.known > 0 || s.techs.some(x => !x.known && x.pledged > 0));
   const words = on ? t.bestGuard?.(m.player) : '';
   return words ? `<p class="dg-me" data-dg-best="guard">${esc(words)}</p>` : '';
 }

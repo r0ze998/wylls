@@ -366,6 +366,9 @@ test('whose castle it is, in Japanese: 「自分の」 is never said beside anot
     if (s.includes(who)) { named.push(k); assert.doesNotMatch(s, /自分の/, k); }
   }
   assert.ok(named.length >= 12, String(named));
+  // the row of the player's own castle while it is held: it counts for no path of castles, and that is all it says (science counts exactly it)
+  const row = l => plain(on(l, g, () => G.castleRows(G.cardModel(g), G.TEXT[l])).match(/<li class="[^"]*" data-castle="0">[\s\S]*?<\/li>/)[0]);
+  assert.ok(row('en').includes('your nation’s (not counted for the castle path)'), row('en')); assert.ok(row('ja').includes('自分の国の城（旗の城の道では数えません）'), row('ja'));
 });
 
 test('「あと7ターン」 stays in one piece on a narrow line: a span round it in every line of the card, the text and the attributes as they are', async () => {
@@ -388,6 +391,8 @@ test('Ember\'s "from turn 30 on" stays on the card once science is begun, until 
   // laid over that record: with techs too; the announcement, the last turn for one, the castle lost, the end, a room: gone
   const c = g.castles.find(x => x.nation === 4), as = x => ({ ...g, ...x }), sc = x => ({ science: { ...g.science, ...x } }), ann = { nation: 4, at: g.turn, from: g.turn, held: 0, hold: HOLD, winAt: g.turn + HOLD }, T = n => ({ turn: g.posted + n, war: { ...g.war, left: 75 - n, T: n } });
   const two = sc({ known: g.science.known.map((k, n) => (n === 4 ? 2 : k)) }); for (const x of [two, T(30), T(65)]) assert.deepEqual(row(as(x), 'ja'), [['guard', says.ja]]);
+  // … also when the techs are learned one after the other and nothing is given to the next one yet
+  assert.deepEqual(row(as(sc({ known: g.science.known.map((k, n) => (n === 4 ? 1 : k)), techs: g.science.techs.map((t, k) => ({ ...t, known: k === 0, pledged: 0 })) })), 'ja'), [['guard', says.ja]]);
   for (const x of [sc({ known: two.science.known, announced: [ann] }), T(66), { castles: g.castles.map(y => (y === c ? { ...y, holder: 2 } : y)) }, { result: { state: 'lost', bell: g.turn, nations: [1], paths: [{ path: 'science', nations: [1] }] } }]) assert.deepEqual(row(as(x), 'ja').filter(r => r[0] === 'guard'), []);
   globalThis.__wyllsOnlineSeat = 4; assert.deepEqual(row(g, 'ja'), []); delete globalThis.__wyllsOnlineSeat;
   // another path begun and no science: not science's advice. And another nation's card has no such line
@@ -486,6 +491,20 @@ test('another nation takes the announced castle, and its nation takes it back: e
   assert.ok(!G.WARNING(alerts('en', w.prev, g).find(x => x.kind === 'sciStop').a), 'good news is no warning');
   w.turn(); w.stand(4, 4, 25_000); g = w.g(); const T = w.row(4).winAt - g.posted;
   assert.deepEqual(told('en', w, 'sciAgain'), [`Ember took its flag castle back: it wins by science on turn ${T} if it holds it until then. Take Ember's flag castle to stop it.`]); assert.deepEqual(told('ja', w, 'sciAgain'), [`エンバーが旗の城を取り返しました：ターン ${T} まで守ると、科学でエンバーの勝ちです。止めるには、エンバーの旗の城を取ります。`]);
+});
+
+test('announced while another nation holds the castle, and a castle lost and taken back between two looks at the world: each said as it is', async () => {
+  // a rival's: Cinder holds Ember's castle all along
+  const r = await quick(); r.until(g => g.science.announced.some(x => x.nation === 4)); assert.deepEqual([r.row(4).from, r.holder(4)], [null, 2], 'the premise');
+  assert.deepEqual(told('en', r, 'sciRival'), ['Ember announced its science. Cinder holds its flag castle, so no turns count for it now.']); assert.deepEqual(told('ja', r, 'sciRival'), ['エンバーが科学を発表しました。その旗の城はシンダーが持っているので、いまは数えていません。']);
+  // the player's own: Dunmar takes the castle before the third tech is learned
+  const w = await quick(); await w.research(g => g.science.known[0] === 2); w.stand(0, 3, 2_000); await w.research(g => g.science.announced.some(x => x.nation === 0));
+  assert.deepEqual(told('en', w, 'sciOwn'), ['You have announced your science, but Dunmar holds your flag castle: take it back and hold it for 10 turns, and you win. From the next turn on you have no alliances or truces.']);
+  assert.deepEqual(told('ja', w, 'sciOwn'), ['勝ちの発表です。ただ、あなたの旗の城はダンマールが持っています。取り返して10ターン守ると勝ちです。次のターンからは同盟も停戦もありません。']);
+  // a page that looked away while the castle was lost and taken back: no castle changed hands for it, but the count is a new one
+  w.stand(0, 0, 5_000); const was = w.g(); w.stand(0, 3, 12_000); w.stand(0, 0, 28_000); const g = w.g(), T = w.row(0).winAt - g.posted; assert.ok(w.row(0).from > was.science.announced.find(x => x.nation === 0).from, 'the premise');
+  const own = l => alerts(l, was, g).filter(x => x.kind === 'sciOwn').map(x => x.words);
+  assert.deepEqual(own('en'), [`Your flag castle was lost and taken back, so your count starts again: hold it until turn ${T} and you win.`]); assert.deepEqual(own('ja'), [`あなたの旗の城は一度取られ、取り返しました。また 1 ターン目から数えます。ターン ${T} まで守ると勝ちです。`]);
 });
 
 test('no time for ten turns: nothing says it wins; out of reach is said only when the ranking cannot name it either', async () => {

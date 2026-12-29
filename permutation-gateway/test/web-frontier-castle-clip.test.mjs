@@ -144,8 +144,8 @@ function standIn(castles, notices) {
   const make = (tag, dataset = {}) => { const e = { tag, dataset, children: [], parentElement: null, textContent: '', disabled: false, appendChild(c) { c.parentElement = e; e.children.push(c); return c; }, remove() { const p = e.parentElement; if (p) p.children.splice(p.children.indexOf(e), 1); e.parentElement = null; },
     closest: sel => (sel === '.toast' ? e.toast ?? null : null), querySelector: () => null, querySelectorAll: sel => (sel === '[data-castle-clip]' ? e.children.filter(c => c.dataset.castleClip !== undefined) : []) }; return e; };
   const rows = new Map(castles.map(n => [n, make('li', { castle: String(n) })])), toasts = notices.map(id => { const t = make('div'), x = make('button', { id }); x.toast = t; return { t, x }; });
-  const doc = { head: null, createElement: tag => make(tag), getElementById: () => null, addEventListener() {}, defaultView: null, querySelectorAll: sel => (sel === '[data-act="feed-dismiss"]' ? toasts.map(x => x.x) : []), querySelector: sel => rows.get(Number(/li\[data-castle="(\d+)"\]/.exec(sel)?.[1])) ?? null };
-  return { doc, keys: e => e.children.filter(c => c.dataset.castleClip !== undefined).map(c => c.dataset.castleClip), row: n => rows.get(n), toast: k => toasts[k].t };
+  let made = 0; const doc = { head: null, createElement: tag => (made++, make(tag)), getElementById: () => null, addEventListener() {}, defaultView: null, querySelectorAll: sel => (sel === '[data-act="feed-dismiss"]' ? toasts.map(x => x.x) : []), querySelector: sel => rows.get(Number(/li\[data-castle="(\d+)"\]/.exec(sel)?.[1])) ?? null };
+  return { doc, made: () => made, keys: e => e.children.filter(c => c.dataset.castleClip !== undefined).map(c => c.dataset.castleClip), row: n => rows.get(n), toast: k => toasts[k].t };
 }
 test('a castle\'s row has one Share button, its last change of hands; the notices of the older ones keep theirs', () => {
   const flip = (kind, castle, bell, holder) => ({ kind, key: `${kind}:${castle}:${bell}`, bell, castle: { nation: castle, p: castle, q: 0, tile: 3 }, holder }), flips = [flip('lostOwn', 0, 50, 3), flip('retaken', 0, 53, 0), flip('captured', 2, 54, 0), flip('lostOwn', 0, 57, 4), flip('retaken', 0, 60, 0)];
@@ -159,6 +159,8 @@ test('a castle\'s row has one Share button, its last change of hands; the notice
     assert.deepEqual(page.keys(page.row(2)), ['captured:2:54'], 'another castle\'s row is its own');
     // the card is drawn anew (its rows are empty again): the same button comes back; said again, nothing is added
     page.row(0).children.length = 0; C.stampShareButtons(page.doc); C.stampShareButtons(page.doc); assert.deepEqual(page.keys(page.row(0)), ['retaken:0:60']);
+    // … nothing at all changes in the page: the page watches these two places and stamps again after every change in them
+    const button = page.row(0).children[0], made = page.made(); C.stampShareButtons(page.doc); assert.deepEqual([page.made(), page.row(0).children.length, page.row(0).children[0] === button], [made, 1, true]);
   } finally { C.resetCastleClips(); delete globalThis.__wyllsCastleClip; }
 });
 
