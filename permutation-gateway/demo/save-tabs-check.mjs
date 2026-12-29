@@ -25,7 +25,7 @@ if (!opt.dir || !['chromium', 'webkit'].includes(opt.engine)) { console.error('s
 const JA = opt.lang === 'ja', WK = opt.engine === 'webkit', PARTS = (opt.only ?? 'clock,sent,tabs,asleep,old,other,full').split(','), fails = [], sleep = ms => new Promise(r => setTimeout(r, ms));
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); return ok; };
 if (opt.shots) mkdirSync(opt.shots, { recursive: true });
-/** Before the page's first script: every sound off (WebKit has no --mute-audio: nothing is joined to the loudspeaker there), and the hands of this check. */
+/** Before the page's first script: every sound off (WebKit does not know --mute-audio: nothing is joined to the loudspeaker there), and the hands of this check. */
 function before() {
   try { localStorage.setItem('ps-ffx:v1', '{"v":1,"muted":true}'); localStorage.setItem('wylls-bgm:v1', '{"v":1,"on":false}'); localStorage.setItem('wylls-bell:v1', '{"v":1,"on":false}'); } catch { /* no storage */ }
   const N = globalThis.AudioNode?.prototype, D = globalThis.AudioDestinationNode;
@@ -41,7 +41,7 @@ function before() {
   };
   Storage.prototype.getItem = function (k) { return globalThis.__hand.old && own !== null && k === SAVE ? own : get.call(this, k); };   // (it never looks: it sees its own)
 }
-const srv = await serveStatic({ dir: opt.dir, port: 0, prefix: '/wylls/' }), browser = await pw[opt.engine].launch(WK ? { headless: true } : muted({ headless: true }));
+const srv = await serveStatic({ dir: opt.dir, port: 0, prefix: '/wylls/' }), browser = await pw[opt.engine].launch(muted({ headless: true }));
 
 /** A new browser profile, its first page with a War joined (`joined` false: a nation chosen, no more). */
 async function profile(seed, joined = true) {
