@@ -2905,6 +2905,21 @@ body[data-kind="wait"] .plate .plate-go[data-act="join-open"] { display: none; }
     background: var(--tex-paper, none) 0 0 / 256px 256px, var(--paper-sheet); background-clip: padding-box, padding-box; color: var(--ink); }
   body:is([data-mode="spectate"], [data-mode="practice"]) .panel[data-drawer="closed"] #panel-body :focus-visible { outline-color: var(--focus); }
 }
+/* (launch-lane7, 2026-12-29) …and the notices of these two pages. They have no hud/livehud.mjs, which measures the room over the corner: the notices stood on a foot of 420 px, so on a phone
+   held sideways not one was in the window (844 × 390: the lowest 30 px over its top edge), and in a laptop's window the newest of three was cut (1280 × 720). Now their box begins under the
+   search key. They stand on that foot where they have the room; where they have not they begin at the top, the newest first (`safe`), and no more of them than fit over the open sheet.
+   Under the page's own banner where that reaches their column. A small phone held sideways: beside the keys, left of the dial; under the third key they lay behind the sheet */
+@media (min-width: 760px) { body:is([data-mode="spectate"], [data-mode="practice"]) #feed { top: calc(var(--strip) + var(--edge) + 44px); align-content: safe end; } }
+@media (min-width: 760px) and (max-height: 789px) { body:is([data-mode="spectate"], [data-mode="practice"]) #feed > .toast:nth-child(n + 3) { display: none; } }
+@media (min-width: 760px) and (max-height: 480px) {
+  body:is([data-mode="spectate"], [data-mode="practice"]) #feed { top: calc(var(--strip) + var(--edge)); width: min(348px, calc(50vw - var(--edge) - 56px)); }
+  body:is([data-mode="spectate"], [data-mode="practice"]) #feed > .toast:nth-child(n + 2) { display: none; }
+}
+@media (min-width: 760px) and (max-width: 1289px) {
+  body:is([data-mode="spectate"], [data-mode="practice"]):has(#stale-banner:not([hidden])) #feed { top: calc(var(--strip) + 110px); }
+  body:is([data-mode="spectate"], [data-mode="practice"]):has(#error-line:not([hidden])) #feed { top: calc(var(--strip) + 158px); }
+}
+@media (max-width: 759px) and (max-height: 480px) { body:is([data-mode="spectate"], [data-mode="practice"]) #feed { top: calc(var(--strip) + 8px); left: calc(var(--edge) + var(--target) + 8px); right: 191px; } }
 
 /* ---- the drawer's paper: a passage that is one paragraph. `.panel p` (its 8 px) outranked the passages' own distance,
    so a lone paragraph stood 8 px under the passage before it while its ornament was still drawn 20 px above it: over

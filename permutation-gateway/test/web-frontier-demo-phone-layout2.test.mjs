@@ -45,6 +45,41 @@ test('Q-LP36-1 a: the castles are folded behind one row with their count; a pres
   assert.equal(PL.PHONE_LAYOUT.march, 'b');
 });
 
+// (lane 7, 2026-12-30, the check of the science words: whoever announced a win by science has to keep troops in the own flag castle.
+//  The desktop's "Nearby destinations" led there (Q-LP37-5 (c)), the phone's list named five castles and not that one)
+test('the player\'s own flag castle, while it is held, stands first in the phone\'s list: "reinforce it"', async () => {
+  const PL = await import(PL_SRC);
+  const rec = (player, holders) => ({ player, castles: holders.map((holder, nation) => ({ nation, p: nation, q: 0, tile: 7, holder, since: 95 })) });
+  const list = (g, from = { p: 5, q: 0, tile: 7 }, open = true) => PL.castlesHtml(PL.marchCastles(g), '77', from, open);
+  const order = html => [...html.matchAll(/<li data-castle="(\d)"/g)].map(m => Number(m[1]));
+  for (const l of ['en', 'ja']) {
+    setLang(l);
+    const t = PL.TEXT[l], first = html => html.slice(html.indexOf('<li '), html.indexOf('</li>'));
+    // everybody holds their own: the own castle first although it is the farthest, then the others, the nearest first
+    const own = list(rec(0, [0, 1, 2, 3, 4, 5]));
+    assert.deepEqual(order(own), [0, 5, 4, 3, 2, 1], l);
+    assert.ok(first(own).includes(`<span>${t.castleOwn}<small class="dpl-away"> · `), first(own));
+    assert.match(first(own), /data-act="compose" data-host="77" data-stay="map" data-dpl-castle="0" data-p="0" data-q="0" data-tile="7">/, 'its press names the castle\'s tile, as every other row\'s');
+    assert.ok(own.includes(t.castlesFold(6)), 'the folded row counts it');
+    assert.equal(own.split(t.castleOwn).length, 2, 'once, and only there');
+    // another nation's castle that the player holds stays out, as before; the own one in a rival's hand is that rival's, by its name and place
+    const lost = list(rec(0, [2, 0, 2, 3, 4, 5]));
+    assert.deepEqual(order(lost), [5, 4, 3, 2, 0], l);
+    assert.ok(!lost.includes(t.castleOwn) && lost.includes(t.castlesFold(5)));
+    // a host that stands on it is not sent there; one whose place is not read yet is offered it, without a distance
+    const here = list(rec(0, [0, 1, 2, 3, 4, 5]), { p: 0, q: 0, tile: 7 });
+    assert.deepEqual(order(here), [1, 2, 3, 4, 5], l);
+    assert.ok(here.includes(t.castlesFold(5)));
+    assert.deepEqual(order(list(rec(4, [0, 1, 2, 3, 4, 5]), null)), [4, 0, 1, 2, 3, 5], l);
+    // everything held: the own castle alone, and nothing for the host that stands on it
+    assert.deepEqual(order(list(rec(0, [0, 0, 0, 0, 0, 0]))), [0], l);
+    assert.equal(list(rec(0, [0, 0, 0, 0, 0, 0]), { p: 0, q: 0, tile: 7 }), '', l);
+  }
+  assert.equal(PL.TEXT.ja.castleOwn, '自分の旗の城：守りを増やす');
+  assert.equal(PL.TEXT.en.castleOwn, 'Your own flag castle: reinforce it');
+  assert.match(src(PL_SRC), /st\.castles = marchCastles\(g\);/);
+});
+
 test('Q-LP38-2 a: a guide press, then its card\'s order: the hand bar is closed once the page took the order', async () => {
   const PL = await import(PL_SRC);
   assert.equal(PL.GUIDE_ORDER, '.hand-pop [data-act="build"], .hand-pop [data-act="train"], .hand-pop [data-act="muster"]');

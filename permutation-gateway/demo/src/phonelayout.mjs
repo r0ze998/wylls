@@ -55,7 +55,7 @@ export const TEXT = {
     //  destinations, research-path-guidance §7; the flag-castle list's own pattern)
     marker: 'The unexplored marker', markerTake: n => `Take the marker from ${n}`, markerReinforce: 'Reinforce the marker',
     markerStop: (k, n) => `stop ${k} of ${n} on the way`,
-    castle: n => `${n}'s castle`, march: 'March here',
+    castle: n => `${n}'s castle`, castleOwn: 'Your own flag castle: reinforce it', march: 'March here',
     away: n => (n === 1 ? '1 tile away' : `${n} tiles away`),
     // (owner r0ze 2026-11-30 14:55 Q-LP39-1 (a) + (b): more than 3 notices came while the order sheet was up)
     heldMany: n => `While you chose: ${n} notices — More → Notifications`,
@@ -71,7 +71,7 @@ export const TEXT = {
     castlesFold: n => `旗の城へ進軍する（${n}）`,
     marker: '未踏の印', markerTake: n => `${n}から印を奪う`, markerReinforce: '印の守りを増やす',
     markerStop: (k, n) => `途中の${n}か所のうち${k}つ目`,
-    castle: n => `${n}の城`, march: 'ここへ進軍',
+    castle: n => `${n}の城`, castleOwn: '自分の旗の城：守りを増やす', march: 'ここへ進軍',
     away: n => `${n} マス先`,
     heldMany: n => `選んでいるあいだに：知らせ ${n} 件 — その他 → お知らせ`,
     close: '閉じる',
@@ -1073,7 +1073,7 @@ export function phoneMarch(doc = globalThis.document) {
     strip.innerHTML = `<p>${esc(t.pick)}</p><button type="button" data-dpl="chart">${esc(t.chart)}</button><button type="button" class="primary" data-dpl="back">${esc(t.back)}</button>`;
     st.frontier().appendChild(strip);
   } else if (!pick && strip) strip.remove();
-  // (b) the flag castles the player does not hold (the own one too while a rival holds it), each with "March here", inside the March card
+  // (b) the flag castles to march on (marchCastles: the ones the player does not hold, and the own one), each with "March here", inside the March card
   // (Q-LP36-1 a: the list is folded again whenever the March card goes; while it stands on a phone it is kept short —
   //  its two far ways side by side, the march rule in small type — so the map shows above it)
   if (!far) st.castlesOpen = false;
@@ -1138,10 +1138,17 @@ async function loadCastles(st) {
     if (!g || g.player === null || g.player === undefined) { st.castles = []; st.marker = null; st.camps = []; return; }
     st.camps = play ? play.campsOf(live.camps?.()) : [];
     st.marker = markerOf(g);
-    // (demo-design-batch, Q-LP33-1: the own nation's castle too while a rival holds it — it counts for that rival)
-    st.castles = g.castles.filter(c => c.holder !== g.player).map(c => ({ nation: c.nation, holder: c.holder, p: c.p, q: c.q, tile: c.tile }));
+    st.castles = marchCastles(g);
   } catch { /* the world is reloading: the next look */ }
 }
+/**
+ * The castles of the March card's list, from goal record `g`: every one the player does not hold — the own nation's too while
+ * a rival holds it, for it counts for that rival (demo-design-batch, Q-LP33-1) — and, while it is held, the player's own flag
+ * castle (`own`; lane 7, 2026-12-30: whoever wins by science has to keep troops in it, and on a phone no row led there, while
+ * the desktop's "Nearby destinations" had it, Q-LP37-5 (c)). Pure.
+ */
+export const marchCastles = g => g.castles.filter(c => c.holder !== g.player || c.nation === g.player)
+  .map(c => ({ nation: c.nation, holder: c.holder, p: c.p, q: c.q, tile: c.tile, ...(c.holder === g.player ? { own: true } : {}) }));
 /** Where host `id` stands (the page's read of its province): `{p, q, tile}`, or null. */
 export function hostPlace(FS, id) {
   if (!id) return null;
@@ -1193,12 +1200,14 @@ export function markerHtml(mk, host, from = null) {
 /**
  * The March card's castles (Q-LPP-2 b). Folded (owner r0ze 2026-11-30 Q-LP36-1 a, loop-play36 BREAK-1: the list made the
  * card cover the whole map on a phone, under "Press the destination tile"): ONE row, "March on a flag castle (n) ›";
- * a press on it opens the list (`open`), a press again folds it. Pure.
+ * a press on it opens the list (`open`), a press again folds it. The player's own flag castle (`own`, marchCastles) stands
+ * first, however far it is; not for a host that already stands on it. Pure.
  */
 export function castlesHtml(castles, host, from = null, open = false) {
-  if (!castles.length) return '';
+  const rows = castlesByDistance(castles, from).filter(c => !c.own || c.away !== 0).sort((a, b) => !!b.own - !!a.own);
+  if (!rows.length) return '';
   const t = T(), name = n => CIV_NAMES[KEYS[n]] ?? '—';
-  const fold = `<button type="button" class="dpl-fold" data-dpl="castles" aria-expanded="${open}"><span>${esc(t.castlesFold(castles.length))}</span><i aria-hidden="true">${open ? '⌄' : '›'}</i></button>`;
+  const fold = `<button type="button" class="dpl-fold" data-dpl="castles" aria-expanded="${open}"><span>${esc(t.castlesFold(rows.length))}</span><i aria-hidden="true">${open ? '⌄' : '›'}</i></button>`;
   if (!open) return fold;
-  return `${fold}<ul class="dpl-castles-list" style="list-style:none;margin:0;padding:0">${castlesByDistance(castles, from).map(c => `<li data-castle="${c.nation}"${Number.isInteger(c.away) ? ` data-away="${c.away}"` : ''}><span>${esc(t.castle(name(c.nation)))}${Number.isInteger(c.away) ? `<small class="dpl-away"> · ${esc(t.away(c.away))}</small>` : ''}</span><button type="button" data-act="compose" data-host="${esc(host)}" data-stay="map" data-dpl-castle="${c.nation}" data-p="${c.p}" data-q="${c.q}" data-tile="${c.tile}">${esc(t.march)}</button></li>`).join('')}</ul>`;
+  return `${fold}<ul class="dpl-castles-list" style="list-style:none;margin:0;padding:0">${rows.map(c => `<li data-castle="${c.nation}"${Number.isInteger(c.away) ? ` data-away="${c.away}"` : ''}><span>${esc(c.own ? t.castleOwn : t.castle(name(c.nation)))}${Number.isInteger(c.away) ? `<small class="dpl-away"> · ${esc(t.away(c.away))}</small>` : ''}</span><button type="button" data-act="compose" data-host="${esc(host)}" data-stay="map" data-dpl-castle="${c.nation}" data-p="${c.p}" data-q="${c.q}" data-tile="${c.tile}">${esc(t.march)}</button></li>`).join('')}</ul>`;
 }

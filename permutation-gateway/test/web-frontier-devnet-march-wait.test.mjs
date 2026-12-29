@@ -16,7 +16,9 @@ import { render as marchCard, settleForecast } from '../../permutation-server/we
 import { compareKey, forecastKey } from '../../permutation-server/web/frontier/hud/forecast.mjs';
 import * as P from '../../permutation-server/web/frontier/flocalplay-pending.mjs';
 import { tipOptions } from '../../permutation-server/web/frontier/fmarch.mjs';
-afterEach(() => setLang('ja'));
+import { setTurnTerms, setWarLeft } from '../../permutation-server/web/frontier/clock.mjs';
+import { setMatch } from '../../permutation-server/web/frontier/matchturn.mjs';
+afterEach(() => { setLang('ja'); setTurnTerms(false); setWarLeft(null); setMatch(null); });
 const CJK = /[\u3040-\u30ff\u3400-\u9fff]/;
 const BANNED_EN = /\bbell \d|\bsecret|beacon|\bsettle[ds]?\b|settlement|\bseed\b|site ticket|keeper|lamport/i;
 const HOME = (extra = {}) => ({ p: 2, q: 0, site: 2, gen: 0, tile: 20, faction: 0, state: 2, order: 1, tier: 0, flags: 0, production: baseProduction(0), upkeep: Array(8).fill(0n), stores: [], reserve: Array(8).fill(0), queue: [],
@@ -122,6 +124,19 @@ test('JA/EN: the devnet waiting texts', () => {
   assert.match(en[1], /until turn 14/); assert.match(en[2], /3 behind/);
 });
 
+test('the lines over the keys begin with the sentence that decides, that a sent order cannot be taken back: a low window shows only the first of them', () => {
+  for (const l of ['ja', 'en']) {
+    setLang(l);
+    const once = l === 'ja' ? '送った命令は取り消せません。' : 'Once sent, an order cannot be taken back.', own = L`このページが読む州の決着が遅れていても、押せば待ちます。送るときにだけウォレットが署名を求めます。待っているあいだは何も署名せず、何も送りません。`;
+    const said = m => [...footer(m).matchAll(/<p class="order-irrev[^"]*">[\s\S]*?<span>([^<]*)<\/span><\/p>/g)].map(x => x[1]), waits = s => { s.compose.pending = { untilBell: 14 }; return String(marchCard(s)); };
+    for (const [what, m] of [['a wallet\'s own order', vcard(fs({ extra: DEVNET }))], ['… while its province is behind', vcard(fs({ ...LATE, extra: DEVNET }))], ['… while it waits', waits(valid(fs({ ...LATE, extra: DEVNET })))]]) {
+      const [first, second, ...more] = said(m); assert.ok(first?.startsWith(once), `${l}, ${what}: the first words over the keys: ${first}`);
+      assert.equal(second, own.replaceAll("'", '&#39;'), `${l}, ${what}: then the page's own line`); assert.deepEqual(more, []); assert.equal(footer(m).split(once).length, 2, `${l}, ${what}: said once`);
+    }
+    const trial = said(card(fs({ extra: TRIAL }))); assert.equal(trial.length, 1); assert.ok(trial[0].startsWith(once), `${l}, the local test march: ${trial[0]}`);
+  }
+});
+
 test('what the attack would leave stands in the foot beside the seal with the outlook\'s own word for it, in both languages, an estimate as one; without a forecast nothing is said', () => {
   const s = valid(fs({ extra: DEVNET })), c = s.compose;
   // (a host of another nation stands on the goal: with nobody there the outlook has no forecast cell, and the foot no words)
@@ -151,7 +166,7 @@ test('what the attack would leave stands in the foot beside the seal with the ou
 test('the host\'s troops change while the card is open: the forecast and the stances compared are made again, and the old number is said nowhere', () => {
   const s = valid(fs({ extra: DEVNET })), c = s.compose, now = { ...c, host: { ...c.host, troops: 250 } };
   s.provinces.set('4,-1', { province: { p: 4, q: -1, resolvedNext: 10, sites: [], siteMirror: [], camp: { state: 0, tile: 0, troops: 0 }, entries: [entry({ id: hostId({ p: 4, q: -1, site: 1, gen: 0, seq: 1 }), tile: c.dest.tile, faction: 5, troops: 100000 })], ticketCohorts: [] } });
-  for (const key of [forecastKey, compareKey]) { assert.notEqual(key(now), key(c)); assert.equal(key({ ...now, host: { ...c.host } }), key(c), 'the same troops read again: nothing is made again'); }
+  for (const key of [forecastKey, compareKey]) { assert.notEqual(key(now), key(c)); assert.equal(new Set(Array.from({ length: 1001 }, (_, troops) => key({ ...c, host: { ...c.host, troops } }))).size, 1001, 'one soldier less is another order, at every number from 0 to 1,000'); assert.equal(key({ ...now, host: { ...c.host } }), key(c), 'the same troops read again: nothing is made again'); }
   const troops = { min: 480, max: 495, start: 500 }, fates = { Withdrew: 12 }, made = { forecast: { ok: true, runs: 12, troops, fates, key: forecastKey(c) }, compare: { key: compareKey(c), rows: [0, 1, 2, 3].map(stance => ({ stance, ok: true, runs: 8, troops, fates: { Withdrew: 8 } })) } };
   const before = String(marchCard({ ...s, compose: { ...c, ...made } })), after = String(marchCard({ ...s, compose: { ...now, ...made } }));
   assert.match(footer(before), /残る兵 480〜495/); assert.match(before, /class="mcc-left"/); assert.match(after, /<div class="mo-cell mo-fc">(?:(?!<\/div>)[\s\S])*計算中…/); assert.doesNotMatch(after, /480|495|mcc-left|os-left|order-left/);
@@ -160,10 +175,10 @@ test('the host\'s troops change while the card is open: the forecast and the sta
 test('the words stand on the screen once: the foot has them where the outlook\'s own are below the fold, asked of the card as it stands without the foot\'s words', () => {
   // a panel as the page has one: the body is `tall` px high, `low` px while the foot has the words, 0 in a folded sheet; the outlook's words end at `end`
   const ask = ({ end, tall, low = tall, was, scrolled = 0 }) => { const did = [], panel = { dataset: was === undefined ? {} : { low: String(was) } };
-    const body = { get clientHeight() { return String(panel.dataset.low) === 'true' ? low : tall; }, scrollTop: scrolled };
-    panel.querySelector = q => (did.push(q), end === undefined ? null : { offsetTop: Math.max(0, end - 19), offsetHeight: end ? 19 : 0, closest: s => (did.push(s), body) });
+    const body = { get clientHeight() { return String(panel.dataset.low) === 'true' ? low : tall; }, scrollTop: scrolled, querySelector: q => (q !== '.mo-fc .mo-v' || end === undefined ? null : { offsetTop: Math.max(0, end - 19), offsetHeight: end ? 19 : 0 }) };
+    panel.querySelector = q => (q === '.order-body' ? body : null);
     settleForecast(panel, () => { did.push(`rows ${panel.dataset.low}`); if (scrolled) body.scrollTop = Math.min(body.scrollTop, 500 - body.clientHeight); }); return { did, low: panel.dataset.low, at: body.scrollTop }; };
-  const seen = ['.mo-fc .mo-v', '.order-body', 'rows false'];
+  const seen = ['rows false'];
   assert.deepEqual(ask({ end: 119, tall: 163 }), { did: seen, low: false, at: 0 }, 'in sight: the outlook says it');
   assert.deepEqual(ask({ end: 119, tall: 106 }), { did: [...seen, 'rows true'], low: true, at: 0 }, 'below the fold: the foot does, and the rows are settled again');
   assert.equal(ask({ end: 164, tall: 163 }).low, false, 'down to the last pixel, and the one that rounding takes: in sight'); assert.equal(ask({ end: 165, tall: 163 }).low, true);
@@ -171,7 +186,7 @@ test('the words stand on the screen once: the foot has them where the outlook\'s
   // (360 x 800 in English: 376 px with the words in the foot, 408 without. Asked of the card as it stood, the last answer decided, and they stood there twice)
   for (const was of [undefined, false, true]) assert.equal(ask({ end: 376, tall: 408, low: 376, was }).low, false, `the last answer was ${was}`);
   assert.equal(ask({ end: 119, tall: 106, low: 77, scrolled: 423 }).at, 423, 'a body scrolled to its end stays there');
-  assert.deepEqual(ask({ was: true }), { did: ['.mo-fc .mo-v', 'rows true'], low: 'true', at: 0 }, 'no forecast in the drawer: only its rows are settled'); let ran = 0; settleForecast(null, () => { ran += 1; }); assert.equal(ran, 1, 'a page without the drawer');
+  assert.deepEqual(ask({ was: true }), { did: ['rows true'], low: 'true', at: 0 }, 'no forecast in the drawer: only its rows are settled'); let ran = 0; settleForecast(null, () => { ran += 1; }); assert.equal(ran, 1, 'a page without the drawer');
   // the page asks after each draw, resize and move of the sheet
   const app = src('app.mjs'); assert.match(/function settleSoon\(\) \{[\s\S]*?\n\}/.exec(app)[0], /marchCard\.settleForecast\(\$\('panel'\), settleRows\)/);
   assert.match(app, /\n_G\.addEventListener\?\.\('resize', settleSoon\);\n/); assert.match(app, /\n  settleSoon\(\);\n(?:  \/\/[^\n]*\n)*  if \([^\n]*\) setText\('panel-title', drawerTitle\(d\)\);\n/, 'at the end of a draw of the drawer');
@@ -183,18 +198,23 @@ test('the words stand on the screen once: the foot has them where the outlook\'s
   assert.match(footer(html), /<\/button><p class="order-left"><span class="state-tag state-forecast">予測<\/span><span>残る兵 30〜45<\/span><span>· 不利<\/span><\/p>/, 'the word is a part of its own: where the line is too short it goes to the next one whole');
   const css = src('uplift.css').replace(/\/\*[\s\S]*?\*\//g, ''), rules = re => [...css.matchAll(re)].map(m => m[1].trim());
   assert.deepEqual(rules(/\n *([^{}\n]*\.order-left) \{ display: (?:flex|none);/g), ['.order-foot > .order-left', '.panel[data-low="true"]:not([data-sheet="peek"]) .order-foot > .order-left', '.panel[data-low="true"] .order-foot > .order-left'], 'away, but for an open sheet and a phone held sideways while the words are low');
-  assert.deepEqual(rules(/\n *([^{}\n]*\.(?:order-sum|os-left)[^{}\n]*)\{ display: [a-z]+; \}/g), ['.panel:not([data-sheet="peek"]) .order-foot .order-sum:not(.order-sum-empty)', '.panel[data-low="false"] .order-foot .os-left', '.order-foot .order-sum'], 'the row is away in those two, its part where the words are in sight');
+  assert.deepEqual(rules(/\n *([^{}\n]*\.(?:order-sum|os-left)[^{}\n]*)\{ display: [a-z]+; \}/g).filter(x => !x.includes('.mc-guard-foot')), ['.panel:not([data-sheet="peek"]) .order-foot .order-sum:not(.order-sum-empty)', '.panel[data-sheet="peek"] .order-sum:has(.os-left) > .os-part:not(.os-left)', '.panel[data-low="false"] .order-foot .os-left', '.order-foot .order-sum'], 'the row is away in those two, its part where the words are in sight; in the lowest folded sheet the words stand and the turn and the stance make room');
   // (what is moved together to make room for the words is moved for them alone: with the outlook in sight the order stands as it did before the foot had them)
   const all = [...css.matchAll(/\n@media ([^{}]+) \{((?:[^{}]*\{[^{}]*\})*)\s*\}|\n *([^{}@\n]+?) \{ ([^{}\n]*) \}/g)].flatMap(([, when, inner, what, how]) => (when ? [...inner.matchAll(/([^{}\n]+?) \{ ([^{}\n]*) \}/g)].map(m => [when, m[1].trim(), m[2]]) : [['', what, how]]));
   const P = '.panel[data-low="true"]', left = '.order:has(.order-left) .order-foot', sheets = `${P}:where([data-sheet="half"], [data-sheet="full"]:not(:has(.order-foot > .order-local-rule)))`;
   assert.deepEqual(all.filter(r => r[1].includes(':has(.order-left)')), [['', `${P} ${left} > .order-irrev`, 'margin-block: 0;'],
     ['(max-width: 759px)', `${sheets} ${left}`, 'gap: 2px; padding-top: 4px;'], ['(max-width: 759px)', `${sheets}:has(#panel-body > .order) ${left} > .order-acts`, 'padding-top: 4px;'], ['(min-width: 760px)', `${P} ${left}`, 'padding-top: 3px;']]);
+  // (a wallet's order on an upright phone: its first sentence made one of its paragraphs a line longer at 390 px, and half of the space between the foot's parts pays for it. Before the rules above in
+  //  the sheet: a half-open sheet with the words gives more, and the later of two equal rules counts)
+  const pays = all.findIndex(r => r[1] === `${P}:not([data-sheet="peek"]) .order-foot:has(> .order-local-rule)`), upright = '(max-width: 759px) and (min-height: 481px)';
+  assert.deepEqual(all.slice(pays, pays + 2), [[upright, `${P}:not([data-sheet="peek"]) .order-foot:has(> .order-local-rule)`, 'gap: 4px; padding-top: 4px;'], [upright, `${P}:not([data-sheet="peek"]):has(#panel-body > .order) .order-foot:has(> .order-local-rule) > .order-acts`, 'padding-top: 4px;']]);
+  assert.ok(pays < all.findIndex(r => r[1] === `${sheets} ${left}`), 'the half-open sheet\'s own rule comes later');
   // (2026-12-28: a low window has no such space to give. There the order is laid out for the words while they are away too: a forecast comes and goes, the send key stepped up to 54 px with it, and a press
   //  meant for "Cancel" sent the order. Nor does it wait for the first answer: only a body that shows the outlook — "false" — is laid out as in a high window)
   const Q = '.panel:not([data-low="false"])', open = `${Q}:not([data-sheet="peek"])`, id = ':has(#panel-body > .order)', order = '.order:has(.mc-outlook)', side = '(max-width: 759px) and (max-height: 480px)', drawer = '(min-width: 760px) and (max-height: 480px)', bars = '(min-width: 760px) and (max-height: 345px)', two = '(min-width: 760px) and (min-height: 320px) and (max-height: 345px)';
-  assert.deepEqual(all.filter(r => r[1].includes(':has(.mc-outlook)')), [
-    [side, `${open} ${order} .order-foot`, 'display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; padding-top: 1px;'], [side, `${open} ${order} .order-foot > .order-irrev`, 'flex: 1 1 0;'],
-    [side, `${open} ${order} .order-foot > :is(.order-local-rule, .order-acts)`, 'flex: 1 0 100%;'], [side, `${open}${id} ${order} .order-foot > .order-acts`, 'padding-top: 4px;'],
+  assert.deepEqual(all.filter(r => r[1].includes(':has(.mc-outlook)') && !r[1].includes('.mc-guard-foot')), [
+    [side, `${open} ${order} .order-foot`, 'display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; padding-top: 1px;'], [side, `${open} ${order} .order-foot > .order-irrev`, 'flex: 1 1 0; line-height: 1.35;'],
+    [side, `${open} ${order} .order-foot > :is(.order-local-rule + .order-devnet-rule, .order-acts)`, 'flex: 1 0 100%;'], [side, `${open}${id} ${order} .order-foot > .order-acts`, 'padding-top: 4px;'],
     ['(max-width: 759px) and (max-height: 359px)', '.panel[data-sheet="half"]:has(.mc-outlook)', 'max-height: min(calc(100% - var(--dial) - 18px), calc(var(--vvh) - var(--dial) - 26px));'],
     [drawer, `${Q} ${order} .order-foot`, 'gap: 1px; padding-top: 1px;'], [drawer, `${Q}${id} ${order} .order-foot > .order-acts`, 'padding-top: 4px;'], [drawer, `${Q}${id} ${order} .order-body`, 'min-height: 77px;'],
     [drawer, `${Q} ${order} .c-label:has(+ .mc-dest)`, 'float: left; margin: 5px 10px 0 0;'], [drawer, `${Q} ${order} .c-label:has(+ .mc-dest)::after`, 'display: none;'],
@@ -204,8 +224,98 @@ test('the words stand on the screen once: the foot has them where the outlook\'s
   // (the word that judges made the words longer. Where they are too long for one line they wrap: a line of their own is never wider than the foot — cut at the right on 320 x 480 —, and in a folded sheet the
   //  small type keeps them on the line they had — one more lay behind the keys, under "Time has moved on")
   const own = all.filter(r => /\.(?:os|order)-left$/.test(r[1])); for (const x of ['.order-foot > .order-left', '.order-foot .os-left']) assert.ok(own.some(r => !r[0] && r[1] === x && / ?flex-wrap: wrap;/.test(r[2])), x);
-  assert.deepEqual(own.filter(r => /max-width|font-size/.test(r[2])), [['(max-width: 759px)', '.order-foot .os-left', 'gap: 0 4px; font-size: var(--t1);'], [side, '.order-foot > .order-left', 'flex: none; max-width: 100%; min-height: 24px;']]);
+  assert.deepEqual(own.filter(r => /max-width|font-size/.test(r[2])), [['(max-width: 759px)', '.order-foot .os-left', 'gap: 0 4px; font-size: var(--t1);'], [side, '.order-foot > .order-left', 'flex: none; max-width: 100%; min-height: 24px; font-size: var(--t1);'], [drawer, `${P} .order-foot > .order-left`, 'display: flex; min-height: auto; font-size: var(--t1); line-height: 1.2;']]);
+  assert.deepEqual(all.filter(r => /(?:os|order)-left/.test(r[1]) && /white-space|overflow|flex-flow|flex-wrap: (?!wrap;)/.test(r[2])), [], 'nothing keeps the words from the next line');
   // (a row of the foot is never lower than its words: squeezed to the row's least height, two lines of them lay over the long rule of World 4's order)
   assert.deepEqual(all.filter(r => /grid-auto-rows/.test(r[2])), [['', '.order-foot', 'grid-auto-rows: max-content;']]);
   for (const c of ['order-sum', 'os-left', 'order-left', 'order-irrev', 'order-devnet-rule', 'order-local-rule', 'order-acts', 'mc-dest', 'c-label', 'mc-outlook', 'order-titles', 'c-sub', 'order-head']) assert.match(html, new RegExp(`class="[^"]*(?<![\\w-])${c}(?![\\w-])`), `${c}: a name those rules read`);
+});
+
+// ---- (launch-lane7, 2026-12-29) The three keys of a devnet order. In Japanese the sending key shrank to its shorter words when its order began to wait, and "take the waiting send back"
+// stood on its right half: the second tap of a double tap took the order back. (Measured on the page, before the press and while it waits: screens/marchcard-readable.screen.mjs)
+test('the sending key keeps its place when its order begins to wait, and in a low window the key that takes it back stands over the others, only then', () => {
+  const css = src('uplift.css').replace(/\/\*[\s\S]*?\*\//g, ''), rules = [...css.matchAll(/\n@media ([^{}]+) \{((?:[^{}]*\{[^{}]*\})*)\s*\}|\n *([^{}@\n]+?) \{ ([^{}\n]*) \}/g)].flatMap(([, when, inner, what, how]) => (when ? [...inner.matchAll(/([^{}\n]+?) \{ ([^{}\n]*) \}/g)].map(m => [when, m[1].trim(), m[2]]) : [['', what, how]]));
+  const take = '[data-act="march-wait-cancel"]', low = '(max-height: 719px) and (min-width: 760px), (max-height: 719px) and (min-height: 481px)';
+  assert.deepEqual(rules.filter(r => /march-wait-cancel|order-acts > \.(?:btn|seal)/.test(r[1])), [
+    ['(min-width: 760px), (min-height: 481px)', `.order-acts:has(> ${take}) > .seal-btn`, 'flex-basis: 100%;'],
+    [low, '.order-acts > .btn.primary.seal-btn', 'flex: 1 1 60%; min-width: 0; padding-inline: 8px;'], [low, `.order-acts:has(> ${take})`, 'flex-wrap: wrap-reverse;'],
+    [low, `.order-acts > ${take}`, 'order: 1; flex: 1 0 100%;'], [low, `.order-acts > ${take}:disabled`, 'display: none;'],
+    ['(max-width: 345px), (min-width: 760px) and (max-width: 805px) and (max-height: 480px)', '.order-acts > .seal-btn .ic', 'display: none;']]);
+  // what those rules read: the third key is off until a send waits, the sending key is the only one that grows, and nothing else in the row may
+  const s = valid(fs({ extra: DEVNET })), keys = () => acts(footer(String(marchCard(s)))); assert.deepEqual(keys(), ['march-send-wait', 'march-wait-cancel:off', 'compose-close']);
+  s.compose.pending = { untilBell: 12 }; assert.deepEqual(keys(), ['march-send-wait:off', 'march-wait-cancel', 'compose-close']);
+  assert.match(src('frontier.css'), /\n\.btn\.primary\.seal-btn \{ flex: 1 1 auto; /); assert.match(footer(String(marchCard(s))), /<div class="actions order-acts"><button type="button" class="btn primary seal-btn" data-act="march-send-wait"/);
+  assert.match(src('frontier.css'), /\n\.actions \{ display: flex; flex-wrap: wrap; /);
+});
+
+// ---- (launch-lane7, 2026-12-29) What the card warns of over its outlook lay under the edge of a phone's sheet as it opens, and of a desktop's drawer: a tired host, a host on its last march
+// were sent off without a word in sight. (Measured on the page: screens/marchcard-readable.screen.mjs)
+test('the two warnings stand over the keys while the card\'s own lines are out of sight: the host arrives tired, and this is its last march', () => {
+  const s = valid(fs({ extra: DEVNET })), there = entry({ id: hostId({ p: 4, q: -1, site: 1, gen: 0, seq: 1 }), tile: s.compose.dest.tile, faction: 5, troops: 100000 });
+  const at = entries => s.provinces.set('4,-1', { province: { p: 4, q: -1, resolvedNext: 10, sites: [], siteMirror: [], camp: { state: 0, tile: 0, troops: 0 }, entries, ticketCohorts: [] } }), lines = () => [...footer(String(marchCard(s))).matchAll(/<p class="mc-moved mc-moved-foot (mc-[a-z]+-foot)" aria-hidden="true">(?:(?!<\/p>)[\s\S])*?<span>([^<]*)<\/span><\/p>/g)].map(m => [m[1], m[2].replaceAll('&#39;', "'")]);
+  const worn = { ...s.compose.host, staminaValue: 80 }; s.compose.host = worn;
+  at([there]); const tired = ['mc-tired-foot', '疲れて着きます（体力 8）。打撃が下がります。'], last = ['mc-last-foot', 'この軍勢の最後の進軍です。体力が戻る前に、戦争が終わります。'];
+  assert.match(String(marchCard(s)), /<p class="mc-tired" role="note">(?:(?!<\/p>)[\s\S])*到着したときの体力は 8 の見込みです。20 未満なので/, 'the card\'s own line, whole, for everybody'); assert.deepEqual(lines(), [tired], 'and the same number over the keys');
+  setTurnTerms(true); setWarLeft(() => 3); assert.deepEqual(lines(), [tired, last]);
+  const f = footer(String(marchCard(s))); assert.ok(f.indexOf('mc-last-foot') < f.indexOf('class="order-sum"') && f.indexOf('class="order-sum"') < f.indexOf('order-irrev'), 'before all else the foot says');
+  setLang('en'); assert.deepEqual(lines().map(x => x[1]), ['Arrives tired (stamina 8): weaker blows.', "This is the host's last march: the war ends before its stamina is back."]); setLang('ja');
+  const keep = s.compose.dest; s.compose.dest = { ...keep, tile: (keep.tile + 1) % 61 }; assert.deepEqual(lines(), [last], 'nobody stands on that tile: no blow is struck'); s.compose.dest = keep;
+  s.compose.host = { ...worn, staminaValue: 120 }; setWarLeft(() => 999); assert.deepEqual(lines(), [], 'a rested host in a long war'); s.compose.host = worn; assert.deepEqual(lines(), [tired]);
+  // (the edge itself: 19 is under 20, 20 is not, in both lines)
+  s.compose.host = { ...worn, staminaValue: 91 }; assert.deepEqual(lines(), [['mc-tired-foot', '疲れて着きます（体力 19）。打撃が下がります。']]); assert.match(String(marchCard(s)), /class="mc-tired"/);
+  s.compose.host = { ...worn, staminaValue: 92 }; assert.deepEqual(lines(), []); assert.doesNotMatch(String(marchCard(s)), /class="mc-tired"/); s.compose.host = worn;
+  s.compose.sending = true; assert.deepEqual(lines(), [], 'an order on its way');
+
+  // which of them the foot says: the page asks of the card as it stands without them (`per`: what one line in the foot takes from the body)
+  const ask = ({ tired: a, last: b, tall, per = 19, was = 'last tired' }) => { const panel = { dataset: { warn: was } }, line = end => (end === undefined ? null : { offsetTop: end - 30, offsetHeight: 30 });
+    const body = { get clientHeight() { return tall && tall - per * panel.dataset.warn.split(' ').filter(Boolean).length; }, scrollTop: 0, querySelector: q => ({ '.mc-tired': line(a), '.mc-last': line(b) })[q] ?? null };
+    panel.querySelector = q => (q === '.order-body' ? body : null); settleForecast(panel, () => {}); return [panel.dataset.warn, panel.dataset.low]; };
+  assert.deepEqual(ask({ tired: 241, last: 290, tall: 129 }), ['last tired', undefined], 'both under the edge (390 x 844)'); assert.deepEqual(ask({ tired: 241, last: 290, tall: 0 }), ['last tired', undefined], 'a folded sheet');
+  assert.deepEqual(ask({ tired: 241, last: 290, tall: 400 }), ['', undefined], 'both in sight, whatever the last answer was'); assert.deepEqual(ask({ tired: 241, tall: 129 }), ['last tired', undefined]); assert.deepEqual(ask({ last: 129, tall: 129 }), ['', undefined]);
+  assert.deepEqual(ask({ tired: 100, last: 140, tall: 130 }), ['last', undefined], 'one of them'); assert.deepEqual(ask({ tired: 120, last: 140, tall: 130 }), ['last tired', undefined], 'the line of the one pushes the other under the edge');
+
+  // the rules that read it: not in a low window (a line more there puts "cannot be taken back" behind the keys), and the sheet and the drawer give the lines their room
+  const css = src('uplift.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.match(css, /\n@media \(min-height: 481px\) \{ \.panel\[data-warn~="tired"\] \.mc-tired-foot, \.panel\[data-warn~="last"\] \.mc-last-foot \{ display: flex; \} \}\n/); assert.equal(css.match(/data-warn/g).length, 2, 'nowhere else');
+  assert.match(css, /\n@media \(max-height: 480px\) \{ \.panel \.order-foot > \.mc-moved-foot\.mc-tired-foot \{ display: none; \} \}/, 'nor in the folded card there (frontier.css shows what the foot has of these once it is folded)');
+  assert.match(css, /@media \(max-width: 759px\) and \(min-height: 481px\) \{\n  \.panel\[data-sheet="half"\]:has\(\.mc-tired-foot, \.mc-last-foot, \.mc-guard-foot\) \{ max-height: min\(54% \+ var\(--more, 0px\) \+ var\(--guard, 0px\), calc\(var\(--vvh\) \* \.5 \+ var\(--more, 0px\) \+ var\(--guard, 0px\)\)\); \}/);
+  assert.match(src('frontier.css'), /\n  \.panel\[data-sheet="half"\] \{ max-height: min\(54%, calc\(var\(--vvh\) \* \.5\)\); \}/, 'the height it adds to');
+  assert.match(css, /\.panel:has\(#panel-body > \.order :is\(\.mc-tired-foot, \.mc-last-foot, \.mc-guard-foot\)\) \{ min-height: calc\(min\(42vh, 440px\) \+ var\(--more, 0px\) \+ var\(--guard, 0px\) \+ 6px\); \}/); assert.match(src('frontier.css'), /\n    min-height: min\(42vh, 440px\); max-height: calc\(var\(--vvh, 100dvh\)/);
+});
+
+// ---- (launch-lane7, 2026-12-30) In the War the third tech only announces the win by science: the own flag castle then has to be held for the turns after it (r0ze, 2026-12-29), and the host that
+// stood in it was sent off with nothing said (the check of the science words, chapter 3)
+test('a march that takes the guard out of the player\'s own flag castle says so over the keys: in the War, from the second of three techs on', () => {
+  const EMPTY = 'この軍勢は、あなたの旗の城を守っています。出すと、城が空になります。', FEWER = 'この軍勢は、あなたの旗の城を守っています。出すと、守りが減ります。', ONCE = '送ったら取り消せません。', SEAL = `${ONCE}行き先と構えはターン 12 が終わるまで封印されます。`;
+  const other = extra => entry({ id: hostId({ p: 2, q: 1, site: 1, gen: 0, seq: 1 }), faction: 0, ...extra });
+  // the castles of the goal record: the own one (nation 0) under the host's feet, two others far away
+  const war = ({ known = 2, own = {}, others = [], science = { known, need: 3 }, demo = true } = {}) => valid(fs({ entries: [entry({ faction: 0 }), ...others], extra: { sample: { demo, goal: { kind: 'flag-castles', castles: [{ nation: 0, p: 2, q: 0, tile: 20, holder: 0, ...own }, { nation: 1, p: 9, q: 0, tile: 20, holder: 1 }, { nation: 2, p: 9, q: 1, tile: 20, holder: 2 }] } }, demoOutlook: { science } } }));
+  const says = s => { const f = footer(String(marchCard(s))), one = c => [...f.matchAll(new RegExp(`<p class="[^"]*${c}"[^>]*>(?:(?!</p>)[\\s\\S])*?<span>([^<]*)</span></p>`, 'g'))].map(m => m[1]); return [one('mc-guard-foot'), one('order-irrev')]; };
+  setMatch({ posted: 0, of: 75 });
+  // the numbers: the tech before the last, then all of them, the count under way; not before
+  for (const [known, want] of [[0, []], [1, []], [2, [EMPTY]], [3, [EMPTY]]]) assert.deepEqual(says(war({ known }))[0], want, `${known} of 3 techs`);
+  assert.deepEqual(says(war()), [[EMPTY], [ONCE]], 'the sentence about the seal gives it its place'); assert.deepEqual(says(war({ known: 1 })), [[], [SEAL]]);
+  // somebody else of the nation stays on the tile: the castle is not empty, its guard is smaller. One that leaves with this turn does not stay, nor does one that is still forming; one
+  // on the next tile, and another nation's, guard nothing
+  assert.deepEqual(says(war({ others: [other()] }))[0], [FEWER]);
+  for (const pendOp of [2, 3, 4]) assert.deepEqual(says(war({ others: [other({ pendOp })] }))[0], [FEWER], `it stays, whatever is pending (${pendOp})`);
+  for (const gone of [{ pendOp: 1 }, { pendOp: 5 }, { pendOp: 6 }, { state: 2 }, { state: 3 }, { tile: 21 }, { faction: 1 }]) assert.deepEqual(says(war({ others: [other(gone)] }))[0], [EMPTY], JSON.stringify(gone));
+  // not this castle, or not the player's now; no science in this war, or the war is decided (the goal card's digest then has no numbers of it: goalhud.mjs outlookDigest)
+  for (const own of [{ holder: 1 }, { holder: null }, { tile: 21 }, { q: 1 }, { p: 3 }]) assert.deepEqual(says(war({ own })), [[], [SEAL]], JSON.stringify(own));
+  const theirs = war(); theirs.sample.goal.castles[0].tile = 21; Object.assign(theirs.sample.goal.castles[1], { p: 2, q: 0, holder: 0 }); theirs.sample.goal.castles.reverse(); assert.deepEqual(says(theirs)[0], [], 'a castle taken from another nation');
+  assert.deepEqual(says(war({ science: null })), [[], [SEAL]]);
+  // an order that cannot go, or is on its way: no word of what it would do
+  for (const f of [s => { s.compose.sending = true; }, s => { s.compose.step = 'sealing'; }, s => { s.compose.route = null; }, s => { s.compose.tip = '0'; }]) { const s = war(); f(s); assert.deepEqual(says(s)[0], []); }
+  // over the keys and before the summary, after the two warnings that may stand there; and for everybody: no other line of the card says it
+  const s = war(); s.compose.host = { ...s.compose.host, staminaValue: 80 }; setTurnTerms(true); setWarLeft(() => 3);
+  const f = footer(String(marchCard(s))), at = ['mc-last-foot', 'mc-guard-foot', 'class="order-sum"', 'order-irrev', 'order-acts'].map(x => f.indexOf(x)); assert.ok(at.every((x, i) => x > (i ? at[i - 1] : 0)), at.join()); assert.match(f, /<p class="mc-moved mc-moved-foot mc-guard-foot">/, 'no aria-hidden');
+  setLang('en'); assert.deepEqual(says(war()), [['This host guards your flag castle. If it leaves, nobody guards it.'], ['Once sent, this cannot be taken back.']]); assert.deepEqual(says(war({ others: [other()] }))[0], ['This host guards your flag castle. If it leaves, fewer troops guard it.']); setLang('ja');
+  // the classic demo has no war, a real world no goal card
+  assert.deepEqual(says(war({ demo: false }))[0], []); const real = war(); delete real.sample; delete real.demoOutlook; assert.deepEqual(says(real), [[], [SEAL]]);
+  setMatch(null); assert.deepEqual(says(war()), [[], [SEAL]], '?classic=1');
+
+  // it is never put away, at no height of the sheet, and what makes room for it is moved for it alone (measured on the page: 26 windows, both languages)
+  const css = src('uplift.css').replace(/\/\*[\s\S]*?\*\//g, ''), all = [...css.matchAll(/\n@media ([^{}]+) \{((?:[^{}]*\{[^{}]*\})*)\s*\}|\n *([^{}@\n]+?) \{ ([^{}\n]*) \}/g)].flatMap(([, when, inner, what, how]) => (when ? [...inner.matchAll(/([^{}\n]+?) \{ ([^{}\n]*) \}/g)].map(m => [when, m[1].trim(), m[2]]) : [['', what, how]])).filter(r => r[1].includes('.mc-guard-foot'));
+  assert.deepEqual(all.filter(r => /\.mc-guard-foot$/.test(r[1])).map(r => [r[0], r[2]]), [['', 'display: flex;']], 'the line itself: no other rule of its own');
+  assert.ok(all.every(r => /\.mc-guard-foot/.test(r[1])) && all.length > 8, 'and none of the others without it'); assert.deepEqual(all.filter(r => /display: none/.test(r[2])).map(r => [r[0], r[1].replace(/.*> /, '')]), [['(max-width: 759px) and (max-height: 480px)', '.os-part:not(.os-left)'], ['(max-width: 759px) and (max-height: 359px)', '.mc-last-foot']], 'what gives way in the folded card of a phone held sideways: the turn and the stance; in the lowest the last march too, which the card\'s own line says');
 });

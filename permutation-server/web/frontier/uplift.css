@@ -65,6 +65,41 @@
 .order-foot { grid-auto-rows: max-content; }
 .order-foot .state-tag { min-height: 0; line-height: 1.2; }
 .panel[data-low="true"] .order:has(.order-left) .order-foot > .order-irrev { margin-block: 0; }
+/* (launch-lane7, 2026-12-29) what the card warns of over its outlook — the host arrives tired, this is its last march — lies under the edge as well when the card opens. The foot says
+   in a line which of the two is not in sight (`data-warn`), before all else it says, and an upright phone's half-open sheet (below) and a desktop's drawer stand that much higher: nothing else gives way.
+   Not in a low window, a phone held sideways: a line more put the words "cannot be taken back" behind the keys. The lines are small there and in a folded card of a small phone or with
+   two of them, whose forecast lay behind the keys; one alone has its frame where there is room */
+@media (min-height: 481px) { .panel[data-warn~="tired"] .mc-tired-foot, .panel[data-warn~="last"] .mc-last-foot { display: flex; } }
+@media (max-height: 480px) { .panel .order-foot > .mc-moved-foot.mc-tired-foot { display: none; } } /* (folded, sideways: it put the forecast behind the keys) */
+.panel:has(.mc-tired-foot) { --more: 22px; }
+.panel:has(.mc-last-foot) { --more: 38px; }
+.panel:has(.mc-tired-foot + .mc-last-foot) { --more: 58px; }
+.panel:has(.mc-guard-foot) { --guard: 20px; }
+@media (min-width: 760px) and (min-height: 481px) {
+  body:not(.dpl-sideways-ok):not([data-doc="wide"]):not([data-doc="stage"]) .panel:has(#panel-body > .order :is(.mc-tired-foot, .mc-last-foot, .mc-guard-foot)) { min-height: calc(min(42vh, 440px) + var(--more, 0px) + var(--guard, 0px) + 6px); }
+}
+.order-foot > .mc-moved-foot { margin: 0; padding: 1px 6px; border-width: 0; font: 650 var(--t1)/1.35 var(--ui); }
+.order-foot > .mc-moved-foot .ic { width: 14px; height: 14px; margin-top: 1px; }
+.panel[data-sheet="peek"] .order-foot:has(> .mc-moved-foot ~ .mc-moved-foot) { gap: 4px; }
+@media (max-width: 759px) and (max-height: 599px) { .panel[data-sheet="peek"] .order-foot:has(> .mc-moved-foot) { gap: 4px; } }
+@media (max-width: 759px) and (min-height: 600px) {
+  .panel[data-sheet="peek"] .order-foot:not(:has(> .mc-moved-foot ~ .mc-moved-foot)) > .mc-moved-foot:not(.mc-tired-foot) { padding: 4px 8px; border-width: 1.5px; font: 700 var(--t2)/1.45 var(--ui); }
+}
+
+/* ---- the keys of an order (launch-lane7, 2026-12-29). A devnet order has three: send it, take a waiting send back, give the order up. In Japanese the sending key shrank to its shorter
+   words the moment its order began to wait, and "take the waiting send back" stood on its right half: a second tap there took the order back. The sending key has a row of its own, waiting
+   or not. — In a low window (a phone with its browser's bars, a laptop's, a phone held sideways) the rows of keys lay over the forecast and over "cannot be taken back". There the sending
+   key shares one row with "Cancel", as on the plain card, and the third key stands above them, and only while a send waits: neither of the two moves for it. A small phone held sideways
+   has the three side by side, as before */
+@media (min-width: 760px), (min-height: 481px) { .order-acts:has(> [data-act="march-wait-cancel"]) > .seal-btn { flex-basis: 100%; } }
+@media (max-height: 719px) and (min-width: 760px), (max-height: 719px) and (min-height: 481px) {
+  .order-acts > .btn.primary.seal-btn { flex: 1 1 60%; min-width: 0; padding-inline: 8px; }
+  .order-acts:has(> [data-act="march-wait-cancel"]) { flex-wrap: wrap-reverse; }
+  .order-acts > [data-act="march-wait-cancel"] { order: 1; flex: 1 0 100%; }
+  .order-acts > [data-act="march-wait-cancel"]:disabled { display: none; }
+}
+/* (its words on one line in the narrowest of these) */
+@media (max-width: 345px), (min-width: 760px) and (max-width: 805px) and (max-height: 480px) { .order-acts > .seal-btn .ic { display: none; } }
 
 /* ---- the report: what was forecast beside what the record says */
 .rep-predict { margin: var(--s2) 0 var(--s3); padding: var(--s2) var(--s3); border: 1px solid var(--ink-rule); border-radius: 6px; background: #fbf6e8; }
@@ -129,6 +164,14 @@
   body:not(.dpl-sideways-ok):has(#mile-banner:not([hidden])) #feed:not([data-live-spot]) { top: auto; width: min(348px, calc(50vw - 260px - var(--edge) - 8px)); }
 }
 
+/* (an upright phone, a wallet's order: that a sent order cannot be taken back is the first sentence over its keys, and at 390 px the paragraph it now begins
+   breaks into one line more. The body gave that line, and on 390 × 664 the name of the destination went with it. Half of the space between the foot's parts
+   pays for the line, while the card is low; the half-open sheet with the forecast's words gives more, below) */
+@media (max-width: 759px) and (min-height: 481px) {
+  .panel[data-sheet="half"]:has(.mc-tired-foot, .mc-last-foot, .mc-guard-foot) { max-height: min(54% + var(--more, 0px) + var(--guard, 0px), calc(var(--vvh) * .5 + var(--more, 0px) + var(--guard, 0px))); }
+  .panel[data-low="true"]:not([data-sheet="peek"]) .order-foot:has(> .order-local-rule) { gap: 4px; padding-top: 4px; }
+  .panel[data-low="true"]:not([data-sheet="peek"]):has(#panel-body > .order) .order-foot:has(> .order-local-rule) > .order-acts { padding-top: 4px; }
+}
 @media (max-width: 759px) {
   /* (the phone's sheet: the order's head on one short block, so the outlook comes into the open sheet; the unit's
      picture is decoration and 「封をした命令」 is what the seal and the foot's line say: the design review of 2026-10-24) */
@@ -141,7 +184,7 @@
   /* (…but not what the attack would leave while the outlook is below the fold: at the height the card opens at, on every phone — the playtest of
      2026-12-27 found out by losing —, and in a full sheet on a short one or under one more line. Its own line says it there. The body stays as high as
      it was, and the words over the keys as whole. The long rule in the foot, a wallet's order: its two paragraphs' margins are the room already, so a full
-     sheet keeps the rest — given up too, the body grew and the outlook said the words a second time) */
+     sheet gives up no more than the lines above — all of it, the body grew and the outlook said the words a second time) */
   .panel[data-low="true"]:not([data-sheet="peek"]) .order-foot > .order-left { display: flex; }
   .panel[data-low="true"]:where([data-sheet="half"], [data-sheet="full"]:not(:has(.order-foot > .order-local-rule))) .order:has(.order-left) .order-foot { gap: 2px; padding-top: 4px; }
   .panel[data-low="true"]:where([data-sheet="half"], [data-sheet="full"]:not(:has(.order-foot > .order-local-rule))):has(#panel-body > .order) .order:has(.order-left) .order-foot > .order-acts { padding-top: 4px; }
@@ -157,13 +200,20 @@
    key stepped up to 54 px with them, under the finger) */
 @media (max-width: 759px) and (max-height: 480px) {
   .panel:not([data-low="false"]):not([data-sheet="peek"]) .order:has(.mc-outlook) .order-foot { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; padding-top: 1px; }
-  .order-foot > .order-left { flex: none; max-width: 100%; min-height: 24px; }
-  .panel:not([data-low="false"]):not([data-sheet="peek"]) .order:has(.mc-outlook) .order-foot > .order-irrev { flex: 1 1 0; }
-  .panel:not([data-low="false"]):not([data-sheet="peek"]) .order:has(.mc-outlook) .order-foot > :is(.order-local-rule, .order-acts) { flex: 1 0 100%; }
+  .order-foot > .order-left { flex: none; max-width: 100%; min-height: 24px; font-size: var(--t1); }
+  .panel:not([data-low="false"]):not([data-sheet="peek"]) .order:has(.mc-outlook) .order-foot > .order-irrev { flex: 1 1 0; line-height: 1.35; }
+  .panel:not([data-low="false"]):not([data-sheet="peek"]) .order:has(.mc-outlook) .order-foot > :is(.order-local-rule + .order-devnet-rule, .order-acts) { flex: 1 0 100%; }
   .panel:not([data-low="false"]):not([data-sheet="peek"]):has(#panel-body > .order) .order:has(.mc-outlook) .order-foot > .order-acts { padding-top: 4px; }
+  /* (the paper's empty top edge is a line of these words) */
+  .panel:has(#panel-body > .order) #panel-body { padding-top: 2px; }
 }
-/* (…and with its browser's bars over it, 667 × 331: half of that holds no words over the keys, so the half-open sheet stands as high as the full one) */
-@media (max-width: 759px) and (max-height: 359px) { .panel[data-sheet="half"]:has(.mc-outlook) { max-height: min(calc(100% - var(--dial) - 18px), calc(var(--vvh) - var(--dial) - 26px)); } }
+/* (…and with its browser's bars over it, 667 × 331: half of that holds no words over the keys, so the half-open sheet stands as high as the full one. The folded one has room for one
+   line over the keys: the place and what the attack would leave) */
+@media (max-width: 759px) and (max-height: 359px) {
+  .panel[data-sheet="half"]:has(.mc-outlook) { max-height: min(calc(100% - var(--dial) - 18px), calc(var(--vvh) - var(--dial) - 26px)); }
+  .panel[data-sheet="peek"] .order-foot > .order-sum { min-height: 28px; padding-block: 0; }
+  .panel[data-sheet="peek"] .order-sum:has(.os-left) > .os-part:not(.os-left) { display: none; }
+}
 /* (where the outlook's own forecast is in sight at rest — a large window, a tablet —, the summary row leaves it to it) */
 .panel[data-low="false"] .order-foot .os-left { display: none; }
 /* (a desktop's drawer: the words make the row one line higher, and the space above it gives way: the body stays as high as it was) */
@@ -196,7 +246,7 @@
   .order-foot .order-sum { display: none; }
   /* (…but not what the attack would leave while no line in sight says it: playtest of 2026-12-27. "Destination" stands beside the name it stood over, more
      room for that line, so the words over the keys lose nothing) */
-  .panel[data-low="true"] .order-foot > .order-left { display: flex; min-height: auto; line-height: 1.2; }
+  .panel[data-low="true"] .order-foot > .order-left { display: flex; min-height: auto; font-size: var(--t1); line-height: 1.2; }
   .panel:not([data-low="false"]) .order:has(.mc-outlook) .order-foot { gap: 1px; padding-top: 1px; }
   .panel:not([data-low="false"]):has(#panel-body > .order) .order:has(.mc-outlook) .order-foot > .order-acts { padding-top: 4px; }
   .panel:not([data-low="false"]):has(#panel-body > .order) .order:has(.mc-outlook) .order-body { min-height: 77px; }
@@ -217,4 +267,29 @@
   .panel:not([data-low="false"]):has(#panel-body > .order) #panel-body:has(.mc-outlook) { padding-top: 4px; }
   .panel:not([data-low="false"]) .order:has(.mc-outlook) .order-head { margin-bottom: 1px; padding-bottom: 1px; }
   .panel:not([data-low="false"]):has(#panel-body > .order) .order:has(.mc-outlook) .order-body { min-height: 56px; }
+}
+/* (launch-lane7, 2026-12-30) The foot also says that the player's own flag castle loses its guard by this march (hud/marchcard.mjs leavesCastle). No other line of the card says it: it stands at
+   every height, in a low window too, and brings its own room (`--guard`, above), so that the forecast and "cannot be taken back" stay as whole as they are without it. A folded card and a
+   phone held sideways grow for it as far as the dial lets them. There the folded card says the place and the forecast alone; in the very lowest windows the rule over the foot and the space
+   between its lines go, and folded "the host's last march", which the card's own line says. A drawer there keeps the head and the place: its floor lies under them, or a row half in sight
+   (hud/drawer.mjs settleRows) took the last line's room */
+.order-foot > .mc-guard-foot { display: flex; }
+@media (max-width: 759px) {
+  .panel[data-sheet="peek"]:has(#panel-body > .order .mc-guard-foot) { max-height: min(calc(var(--vvh) * .5 + 60px), 380px, calc(100% - var(--dial) - 18px)); }
+}
+@media (max-width: 759px) and (max-height: 480px) {
+  .panel[data-sheet="peek"] .order-foot:has(> .mc-guard-foot) > .order-sum { min-height: 28px; padding-block: 0; }
+  .panel[data-sheet="peek"] .order-foot:has(> .mc-guard-foot) > .order-sum:has(.os-left) > .os-part:not(.os-left) { display: none; }
+}
+@media (max-width: 759px) and (min-height: 360px) and (max-height: 480px) { .panel[data-sheet="half"]:has(.mc-guard-foot) { max-height: min(54% + 26px, calc(100% - var(--dial) - 18px)); } }
+@media (max-width: 759px) and (max-height: 359px) { .panel[data-sheet="peek"] .order-foot:has(> .mc-guard-foot) > .mc-last-foot { display: none; } }
+@media (max-height: 359px), (min-width: 760px) and (max-height: 379px) {
+  .panel:not([data-low="false"]):has(#panel-body > .order) .order:has(.mc-outlook) .order-foot:has(> .mc-guard-foot) { gap: 0 8px; padding-top: 0; border-top: 0; }
+  .panel:not([data-low="false"]):has(#panel-body > .order) .order:has(.mc-outlook) .order-foot:has(> .mc-guard-foot) > .order-acts { padding-top: 0; }
+  .order-foot > .mc-guard-foot, .order-foot > .mc-guard-foot ~ .order-irrev { line-height: 1.2; }
+}
+@media (min-width: 760px) and (max-height: 379px) {
+  .panel:not([data-low="false"]):has(#panel-body > .order) #panel-body:has(.mc-outlook):has(.mc-guard-foot) { padding-top: 4px; }
+  .panel:not([data-low="false"]) .order:has(.mc-outlook):has(.mc-guard-foot) .order-head { margin-bottom: 1px; padding-bottom: 1px; }
+  .panel:not([data-low="false"]):has(#panel-body > .order) .order:has(.mc-outlook):has(.mc-guard-foot) .order-body { min-height: 50px; }
 }

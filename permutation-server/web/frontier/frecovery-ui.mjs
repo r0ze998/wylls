@@ -185,10 +185,12 @@ async function takeOver() {
 
 // ------------------------------------------------------------------ coming back with a file, and the other villages of this browser
 
+/** Drawn, and what is said of the chosen file on the start screen brought into sight, once (launch-lane7, 2026-12-30: that plate is shorter while the file is read, its place jumped to the top, and on a phone held sideways the answer stood under the edge). */
+const tell = () => { const now = back; P.draw(); if (now) globalThis.requestAnimationFrame?.(() => { if (back === now) document.querySelector('[data-recovery="panel"]')?.scrollIntoView({ block: 'nearest' }); }); };
 /** A file was chosen on the start screen or in the card: whose village it is, or why it cannot be used. In this order, so that a file that does not hold what it says never asks the world anything. */
 async function openFile(file) {
-  const now = back = { busy: true }, end = x => { if (back === now) { back = x; P.draw(); } };
-  P.draw();
+  const now = back = { busy: true }, end = x => { if (back === now) { back = x; tell(); } };
+  tell();
   try {
     const f = await read(file); if (!f.ok) return end({ code: f.code });
     const pair = await K.pairOf(f.key, f.village).catch(e => { log(e); return undefined; });   // (it overwrites the key, whatever comes of it)
@@ -211,7 +213,7 @@ async function goBack() {
     if (P.kept()) { P.reload(); return; }   // (a page has one such key: that village's page begins anew, and says there who moves it)
     await P.adopt(await P.open()); back = null;
     const from = elsewhere(); if (from) await take(from);
-  } catch (e) { log(e); back = { code: 'BrowserKeyFailed' }; } finally { b.going = false; P.draw(); }
+  } catch (e) { log(e); back = { code: 'BrowserKeyFailed' }; } finally { b.going = false; tell(); }
 }
 async function openOther(address) {
   if (working || !mine) return;
@@ -268,7 +270,7 @@ export function card() {
 const DO = { save: () => save(false), share: () => save(true), check: () => choose(check), open: () => choose(openFile), stop: () => { back = null; }, back: goBack, take: () => { ask = true; }, leave: () => { ask = false; }, yes: takeOver, other: d => openOther(String(d.at)),
   show: () => { document.querySelector('[data-recovery-card]')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); } };
 /** A press on any of its buttons (`data-do`). → what it does, to its end. */
-export function act(d) { const p = DO[d?.do]?.(d); P.draw(); return p; }
+export function act(d) { const p = DO[d?.do]?.(d); tell(); return p; }
 
 /** Called once all of it is here (frecovery-load.mjs): the places are filled in `into`, which the page reads as `FS.recovery`. */
 export function arrive(into, page, form, keys) {

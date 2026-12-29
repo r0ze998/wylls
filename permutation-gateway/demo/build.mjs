@@ -176,6 +176,9 @@ await writeFile(worldFile, worldSrc.replace(WORLD_ID_SLOT, WORLD_ID));
 const FRONTIER = join(WEB, 'frontier');
 let configPatched = 0;
 const CONFIG = join(FRONTIER, 'config.mjs'), DEV_LINE = 'const dev = LOOPBACK(host);', DEMO_DEV_LINE = 'const dev = true; // walletless demo build: the Dev Wallet on any host';
+// (launcher-page first-load trim, 2026-12-28) see the rebase plugin below
+let launcherPageCut = 0;
+const APP = join(FRONTIER, 'app.mjs'), LAUNCHER_LINE = '  if (localPlayRequested(cfg)) cfg = (await openLocalPlayGate({ cfg, makeHerald: base => createHerald({ base }) }).ready).cfg;\n';
 // (item25-1-village first-load trim) see the rebase plugin below
 let devnetTextTrimmed = 0;
 // (demo-bundle-headroom-1223) the notes written inside the modules' style-sheet strings (`const CSS = \`…/* why */…\``)
@@ -213,6 +216,17 @@ const rebase = {
       if (a.path === CONFIG) {
         if (!src.includes(DEV_LINE)) throw new Error(`walletless demo: ${DEV_LINE} is no longer in frontier/config.mjs (the demo must offer the Dev Wallet on any host)`);
         src = src.replace(DEV_LINE, DEMO_DEV_LINE); configPatched++;
+        if (!src.includes('import.meta.url')) return { loader: 'js', contents: src };
+      }
+      // (launcher-page first-load trim, 2026-12-28) before the game, app.mjs opens the start page of a test world that runs
+      //  on the player's own machine: `?localPlay=1` on a loopback host, a page served by that world's launcher
+      //  (flocalplay.mjs openLocalPlayGate, with its test wallet, its store for that wallet and its list of worlds). The
+      //  walletless demo is served by no launcher, and on a public host localPlayRequested never says yes, so nobody can
+      //  come to that page here. One line calls it; without the line esbuild leaves out what only that page needs, about
+      //  51 KiB of the first load. Only this bundle drops it: app.mjs, and every page served from it, are unchanged.
+      if (a.path === APP) {
+        if (src.split(LAUNCHER_LINE).length !== 2) throw new Error('walletless demo: frontier/app.mjs does not open the launcher\'s start page with exactly the one line that this bundle leaves out');
+        src = src.replace(LAUNCHER_LINE, ''); launcherPageCut++;
         if (!src.includes('import.meta.url')) return { loader: 'js', contents: src };
       }
       // (item25-1-village first-load trim) the devnet page's operator-paid FIRST village texts — its seven relay refusals
@@ -299,6 +313,7 @@ const pageRes = await build({
   if (filled !== 1) throw new Error(`walletless demo: the battle aftermath's retry slot is in the page bundle ${filled} times (want once, fx/aftermath-load.mjs)`);
 }
 if (devnetTextTrimmed !== DEMO_DEVNET_ONLY_TEXT.size) throw new Error(`walletless demo: the devnet-only first-village texts were trimmed in ${devnetTextTrimmed} files (want ${DEMO_DEVNET_ONLY_TEXT.size})`);
+if (launcherPageCut !== 1) throw new Error(`walletless demo: frontier/app.mjs was bundled ${launcherPageCut} times without the launcher's start page (want once)`);
 if (configPatched !== 1) throw new Error(`walletless demo: frontier/config.mjs was bundled ${configPatched} times with the demo's Dev Wallet line (want once)`);
 // the page's style sheets, minified in place (their url(…) stay relative to the sheet)
 let cssIn = 0, cssOut = 0;
