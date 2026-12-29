@@ -1,6 +1,7 @@
 // WHAT STILL WENT WRONG FOR A PLAYER (lane 6 of the launch work, 2026-12-29, after the check of 2026-12-28). One part each:
 //   1  the machine's clock put back by some seconds: the next order was saved as given before the one before it, and the next load threw
-//      the whole War away as damaged.
+//      the whole War away as damaged;
+//   2  one War open in two tabs: the tab left behind, a turn later or as it was closed, wrote its older War over the newer one.
 // Keyless: stand-in storages, clocks and pages; no browser, no server, nothing signed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -41,4 +42,66 @@ test('two orders with the clock put back between them: the save is in order, and
   assert.deepEqual(f.save.events.map(e => e.w), [300, 9_300, 9_300]); assert.equal(f.save.w, 9_800);
   const B = handClock(), again = world(B.c.wall);
   await replay(again, f.save, B.c); assert.deepEqual(again.orders, [1, 2]);
+});
+
+// ------------------------------------------------------------------ 2: two tabs
+/**
+ * A page of one browser: its clock, its world, its recorder over the shared storage `ls`, as boot.mjs makes them — the save read, the game made
+ * again, and written at once by a page at the front. `sleep()`: the page sleeps, and wakes with the storage as it was when it fell asleep, until
+ * its next task (`task()`; measured 2026-12-29 in both engines: demo/save-tabs-check.mjs).
+ */
+async function page(ls, { front = true, worldId = 'w', game = Math.random().toString(36).slice(2) } = {}) {
+  const { c, move } = handClock(), live = world(c.wall), later = []; let real = 0, copy = null;
+  const mine = { getItem: k => (copy ? copy.getItem(k) : ls.getItem(k)), setItem: (k, v) => { ls.setItem(k, v); copy?.m.set(k, v); }, removeItem: k => { ls.removeItem(k); copy?.m.delete(k); } };
+  const f = readSave(ls, worldId), from = f.status === 'resume' ? f.save : null;
+  if (f.status === 'old') ls.removeItem('wylls-demo-save');
+  const rec = createRecorder({ storage: mine, worldId, clock: c, from, game: from ? from.game : game, front, now: () => real, later: (g, ms) => later.push([real + ms, g]) });
+  if (from) { if (front) rec.write(); await replay(live, from, c); } else { move(300); rec.seen(live); }
+  const pass = ms => { move(ms); real += ms; };
+  return { rec, live, opened: f.status, turn: (n, ms = 1_000) => { pass(ms); rec.tick(n); }, order: n => { pass(200); return order(rec, live, n); }, close: () => { pass(100); rec.write(); },
+    sleep: ms => { copy = memStorage(); for (const [k, v] of ls.m) copy.m.set(k, v); return () => pass(ms); }, task: () => { copy = null; pass(300); for (const [at, g] of later.splice(0)) if (at <= real) g(); else later.push([at, g]); } };
+}
+const kept = ls => readSave(ls, 'w').save?.events.filter(e => e.k === 'post').map(e => JSON.parse(e.b).n) ?? null;
+
+test('the War played on in a second tab: the tab left behind writes nothing over it — not at its turns, not by what it does by itself, not as it is closed; back at it, the newer War is loaded', async () => {
+  const ls = memStorage(), A = await page(ls); await A.order(1); await A.order(2); assert.deepEqual(kept(ls), [1, 2]);
+  const B = await page(ls); assert.equal(B.opened, 'resume'); await B.order(3); await B.order(4); assert.deepEqual(kept(ls), [1, 2, 3, 4]);
+  A.turn(7); assert.deepEqual(kept(ls), [1, 2, 3, 4], 'a turn of the tab left behind');
+  await A.order(90); assert.deepEqual(kept(ls), [1, 2, 3, 4], 'what a page sends by itself (it opens the seals of its marches)');
+  B.close(); A.turn(8); A.close(); assert.deepEqual(kept(ls), [1, 2, 3, 4], 'the played tab closed, then the other');
+  assert.equal(A.rec.take(), 'more', 'the player is back at the older tab: it is to load the War again');
+  const C = await page(ls); assert.deepEqual(C.live.orders, [1, 2, 3, 4]); await C.order(5); C.turn(9); assert.deepEqual(kept(ls), [1, 2, 3, 4, 5]);
+});
+
+test('a second tab in which nothing was done: the first goes on as it stands, and nothing of it is lost', async () => {
+  const ls = memStorage(), A = await page(ls); await A.order(1);
+  const B = await page(ls); B.turn(5); B.close();
+  await A.order(2); assert.deepEqual(kept(ls), [1], 'not yet: the second tab wrote last');
+  assert.equal(A.rec.take(), 'mine'); assert.deepEqual(kept(ls), [1, 2]);
+  await A.order(3); A.turn(6); assert.deepEqual(kept(ls), [1, 2, 3]); assert.equal(A.rec.take(), 'mine');
+  // opened behind the first (a link opened in a new tab) it writes nothing at all until it is looked at
+  const D = await page(ls, { front: false }); D.turn(7); await D.order(91); A.turn(7); await A.order(4); assert.deepEqual(kept(ls), [1, 2, 3, 4]);
+  assert.equal(A.rec.take(), 'mine'); assert.equal(D.rec.take(), 'more');
+  // the very first page of a browser, opened behind another: saved as soon as it is looked at
+  const fresh = memStorage(), E = await page(fresh, { front: false }); assert.equal(fresh.m.size, 0); assert.equal(E.rec.take(), 'mine'); assert.deepEqual(kept(fresh), []);
+});
+
+test('a tab that slept wakes with an old copy of the storage: it looks once more before it writes', async () => {
+  const ls = memStorage(), A = await page(ls); await A.order(1); A.turn(3);
+  const wake = A.sleep(60_000), B = await page(ls); await B.order(2); wake();
+  A.turn(8, 0); await A.order(92); assert.equal(A.rec.take(), 'later'); assert.deepEqual(kept(ls), [1, 2], 'nothing in the moment it wakes');
+  A.task(); assert.deepEqual(kept(ls), [1, 2]); assert.equal(A.rec.take(), 'more');
+  // nobody else was here: what came in that moment is written a moment later
+  const alone = memStorage(), F = await page(alone); await F.order(1); F.sleep(60_000)(); await F.order(2); assert.deepEqual(kept(alone), [1]); F.task(); assert.deepEqual(kept(alone), [1, 2]);
+});
+
+test('another War in its place, the same one begun again, or nothing: the tab\'s own is not written there again, and its state says why', async () => {
+  const ls = memStorage(), A = await page(ls); await A.order(1);
+  const B = await page(ls, { worldId: 'x' }), text = ls.getItem('wylls-demo-save'); assert.equal(B.opened, 'old');
+  A.turn(4); await A.order(2); A.close(); assert.equal(ls.getItem('wylls-demo-save'), text);
+  assert.equal(A.rec.take(), 'other'); assert.deepEqual(A.rec.state(), { on: false, why: 'other', inputs: 2 }); assert.equal(ls.getItem('wylls-demo-save'), text);
+  // "Start over" in the other tab: the same world, begun at the very same moment of its clock
+  const two = memStorage(), C = await page(two); await C.order(1); const D = await page(two); D.rec.clear();
+  C.turn(5); assert.equal(two.m.size, 0, 'not brought back by a turn'); const E = await page(two); assert.equal(E.opened, 'none'); assert.equal(C.rec.take(), 'more');
+  const three = memStorage(), F = await page(three); await F.order(1); three.m.clear(); assert.equal(F.rec.take(), 'gone'); F.close(); assert.equal(three.m.size, 0); assert.equal(F.rec.state().why, 'gone');
 });

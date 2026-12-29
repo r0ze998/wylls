@@ -348,6 +348,9 @@ on the wall clock.
   replaces it, and the nation picker says so (`restore: 'replaced'`; both seeds on the note's `data-war-*`) — not "an earlier version".
   A war that was only looked at (no nation joined: no input in its save) is replaced without a word — nothing was lost.
   A browser from before the slots has its one save sorted once (`adoptLegacy`).
+- **One War in several tabs**: the page the player is at writes the save, and no other (`save.mjs` `take`). A tab left
+  behind writes nothing over a War that was played on in another; when the player is back at it, it loads itself again and
+  shows the newer one. (Each tab wrote what it knew, and the older one could write last: 2026-12-29.)
 - **Versions**: `v` (the format) and `world` (sha256 of what a saved world is made again from — the world, its options,
   its pacts and map changes, its three times: `src/worldrules.mjs` —, first 16 hex, filled in by `build.mjs`). A save of
   another format or other rules, a damaged one, or one whose replay answers differently starts a fresh world, and the

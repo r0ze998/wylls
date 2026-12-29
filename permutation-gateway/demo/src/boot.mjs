@@ -15,7 +15,7 @@ import * as W from '../../screens/world.mjs';
 import { createLive as makeLive } from '../../screens/liveworld.mjs';
 import { keyFromSeed, verify } from '../../../permutation-server/web/session.mjs';
 import { initKernel } from './kernel.mjs';
-import { WAR_SAVE_KEY, adoptLegacy, createClock, createRecorder, openSlot, readSave, replay, slotKey, worldOf } from './save.mjs';
+import { LOOK_AGAIN_MS, WAR_SAVE_KEY, adoptLegacy, createClock, createRecorder, openSlot, readSave, replay, slotKey, worldOf } from './save.mjs';
 import { loadBook, revealMaterial } from '../../../permutation-server/web/frontier/marchbook.mjs';
 import { pageMode, parseSeed, newSeed, rematchUrl } from './warmode.mjs';
 import { DEMO } from 'demo:config';
@@ -145,7 +145,9 @@ try {
     freshStorage();
   }
 } catch (e) { log.errors.push(`storage: ${e?.message ?? e}`); }
-const SAVER = createRecorder({ storage: LS, worldId: SAVE_WORLD, clock: CLOCK, from: FOUND.status === 'resume' ? FOUND.save : null, key: KEY });
+const atFront = () => globalThis.document?.visibilityState !== 'hidden';
+const SAVER = createRecorder({ storage: LS, worldId: SAVE_WORLD, clock: CLOCK, from: FOUND.status === 'resume' ? FOUND.save : null, key: KEY, front: atFront(),
+  game: FOUND.status === 'resume' ? FOUND.save.game : Math.random().toString(36).slice(2, 10) });
 // (online-match) A room's page (?room=, the War): no save of its own (the room creator's list of orders is the match; a
 // reload asks the room for it again), and its clock stands pinned at 0 until the match starts — then the room creator's
 // clock runs it (matchplay.mjs). Its storage is a memory copy (onlinestore.mjs): the solo war's save is never touched.
@@ -182,7 +184,17 @@ globalThis.document?.addEventListener('click', e => {
   resetBy = null;
 });
 globalThis.addEventListener?.('pagehide', () => SAVER.write());
-globalThis.document?.addEventListener('visibilitychange', () => { if (globalThis.document.visibilityState === 'hidden') SAVER.write(); });
+globalThis.document?.addEventListener('visibilitychange', () => { if (atFront()) turnedTo(); else SAVER.write(); });
+/**
+ * (lane6, verify 2026-12-28) The player is at this page: it came to the front, or was pressed. Was the War played on in another tab meanwhile, this
+ * page loads itself again and shows that one; its own is the older, and an order given on it would be lost (save.mjs take).
+ */
+function turnedTo() {
+  const r = SAVER.take();
+  if (r === 'more') globalThis.location.reload(); else if (r === 'later') setTimeout(turnedTo, LOOK_AGAIN_MS + 50);
+}
+for (const k of ['pageshow', 'focus']) globalThis.addEventListener?.(k, turnedTo);
+for (const k of ['pointerdown', 'keydown']) globalThis.addEventListener?.(k, turnedTo, true);
 
 // ------------------------------------------------------------------ the browser's Ed25519 (Q-WD-8): the page signs with it
 // (session.mjs `preflight`'s test, without its text tables in the world bundle: a secure page, and a WebCrypto that
@@ -248,6 +260,8 @@ const ready = () => (readyP ??= CRYPTO.then(c => {
   // (without Ed25519 nothing can be joined or replayed: the save is left as it is and nothing is written)
   NO_KEYS = c !== 'ok';
   if (NO_KEYS) SAVER.disable(c);
+  // (written at once: a tab this War is still open in sees that another page has it now, and writes nothing over it)
+  else if (FOUND.status === 'resume') SAVER.write();
   return world();
 }).then(async x => {
   if (FOUND.status !== 'resume' || NO_KEYS || ONLINE) return x;

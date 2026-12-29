@@ -194,12 +194,16 @@ export async function replay(live, save, clock) {
   clock.release();
 }
 
+/** A page that has not looked at the storage for this long may have slept (ms), and looks again this much later (`awake`). */
+export const SLEPT_MS = 3_000, LOOK_AGAIN_MS = 250;
 /**
  * The recorder: `seen(live)`, `post(m, p, bodyText, run)` (run = the world's answer), `tick(turn)` (a write when the
- * turn changed), `write()` (also on pagehide), `clear()` ("Start over"). `state()` says whether saving works:
- * `{on, why, inputs}` (why: 'full' when the storage refused or the save grew too big, 'unavailable' without storage).
+ * turn changed), `write()` (also on pagehide), `take()` (the player is at this page), `clear()` ("Start over"). `state()`
+ * says whether saving works: `{on, why, inputs}` (why: 'full' when the storage refused or the save grew too big,
+ * 'unavailable' without storage, 'other' / 'gone': take()). `game`: this game's own mark (two games of one world — begun
+ * again — are not one); `front`: the page is the one looked at.
  */
-export function createRecorder({ storage, worldId, clock, from = null, maxChars = MAX_CHARS, key = SAVE_KEY }) {
+export function createRecorder({ storage, worldId, clock, from = null, maxChars = MAX_CHARS, key = SAVE_KEY, game = from?.game, front = true, now = () => Date.now(), later = (f, ms) => setTimeout(f, ms) }) {
   const events = from ? [...from.events] : [];
   // (the page's own sections: kept as they were read, written with every save; a damaged field is dropped)
   const sections = {};
@@ -209,6 +213,20 @@ export function createRecorder({ storage, worldId, clock, from = null, maxChars 
   let seenDone = events.some(e => e.k === 'seen');
   let on = !!storage, why = storage ? null : 'unavailable', lastTurn = null, stopped = false;
   let chain = Promise.resolve();
+  // (lane6, verify 2026-12-28: one War open in two tabs. Each wrote the War as IT knew it, so the tab left behind, a turn later or as it was closed,
+  //  wrote the older War over the newer, and every order given in the other tab was gone. Now one page writes, the one the player is at: `mine` is the
+  //  text it read or wrote last, and while another text stands there another page has written since. Then nothing is written from here until the
+  //  player is back at this page — take(). A page opened behind another writes nothing before that either)
+  const there = () => { try { return storage.getItem(key) ?? null; } catch { return mine; } };
+  let mine = null, looked = now(), dozing = false;
+  mine = storage ? there() : null;
+  /** Whether what is read in the storage now is true: a page that slept (a tab in the back, a locked phone) wakes with its own old copy of it, and sees the other pages' writes from its next task on. */
+  function awake() {
+    const t = now(), slept = Math.abs(t - looked) > SLEPT_MS;
+    looked = t;
+    if (slept && !dozing) { dozing = true; later(() => { dozing = false; looked = now(); write(); }, LOOK_AGAIN_MS); }
+    return !dozing;
+  }
   function fail(reason) {
     on = false; why = reason;
     // a save that can no longer follow the world is dropped: a reload then starts fresh, page storage and all
@@ -216,12 +234,12 @@ export function createRecorder({ storage, worldId, clock, from = null, maxChars 
     return false;
   }
   function write() {
-    if (!on || stopped) return false;
+    if (!on || stopped || !front || !awake() || there() !== mine) return false;
     // (until the saved game is made again the clock stands before its last input: a page closed or put away in that moment
     //  wrote a save that ends before its own orders, which the next load took for a damaged one)
-    const text = JSON.stringify({ v: SAVE_V, world: worldId, w: Math.max(Math.floor(clock.wall()), from?.w ?? 0), savedAt: Date.now(), events, ...(Object.keys(sections).length ? { sections } : {}) });
+    const text = JSON.stringify({ v: SAVE_V, world: worldId, w: Math.max(Math.floor(clock.wall()), from?.w ?? 0), savedAt: Date.now(), ...(game === undefined ? {} : { game }), events, ...(Object.keys(sections).length ? { sections } : {}) });
     if (text.length > maxChars) return fail('full');
-    try { storage.setItem(key, text); return true; } catch (e) { return fail(/quota/i.test(String(e?.name ?? '') + String(e?.message ?? '')) || e?.code === 22 ? 'full' : 'unavailable'); }
+    try { storage.setItem(key, text); mine = text; return true; } catch (e) { return fail(/quota/i.test(String(e?.name ?? '') + String(e?.message ?? '')) || e?.code === 22 ? 'full' : 'unavailable'); }
   }
   return {
     events,
@@ -249,7 +267,27 @@ export function createRecorder({ storage, worldId, clock, from = null, maxChars 
       chain = out.then(() => {}, () => {});
       return out;
     },
-    tick(turn) { if (turn !== lastTurn) { lastTurn = turn; write(); } },
+    tick(turn) { if (on && !stopped) awake(); if (turn !== lastTurn) { lastTurn = turn; write(); } },
+    /**
+     * The player is at this page (it came to the front, or was pressed). 'mine': no other page did anything it does not know, and from now on this
+     * page writes. 'more': the War was played on, or begun again, in another page: this one is to load it. 'later': just waked, ask again. 'other':
+     * another War stands there now; 'gone': none does, and this page's keys went with it. In both this page's War is kept no more, and `state()` says so.
+     */
+    take() {
+      if (!on || stopped) return 'off';
+      if (!awake()) return 'later';
+      const text = there();
+      if (text !== mine) {
+        let s = null;
+        try { s = JSON.parse(text ?? 'null'); } catch { s = null; }
+        if (s?.v !== SAVE_V || s.world !== worldId || !validSave(s)) { on = false; why = text === null ? 'gone' : 'other'; return why; }
+        if (s.game !== game || !s.events.every((e, i) => JSON.stringify(e) === JSON.stringify(events[i]))) return 'more';
+        mine = text;
+      } else if (front) return 'mine';
+      front = true;
+      write();
+      return 'mine';
+    },
     /** A section of the page's own (`{v, ...}`, a JSON object with an integer version), or null. */
     section: name => (Object.hasOwn(sections, name) ? structuredClone(sections[name]) : null),
     /** Keep a section (written at once). A value that is not `{v: integer, ...}` is refused (false). */
