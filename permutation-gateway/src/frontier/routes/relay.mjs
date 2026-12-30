@@ -264,17 +264,19 @@ const unread = new WeakMap();
 /** Not refused: what this player asked for before is not decided. Nothing is held or sent, and the answer says when to ask again. */
 const notYet = (what, secs = OWN_SEND_RETRY_SECS, extra = {}) => Object.assign(new RouteError(503, `${what}; nothing was sent now, try again shortly`, 'RelayPending', { ...extra, retryIn: secs }),
   { headers: { 'Retry-After': String(secs) } });
+/** The free Joins or first villages that this wallet (or device) sent before and whose place may still come back. */
+const ownSends = (ctx, { kind, wallet, guest }) => Object.values(ctx.store.state.relayPending ??= {}).filter(attempt => {
+  const s = attempt.sponsored;
+  if (s) return s.kind === kind && (s.wallet === wallet || (guest !== null && s.guest === guest));
+  return kind === 'village' && isOldVillage(attempt) && attempt.quotaKey === `citizen:${ctx.addresses.citizen(wallet)}`;
+});
 /**
  * What became of the free Join or first village this wallet (or device) sent before, if that is still open? Not decided yet:
  * "wait", because "already used" sends a player without SOL away for good. Past its lifetime with a node that cannot show
  * what became of it, or that keeps failing to answer: waiting for it may never help, so it is decided without it (a Join: by
  * the book's own answer; a first village: by the wallet's record, `reserveVillage`). → is any of them final now?
  */
-const settleOwnSend = (ctx, { kind, wallet, guest }) => settleEach(ctx, Object.values(ctx.store.state.relayPending ??= {}).filter(attempt => {
-  const s = attempt.sponsored;
-  if (s) return s.kind === kind && (s.wallet === wallet || (guest !== null && s.guest === guest));
-  return kind === 'village' && isOldVillage(attempt) && attempt.quotaKey === `citizen:${ctx.addresses.citizen(wallet)}`;
-}), (attempt, { fate, queryFailed }) => {
+const settleOwnSend = (ctx, order) => settleEach(ctx, ownSends(ctx, order), (attempt, { fate, queryFailed }) => {
   if (queryFailed) {
     const now = ctx.joinSponsor.now(), u = unread.get(attempt) ?? { since: now, tries: 0 };
     unread.set(attempt, { since: u.since, tries: u.tries + 1 });
@@ -318,8 +320,10 @@ async function citizenForGood(ctx, address) {
  * asked before: what the relay sent is settled first, and then its Citizen decides. A village now or ever: used, the book says
  * so. A draw still to come, or a record that cannot be read for good (`citizenForGood`): it waits; never "used", which sends a
  * player without SOL away, and never a second village on a guess. Nothing there: it may ask again, `villageTries` times in all,
- * inside the day's limits like everybody. `citizen`: that record as the relay read it a moment ago (firstVillageOf), from a node
- * that may be behind; so what `refuse` refuses by it is looked at in the final one too.
+ * inside the day's limits like everybody. None left, but nobody can tell yet what became of one sent today: it waits as well, for if
+ * that one never landed it is there again (not for ever: from the next day on the book's word stands until there is a proof).
+ * `citizen`: that record as the relay read it a moment ago (firstVillageOf), from a node that may be behind; so what `refuse`
+ * refuses by it is looked at in the final one too.
  */
 async function reserveVillage(ctx, order, citizen, refuse) {
   const book = ctx.joinSponsor, seen = villageOf(citizen);
@@ -339,7 +343,11 @@ async function reserveVillage(ctx, order, citizen, refuse) {
   // (nothing is awaited from here to the reservation: of presses that come together one goes, and it is not decided yet for the others)
   const now = book.villagesPaid(order);
   if (now.open || now.wallet !== paid.wallet) throw notYet('another request of this player is on its way');
-  return book.reserve({ ...order, again });
+  try { return book.reserve({ ...order, again }); } catch (e) {
+    const { day } = book.ledger().L, used = seen !== 'had' && /^SponsorVillage(Guest)?Used$/.test(e.code);
+    if (!used || !ownSends(ctx, order).some(a => a.sponsored?.day === day)) throw e;   // (a record has its receipt while it is open)
+    throw notYet('what became of a request sent today cannot be told yet', SETTLE_ASK_AGAIN_MS / 1000);
+  }
 }
 
 /** How often the open sends are looked at together, and when one the chain does not know is asked about in full. */
@@ -402,19 +410,19 @@ const unsavedCode = kind => ({ join: 'SponsorBookUnavailable', village: 'Sponsor
  * `beforeSend({signature, lastValidBlockHeight})`: a synchronous last check
  * right before the bytes leave (the agent wallet re-checks its mode and
  * records the signature) whose throw refuses the transaction, charging
- * nothing. A callback may consume a one-time permission before sending;
- * such a permission remains used if the RPC outcome is ambiguous. The send's
- * record stands in the state by then: a callback that saves the state file
- * (the operator's book, with its count) returns it as `saved`, and both are
- * on file in one write. Without a callback the record is written alone; when
- * that fails, nothing leaves and nothing stays held or used.
+ * nothing. The send's record stands in the state by then: a callback that
+ * saves the state file (the operator's book, with its count) returns it as
+ * `saved`, and both are on file in one write. Without a callback the record is
+ * written alone; when that fails, nothing leaves and nothing stays held or used.
+ * `invite` (a gated Join's, its nonce): used in that same write, so not when it
+ * fails; it remains used if the RPC outcome is ambiguous.
  * `sponsored`: the receipt of a free Join or first village
  * (join-sponsor.mjs); it stays in the record until that is closed.
  * `viaAgent`: the agent gateway's own path (see AgentKeyDirect).
  * `feeOnly` (item25-actions): the fee payer may lose the fee and nothing more (the drain guard's allowance is 0).
  * `sign`: puts the relay keys' signatures on the message (a test that may use no key passes its own; no route does).
  */
-export async function sponsor(ctx, req, { tx, wire, shape, requester = null, requesterCitizenAddr = null, extraSigners = [], limitKind = 'relay', onSent, beforeSend, sponsored = null, extraAllowance = 0n, viaAgent = false, turnSource = null, feeOnly = false, sign = signAs }) {
+export async function sponsor(ctx, req, { tx, wire, shape, requester = null, requesterCitizenAddr = null, extraSigners = [], limitKind = 'relay', onSent, beforeSend, invite = null, sponsored = null, extraAllowance = 0n, viaAgent = false, turnSource = null, feeOnly = false, sign = signAs }) {
   const { pool, connection, chain, quota, relayed, limiter, blockhashes } = ctx;
   checkRelayShape(shape, { pool, addresses: ctx.addresses });
   // An operator-run agent's key acts only through the agent wallet (its policy and budget), never around it.
@@ -527,6 +535,7 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
     mine = attempts[replayKey] = { status: 'unknown', signature: signedSignature, lastValidBlockHeight: expiry,
       feePayer: shape.feePayer, slotFloor, kind: shape.name, quotaKey: chargedTo(key), day: frame.day, moved: String(moved), ...(sponsored ? { sponsored } : {}) };
     if (isOldVillage(mine)) mine.gaveBack = false;   // (a village that is not counted as anybody's first has nothing to give back)
+    if (invite) ctx.store.state.invitesUsed[invite] = ctx.invites.now();
     if (beforeSend) onFile = beforeSend({ signature: signedSignature, lastValidBlockHeight: expiry })?.saved === ctx.store;
     else {
       // (no signature in the answer to this one: with the payer's, its sender could land these bytes without the relay)
@@ -534,7 +543,7 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
     }
   } catch (e) {
     // Every failure above is before the RPC call; these bytes were not sent.
-    if (mine) delete attempts[replayKey];
+    if (mine) { delete attempts[replayKey]; if (invite) delete ctx.store.state.invitesUsed[invite]; }
     quota.refund(key, { day: frame.day, lamports: moved });
     release();
     throw e;
@@ -828,10 +837,7 @@ export const relayRoutes = {
     try {
       // ⑰ no AI residents in paid periods: an invite admits an operator member, marked on chain first.
       await markOperatorMember(ctx, shape.authority);
-      return { body: await withJoinSponsor(ctx, req, { b, tx, shape, season }, hooks => sponsor(ctx, req, { tx, wire, shape, extraSigners: [ctx.gateKey], limitKind: 'join',
-        onSent: hooks.onSent, extraAllowance: hooks.extraAllowance ?? 0n, sponsored: hooks.sponsored,
-        // (item25-1: the free Join is counted first; an invite whose consume fails after it leaves one Join over-counted, never under)
-        beforeSend: () => { const counted = hooks.beforeSend?.(); ctx.invites.consume(nonce); return counted; } })) };
+      return { body: await withJoinSponsor(ctx, req, { b, tx, shape, season }, hooks => sponsor(ctx, req, { tx, wire, shape, extraSigners: [ctx.gateKey], limitKind: 'join', invite: nonce, ...hooks })) };
     } finally {
       ctx.invites.release(nonce);
     }

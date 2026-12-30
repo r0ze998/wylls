@@ -120,7 +120,9 @@ With `--sponsor-first-village` (env `FRONTIER_SPONSOR_FIRST_VILLAGE=1`; refused 
   - nothing: the request goes, if the finalized record says the same, read from a node that is past the last block of every
     request of this wallet the relay has sent. An RPC error, a node that is behind, a record that is not there: 503
     `RelayPending`, `Retry-After: 15`, for as long as that lasts. It never makes a second paid village, and never says "used";
-  - the last of its requests gone, and nothing to show for it: 429 `SponsorVillageUsed` with `tries`.
+  - the last of its requests gone, and nothing to show for it: 429 `SponsorVillageUsed` with `tries`. But while nobody can tell what
+    became of one sent that day (§9: `stays unknown`), 503 `RelayPending`, `Retry-After: 600`: if it never landed, it is there
+    again. The same for another wallet of a device whose request that was. From the next day on it is "used" until there is a proof.
   - Of two presses at once one goes; the other hears `RelayPending`. For another wallet of a device whose guest key was used
     there is no such proof: 429 `SponsorVillageGuestUsed`, as before.
 - **The rent is paid once.** After a lost draw the rent stays in the player's Citizen (`TICKET_ESCROW`), and the next FileTicket
@@ -525,7 +527,7 @@ Every `POST /f/join` and `POST /f/relay` is written to the state file before its
 the chain's answer is final (`landed`, `failed`) or it is proven that it can never land (`expired`: past its lifetime, and
 the RPC shows it holds the history of that time and has no such transaction). Time alone closes nothing.
 
-- If the record cannot be written (a full disk), nothing is sent or counted, and the answer says so: 503
+- If the record cannot be written (a full disk), nothing is sent or counted, an invite is as good as before, and the answer says so: 503
   `SponsorBookUnavailable`, `SponsorVillageBookUnavailable` or `SponsorActBookUnavailable`, on the operator's own listener
   too. The same transaction may be sent again.
 - An open record holds back **its own payer** only (503 `RelayPending`). `GET /f/relay` hands out another payer meanwhile,
@@ -539,8 +541,8 @@ the RPC shows it holds the history of that time and has no such transaction). Ti
 **A free Join or first village that provably never landed gives its place back** (r0ze 2026-12-25). Its record keeps what was
 counted for it (`sponsored`: join or village, operator day, wallet, device key, lamports; not from which network it came).
 
-- **One write** holds the count and the record, before the bytes leave: whenever the gateway dies (`kill -9`, a power cut), no
-  place is lost.
+- **One write** holds the count and the record (and the mark of the invite, in a gated season), before the bytes leave: whenever the
+  gateway dies (`kill -9`, a power cut), no place is lost.
 - **Proof**, all at finalized: the send's lifetime is over, the RPC has no such transaction although it holds the history of that
   time, and the wallet's own record on the chain shows that it has nothing (a Join: no Citizen; a village: no village now or
   ever, no ticket), read from a node that is past that lifetime. An RPC error, a timeout or a node that is behind proves nothing:
