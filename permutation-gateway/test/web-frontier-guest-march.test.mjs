@@ -13,6 +13,7 @@ import { seasonAddresses } from '../../permutation-server/web/frontier/faddr.mjs
 import { minTipLamports } from '../../permutation-server/web/sdk/frontier/fees.mjs';
 import * as book from '../../permutation-server/web/frontier/marchbook.mjs';
 import { createLocalMarchSender, devnetMarchLane, memoryStorage, postLocalMarch } from '../../permutation-server/web/frontier/flocalplay-march.mjs';
+import * as localMarch from '../../permutation-server/web/frontier/flocalplay-march.mjs';
 import { DEVNET_SPONSORED_MARCH_PATH, DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA } from '../../permutation-server/web/frontier/fsponsored-act.mjs';
 import { SPONSORED_MARCH_PARTS, guestMarchClosedText } from '../../permutation-server/web/frontier/fguest-act.mjs';
 import * as localAct from '../../permutation-server/web/frontier/flocalplay-act.mjs';
@@ -652,6 +653,62 @@ test('the page, a wallet of the player\'s own: a march that went out and is not 
       await p.press(); assert.deepEqual([toldOf(p.FS).map, p.FS.orders.map(o => o.state), signed, p.books().length], ['この進軍はすでに送られています もう一度', ['accepted'], 1, 1]); }
     else { assert.equal(p.FS.compose, card); now = 'confirmed'; await p.press(); assert.deepEqual([signed, p.FS.notice.ok, p.books().at(-1)], [2, true, ['landed', 21]], 'the next press sends it, once'); }
   }
+});
+
+// ---- (2026-12-30) a march that the player's own wallet signed and that was lost before it reached the gateway
+/**
+ * The own-wallet sender as controller.mjs builds it (`devnetMarchSenderNow`), with the page's own answer for a march its gateway never heard of (`lostOrder`; fagain-text.mjs), over a gateway and a chain of a few numbers.
+ * `net.takes`: whether the next Depart arrives there. Of one that did not it answers 404, as the real one does; `net.old`: of every one. `pass(n)`: n blocks later, the world's record as new as the chain. Kept on the
+ * device: the book. The wallet's signature is a stand-in: no key.
+ */
+function ownWallet(s, lane = devnetMarchLane(SEASON_ID)) {
+  const net = { height: 1_000, slot: 5_000, folded: 5_000, takes: false, old: false, heard: {}, tx: () => ({ ok: true, state: 'unknown' }), transits: [], asked: [], signed: [], fails: null };
+  const fetch = async (url, init) => { const what = new URL(url).pathname.split('/').at(-1), body = JSON.parse(init.body), reply = (status, x) => ({ ok: status === 200, status, headers: { get: () => null }, text: async () => JSON.stringify(x) }); net.asked.push(what);
+    if (net.fails === what) throw new Error('the line broke');
+    if (what === 'context') return reply(200, { wallet: WALLET, blockhash: { hash: DEPART.blockhash, last_valid_block_height: String(net.height + 150), context_slot: String(net.slot) } });
+    if (what === 'status') return net.heard[body.signature] && !net.old ? reply(200, { signature: body.signature, status: net.heard[body.signature] }) : reply(404, { code: 'LocalMarchUnknownSignature' });
+    if (!net.takes) throw new Error('the line broke');
+    const f = body.fields, ct = createHash('sha256').update(Buffer.from(f.seal, 'hex')).digest(); net.heard[net.signed.at(-1)] = 'confirmed';
+    return reply(200, { status: 'submitted', signature: net.signed.at(-1), name: 'Depart', ct_hash: ct.toString('hex'), seal_root: createHash('sha256').update(Buffer.concat([Buffer.from(f.commit, 'hex'), ct])).digest('hex') }); };
+  const make = async ({ guest = false, kit = null } = {}) => {
+    const names = { FS: { wallet: { address: WALLET } }, devnetOwn: () => ({ identity: s.w.own.identity, signer: s.w.own.signer }), devnetBookNow: async () => ({ storage: s.w.storage, wallet: WALLET, flush: async () => {} }), bookKey: () => 'guest', browserKeyNow: () => (guest ? {} : null), guestMarchReady: async () => kit, marchPaysNow: null, book, devnetMarchSender: null, devnetMarchKey: null,
+      devnetGate: () => ({ ok: true, relay: ORIGIN }), seasonRulesetHex: () => HASH, devnetPlay: { relay: ORIGIN, seasonId: SEASON_ID, lane: localAct.devnetLane(SEASON_ID) }, wallet: {}, orderScope: () => 'me', loadAgainTexts: () => null, againTexts, readHome: () => ({ pending: null }), io: { txStatus: async sig => { net.asked.push('tx'); return net.tx(sig); } }, landState: null,
+      herald: { me: async () => { net.asked.push('me'); return { ok: true, citizen: {}, holdings: [], record: { latestSlot: net.folded, transits: net.transits } }; } }, localAct: { ...localAct, postLocalAct: (o, p, b) => localAct.postLocalAct(o, p, b, { fetch }) },
+      localMarch: { ...localMarch, createLocalMarchSender: deps => createLocalMarchSender({ ...deps, lane, tries: 2, wait: async () => {}, post: (o, p, b) => postLocalMarch(o, p, b, { fetch }), sign: async () => { net.signed.push(String(net.signed.length + 5).repeat(88)); return { signature: net.signed.at(-1), wire: new Uint8Array(1) }; } }) } };
+    return (await new Function(...Object.keys(names), `${cut('async function lostOrder(')}${cut('async function devnetMarchSenderNow() {')}return devnetMarchSenderNow();`)(...Object.values(names))).sender;
+  };
+  const words = new Function('L', `${/\nconst localMarchUnconfirmedText = [^\n]+\n/.exec(CTL)[0]}return localMarchUnconfirmedText;`)((x, ...v) => x.reduce((a, b, i) => a + v[i - 1] + b));
+  const open = async () => { const p = s.open(await make(), false, { src: `${cut('const HELD_TOLD = {', '\n};\n')}${cut('function heldTold(')}${cut('async function askHeldMarches(')}`, names: () => ({ browserKeyNow: () => null, localMarchUnconfirmedText: words, localMarchSender: null, refresh: async () => {} }) }); await p.refresh(); return p; };
+  return { net, make, open, pass: n => { net.height += n; net.slot += n; net.folded = net.slot; }, entry: () => book.loadBook(s.w.storage, 'guest').at(-1) };
+}
+const ONWAY = '送信済みだった進軍は記録されました。軍勢は進軍中です。', NEVER = '進軍は期限までに記録されませんでした。これから記録されることはありません。';
+for (const closed of [false, true])
+  test(`the page, a wallet of the player's own: a march lost before it reached the gateway is held while a block may still take it; then the press says that it never will be recorded, and the next one sends it (${closed ? 'the page opened anew after it was lost' : 'one page, open all the time'})`, async () => {
+    const s = armyStory(), { net, open, pass, entry } = ownWallet(s); let p = await open(); await p.press();
+    assert.deepEqual([net.asked, net.signed.length, p.books(), entry().height, toldOf(p.FS).state], [['context', 'submit', 'status', 'status'], 1, [['sent', 20]], '1150', 'unconfirmed'], 'while it is followed only its status is asked for');
+    if (closed) p = await open();
+    for (const at of [1_150, 1_300]) { pass(at - net.height); net.asked.length = 0; await p.press();
+      assert.deepEqual([net.asked, net.signed.length, p.books(), p.held(), toldOf(p.FS).state], [['status', 'context'], 1, [['sent', 20]], 1, 'unconfirmed'], `block ${at}`); assert.doesNotMatch(`${toldOf(p.FS).map} ${toldOf(p.FS).list}`, DENIED); }
+    pass(1); net.asked.length = 0; await p.press();
+    assert.deepEqual([net.asked, net.signed.length, p.books(), p.held(), toldOf(p.FS).map, entry().failure], [['status', 'context', 'tx', 'me'], 1, [['failed', 20]], 0, `できませんでした ${NEVER}`, 'LocalMarchExpired']); assert.ok(p.FS.compose, 'its card stays, to press again');
+    net.takes = true; net.asked.length = 0; await p.press(); assert.deepEqual([net.asked, net.signed.length, p.books().at(-1), p.FS.notice.ok, p.held()], [['context', 'submit', 'status'], 2, ['landed', 20], true, 0], 'the next press sends it, once');
+  });
+
+test('the page, a wallet of the player\'s own: a march its gateway never heard of, and the chain or the world\'s record knows it (or nobody can say): told as what it is; only a march is let go of which nothing more can come', async () => {
+  // what is known of it, long after the send, and what the press says. `seal`: of the march in the record
+  const root = e => e.sealRoot_hex, mine = e => [{ host: F.host_id, sealRoot: root(e) }], other = e => [{ host: F.host_id, sealRoot: '00'.repeat(32) }], elsewhere = e => [{ host: '99', sealRoot: root(e) }];
+  for (const [what, set, says, state] of [
+    ['it is on its way by the record', (n, e) => { n.transits = mine(e); }, ONWAY, 'landed'], ['a gateway of before, which answers 404 of every march: the chain has it', n => { n.old = true; n.tx = () => ({ ok: true, state: 'landed', slot: 5_010 }); }, ONWAY, 'landed'],
+    ['another march of the same army, sent on another device', (n, e) => { n.transits = other(e); }, `できませんでした ${NEVER}`, 'failed'], ['another army', (n, e) => { n.transits = elsewhere(e); }, `できませんでした ${NEVER}`, 'failed'],
+    ['the chain refused it', n => { n.tx = () => ({ ok: true, state: 'failed', slot: 5_010, programCode: 26 }); }, 'できませんでした 取引は記録されましたが失敗しました', 'failed'],
+    ['the chain does not answer', n => { n.tx = () => ({ ok: false, code: 'network' }); }, null, 'sent'], ['nobody says where the chain is', n => { n.fails = 'context'; }, null, 'sent'], ['the gateway does not answer', n => { n.fails = 'status'; }, null, 'sent'], ['the record is older than the last block that could take it', n => { n.folded = n.slot - 151; }, null, 'sent']]) {
+    const s = armyStory(), { net, open, pass, entry } = ownWallet(s), p = await open(); await p.press(); pass(301); set(net, entry()); await p.press();
+    assert.equal(entry().state, state, what); if (says) assert.equal(toldOf(p.FS).map, says, what); else { assert.equal(toldOf(p.FS).state, 'unconfirmed', what); assert.doesNotMatch(toldOf(p.FS).map, DENIED); } assert.equal(net.signed.length, 1);
+  }
+  // a player whose marches the operator pays for, and the local test world, are not asked for more than before
+  { const s = armyStory(); let given = null; await ownWallet(s).make({ guest: true, kit: { createSponsoredMarchSender: d => (given = d) } }); assert.ok(given); assert.equal('lost' in given, false); }
+  { const storage = memoryStorage(), asks = [], own = createLocalMarchSender({ allowed: () => ({ ok: true, relay: ORIGIN }), storage, bookKey: 'b', post: async (_o, p) => { asks.push(p); throw Object.assign(new Error('refused'), { code: 'LocalMarchUnknownSignature', refused: true, status: 404 }); } });
+    storage.set('b', JSON.stringify([{ signature: 's', host: '7', state: 'sent' }])); assert.equal(await own.ask('s'), 'unconfirmed'); assert.equal(asks.length, 1); assert.deepEqual(JSON.parse(storage.get('b')), [{ signature: 's', host: '7', state: 'sent' }]); }
 });
 
 test('the page: once a march asked about is known to be recorded its card goes, and no other: not the card of another army opened meanwhile, and not while it is not known or when the army stayed', async () => {

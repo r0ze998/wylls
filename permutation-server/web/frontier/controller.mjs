@@ -896,8 +896,22 @@ function playLane() {
   const own = devnetOwn();
   if (!own) return null;
   const sign = async wire => wallet.signTransaction(wire);
-  return { lane: devnetPlay.lane, identity: own.identity, gate: devnetGate, otherwise: 'general',
+  return { lane: browserKeyNow() ? devnetPlay.lane : { ...devnetPlay.lane, lost: lostOrder }, identity: own.identity, gate: devnetGate, otherwise: 'general',
     deps: { allowed: devnetGate, identity: () => devnetOwn()?.identity ?? null, rulesetHash: seasonRulesetHex, signer: () => devnetOwn()?.signer ?? null, lane: devnetPlay.lane, sign } };
+}
+
+/**
+ * (launch-lane3, 2026-12-30) An order of the player's own wallet that its gateway has never heard of (flocalplay-act.mjs `unheard`): what became of it, by the chain and the world's
+ * record (fagain-text.mjs `lostSend`), or null: not known, and it stays held. `march`: its entry in the book; any other order's note, if it is one of the start's, is in the home record.
+ * (What the operator pays for has ways of its own: playLane and devnetMarchSenderNow hand this to no player without a wallet.)
+ */
+async function lostOrder(signature, march = null) {
+  const at = orderScope(), a = FS.wallet?.address, lane = devnetPlay?.lane;
+  if (!a || !lane) return null;
+  await loadAgainTexts();
+  const note = readHome().pending, v = await againTexts.lostSend?.(signature, march ?? (note?.signature === signature ? note : {}), { status: io.txStatus, me: () => herald.me(a), stage: landState,
+    chain: () => localAct.postLocalAct(devnetPlay.relay, lane.paths.context, { schema: lane.schemas.context, wallet: a }) });
+  return orderScope() === at ? v ?? null : null;   // (another player or world meanwhile: the record read was not this order's)
 }
 
 // DEVNET PLAY — the ordinary sealed march (devnet-page-war): the march book kept ENCRYPTED in this browser for the
@@ -936,7 +950,7 @@ async function devnetMarchSenderNow() {
       identity: () => devnetOwn()?.identity ?? null, rulesetHash: seasonRulesetHex, signer: () => devnetOwn()?.signer ?? null, session: () => browserKeyNow()?.session ?? null,
       lane: localMarch.devnetMarchLane(devnetPlay.seasonId), storage: bk.storage, bookKey: key, flush: () => bk.flush() }) }) : Object.freeze({ book: bk, sender: localMarch.createLocalMarchSender({ allowed: devnetGate, open: () => devnetGate().ok === true,
       identity: () => devnetOwn()?.identity ?? null, rulesetHash: seasonRulesetHex, signer: () => devnetOwn()?.signer ?? null,
-      lane: localMarch.devnetMarchLane(devnetPlay.seasonId), storage: bk.storage, bookKey: key,
+      lane: localMarch.devnetMarchLane(devnetPlay.seasonId), storage: bk.storage, bookKey: key, lost: lostOrder,
       sign: localMarch.connectedWalletSigner(w => wallet.signTransaction(w)) }) });
   }
   return devnetMarchSender;
@@ -1051,6 +1065,7 @@ async function actOnce(name, { v, fields, signer, requester, label, after, onSen
       const s = localAct.settleLocalSend(localActLedger, lo, name, r, { still: stillScope, onSent });
       if (s.state === 'left') { code = 'LocalActScopeChanged'; fxDone = true; return { ok: false, code, signature: r.signature, sent: true }; }
       if (s.callbackError) console.error('frontier local order callback:', s.callbackError);
+      if (lo.lane.lost) againTexts.sentUntil?.(r, readHome().pending, saveHomePatch);
       fxEmit('action:sent', fxa);
     } else if (r.ok) {
       // the transaction left this browser (a refusal before sending never reaches here)
