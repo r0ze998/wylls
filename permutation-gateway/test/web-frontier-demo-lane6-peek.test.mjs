@@ -31,3 +31,15 @@ test('without a destination the nearby places stay, with their heading, in one r
 test('an order with a destination is folded at the peek as before: its foot sums it up', () => {
   assert.equal([...css.matchAll(/\.panel\[data-sheet="peek"\] [^{]*\.order-body[^{]*\{/g)].filter(m => !m[0].includes('.order-empty')).length, 1);
 });
+
+// (launch-lane7, 2026-12-30) A phone held sideways, 667 x 375: half of the window did not hold the row and the foot, and the foot lay over the lower half of the places' keys: a finger in the middle
+// of one chose nothing. Raised, the card's body was 4 px high. Measured on the page by the low windows of screens/march-peek.screen.mjs; the rules it rests on:
+test('held sideways the foot is one key beside the places, at every height of the sheet, and only where there are places', () => {
+  const uplift = web('uplift.css').replace(/\/\*[\s\S]*?\*\//g, ''), CARD = '#panel-body > .order-empty:has(.quick-dest)', at = uplift.indexOf(`\n  ${CARD} {`), from = uplift.lastIndexOf('\n@media', at), end = uplift.indexOf('\n}', at);
+  assert.ok(at > 0); assert.equal(uplift.slice(from, uplift.indexOf('{', from)).trim(), '@media (max-width: 759px) and (max-height: 480px)');
+  const own = uplift.slice(uplift.indexOf('{', from) + 1, end).trim().split('\n').map(l => l.trim());
+  assert.deepEqual(own, [`${CARD} { flex-direction: row; gap: 8px; }`, `${CARD} > .order-body { flex: 1 1 0; min-width: 0; }`, `${CARD} > .order-foot { flex: none; align-self: end; padding-top: 0; border-top: 0; }`, `${CARD} > .order-foot > .order-sum { display: none; }`]);
+  // (they are as heavy as the sheet's own rules of a body and a foot, and win by coming later: the page loads uplift.css after frontier.css)
+  const sheet = web('index.html'); assert.ok(sheet.indexOf('href="frontier.css"') > 0 && sheet.indexOf('href="frontier.css"') < sheet.indexOf('href="uplift.css"'));
+  assert.equal(uplift.split('.order-empty').length - 1, 4, 'nothing else moves this card');
+});

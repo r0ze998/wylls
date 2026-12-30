@@ -214,6 +214,15 @@
   .panel[data-sheet="peek"] .order-foot > .order-sum { min-height: 28px; padding-block: 0; }
   .panel[data-sheet="peek"] .order-sum:has(.os-left) > .os-part:not(.os-left) { display: none; }
 }
+/* (launch-lane7, 2026-12-30: …and before a destination is chosen. The foot — the line that says so and the key that puts the card away — took the room of the nearby places: folded it lay over
+   the lower half of their keys, and a finger in the middle of one chose nothing (667 × 375); raised it left the card's body 4 px, and no key came into reach. The key stands at the right end now,
+   the body beside it has the sheet's whole height, and the line goes: the raised card's own words say it, and folded the places' heading asks for one) */
+@media (max-width: 759px) and (max-height: 480px) {
+  #panel-body > .order-empty:has(.quick-dest) { flex-direction: row; gap: 8px; }
+  #panel-body > .order-empty:has(.quick-dest) > .order-body { flex: 1 1 0; min-width: 0; }
+  #panel-body > .order-empty:has(.quick-dest) > .order-foot { flex: none; align-self: end; padding-top: 0; border-top: 0; }
+  #panel-body > .order-empty:has(.quick-dest) > .order-foot > .order-sum { display: none; }
+}
 /* (where the outlook's own forecast is in sight at rest — a large window, a tablet —, the summary row leaves it to it) */
 .panel[data-low="false"] .order-foot .os-left { display: none; }
 /* (a desktop's drawer: the words make the row one line higher, and the space above it gives way: the body stays as high as it was) */
