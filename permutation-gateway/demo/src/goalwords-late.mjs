@@ -92,8 +92,8 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
         : n === 1 ? 'No path stands out for your nation. One that has won test games is exploration: build a Farm, a Mine and another Farm, train all the troops you can, and send them to hold the unexplored marker. The games it won took about 60 turns.'
           : 'Your best path at the start: the great work. Build a Quarry and a Lumber camp first, then keep sending caravans. The test games it won took about 61 to 67 turns.'),
       bestGuard: n => (guardFrom(n) ? `From turn ${guardFrom(n)} on, keep all your troops in your own flag castle.` : ''),
-      // (the same three in the nation picker, before a village stands: one line of a phone 360 px wide holds 266 px of them)
-      pickBest: n => (n === null ? 'Best path for most nations: the great work' : n === 4 ? 'Best path: science (guard your own castle)' : n === 1 ? 'No clear best path (exploration has won)' : 'Best path: great work (Quarry, Lumber camp)'),
+      // (the same three in the nation picker, before a village stands: one line of a phone 360 px wide holds 266 px of them. The paths by the names of the list above them, `anyRule5`: not "exploration")
+      pickBest: n => (n === null ? 'Best path for most nations: the great work' : n === 4 ? 'Best path: science (guard your own castle)' : n === 1 ? 'No clear best path (unexplored marker won)' : 'Best path: great work (Quarry, Lumber camp)'),
       // (2026-12-30, what a newcomer was told nowhere: how many are enough, how far it is, until when. Measured for the War's rules of 2026-12-29: the castle is the player's as it announces, spearmen stand in it, nobody is sent after them.
       //  900 kept it in 38 % of 112 wars, 1,100 in 62 % of 754 (Fjordal 37, Aster 50, Ember 56, Borealis 71, Cinder 74, Dunmar 84), 1,300 in 87 % of 107, 1,500 in 97 % of 725 (Fjordal, the lowest, 89); horsemen and knights: 1,100 in 37 to 39 %, 1,500 in 76 to 78 %. A first series of 92 wars had said 70 for 1,100: too few. The safe number comes first. The march is 3 turns, Borealis' 4, horsemen's one less. Scripts played, no people)
       sciEnough: by => `In those games 1,500 spearmen held it nearly always, and 1,100 about 6 times in 10; horsemen and knights less often. The march from your first village takes about 3 to 4 turns. Announce by turn ${by}.`,
@@ -194,7 +194,7 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
         : n === 1 ? 'この国には、はっきり良い道がありません。試験対局で勝てた道の1つは探検です。農場、鉱山、農場の順に建て、兵をできるだけ増やし、未踏の印へ送って守ります。勝てたのは、およそ60ターンです。'
           : 'はじめのおすすめの道：大建造物。先に石切り場と伐採場を建て、隊商を送り続けます。試験対局で勝てたのは、およそ61〜67ターンです。'),
       bestGuard: n => (guardFrom(n) ? `ターン ${guardFrom(n)} からは、全部の兵で自分の旗の城を守ります。` : ''),
-      pickBest: n => (n === null ? '多くの国のおすすめ：大建造物' : n === 4 ? 'おすすめ：科学（自分の旗の城も守る）' : n === 1 ? 'とくに良い道はありません（勝てた例：探検）' : 'おすすめ：大建造物（石切り場と伐採場が先）'),
+      pickBest: n => (n === null ? '多くの国のおすすめ：大建造物' : n === 4 ? 'おすすめ：科学（自分の旗の城も守る）' : n === 1 ? 'とくに良い道はなし（勝てた例：未踏の印）' : 'おすすめ：大建造物（石切り場と伐採場が先）'),
       sciEnough: by => `槍兵 1,500 ならほぼ毎回、1,100 なら10回に6回ほど、守り切れました。騎兵と騎士は守りに弱めです。最初の村から城までは約3〜4ターン、発表はターン ${by} までです。`,
       sciConfirming: (hold, left = null) => `城を${hold}ターン守り切りました ✓ 勝利を確かめています。${whenJa(left)}結果が出ます。`,
       sciSay: {

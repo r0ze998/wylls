@@ -142,12 +142,13 @@ function pickerDoc() {
   return doc;
 }
 test('the picker in a War: the pressed nation\'s measured path in one line, before a press what holds for most; gone after Join, never in the classic demo or an online match', () => {
-  const war = { rules: { matchBells: 75 }, left: 75, T: 0 }, g = { ...record({ posted: null }), war }, says = { en: { none: 'Best path for most nations: the great work', work: 'Best path: great work (Quarry, Lumber camp)', 1: 'No clear best path (exploration has won)', 4: 'Best path: science (guard your own castle)' }, ja: { none: '多くの国のおすすめ：大建造物', work: 'おすすめ：大建造物（石切り場と伐採場が先）', 1: 'とくに良い道はありません（勝てた例：探検）', 4: 'おすすめ：科学（自分の旗の城も守る）' } };
+  const war = { rules: { matchBells: 75 }, left: 75, T: 0 }, g = { ...record({ posted: null }), war }, says = { en: { none: 'Best path for most nations: the great work', work: 'Best path: great work (Quarry, Lumber camp)', 1: 'No clear best path (unexplored marker won)', 4: 'Best path: science (guard your own castle)' }, ja: { none: '多くの国のおすすめ：大建造物', work: 'おすすめ：大建造物（石切り場と伐採場が先）', 1: 'とくに良い道はなし（勝てた例：未踏の印）', 4: 'おすすめ：科学（自分の旗の城も守る）' } };
   H.takeLateWords(lateWords); const doc = pickerDoc(), pick = bestPickOf(doc), shown = () => doc.box.kids.map(k => [k.className, k.textContent]);
   for (const l of ['en', 'ja']) { setLang(l); for (const n of [null, 0, 1, 2, 3, 4, 5]) {
     doc.show(n); const want = says[l][n === null ? 'none' : n] ?? says[l].work; pick(g); assert.deepEqual(shown(), [['nc-pitch dg-best-pick', want]], `${l} ${n}`);
-    // the same path as the card's own advice after Join
-    if (n !== null) { const card = H.bestStartRow(H.cardModel({ ...record(), player: n, war: { ...war, left: 70, T: 5 } }), TEXT[l]); for (const w of l === 'ja' ? ['大建造物', '科学', '探検'] : ['great work', 'science', 'exploration']) assert.equal(card.includes(w), want.includes(w), `${l} ${n} ${w}`); }
+    // the same path as the card's own advice after Join, by the name it has in the sheet's list of the paths
+    const list = TEXT[l].anyRule5; if (n !== null) { const card = H.bestStartRow(H.cardModel({ ...record(), player: n, war: { ...war, left: 70, T: 5 } }), TEXT[l]); for (const w of l === 'ja' ? ['大建造物', '科学', '未踏の印'] : ['great work', 'science', 'unexplored marker']) { assert.ok(list.includes(w), w); assert.equal(card.includes(w), want.includes(w), `${l} ${n} ${w}`); } }
+    assert.doesNotMatch(want, /探検|explor(?!ed)/i);
     // drawn again: not made again; another language's words are written over; joined: gone
     const made = doc.made; doc.box.kids[0].textContent = 'stale'; pick(g); assert.deepEqual([shown(), doc.made], [[['nc-pitch dg-best-pick', want]], made]); pick({ ...g, posted: 12 }); assert.deepEqual(shown(), []);
   } }
