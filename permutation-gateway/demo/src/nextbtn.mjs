@@ -21,6 +21,9 @@
 // about it is a march there, against a rival's or to guard the player's own: the order card opens with that castle as its
 // destination, still unsent. No step of this button sends away the hosts that guard the player's castle in those turns.
 //
+// NOTHING TO ORDER (lane6, 2026-12-30): then a press goes on to the next event, turn after turn, a second each (nextevent.mjs). The wait
+// itself — "Next march in 4 turns (stamina low)" — stands under it in small letters, and why it stopped in a line beside it. No order is sent.
+//
 // Nothing here is a new rule or a new world input. It reads what the page already shows and REUSES the page's own openers:
 //   - the app's one prompt (the top bar's guide step, #attn-pill — app.mjs nextNow / hud.mjs nextThing) and its to-do items
 //     (hud.mjs attentionItems, pressed as the to-do list's rows are: data-act="attn-go");
@@ -38,12 +41,14 @@
 // (github.com/yairm210/Unciv core/src/com/unciv/ui/screens/worldscreen/status/NextTurnButton.kt: an ordered list of
 // NextTurnAction, the first whose condition holds names the button); freeciv-web's "Turn done" button (one fixed control,
 // no list). Taken: Unciv's shape — an ordered list of (condition, label, action) read every refresh, the first one shown —
-// with Civ's "N more" and a list on a long press. Not taken: the end-turn press itself — turns here pass by themselves.
+// with Civ's "N more" and a list on a long press. Not taken at first: the end-turn press itself — turns here pass by themselves; since
+// 2026-12-30 the button has it for the turns on which there is nothing to order.
 import { pactCardModel, pactsEndIn, TEXT as PACT_TEXT } from './warpact-hud.mjs';
 import { threatRows, lateToWin } from './warvisuals.mjs';
 import { outOfReach } from '../../screens/demowar.mjs';
 import { pinOf } from './guesspin.mjs';
 import { pathFxChunk } from './pathfx-load.mjs';
+import { createHush, createRun, mayGoOn, sayWhy, aheadOf, EVENT_TEXT, SAID_MS } from './nextevent.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const int = Number.isInteger;
@@ -86,7 +91,7 @@ export const OPENERS = Object.freeze(['attn-go', 'join-open', 'guide-open', 'ob-
   // (… and the destination of the march in that card, as the goal card's "March here" sets it)
   'dest-quick']);
 /** What a step's `open.do` may be: every one opens or focuses; none presses a control that sends. */
-export const OPEN_DO = Object.freeze(['join', 'act', 'attn', 'focus', 'pact', 'pin', 'path', 'home', 'result']);
+export const OPEN_DO = Object.freeze(['join', 'act', 'attn', 'focus', 'pact', 'pin', 'path', 'home', 'result', 'on']);   // ('on': the clock alone, nextevent.mjs)
 /** The only controls a step may PRESS on the page (besides OPENERS): toggles that show a choice. */
 export const TOGGLES = Object.freeze(['[data-wp="vote-open"]', '#demo-goal [data-dg="fold"]', '#demo-goal [data-dg="result"]', '#war-pact-card [data-wp="close"]', '#demo-rel-panel:not([hidden]) [data-rel-act="close"]']);
 
@@ -332,7 +337,7 @@ export function nextSteps(g, page = {}) {
 
   // ---- (r0ze 2026-12-29) the player's own win by science runs and there is nothing to order for it: the castle is held, so many turns to go. Before the
   //      guide and the village's to-dos: a building ordered in these turns does nothing for it
-  if (guard && !lost && !out.some(s => s.sub === 'guard')) add('watch', { id: 'guard:watch', sub: 'guard', label: guardWords, target: { camera: seatOf(g, me) }, open: { do: 'home' } });
+  if (guard && !lost && !out.some(s => s.sub === 'guard')) add('watch', { id: 'guard:watch', sub: 'guard', ...(toGo > 0 ? { turns: toGo } : {}), label: guardWords, target: { camera: seatOf(g, me) }, open: { do: 'home' } });
 
   // ---- the guide's step (build / train / muster …: the app's own one prompt), then the to-do items by group
   const asks = guideAsks(page.guide, page.guideKind ?? null), passed = passedGuide(page);
@@ -382,7 +387,7 @@ export function nextSteps(g, page = {}) {
 
   // ---- (lane6) what can be ordered next, in how many turns and why
   const w = waitLine(a, passed), eye = { camera: page.home ?? seatOf(g, me) };
-  if (w) add('watch', { id: `wait:${w.what}`, sub: 'wait', label: both(l => words(l).wait(w.what, w.turns, words(l).why[w.why]?.(w.res) ?? '')), target: eye, open: { do: 'home' } });
+  if (w) add('watch', { id: `wait:${w.what}`, sub: 'wait', turns: w.turns, label: both(l => words(l).wait(w.what, w.turns, words(l).why[w.why]?.(w.res) ?? '')), target: eye, open: { do: 'home' } });
 
   // ---- watch until the next turn (it passes by itself)
   // (verify-war-next-button: the camera goes to the player's OWN VILLAGE — Q-WNB-3 ★ (a) — not to the nation's flag castle,
@@ -426,10 +431,16 @@ export function standDown(steps, mem, turn, followed = false) {
 
 /** (lane6) A label's tail in brackets stays whole: on a phone's two lines "（空きあり）" goes to the second one, never broken inside. */
 const withTail = label => esc(label).replace(/[(（][^()（）]{1,18}[)）]$/, m => `<span class="nb-p">${m}</span>`);
-/** The button's inner HTML for `steps` in language `l` (pure). */
-export function buttonHtml(steps, l = 'en') {
+/** (nextevent.mjs) The step that goes on to the next event: first on the button, and in its list, while a wait is all there is. */
+export const ON_STEP = Object.freeze({ id: 'next-event', kind: 'watch', label: both(l => EVENT_TEXT[l].go), target: {}, open: Object.freeze({ do: 'on' }) });
+/**
+ * The button's inner HTML for `steps` in language `l` (pure). `face`: `{mark, main, sub, short}` in place of the first step's own mark and words, with a
+ * line of small letters under them (`short`: its form for a phone, where two lines are all the height there is under a notice).
+ */
+export function buttonHtml(steps, l = 'en', face = {}) {
   const s = steps[0];
   if (!s) return '';
+  if (face.main) return `<span class="nb-ic" aria-hidden="true">${face.mark}</span><span class="nb-two"><span class="nb-t">${withTail(face.main)}</span>${face.sub ? `<span class="nb-s">${withTail(face.sub)}</span>${face.short ? `<span class="nb-s nb-short">${esc(face.short)}</span>` : ''}` : ''}</span>`;
   // (ui-trim-1217, owner r0ze 2026-12-17: no 「ほか N」 / "+N" count badge — the long press still lists everything waiting,
   //  and the button's name for a screen reader still says the count: render's aria-label)
   return `<span class="nb-ic" aria-hidden="true">${s.kind === 'watch' ? '⏳' : s.kind === 'urgent' ? '!' : s.kind === 'result' ? '⚑' : '➜'}</span><span class="nb-t">${withTail(s.label[l] ?? s.label.en)}</span>`;
@@ -480,7 +491,17 @@ const CSS = `
 #war-next[data-nb-kind="watch"]{border-color:rgba(201,162,74,.55);font-weight:600}
 #war-next .nb-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 #war-next.nb-compact{padding:5px 8px;gap:5px}
-#war-next.nb-compact .nb-t{display:none}
+#war-next.nb-compact :is(.nb-t,.nb-two){display:none}
+/* (next-event) going on is something to press, a wait was not: the full gold edge again. The wait stands under it */
+#war-next[data-nb-on]{border-color:#c9a24a;font-weight:700}
+#war-next[data-nb-on="going"]{background:#c9a24a;color:#1c1408}
+#war-next[data-nb-on="going"] .nb-ic{background:#1c1408;color:#f3ead2}
+#war-next .nb-two{display:flex;flex-direction:column;gap:1px;min-width:0}
+#war-next .nb-s{font-weight:600;font-size:12px;line-height:1.25;opacity:.88;text-wrap:balance;word-break:auto-phrase;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+#war-next .nb-short{display:none}
+/* … and beside it one line, gone by itself: how to stop it, then why it stopped. Never over the button's own words, and no height more: a phone's notices stand right above */
+#nb-said{position:fixed;z-index:24;box-sizing:border-box;margin:0;padding:7px 11px;border-radius:10px;background:rgba(12,30,27,.95);color:#f3ead2;font:600 12px/1.3 var(--ui,system-ui);text-align:center;text-wrap:balance;word-break:auto-phrase;overflow-wrap:anywhere;box-shadow:0 4px 14px rgba(0,0,0,.35);pointer-events:none}
+#nb-said:empty{width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%)}
 #war-next .nb-p{white-space:nowrap}
 /* (ui-trim-1217, owner r0ze 2026-12-17: the top strip's guide chip and this button said the same step — while this button
    shows the guide's step with its words, the chip stands down; the steps list beside it stays) */
@@ -496,6 +517,7 @@ body:has(#war-next[data-nb-guide="passed"]:not([hidden]):not(.nb-compact)) :is(#
 /* (demo-polish, final-live-pass I-3 / Q-VPGV-1) a phone: the label is never cut ("Open the buil…") — it wraps to two lines in a NARROWER
    button (184 px, was 220: less of the village under it) */
 @media (max-width:700px){#war-next:not(.nb-compact){max-width:min(184px,calc(100vw - 16px))}}
+@media (max-width:700px){#war-next .nb-s:has(+.nb-short){display:none}#war-next .nb-short{display:block}}
 /* (lane6: nor on a wide screen, where one line of 300 px cut "フィヨルダルが同盟を申し込んでい…" and the reason at the end of a wait: 320 px
    holds nearly all of them on one line. Two lines are of about one length and break between Japanese phrases, never one letter alone) */
 #war-next:not(.nb-compact) .nb-t{white-space:normal;text-wrap:balance;word-break:auto-phrase;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
@@ -603,6 +625,7 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
       if (over && !btn.contains(over) && over.closest?.('#hand-pop')) away = true;
     }
     if (away) btn.hidden = true;
+    tell(L());
     if (list) placeList();
   }
   function placeList() {
@@ -618,19 +641,59 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   /** The world has taken an order, and the page has not read yet what came of it. */
   const unread = () => takenOrders(world?.orders) > ordersRead;
 
+  // ------------------------------------------------------------------ on to the next event (nextevent.mjs): the clock alone, no order
+  const demo = () => globalThis.__wyllsDemo ?? null;
+  const offered = () => mayGoOn({ g, first: steps[0] ?? null, demo: demo(), orders: world?.orders, paused: !!summaryNow?.paused });
+  /** Why the last run stopped, while its line stands. */
+  const saidNow = () => { const x = onward.said; if (x && Date.now() - x.at > SAID_MS) onward.forget(); return onward.said; };
+  /** The button's face in language `l` when it is not the step's own (buttonHtml): `{on: 'going' | 'offer', mark, main, sub, short}`. */
+  function faceOf(l) {
+    const t = EVENT_TEXT[l], s = steps[0], what = s?.id === 'guard:watch' ? 'guard' : s?.sub === 'wait' ? s.id.slice(5) : null;
+    if (onward.going) return { on: 'going', mark: '■', main: t.going(onward.left) };
+    return offered() ? { on: 'offer', mark: '»', main: t.go, sub: s.label[l] ?? s.label.en, short: what && int(s.turns) ? t.wait(what, s.turns) : null } : {};
+  }
+  /** The line beside the button: how to stop a run, then why it stopped. */
+  function tell(l) {
+    const x = saidNow(), t = onward.going ? EVENT_TEXT[l].press : x ? sayWhy(x.why, x.turns, l, { name }) : '', b = t && !btn.hidden ? btn.getBoundingClientRect() : null;
+    const say = b?.width ? t : '';
+    if (spoken.textContent !== say) spoken.textContent = say;
+    if (!say) return;
+    // (to its left, as high as it; with no room there, over it)
+    const w = win.innerWidth, room = b.left - 14, beside = room >= 130;
+    spoken.style.maxWidth = `${Math.min(320, beside ? room : w - 16)}px`;
+    spoken.style.right = `${Math.round(beside ? w - b.left + 6 : w - b.right)}px`;
+    spoken.style.bottom = `${Math.round(win.innerHeight - (beside ? (b.top + b.bottom + spoken.offsetHeight) / 2 : b.top - 6))}px`;
+  }
+  const hush = createHush();
+  const spoken = doc.createElement('p');
+  spoken.id = 'nb-said'; spoken.setAttribute('role', 'status');
+  doc.body.appendChild(spoken);
+  const onward = createRun({
+    demo, world: () => demo().world(), steps: () => steps, poll, hidden: () => doc.hidden,
+    // (the page's own "read again", reads only: the village's and the season's, which tells the page the turn)
+    wake: () => press('state-reread'),
+    hold: () => FS()?.holdings,
+    seen: (turn, was) => { const fs = FS(), t = fs?.chain?.seen?.(), t0 = fs?.clock?.genesisTs; return fs?.holdings !== was && Number.isFinite(t) && Number.isFinite(t0) && Math.floor((t - t0) / BELL_WORLD_SECS) >= turn; },
+    changed: () => { hush(onward.going); render(); },
+  });
+  // (a person's press, wherever it is, stops it on the turn it has reached; one on the button does nothing else)
+  let stopped = false;
+  for (const ev of ['pointerdown', 'keydown']) doc.addEventListener(ev, e => { if (e.isTrusted && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) stopped = onward.stop() && btn.contains(e.target); }, true);
+
   function render() {
     const l = L(), resultUp = shown(q('#demo-result'));
     const s = steps[0];
     // (never over the result screen: while it stands, the button waits behind it; nor back from behind a card with the words of the order just given)
     btn.hidden = !s || resultUp || (btn.hidden && held < HELD_LOOKS && unread());
-    if (!s) return;
+    if (!s) { tell(l); return; }
     if (guidePassed !== (btn.dataset.nbGuide === 'passed')) { if (guidePassed) btn.dataset.nbGuide = 'passed'; else delete btn.dataset.nbGuide; }
-    const k = moreOf(steps), next = `${l}|${k}|${buttonHtml(steps, l)}`;
+    const f = faceOf(l), k = moreOf(steps), next = `${l}|${k}|${f.on}|${buttonHtml(steps, l, f)}`;
     if (next !== key) {
       key = next;
-      btn.innerHTML = buttonHtml(steps, l);
+      btn.innerHTML = buttonHtml(steps, l, f);
       btn.dataset.nbKind = s.kind; btn.dataset.nbId = s.id; btn.dataset.nbMore = String(k);
-      const label = words(l).label(s.label[l] ?? s.label.en, k);
+      if (f.on) btn.dataset.nbOn = f.on; else delete btn.dataset.nbOn;
+      const label = words(l).label([f.main ?? s.label[l] ?? s.label.en, f.sub, f.on === 'going' ? EVENT_TEXT[l].press : null].filter(Boolean).join(l === 'ja' ? '。' : '. '), k);
       btn.setAttribute('aria-label', label); btn.title = `${label} — ${words(l).how}`;
       if (s.id !== lastFirst) {
         lastFirst = s.id;
@@ -668,6 +731,10 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   /** Run one of the page's openers, as a press of a control carrying it would (app.mjs's click handler). */
   function act(name, data = {}) {
     if (!OPENERS.includes(name)) return false;
+    return press(name, data);
+  }
+  /** … whichever it is: the openers (act), and the page's own "read again", which asks the world and orders nothing. */
+  function press(name, data = {}) {
     const b = doc.createElement('button');
     b.type = 'button'; b.hidden = true; b.dataset.act = name;
     for (const [k, v] of Object.entries(data ?? {})) b.dataset[k] = String(v);
@@ -741,8 +808,9 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   }
   function run(s) {
     if (!s) return;
-    closeList(false);
+    closeList(false); onward.forget();
     const o = s.open ?? {};
+    if (o.do === 'on') { onward.go(); return; }   // (no order, no card: what lies open stays open)
     asked = { id: s.id, orders: ordersNow };
     putAway(s);
     if (s.target?.camera && o.do !== 'attn') fly(s.target.camera);
@@ -808,10 +876,10 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   function openList() {
     closeList(false);
     if (!steps.length) return;
-    listSteps = steps.slice();
+    listSteps = offered() ? [ON_STEP, ...steps] : steps.slice();
     list = doc.createElement('div');
     list.id = 'nb-list'; list.setAttribute('role', 'menu'); list.setAttribute('aria-label', words(L()).all);
-    list.innerHTML = listHtml(steps, L());
+    list.innerHTML = listHtml(listSteps, L());
     doc.body.appendChild(list);
     btn.setAttribute('aria-expanded', 'true');
     placeList();
@@ -827,7 +895,8 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   btn.addEventListener('click', e => {
     e.preventDefault();
     if (longDone) { longDone = false; return; }
-    run(steps[0]);
+    if (stopped || onward.stop()) { stopped = false; return; }
+    run(offered() ? ON_STEP : steps[0]);
   });
   btn.addEventListener('contextmenu', e => { e.preventDefault(); if (!longDone) openList(); });
   btn.addEventListener('pointerdown', e => {
@@ -871,7 +940,19 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   const line = q('#attn-pill');
   if (line && win.MutationObserver) new win.MutationObserver(() => { if (behind()) poll(); }).observe(line, { attributes: true, attributeFilter: ['data-key'] });
 
-  const hooks = { steps: () => steps.map(s => ({ ...s })), press: i => run(steps[i ?? 0]), poll, list: () => openList() };
+  // (one War in two tabs: the one the player comes back to goes on from where the other has got to — save.mjs keeps the orders together, not the clocks)
+  let other = null;
+  win.addEventListener('storage', e => { if (e.newValue && e.key === demo()?.save?.().key) { other = e.newValue; if (doc.hasFocus()) catchUp(); } });
+  async function catchUp() {
+    const text = other, d = demo();
+    if (!text || doc.hidden || d.online) return;
+    other = null;
+    try { const ahead = aheadOf(JSON.parse(text), await d.world(), d.inputs(), { world: d.save().world }); if (ahead > 1000) { d.skip(ahead); press('state-reread'); } } catch { /* not this War's */ }
+  }
+  for (const ev of ['focus', 'pageshow']) win.addEventListener(ev, catchUp);
+  doc.addEventListener('visibilitychange', catchUp);
+
+  const hooks = { steps: () => steps.map(s => ({ ...s })), press: i => run(steps[i ?? 0]), poll, list: () => openList(), on: () => ({ offered: offered(), going: onward.going, left: onward.left, said: onward.said }) };
   globalThis.__wyllsNext = hooks;
   setInterval(poll, 1000);
   poll();
