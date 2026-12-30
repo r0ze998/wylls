@@ -141,8 +141,42 @@ test('sideCap: the one notice under the dial gives way to what stands under it',
   assert.equal(LH.sideCap(65.7), 65);
   for (let r = 0; r <= 300; r++) { const c = LH.sideCap(r); assert.ok(c >= LH.SIDE_NOTICE_MIN && (c <= r || r < LH.SIDE_NOTICE_MIN), `room ${r}: cap ${c}`); if (r < LH.ONE_NOTICE + LH.GAP) assert.ok(c <= LH.ONE_NOTICE); }
   // the page's pass uses it for the sideways notice, with the top of the bar, the strip or the dock under it
-  assert.match(livehud, /setCap\(feed, sideCap\(Math\.min\(vh - GAP, \.\.\.below\.map\(r => r\.top\)\) - f\.top\)\);/);
+  assert.match(livehud, /const foot = Math\.min\(vh - GAP, \.\.\.below\.map\(r => r\.top\)\), top = [^;]+;\n +setTop\(feed, top\); setCap\(feed, sideCap\(foot - top\)\);/);
   assert.doesNotMatch(livehud, /setCap\(feed, Math\.max\(ONE_NOTICE,/);
+});
+
+// ---- (launch-lane7, 2026-12-30) Over a village's bar at 844 × 390 two lines of "your village was occupied" were in sight, and not that the village stays the player's (verify-lane3-first-places, D 3).
+// (On the page: screens/notify-readable.screen.mjs)
+test('sideTop: a notice longer than its room begins higher, at most under the dial\'s bell', () => {
+  assert.equal(LH.sideTop(148, 116, 268, 60), 148, 'a short one stays where it was'); assert.equal(LH.sideTop(148, 116, 268, 112), 148); assert.equal(LH.sideTop(148, 116, 268, 113), 147, 'so much higher as it needs');
+  assert.equal(LH.sideTop(148, 116, 268, 175), 116); assert.equal(LH.sideTop(148, 116, 160, 175), 116); assert.equal(LH.sideTop(158, 158, 268, 175), 158, 'under a banner: no higher than the banner lets it');
+  // (the bell's foot: the dial from 3 px, and the bell 24 px down over its rim)
+  assert.ok(STRIP + DIAL - 20 > 3 + DIAL + 24);
+});
+test('the page\'s pass: the occupied village\'s notice over a village\'s bar, a host\'s, under a banner, and beside a milestone\'s line', () => {
+  const style = () => { const m = new Map(); return { getPropertyValue: k => m.get(k) ?? '', setProperty: (k, v) => m.set(k, v), removeProperty: k => m.delete(k), maxHeight: '', overflowY: '', top: '' }; };
+  const at = (left, top, right, bottom) => ({ left, top, right, bottom, width: right - left, height: bottom - top }), el = (r, extra = {}) => ({ hidden: false, style: style(), dataset: {}, classList: { contains: () => false }, getClientRects: () => [r], getBoundingClientRect: () => r, ...extra });
+  const pass = ({ left = 292, need = 175, bar = at(84, 268, 768, 380), strip = at(96, 232, 284, 268), banner = null, line = null }) => {
+    const feed = el(at(left, 148, 566, 400), { children: [{ offsetTop: 0, offsetHeight: need, dataset: {} }] }), ids = { feed, panel: { dataset: { drawer: 'closed' } }, 'mile-banner': line && el(line, { querySelectorAll: () => [] }) };
+    LH.fitLive({ defaultView: { innerWidth: 844, innerHeight: 390, matchMedia: q => ({ matches: q !== '(max-width: 759px)' }) }, body: { classList: { toggle() {}, contains: () => false }, dataset: { hand: 'village' } }, documentElement: { style: style() }, getElementById: id => ids[id] ?? null,
+      querySelectorAll: sel => (sel.startsWith('.hand') ? [el(bar), el(strip)] : sel.startsWith('#stale-banner') && banner ? [el(banner)] : []) });
+    return [feed.style.top, feed.style.maxHeight];
+  };
+  const gcs = globalThis.getComputedStyle; globalThis.getComputedStyle = () => ({ display: 'block', visibility: 'visible', opacity: '1' });
+  try {
+    assert.deepEqual(pass({}), ['116px', '144px'], 'down to the bar: the marks on it end left of the notice');
+    assert.deepEqual(pass({ need: 60 }), ['148px', '112px'], 'a short notice stands where it stood');
+    assert.deepEqual(pass({ left: 264, bar: at(196, 268, 656, 380), strip: at(208, 232, 396, 268) }), ['116px', '108px'], 'a host\'s bar: down to its marks');
+    assert.deepEqual(pass({ banner: at(200, 114, 640, 150) }), ['158px', '102px']);
+    assert.deepEqual(pass({ line: at(162, 112, 682, 200) })[0], '148px', 'the line\'s title and its ✕ stay in sight');
+  } finally { globalThis.getComputedStyle = gcs; }
+});
+test('that notice\'s words run across all of it, and it ends right of the marks on a village\'s bar', () => {
+  const side = 'body.dpl-sideways-ok #feed[data-live-spot="side"]', one = `${side} > .toast:not(.tx, .turn-strip)`;
+  for (const r of [`${side} { transition: right .22s cubic-bezier(.2,.8,.2,1), top 0s; }`, `${one} { display: flow-root; padding: 3px 10px 4px 12px; line-height: 1.4; }`, `${one} > .toast-text { display: block; }`, `${one} .toast-kind { min-height: 22px; padding: 0 24px 0 8px; }`,
+    `${one} > .toast-icon { float: left; width: 22px; height: 22px; }`, `${one} > .toast-x { position: absolute; top: 1px; right: 5px; margin: 0; }`]) assert.deepEqual(mediaOf(r), ['(min-width: 760px)'], r);
+  // (the marks: five of 36 px, 4 px each way, 12 px in from the bar's left edge; and GAP)
+  assert.deepEqual(mediaOf('body.dpl-sideways-ok[data-hand="village"] #feed[data-live-spot="side"] { left: max(calc(var(--plate-w) + 2 * var(--edge)), calc(var(--hand-l, 0px) + 208px)); }'), ['(min-width: 760px)']); assert.equal(12 + 5 * 36 + 2 * 4 + LH.GAP, 208);
 });
 
 test('upright phones and wide screens are not in these rules', () => {

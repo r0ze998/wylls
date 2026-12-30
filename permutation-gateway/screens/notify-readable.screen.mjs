@@ -10,6 +10,8 @@
 //   - Japanese words are cut over two lines. The card needs the class `village-read` (people/leaders.css) on its section,
 //     app.mjs notifyMarkup: `class="vcard notify-card village-read"`; the lines over the map get it in hud/feed.mjs (#952).
 //   - on a phone the answer to the card's test key is a line over the map, and the sheet lies over it (app.mjs notifyTest).
+// (launch-lane7, 2026-12-30) And on a phone held sideways, with the village's bar up: the notice that the player's first
+// village was occupied is in sight to its last sentence but one, "it stays yours", over none of the page's keys.
 //   PORT=<port> (default: any free one)   SHOTS=<directory for pictures and measurements>
 //   TRY=<page file>=<file to serve instead>,…   e.g. app.mjs=/tmp/app.mjs,hud/feed.mjs=/tmp/feed.mjs
 //   STRICT=1   the `todo`s fail the run
@@ -137,6 +139,13 @@ const contrast = (page, png, boxes, scale) => page.evaluate(async ([b64, bs, k])
   });
 }, [png.toString('base64'), boxes, scale]);
 
+/** The game page open, and all it says of the player's village read. */
+async function play(page) {
+  await page.goto(`${NK.pageBase(port)}/frontier/index.html`, { timeout: 60_000 });
+  await page.waitForFunction(async () => { const { FS } = await import('/frontier/fstate.mjs'); return /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading' && FS.mode === 'play' && FS.holdings?.length && [...FS.provinces?.values() ?? []].some(v => v.province?.p === FS.holdings[0].p && v.province.q === FS.holdings[0].q && v.province.entries.length) && Number.isInteger(FS.nowBell); }, null, { timeout: 60_000 });
+  await page.waitForTimeout(1500);
+}
+
 describe('the notices outside the page', { concurrency: 4 }, () => { for (const lang of ['ja', 'en']) for (const name of ['phone', 'desktop']) for (const part of ['the lines', 'the card']) test(`${name}, ${lang}, ${part}`, { timeout: 180_000 }, async t => {
   const phone = name === 'phone', [width, height, min, scale] = phone ? [390, 844, 44, 2] : [1440, 900, 24, 1];
   const ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
@@ -147,9 +156,7 @@ describe('the notices outside the page', { concurrency: 4 }, () => { for (const 
     page.on('request', r => { if (r.method() === 'POST') posts.push(new URL(r.url()).pathname); });
     for (const [f, by] of TRY) await page.route(u => u.pathname === `/frontier/${f}`, async r => r.fulfill({ contentType: 'text/javascript', body: await readFile(by) }));
     await page.bringToFront();
-    await page.goto(`${NK.pageBase(port)}/frontier/index.html`, { timeout: 60_000 });
-    await page.waitForFunction(async () => { const { FS } = await import('/frontier/fstate.mjs'); return /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading' && FS.mode === 'play' && FS.holdings?.length && [...FS.provinces?.values() ?? []].some(v => v.province?.p === FS.holdings[0].p && v.province.q === FS.holdings[0].q && v.province.entries.length) && Number.isInteger(FS.nowBell); }, null, { timeout: 60_000 });
-    await page.waitForTimeout(1500);
+    await play(page);
     const press = async q => { const k = page.locator(q).first(); await (phone ? k.tap({ timeout: 10_000 }) : k.click({ timeout: 10_000 })); };
     const times = some => page.waitForFunction(([q, w]) => (document.querySelectorAll(`${q} .notify-ics li`).length > 0) === w, [CARD, some]);
     const look = async (label, sel, ink = true) => {
@@ -216,3 +223,26 @@ describe('the notices outside the page', { concurrency: 4 }, () => { for (const 
     await NK.assertKeyless(ctx, assert);
   } finally { await ctx.close(); }
 }); });
+
+/** Every key whose middle is its own, by its place: a notice must leave each of them so. */
+const free = () => [...document.querySelectorAll('button, a[href]')].filter(k => !k.closest('#feed') && k.checkVisibility({ visibilityProperty: true, opacityProperty: true })).map(k => [k, k.getBoundingClientRect()]).filter(([k, r]) => r.width > 4 && k.contains(document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2))).map(([k, r]) => `${k.dataset.act ?? k.id} ${Math.round(r.left)},${Math.round(r.top)}`);
+/** How much of the notice's words, and of `yours` in them, is in sight, whether its × is, and how far it stands from the turn dial's bell and from the bar. */
+const told = yours => {
+  const t = document.querySelector('#feed > .toast[data-key^="n:"]'), text = t.querySelector('.toast-text'), x = t.querySelector('.toast-x').getBoundingClientRect(), hit = (px, py) => t.contains(document.elementFromPoint(px, py));
+  const share = g => { const at = [...g.getClientRects()].filter(r => r.width > 2).flatMap(r => { const row = []; for (let q = r.left + 3; q < r.right - 2; q += 6) row.push(hit(q, r.top + 3), hit(q, r.bottom - 3)); return row; }); return at.length ? Math.round(100 * at.filter(Boolean).length / at.length) : null; };
+  const all = document.createRange(), one = document.createRange(), w = document.createTreeWalker(text, NodeFilter.SHOW_TEXT); all.selectNodeContents(text); let is = false; for (let n; (n = w.nextNode());) { const i = n.data.indexOf(yours); if (i >= 0) { is = true; one.setStart(n, i); one.setEnd(n, i + yours.length); } }
+  const f = document.getElementById('feed').getBoundingClientRect(); return { words: share(all), yours: is ? share(one) : null, close: hit((x.left + x.right) / 2, (x.top + x.bottom) / 2), bell: Math.round(f.top - document.querySelector('.dial-top').getBoundingClientRect().bottom), bar: Math.round(document.getElementById('hand').getBoundingClientRect().top - f.bottom) };
+};
+for (const [lang, yours] of [['ja', '村も資源もあなたのもののままです。'], ['en', 'The village and its resources stay yours.']]) test(`held sideways, ${lang}: over the village's bar the notice of its occupation says that it stays the player's`, { timeout: 180_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
+  try {
+    await NK.prepare(ctx, srv.viewer, { lang }); await ctx.addInitScript(prepare); const page = await ctx.newPage(), errors = []; page.on('pageerror', e => errors.push(String(e)));
+    await play(page);
+    await page.evaluate(async () => { const { FS, invalidate } = await import('/frontier/fstate.mjs'), h = FS.holdings[0]; FS.selected = { p: h.p, q: h.q, idx: h.tile }; FS.hand = {}; invalidate('all'); });
+    await page.waitForFunction(() => document.body.dataset.hand === 'village' && document.getElementById('hand').checkVisibility()); await page.waitForTimeout(1500); const before = await page.evaluate(free);
+    let ids = []; for (let from = 0; !/occupied/.test(ids[0]); from++) { const r = await page.evaluate(lines, from); assert.ok(from < r.n, 'the notice is there'); ids = r.ids; }
+    await page.locator('#feed > .toast[data-key^="n:"]').first().waitFor(); await page.waitForTimeout(1200); if (SHOTS) await page.screenshot({ path: `${SHOTS}/sideways-${lang}-occupied.png` });
+    const m = await page.evaluate(told, yours), now = await page.evaluate(free); assert.deepEqual({ ...m, words: m.words > 90, bell: m.bell > 0, bar: m.bar > 0 }, { words: true, yours: 100, close: true, bell: true, bar: true }, JSON.stringify(m));
+    assert.deepEqual(before.filter(k => !now.includes(k)), []); assert.deepEqual(errors, []); await NK.assertKeyless(ctx, assert);
+  } finally { await ctx.close(); }
+});
