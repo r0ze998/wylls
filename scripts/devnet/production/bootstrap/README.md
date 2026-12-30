@@ -10,7 +10,7 @@ Three programs, run in this order on a fresh Ubuntu 24.04 x86_64 server. Each on
 
 **This is the only instruction for the move.** `docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md` explains the parts and why they are so.
 
-A newer release on a server that already runs: put its files into the stage directory, check `repo/` out at its commit, run `install.sh` for that commit (while another release runs, its units stay as they are), then, in `tmux` (below) and with `N=/opt/wylls/current/node/bin/node` and `T=/root/wylls-stage/repo/scripts/devnet/production`:
+**A newer release on a server that already runs.** (The first one is the release with the terms, after step 15.) Put its files into the stage directory, check `repo/` out at its commit (`git -C repo fetch`, then `git -C repo checkout <commit>`), run `install.sh` for that commit (while another release runs, its units stay as they are), then, in `tmux` (below) and with `N=/opt/wylls/current/node/bin/node` and `T=/root/wylls-stage/repo/scripts/devnet/production`:
 
 ```
 $N $T/vps-release.mjs activate --release <commit>
@@ -22,13 +22,15 @@ It changes the programs, the unit files and root's two scripts together, keeps t
 
 Before:
 
-1. Rent the server (Ubuntu 24.04, x86_64) and give its provider the public half of your SSH key: `cat ~/.ssh/id_ed25519.pub` on your own computer shows it (no such file: `ssh-keygen -t ed25519` makes one). If you are asked for a root password, keep it: it is the way in when SSH is closed to you (step 6). `<server>` stands for the address that the server gets. Log in once with the key: `ssh root@<server>`.
+1. **The server itself is rented last, in step 5**: it costs from the hour that it is made, [also while it is switched off](https://techdocs.akamai.com/cloud-computing/docs/understanding-how-billing-works), and steps 2 to 4 need none. Now only an account at its provider (early: at Akamai a person looks at [some new accounts](https://techdocs.akamai.com/cloud-computing/docs/getting-started) first). Give it the public half of your SSH key: `cat ~/.ssh/id_ed25519.pub` on your own computer shows it (no such file: `ssh-keygen -t ed25519` makes one).
 2. `<domain>` stands for the name; it has to be on Cloudflare. Three names under it are needed:
     - `world4.<domain>`: the world. **It keeps this name for good.** A village without a wallet is kept by the visitor's browser under the address of the page, so the name cannot change after the first visitor, and the next world gets its own (`world5.<domain>`). Step 7 stops at a name that does not carry the world's number.
     - `mcp.<domain>`: the server for AI players.
     - `world.<domain>`: nothing lives there, it only sends people on to the world that is open. In the Cloudflare dashboard: Rules → Overview → Create rule → Redirect Rule, "Wildcard pattern", Request URL `http*://world.<domain>/*`, Target URL `https://world4.<domain>/${2}`, Status code **307**, "Preserve query string" on. A link then keeps its path and what stands behind the `?`. (301 is filled in there at first. Browsers remember a 301, and would still go to the old world when the next one is open.) Programs do not follow it: the bridge, the starter bot and the MCP server refuse a redirect, so every setting names `world4.<domain>`.
 
     On your own computer: `cloudflared tunnel login`, `cloudflared tunnel create wylls`, and one DNS route for each of the three names (`cloudflared tunnel route dns wylls <name>`; the rule needs one too, and without the rule `world.<domain>` answers 404). Keep the tunnel's JSON file and its id.
+
+    When the three routes are there, delete the pass that the login has left on your computer: `rm ~/.cloudflared/cert.pem`. With it anybody can make and delete tunnels in your whole account, for [ten years and more](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/local-management/tunnel-permissions/). The tunnel does not need it: it runs with its JSON file alone. Then take the pass itself back, in the Cloudflare dashboard: My Profile → API Tokens → "Cloudflare Tunnel API Token" (or "Argo Tunnel API Token") → the three dots → Delete. (For another name later `cloudflared tunnel login` makes a new one.)
 3. Get a devnet address from an RPC provider. Two limits of its plan count: the calls a second, and how many of them may **send** a transaction (Helius' $49 plan: [50 and 5](https://www.helius.dev/docs/billing/rate-limits), seen 2026-12-26). The keeper, the gateway (two for each newcomer), the AI residents and the MCP server share both, and nothing here keeps them together under five: when many people arrive in the same minute, some are refused (429).
 4. On your own computer, in the folder of this repository, have the programs built and fetch them. `<branch>` is a branch or a tag whose newest commit is the one you want; `<commit>` stands for its 40 characters, here and below:
 
@@ -39,8 +41,23 @@ Before:
     gh run download <number> --name wylls-linux-x86_64-<commit> --dir wylls-build
     ```
 
-    Take the commit that the old machine's keeper was built from, or a later one: an older keeper may not be able to read what a newer one wrote into its journal. (A commit whose terms or privacy page still has a blank that only you can fill in is refused in step 7.) Then make the backup key ("Backup" below, step 1) and choose where backups go. The move needs the key too.
-5. Put all of it into one directory on the server. There, as root:
+    Take the commit that the old machine's keeper was built from, or a later one: an older keeper may not be able to read what a newer one wrote into its journal. (A commit whose terms or privacy page still has a blank that only you can fill in is refused in step 7.) Then make the backup key ("Backup" below, step 1), and the place that backups are sent to, with its rule that deletes them after 14 days (for example a bucket at Cloudflare R2; what the server needs to know of it: step 8). The move needs the key too.
+5. **Rent the server now** (Ubuntu 24.04, x86_64). What the order page asks, at Akamai ([their page](https://techdocs.akamai.com/cloud-computing/docs/create-a-compute-instance), seen 2026-12-31; others ask the same in other words):
+
+    | asked | answer |
+    |---|---|
+    | Region | Tokyo 3 (`jp-tyo-3`). Tokyo 2 does as well: the same price, and it has all that is needed here |
+    | Linux Distribution | Ubuntu 24.04 LTS |
+    | Plan | Shared CPU, Linode 8 GB |
+    | SSH Keys | tick yours |
+    | Root Password | a long one, and keep it. SSH with a key does without, but the console asks for it (step 6; "To close the door with a phone alone"), and to [give one later](https://techdocs.akamai.com/cloud-computing/docs/reset-the-root-password-on-a-compute-instance) the server has to be switched off. Until step 6 has run, SSH takes it too: do step 6 on the same day |
+    | Backups | off. Theirs are [not encrypted, also not when the disk is](https://techdocs.akamai.com/cloud-computing/docs/local-disk-encryption), and every key of the world would lie in them. Ours are below, "Backup" |
+    | Encrypt Disk | leave it ticked (the same page: to change it later, the server has to be built anew) |
+    | Networking | Public Internet; no VPC, no VLAN, no private IP, the rest as it is |
+    | Firewall | "No firewall - traffic is unprotected (not recommended)": step 6 closes everything but SSH on the server itself, and the tunnel needs no open port. A second firewall outside is one more that can lock you out |
+    | anything else | leave it as it is |
+
+    `<server>` stands for the address that it gets. Log in once with the key: `ssh root@<server>`. Then put everything into one directory there, as root:
 
     ```
     apt-get update && apt-get install -y curl git tmux xz-utils
@@ -59,13 +76,42 @@ On the server, as root. Work in `tmux`: a command in it goes on when your connec
 
 6. `bash $B/harden.sh`, read it, then `--go`. Before you close the window, log in a second time in another one.
 
-    `ADMIN_SSH_CIDR=<your address>/32` in front of `bash` closes SSH to everybody else (a later run keeps that). At home your address may change, and then you are locked out too. **The way back in** is the console on your provider's web page (at Akamai [Lish](https://techdocs.akamai.com/cloud-computing/docs/reset-the-root-password-on-a-compute-instance); that page also says how to get a new root password): log in there as root with the password and give `ufw allow 22/tcp`. Now everybody who has your key may come in again. To close it anew: `ufw allow from <your new address> to any port 22 proto tcp`; then, one at a time, `ufw status numbered` and `ufw delete <number>` for every other rule about port 22 (the numbers change each time).
+    `ADMIN_SSH_CIDR=<your address>/32` in front of `bash` closes SSH to everybody else (a later run keeps that). Leave it out at home: your address there may change, and then you are locked out too. **The way back in** is the console on your provider's web page (at Akamai [Lish](https://techdocs.akamai.com/cloud-computing/docs/reset-the-root-password-on-a-compute-instance); that page also says how to get a new root password): log in there as root with the password of step 5 and give `ufw allow 22/tcp`. Now everybody who has your key may come in again. To close it anew: `ufw allow from <your new address> to any port 22 proto tcp`; then, one at a time, `ufw status numbered` and `ufw delete <number>` for every other rule about port 22 (the numbers change each time).
 7. `bash $B/install.sh --commit <commit> --stage /root/wylls-stage --world-host world4.<domain> --mcp-host mcp.<domain> --tunnel-id <id>`, read it, then `--go`. It ends by naming what is still missing.
 8. What only you know. Each file says what belongs into it (`nano <file>` opens it; Ctrl-O saves, Ctrl-X leaves):
     - `/etc/wylls/credentials/rpc.env`: the RPC address.
     - `/etc/wylls/credentials/alert.env`: who is told. `WYLLS_ALERT_FORMAT` and `WYLLS_ALERT_URL` are your channel. `WYLLS_HEARTBEAT_URL` is an outside service that tells you when the pings of this server stop, because a dead server cannot; `none` means that you do without it.
     - `/etc/wylls/watch-wallets.json`: the addresses of the paying wallets.
-    - `/etc/wylls/backup.env`: how a backup is sent away. (The example with `rclone` needs that program: `apt-get install -y rclone`.)
+    - `/etc/wylls/backup.env`: how a backup is sent away. A program that stands there, and the files that it needs of its own, you bring yourself; step 7, run again below, says when one is not on this server. For `rclone`:
+
+      ```
+      apt-get install -y rclone
+      install -d -o wylls-backup -g wylls -m 0750 /var/lib/wylls/backup
+      F=/var/lib/wylls/backup/rclone.conf
+      [ -e $F ] || install -o wylls-backup -g wylls -m 0600 /dev/null $F      # only the user that sends the backups may read it
+      nano $F
+      ```
+
+      For a bucket at [Cloudflare R2](https://developers.cloudflare.com/r2/examples/rclone/) this belongs into it. The two values are those of an API token of R2 with ["Object Read & Write"](https://developers.cloudflare.com/r2/api/tokens/) for this bucket alone; the second one is shown only once. (Such a token needs the last line.)
+
+      ```
+      [away]
+      type = s3
+      provider = Cloudflare
+      access_key_id = <the first value>
+      secret_access_key = <the second value>
+      endpoint = https://<account id>.r2.cloudflarestorage.com
+      acl = private
+      no_check_bucket = true
+      ```
+
+      In `backup.env` then: `WYLLS_BACKUP_SEND=/usr/bin/rclone --config /var/lib/wylls/backup/rclone.conf copy {} away:<bucket>`. Try it once, as that user (nobody has done it with a real bucket yet). A line that says `try` is what you want to see, and nothing else:
+
+      ```
+      cd / && R="runuser -u wylls-backup -- rclone --config /var/lib/wylls/backup/rclone.conf"
+      echo | $R rcat away:<bucket>/try; $R lsf away:<bucket>; $R deletefile away:<bucket>/try
+      ```
+
     - Two files from your own computer, the tunnel's and the **public** half of the backup key:
 
       ```
@@ -102,6 +148,8 @@ On the server, as root. Work in `tmux`: a command in it goes on when your connec
     The herald then only reads what happened since the copy: about 9,000 transactions for each day, 40 minutes at the pace that is set (`HERALD_RPC_MIN_GAP_MS=250` in `/etc/wylls/herald.env`, four a second). `$N $B/world-move.mjs where` says how many are left. Go on when `cutover history` says yes. The world still runs on the old machine.
 
     *There is no history to bring along* (the old machine is lost, and you have no copy)? Leave out the first command. The herald then reads the whole season: some 37,000 transactions for World 4 when it has just been repaired, almost three hours, and 40 minutes more for each day since. With an RPC of your own 100 is worth setting instead of 250, if your plan allows ten calls a second. When it says that its RPC does not have the beginning any more, only another RPC or a copy of the history helps: it shows no world rather than half of one.
+
+    So that no second herald writes into its data folder, it keeps a lock beside it: `/var/lib/wylls/herald/data.lock`. If that folder ever goes onto a disk of its own, `--data` names a folder on the disk, never the place where the disk is mounted: beside that place it may not write.
 
 **Only a world that keeps up is moved.** One that stands still or is behind is repaired first, on the old machine (`docs/frontier/devnet/WORLD4-DEPLOY-RUNBOOK.md` §10; on a Mac also `../mac/README.md`, "While the world catches up"). It is ready when `node scripts/devnet/world-catchup.mjs --world 4` there says that it is done (`http://127.0.0.1:41240/h/status`: `"settling":{"state":"ok"`). Steps 1 to 9 change nothing on the old machine: they can be done meanwhile.
 
@@ -143,18 +191,20 @@ The move:
     Open the copy on your own computer (it may be the old machine itself) and bring it to the server; `/root` there is for root only:
 
     ```
-    node scripts/devnet/production/state-backup.mjs open <the file> --key ~/wylls-backup-key/wylls-backup-key.pem --to opened-1
-    scp -r opened-1 root@<server>:/root/
+    node scripts/devnet/production/state-backup.mjs open <the file> --key ~/wylls-backup-key/wylls-backup-key.pem --to ~/opened-1
+    scp -r ~/opened-1 root@<server>:/root/
     ```
 
-    (A second try takes `opened-2`, here and in step 11.)
+    (Not into the folder of this repository: what lies there can end up in a commit. A second try takes `opened-2`, here and in step 11.)
 
-    From now on the restart jobs of the old machine (`../mac/`) stay off: `pack --last` leaves the file `MOVED-TO-SERVER` in its run directory. Its watch is quiet too, and the server's begins with step 14: in between nobody pings the outside service (`WYLLS_HEARTBEAT_URL`), and it tells you so after its waiting time. That is right, and ends with step 14. A last copy that was cut off before it was whole (Ctrl-C, a closed window, a restart) moved nothing: start the old machine's jobs again, or pack once more. **The backup key itself never goes to the server.** Delete the opened copies when the move is done.
+    From now on the restart jobs of the old machine (`../mac/`) stay off: `pack --last` leaves the file `MOVED-TO-SERVER` in its run directory. Its watch is quiet too, and the server's begins with step 14: in between nobody pings the outside service (`WYLLS_HEARTBEAT_URL`), and it tells you so after its waiting time. That is right, and ends with step 14. A last copy that was cut off before it was whole (Ctrl-C, a closed window, a restart) moved nothing: start the old machine's jobs again, or pack once more. **The backup key itself never goes to the server.** The opened copies go right after step 11.
 
-    **Giving the move up?** On the server `$N $B/world-move.mjs back --go`, always, also when only step 11 was done: what lies there is old from now on. Then delete `MOVED-TO-SERVER` on the old machine and start its programs again (did the server's writers run already? "If it goes wrong", below, comes first). The next try begins with a NEW last copy, and step 11 then needs `--put-aside`. **Only after `back` is a second try safe**: step 11 then refuses the copy of the try before. Forgotten, it is noticed most of the time, not always: step 11 says when another copy lies there, and step 12 says how old it is and stops when that is more than six hours, or when the chain shows a turn that was settled since, not by this server's own keeper. (The herald here may not have seen one settled yet; and while the keeper here still runs, nothing is asked at all.)
+    **Giving the move up?** On the server `$N $B/world-move.mjs back --go`, always, also when only step 11 was done: what lies there is old from now on. Then delete `MOVED-TO-SERVER` and the opened copies (step 11), and start the old machine's programs again (did the server's writers run already? "If it goes wrong", below, comes first). The next try begins with a NEW last copy, and step 11 then needs `--put-aside`. **Only after `back` is a second try safe**: step 11 then refuses the copy of the try before. Forgotten, it is noticed most of the time, not always: step 11 says when another copy lies there, and step 12 says how old it is and stops when that is more than six hours, or when the chain shows a turn that was settled since, not by this server's own keeper. (The herald here may not have seen one settled yet; and while the keeper here still runs, nothing is asked at all.)
 
     What it takes out of the gateway's state ("Backup" below) costs this: on the day of the move the counts by address and by network begin again, so an address can have once more what it may have for free in a day; the day's totals, and the counts by player and by device, go on.
 11. `$N $B/world-move.mjs cutover state --from /root/opened-1 --go`
+
+    **As soon as this has said OK, the opened copy goes, on both machines:** `rm -r /root/opened-1` on the server and `rm -r ~/opened-1` on your own computer. The keys of all paying wallets lie open in it, and nothing needs it any more. Whoever typed `open` looks after it until it is gone, also when the day is broken off in between: the encrypted file stays, and `open` makes it again. Once this step has taken it, `$N $B/world-move.mjs where` names it for as long as it lies on the server.
 12. `$N $B/world-move.mjs cutover writers --old-machine-stopped --go`. **Say this only if it is true:** two keepers or two gateways with the same wallets spend against each other. It first says how old the copy is, and it starts nothing before the herald here knows the world from its first transaction on, and no less of it than the old machine's. At its end it prints what the keeper itself counts: days of money left, wallets that can pay.
 13. Watch one turn being settled. This prints a number, and ten minutes later one that is higher by one:
 
@@ -165,6 +215,12 @@ The move:
     `journalctl -fu wylls-keeper` shows meanwhile what the keeper does (Ctrl-C ends the showing, not the keeper).
 14. `$N $B/world-move.mjs cutover public --go`. **Until here the way back is easy; from here on it is not** ("If it goes wrong", below).
 15. Open the address on a phone that has never been there, with mobile data, and join. Restart the server once (`reboot`), and look again. When all is well, stop what is left of World 4 on the old machine: its tunnel, its MCP server and its herald (the restart job first, then the loop, then the program). The address that it had is over: it would go on showing the world, and nobody could play there.
+
+    **After the walk-through the door is closed again**, until the opening day. (The walk-through is this step, the same phone once more on the next day, and a practice of the alarm and of closing the door.) `systemctl disable --now wylls-tunnel`; the world goes on behind it. (`cutover public --go`, given once more, would open it.)
+
+    **Then the second release, the one with the terms.** The first one goes without them: what they say about visitors' records is true only when the new gateway runs here and the old machine's records are gone. So those go first (step 18, the last point). Then put the release in place whose terms and privacy page have no blank left, as the head of this page says ("A newer release…"). The door stays closed meanwhile: `activate` does not touch the tunnel. Look once, on the server: `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:41240/frontier/frontier/terms.html` must say 200, and the same for `privacy.html`.
+
+    Steps 16 and 17 come after it: the AI players' server is behind the same tunnel, so whoever opens the door to try it opens the game to everybody, and by then the terms have to be there. When the trial is over, close the door again. On the opening day: `systemctl enable --now wylls-tunnel`.
 16. Give keys to the AI players that need one. Run it **as the MCP server's user**: a file written by root could not be read by the server. The token is shown once.
 
     ```
@@ -188,6 +244,11 @@ The move:
 
 **To close the door** (nobody can open the game; the turns go on): `systemctl disable --now wylls-tunnel`. To open it: `systemctl enable --now wylls-tunnel`. The watch knows a tunnel that was switched off like this and raises no alarm about it. With `stop` alone it does, and the next restart of the server would open the door again.
 
+**To close the door with a phone alone.** Two ways, **neither tried yet**: they are put together from the two companies' help pages (seen 2026-12-31), and those say nothing about a phone. Try both during the walk-through, count the seconds, and correct what stands here. The phone needs the passwords of both accounts, the root password, and the authenticator app.
+
+- **The console of the server's provider** closes the door itself, so begin with it. At Akamai ([their page](https://techdocs.akamai.com/cloud-computing/docs/access-your-system-console-using-lish)): https://cloud.linode.com → "Linodes" → the server → "Launch LISH Console", top right. Log in as `root` with the root password of step 5 (`harden.sh` takes passwords away from SSH, not from the console), and type `systemctl disable --now wylls-tunnel`. When no console appears, the network may keep port 8181 shut: try mobile data.
+- **A rule at Cloudflare**, made beforehand and kept as a draft. In the dashboard of `<domain>`: Security → "Security rules" → "Create rule" → "Custom rules" ([their page](https://developers.cloudflare.com/waf/custom-rules/create-dashboard/)); Rule name `close the door`; "Edit expression", `(http.host eq "world4.<domain>") or (http.host eq "mcp.<domain>")`; Choose action "Block"; "Save as Draft". To close the door, open the rule and press "Deploy". (Their page does not say how a draft is switched on later. Look for it during the walk-through; if there is no such button, make the same rule anew and end with "Deploy".) From then on a visitor gets an error (403) and no order comes in. A page that is open already may go on showing the world: [a connection that stands is not looked at again](https://developers.cloudflare.com/network/websockets/). On the server nothing has changed, so the watch says that the public page cannot be opened (HTTP 403). That is right: close the door itself as soon as you can, and take the rule away only after that.
+
 **A server without AI residents** (the move with `--without-residents`): in `/etc/wylls/status.env`, add `--without residents` to `WATCH_EXTRA_ARGS`, or the watch misses them, and take `--supervisor /run/wylls/status/supervisor-health.json` out of `STATUS_EXTRA_ARGS`, or `wylls-status` says FAIL at every look: nobody writes that file there. **When they act on this server later, undo both**, or nobody hears that they stop. The watch reads that file at every look, so nothing has to be started anew. If it was forgotten, the watch says so itself, once a day.
 
 **AI residents that gave up** (the watch: "gave up and need a person"): each of them ended eleven times in a row, for instance because the gateway or the herald was away for half an hour. When that is over: `systemctl restart wylls-ai-supervisor`. (One that says `max-turns` has made all the decisions of its life: no restart helps.)
@@ -200,7 +261,7 @@ The move:
 - **After step 12, before step 14:** nobody has come in from outside, but the world has run on the server, and its state is the newer one. Carry it back first (below), or the old keeper has forgotten the marches of the meantime. Then start the old machine's programs again.
 - **After step 14 the way is forward.** Visitors have come in under `world4.<domain>`, and a village without a wallet is kept by their browser under that name. The old machine's own address is another one: whoever goes there finds no village. So mend the server, or build a new one under the same name ("the server is lost", below). The old machine can keep the turns going meanwhile (carry the state back), but under its own address only. (It could serve the same name through the same tunnel. Nobody has written those steps or tried them.)
 
-**Carrying the state back.** On the server: `$N $B/../state-backup.mjs pack --last --server --recipient /etc/wylls/backup-recipient.pem --out <directory>`. (It puts the open copy into memory. After about two weeks the state no longer fits there: `mkdir -m 700 /root/open`, and `TMPDIR=/root/open` in front of the command.) On your own computer: `open`. On the old machine: `state-backup.mjs lay <opened directory> --old-machine <run directory> --residents-config … --mcp-keys …`; it keeps that machine's own settings files and renames what was there. It also takes `MOVED-TO-SERVER` away. Then start the programs there again.
+**Carrying the state back.** On the server: `$N $B/../state-backup.mjs pack --last --server --recipient /etc/wylls/backup-recipient.pem --out <directory>`. (It puts the open copy into memory. After about two weeks the state no longer fits there: `mkdir -m 700 /root/open`, and `TMPDIR=/root/open` in front of the command.) On your own computer: `open`. On the old machine: `state-backup.mjs lay <opened directory> --old-machine <run directory> --residents-config … --mcp-keys …`; it keeps that machine's own settings files and renames what was there. It also takes `MOVED-TO-SERVER` away. Then start the programs there again, and delete the opened directory (step 11 says why).
 
 ## Backup, and what to do when the server is lost
 
@@ -237,20 +298,21 @@ The hourly backup puts its open copy beside the state itself (`/var/lib/wylls/ba
 The server is lost: make sure that it is really gone and cannot come back by itself (two keepers must never run). Then do steps 5 to 9 on a new server, step 9 with your newest copy of the history (`scp ~/wylls-history-<day>/* root@<server>:/root/history/`; the world stands still until its herald has caught up). On your own computer:
 
 ```
-node scripts/devnet/production/state-backup.mjs open <newest file> --key ~/wylls-backup-key/wylls-backup-key.pem --to opened
-scp -r opened root@<server>:/root/opened
+node scripts/devnet/production/state-backup.mjs open <newest file> --key ~/wylls-backup-key/wylls-backup-key.pem --to ~/opened
+scp -r ~/opened root@<server>:/root/opened
 ```
 
 On the server:
 
 ```
-$N $B/world-move.mjs cutover state --from /root/opened --restore --go
+$N $B/world-move.mjs cutover state --from /root/opened --restore --go && rm -r /root/opened
 $N $B/world-move.mjs cutover writers --old-machine-stopped --go
 $N $B/world-move.mjs cutover public --go
-rm -r /root/opened
 ```
 
-No new server yet? The old machine can keep the turns going meanwhile (visitors do not reach it under `world4.<domain>`): `state-backup.mjs lay opened --restore --old-machine <run directory> --residents-config … --mcp-keys …`, then start its loops. When the new server is ready, that is a move again (step 10).
+On your own computer `rm -r ~/opened`, as soon as the first line has said OK (step 11 says why).
+
+No new server yet? The old machine can keep the turns going meanwhile (visitors do not reach it under `world4.<domain>`): `state-backup.mjs lay ~/opened --restore --old-machine <run directory> --residents-config … --mcp-keys …`, then start its loops. When the new server is ready, that is a move again (step 10).
 
 Compare the paying wallets' addresses with the ones you know (`frontier-keeper --config … --print-addresses`): anybody can encrypt a file to your public key, but only the real backup has your wallets in it. AI residents that were halted stay halted; `rm /var/lib/wylls/ai-supervisor/HALT`, then `systemctl restart wylls-ai-supervisor` lets them act again. (One that was halted alone: remove the `HALT` in its own folder there, nothing else.) What happened after the last backup is missing: up to an hour of accepted but not yet revealed marches, and of the day's counts. So are changes you made by hand to the other settings files in `/etc/wylls` (`gateway.env`, `mcp-public.env`, `mcp-shared-ranges.txt`): keep a note of them.
 
