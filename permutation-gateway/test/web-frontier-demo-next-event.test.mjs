@@ -19,8 +19,8 @@ import * as GP from '../demo/goal-playtest.mjs';
 import { oneMatch } from '../../scripts/playtest/lib/styles.mjs';
 import { createClock, createRecorder, readSave, replay } from '../demo/src/save.mjs';
 import { warHash, warRecord } from '../demo/src/warhash.mjs';
-import { ON_STEP, OPEN_DO, buttonHtml, nextSteps } from '../demo/src/nextbtn.mjs';
-import { EVENT_TEXT, MOST_TURNS, WHY, aheadOf, createHush, createRun, lookOf, mayGoOn, restOf, sayWhy, whyStop } from '../demo/src/nextevent.mjs';
+import { ON_STEP, OPEN_DO, buttonHtml, nextSteps, startNextButton } from '../demo/src/nextbtn.mjs';
+import { EVENT_TEXT, MOST_TURNS, WHY, aheadOf, createHush, createRun, lookOf, mayGoOn, mayRun, restOf, sayWhy, skipPlace, whyStop } from '../demo/src/nextevent.mjs';
 
 const X = { GP, PE, pactworld, mapchanges }, T0 = 1_000_000, TURN = 12_000;
 const text = x => JSON.stringify(x, (k, v) => (typeof v === 'bigint' ? `${v}n` : v));
@@ -212,7 +212,11 @@ test('it is offered with nothing to order, in a match under way, alone, with the
   const g = { posted: 3, result: null }, demo = { skip() {} }, wait = { kind: 'watch' };
   assert.equal(mayGoOn({ g, first: wait, demo }), true);
   for (const [why, x] of Object.entries({ 'something to order': { first: { kind: 'village' } }, 'no list yet': { first: null }, 'a room': { demo: { skip() {}, online: { seat: 1 } } }, 'no clock to move (World 3 and 4)': { demo: null }, 'before the first village': { g: { posted: null, result: null } },
-    'the match is over': { g: { posted: 3, result: { bell: 60 } } }, 'the clock stands': { paused: true }, 'a seat lent to an outside AI': { orders: [{ name: 'Seat:hold', ok: true }] } })) assert.equal(mayGoOn({ g, first: wait, demo, ...x }), false, why);
+    'the match is over': { g: { posted: 3, result: { bell: 60 } } }, 'the clock stands': { paused: true }, 'a seat lent to an outside AI': { orders: [{ name: 'Seat:hold', ok: true }] } })) {
+    assert.equal(mayGoOn({ g, first: wait, demo, ...x }), false, why);
+    // (the "»" at the turn dial: the same, but for what stands on the golden button)
+    assert.equal(mayRun({ g, demo, ...x }), 'first' in x, why);
+  }
   assert.equal(mayGoOn({ g, first: wait, demo, orders: [{ name: 'Seat:hold', ok: false }] }), true, 'a seat that was refused is not lent');
   // (every wait of the button's own list, in a real world)
   const steps = nextSteps(base.g, { joined: true, items: [], paths: [], secsLeft: 7 });
@@ -233,6 +237,95 @@ test('the golden button has it as a face of its own, and in its list; the module
   assert.doesNotMatch(src, /fetch\(|\/gw\/|\/coop\/|\.relay\(|\.order\(|\.post\(|testPlay|localStorage/);
 });
 
+test('the "»" at the turn dial: beside it on a wide screen, under the top bar on a phone, never on the house key', () => {
+  assert.deepEqual(skipPlace(768, { left: 1282, top: 8, bottom: 52 }, 81, 36), { left: 775, top: 12 });
+  assert.deepEqual(skipPlace(279, { left: 283, top: 6, bottom: 50 }, 44, 44), { left: 286, top: 60 });   // (390 px wide; the house key begins at 338)
+  assert.deepEqual(skipPlace(209, { left: 213, top: 6, bottom: 50 }, 44, 44), { left: 216, top: 60 });   // (320 px wide: 268)
+  assert.deepEqual(skipPlace(470, null, 81, 36), { left: 477, top: 12 });
+});
+
+test('begun there, past suggestions the player leaves alone: they stop nothing, a new one does', async () => {
+  const stand = [{ id: 'guide:ob-go', kind: 'guide' }, { id: 'item:build', kind: 'village' }, { id: 'wait:march', kind: 'watch', turns: 2 }];
+  const p = page({ list: t => (t % 2 ? stand.slice(1) : stand) }), x = await p.run.go();
+  assert.deepEqual([kinds(x), x.turns], [['most'], MOST_TURNS]); assert.deepEqual(p.log.drawn[0], [true, MOST_TURNS], 'and no wait of the list cuts it short');
+  // (one that was gone when it was pressed, and comes back: gone past before, or not)
+  const back = () => page({ list: t => (t < 12 ? stand.slice(1) : stand) }), old = await back().run.go(new Set(['guide:ob-go'])), fresh = await back().run.go();
+  assert.deepEqual([old.turns, kinds(fresh), fresh.turns], [MOST_TURNS, ['step'], 2]);
+  const q = page({ list: t => (t < 13 ? stand : [{ id: 'offer:5', kind: 'urgent', sub: 'offer' }, ...stand]) }), y = await q.run.go();
+  assert.deepEqual([kinds(y), y.turns], [['step'], 3]);
+});
+
+/**
+ * startNextButton on a stand-in page of a phone's size, with a real world just begun (nation 2). `at`: what the page shows — `says` its own suggestion, `over` what
+ * lies over the map at the "»", `card` a card over the golden button, `room`, `result` the result's screen, `dial` the turn dial. `down(on)`: a finger on it; `press(on)`: down, and the click once a run it stopped is
+ * over; `turns(n)`, `rest()`: until so many turns have passed, until no run is on. The page's time is made up: nothing is waited for.
+ */
+async function onPage() {
+  let wall = 5_000_000, time = 5_000_000, begun = null;
+  const live = await fresh(7300, () => wall), at = { says: 'Open the build list', over: null, card: false, room: null, result: false, dial: true }, byId = new Map(), down = [], every = [], had = {};
+  live.seen(); wall += 4_000; live.clock(); assert.ok(live.testPlay.join(2, GP.PAGE_HOMES[2]).ok);
+  const FS = { citizen: { faction: 2 }, holdings: [{ p: 0, q: 0, tile: 1 }], marches: [], activeHolding: 0, compose: null, chain: { seen: () => live.turn() * 600 + 1 }, clock: { genesisTs: 0 } };
+  const make = (own = {}) => { const heard = {}, e = { hidden: false, style: {}, dataset: {}, title: '', innerHTML: '', textContent: '', offsetWidth: 44, offsetHeight: 44, offsetLeft: 0, offsetParent: null, classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+    setAttribute() {}, addEventListener: (k, f) => { (heard[k] ??= []).push(f); }, focus() {}, remove() {}, appendChild: x => { if (x.id) byId.set(x.id, x); }, contains: x => x === e, closest: () => null, querySelector: () => null,
+    getClientRects: () => (e.hidden ? [] : [1]), getBoundingClientRect: () => ({ left: 150, right: 370, top: 500, bottom: 544, width: 220, height: 44 }),
+    click: () => { if (e.dataset.act === 'state-reread') FS.holdings = [...FS.holdings]; else for (const f of heard.click ?? []) f({ target: e, isTrusted: true, preventDefault() {}, stopPropagation() {} }); }, ...own }; return e; };
+  const parts = { '#bell-pill': make({ offsetWidth: 90, offsetLeft: 189 }), '#topbar .strip-r': make({ getBoundingClientRect: () => ({ left: 283, right: 384, top: 6, bottom: 50, width: 101, height: 44 }) }) };
+  const doc = { hidden: false, hasFocus: () => true, head: make(), body: make(), createElement: () => make(), getElementById: () => null, querySelectorAll: () => [], addEventListener: (k, f) => { if (k === 'pointerdown') down.push(f); },
+    querySelector: s => (s === '#bell-pill' && !at.dial ? null : parts[s]) ?? (s === '#demo-result' && at.result ? make() : null) ?? (s === '#attn-pill' && at.says ? make({ dataset: { key: at.says, next: 'guide', act: 'ob-go' }, querySelector: () => ({ textContent: at.says }) }) : null),
+    elementFromPoint: () => (at.card ? { closest: s => (s === '#hand-pop' ? {} : null) } : null), elementsFromPoint: () => [byId.get('nb-skip'), at.over ?? { id: 'frontier-map' }],
+    defaultView: { innerWidth: 390, innerHeight: 844, addEventListener() {}, getComputedStyle: () => ({ translate: 'none' }) } };
+  const put = (k, v) => { had[k] = globalThis[k]; globalThis[k] = v; }, now = Date.now;
+  put('setInterval', (f, ms) => { every.push([f, ms]); return 0; }); put('setTimeout', (f, ms = 0) => { setImmediate(() => { time += ms; wall += ms; f(); }); return 0; }); Date.now = () => time;
+  put('__wyllsDemo', { world: async () => live, skip: ms => { wall += ms; live.clock(); }, get online() { return at.room; }, save: () => ({ key: 'k' }), inputs: () => [] }); put('__wyllsNext', undefined);
+  const beat = () => new Promise(r => setImmediate(r)), T = () => live.turn() - live.goal().posted;
+  let hooks;
+  const self = { at, FS, live, T, golden: () => byId.get('war-next'), skip: () => byId.get('nb-skip'), said: () => byId.get('nb-said'), on: () => hooks.on(), hooks: () => hooks,
+    async look() { await hooks.poll(); every.find(x => x[1] === 250)[0](); await beat(); return !byId.get('nb-skip').hidden; },
+    down: on => { for (const f of down) f({ isTrusted: true, target: on }); }, async rest() { for (let k = 0; k < 2_000 && hooks.on().going; k++) await beat(); assert.equal(hooks.on().going, false, 'the run is over'); return T(); },
+    async press(on) { self.down(on); await self.rest(); on.click(); begun = T(); return hooks.on().going; }, async turns(n) { for (let k = 0; k < 2_000 && hooks.on().going && T() < begun + n; k++) await beat(); assert.equal(T(), begun + n); },
+    done() { Date.now = now; for (const [k, v] of Object.entries(had)) if (v === undefined) delete globalThis[k]; else globalThis[k] = v; } };
+  hooks = startNextButton(doc, { lang: () => 'ja', FS, items: () => [] });
+  for (let k = 0; k < 40 && !Number.isInteger(live.goal().posted); k++) { wall += 1_000; live.clock(); } assert.equal(T(), 0);
+  await self.look();
+  return self;
+}
+
+test('in the page: the "»" stands there whatever the golden button suggests; not in a room, under a card or a notice, nor while a march is being written', async () => {
+  const p = await onPage();
+  try {
+    assert.deepEqual([p.golden().dataset.nbKind, p.on().offered, p.on().beside], ['guide', false, true]);
+    assert.match(p.skip().innerHTML, />早送り</); assert.equal(p.skip().title, '早送り：次の出来事まで進む'); assert.deepEqual([p.skip().style.left, p.skip().style.top], ['286px', '60px']);
+    for (const [why, on, off] of [['a room', () => { p.at.room = {}; }, () => { p.at.room = null; }], ['a notice lies there', () => { p.at.over = { id: 'war-news' }; }, () => { p.at.over = null; }],
+      ['a march is being written', () => { p.FS.compose = { host: { id: 7 } }; }, () => { p.FS.compose = null; }],
+      ['the result is told', () => { p.at.result = true; }, () => { p.at.result = false; }], ['no dial (a page that hides it)', () => { p.at.dial = false; }, () => { p.at.dial = true; }]]) { on(); assert.equal(await p.look(), false, why); off(); assert.equal(await p.look(), true, `${why}: no more`); }
+  } finally { p.done(); }
+});
+
+test('in the page: a press begins it, the next one ends it on the turn it has reached and begins nothing; so does a press elsewhere; the line says why it stopped', async () => {
+  const p = await onPage(), { live } = p, orders = live.orders.length;
+  try {
+    assert.equal(await p.press(p.skip()), true); assert.match(p.skip().innerHTML, />止める</); assert.equal(p.skip().title, '止める：進めています（あと6ターン）'); assert.equal(p.said().textContent, '押すと止まります');
+    await p.turns(2); assert.equal(await p.press(p.skip()), false, 'the second press'); assert.equal(p.T(), 2); assert.equal(p.said().textContent, '', 'stopped by hand: no line'); assert.match(p.skip().innerHTML, />早送り</);
+    assert.equal(await p.press(p.skip()), true); await p.turns(1); p.down({}); assert.equal(await p.rest(), 3, 'a press elsewhere'); assert.equal(await p.press(p.skip()), true, 'and the one after it begins again');
+    // (behind a card the golden button is gone: the line then stands under the "»")
+    p.at.card = true; await p.rest(); await p.look();
+    assert.equal(p.golden().hidden, true); assert.equal(p.said().textContent, '6ターン後：変わったことはありません'); assert.equal(p.said().style.maxWidth, '200px'); assert.equal(p.T(), 9);
+    assert.equal(live.orders.length, orders, 'no order was given');
+  } finally { p.done(); }
+});
+
+test('in the page: a suggestion the player went past stops no later run when it comes back, until they have pressed it', async () => {
+  const p = await onPage();
+  try {
+    assert.equal(await p.press(p.skip()), true); await p.turns(1); p.down({}); await p.rest();
+    p.at.says = null; await p.look(); assert.ok(!p.hooks().steps().some(s => s.kind === 'guide'));
+    assert.equal(await p.press(p.skip()), true); await p.turns(1); p.at.says = 'Open the build list'; await p.turns(3); p.down({}); await p.rest();
+    await p.look(); const i = p.hooks().steps().findIndex(s => s.kind === 'guide'); assert.ok(i >= 0); p.hooks().press(i);
+    p.at.says = null; await p.look(); assert.equal(await p.press(p.skip()), true); await p.turns(1); p.at.says = 'Open the build list'; await p.rest();
+    assert.deepEqual(kinds(p.on().said), ['step']); assert.equal(p.said().textContent, '1ターン後：次にやることができました', 'seen on the turn on which it is there again');
+  } finally { p.done(); }
+});
+
 // ------------------------------------------------------------------ words
 test('every stop has its line in both languages, with the turns that passed; no word the page does not use', () => {
   const EN = /\bbell \d|\bsecret|beacon|\bsettle[ds]?\b|settlement|\bseed\b|site ticket|keeper|lamport/i, JA = /第[\d,]+鐘|秘密|ビーコン|精算|乱数|入植希望|キーパー|ランポート|区画|M1/;
@@ -250,6 +343,7 @@ test('every stop has its line in both languages, with the turns that passed; no 
   assert.equal(sayWhy([{ kind: 'inbound', nation: 1 }, { kind: 'built' }], 2, 'en', { name }), '2 turns later: Borealis marches on your castle (+1)');
   assert.equal(sayWhy([{ kind: 'arrived' }, { kind: 'step' }], 1, 'en'), '1 turn later: your host has arrived', 'what the button itself says is not one more');
   assert.equal(sayWhy([], 3, 'ja'), '');
+  assert.deepEqual([EVENT_TEXT.ja.skip, EVENT_TEXT.ja.halt, EVENT_TEXT.en.skip, EVENT_TEXT.en.halt], ['早送り', '止める', 'Skip', 'Stop']);
   for (const l of ['en', 'ja']) for (const what of ['road', 'march', 'build', 'train', 'guard']) for (const k of [1, 4]) assert.doesNotMatch(EVENT_TEXT[l].wait(what, k), /undefined|NaN|1 turns|4 turn\b/, `${l} ${what}`);
 });
 

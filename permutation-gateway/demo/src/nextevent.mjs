@@ -5,6 +5,9 @@
 // one after the other, about a second each, until something happens that the player would want to see (whyStop), at most
 // MOST_TURNS of them. A second press, or a press anywhere else, stops it on the turn it has reached.
 //
+// AND AT THE TURN DIAL, a small "»" at all times of a match: a player who does not go by the suggestions always has one standing on
+// the golden button, so that button never offered it to them (a newcomer's match, 2026-12-30: on 0 of 67 turns, 39 of them quiet).
+//
 // ONLY THE CLOCK IS MOVED (`__wyllsDemo.skip`: the save's own clock, so a reload goes on from there). The world runs every
 // step that is due, in its order (screens/liveworld.mjs settle), so a turn passed over is a turn played: with the same orders
 // the match ends exactly as if the player had waited (web-frontier-demo-next-event.test.mjs). No order is sent from here.
@@ -38,7 +41,7 @@ export const WHY = Object.freeze(['result', 'betrayed', 'castle', 'inbound', 'in
 /** The words, English and Japanese. `n`: a nation's name. */
 export const EVENT_TEXT = {
   en: {
-    go: 'Skip to the next event', going: k => `Moving on (${k} turn${k === 1 ? '' : 's'} left)`, press: 'press to stop',
+    go: 'Skip to the next event', skip: 'Skip', halt: 'Stop', going: k => `Moving on (${k} turn${k === 1 ? '' : 's'} left)`, press: 'press to stop',
     wait: (what, k) => `${{ road: 'Arrival', march: 'Next march', build: 'Next build', train: 'Training', guard: 'Guard it' }[what]} ${what === 'guard' ? 'for' : 'in'} ${k} turn${k === 1 ? '' : 's'}`,
     passed: k => `${k} turn${k === 1 ? '' : 's'} later`, more: k => ` (+${k})`,
     betrayed: x => `${x.n} betrayed you`,
@@ -52,7 +55,7 @@ export const EVENT_TEXT = {
     step: () => 'there is something to do', most: () => 'nothing new',
   },
   ja: {
-    go: '次の出来事まで進む', going: k => `進めています（あと${k}ターン）`, press: '押すと止まります',
+    go: '次の出来事まで進む', skip: '早送り', halt: '止める', going: k => `進めています（あと${k}ターン）`, press: '押すと止まります',
     wait: (what, k) => (what === 'guard' ? `城を守る：あと${k}ターン` : `${{ road: '到着', march: '進軍', build: '建設', train: '訓練' }[what]}まであと${k}ターン`),
     passed: k => `${k}ターン後`, more: k => `（ほか${k}）`,
     betrayed: x => `${x.n}が裏切りました`,
@@ -76,12 +79,17 @@ export function lookOf(live) {
 /** The real ms from this look to the next turn, once what happens at its start has happened. Pure. */
 export const restOf = s => Math.ceil(((600 - Math.min(600, Math.max(0, s.into)) + LANDS_AT) / 600) * s.turnSecs * 1000);
 
+/** Whether the turns may be passed at all (pure): a match under way, alone, its clock running. `demo`: `__wyllsDemo`; `orders`: the world's log of orders. */
+export const mayRun = ({ g, demo, orders = [], paused = false }) => typeof demo?.skip === 'function' && !demo.online && !paused
+  && int(g?.posted) && !g.result && !orders.some(o => o?.name === 'Seat:hold' && o.ok);
+/** … and whether the golden button offers it (pure): there is nothing to order, its first step `first` (nextbtn.mjs nextSteps) is a wait. */
+export const mayGoOn = ({ first, ...x }) => first?.kind === 'watch' && mayRun(x);
+
 /**
- * Whether the button offers it (pure): a match under way, alone, its clock running, and nothing to order — the button's first step
- * `first` (nextbtn.mjs nextSteps) is a wait. `demo`: `__wyllsDemo`; `orders`: the world's log of orders.
+ * Where the "»" at the turn dial stands (pure), a `w × h` box: right of the dial, on a line with the top bar's right-hand plaque where there is room between
+ * the two, else under that plaque (a phone: beside the map's house key). `edge`: the dial's right edge; `bar`: the plaque's client rectangle. → `{left, top}`.
  */
-export const mayGoOn = ({ g, first, demo, orders = [], paused = false }) => typeof demo?.skip === 'function' && !demo.online && !paused
-  && int(g?.posted) && !g.result && first?.kind === 'watch' && !orders.some(o => o?.name === 'Seat:hold' && o.ok);
+export const skipPlace = (edge, bar, w, h) => ({ left: Math.round(edge + 7), top: Math.round(!bar || bar.left - edge >= w + 14 ? ((bar?.top ?? 8) + (bar?.bottom ?? 52) - h) / 2 : bar.bottom + 10) });
 
 /** The nations and the ways in which the record says "one step from winning" (warvisuals.mjs threatRows), without those that come too late. */
 const checks = g => { try { return threatRows(g).filter(r => r.level === 'check' && int(r.nation) && !r.late).map(r => ({ nation: r.nation, path: r.path })); } catch { return []; } };
@@ -176,7 +184,8 @@ export function createHush(audio = () => globalThis.__fxAudio) {
  *   seen(turn, held)  whether the page has read this turn since `held` (what `hold()` gave before the jump)
  *   changed()  draws the button                   hidden()  whether the page is in the back
  *   sleep(ms), now()   the page's own time
- * → `{go(most?), stop(), get going, get left, get said}`. `said`: `{why, turns, at}` of the last run, until `forget()`.
+ * → `{go(past?), stop(), get going, get left, get said}`. `past`: ids of suggestions the player has gone past before, which stop nothing when they come
+ * back. `said`: `{why, turns, at}` of the last run, until `forget()`.
  */
 export function createRun({ demo, world, steps, poll, wake = () => {}, hold = () => null, seen = () => true, changed = () => {}, hidden = () => false, sleep = ms => new Promise(r => setTimeout(r, ms)), now = () => Date.now() }) {
   let run = null, said = null;
@@ -184,10 +193,10 @@ export function createRun({ demo, world, steps, poll, wake = () => {}, hold = ()
   const left = () => { const most = run.most - run.turns, w = steps()[0]; return Math.max(1, w?.kind === 'watch' && int(w.turns) && w.turns > 0 ? Math.min(most, w.turns) : most); };
   /** Waits until `ok()`, the run is stopped, or `ms` have passed. → whether it is `ok()`. */
   async function until(ok, ms) { const from = now(); while (!ok()) { if (run.stop || hidden() || now() - from >= ms) return false; await sleep(50); } return true; }
-  async function go(most = MOST_TURNS) {
+  async function go(past = []) {
     if (run) return null;
+    const most = MOST_TURNS, known = new Set([...past, ...steps().map(s => s.id)]);
     run = { most, turns: 0, stop: false }; said = null;
-    const known = new Set(steps().map(s => s.id));
     let why = [];
     changed();
     try {

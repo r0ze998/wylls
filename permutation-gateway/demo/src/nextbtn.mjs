@@ -48,7 +48,7 @@ import { threatRows, lateToWin } from './warvisuals.mjs';
 import { outOfReach } from '../../screens/demowar.mjs';
 import { pinOf } from './guesspin.mjs';
 import { pathFxChunk } from './pathfx-load.mjs';
-import { createHush, createRun, mayGoOn, sayWhy, aheadOf, EVENT_TEXT, SAID_MS } from './nextevent.mjs';
+import { createHush, createRun, mayGoOn, mayRun, sayWhy, skipPlace, aheadOf, EVENT_TEXT, SAID_MS } from './nextevent.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const int = Number.isInteger;
@@ -499,6 +499,16 @@ const CSS = `
 #war-next .nb-two{display:flex;flex-direction:column;gap:1px;min-width:0}
 #war-next .nb-s{font-weight:600;font-size:12px;line-height:1.25;opacity:.88;text-wrap:balance;word-break:auto-phrase;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 #war-next .nb-short{display:none}
+/* … and at the turn dial, small, at all times of a match (nextevent.mjs): for a player who leaves the suggestions alone */
+#nb-skip{position:fixed;z-index:24;box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 13px 0 10px;border-radius:18px;border:1px solid #c9a24a;background:#163a33;color:#f3ead2;font:700 13px/1.1 var(--ui,system-ui);white-space:nowrap;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.35);touch-action:manipulation;-webkit-user-select:none;user-select:none}
+#nb-skip[hidden]{display:none}
+#nb-skip:hover{background:#1c4a41}
+#nb-skip:focus-visible{outline:3px solid #f0d48a;outline-offset:2px}
+#nb-skip i{font-style:normal;font-size:17px;line-height:.9;color:#e7c66b}
+#nb-skip[data-on]{background:#c9a24a;color:#1c1408}
+#nb-skip[data-on] i{font-size:12px;color:inherit}
+@media (pointer:coarse){#nb-skip{height:44px;border-radius:22px}}
+@media (max-width:700px){#nb-skip{flex-direction:column;gap:2px;width:44px;height:44px;padding:0;border-radius:10px;font-size:11px}}
 /* … and beside it one line, gone by itself: how to stop it, then why it stopped. Never over the button's own words, and no height more: a phone's notices stand right above */
 #nb-said{position:fixed;z-index:24;box-sizing:border-box;margin:0;padding:7px 11px;border-radius:10px;background:rgba(12,30,27,.95);color:#f3ead2;font:600 12px/1.3 var(--ui,system-ui);text-align:center;text-wrap:balance;word-break:auto-phrase;overflow-wrap:anywhere;box-shadow:0 4px 14px rgba(0,0,0,.35);pointer-events:none}
 #nb-said:empty{width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%)}
@@ -625,6 +635,7 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
       if (over && !btn.contains(over) && over.closest?.('#hand-pop')) away = true;
     }
     if (away) btn.hidden = true;
+    placeSkip(L());
     tell(L());
     if (list) placeList();
   }
@@ -643,7 +654,7 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
 
   // ------------------------------------------------------------------ on to the next event (nextevent.mjs): the clock alone, no order
   const demo = () => globalThis.__wyllsDemo ?? null;
-  const offered = () => mayGoOn({ g, first: steps[0] ?? null, demo: demo(), orders: world?.orders, paused: !!summaryNow?.paused });
+  const here = () => ({ g, demo: demo(), orders: world?.orders, paused: !!summaryNow?.paused }), offered = () => mayGoOn({ first: steps[0] ?? null, ...here() });
   /** Why the last run stopped, while its line stands. */
   const saidNow = () => { const x = onward.said; if (x && Date.now() - x.at > SAID_MS) onward.forget(); return onward.said; };
   /** The button's face in language `l` when it is not the step's own (buttonHtml): `{on: 'going' | 'offer', mark, main, sub, short}`. */
@@ -652,14 +663,36 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
     if (onward.going) return { on: 'going', mark: '■', main: t.going(onward.left) };
     return offered() ? { on: 'offer', mark: '»', main: t.go, sub: s.label[l] ?? s.label.en, short: what && int(s.turns) ? t.wait(what, s.turns) : null } : {};
   }
-  /** The line beside the button: how to stop a run, then why it stopped. */
+  /** The "»" at the turn dial: not while a march is being written, nor where a card or a notice lies; what it would cover is asked of the page itself. */
+  function placeSkip(l) {
+    const dial = q('#bell-pill'), bar = q('#topbar .strip-r'), on = onward.going, t = EVENT_TEXT[l];
+    skip.hidden = !(on || (mayRun(here()) && !FS()?.compose)) || !shown(dial) || shown(q('#demo-result'));
+    if (skip.hidden) return;
+    const word = on ? t.halt : t.skip, name = `${word}${l === 'ja' ? '：' : ': '}${on ? t.going(onward.left) : t.go}`;
+    if (skip.title !== name) {
+      skip.innerHTML = `<i aria-hidden="true">${on ? '■' : '»'}</i><span>${esc(word)}</span>`;
+      skip.title = name; skip.setAttribute('aria-label', name);
+      if (on) skip.dataset.on = ''; else delete skip.dataset.on;
+    }
+    // (the dial swings like a bell as a turn begins: its place in the layout, which stands still. On a wide screen it is moved left by half its width — frontier.css .dial)
+    let edge = dial.offsetWidth / (win.getComputedStyle(dial).translate.startsWith('-50%') ? 2 : 1);
+    for (let e = dial; e; e = e.offsetParent) edge += e.offsetLeft;
+    const at = skipPlace(edge, shown(bar) ? bar.getBoundingClientRect() : null, skip.offsetWidth, skip.offsetHeight);
+    skip.style.left = `${at.left}px`; skip.style.top = `${at.top}px`;
+    const r = skip.getBoundingClientRect();
+    const free = (x, y) => doc.elementsFromPoint(r.left + x, r.top + y).find(e => !skip.contains(e))?.id === 'frontier-map';
+    skip.hidden = r.right > win.innerWidth - 4 || ![[2, 2], [r.width - 2, 2], [r.width / 2, r.height / 2], [2, r.height - 2], [r.width - 2, r.height - 2]].every(p => free(...p));
+  }
+  /** The line beside the button (under the "»" where the button has no room): how to stop a run, then why it stopped. */
   function tell(l) {
-    const x = saidNow(), t = onward.going ? EVENT_TEXT[l].press : x ? sayWhy(x.why, x.turns, l, { name }) : '', b = t && !btn.hidden ? btn.getBoundingClientRect() : null;
+    const x = saidNow(), t = onward.going ? EVENT_TEXT[l].press : x ? sayWhy(x.why, x.turns, l, { name }) : '', from = !btn.hidden ? btn : !skip.hidden ? skip : null, b = t && from ? from.getBoundingClientRect() : null;
     const say = b?.width ? t : '';
     if (spoken.textContent !== say) spoken.textContent = say;
     if (!say) return;
+    const w = win.innerWidth;
+    if (from === skip) { spoken.style.maxWidth = '200px'; spoken.style.right = `${Math.max(8, Math.round(w - b.left - 200))}px`; spoken.style.bottom = `${Math.round(win.innerHeight - b.bottom - 6 - spoken.offsetHeight)}px`; return; }
     // (to its left, as high as it; with no room there, over it)
-    const w = win.innerWidth, room = b.left - 14, beside = room >= 130;
+    const room = b.left - 14, beside = room >= 130;
     spoken.style.maxWidth = `${Math.min(320, beside ? room : w - 16)}px`;
     spoken.style.right = `${Math.round(beside ? w - b.left + 6 : w - b.right)}px`;
     spoken.style.bottom = `${Math.round(win.innerHeight - (beside ? (b.top + b.bottom + spoken.offsetHeight) / 2 : b.top - 6))}px`;
@@ -668,6 +701,9 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   const spoken = doc.createElement('p');
   spoken.id = 'nb-said'; spoken.setAttribute('role', 'status');
   doc.body.appendChild(spoken);
+  const skip = doc.createElement('button');
+  skip.type = 'button'; skip.id = 'nb-skip'; skip.hidden = true;
+  doc.body.appendChild(skip);
   const onward = createRun({
     demo, world: () => demo().world(), steps: () => steps, poll, hidden: () => doc.hidden,
     // (the page's own "read again", reads only: the village's and the season's, which tells the page the turn)
@@ -676,16 +712,16 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
     seen: (turn, was) => { const fs = FS(), t = fs?.chain?.seen?.(), t0 = fs?.clock?.genesisTs; return fs?.holdings !== was && Number.isFinite(t) && Number.isFinite(t0) && Math.floor((t - t0) / BELL_WORLD_SECS) >= turn; },
     changed: () => { hush(onward.going); render(); },
   });
-  // (a person's press, wherever it is, stops it on the turn it has reached; one on the button does nothing else)
+  // (a person's press, wherever it is, stops it on the turn it has reached; one on the button, or on the "»", does nothing else)
   let stopped = false;
-  for (const ev of ['pointerdown', 'keydown']) doc.addEventListener(ev, e => { if (e.isTrusted && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) stopped = onward.stop() && btn.contains(e.target); }, true);
+  for (const ev of ['pointerdown', 'keydown']) doc.addEventListener(ev, e => { if (e.isTrusted && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) stopped = onward.stop() && (btn.contains(e.target) || skip.contains(e.target)); }, true);
 
   function render() {
     const l = L(), resultUp = shown(q('#demo-result'));
     const s = steps[0];
     // (never over the result screen: while it stands, the button waits behind it; nor back from behind a card with the words of the order just given)
     btn.hidden = !s || resultUp || (btn.hidden && held < HELD_LOOKS && unread());
-    if (!s) { tell(l); return; }
+    if (!s) { placeSkip(l); tell(l); return; }
     if (guidePassed !== (btn.dataset.nbGuide === 'passed')) { if (guidePassed) btn.dataset.nbGuide = 'passed'; else delete btn.dataset.nbGuide; }
     const f = faceOf(l), k = moreOf(steps), next = `${l}|${k}|${f.on}|${buttonHtml(steps, l, f)}`;
     if (next !== key) {
@@ -811,6 +847,7 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
     closeList(false); onward.forget();
     const o = s.open ?? {};
     if (o.do === 'on') { onward.go(); return; }   // (no order, no card: what lies open stays open)
+    past.delete(s.id);
     asked = { id: s.id, orders: ordersNow };
     putAway(s);
     if (s.target?.camera && o.do !== 'attn') fly(s.target.camera);
@@ -898,6 +935,14 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
     if (stopped || onward.stop()) { stopped = false; return; }
     run(offered() ? ON_STEP : steps[0]);
   });
+  // (what stands on the list then, the player leaves alone: it stops no later run of this kind either, until it is pressed)
+  const past = new Set();
+  skip.addEventListener('click', e => {
+    e.preventDefault();
+    if (stopped || onward.stop()) { stopped = false; return; }
+    for (const s of steps) past.add(s.id);
+    onward.go(past);
+  });
   btn.addEventListener('contextmenu', e => { e.preventDefault(); if (!longDone) openList(); });
   btn.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
@@ -952,7 +997,7 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   for (const ev of ['focus', 'pageshow']) win.addEventListener(ev, catchUp);
   doc.addEventListener('visibilitychange', catchUp);
 
-  const hooks = { steps: () => steps.map(s => ({ ...s })), press: i => run(steps[i ?? 0]), poll, list: () => openList(), on: () => ({ offered: offered(), going: onward.going, left: onward.left, said: onward.said }) };
+  const hooks = { steps: () => steps.map(s => ({ ...s })), press: i => run(steps[i ?? 0]), poll, list: () => openList(), on: () => ({ offered: offered(), beside: !skip.hidden, going: onward.going, left: onward.left, said: onward.said }) };
   globalThis.__wyllsNext = hooks;
   setInterval(poll, 1000);
   poll();
