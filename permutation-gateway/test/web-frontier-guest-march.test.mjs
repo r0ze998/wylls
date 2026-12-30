@@ -574,7 +574,7 @@ function armyStory() {
   function open(sender = w.make(), guest = true, more = { src: '', names: () => ({}) }) {
     const lane = { guest, book: { flush: async () => {} }, sender };
     const p = page(w, undefined, kit, undefined, {
-      src: ['function guestMarchHeld() {', 'async function marchBlocked(', 'function guestLookTold(', 'async function guestMarchLook(', 'async function ownMarchLook(', 'function ownMarchesTold(', 'function orderOf(', 'function orderAnswered(', 'function orderUnconfirmed('].map(f => cut(f)).join('') + cut('const ownMarches = ', ';\n')
+      src: ['function guestMarchHeld() {', 'async function marchBlocked(', 'function guestLookTold(', 'async function guestMarchLook(', 'const OWN_ASK_EVERY_MS = ', 'function ownMarchesTold(', 'function orderOf(', 'function orderAnswered(', 'function orderUnconfirmed('].map(f => cut(f)).join('') + cut('const ownMarches = ', ';\n')
         + `function list(holding, b) { const store = guestStore, key = 'guest', revealed = [], forming = [];\n${LIST}}\n${more.src}`,
       names: FS => ({ devnetMarchSenderNow: async () => lane, devnetMarchSender: lane, guestStore: w.storage, nowBell: () => at.turn, composerArrival, composerMarch, sendMarch, sealMarch: async ({ plain, arriveBell }) => { const seal = hex(F.seal); seal[seal.length - 1] = arriveBell; const commit = sha(Buffer.from(plain)), ctHash = sha(Buffer.from(seal));
         return { ok: true, commit: Uint8Array.from(commit), salt: new Uint8Array(32), seal, ctHash: Uint8Array.from(ctHash), sealRoot: Uint8Array.from(sha(commit, ctHash)), round: arriveBell }; },
@@ -663,11 +663,11 @@ test('the page, a wallet of the player\'s own: a march that went out and is not 
 /**
  * The own-wallet sender as controller.mjs builds it (`devnetMarchSenderNow`), with the page's own answer for a march its gateway never heard of (`lostOrder`; fagain-text.mjs), over a gateway and a chain of a few numbers.
  * `net.takes`: whether the next Depart arrives there, `net.leaves`: whether the world takes it then, so that the player's record shows it. Of one that did not it answers 404, as the real one does; `net.old`: of every one. `pass(n)`: n blocks later, the world's record as new as the chain. Kept on the
- * device: the book. The wallet's signature is a stand-in: no key.
+ * device: the book. The wallet's signature is a stand-in: no key. `net.ms`: the page's clock for the questions it asks by itself (before 0 none is due), `net.hidden`: another tab is in front, `net.soon`: the readings it wants before its next one, `net.silent`: an answer that is waited for.
  */
 function ownWallet(s, lane = devnetMarchLane(SEASON_ID)) {
-  const net = { height: 1_000, slot: 5_000, folded: 5_000, takes: false, old: false, heard: {}, tx: () => ({ ok: true, state: 'unknown' }), transits: [], asked: [], signed: [], fails: null, leaves: false, cancelled: [], meanwhile: null };
-  const fetch = async (url, init) => { const what = new URL(url).pathname.split('/').at(-1), body = JSON.parse(init.body), reply = (status, x) => ({ ok: status === 200, status, headers: { get: () => null }, text: async () => JSON.stringify(x) }); net.asked.push(what);
+  const net = { height: 1_000, slot: 5_000, folded: 5_000, takes: false, old: false, heard: {}, tx: () => ({ ok: true, state: 'unknown' }), transits: [], asked: [], signed: [], fails: null, leaves: false, cancelled: [], meanwhile: null, ms: -1, hidden: false, soon: [], silent: null };
+  const fetch = async (url, init) => { const what = new URL(url).pathname.split('/').at(-1), body = JSON.parse(init.body), reply = (status, x) => ({ ok: status === 200, status, headers: { get: () => null }, text: async () => JSON.stringify(x) }); net.asked.push(what); await net.silent;
     if (net.fails === what) throw new Error('the line broke');
     if (what === 'context') return reply(200, { wallet: WALLET, blockhash: { hash: DEPART.blockhash, last_valid_block_height: String(net.height + 150), context_slot: String(net.slot) } });
     if (what === 'status') return net.heard[body.signature] && !net.old ? reply(200, { signature: body.signature, status: net.heard[body.signature], ...(net.heard[body.signature] === 'failed' ? { err: { InstructionError: [2, { Custom: 26 }] } } : {}) }) : reply(404, { code: 'LocalMarchUnknownSignature' });
@@ -684,7 +684,8 @@ function ownWallet(s, lane = devnetMarchLane(SEASON_ID)) {
   const words = new Function('L', `${/\nconst localMarchUnconfirmedText = [^\n]+\n/.exec(CTL)[0]}return localMarchUnconfirmedText;`)((x, ...v) => x.reduce((a, b, i) => a + v[i - 1] + b));
   // (`button`: the order card's own key, `march-send-wait` on a devnet page with its wallet; `press`: "try again" on the notice, and the key of every other page)
   const open = async () => { const p = s.open(await make(), false, { src: `${TOLD()}${cut('const devnetHeldNow = ', ';\n')}${cut('function armMarchWait() {')}`, out: 'button: armMarchWait',
-    names: () => ({ browserKeyNow: () => null, localMarchUnconfirmedText: words, localMarchSender: null, refresh: async () => {}, departedText: departed(s), pendingDriver: { cancel: why => net.cancelled.push(why) }, marchWaitOn: () => true, heldNow: null, marchNow: () => ({ problems: [], intent: null }), marchNearEnd: () => false, pendable: null, armPending: null }) }); await p.refresh(); return p; };
+    names: () => ({ browserKeyNow: () => null, localMarchUnconfirmedText: words, localMarchSender: null, refresh: async () => {}, departedText: departed(s), pendingDriver: { cancel: why => net.cancelled.push(why) }, marchWaitOn: () => true, heldNow: null, marchNow: () => ({ problems: [], intent: null }), marchNearEnd: () => false, pendable: null, armPending: null,
+      Date: { now: () => net.ms }, globalThis: { get document() { return { hidden: net.hidden }; } }, refreshSoon: ms => { net.soon.push(ms); } }) }); await p.refresh(); return p; };
   return { net, make, open, pass: n => { net.height += n; net.slot += n; net.folded = net.slot; }, entry: () => book.loadBook(s.w.storage, 'guest').at(-1) };
 }
 const ONWAY = '送信済みだった進軍は記録されました。軍勢は進軍中です。', NEVER = '進軍は期限までに記録されませんでした。これから記録されることはありません。';
@@ -728,7 +729,7 @@ test('the page, a wallet of the player\'s own: a march its gateway never heard o
     storage.set('b', JSON.stringify([{ signature: 's', host: '7', state: 'sent' }])); assert.equal(await own.ask('s'), 'unconfirmed'); assert.equal(asks.length, 1); assert.deepEqual(JSON.parse(storage.get('b')), [{ signature: 's', host: '7', state: 'sent' }]); }
 });
 
-// ---- (2026-12-31) an order that is not known yet is no refusal
+// ---- (2026-12-31) an order that is not known yet is no refusal, and "the page keeps checking" is true
 test('the page: a march that is out, or may be, and is not known yet is no refusal at the map (a red "not sent" and its sound stood at the army beside "sent, not confirmed yet"): not when its answer is lost, not at a press that asks about it, not where it has left already; one that was not sent is, as ever', async () => {
   const sent = ['action:busy', 'march:sealed'], open = ['action:busy', 'action:refused, not known'], refused = ['action:busy', 'action:refused'];
   const fx = async (p, what, says) => { p.fx.length = 0; await p.press(); assert.deepEqual(p.fx.filter(x => !x.startsWith('order:')), says, what); };
@@ -738,6 +739,29 @@ test('the page: a march that is out, or may be, and is not known yet is no refus
   { const s = armyStory(), { open: page1 } = ownWallet(s), p = await page1(); p.card(); s.leave({ ...F, arrive_bell: 20 }); await p.refresh(); await fx(p, 'it has left by another order', open); }
   { const s = armyStory(), p = s.open(); await p.refresh(); s.lose(); await fx(p, 'no wallet: the answer is lost', open); assert.equal(p.said(), guestHeldText()); await fx(p, 'no wallet: pressed again', open); }
   { const w = world(), p = page(w); w.chain.sim = { InstructionError: [2, { Custom: 26 }] }; await p.send(); assert.deepEqual([p.fx, p.notices.at(-1).ok], [refused, false], 'no wallet: refused by the world'); }
+});
+
+test('the page, a wallet of the player\'s own: what became of a march that is not known yet is asked again by the page itself, now and then, while it is in front (the notice said so, and nothing asked), and told without a press; nothing is signed or sent for it', async () => {
+  const lost = async () => { const s = armyStory(), o = ownWallet(s), p = await o.open(), card = await p.press(); assert.equal(toldOf(p.FS).state, 'unconfirmed'); o.net.asked.length = 0; o.net.soon.length = 0; const look = async ms => { o.net.ms = ms; o.net.asked.length = 0; await p.refresh(); await soon(); return o.net.asked; }; return { s, p, card, look, ...o }; };
+  { const { p, card, look, net, pass } = await lost(), first = toldOf(p.FS).map; assert.match(first, /しばらく自動で確かめます/);
+    for (const [ms, asks] of [[0, 1], [10_000, 0], [19_999, 0], [20_000, 1], [30_000, 0], [90_000, 1]]) { assert.deepEqual(await look(ms), asks ? ['status', 'context'] : [], `${ms}`); assert.deepEqual([toldOf(p.FS).map, net.soon, net.signed.length], [first, [], 1]); }
+    // another tab in front: nothing, however long; shown again: at once
+    net.hidden = true; for (const ms of [120_000, 600_000]) assert.deepEqual(await look(ms), []); net.hidden = false; assert.deepEqual(await look(600_001), ['status', 'context']);
+    // not beside an order that is being sent, or words that say so
+    for (const busy of [{ inFlight: 1 }, { notice: { busy: true, text: 'an order' } }]) { const was = { inFlight: p.FS.inFlight, notice: p.FS.notice }; Object.assign(p.FS, busy); assert.deepEqual(await look(700_000), []); Object.assign(p.FS, was); }
+    // it never left: found by the page's own question, read again at once, told once; its card stays, and the next press sends it, once
+    pass(301); assert.deepEqual(await look(700_000), ['status', 'context', 'tx', 'me']); assert.deepEqual([net.soon, p.held(), toldOf(p.FS).map], [[300], 0, first]); assert.deepEqual(await look(700_300), []); assert.deepEqual([toldOf(p.FS).map, p.FS.compose === card, p.FS.orders.map(o => o.state)], [`できませんでした ${NEVER}`, true, ['refused']]);
+    p.FS.notice = null; for (const ms of [700_600, 800_000]) assert.deepEqual(await look(ms), []); assert.equal(p.FS.notice, null, 'said once'); net.takes = true; await p.press(); assert.deepEqual([net.signed.length, p.FS.notice.ok], [2, true]); }
+  // it left: told, and its card goes
+  { const { p, look, net } = await lost(); net.heard[net.signed[0]] = 'confirmed'; assert.deepEqual(await look(0), ['status']); assert.deepEqual(await look(300), []); assert.deepEqual([toldOf(p.FS).map, p.FS.compose, p.FS.orders.map(o => o.state), net.signed.length], [ONWAY, null, ['accepted'], 1]); }
+  // the page opened anew, whose list has the march on its way: it asks at once, and tells
+  for (const [status, says] of [[null, `できませんでした ${NEVER}`], ['confirmed', ONWAY]]) { const { net, open, pass } = await lost(); if (status) net.heard[net.signed[0]] = status; else pass(301); net.ms = 0; const q = await open(); await soon(); assert.deepEqual(net.soon, [300]); await q.refresh(); assert.deepEqual([toldOf(q.FS).map, q.held(), net.signed.length], [says, 0, 1]); }
+  // two armies whose marches are both open: both are asked about, both are told
+  { const { p, card, look, net, pass } = await lost(), other = p.FS.compose = { ...card, host: { ...card.host, id: '99' }, sending: false }; await p.press(); assert.equal(net.signed.length, 2); assert.deepEqual(await look(0), ['status', 'context', 'status', 'context']); pass(301); await look(20_000); await look(20_300); assert.deepEqual([p.FS.orders.map(o => [o.host, o.state]), p.books().map(x => x[0]), p.FS.compose === other], [[[other.host.id, 'refused'], [F.host_id, 'refused']], ['failed', 'failed'], true]); }
+  // no answer: the page's own reading does not wait for it, and no second question goes out beside it
+  { const { p, look, net } = await lost(); let answer; net.silent = new Promise(ok => { answer = ok; }); assert.deepEqual(await look(0), ['status']); assert.deepEqual(await look(60_000), []); net.silent = null; answer(); await soon(); assert.deepEqual(await look(79_999), []); assert.deepEqual(await look(80_000), ['status', 'context']); assert.equal(toldOf(p.FS).state, 'unconfirmed'); }
+  // a press asks as before, once
+  { const { p, net } = await lost(); net.ms = 0; await p.press(); assert.deepEqual(net.asked, ['status', 'context']); }
 });
 
 // ---- (2026-12-30) the world's record is faster than the answer, or another tab is
@@ -763,7 +787,7 @@ test('the page, a wallet of the player\'s own: the player\'s record shows a marc
   { const { open } = await unheardOf(), q = await open(); await q.refresh(); assert.deepEqual([q.FS.notice, q.books()], [null, [['landed', 20]]]); }
   { const s = armyStory(), { net, open } = ownWallet(s); await (await open()).press(); const q = await open(); await q.press(); assert.equal(toldOf(q.FS).state, 'unconfirmed'); s.leave({ ...F, arrive_bell: 20 }); Object.assign(s.record.transits[0], { sealRoot: book.loadBook(s.w.storage, 'guest')[0].sealRoot_hex }); await q.refresh(); assert.deepEqual([toldOf(q.FS).map, q.FS.compose, net.signed.length], [ONWAY, null, 1]); }
   // (this browser's own key has come in the wallet's place in the same moment: its marches have their own look)
-  { const s = armyStory(), p = s.open(undefined, true, { src: '', names: () => ({ browserKeyNow: () => null }) }); s.lose(); await p.refresh(); await p.press(); const was = p.FS.notice; await p.refresh(); assert.equal(p.FS.notice, was); }
+  { const s = armyStory(), asked = [], p = s.open({ ...s.w.make(), seen: () => {}, ask: async x => { asked.push(x); return 'unconfirmed'; } }, true, { src: TOLD(), names: () => ({ browserKeyNow: () => null }) }); s.lose(); await p.refresh(); await p.press(); const was = p.FS.notice; assert.equal(p.held(), 1); await p.refresh(); assert.deepEqual([p.FS.notice === was, asked], [true, []]); }
   // the record names another seal: another order has taken the army, and this one is over
   { const { s, p, card, net } = await unheardOf(); s.record.transits[0].sealRoot = '00'.repeat(32); await p.refresh(); await p.refresh(); assert.deepEqual([toldOf(p.FS).map, p.held(), p.FS.compose === card, net.signed.length], [`できませんでした ${NEVER}`, 0, true, 1]); }
   // while the page still asks: an ordinary departure, within seconds and not after all its questions
