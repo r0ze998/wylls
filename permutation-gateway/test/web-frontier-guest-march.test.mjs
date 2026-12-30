@@ -12,7 +12,7 @@ import { decode, encode } from '../client/src/base58.mjs';
 import { seasonAddresses } from '../../permutation-server/web/frontier/faddr.mjs';
 import { minTipLamports } from '../../permutation-server/web/sdk/frontier/fees.mjs';
 import * as book from '../../permutation-server/web/frontier/marchbook.mjs';
-import { devnetMarchLane, memoryStorage, postLocalMarch } from '../../permutation-server/web/frontier/flocalplay-march.mjs';
+import { createLocalMarchSender, devnetMarchLane, memoryStorage, postLocalMarch } from '../../permutation-server/web/frontier/flocalplay-march.mjs';
 import { DEVNET_SPONSORED_MARCH_PATH, DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA } from '../../permutation-server/web/frontier/fsponsored-act.mjs';
 import { SPONSORED_MARCH_PARTS, guestMarchClosedText } from '../../permutation-server/web/frontier/fguest-act.mjs';
 import * as localAct from '../../permutation-server/web/frontier/flocalplay-act.mjs';
@@ -35,11 +35,12 @@ import { heldMarchAnswer } from '../../permutation-server/web/frontier/screens/v
 import { composerArrival, composerMarch } from '../../permutation-server/web/frontier/screens/march.mjs';
 import { hostId } from '../../permutation-server/web/frontier/faddr.mjs';
 import { baseProduction } from '../../permutation-server/web/frontier/fland.mjs';
-import { sendMarch, tipOptions } from '../../permutation-server/web/frontier/fmarch.mjs';
-import { render as marchCard } from '../../permutation-server/web/frontier/hud/marchcard.mjs';
+import { sendMarch, sendMarchRetrying, tipOptions } from '../../permutation-server/web/frontier/fmarch.mjs';
+import { render as marchCard, unsentWords } from '../../permutation-server/web/frontier/hud/marchcard.mjs';
 import { render as marchList } from '../../permutation-server/web/frontier/screens/tracker.mjs';
 import { render as hostList } from '../../permutation-server/web/frontier/screens/host.mjs';
 import { attentionItems } from '../../permutation-server/web/frontier/hud/hud.mjs';
+import { turnModel } from '../../permutation-server/web/frontier/hud/turnlist.mjs';
 import { keepName, tileName } from '../../permutation-server/web/frontier/hud/place.mjs';
 import { createFogger, resetFogNow } from '../../permutation-server/web/frontier/map/fog.mjs';
 import { pack, encodePath } from '../../permutation-server/web/frontier/seal.mjs';
@@ -509,7 +510,7 @@ function page(w, key = { over: () => false }, kit = { guestMarchAnswer, guestLoo
   const compose = { holding: { ...VILLAGE, gen: 0 }, host: { id: F.host_id, unit: 0, troops: 500, tile: 0 }, origin: { ...PROVINCE }, dest: { p: 1, q: 1, tile: 2 }, route: { secs: 1 }, arriveBell: 21 };
   const FS = { compose, inFlight: 0, holdings: [], provinces: new Map(), selected: 'here', tab: 'village', inspectOpen: true, notice: null }, notices = [], orders = [], fx = [];
   const names = { FS, localPlay: null, failed: r => { notices.push({ ok: false, ...r }); FS.notice = notices.at(-1); }, localPlayReadOnly: () => ({}), holdingByRef: () => ({ ...VILLAGE, gen: 0, tile: 9 }), activeHolding: () => null, guestMarchShut: () => false, io: { pinned: () => ({ addresses: A }) },
-    composerArrival: () => ({}), composerMarch: () => ({ earliest: 20, arriveBell: 21 }), invalidate: () => {}, fxSeq: 0, fxEmit: (k) => fx.push(k), marchScope: () => null, devnetOwn: () => ({}), devnetMarchSenderNow: async () => ({ guest: true, book: { flush: async () => {} }, sender: w.sender }), browserKeyNow: () => ({}), guestMarchStopped: () => false,
+    composerArrival: () => ({}), composerMarch: () => ({ earliest: 20, arriveBell: 21 }), invalidate: () => {}, fxSeq: 0, fxEmit: (k) => fx.push(k), marchScope: () => null, devnetOwn: () => ({}), devnetMarchSenderNow: async () => ({ guest: true, book: { flush: async () => {} }, sender: w.sender }), browserKeyNow: () => ({}), marchBlocked: () => false,
     ...gateOf(gate), guestMarch: kit, guestSending: null, keyRenewal: key, orderScope: () => FS.player ?? 'me', loadAgainTexts: () => {}, againTexts, setNotice: n => { FS.notice = n; if (n) notices.push(n); }, done: text => { FS.notice = { ok: true, text }; notices.push(FS.notice); }, sealMarch: null, seasonRulesetHex: null, earliestBell: null, minLeadOf: null, now: () => 0, margin: () => 0, sendMarchRetrying: null, localMarchSenderNow: null, book, bookKey: null, accountsFor: null, ctx: null,
     submit: null, track: null, loadEnvelope: null, nowBell: () => 18, busy: text => { FS.notice = { busy: true, text }; notices.push(FS.notice); }, L: (s, ...v) => s.reduce((a, b, i) => a + v[i - 1] + b), fmtNum: String, orderOf: (...a) => a, orderUnconfirmed: (...a) => orders.push(['unconfirmed', ...a]), orderAnswered: (...a) => orders.push(['answered', ...a]), LOCAL_MARCH_ANSWERED: ['TransactionFailed', 'LocalMarchExpired'], departedText: () => 'left',
     arrivalWindow: () => ({ min: 0 }), askMarchPays: () => {}, localMarchUnconfirmedText: null, recheckHeldMarch: null, localMarchRejectedText: null, refreshSoon: () => {}, pendingDriver: { cancel: () => {} },
@@ -564,14 +565,14 @@ function armyStory() {
   const until = turn => { at.turn = turn; const t = record.transits[0]; if (t && turn > t.arriveBell + 1) { record.transits = []; record.seals = [{ host: F.host_id, outcome: 1, code: 0, bell: t.arriveBell + 1 }]; army.tile = going; } stand(); };
   const LIST = CTL.slice(CTL.indexOf('  const transits = holding ? holding.transit.map('), CTL.indexOf('\n', CTL.indexOf("    dest: (t.flags & 4) ?"))) + cut('  const held = book.loadBook(store, key);\n', '\n  FS.book = entries;\n');
   const kit = { guestMarchAnswer, guestMarchText, guestLookNotice, guestLookAnswer, guestLookGone, GUEST_MARCH_CLOSED, guestSend, guestStoppedText };
-  function open(sender = w.make()) {
-    const lane = { guest: true, book: { flush: async () => {} }, sender };
+  function open(sender = w.make(), guest = true, more = { src: '', names: () => ({}) }) {
+    const lane = { guest, book: { flush: async () => {} }, sender };
     const p = page(w, undefined, kit, undefined, {
-      src: ['function guestMarchHeld() {', 'function guestMarchStopped(', 'function guestLookTold(', 'async function guestMarchLook(', 'function orderOf(', 'function orderAnswered(', 'function orderUnconfirmed('].map(f => cut(f)).join('')
-        + `function list(holding, b) { const store = guestStore, key = 'guest', revealed = [], forming = [];\n${LIST}}\n`,
+      src: ['function guestMarchHeld() {', 'async function marchBlocked(', 'function guestLookTold(', 'async function guestMarchLook(', 'function orderOf(', 'function orderAnswered(', 'function orderUnconfirmed('].map(f => cut(f)).join('')
+        + `function list(holding, b) { const store = guestStore, key = 'guest', revealed = [], forming = [];\n${LIST}}\n${more.src}`,
       names: FS => ({ devnetMarchSenderNow: async () => lane, devnetMarchSender: lane, guestStore: w.storage, nowBell: () => at.turn, composerArrival, composerMarch, sendMarch, sealMarch: async ({ plain, arriveBell }) => { const seal = hex(F.seal); seal[seal.length - 1] = arriveBell; const commit = sha(Buffer.from(plain)), ctHash = sha(Buffer.from(seal));
         return { ok: true, commit: Uint8Array.from(commit), salt: new Uint8Array(32), seal, ctHash: Uint8Array.from(ctHash), sealRoot: Uint8Array.from(sha(commit, ctHash)), round: arriveBell }; },
-        orderSeq: 0, orderHere: () => true, ORDERS_MAX: 12, failureText, heldMarchAnswer, Buffer2hex: b => Buffer.from(b).toString('hex') }), out: 'look: guestMarchLook, list' }), { FS } = p;
+        orderSeq: 0, orderHere: () => true, ORDERS_MAX: 12, failureText, heldMarchAnswer, Buffer2hex: b => Buffer.from(b).toString('hex'), ...more.names(FS) }), out: 'look: guestMarchLook, list' }), { FS } = p;
     /** What the page reads at every refresh: the turn, the village with its four records of marches, the armies that stand in the province; then the look, and the list. */
     const refresh = async () => {
       const free = { state: 0, hostId: 0n, arriveBell: 0, sealRoot: new Uint8Array(32), flags: 0 }, t = record.transits[0];
@@ -582,12 +583,15 @@ function armyStory() {
     /** The army's order card, as controller.mjs `compose` opens it, with its destination: from the village to the field beside it, or home. */
     const card = () => { const e = FS.provinces.get(`${PROVINCE.p},${PROVINCE.q}`).province.entries[0], to = e.tile === village ? field : village;
       FS.compose = { holding: { ...VILLAGE, gen: 0 }, host: { ...e, id: F.host_id, troops: 500 }, origin: { ...PROVINCE }, stance: 0, retreat: 'never', ratio: null, tip: String(TIP), dest: { ...PROVINCE, tile: to }, route: { dirs: [0], provinces: [[PROVINCE.p, PROVINCE.q]], hexes: 1, secs: 60 }, arriveBell: at.turn + 2 }; going = to; return FS.compose; };
-    Object.assign(FS, { compose: null, season: { ...SEASON, minLead: 2, maxLead: 72 }, book: [], orders: [], guest: true, wallet: { address: WALLET } });
+    Object.assign(FS, { compose: null, season: { ...SEASON, minLead: 2, maxLead: 72 }, book: [], orders: [], guest, wallet: { address: WALLET } });
     return { ...p, refresh, card, press: async () => { const c = FS.compose ?? card(); await p.send(); await soon(); return c; }, said: () => plain(FS.notice.text, 'said').ja, books: () => book.loadBook(w.storage, 'guest').map(e => [e.state, e.arriveBell]), held: () => sender.held(F.host_id).length };
   }
   return { w, at, posted, until, lose: () => { lost = true; }, open };
 }
 
+/** What the page says of a march at the map (the notice, with "try again" on it) and in this turn's list, as plain text. */
+const toldOf = FS => { const text = x => String(x).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(); return { state: statusOf({ ...FS, lastAct: { kind: 'act', name: 'march-send' } }, { canRetry: true })?.state, map: text(renderStatus(statusOf({ ...FS, lastAct: { kind: 'act', name: 'march-send' } }, { canRetry: true }))), list: turnModel(FS).orders.map(o => text(`${o.text} ${o.why}`)) }; };
+const DENIED = /できませんでした|送られていません|送っていません/;
 for (const closed of [false, true])
   test(`the page: an army whose answer was lost is not held for good: found on its way, over, it leaves again at the next press; lost again and found only at its end, it leaves again (${closed ? 'the tab closed after each lost answer, the page opened anew' : 'one page, open all the time'})`, async () => {
     const s = armyStory(); let p = s.open(); await p.refresh(); const back = async () => { if (closed) p = s.open(); await p.refresh(); };
@@ -602,7 +606,7 @@ for (const closed of [false, true])
     s.until(60); await p.refresh(); assert.deepEqual(p.books(), [['settled', 20]]);
     await p.press(); assert.equal(p.FS.notice.ok, true, JSON.stringify(p.FS.notice)); assert.deepEqual([s.posted, p.held(), p.books(), p.FS.compose, p.FS.orders[0].state], [[20, 62], 0, [['settled', 20], ['landed', 62]], null, 'accepted']);
     // (pressed once more in the seconds in which this page's own reading of the village still has the army at its place: the same army for the same arrival turn IS that march, whatever the page has read. Nothing is sent)
-    await p.press(); assert.deepEqual([p.FS.notice.ok, p.FS.notice.code, s.posted, p.books()], [false, 'AlreadySent', [20, 62], [['settled', 20], ['landed', 62]]]); p.FS.compose = null;
+    await p.press(); assert.deepEqual([p.said(), toldOf(p.FS).map, p.FS.orders.filter(o => o.state === 'refused').length, s.posted, p.books()], ['この進軍はすでに送られています', 'この進軍はすでに送られています もう一度', 0, [20, 62], [['settled', 20], ['landed', 62]]]); p.FS.compose = null;
     // ---- lost again, and the page reads nothing until the march is over: its end is in the record, the army is where it was sent
     s.until(130); await p.refresh(); s.lose(); await p.press(); assert.equal(p.said(), guestHeldText()); assert.deepEqual([s.posted, p.held()], [[20, 62, 132], 1]);
     s.until(200); await back();
@@ -610,6 +614,69 @@ for (const closed of [false, true])
     // ---- and it leaves again
     await p.press(); assert.equal(p.FS.notice.ok, true, JSON.stringify(p.FS.notice)); assert.deepEqual([s.posted, p.books().at(-1), p.FS.orders[0].state], [[20, 62, 132, 202], ['landed', 202], 'accepted']);
   });
+
+// ---- (2026-12-30) players who sign their marches themselves: one march, one answer. What the notice says of it, no other line of the page denies
+
+test('the page, a wallet of the player\'s own: a march that went out and is not known yet is asked about at the next press, by its signature; nothing is sealed or sent, and nothing says that it was not sent', async () => {
+  const lane = devnetMarchLane(SEASON_ID), words = new Function('L', `${/\nconst localMarchUnconfirmedText = [^\n]+\n/.exec(CTL)[0]}return localMarchUnconfirmedText;`)((s, ...v) => s.reduce((a, b, i) => a + v[i - 1] + b));
+  for (const [end, says, orders] of [['confirmed', '送信済みだった進軍は記録されました。軍勢は進軍中です。', 'accepted'], ['failed', '取引は記録されましたが失敗しました', 'refused'],
+    ['expired', '進軍は期限までに記録されませんでした。これから記録されることはありません。', 'refused']]) {
+    const s = armyStory(), asked = [], names = ['5'.repeat(88), '6'.repeat(88)]; let now = 'pending', signed = 0, meanwhile = () => {};
+    const own = createLocalMarchSender({ allowed: () => ({ ok: true, relay: ORIGIN }), open: () => true, identity: () => s.w.own.identity, rulesetHash: () => HASH, signer: () => s.w.own.signer, lane, storage: s.w.storage, bookKey: 'guest', tries: 2, wait: async () => {},
+      sign: async () => ({ signature: names[signed++], wire: new Uint8Array(1) }),
+      post: async (_at, path, body) => { asked.push(path);
+        if (path === lane.context) return { wallet: WALLET, blockhash: { hash: DEPART.blockhash, last_valid_block_height: '1150' } };
+        if (path === lane.submit) throw new Error('the line broke');
+        await soon(); meanwhile();
+        return { signature: body.signature, status: now, ...(now === 'failed' ? { err: { InstructionError: [2, { Custom: 26 }] } } : {}) }; } });
+    const p = s.open(own, false, { src: `${cut('const HELD_TOLD = {', '\n};\n')}${cut('function heldTold(')}${cut('async function askHeldMarches(')}`, names: () => ({ browserKeyNow: () => null, localMarchUnconfirmedText: words, localMarchSender: null, refresh: async () => {} }) });
+    await p.refresh(); const card = await p.press(), first = toldOf(p.FS);
+    assert.equal(first.state, 'unconfirmed'); assert.match(first.map, /^進軍は送信済みですが、まだ確認できていません。同じ進軍は送り直しません。.*「もう一度」でも確認できます.*署名 5{88} もう一度$/); assert.match(first.list.join(), /^進軍 — 送信しました。確定はまだ確認できていません。/);
+    assert.deepEqual([signed, own.held(null).length, p.books(), p.FS.compose === card], [1, 1, [['sent', 20]], true]);
+    // pressed again: in the same turn (the same arrival), and in the next one (a later arrival: to the book of marches another march)
+    for (const turn of end === 'confirmed' ? [18] : [18, 19]) {
+      const during = []; s.until(turn); await p.refresh(); asked.length = 0; meanwhile = () => { during.push([card.sending, p.FS.inFlight, p.FS.notice.busy]); p.send(); }; await p.press(); meanwhile = () => {};
+      assert.deepEqual(during, [[true, 1, true]], 'the page is busy until the answer is there; a press meanwhile adds nothing');
+      const told = toldOf(p.FS); assert.doesNotMatch(`${told.map} ${told.list}`, DENIED, `turn ${turn}`); assert.equal(told.map, first.map); assert.deepEqual(asked, [lane.status], 'one question, by its signature');
+      assert.deepEqual([signed, p.books(), p.FS.orders.map(o => [o.state, o.sent, o.signature]), p.FS.compose === card, card.sending, p.FS.inFlight], [1, [['sent', 20]], [['unconfirmed', true, names[0]]], true, false, 0]);
+    }
+    // its answer has come: told, its order answered, and the army is free where it did not leave (its card stays then)
+    now = end; asked.length = 0; await p.press(); assert.deepEqual(asked, [lane.status]);
+    // (where the army stands is not said: it need not be in its village. Nor that the march was not sent; the card's foot says the same)
+    assert.equal(toldOf(p.FS).map, end === 'confirmed' ? says : `できませんでした ${says}`); assert.equal(unsentWords(p.FS.notice, 'march-send'), end === 'confirmed' ? '' : says); assert.deepEqual([own.held(null).length, p.FS.orders.map(o => [o.state, o.sent ?? null])[0], signed], [0, [orders, true], 1]);
+    if (end === 'confirmed') { assert.equal(p.FS.compose, null, 'its card goes, as after every march that leaves');
+      // (its card opened again and pressed before the page has read that the army is on its way: the same army for the same arrival turn IS that march)
+      await p.press(); assert.deepEqual([toldOf(p.FS).map, p.FS.orders.map(o => o.state), signed, p.books().length], ['この進軍はすでに送られています もう一度', ['accepted'], 1, 1]); }
+    else { assert.equal(p.FS.compose, card); now = 'confirmed'; await p.press(); assert.deepEqual([signed, p.FS.notice.ok, p.books().at(-1)], [2, true, ['landed', 21]], 'the next press sends it, once'); }
+  }
+});
+
+test('the page: once a march asked about is known to be recorded its card goes, and no other: not the card of another army opened meanwhile, and not while it is not known or when the army stayed', async () => {
+  for (const [answer, id, stays] of [['landed', 7n, false], ['landed', '7', false], ['landed', '8', true], ['failed', '7', true], ['expired', '7', true], ['unconfirmed', '7', true], [null, '7', true]]) {
+    const FS = { compose: { host: { id } } }, names = { FS, busy: () => {}, L: String, invalidate: () => {}, heldTold: x => x === 'landed', localMarchSender: null, localMarchUnconfirmedText: String, setNotice: () => {} };
+    await new Function(...Object.keys(names), `${cut('async function askHeldMarches(')}return askHeldMarches;`)(...Object.values(names))('7', { sender: { held: () => ['s'], ask: async () => { if (answer === null) throw new Error('no answer'); return answer; } } });
+    assert.equal(FS.compose !== null, stays, `${answer} ${id}`);
+  }
+  // (one that did not leave: the local test world tells it in its own words, as before)
+  for (const [answer, says] of [['failed', /^送信済みだった進軍はチェーンで断られました。/], ['expired', /^送信済みだった進軍は期限までに記録されませんでした/]]) {
+    let n = null; const names = { FS: { orders: [] }, L: String.raw, localPlay: {}, heldMarchAnswer: () => null, orderAnswered: () => {}, done: () => {}, setNotice: x => { n = x; }, refresh: async () => {} };
+    assert.equal(new Function(...Object.keys(names), `${cut('const HELD_TOLD = {', '\n};\n')}${cut('function heldTold(')}return heldTold;`)(...Object.values(names))(answer), true); assert.match(n.text(), says); assert.deepEqual([n.ok, n.unsent, n.retry, n.code], [false, 'march-held', false, undefined]);
+  }
+});
+
+test('the page, a world whose marches are signed with its in-game key: sent, and nobody can say what became of it: told as that at the map and in the turn\'s list; one that failed or was refused is told as before', async () => {
+  for (const [t, state, order] of [[{ state: 'unknown', code: 'Unconfirmed' }, 'unconfirmed', ['unconfirmed', true, 'SIG', 'Unconfirmed']], [{ state: 'unqueryable', code: 'TxUnqueryable' }, 'unconfirmed', ['unconfirmed', true, 'SIG', 'TxUnqueryable']],
+    [{ state: 'expired', code: 'Expired' }, 'refused', ['refused', false, null, 'Expired']], [{ state: 'failed', code: 'TransactionFailed', programCode: 29 }, 'refused', ['refused', false, null, 'TransactionFailed']], [null, 'refused', ['refused', false, null, 'QuotaExceeded']]]) {
+    const s = armyStory(), p = s.open(undefined, false, { src: '', names: () => ({ browserKeyNow: () => null, devnetOwn: () => null, sendMarchRetrying, book: { ...book, browserStorage: s.w.storage }, bookKey: () => 'guest', accountsFor: () => null, ctx: () => null,
+      submit: async () => (t ? { ok: true, signature: 'SIG' } : { ok: false, code: 'QuotaExceeded' }), track: async () => ({ ok: false, ...t }) }) });
+    await p.refresh(); await p.press(); const told = toldOf(p.FS), o = p.FS.orders[0];
+    assert.deepEqual([told.state, p.FS.orders.length, o.state, o.sent, o.signature ?? null, o.code], [state, 1, ...order], JSON.stringify(t));
+    if (state === 'unconfirmed') {
+      await p.press(); assert.deepEqual([toldOf(p.FS).map, toldOf(p.FS).list, unsentWords(p.FS.notice, 'march-send')], ['この進軍はすでに送られています もう一度', told.list, 'この進軍はすでに送られています'], 'pressed again in the same turn: the same march, and no second line');
+      assert.equal(told.map, `${failureText(t)} もう一度`); assert.match(told.list[0], /^進軍 — 送信しました。確定はまだ確認できていません。署名 SIG /); assert.doesNotMatch(`${told.map} ${told.list}`.replaceAll(failureText(t), ''), DENIED); }
+    else { assert.match(told.map, /^できませんでした 進軍は送られていません/); assert.match(told.list[0], /^進軍は送られていません/); }
+  }
+});
 
 test('the page: a march pressed after the key\'s end waits for its renewal, and says so; then it goes, once. Refused: with the time, and nothing sent. The card put away meanwhile: stopped, nothing sent', async () => {
   const wait = () => { const k = { asked: 0, over: () => !k.runs, ready: () => { k.asked++; return new Promise(r => { k.answer = no => { k.runs = no === null; r(no); }; }); } }; return k; };
@@ -723,15 +790,16 @@ test('a refusal because another key moves the village: the part about the device
   let told = 0; assert.equal(run({ stale: () => { told++; return 'its words'; } }).text, 'its words'); assert.equal(told, 1); assert.deepEqual(run({}), { ok: false, code: 'SponsorActNotSession', guest: true, text: null });
 });
 
-test('a march of a village that another device moves is stopped before its card and before its send, with that reason; the part comes for whoever has no wallet here, once a real world is open', () => {
+test('a march of a village that another device moves is stopped before its card and before its send, with that reason; the part comes for whoever has no wallet here, once a real world is open', async () => {
   const run = (code, names, back) => new Function(...Object.keys(names), `${code}\nreturn ${back};`)(...Object.values(names)), out = { refused: [], notices: [], asked: 0, brought: 0 }, w = { elsewhere: null, unpaid: false };
   const shut = run(cut('function guestMarchShut() {'), { recovery: { elsewhere: () => w.elsewhere }, failed: r => out.refused.push(r), marchUnpaidNow: () => w.unpaid, askMarchPays: () => { out.asked++; }, setNotice: n => out.notices.push(n), guestMarchClosedText: () => 'closed', ordersPaid: true }, 'guestMarchShut');
   assert.equal(shut(), false); w.elsewhere = 'another key'; assert.equal(shut(), true); assert.deepEqual([out.refused, out.notices, out.asked], [[{ code: 'SponsorActNotSession' }], [], 0]);
   w.elsewhere = null; w.unpaid = true; assert.equal(shut(), true); assert.deepEqual([out.refused.length, out.notices.length, out.asked], [1, 1, 1]);
   assert.equal(run(cut('function guestMarchShut() {'), { recovery: {}, failed: () => assert.fail('its part is not here'), marchUnpaidNow: () => false, askMarchPays: null, setNotice: null, guestMarchClosedText: null, ordersPaid: true }, 'guestMarchShut')(), false);
-  // (the send's own look at it has no say in the march of anybody else: a wallet's, or local play's, which has no devnet sender at all)
-  const stops = (key, dm) => { const told = []; return [run(cut('function guestMarchStopped('), { browserKeyNow: () => key, fxEmit: k => told.push(k), guestMarchHeld: () => told.push('held'), failed: r => told.push(r.code), guestMarch: null }, 'guestMarchStopped')(dm, { host: { id: '7' } }, {}), told]; }, sender = n => ({ sender: { held: () => Array(n) } });
-  assert.deepEqual([stops(null, null), stops(null, sender(1)), stops({}, sender(0))], [[false, []], [false, []], [false, []]]); assert.deepEqual([stops({}, null), stops({}, sender(1))], [[true, ['action:refused', 'PagePart']], [true, ['action:refused', 'held']]]);
+  // (the send's own look at it: nothing in the way of local play, which has no devnet sender at all, nor of anybody with nothing out. A wallet's march that is out is asked about, by its own sender, and the press waits for the answer)
+  const stops = async (key, dm) => { const told = []; return [await run(cut('async function marchBlocked('), { browserKeyNow: () => key, fxEmit: k => told.push(k), guestMarchHeld: () => told.push('held'), failed: r => told.push(r.code), guestMarch: null, askHeldMarches: async (id, o) => { await new Promise(ok => setImmediate(ok)); told.push([id, o.told, o.sender === dm.sender]); } }, 'marchBlocked')(dm, { host: { id: '7' } }, {}), told]; }, sender = n => ({ sender: { held: () => Array(n) } });
+  assert.deepEqual([await stops(null, null), await stops(null, sender(0)), await stops({}, sender(0))], [[false, []], [false, []], [false, []]]);
+  assert.deepEqual([await stops(null, sender(1)), await stops({}, null), await stops({}, sender(1))], [[true, ['action:refused', ['7', true, true]]], [true, ['action:refused', 'PagePart']], [true, ['action:refused', 'held']]]);
   for (const [devnetPlay, wallet, key, comes] of [[null, null, null, 0], [{}, null, null, 1], [{}, { address: 'W' }, null, 0], [{}, { address: 'V' }, { address: 'V' }, 1]]) {
     const FS = { wallet }, recovery = {}; let n = 0; run(cut('function wantRecovery() {', ' }\n'), { devnetPlay, FS, browserKeyNow: () => key, recovery, recoveryPage: 'page', loadRecovery: (p, draw) => { n++; assert.equal(p, 'page'); draw(); }, invalidate: x => assert.equal(x, 'panel') }, 'wantRecovery')(); assert.equal(n, comes); assert.equal(FS.recovery, comes ? recovery : undefined);
   }

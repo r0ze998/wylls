@@ -20,11 +20,13 @@ import { freshState } from '../../workstreams/13-citizens/resident/local/journal
 import { localCandidates } from '../../workstreams/13-citizens/resident/local/brain.mjs';
 import { localStep } from '../../workstreams/13-citizens/resident/local/runner.mjs';
 import { snapshot, diffFeed } from '../../permutation-server/web/frontier/hud/feed.mjs';
+import { unconfirmedNotice } from '../../permutation-server/web/frontier/hud/status.mjs';
+import { waitingLine } from '../../permutation-server/web/frontier/hud/hud.mjs';
 import { againTexts, keptRefusal, waitNamed } from '../../permutation-server/web/frontier/fagain.mjs';
 import { devnetPlayOf } from '../../permutation-server/web/frontier/fdevnetplay.mjs';
 import { loadAgainTexts } from '../../permutation-server/web/frontier/fagain-load.mjs';
-import { failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
-import { setLang } from '../../permutation-server/web/lang.mjs';
+import { failureText, CLIENT_CODES } from '../../permutation-server/web/frontier/fi18n.mjs';
+import { L, setLang } from '../../permutation-server/web/lang.mjs';
 import { seasonAddresses } from '../../permutation-server/web/frontier/faddr.mjs';
 import { address, noKey } from '../screens/w4/operator.mjs';
 import { RULESET_HASH } from '../screens/w4/world.mjs';
@@ -485,9 +487,10 @@ test('the notice of a provisional village that was pushed out: a new request is 
  * One newcomer's press from the moment the place is chosen (confirmHome's placing step, whole) → what was sent, and what the card says of a
  * failure. `meanwhile`: what somebody else does right before this one's village would be given; `gate`: what the gateway answers
  * (gatewayOf); `guest` false: a player with a wallet, whose first village the operator pays for all the same; `behind`: what the page's
- * own reading of the player's record still shows, until it returns null; `clock`: for the waits.
+ * own reading of the player's record still shows, until it returns null; `clock`: for the waits; `open`: an order that is out, or under way, and
+ * not known yet: {notice, out}, what `act` leaves on the page and what it answers.
  */
-async function placeFirst(chain, faction, who, { paid = true, guest = paid, meanwhile = null, gate = null, behind = () => null, clock = null } = {}) {
+async function placeFirst(chain, faction, who, { paid = true, guest = paid, meanwhile = null, gate = null, behind = () => null, clock = null, open = null } = {}) {
   const w = chain.world(), choice = await w.plan(faction, who), site = choice.selected = choice.candidates[0], sent = [], said = [], shown = [], nothing = () => null;
   const record = () => Object.assign(FS, { land: { stage: chain.requests.some(r => r.who === who) ? 'ticket' : 'joined', escrow: chain.rent[who] ? 7_162_640n : 0n }, holdings: chain.has[who] ? [chain.has[who]] : [], ...behind() });
   const FS = { ...w.FS, citizen: { faction }, wallet: { address: who }, guest, resident: null, notice: null, homeGrant: null, homeChoice: choice }, loadEnvelope = async (p, q) => ({ province: await chain.world().read(p, q) });
@@ -495,6 +498,7 @@ async function placeFirst(chain, faction, who, { paid = true, guest = paid, mean
   const act = async (name, { v, fields, via }) => {
     const no = via === 'relay' ? gate?.(who, name) : null;
     if (no) { FS.notice = { ok: false, ...no, ...(guest ? { guest } : {}), text: null }; return undefined; }
+    if (open) { FS.notice = open.notice; return open.out; }
     if (name === 'FileTicket') { assert.deepEqual(v.sites, fields.sites); chain.file(who, fields.sites); sent.push(`asks for ${fields.sites.map(s => `${at(s)},${s.site}`).join(' or ')}`); return { ok: true, signature: 's' }; }
     assert.equal(name, 'PlaceHome'); assert.deepEqual(fields, { p: v.holding.p, q: v.holding.q, site: v.holding.site });
     meanwhile?.(v.holding); meanwhile = null;
@@ -642,6 +646,31 @@ test('all the free requests used: the number is the gateway\'s; for a player wit
     assert.equal(r.card.tries, 3); assert.equal(failureText(r.card), `無料で申し込める3回を使い切りました。何も送っていません。${guest ? '' : 'もう一度押すと、自分の鍵から手数料と家賃を払って村を置きます。'}`);
     setLang('en'); try { assert.equal(failureText(r.card), `You have used all 3 of your free village requests. Nothing was sent.${guest ? '' : ' Press again and your own key pays the fee and rent and places the village.'}`); } finally { setLang('ja'); }
   }
+});
+
+// ---- (launch-lane3, 2026-12-30) one request, one answer: what the notice says of it, the card and the plate beside the map do not deny
+test('a village request that went out, or may have, and is not known yet: beside that notice the card does not say that it could not be sent; of one that did not go it says so, as before', async () => {
+  await loadAgainTexts();
+  const NO = '村の申し込みを送れませんでした。候補を更新してください。', EN = 'The village request could not be sent. Refresh the candidates.', MAYBE = '命令が世界に届いたかどうかは、まだわかりません。';
+  const press = o => placeFirst(rimChain(SEEDS[1]), 1, 'me', o), text = n => { const t = n.text ?? failureText(n); return typeof t === 'function' ? t() : t; };
+  const silent = (r, what) => { assert.deepEqual([r.sent, r.said, r.card], [[], [], null], what); assert.notEqual(waitingLine({ ...r.FS, homeChoice: { ...r.FS.homeChoice, pending: null } }), NO, what); };
+  const said = (r, code) => { assert.deepEqual([r.sent, r.said, r.card.text], [[], [code], NO], code); assert.equal(waitingLine({ ...r.FS, homeChoice: { ...r.FS.homeChoice, pending: null } }), NO, code); };
+  // the player's own wallet paid: sent, and known by its signature alone; sent, and out of the page's sight since; or still under way
+  const out = (code, more = {}, notice = { busy: false, code, text: () => 'as it was' }) => ({ paid: false, open: { notice, out: { ok: false, code, ...more } } });
+  for (const o of [out('LocalActUnconfirmed', { signature: 's', sent: true }), out('LocalActScopeChanged', { signature: 's', sent: true }, null), out('InFlight', {}, { busy: true, text: () => 'as it was' })]) {
+    const r = await press(o); silent(r, o.open.out.code); assert.equal(r.FS.notice, o.open.notice, 'and the notice stands');
+  }
+  // the operator paid, for a player without a wallet and for one with theirs: every answer of the page's whole table. The card is silent exactly where the notice says that nobody knows
+  const open = new Set(), codes = [...CLIENT_CODES, 'HTTP502', 'TicketState'].filter(c => c !== 'RelayPending' && !/^SponsorVillage|^UseFileTicket$/.test(c)); assert.ok(codes.length > 100);
+  for (const code of codes) for (const guest of [true, false]) {
+    const state = { Unconfirmed: 'unknown', TxUnqueryable: 'unqueryable', TransactionFailed: 'failed', Expired: 'expired' }[code], r = await press({ guest, gate: () => ({ code, ...(state ? { state } : {}) }) });
+    assert.equal(r.FS.notice.code, code);
+    if (failureText({ code, guest: true }).startsWith(MAYBE) || unconfirmedNotice({ ok: false, code, state }) || code === 'InFlight') { open.add(code); silent(r, `${code}, ${guest ? 'without' : 'with'} a wallet: ${text(r.FS.notice)}`); } else said(r, code);
+  }
+  assert.ok(['Unconfirmed', 'TxUnqueryable', 'RelayOutcomeUnknown'].every(c => open.has(c)) && ['network', 'TransactionFailed', 'Expired', 'LocalActRejected', 'SignFailed'].every(c => !open.has(c) && codes.includes(c)), [...open].join());
+  // (an answer that names a time is said on the card with that time, whatever its name)
+  const clock = ticking(), later = Math.floor(clock.now() / 1000) + 600, r = await press({ clock, gate: () => ({ code: 'RelayOutcomeUnknown', retryAt: later }) }); assert.deepEqual([r.card?.retryAt, r.card?.text ?? null], [later, null]);
+  setLang('en'); try { assert.equal(L`村の申し込みを送れませんでした。候補を更新してください。`, EN); } finally { setLang('ja'); }
 });
 
 /**
