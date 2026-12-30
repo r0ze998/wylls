@@ -32,6 +32,9 @@ the six nations.
 
 **Starting without a wallet.** If your browser has no wallet, or none you can use here (the page says which and why), or you came
 from the demo, you can press "Join <nation>" at once, but only while the operator pays for joining (World 4's settings do).
+But if a wallet you used in this browser before is missing now or cannot be used, and you have no other, the page first names it
+and says what to do. To go on with the village you had, do that and press "Reload". "Begin anew without <name>" does not remove
+that village, but after you start, this browser has no button back to it: open it in another browser where that wallet works.
 
 - The browser makes your key and keeps it: "This browser makes your key and keeps it. Open this page in the same browser to
   carry on."
