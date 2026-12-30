@@ -449,6 +449,7 @@ test('an order over a restart: a node may be behind and call an older blockhash 
     if (newer) { await is(gone(n), 'expired', [STATUS, FINAL]); continue; }
     const last = goneLongAgo(n, 400), landed = { ...LANDED, slot: slot + 550 };
     await is(gone(n), 'pending', [STATUS]); await is({ ...last, sig: [[slot + 549, null]] }, 'pending', [STATUS]);
+    await is({ ...last, sig: [[slot + 583, null]], final: [slot + 551, slot + 611] }, 'pending', [STATUS, FINAL]);   // (its 400 blocks more are over, but by now a node may have forgotten what landed early: that it does not know the order is no proof)
     await is(goneLongAgo(n), 'pending', [STATUS, FINAL]); await is({ ...last, final: [8_960, 1_100 + n] }, 'pending', [STATUS, FINAL]);
     await is({ ...last, sig: [[9_000, landed]] }, 'confirmed', [STATUS]); await is({ ...last, sig: [[9_000, null], [9_000, landed, ...last.sig[1].slice(2)]] }, 'confirmed', LATE_READS);
     await is({ ...last, not: 'z1' }, 'pending', [STATUS, STATUS]);   // (the blocks it has to know are read once; and by the first gateway only: the next one reads them itself)
