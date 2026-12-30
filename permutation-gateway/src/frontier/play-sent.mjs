@@ -10,10 +10,10 @@ export const PLAY_SENT_KEEP = Object.freeze({ orders: 2_000, ms: 86_400_000 });
 const isObject = o => o !== null && typeof o === 'object' && !Array.isArray(o);
 const base58 = (v, min, max) => typeof v === 'string' && v.length >= min && v.length <= max && /^[1-9A-HJ-NP-Za-km-z]+$/.test(v);
 const count = v => Number.isSafeInteger(v) && v >= 0;
-/** One entry as `note` writes it: `{signature, name, at, sponsored?, blockhash?, slot?, lastValid?}`. */
+/** One entry as `note` writes it: `{signature, name, at, sponsored?, blockhash?, slot?, lastValid?, spare?}`. */
 const fits = (digest, e) => /^[0-9a-f]{64}$/.test(digest) && isObject(e) && base58(e.signature, 64, 88) && typeof e.name === 'string' && /^[A-Za-z0-9_]{1,64}$/.test(e.name) && count(e.at)
   && (e.sponsored === undefined || e.sponsored === true) && (e.blockhash === undefined || base58(e.blockhash, 32, 44)) && (e.slot === undefined || count(e.slot))
-  && (e.lastValid === undefined || count(e.lastValid));
+  && (e.lastValid === undefined || count(e.lastValid)) && (e.spare === undefined || count(e.spare));
 
 /** The record `store.state.playSent` (digest → entry, the oldest first) over the relay's `store` `{state, save()}`. */
 export function playSentRecord(store, { now = Date.now, log = () => {}, keep = PLAY_SENT_KEEP } = {}) {

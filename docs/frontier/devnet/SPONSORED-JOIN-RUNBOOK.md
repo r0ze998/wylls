@@ -144,7 +144,8 @@ With `--sponsor-first-village` (env `FRONTIER_SPONSOR_FIRST_VILLAGE=1`; refused 
   of that, as above → reservation → quota → simulation and drain guard → durable commit before the bytes leave → send → settle);
   the cluster's Holding rent above the model is allowed and counted, as the Citizen's is for the Join.
 - Refusals (nothing sent; JA/EN text each): 429 `SponsorVillageDailyCount` / `SponsorVillageDailySol` /
-  `SponsorVillageIpLimit` (with `retryAt`), 429 `SponsorVillageUsed` / `SponsorVillageGuestUsed` — after these five the
+  `SponsorVillageIpLimit` (with `retryAt`), 429 `SponsorVillageUsed` / `SponsorVillageGuestUsed` (for good, so looked at before
+  those three: nobody is told to come back at a time when it would be refused for good) — after these five the
   page's **next press is wallet-paid** and the text says so (the one gift is used, or today has none left: r0ze
   Q-VPR562-1 b; unlike the Join, the village does not wait for the operator's midnight; page memory only, a reload asks
   the relay again) — and 403 `SponsorVillageGuestRequired`, 409 `UseFileTicket`, 503 `SponsorVillageBookUnavailable`
@@ -398,9 +399,12 @@ RPC does not hold up the orders behind it. With `--rpc-fallback` the existing br
 **When an order never reached the chain**, wallet-paid or operator-paid. The page sends nothing more while it does not know what
 became of its last order. So `act/status` says `expired` once that order can never land any more, about 185 slots after its
 blockhash was handed out (45 seconds at 0.24 s a slot), and the player can order again. Until that is proven it says `pending`;
-the proof is one answer of the RPC that does not know the order although it would have to (`devnet-play-act.mjs` `status`). It
-stays `pending` for an order whose blockhash was not handed out by the same run of the gateway that sent it, and for one sent by a
-version before this. An order nobody asked about in its first 300 slots is proven from about 600 slots on (2.5 minutes), and needs
+the proof is one answer of the RPC that does not know the order although it would have to (`devnet-play-act.mjs` `status`). If the
+gateway was started again while the wallet's window was open, the order's blockhash is not one that this run handed out. Then it
+reads a newer one as it sends the order (two reads), and the 185 slots count from there; when the RPC does not know the order's own
+blockhash (it has run out, or the node that answers is behind), the proof comes from about 1,000 slots on (4 minutes). The order
+stays `pending` when the newer one cannot be read within 2 seconds (it leaves all the same), and when a version before this sent it.
+An order nobody asked about in its first 300 slots is proven from about 600 slots on (2.5 minutes), and needs
 an `--rpc` that serves `getBlock` and `getBlocksWithLimit` and keeps its whole history; without that it stays `pending` too.
 Besides the one status read of every question, a proof costs reads that all orders share (one in 1.5 s, while an order waits for
 the last block it was good for) and, for such a late one, a few of its own, at most once in 10 s. The queue above lets at most 20
@@ -412,8 +416,9 @@ one is refused, the orders of the others go on.
   network changes: a number that is too high only leaves lost orders `pending`.
 - What an RPC node knows of the orders is less than 32 slots behind the slot its answer names.
 - It has not forgotten what landed in its last 300 blocks, also when it has just started again.
-- Its history has no hole that lies within the 150 blocks in which a late order could be.
+- Its history has no hole that lies within the 150 blocks in which a late order could be (550 for an order of the last point below).
 - It is not cut off with a minority of the network for more than 32 slots.
+- A node that did not know the blockhash of an order sent just after a restart was less than 400 blocks behind the others.
 
 **Before the gateway moves to another `--rpc`, check that one once, by reading only.** Ask `getSignatureStatuses` as the gateway
 does, with `searchTransactionHistory`, for transactions of final blocks 32 to 300 slots old, an hour old and 22 hours old; some
