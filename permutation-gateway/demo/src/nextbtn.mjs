@@ -680,7 +680,8 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
     const at = skipPlace(edge, shown(bar) ? bar.getBoundingClientRect() : null, skip.offsetWidth, skip.offsetHeight);
     skip.style.left = `${at.left}px`; skip.style.top = `${at.top}px`;
     const r = skip.getBoundingClientRect();
-    const free = (x, y) => doc.elementsFromPoint(r.left + x, r.top + y).find(e => !skip.contains(e))?.id === 'frontier-map';
+    // (travelhud.mjs mapUnder, written out as in seatbridge.mjs: this late part pulls in nothing of the first load. It looks through the load cover: the "»" does not pop in once that lifts)
+    const free = (x, y) => (doc.elementsFromPoint?.(r.left + x, r.top + y) ?? []).find(e => !skip.contains(e) && !e.closest?.('#demo-cover'))?.id === 'frontier-map';
     skip.hidden = r.right > win.innerWidth - 4 || ![[2, 2], [r.width - 2, 2], [r.width / 2, r.height / 2], [2, r.height - 2], [r.width - 2, r.height - 2]].every(p => free(...p));
   }
   /** The line beside the button (under the "»" where the button has no room): how to stop a run, then why it stopped. */

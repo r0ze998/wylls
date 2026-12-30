@@ -272,7 +272,7 @@ async function onPage() {
   const parts = { '#bell-pill': make({ offsetWidth: 90, offsetLeft: 189 }), '#topbar .strip-r': make({ getBoundingClientRect: () => ({ left: 283, right: 384, top: 6, bottom: 50, width: 101, height: 44 }) }) };
   const doc = { hidden: false, hasFocus: () => true, head: make(), body: make(), createElement: () => make(), getElementById: () => null, querySelectorAll: () => [], addEventListener: (k, f) => { if (k === 'pointerdown') down.push(f); },
     querySelector: s => (s === '#bell-pill' && !at.dial ? null : parts[s]) ?? (s === '#demo-result' && at.result ? make() : null) ?? (s === '#attn-pill' && at.says ? make({ dataset: { key: at.says, next: 'guide', act: 'ob-go' }, querySelector: () => ({ textContent: at.says }) }) : null),
-    elementFromPoint: () => (at.card ? { closest: s => (s === '#hand-pop' ? {} : null) } : null), elementsFromPoint: () => [byId.get('nb-skip'), at.over ?? { id: 'frontier-map' }],
+    elementFromPoint: () => (at.card ? { closest: s => (s === '#hand-pop' ? {} : null) } : null), elementsFromPoint: () => [byId.get('nb-skip'), ...(at.over ?? []), { id: 'frontier-map' }],
     defaultView: { innerWidth: 390, innerHeight: 844, addEventListener() {}, getComputedStyle: () => ({ translate: 'none' }) } };
   const put = (k, v) => { had[k] = globalThis[k]; globalThis[k] = v; }, now = Date.now;
   put('setInterval', (f, ms) => { every.push([f, ms]); return 0; }); put('setTimeout', (f, ms = 0) => { setImmediate(() => { time += ms; wall += ms; f(); }); return 0; }); Date.now = () => time;
@@ -303,9 +303,12 @@ test('in the page: the "»" stands there whatever the golden button suggests; no
   try {
     assert.deepEqual([p.golden().dataset.nbKind, p.on().offered, p.on().beside], ['guide', false, true]);
     assert.match(p.skip().innerHTML, />早送り</); assert.equal(p.skip().title, '早送り：次の出来事まで進む'); assert.deepEqual([p.skip().style.left, p.skip().style.top], ['286px', '60px']);
-    for (const [why, on, off] of [['a room', () => { p.at.room = {}; }, () => { p.at.room = null; }], ['a notice lies there', () => { p.at.over = { id: 'war-news' }; }, () => { p.at.over = null; }],
+    for (const [why, on, off] of [['a room', () => { p.at.room = {}; }, () => { p.at.room = null; }], ['a notice lies there', () => { p.at.over = [{ id: 'war-news' }]; }, () => { p.at.over = null; }],
       ['a march is being written', () => { p.FS.compose = { host: { id: 7 } }; }, () => { p.FS.compose = null; }],
       ['nothing ordered yet', () => { p.live.orders[0].name = 'PlaceHome'; }, () => { p.live.orders[0].name = 'Build'; }], ['the result is told', () => { p.at.result = true; }, () => { p.at.result = false; }], ['no dial (a page that hides it)', () => { p.at.dial = false; }, () => { p.at.dial = true; }]]) { on(); assert.equal(await p.look(), false, why); off(); assert.equal(await p.look(), true, `${why}: no more`); }
+    // (the load cover is looked through: the "»" does not pop in once that lifts; what lies under the cover still counts)
+    const cover = { id: 'demo-cover', closest: s => (s === '#demo-cover' ? cover : null) };
+    p.at.over = [cover]; assert.equal(await p.look(), true, 'under the load cover'); p.at.over = [cover, { id: 'war-news' }]; assert.equal(await p.look(), false, 'a notice under the load cover');
   } finally { p.done(); }
 });
 
