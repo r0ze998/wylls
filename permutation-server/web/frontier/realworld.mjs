@@ -93,8 +93,11 @@ export function withoutArrival(href) {
 export const SPONSOR_PATH = '/f/sponsor/join';
 /** The browser key's name among the page's keys (fbrowserkey.mjs): the guest entry is its door, so it is not counted or listed as a key app. */
 export const BROWSER_KEY_NAME = 'WYLLS browser key';
-/** How many key apps the page found (`list`: its key list, web/wallet.mjs `list`), the browser key apart; null before the page listed them. */
-export const keyAppCount = list => (Array.isArray(list) ? list.filter(w => w?.name !== BROWSER_KEY_NAME).length : null);
+/**
+ * How many key apps the page found that can be used here (`list`: its key list, web/wallet.mjs `list`), the browser key apart; null before the page listed them.
+ * (launch-lane7, 2026-12-30: one that cannot, `why`, is not counted: a visitor who had no other was asked to choose a key, saw theirs greyed out, and could not begin)
+ */
+export const keyAppCount = list => (Array.isArray(list) ? list.filter(w => w?.name !== BROWSER_KEY_NAME && !w?.why).length : null);
 /**
  * Whether this page can send the walletless Join at all (p2-w4-guest-join-jp-audit, r0ze 2026-12-24 Q-P2F5-1 (a),
  * Q-P1AO-6): true — the Join's signer is the browser key (fbrowserkey.mjs) and the relay's request is the page's
@@ -132,7 +135,7 @@ export const sponsorAgainMs = s => (sponsorUnread(s) ? 30_000 : s?.code === 'Spo
 /**
  * The nation screen's guest entry: shown on the play page of a real world (not the demo, not local play), without a
  * wallet, before joining — to a viewer who arrived from the demo, and (p2-w4-guest-join-jp-audit) to a viewer with no
- * key app at all (`wallets` 0) on a world whose gateway pays the Join and the first village (`sponsored`): there the
+ * key app that can be used here (`wallets` 0) on a world whose gateway pays the Join and the first village (`sponsored`): there the
  * nation screen offers Start at once instead of a dead end. `sponsor` is sponsorStatus's last answer (null: not asked
  * yet). `walletShown`: the guest pressed "Join with your own key instead". `ready`: this world's Join can be sent
  * without a wallet (GUEST_JOIN_READY and the gateway's sponsorship; tests pass it).

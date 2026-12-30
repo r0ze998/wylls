@@ -77,7 +77,10 @@ async function open(view, lang, { join = true } = {}) {
   for (let i = 0; i < 40 && await page.evaluate(() => !!document.getElementById('demo-cover')); i++) await sleep(250);
   for (let i = 0; i < 6 && phone && vw > vh && await page.locator('#demo-upright button').first().isVisible().catch(() => false); i++) { await page.locator('#demo-upright button').first().click({ timeout: 3_000 }).catch(() => {}); await sleep(400); }
   if (join) {
-    await page.locator('[data-act="pick-faction"]').first().evaluate(e => e.click());
+    // (Found and pressed in ONE step in the page, for the cause told at `set` in a5 below: between Playwright's two, on a slow
+    //  machine, the drawer was written anew and the press fell on a flag that was no longer there: 7 of 12 times on a page
+    //  slowed 12 to 20 times, and once on GitHub. Pressed once: a page that does not hear it stays red, at the next line.)
+    await page.waitForFunction(() => { const b = document.querySelector('[data-act="pick-faction"]'); b?.click(); return !!b; }, null, { timeout: 30_000 });
     await page.locator('[data-stable="join-go"]:not([disabled])').first().click({ timeout: 30_000 });
     for (let i = 0; i < 120; i++) { if (await page.evaluate(async () => (await globalThis.__wyllsDemo.world()).goal()?.posted != null)) break; await sleep(250); }
     await sleep(2000);
@@ -224,8 +227,15 @@ async function s54(TAG, page, lang, vw, vh) {
   await fromTop(page);
   const seen = [];
   for (let k = 0; k < 2; k++) {
+    // (The link slides in, demo/src/skiplinks.mjs: 120 ms by its own words. On a slow machine the frames of that slide can
+    //  come after the 250 ms: then its end is waited for, 5 s at the most. A link whose own words are longer than 250 ms, or
+    //  that nothing is moving, is judged where it stands, as ever.)
     await page.keyboard.press('Tab'); await sleep(250);
-    seen.push(await page.evaluate(() => { const a = document.activeElement, r = a.getBoundingClientRect(); return { skip: a.dataset?.skip ?? null, text: (a.textContent || a.tagName).trim().slice(0, 40), inView: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.width > 0 }; }));
+    seen.push(await page.evaluate(async () => {
+      const a = document.activeElement, slides = a.getAnimations();
+      if (slides.every(m => m.effect.getComputedTiming().endTime <= 250)) await Promise.race([Promise.allSettled(slides.map(m => m.finished)), new Promise(ok => setTimeout(ok, 5_000))]);
+      const r = a.getBoundingClientRect(); return { skip: a.dataset?.skip ?? null, text: (a.textContent || a.tagName).trim().slice(0, 40), inView: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.width > 0 };
+    }));
   }
   check(seen[0]?.skip === 'goal' && seen[0].text === WANT[0] && seen[0].inView && seen[1]?.skip === 'tabs' && seen[1].text === WANT[1] && seen[1].inView && (!before || before.b <= 0),
     `${TAG} S54 Tab 1 → "${seen[0]?.text}", Tab 2 → "${seen[1]?.text}" (each in sight when focused: ${seen.map(s => s.inView).join('/')}); unfocused it stood off screen (bottom ${before ? Math.round(before.b) : 'none'})`);

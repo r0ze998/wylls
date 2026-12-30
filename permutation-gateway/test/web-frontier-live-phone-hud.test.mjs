@@ -116,7 +116,7 @@ test('a fake page: classes and lengths from what stands on it', () => {
     assert.equal(root.style.getPropertyValue('--corner-rail'), '', 'no corner lengths there');
     // (v1-fix-li LI-4) 760 px and wider: one notice under the dial, as high as the room down to the screen's foot here
     assert.equal(feed.dataset.liveSpot, 'side');
-    assert.equal(feed.style.maxHeight, '374px', 'the notices\' cap: the room from their top down to the screen\'s foot');
+    assert.equal(feed.style.top, '148px'); assert.equal(feed.style.maxHeight, '226px', 'the notices\' cap: the room from their top down to the screen\'s foot');
     LH.fitLive(mk(667, 375, true));
     assert.equal(feed.dataset.liveSpot, undefined, 'under 760 px: a phone\'s own notices (frontier.css), no spot');
     assert.equal(feed.style.maxHeight, '', 'the notices\' cap is taken back');
