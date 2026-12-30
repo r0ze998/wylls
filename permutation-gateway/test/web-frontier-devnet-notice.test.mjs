@@ -56,9 +56,11 @@ test('the markup: the join card\'s note and the More sheet\'s foot, stable hooks
   assert.match(f, /^<footer class="dn-foot" data-devnet-notice="foot"><h3>テスト用の世界について<\/h3><p>この世界は、テスト用の試験運用版です。/);
 });
 
-test('its own words: lang/en-frontier-live.mjs has exactly the module\'s keys, English only, merged at the module\'s load', () => {
-  const keys = [...mod.matchAll(/L`([^`]+)`/g)].map(m => m[1]);
-  assert.deepEqual(keys.sort(), Object.keys(LIVE_EN).sort());
+test('its own words: lang/en-frontier-live.mjs has exactly the module\'s keys and those of the nation card that only this page can show, English only, merged at the module\'s load', () => {
+  const keys = [...mod.matchAll(/L`([^`]+)`/g)].map(m => m[1]), join = src(`${W}frontier/screens/join.mjs`), from = (a, b) => join.slice(join.indexOf(a), join.indexOf(b, join.indexOf(a)));
+  // (launch-lane7, 2026-12-30: who used a key app of their own here before and comes back without it; an app that cannot be used from a page. Its own reason, web/wallet.mjs, and the lines every page has are in the lists of all pages)
+  const card = [from('const backSays =', '\n\n'), from('const offKeys =', '\n};')].flatMap(s => [...s.matchAll(/L`((?:[^`$]|\$\{[^}]*\})+)`/g)]).map(m => m[1].replace(/\$\{[^}]*\}/g, '{0}')).filter(k => !/^(?:読み込み直す|このページからは使えません|・|\{0\}は使えません：\{0\})$/.test(k)); assert.ok(card.length >= 7);
+  assert.deepEqual([...new Set([...keys, ...card])].sort(), Object.keys(LIVE_EN).sort());
   for (const v of Object.values(LIVE_EN)) assert.doesNotMatch(v, /[぀-ヿ㐀-鿿]/);
   assert.match(mod, /addEnglish\(\{ 'frontier-live': liveEn \}\);/);
   // not an eager group of lang.mjs: the demo's first-load dictionaries are unchanged
@@ -103,8 +105,8 @@ const BLOCKS = [...src(`${W}frontier/devnetnotice.css`).replace(/\/\*[\s\S]*?\*\
 test('a phone held sideways: the note stays whole and first, the banners under it are lower, and still a finger high', () => {
   const SIDEWAYS = '(orientation: landscape) and (max-height:', mine = BLOCKS.filter(([when, rules]) => !when.includes('min-height') && rules.some(([sel]) => sel.startsWith('.panel'))), low = mine.filter(([, rules]) => rules.some(([sel]) => sel.includes('.ban'))); assert.ok(low.length, 'there are such blocks');
   for (const [when, rules] of mine) {
-    // (no upright phone, no tablet, no desktop: every one of its windows is wider than high, at most 380 px high for the banners, 500 px for the answer to a recovery file and for the key apps)
-    for (const w of when.split(', ')) { assert.ok(w.includes(SIDEWAYS), w); assert.ok(Number(/max-height: (\d+)px/.exec(w)[1]) <= (rules.some(([sel]) => !/data-recovery|\.nc-wallet/.test(sel)) ? 380 : 500), w); }
+    // (no upright phone, no tablet, no desktop: every one of its windows is wider than high, at most 380 px high for the banners, 500 px for the answer to a recovery file, for the key apps and for who comes back without theirs)
+    for (const w of when.split(', ')) { assert.ok(w.includes(SIDEWAYS), w); assert.ok(Number(/max-height: (\d+)px/.exec(w)[1]) <= (rules.some(([sel]) => !/data-recovery|\.nc-wallet|data-guest-entry="back"/.test(sel)) ? 380 : 500), w); }
     for (const [sel, what] of rules) {
       assert.ok(sel.startsWith('.panel[data-kind="nation"] '), `${sel}: the join card alone`);
       if (sel.includes('dn-notice')) assert.match(what, /^margin-bottom: \d+px;$/, 'of the note only the gap under it');
@@ -148,6 +150,18 @@ test('a phone held sideways, a visitor with a key app: the keys stand beside the
   const join = src(`${W}frontier/screens/join.mjs`);
   assert.match(join, /: html`<div class="nc-wallet"><span class="nc-wallet-k">\$\{L`始めるには、先に自分の鍵を選びます。`\}<\/span>\$\{walletButtons\(FS\)\}<\/div>`\}/);
   assert.match(join, /<ul class="wallet-list">\$\{list\.map\(\(w, i\) => html`<li><button type="button" class="btn" data-act="connect" data-i="\$\{i\}" \$\{raw\(w\.why \? 'disabled' : ''\)\}>/);
+});
+
+// ---- (launch-lane7, 2026-12-30) Who used a key app of their own here and comes back while it cannot be used (screens/join.mjs `backSays`, `backKeys`): on a phone held sideways the card had 50 to 70 px under the flags, and
+// its second key lay under the edge. Measured, and pressed by a finger, on the page itself: screens/w4-sideways.screen.mjs
+test('a phone held sideways, who comes back without their key app: the sentence beside the two keys, one under the other, a finger high; the flags are not drawn for that person alone, the note stays', () => {
+  const BACK = '[data-guest-entry="back"]', mine = BLOCKS.filter(([, rules]) => rules.some(([sel]) => sel.startsWith('.panel') && sel.includes(BACK))), rules = mine.flatMap(([, r]) => r); assert.equal(mine.length, 2);
+  for (const [sel] of rules) assert.ok(sel.includes(BACK), `${sel}: nobody else's card`);
+  const all = mine.find(([when]) => when === '(orientation: landscape) and (max-height: 500px)')[1], what = part => { const r = all.filter(([sel]) => sel.endsWith(part)); assert.equal(r.length, 1, part); return r[0][1]; };
+  assert.equal(what(`.nations:has(${BACK}) > .banners`), 'display: none;'); assert.match(what(`.nation-confirm:has(${BACK})`), /^grid-template-areas: 'what go' 'what anew'; grid-template-rows: auto 1fr;/);
+  assert.match(what(`.nc-guest${BACK} > :nth-child(2)`), /^grid-area: anew;/); assert.equal(what(`.nc-guest${BACK} > .btn`), 'min-height: 44px;'); assert.ok(!rules.some(([sel]) => sel.includes('dn-notice')));
+  // the markup these are written for: the reload key first, "begin anew" (or the line until it is known whether one can) second
+  assert.match(src(`${W}frontier/screens/join.mjs`), /data-guest-entry="back">\n  <button [^\n]*data-act="reload">[^\n]*<\/button>\n  \$\{FS\.devnetPlayPending \? html`<p [^\n]*<\/p>` : html`<button [^\n]*data-act="guest-anew">/);
 });
 
 test('the guest\'s words follow exactly the nation screen\'s own guest reading (screens/join.mjs guestOf)', () => {

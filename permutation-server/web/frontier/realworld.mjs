@@ -98,6 +98,19 @@ export const BROWSER_KEY_NAME = 'WYLLS browser key';
  * (launch-lane7, 2026-12-30: one that cannot, `why`, is not counted: a visitor who had no other was asked to choose a key, saw theirs greyed out, and could not begin)
  */
 export const keyAppCount = list => (Array.isArray(list) ? list.filter(w => w?.name !== BROWSER_KEY_NAME && !w?.why).length : null);
+/** What this page's own keys are called where the browser keeps the name of the key used last (web/wallet.mjs, fephemeral-wallet.mjs, hud/coopboard-local.mjs): none of them is somebody's app. */
+const PAGE_KEY = /^(?:WYLLS browser key|Dev Wallet \(localnet\)|Local Play .*)$/;
+/**
+ * (launch-lane7, 2026-12-30) WHO USED A KEY APP OF THEIR OWN HERE AND COMES BACK WITHOUT IT, while no other can be used: `{name, why}`; null for everybody else. `last`: the name this browser keeps
+ * (web/wallet.mjs lastWalletName). `why`: 'gone' = the page does not find the app, 'net' = it is not on this world's network, 'no' = it cannot be used for another reason.
+ * They were offered a newcomer's start: one press gave them a second village, the page opened with that one from then on, and no key led back to the first.
+ */
+export function appBefore(list, last) {
+  if (!last || PAGE_KEY.test(last) || keyAppCount(list) !== 0) return null;
+  // (an app may be there twice under one name, once for another chain; web/wallet.mjs `unsupported`, in the page's language: only the network's reason names a network)
+  const whys = list.filter(w => w?.name === last).map(w => w.why);
+  return { name: last, why: !whys.length ? 'gone' : whys.some(w => /solana:/.test(w)) ? 'net' : 'no' };
+}
 /**
  * Whether this page can send the walletless Join at all (p2-w4-guest-join-jp-audit, r0ze 2026-12-24 Q-P2F5-1 (a),
  * Q-P1AO-6): true — the Join's signer is the browser key (fbrowserkey.mjs) and the relay's request is the page's
@@ -139,12 +152,16 @@ export const sponsorAgainMs = s => (sponsorUnread(s) ? 30_000 : s?.code === 'Spo
  * nation screen offers Start at once instead of a dead end. `sponsor` is sponsorStatus's last answer (null: not asked
  * yet). `walletShown`: the guest pressed "Join with your own key instead". `ready`: this world's Join can be sent
  * without a wallet (GUEST_JOIN_READY and the gateway's sponsorship; tests pass it).
+ * `before`: who comes back without their own key app (`appBefore`, until they ask to begin anew) is no newcomer, from the demo either, where a visitor without an app can start or where
+ * the gateway has not said yet whether one can (`pending`) → `{show: false, back: before}`.
  * → `{show, nation, open, asking, why, walletShown, arrived, wallets}`, and with it `retryAt` (when a place opens at the
  * latest) or `unread: true` (the relay's word could not be read) where sponsorStatus says so.
  */
-export function guestEntry({ arrival = null, mode = 'play', sample = null, localPlay = null, wallet = null, joined = false, sponsor = null, walletShown = false, sponsored = false, wallets = null, ready = GUEST_JOIN_READY && sponsored === true } = {}) {
+export function guestEntry({ arrival = null, mode = 'play', sample = null, localPlay = null, wallet = null, joined = false, sponsor = null, walletShown = false, sponsored = false, wallets = null, before = null, pending = false, ready = GUEST_JOIN_READY && sponsored === true } = {}) {
   const arrived = !!arrival && arrival.from === ARRIVAL_FROM;
-  const show = (arrived || (ready && wallets === 0)) && mode === 'play' && !sample && !localPlay && !wallet && !joined;
+  const outside = mode === 'play' && !sample && !localPlay && !wallet && !joined;
+  if (outside && before && (ready || pending)) return { show: false, back: before };
+  const show = (arrived || (ready && wallets === 0)) && outside;
   if (!show) return { show: false };
   return {
     show: true,

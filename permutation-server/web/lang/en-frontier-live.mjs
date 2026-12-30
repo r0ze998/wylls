@@ -9,4 +9,13 @@ export default {
   'この世界は、テスト用の試験運用版です。ゲームの中の物や記録にお金としての価値はなく、換金も賞金もありません。世界は予告なく止まったり、最初からやり直しになったりすることがあります。':
     'This world is a test trial. Things and records in it have no money value: nothing can be cashed out and there are no prizes. The world may stop or start over without notice.',
   'テスト用の世界について': 'About this test world',
+  // (launch-lane7, 2026-12-30: the nation card, screens/join.mjs `backSays`, `backKeys`, `offKeys`, in the states that only this page has: who used a key app of their own here before and comes back
+  //  without it, and an app that cannot be used from a page)
+  '前に使っていた {0} が、いまは見つかりません。': 'You used {0} here before. It is not found now.',
+  '前に使っていた {0} が、いまは devnet になっていません。': 'You used {0} here before. It is not on devnet now.',
+  '前に使っていた {0} が、いまはこのページから使えません。': 'You used {0} here before. It cannot be used from this page now.',
+  '{0} を開いてから、ページを読み込み直してください。': 'Open {0}, then reload the page.',
+  'devnet に切り替えてから、ページを読み込み直してください。': 'Switch it to devnet, then reload the page.',
+  '{0} を使わずに新しく始める': 'Begin anew without {0}',
+  '{0}は、このページからは使えません': '{0} cannot be used from this page',
 };

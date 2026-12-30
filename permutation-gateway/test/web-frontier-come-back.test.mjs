@@ -1,0 +1,133 @@
+// launch-lane7 (2026-12-30): SOMEBODY WHO PLAYED WORLD 4 WITH A KEY APP OF THEIR OWN COMES BACK, AND THE APP CANNOT BE USED NOW: it is on another network, or the page does not find it (yet). They were offered a
+// newcomer's start. One press gave one person two villages, the page opened with the new one from then on, and no key led back to the first.
+// This is the page itself, from its start on: controller.mjs startPlay and ACTIONS, ../../permutation-server/web/wallet.mjs, and the nation screen as it is drawn from what they leave in FS. (In a real browser: screens/w4-sideways.screen.mjs.)
+// KEY-FREE: the apps are stand-ins that hold no key (screens/w4/keyapp.mjs) and are never asked to sign; the browser's store, the herald and the gateway are stand-ins of this file, and the only network is its
+// `fetch`. "Start as <nation>" is never pressed: that press makes a key.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { encode } from '../client/src/base58.mjs';
+import * as C from '../../permutation-server/web/frontier/controller.mjs';
+import * as io from '../../permutation-server/web/frontier/fchainio.mjs';
+import * as wallet from '../../permutation-server/web/wallet.mjs';
+import { FS } from '../../permutation-server/web/frontier/fstate.mjs';
+import { seasonClock } from '../../permutation-server/web/frontier/clock.mjs';
+import { DEVNET_ACT_CONTEXT_PATH, DEVNET_ACT_INFO_SCHEMA, DEVNET_ACT_NAMES } from '../../permutation-server/web/frontier/flocalplay-act.mjs';
+import { BROWSER_KEY_NAME, SPONSOR_PATH } from '../../permutation-server/web/frontier/realworld.mjs';
+import '../../permutation-server/web/frontier/devnetnotice.mjs';   // (the live page's own part: it brings this card's English)
+import { guestOf, renderNations } from '../../permutation-server/web/frontier/screens/join.mjs';
+import { setLang } from '../../permutation-server/web/lang.mjs';
+import { keyApp } from '../screens/w4/keyapp.mjs';
+
+const ORIGIN = 'https://world.example', PROGRAM = encode(new Uint8Array(32).fill(0x61)), HASH = 'c3'.repeat(32), SEASON_ID = '4', TURN = 10, GENESIS = 1_796_000_000 - TURN * 600 - 300;
+const SEASON = { programVersion: 3, layoutVersion: 2, endBell: 9999, bellSecs: 600, dormantAfterSecs: 86_400, releaseAfterSecs: 172_800, minLead: 2, maxLead: 72, minRevealPriorityMilli: 1000, revealCuLimit: 200_000, revealLoadedLimit: 64_000,
+  marchFee: 0n, sealBond: 0n, genesisTs: BigInt(GENESIS), drandGenesis: 0n, drandPeriod: 3, seedMargin: 30, rulesetHash: new Uint8Array(32).fill(0xc3), joinGate: new Uint8Array(32), conquestParams: { keepBells: 72 } };
+const NO = { ok: false, code: 'NotFound' }, herald = new Proxy({ pin() {} }, { get: (t, k) => t[k] ?? (k === 'then' ? undefined : async () => NO) });
+
+/** The gateway: whether it pays a visitor's start; `answers` false: it says nothing yet. */
+const gate = { pays: true, answers: true, waiting: [] };
+const info = () => ({ schema: DEVNET_ACT_INFO_SCHEMA, cluster: 'devnet', program: PROGRAM, season: io.pinned().addresses.season, season_id: SEASON_ID, ruleset_hash: HASH, commands: DEVNET_ACT_NAMES,
+  join: { sponsored: gate.pays }, first_village: { sponsored: gate.pays }, actions: { sponsored: false, commands: [] }, feeds: { prize: false } });
+
+const was = {}, saved = {}, local = new Map(), turnOf = () => new Promise(r => setImmediate(r)), settled = async () => { for (let i = 0; i < 40; i++) await turnOf(); };
+const json = (status, v) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
+before(() => {
+  for (const k of ['window', 'location', 'localStorage', 'fetch']) was[k] = Object.getOwnPropertyDescriptor(globalThis, k);
+  const set = (k, value) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
+  set('window', new EventTarget()); set('location', { origin: ORIGIN, hostname: 'world.example', href: `${ORIGIN}/frontier/`, search: '', protocol: 'https:' });
+  set('localStorage', { getItem: k => local.get(k) ?? null, setItem: (k, v) => { local.set(k, String(v)); }, removeItem: k => { local.delete(k); } });
+  set('fetch', async (url, init) => {
+    const u = new URL(String(url), ORIGIN); assert.equal(u.origin, ORIGIN, 'the world\'s own address only'); await turnOf();
+    if (u.pathname.endsWith(SPONSOR_PATH)) return json(200, { on: true, available: true, firstVillage: { on: true, available: true } });
+    if (u.pathname !== DEVNET_ACT_CONTEXT_PATH || JSON.parse(init.body).schema !== DEVNET_ACT_INFO_SCHEMA) return json(404, NO);
+    if (!gate.answers) await new Promise(r => { gate.waiting.push(r); }); return json(200, info());
+  });
+  was.now = Date.now; Date.now = () => (GENESIS + TURN * 600 + 300) * 1000;
+  was.later = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...a) => (ms >= 1_000 ? 0 : was.later(f, ms, ...a));   // (what the page does seconds later, its polls, is not part of this test)
+  Object.assign(saved, FS); io.setRelay(`${ORIGIN}/gw`);
+});
+after(() => { Date.now = was.now; globalThis.setTimeout = was.later; delete was.now; delete was.later; for (const [k, d] of Object.entries(was)) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; } for (const k of Object.keys(FS)) if (!(k in saved)) delete FS[k]; Object.assign(FS, saved); setLang('ja'); });
+
+/** An app comes to the page, as one does: it says so, and answers a page that asks who is there. → how it goes away. */
+function come(app) {
+  let gone = () => {}; const reg = api => { gone = api.register(app); }, asked = e => reg(e.detail);
+  window.addEventListener('wallet-standard:app-ready', asked); window.dispatchEvent(new CustomEvent('wallet-standard:register-wallet', { detail: reg }));
+  return () => { window.removeEventListener('wallet-standard:app-ready', asked); gone(); };
+}
+const here = [];
+/** The page is opened: `last` the name this browser keeps of the key used last, `apps` those in the browser, `from` how the visitor came. */
+async function open({ last = null, apps = [], from = null, pays = true, answers = true, lang = 'ja' } = {}) {
+  for (const go of here.splice(0)) go(); await wallet.disconnect(); await settled(); if (FS.wallet) C.adoptConnectedWallet(null);
+  Object.assign(gate, { pays, answers, waiting: [] }); setLang(lang); local.clear(); if (last !== null) local.set('ps-wallet', last);
+  const pin = io.setPin({ programId: PROGRAM, cluster: 'devnet', seasonId: Number(SEASON_ID) });
+  Object.assign(FS, { mode: 'play', pin, record: { cluster: 'devnet', programId: PROGRAM, season: Number(SEASON_ID), seasonAddress: pin.addresses.season, rings: [0, 1, 2, 3, 4].map(d => ({ d, seed: 'ab'.repeat(32) })) }, season: SEASON, clock: seasonClock(SEASON),
+    chain: { now: () => Date.now() / 1000, accelerated: false, behind: () => 0 }, beacon: { ok: false }, kernel: { call: () => ({ ok: false }) }, land: { stage: 'final' }, provinces: new Map(), overviews: new Map(), marches: [], book: [], orders: [], compose: null, notice: null, inFlight: 0,
+    conquest: { status: 'ready', keeps: new Map(), history: new Map(), standings: null, final: null, events: [] }, arrival: from, joinDraft: { faction: 2 }, sponsor: undefined, devnetPlay: undefined, guestWallet: false });
+  for (const app of apps) here.push(come(app));
+  const started = C.startPlay({ herald, cfg: { dev: false, herald: ORIGIN } }); if (answers) await started; await settled();
+}
+/** The nation screen now: what is said of the app that was used before; the card's ways into the world in their order (one that cannot be pressed: "(off)"); what is said of the apps that cannot be used. */
+const card = () => {
+  const page = String(renderNations(FS)), at = page.indexOf('<div class="nation-confirm'), text = s => s.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim(), part = page.slice(at);
+  const says = /<div class="nc-text" role="status">([\s\S]*?)<\/div>/.exec(part);
+  return { says: says && [...says[1].matchAll(/<(strong|span)[^>]*>([\s\S]*?)<\/\1>/g)].map(m => text(m[2])), keys: [...part.matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)].map(m => [/data-act="([^"]*)"/.exec(m[1])?.[1] ?? '', text(m[2])].join(': ') + (/\sdisabled/.test(m[1]) ? ' (off)' : '')).filter(k => /^(?:guest-|connect:|reload:)/.test(k)),
+    off: [...part.matchAll(/<p class="nc-early nc-guest-off">([^<]*)<\/p>/g)].map(m => m[1]) };
+};
+const START = 'guest-join: シンダーで始める', RELOAD = 'reload: 読み込み直す', ANEW = 'guest-anew: Phantom を使わずに新しく始める', NET = ['前に使っていた Phantom が、いまは devnet になっていません。', 'devnet に切り替えてから、ページを読み込み直してください。', 'Phantom：設定 → 開発者設定 →「テストネットモード」をオン（Solana Devnet）'];
+const GONE = ['前に使っていた Phantom が、いまは見つかりません。', 'Phantom を開いてから、ページを読み込み直してください。'], NOTNET = name => `${name}は使えません：このネットワーク（solana:devnet）に対応していません`;
+const phantom = o => keyApp('Phantom', o), meta = () => keyApp('MetaMask', { net: 'mainnet', byte: 0x42 });
+
+test('a newcomer, without an app or with only one that cannot be used here, is offered the start, as before', async () => {
+  for (const last of [null, BROWSER_KEY_NAME, 'Dev Wallet (localnet)', 'Local Play Wallet (memory only)']) {   // (none of these names is an app of somebody's own)
+    await open({ last }); assert.deepEqual(card(), { says: null, keys: [START], off: [] }, String(last));
+    await open({ last, apps: [meta()] }); assert.deepEqual(card(), { says: null, keys: [START], off: [NOTNET('MetaMask')] }, String(last));
+  }
+});
+
+test('opened again while their app is on another network, or not there, with another app that cannot be used or with none: no start; which app it is, what to do, and "begin anew" as the second key', async () => {
+  for (const [name, o, want] of [
+    ['on another network', { apps: [phantom({ net: 'mainnet' })] }, { says: NET, off: [] }],
+    ['on another network, and another app', { apps: [meta(), phantom({ net: 'mainnet' })] }, { says: NET, off: [NOTNET('MetaMask')] }],
+    ['not there, and another app', { apps: [meta()] }, { says: GONE, off: [NOTNET('MetaMask')] }],
+    ['not there, and no other', {}, { says: GONE, off: [] }],
+    ['by the demo\'s link', { from: { from: 'demo', nation: 2, lang: 'ja' } }, { says: GONE, off: [] }],
+  ]) {
+    await open({ last: 'Phantom', ...o }); assert.deepEqual(card(), { ...want, keys: [RELOAD, ANEW] }, name);
+    assert.deepEqual([guestOf(FS).show, FS.wallet ?? null, local.get('ps-wallet')], [false, null, 'Phantom'], name);
+  }
+  await open({ last: 'Phantom', apps: [phantom({ net: 'mainnet' })], lang: 'en' });
+  assert.deepEqual(card(), { says: ['You used Phantom here before. It is not on devnet now.', 'Switch it to devnet, then reload the page.', 'Phantom: Settings → Developer Settings → turn on “Testnet Mode” (Solana Devnet)'], keys: ['reload: Reload', 'guest-anew: Begin anew without Phantom'], off: [] });
+  await open({ last: 'Phantom', lang: 'en' }); assert.deepEqual(card().says, ['You used Phantom here before. It is not found now.', 'Open Phantom, then reload the page.']);
+});
+
+test('their app comes later: its own key at once, whether the gateway has answered or not; on the wrong network the sentence says that; another app that can be used is offered beside it as before', async () => {
+  for (const answers of [true, false]) {
+    await open({ last: 'Phantom', apps: [meta()], answers });
+    assert.deepEqual(card(), { says: GONE, keys: answers ? [RELOAD, ANEW] : [RELOAD], off: [NOTNET('MetaMask')] });   // (until the gateway has answered nobody knows whether one can begin here without an app)
+    const app = phantom(); here.push(come(app)); await settled();
+    assert.deepEqual(card(), { says: null, keys: ['connect: MetaMask (off)', 'connect: Phantom'], off: [] });
+    await C.ACTIONS.connect({ i: '1' }); await settled(); assert.equal(FS.wallet?.address, app.address, 'one press'); assert.equal(app.signs, 0);
+    for (const go of gate.waiting) go(); await settled();
+  }
+  await open({ last: 'Phantom' }); here.push(come(phantom({ net: 'mainnet' }))); await settled(); assert.deepEqual(card(), { says: NET, keys: [RELOAD, ANEW], off: [] });
+  await open({ last: 'Phantom', apps: [phantom({ net: 'mainnet' }), keyApp('Solflare', { byte: 0x43 })] }); assert.deepEqual(card(), { says: null, keys: ['connect: Phantom (off)', 'connect: Solflare'], off: [] });
+});
+
+test('their app is there and trusts the page: they are in without a press; it changes its network while they play: the same sentence, never the start', async () => {
+  const app = phantom(); await open({ last: 'Phantom', apps: [app] }); assert.deepEqual([FS.wallet?.address, app.asked], [app.address, ['silent']]);
+  app.move('mainnet'); await settled();
+  assert.deepEqual([FS.wallet ?? null, card()], [null, { says: NET, keys: [RELOAD, ANEW], off: [] }]);
+  await open({ last: 'Phantom', apps: [phantom()] }); assert.ok(FS.wallet, 'opened again with the app put right: in again');
+});
+
+test('"begin anew": the card of a visitor without an app, with the nation they chose; the name is kept, so that the page opened again says the same; their app comes all the same: its own key', async () => {
+  await open({ last: 'Phantom' }); C.ACTIONS['guest-anew']();
+  assert.deepEqual([card(), local.get('ps-wallet'), FS.joinDraft.faction], [{ says: null, keys: [START], off: [] }, 'Phantom', 2]);
+  const app = phantom({ net: 'mainnet' }); here.push(come(app)); await settled(); assert.deepEqual(card(), { says: null, keys: [START], off: [NOTNET('Phantom')] }, 'they have said it once');
+  app.move('devnet'); here.push(come(keyApp('Solflare', { byte: 0x43 }))); await settled(); assert.deepEqual(card().keys, ['connect: Phantom', 'connect: Solflare']);
+  await C.ACTIONS.connect({ i: '0' }); await settled(); app.move('mainnet'); here.splice(-1)[0](); await settled(); assert.deepEqual(card(), { says: NET, keys: [RELOAD, ANEW], off: [] }, 'after they have played with it again');
+});
+
+test('a world that starts nobody without a key app asks for one, as before', async () => {
+  await open({ last: 'Phantom', apps: [phantom({ net: 'mainnet' })], pays: false }); assert.deepEqual(card(), { says: null, keys: ['connect: Phantom (off)'], off: [] });
+  await open({ last: 'Phantom', pays: false }); assert.deepEqual(card(), { says: null, keys: [], off: [] });
+});
