@@ -5,6 +5,7 @@
 // `fetch`. "Start as <nation>" is pressed only while no nation is chosen, and answers that: with one it would make a key.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { encode } from '../client/src/base58.mjs';
 import * as C from '../../permutation-server/web/frontier/controller.mjs';
 import * as io from '../../permutation-server/web/frontier/fchainio.mjs';
@@ -12,7 +13,7 @@ import * as wallet from '../../permutation-server/web/wallet.mjs';
 import { FS } from '../../permutation-server/web/frontier/fstate.mjs';
 import { seasonClock } from '../../permutation-server/web/frontier/clock.mjs';
 import { DEVNET_ACT_CONTEXT_PATH, DEVNET_ACT_INFO_SCHEMA, DEVNET_ACT_NAMES } from '../../permutation-server/web/frontier/flocalplay-act.mjs';
-import { BROWSER_KEY_NAME, SPONSOR_PATH } from '../../permutation-server/web/frontier/realworld.mjs';
+import { BROWSER_KEY_NAME, SPONSOR_PATH, appBefore, nothingLeft } from '../../permutation-server/web/frontier/realworld.mjs';
 import '../../permutation-server/web/frontier/devnetnotice.mjs';   // (the live page's own part: it brings this card's English)
 import { guestOf, renderNations } from '../../permutation-server/web/frontier/screens/join.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
@@ -119,6 +120,13 @@ test('their app is there and trusts the page: they are in without a press; it ch
   await open({ last: 'Phantom', apps: [phantom()] }); assert.ok(FS.wallet, 'opened again with the app put right: in again');
 });
 
+// (2026-12-31: the page keeps the list of the apps it found; its reasons stayed in the language of the moment they were found)
+test('the language changed while the card stands: the reason why an app cannot be used changes with it, and is still said once', async () => {
+  const other = keyApp('Keyring', { byte: 0x44 }); delete other.features['standard:connect']; await open({ apps: [meta(), other] }); const ja = card().off; assert.deepEqual(ja, [NOTNET('MetaMask'), 'Keyringは、このページからは使えません']);
+  setLang('en'); assert.deepEqual(card().off, ['MetaMask cannot be used: This network (solana:devnet) not supported', 'Keyring cannot be used from this page']); setLang('ja'); assert.deepEqual(card().off, ja);
+  await open({ last: 'Keyring', apps: [other] }); assert.deepEqual(card().off, []); setLang('en'); assert.deepEqual([card().says[0], card().off], ['You used Keyring here before. It cannot be used from this page now.', []]);
+});
+
 test('"begin anew": the card of a visitor without an app, with the nation they chose; the name is kept, so that the page opened again says the same; their app comes all the same: its own key', async () => {
   await open({ last: 'Phantom' }); C.ACTIONS['guest-anew']();
   assert.deepEqual([card(), local.get('ps-wallet'), FS.joinDraft.faction], [{ says: null, keys: [START], off: [] }, 'Phantom', 2]);
@@ -136,6 +144,34 @@ test('"begin anew" pressed twice in quick succession: the second press falls on 
     C.ACTIONS['guest-anew'](); assert.deepEqual([card().keys, await press()], [['guest-join: 国を選んで始める (off)'], null], 'at once');
     at += 690; assert.equal(await press(), null, '0.69 s later'); at += 20; assert.equal(await press(), 'PickFaction', '0.71 s later');
   } finally { if (clock) Object.defineProperty(performance, 'now', clock); else delete performance.now; }
+});
+
+// (2026-12-31) The start itself makes a key, so these two parts of controller.mjs run here from their own lines, with stand-ins for the key, the page's reading of who it is, and the order's way to the relay; the name kept is
+// the real one, web/wallet.mjs's. (With a real browser's key, against the stand-in of World 4: the report of this change.)
+const CTL = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8');
+const part = (from, to) => { const i = CTL.indexOf(from), j = CTL.indexOf(to, i); assert.ok(i > 0 && j > i && CTL.indexOf(from, i + 1) < 0, from); return new Function('S', `with (S) { return (async () => { ${CTL.slice(i, j)} })(); }`); };
+const MADE = part('      const had = appBefore(', '      setNotice(null);\n      // (a kept key that has joined already'), JOIN = part('        const app = browserKeyNow() ? appThen : null;', '      }\n      return act(\'Join\', {');
+/** Somebody presses the start: `last` the name kept before; `me` what the page reads of its new key; `answers` what each Join comes to: a refusal of the relay, or 'lost' (sent; the chain says it failed), 'sent' (sent; not known), 'ok'. */
+async function starts({ last, me = {}, note = null, answers = [], meanwhile = null }) {
+  local.clear(); if (last) local.set('ps-wallet', last); const names = [], asked = [];
+  const S = { appThen: null, connectingWallet: true, key: {}, FS: { meStatus: 'ready', citizen: null, notice: null, joinDraft: { faction: 2 }, wallet: { address: PROGRAM }, ...me }, appBefore, nothingLeft, BROWSER_KEY_NAME, noteAt: null, noteSent: new Set(), SESSION_DAYS: 0, now: () => 0, fromBase58: x => x,
+    wallet: { ...wallet, chainOf: () => null, connect: async () => { local.set('ps-wallet', BROWSER_KEY_NAME); } }, syncConnectedWallet: async () => {}, browserKeyNow: () => ({ session: { address: PROGRAM } }), failed: r => assert.fail(r.code), readHome: () => ({ pending: note }), saveHomeAt() {}, dropHomeNote() {},
+    act: async (_name, o) => { asked.push(local.get('ps-wallet')); const a = answers[asked.length - 1]; if (meanwhile) local.set('ps-wallet', meanwhile); if (a.joined) S.FS.citizen = {}; if (typeof a === 'string') o.onSent({ signature: 's' }); if (a === 'lost') o.onLost(); if (a === 'ok') return { ok: true }; S.FS.notice = { ok: false, ...(typeof a === 'string' ? { code: 'TransactionFailed', httpStatus: 400 } : a) }; } };
+  await MADE(S); names.push(local.get('ps-wallet')); for (const _ of answers) { await JOIN(S); names.push(local.get('ps-wallet')); } assert.ok(asked.every(x => x === (meanwhile ?? BROWSER_KEY_NAME) || x === BROWSER_KEY_NAME), 'while a start is on its way the name is that of the page\'s own key');
+  return names.map(x => (x === BROWSER_KEY_NAME ? 'own' : x));
+}
+test('a start without their app that comes to nothing: the browser goes on naming their app, so that the page opened again asks for it; a start that was sent, or of which nobody knows, leaves the name of the page\'s own key', async () => {
+  const FULL = { httpStatus: 429, code: 'SponsorDailyCount' }, UNKNOWN = { httpStatus: 504, code: 'RelayOutcomeUnknown' }, last = 'Phantom';
+  assert.deepEqual(await starts({ last }), ['Phantom'], 'stopped before anything is sent: no place free, the card that asks once more, the page closed');
+  for (const [answer, name] of [[FULL, 'Phantom'], [{ httpStatus: 400, code: 'SimulationFailed' }, 'Phantom'], ['lost', 'Phantom'], ['sent', 'own'], ['ok', 'own'], [UNKNOWN, 'own'], [{ httpStatus: 0, code: 'network' }, 'own'], [{ httpStatus: 502, code: 'HTTP502' }, 'own'], [{ httpStatus: 409, code: 'Duplicate' }, 'own']])
+    assert.deepEqual(await starts({ last, answers: [answer] }), ['Phantom', name], JSON.stringify(answer));
+  assert.deepEqual(await starts({ last, answers: [FULL, FULL, 'ok'] }), ['Phantom', 'Phantom', 'Phantom', 'own'], 'pressed again');
+  assert.deepEqual(await starts({ last, answers: [UNKNOWN, FULL] }), ['Phantom', 'own', 'own'], 'once one may have arrived, a later refusal changes nothing');
+  assert.deepEqual(await starts({ last, answers: [FULL], meanwhile: 'Solflare' }), ['Phantom', 'Solflare'], 'another app connected in between: its name stays');
+  // the page's own key has a village here, or may have one: nothing is put back. Not read yet: only after a refusal
+  assert.deepEqual(await starts({ last, me: { citizen: {} } }), ['own']); assert.deepEqual(await starts({ last, note: { kind: 'Join' }, answers: [FULL] }), ['own', 'own']); assert.deepEqual(await starts({ last, me: { meStatus: 'error' }, answers: [FULL] }), ['own', 'Phantom']);
+  assert.deepEqual(await starts({ last, me: { meStatus: 'error' }, answers: [{ httpStatus: 400, code: 'SimulationFailed', joined: true }] }), ['own', 'own'], 'the page found, while it asked, that its key has a village');
+  for (const none of [null, BROWSER_KEY_NAME, 'Dev Wallet (localnet)']) assert.deepEqual(await starts({ last: none, answers: [FULL] }), ['own', 'own'], `${none}: a newcomer, as before`);
 });
 
 test('a world that starts nobody without a key app asks for one, as before', async () => {

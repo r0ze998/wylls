@@ -225,6 +225,14 @@ test('an app that cannot be used from this page is said to be so once', () => {
   setLang('en'); assert.equal(line(L`このページからは使えません`), 'Keyring, Suiet cannot be used from this page');
   setLang('ja'); assert.match(web('wallet.mjs'), new RegExp(`return L\`${NOPAGE}\`;`), 'the reason, as web/wallet.mjs `unsupported` gives it'); assert.match(web('wallet.mjs'), /return L`このネットワーク（\$\{chain\}）に対応していません`;/);
 });
+// (2026-12-31: whose name the browser keeps after a start that was refused: controller.mjs `appThen`, web-frontier-come-back.test.mjs)
+test('a start after which the key has no village for certain: only what the relay refuses before it sends, and not because this key has had one already', () => {
+  const no = (httpStatus, code) => RW.nothingLeft({ ok: false, httpStatus, code });
+  for (const [status, code] of [[429, 'SponsorDailyCount'], [429, 'RateLimited'], [503, 'SponsorOff'], [503, 'OperatorLowFunds'], [400, 'SimulationFailed'], [403, 'SponsorIpLimit'], [404, 'HTTP404']]) assert.equal(no(status, code), true, code);
+  for (const [status, code] of [[409, 'AlreadyDone'], [409, 'AlreadyJoined'], [409, 'LocalActAlreadyJoined'], [429, 'SponsorWalletLimit'], [429, 'SponsorGuestLimit']]) assert.equal(no(status, code), false, `${code}: it has had one`);
+  for (const [status, code] of [[0, 'network'], [502, 'HTTP502'], [503, 'RelayPending'], [503, 'Unavailable'], [504, 'RelayOutcomeUnknown'], [409, 'Duplicate'], [409, 'AlreadyProcessed'], [200, 'Unconfirmed'], [undefined, 'InFlight']]) assert.equal(no(status, code), false, code);
+  for (const r of [undefined, null, { ok: true }, { ok: true, httpStatus: 200 }, { busy: true, text: 'x' }, { ok: false, httpStatus: 400, code: 'x', sent: true }]) assert.equal(RW.nothingLeft(r), false, JSON.stringify(r));
+});
 
 test('guestJoin: open (once wired) enables "Join <nation>"; a nation not the demo\'s, or none, changes the welcome; the cap says come back tomorrow', () => {
   setLang('en');

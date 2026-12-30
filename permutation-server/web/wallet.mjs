@@ -99,11 +99,14 @@ export function unsupported(w, chain) {
  */
 export function list(chain) {
   const all = [...(dev ? [dev] : []), ...[...wallets].filter(w => w !== dev)];
-  return all.map(w => ({ wallet: w, name: String(w.name ?? '?'), icon: /^data:image\//.test(String(w.icon ?? '')) ? w.icon : '', dev: w === dev, why: unsupported(w, chain) }));
+  // (launch-lane7, 2026-12-31: the reason is read anew each time it is asked for: a page keeps this list, and its reasons stayed in the language of the moment the apps were found)
+  return all.map(w => ({ wallet: w, name: String(w.name ?? '?'), icon: /^data:image\//.test(String(w.icon ?? '')) ? w.icon : '', dev: w === dev, get why() { return unsupported(w, chain); } }));
 }
 
 /** The name of the wallet connected last time (for a silent reconnect), or null. */
 export const lastWalletName = () => local.get(LAST_KEY);
+/** (launch-lane7, 2026-12-31) … and to put another name there: `connect` writes that of a key the page made itself before anybody plays with it (frontier/controller.mjs `appThen`). */
+export const rememberWallet = name => local.set(LAST_KEY, name);
 
 // ------------------------------------------------------------------ connection
 let current = null; // { wallet, account, chain, off }

@@ -79,7 +79,7 @@ import { BROWSER_KEY_NAME, RECOVERY_PARTS, browserKeyScope, currentBrowserKey, k
 import { askToKeep, loadKeepNotes } from './fkeepvillage.mjs';
 import { SPONSORED_MARCH_PARTS, guestMarchClosedText, submitSponsoredAct } from './fguest-act.mjs';
 import { createKeyRenewal } from './fkeyrenew.mjs';
-import { sponsorStatus, sponsorAgainMs, sponsorUnread, appBefore } from './realworld.mjs';
+import { sponsorStatus, sponsorAgainMs, sponsorUnread, appBefore, nothingLeft } from './realworld.mjs';
 import { againTexts, askUntil, keptRefusal, waitNamed } from './fagain.mjs';
 import { loadAgainTexts } from './fagain-load.mjs';
 import { latePart } from './flate.mjs';
@@ -1305,6 +1305,13 @@ let herald = null, refreshTimer = null, cursor = 0, conquestRefresh = 0, homesRe
 let walletSyncEpoch = 0, connectingWallet = false, guestJoining = false;
 let guestAnew = false;   // (launch-lane7, 2026-12-30: who comes back without their own key app asked to begin anew all the same — `guest-anew`; until another key comes)
 let startFrom = 0;   // (launch-lane7, 2026-12-31: before this time on the page's clock the start takes no press — `guest-anew`)
+/**
+ * (launch-lane7, 2026-12-31) The key app somebody had used here before they began without one, for as long as nothing of theirs may have left this page; else null. The browser keeps one name, that of the key used
+ * last, and looks for that one when the page is opened again (web/wallet.mjs lastWalletName). The page's own key wrote its name over the app's as it was made, so a start that was refused — the day's places
+ * gone in between, a trial run that failed — left nobody a village, and their app was neither asked nor named from then on. Now the own key's name stands from right before its Join leaves (ACTIONS.join), or where it
+ * has a village here; after a refusal that is certain the app's stands again.
+ */
+let appThen = null;
 /** (launch-lane7, 2026-12-30) That person, for the nation screen (realworld.mjs guestEntry's `before`), with where their app keeps its network where the page knows it (web/wallet.mjs); null for everybody else. */
 function readAppBefore() {
   const b = localPlay || guestAnew ? null : appBefore(FS.walletList, wallet.lastWalletName());
@@ -5551,11 +5558,14 @@ export const ACTIONS = {
       catch (e) { return failed({ code: ['NoIndexedDB', 'NoEd25519', 'StoredKeyInvalid'].includes(e?.code) ? `BrowserKey${e.code}` : 'BrowserKeyFailed' }); }
       askToKeep({ first: true });   // (launch-lane3: the key is in this browser only — it is asked not to throw it away; not waited for)
       connectingWallet = true;
+      const had = appBefore([], wallet.lastWalletName())?.name;
       try { await wallet.connect(key.wallet, { chain: wallet.chainOf('devnet') }); }
       catch { return failed({ code: 'BrowserKeyFailed' }); }
       finally { connectingWallet = false; }
       await syncConnectedWallet({ refreshUnchanged: true });
       if (!browserKeyNow()) return failed({ code: 'BrowserKeyFailed' });
+      appThen = had && !FS.citizen && !readHome().pending ? had : null;   // (a note of a Join that was sent earlier: it may have a village)
+      if (appThen && FS.meStatus === 'ready') wallet.rememberWallet(appThen);
       setNotice(null);
       // (a kept key that has joined already: the page shows its village now — nothing is sent)
       if (FS.citizen) return;
@@ -5579,12 +5589,17 @@ export const ACTIONS = {
       //  The note says the Join went through the relay, so a later re-check follows it with the ordinary tracker.)
       if (!localPlay && devnetPlay?.sponsoredJoin === true) {
         const noteAt = FS.homeChoice?.busy ? homeNoteNow() : null, noteSent = new Set();
-        return act('Join', { v: { faction: FS.joinDraft.faction }, via: 'relay',
+        const app = browserKeyNow() ? appThen : null; let sent = '';
+        appThen = null; if (app) wallet.rememberWallet(BROWSER_KEY_NAME);
+        const r = await act('Join', { v: { faction: FS.joinDraft.faction }, via: 'relay',
           // (p2-w4-guest-join-jp-audit: the browser key names its own SESSION key — the actor of its fee-paid acts,
           //  which the relay refuses from the authority itself; every other wallet stays its own session key, as before)
           fields: { faction: FS.joinDraft.faction, session: fromBase58(FS.wallet.address), session_expiry: BigInt(Math.floor(now()) + SESSION_DAYS - 600), ...(browserKeyNow() ? { session: fromBase58(browserKeyNow().session.address) } : {}) },
-          onSent: r => { if (noteAt) { noteSent.add(r.signature); saveHomeAt(noteAt, { pending: { kind: 'Join', signature: r.signature, via: 'relay' } }); } },
-          onLost: () => dropHomeNote(noteAt, noteSent) });
+          onSent: r => { sent = 'yes'; if (noteAt) { noteSent.add(r.signature); saveHomeAt(noteAt, { pending: { kind: 'Join', signature: r.signature, via: 'relay' } }); } },
+          onLost: () => { sent = 'lost'; dropHomeNote(noteAt, noteSent); } });
+        // (`act` says a refusal in the notice; the page may have found a village of its key meanwhile; and a key they have connected in between has written its own name)
+        if (app && !FS.citizen && (sent ? sent === 'lost' : nothingLeft(r?.code ? r : FS.notice)) && wallet.lastWalletName() === BROWSER_KEY_NAME) { appThen = app; wallet.rememberWallet(app); }
+        return r;
       }
       return act('Join', { v: { faction: FS.joinDraft.faction }, fields: { faction: FS.joinDraft.faction, session_expiry: BigInt(Math.floor(now()) + SESSION_DAYS - 600) },
         // (the note carries the scope the Join was SENT under: it is asked about again only at that relay, for that wallet and world)
