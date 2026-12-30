@@ -831,6 +831,27 @@ test('world-move settings (install.sh ends with it): a world.env without the wor
   for (const to of ['', 'HERALD_ORIGIN_ARGS=', 'HERALD_ORIGIN_ARGS=--origin another']) { fs.writeFileSync(file, whole.replace(line, to)); const [code, todo] = said(); assert.equal(code, 3, to); assert.equal(todo.length, 1, to); assert.ok(todo[0].endsWith(`: ${line}`), todo[0]); }
 });
 
+test('world-move settings: a backup.env that names a program or settings that are not on this server is said while the old machine still runs', () => {
+  const { root, c3 } = readyHost(), at = (f) => path.join(root, f), put = (f, t, mode = 0o600) => { fs.mkdirSync(path.dirname(at(f)), { recursive: true }); fs.writeFileSync(at(f), t, { mode }); };
+  const said = (line) => { put('etc/wylls/backup.env', `WYLLS_BACKUP_SEND=${line}\n`); const r = spawnSync(process.execPath, [path.join(PROD, 'bootstrap/world-move.mjs'), 'settings', '--commit', c3, '--go', '--root', root], { encoding: 'utf8' }); return [r.status, r.stdout.split('\n').filter((l) => l.startsWith('TODO') && l.includes('backup.env'))]; };
+  const line = '/opt/made-up/send --config /var/lib/wylls/backup/made-up.conf {} away:b', [code, both] = said(line);
+  assert.equal(code, 3); assert.equal(both.length, 2); assert.match(both[0], /\/etc\/wylls\/backup\.env, WYLLS_BACKUP_SEND: \/opt\/made-up\/send is not on this server/); assert.match(both[1], /\/var\/lib\/wylls\/backup\/made-up\.conf is not there/);
+  put('opt/made-up/send', '#!/bin/sh\n'); assert.equal(said(line)[1].length, 2, 'a file that nobody can start is no program');
+  fs.chmodSync(at('opt/made-up/send'), 0o755); assert.equal(said(line)[1].length, 1); put('var/lib/wylls/backup/made-up.conf', '[away]\n'); assert.deepEqual(said(line)[1], []);
+  for (const l of ['none', '']) assert.deepEqual(said(l)[1], [], l);
+});
+
+test('world-move: the opened copy that `cutover state` was given has every wallet\'s key in it: `where` names it for as long as it lies there', () => {
+  const { root } = readyHost(), dir = mk('opened'), at = '2026-12-30T00:00:00.000Z';
+  const said = (state, more) => { fs.writeFileSync(path.join(root, 'etc/wylls/move.json'), JSON.stringify({ state, ...more })); const r = spawnSync(process.execPath, [path.join(PROD, 'bootstrap/world-move.mjs'), 'where', '--root', root], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout.split('\n').filter((l) => /^TODO +opened/.test(l)); };
+  const state = { at, takenAt: at, lastCopy: true, residents: false };
+  const [line, ...more] = said({ ...state, from: dir }); assert.ok(line.includes(dir) && /every wallet's key/.test(line), line); assert.deepEqual(more, []);
+  assert.deepEqual(said(state), [], 'one from before this line');
+  // (what `back` leaves of a try that was given up; and a second try beside it)
+  assert.equal(said(undefined, { before: at, opened: [dir] }).length, 1); const two = mk('opened'); assert.equal(said({ ...state, from: two }, { before: at, opened: [dir] }).length, 2);
+  fs.rmSync(dir, { recursive: true }); assert.deepEqual(said({ ...state, from: dir }, { opened: [dir] }), []);
+});
+
 test('world-move: the tunnel\'s program lies in the release, on no PATH, and the tool is started out of the stage directory: settings and `cutover public` ask it there, and without it neither goes on. Then the door opens, and the first backup and the first look may take as long as their units allow', async () => {
   const { root, c3 } = readyHost(), at = (f) => path.join(root, f), [w, m] = ['world4.example.org', 'mcp.example.org'], asked = at('asked'), program = at(`opt/wylls/releases/${c3}/bin/cloudflared`), current = at('opt/wylls/current'), link = fs.readlinkSync(current);
   // (in the real one's words: `cloudflared tunnel --config F ingress validate`, and `… ingress rule URL`)
@@ -845,6 +866,9 @@ test('world-move: the tunnel\'s program lies in the release, on no PATH, and the
   // step 14 (as far as this made-up server can come)
   fs.writeFileSync(at('etc/wylls/move.json'), '{"writers":"2026-12-27T00:00:00.000Z"}'); assert.match(await door(), /cloudflared-tunnel\.json is missing/); assert.equal(times(), 7);
   fs.renameSync(program, `${program}.away`); assert.equal(await settings(), false); assert.equal(await door(), 'the edge files are not right: the door stays closed'); fs.renameSync(`${program}.away`, program);
+  // (a backup that cannot leave is said before anything of the door is started, not after)
+  for (const [f, t] of [['credentials/cloudflared-tunnel.json', '{}'], ['backup-recipient.pem', 'made up'], ['backup.env', 'WYLLS_BACKUP_SEND=/opt/made-up/send {} away\n']]) fs.writeFileSync(at(`etc/wylls/${f}`), t);
+  { const before = sd.calls.length; assert.match(await door(), /backup\.env, WYLLS_BACKUP_SEND: \/opt\/made-up\/send is not on this server/); assert.deepEqual(sd.calls.slice(before).filter((c) => !c.startsWith('is-active')), []); }
   // … and to its end
   for (const [f, t] of [['credentials/cloudflared-tunnel.json', '{}'], ['backup-recipient.pem', 'made up'], ['backup.env', 'WYLLS_BACKUP_SEND=none\n']]) fs.writeFileSync(at(`etc/wylls/${f}`), t); fs.mkdirSync(at('var/lib/wylls/status'), { recursive: true });
   while (!await new Promise((ok) => { tunnel.once('error', () => ok(false)).listen(41160 + shift, '127.0.0.1', () => ok(true)); })) shift += 1; // (its port is a fixed one: any distance that is free)

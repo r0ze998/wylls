@@ -164,6 +164,7 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     const slow = path.join(root, '.herald-opens-after'); fs.writeFileSync(slow, '18000');
     await step('another release is activated, and its herald takes 18 s to its first answer: its own residents\' unit comes with it', ...release('activate', '--release', older, '--wait-s', '60'), { says: /wylls-ai-supervisor\.service is aaaaaaaaa's own now/ });
     check('… the unit is that release\'s, and all services run, the residents\' supervisor too', unit(AI) === fs.readFileSync(at(older, `${P}/systemd/${AI}`), 'utf8') && unit(AI) !== mine && await live(t0));
+    check('… and the door, closed as it is between the walk-through and the opening day, stays closed', (await run(...systemctl('is-active', 'wylls-tunnel.service'))).status !== 0);
     fs.rmSync(slow); t0 = Date.now(); await step('rollback', ...release('rollback'), { says: new RegExp(`wylls-ai-supervisor\\.service is ${commit.slice(0, 9)}'s own now`) });
     check('… the first release\'s unit is back, and all services run', unit(AI) === mine && await live(t0));
     t0 = Date.now(); await step('a broken release goes back by itself', ...release('activate', '--release', broken), { want: 1, says: /wylls-herald\.service did not come back[\s\S]*as they were: wylls-herald\.service/ });
@@ -306,7 +307,10 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     await step('back, before the second try', ...node('back', '--go'), { says: /the next try begins with a NEW last copy/ });
     await step('… the copy of the first try is not taken again', ...node('cutover', 'state', '--from', bundle, '--put-aside', '--go'), { want: 1, says: /and the try that was given up began with one taken/ });
     await step('… what lies here is not written over', ...node('cutover', 'state', '--from', bundle2, '--go'), { want: 1, says: /is there already and is not the bundle's/ });
-    await step('cutover state of the second try', ...node('cutover', 'state', '--from', bundle2, '--put-aside', '--go'), { says: /files are in place/ });
+    await step('cutover state of the second try, and both opened copies are named: they go now', ...node('cutover', 'state', '--from', bundle2, '--put-aside', '--go'), { says: /files are in place[\s\S]*TODO +opened +\S+\/bundle still lies there[\s\S]*\/bundle2 still lies there/ });
+    // (as the guide says, step 11. Nothing that comes after this may need one: they lie elsewhere now)
+    const opened2 = path.join(T, 'taken-away'); fs.renameSync(bundle2, opened2); fs.renameSync(bundle, `${opened2}-1`);
+    await step('… gone, and nobody speaks of them any more', ...node('where'), { says: /^(?![\s\S]*still lies there)[\s\S]*OK +state/ });
     check('… with the march that was accepted in between', /accepted after the first try/.test(marches(serverJ)) && marches(serverJ) === marches(oldJ), marches(serverJ));
     fs.rmSync(path.join(root, 'etc/wylls/credentials/rpc.env')); fs.writeFileSync(path.join(root, 'etc/wylls/credentials/rpc.env'), 'WYLLS_RPC_PRIMARY=https://a.rpc.rehearsal.invalid/another-key\nWYLLS_RPC_FALLBACK=https://b.rpc.rehearsal.invalid/made-up\n', { mode: 0o400 });
     await step('a new key of the RPC provider: settings again', ...node('settings', '--commit', commit, '--go'), { says: /keeper\.toml follows rpc\.env[\s\S]*try-restart/ });
@@ -374,7 +378,7 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     // --- and back
     await step('back', ...node('back', '--go'), { says: /nothing here writes any more/ });
     // (--restore: the copy of the try that was given up is refused without it, before anything else is looked at)
-    await dies(); await step('no state is put under a keeper that waits for its next start', ...node('cutover', 'state', '--from', bundle2, '--restore', '--go'), { want: 1, says: /wylls-keeper\.service runs on this server, or starts again by itself/ });
+    await dies(); await step('no state is put under a keeper that waits for its next start', ...node('cutover', 'state', '--from', opened2, '--restore', '--go'), { want: 1, says: /wylls-keeper\.service runs on this server, or starts again by itself/ });
     await step('back, twice: that one is stopped for good too', ...node('back', '--go'));
     check('every writer is stopped, and none had to be killed', !/killed/.test(fs.readFileSync(path.join(root, '.starts.jsonl'), 'utf8')) && ORDER.writers.every((u) => fs.readFileSync(path.join(root, '.units', `${u}.json`), 'utf8') === '{}'));
     // the server's state goes back to the old machine, which goes on with its own settings
