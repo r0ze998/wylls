@@ -169,6 +169,8 @@ test('the page\'s pass: the occupied village\'s notice over a village\'s bar, a 
     assert.deepEqual(pass({ left: 264, bar: at(196, 268, 656, 380), strip: at(208, 232, 396, 268) }), ['116px', '108px'], 'a host\'s bar: down to its marks');
     assert.deepEqual(pass({ banner: at(200, 114, 640, 150) }), ['158px', '102px']);
     assert.deepEqual(pass({ line: at(162, 112, 682, 200) })[0], '148px', 'the line\'s title and its ✕ stay in sight');
+    // (what stands under it is looked for from the highest place it may take: a bar with more on it, whose top is over the notice's old one, was not seen, and the notice ran on behind it)
+    assert.deepEqual(pass({ bar: at(84, 140, 768, 380), strip: at(96, 232, 284, 268) }), ['116px', '44px'], 'a high bar: the notice ends over it as far as it can'); assert.deepEqual(pass({ need: 60, bar: at(84, 140, 768, 380), strip: at(96, 232, 284, 268) }), ['116px', '44px']);
   } finally { globalThis.getComputedStyle = gcs; }
 });
 test('that notice\'s words run across all of it, and it ends right of the marks on a village\'s bar', () => {
