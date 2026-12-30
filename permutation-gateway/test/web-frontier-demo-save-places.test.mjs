@@ -105,8 +105,9 @@ test('the page before the release: its War is told once where the player looks f
 
 test('a challenge link opened in another tab and not pressed: the War that is played keeps its place and its in-game key, whatever is done with the two tabs', async () => {
   for (const how of ['in the back', 'looked at', 'looked at for some turns', 'loaded again', 'in the same tab, and back', 'the played tab closed first']) {
-    const b = browser(), A = await b.open(); await A.join(); await A.order(1); await A.order(2); await A.leave(); const text = b.items.get(PLACE), guest = b.guest();
+    const b = browser(), A = await b.open(); await A.join(); await A.order(1); await A.order(2); await A.leave();
     if (how === 'the played tab closed first' || how.startsWith('in the same')) await A.close();
+    const text = b.items.get(PLACE), guest = b.guest();   // (as the first tab left it: closing it writes the save once more, with another time of day)
     let C = await b.open('seed=4242', { front: how !== 'in the back' }); if (how !== 'in the back') { C = await C.look(); await C.press(); }
     if (how.includes('turns')) await C.turns(4);
     if (how === 'loaded again') { C = await C.reload(); C = await C.look(); }
