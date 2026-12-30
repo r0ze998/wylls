@@ -28,6 +28,7 @@ afterEach(() => setLang('ja'));
 const W1 = '11111111111111111111111111111112';
 const W2 = 'SysvarC1ock11111111111111111111111111111111';
 const G1 = 'Vote111111111111111111111111111111111111111';
+const W3 = 'SysvarRent111111111111111111111111111111111', G2 = 'Stake11111111111111111111111111111111111111';
 const T0 = Date.UTC(2026, 11, 7, 5, 0, 0);   // 14:00 JST
 
 function book({ limits = {}, now = () => T0, save, state = {} } = {}) {
@@ -80,7 +81,7 @@ test('once per wallet and once per guest key EVER (not per day); in-flight count
 });
 
 test('giveBack: after a send that never landed the book is what it would be without it, on its own day and later', () => {
-  const W3 = 'SysvarRent111111111111111111111111111111111', G2 = 'Stake11111111111111111111111111111111111111', DAY = 86_400_000;
+  const DAY = 86_400_000;
   const SECRET = '5e'.repeat(32);   // (one for both books: two gateways never have the same tags)
   const sends = [   // `cost` null: the RPC never answered, so the worst case is what is counted
     { wallet: W1, ip: '203.0.113.1', guest: G1, worst: 30_000, cost: 26_000 },
@@ -186,20 +187,52 @@ test('a further request says how many there were when the wallet was shown to ho
   assert.deepEqual(refusal(() => once.reserve({ kind: 'village', wallet: W1, worstLamports: 1, again: 1 })), [429, 'SponsorVillageUsed', { tries: 1 }]);
 });
 
+// Days with nothing left after `n` requests: the limits, what whoever may still ask hears, and when it is open again. (The
+// last one: what is left is kept for somebody who has just joined.)
+const MIDNIGHT = Date.UTC(2026, 11, 7, 15) / 1000, FULL_DAYS = [
+  ['SponsorVillageDailyCount', MIDNIGHT, n => ({ dailyCount: n })],
+  ['SponsorVillageDailySol', MIDNIGHT, n => ({ dailyLamports: n })],
+  ['SponsorVillageDailyCount', T0 / 1000 + VILLAGE_ROOM_SECS, n => ({ dailyCount: n + 2, shares: { from: 50, perNetwork: 1 } }), b => b.reserve({ wallet: W2, worstLamports: 1 }).commit()],
+];
+
 test('who has no request left hears "used" on a full day too, not a time after which it is refused again; who has one left hears the time, and is served then', () => {
-  const midnight = Date.UTC(2026, 11, 7, 15) / 1000, shares = { from: 50, perNetwork: 1 }, used = [429, 'SponsorVillageUsed', { tries: 3 }];
-  // (`full`: the limits that leave nothing after `n` requests; the last case: what is left is kept for somebody who has just joined)
-  for (const [code, opens, full, others = () => {}] of [
-    ['SponsorVillageDailyCount', midnight, n => ({ dailyCount: n })],
-    ['SponsorVillageDailySol', midnight, n => ({ dailyLamports: n })],
-    ['SponsorVillageDailyCount', T0 / 1000 + VILLAGE_ROOM_SECS, n => ({ dailyCount: n + 2, shares }), b => b.reserve({ wallet: W2, worstLamports: 1 }).commit()],
-  ]) for (const n of [2, 3]) {
+  const used = [429, 'SponsorVillageUsed', { tries: 3 }];
+  for (const [code, opens, full, others = () => {}] of FULL_DAYS) for (const n of [2, 3]) {
     let at = T0; const { b } = book({ limits: { ...ROOM, ...full(n) }, now: () => at }), ask = again => b.reserve({ kind: 'village', wallet: W1, guest: G1, worstLamports: 1, again });
     for (let i = 0; i < n; i++) ask(i).commit();
     others(b);
     assert.deepEqual(refusal(() => ask(n)), n < 3 ? [429, code, { retryAt: opens }] : used, `${code}, ${n} asked for`);
     at = opens * 1000;
     if (n < 3) ask(n).commit(); else assert.deepEqual(refusal(() => ask(n)), used);
+  }
+});
+
+test('who had a village and lost it hears "used" on a full day too; whoever never asked hears the time, and is served then', () => {
+  const used = [429, 'SponsorVillageUsed', {}];
+  for (const [code, opens, full, others = () => {}] of FULL_DAYS) {
+    // (the relay names no `again` for it: the chain shows the village it had)
+    let at = T0; const { b } = book({ limits: { ...ROOM, ...full(1) }, now: () => at }), ask = (wallet, guest) => b.reserve({ kind: 'village', wallet, guest, worstLamports: 1 });
+    ask(W1, G1).commit();
+    others(b);
+    assert.deepEqual([refusal(() => ask(W1, G1)), refusal(() => ask(W3, G2))], [used, [429, code, { retryAt: opens }]], code);
+    at = opens * 1000;
+    assert.deepEqual(refusal(() => ask(W1, G1)), used); ask(W3, G2).commit();
+  }
+});
+
+test('another wallet of a device that asked before hears "used" on a full day too, and when its network has had its villages of the day; the same wallet without that device hears the time, and is served then', () => {
+  const used = [429, 'SponsorVillageGuestUsed', {}];
+  for (const [code, opens, full, others = () => {}, ip = null] of [...FULL_DAYS, ['SponsorVillageIpLimit', MIDNIGHT, n => ({ perIp: n }), undefined, '203.0.113.1']]) for (const n of [1, 3]) {
+    // (`n` 1: a wallet that never asked. 3: one that asked with a device of its own the day before and holds nothing; this device has no request left)
+    let at = T0 - 86_400_000; const { b } = book({ limits: { ...ROOM, ...full(n) }, now: () => at }), ask = (wallet, guest, again) => b.reserve({ kind: 'village', wallet, guest, ip, worstLamports: 1, again });
+    const again = n < 3 ? undefined : 1;
+    if (again) ask(W3, G2).commit();
+    at = T0;
+    for (let i = 0; i < n; i++) ask(W1, G1, i).commit();
+    others(b);
+    assert.deepEqual([refusal(() => ask(W3, G1, again)), refusal(() => ask(W3, null, again))], [used, [429, code, { retryAt: opens }]], `${code}, ${n} asked for`);
+    at = opens * 1000;
+    assert.deepEqual(refusal(() => ask(W3, G1, again)), used); ask(W3, null, again).commit();
   }
 });
 

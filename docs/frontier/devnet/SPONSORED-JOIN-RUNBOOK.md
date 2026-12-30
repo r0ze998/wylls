@@ -144,7 +144,8 @@ With `--sponsor-first-village` (env `FRONTIER_SPONSOR_FIRST_VILLAGE=1`; refused 
   of that, as above → reservation → quota → simulation and drain guard → durable commit before the bytes leave → send → settle);
   the cluster's Holding rent above the model is allowed and counted, as the Citizen's is for the Join.
 - Refusals (nothing sent; JA/EN text each): 429 `SponsorVillageDailyCount` / `SponsorVillageDailySol` /
-  `SponsorVillageIpLimit` (with `retryAt`), 429 `SponsorVillageUsed` / `SponsorVillageGuestUsed` — after these five the
+  `SponsorVillageIpLimit` (with `retryAt`), 429 `SponsorVillageUsed` / `SponsorVillageGuestUsed` (for good, so looked at before
+  those three: nobody is told to come back at a time when it would be refused for good) — after these five the
   page's **next press is wallet-paid** and the text says so (the one gift is used, or today has none left: r0ze
   Q-VPR562-1 b; unlike the Join, the village does not wait for the operator's midnight; page memory only, a reload asks
   the relay again) — and 403 `SponsorVillageGuestRequired`, 409 `UseFileTicket`, 503 `SponsorVillageBookUnavailable`
