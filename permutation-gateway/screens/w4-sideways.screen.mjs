@@ -6,6 +6,14 @@
 //   1  The card as it opens: the note, the six names, the chosen nation's line and the start, each of them whole, before a nation is chosen and after.
 //   2  What is said of a chosen recovery file, whole and with its keys, as it is drawn, its longest form too: a file saved under another address. A wrong file is
 //      really chosen; the other answers are put where the page keeps them (its module is served with one line more), so that no right file is made or read here, and no key.
+//   3  The card of a visitor whose browser has two key apps: the line that asks for one, and both keys, whole, before a nation is chosen and after; a finger's press in the middle
+//      of a key reaches its app. The apps are stand-ins that only say their name: they hold no key and sign nothing.
+//   4  A visitor whose key apps cannot be used in this world, and who has no other, begins as one without any: the start whole and in sight when the card opens, sideways, upright and on a
+//      computer, and a press reaches it (it is taken before the page hears of it, so no key is made); the card says which app was found and why not.
+//   5  Low windows on a computer or a tablet: the note and the start whole when the card opens, and every line and key of the card whole where it stands or once it is scrolled to.
+//   6  Who used a key app of their own here and comes back while it cannot be used (on another network; not there, and another that cannot be used either) is not offered a newcomer's start: which app it is and what
+//      to do, "Reload" and "Begin anew without it", whole when the card opens, and a press reaches both keys, on a phone in both positions and on a computer; pressed, "Begin anew" gives the start.
+//      Pressed twice in quick succession it begins nothing: the second press, which falls on the start in its place, is not taken; one a second later is.
 // Muted; nothing leaves this machine.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,33 +26,48 @@ const SHOTS = process.env.W4_SHOTS ?? null, SAFARI = process.env.W4_SAFARI === '
 /** Windows of a phone held sideways, most of them with the browser's bars. (653 x 280 and 800 x 304 have no room for the note and the whole start.) */
 const CARD = [[844, 390], [844, 340], [852, 343], [873, 337], [812, 375], [812, 331], [760, 331], [800, 360], [667, 331], [740, 360], [740, 304], [640, 360], [568, 320]];
 const FILE = [[844, 390], [844, 340], [896, 414], [915, 412], [812, 331], [667, 375], [740, 360], [640, 360], [568, 320], [390, 844]];
+/** Low windows of a computer or a tablet held sideways: what a screen of 1366 x 768 leaves a browser, of 1920 x 1080 at 125 %, of 1024 x 768; and three ordinary ones. */
+const LOW = [[1366, 600], [1366, 625], [1366, 657], [1280, 595], [1280, 620], [1536, 703], [1180, 714], [1024, 672], [1024, 600], [800, 600], [760, 560]], DESK = [[1280, 720], [1024, 768], [1440, 900]];
 const HOME = { p: 2, q: 1, site: 0, tier: 1, faction: 2 }, ANSWERS = { village: { home: HOME }, 'nobody home': { home: null }, 'another address': { home: HOME, page: 'https://wylls-world4.example.org' } };
 
 let browser, srv;
 before(async () => { srv = await startW4({ turn: 31 }); browser = await (SAFARI ? webkit : chromium).launch(muted({ headless: true })); if (SHOTS) mkdirSync(SHOTS, { recursive: true }); });
 after(async () => { await browser?.close(); await srv?.close(); });
 
-/** The page as a visitor without a wallet opens it. */
-async function open(lang) {
-  const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, locale: lang === 'ja' ? 'ja-JP' : 'en-US', reducedMotion: 'reduce' });
+/** The page as a visitor without a wallet opens it; `apps`: the names of the key apps in the browser (globalThis.w4Asked: which of them a press reached; none ever answers, as while its own window is open).
+    `net`: the network those apps know; `desk`: a computer; `from`: 'demo' = by the demo's link; `last`: the app this browser was used with before. A press on the start is noted in w4Asked too and goes no further,
+    nor does one on the two keys of who comes back without their app, until the page is told to let it through (globalThis.w4Let: their names). */
+async function open(lang, apps = [], { net = 'devnet', desk = false, from = '', last = null } = {}) {
+  const ctx = await browser.newContext({ ...(desk ? { viewport: { width: 1366, height: 657 } } : { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }), locale: lang === 'ja' ? 'ja-JP' : 'en-US', reducedMotion: 'reduce' });
   await ctx.addInitScript(([lang, ahead]) => {
     for (const [k, v] of [['ps-lang', lang], ['ps-fintro:v1', '1'], ['wylls-bgm:v1', '{"v":1,"on":false}'], ['ps-ffx:v1', '{"muted":true}'], ['wylls-bell:v1', '{"v":1,"on":false}']]) localStorage.setItem(k, v);
     const wall = Date.now; Date.now = () => wall() + ahead;   // (the player's clock shows the world's hour)
   }, [lang, Math.round(srv.clock.t * 1000 - Date.now())]);
+  await ctx.addInitScript(([apps, net, last]) => {
+    if (last) localStorage.setItem('ps-wallet', last);
+    addEventListener('click', e => { const what = e.target.closest?.('.nation-confirm :is([data-act="guest-join"], [data-act="guest-anew"], [data-act="reload"])')?.dataset.act; if (what && !globalThis.w4Let?.includes(what)) { globalThis.w4Asked.push(what === 'guest-join' ? 'start' : what); e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+    globalThis.w4Asked = []; const no = async () => { throw new Error('a stand-in: it has no key'); };
+    for (const name of apps) {
+      const app = { version: '1.0.0', name, icon: 'data:image/svg+xml;base64,PHN2Zy8+', chains: [`solana:${net}`], accounts: [], features: { 'standard:connect': { version: '1.0.0', connect: () => { globalThis.w4Asked.push(name); return new Promise(() => {}); } }, 'standard:events': { version: '1.0.0', on: () => () => {} }, 'solana:signTransaction': { version: '1.0.0', supportedTransactionVersions: ['legacy', 0], signTransaction: no }, 'solana:signMessage': { version: '1.0.0', signMessage: no } } };
+      addEventListener('wallet-standard:app-ready', e => e.detail.register(app));
+    }
+  }, [apps, net, last]);
   await ctx.route('**/frontier/frecovery-ui.mjs*', async r => { const x = await r.fetch(); await r.fulfill({ response: x, body: `${await x.text()}\nglobalThis.w4Answer = x => { back = x; if (x) tell(); else P.draw(); };\n` }); });
   const page = await ctx.newPage(), errors = []; page.on('pageerror', e => errors.push(e.message));
-  await page.goto(`http://127.0.0.1:${new URL(srv.url).port}/frontier/index.html?devWallet=off`);
-  await page.waitForFunction(() => document.querySelector('#panel-body .nations > .dn-notice') && document.querySelector('#panel-body [data-act="guest-join"]') && document.querySelector('#panel-body [data-recovery="way"]') && globalThis.w4Answer, null, { timeout: 60_000 });
+  await page.goto(`http://127.0.0.1:${new URL(srv.url).port}/frontier/index.html?devWallet=off${from ? `#wylls-from=${from}&nation=2` : ''}`);
+  await page.waitForFunction(() => document.querySelector('#panel-body .nations > .dn-notice') && document.querySelector('#panel-body :is([data-act="guest-join"], [data-act="guest-anew"], .wallet-list)') && document.querySelector('#panel-body [data-recovery="way"]') && globalThis.w4Answer, null, { timeout: 60_000 });   // (the start, or the keys to choose from: before the gateway has answered there is neither)
   await page.waitForTimeout(1500);
   await page.evaluate(() => { for (const id of ['panel', 'panel-body']) document.getElementById(id).style.scrollbarWidth = 'none'; });   // (Safari's own scroll bar comes and goes over the last 3 px of a line)
   return { ctx, page, errors };
 }
 const choose = async page => { await page.locator('.banner-pick[data-f="2"]').tap(); await page.waitForTimeout(400); };
-/** Of the words and the keys that `sel` names, those which are not on top, whole, where they stand. */
-const hidden = ({ words, keys }) => {
+/** The window at this size, scrolled to its top, nothing pressed yet. */
+const size = async (page, width, height) => { await page.setViewportSize({ width, height }); await page.waitForTimeout(450); await page.evaluate(() => { for (const id of ['panel', 'panel-body']) document.getElementById(id).scrollTop = 0; globalThis.w4Asked.length = 0; }); await page.waitForTimeout(150); };
+/** Of the words and the keys that `sel` names, those which are not drawn, or not on top, whole, where they stand; with `to`, once each is scrolled to (true: as little as it takes; 'center': to the middle). */
+const hidden = ({ words, keys, to = false }) => {
   const out = [], on = (e, x, y) => { const at = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight ? document.elementFromPoint(x, y) : null; return !!at && e.contains(at); }, say = e => e.textContent.replace(/\s+/g, ' ').trim().slice(0, 32), W = [...document.querySelectorAll(words)], K = [...document.querySelectorAll(keys)];
-  for (const e of W) { const own = e.closest('.banner-pick') ?? e, g = document.createRange(); g.selectNodeContents(e); if ([...g.getClientRects()].some(r => r.width > 2 && [.2, .5, .8].some(f => [r.left + 2, (r.left + r.right) / 2, r.right - 5].some(x => !on(own, x, r.top + r.height * f))))) out.push(say(e)); }
-  for (const e of K) { const r = e.getBoundingClientRect(); if (![r.left + 8, (r.left + r.right) / 2, r.right - 8].every(x => [r.top + 5, r.bottom - 5].every(y => on(e, x, y)))) out.push(`key: ${say(e)}`); }
+  for (const e of W) { if (to) e.scrollIntoView({ block: to === true ? 'nearest' : to }); const own = e.closest('.banner-pick') ?? e, g = document.createRange(); g.selectNodeContents(e); const R = [...g.getClientRects()].filter(r => r.width > 2); if (!R.length || R.some(r => [.2, .5, .8].some(f => [r.left + 2, (r.left + r.right) / 2, r.right - 5].some(x => !on(own, x, r.top + r.height * f))))) out.push(say(e)); }
+  for (const e of K) { if (to) e.scrollIntoView({ block: to === true ? 'nearest' : to }); const r = e.getBoundingClientRect(); if (![r.left + 8, (r.left + r.right) / 2, r.right - 8].every(x => [r.top + 5, r.bottom - 5].every(y => on(e, x, y)))) out.push(`key: ${say(e)}`); }
   return W.length && K.length ? out : ['nothing is there'];
 };
 
@@ -55,14 +78,113 @@ for (const lang of ['ja', 'en']) {
       for (const nation of ['none yet', 'chosen']) {
         if (nation === 'chosen') { await page.setViewportSize({ width: 844, height: 390 }); await choose(page); }
         for (const [width, height] of CARD) {
-          const size = `${width}x${height}, ${nation}`; await page.setViewportSize({ width, height }); await page.waitForTimeout(450); await page.evaluate(() => { for (const id of ['panel', 'panel-body']) document.getElementById(id).scrollTop = 0; }); await page.waitForTimeout(150);
+          const at = `${width}x${height}, ${nation}`; await size(page, width, height);
           if (SHOTS) await page.screenshot({ path: `${SHOTS}/card-${width}x${height}-${nation.slice(0, 4)}-${lang}.png` });
-          const no = await page.evaluate(hidden, { words: '.nations > .dn-notice, .banner-pick .bn-name, .nc-item.nc-def .nc-name', keys: '[data-stable="join-go"]' }); if (no.length) out[size] = no;
-          const low = await page.evaluate(() => Math.min(...[...document.querySelectorAll('.banner-pick')].map(b => b.getBoundingClientRect().height))); if (low < 43.9) out[`${size}: banner`] = low;
+          const no = await page.evaluate(hidden, { words: '.nations > .dn-notice, .banner-pick .bn-name, .nc-item.nc-def .nc-name', keys: '[data-stable="join-go"]' }); if (no.length) out[at] = no;
+          const low = await page.evaluate(() => Math.min(...[...document.querySelectorAll('.banner-pick')].map(b => b.getBoundingClientRect().height))); if (low < 43.9) out[`${at}: banner`] = low;
         }
       }
     } finally { await ctx.close(); }
     assert.deepEqual([out, errors], [{}, []]);
+  });
+
+  test(`${lang}: a visitor with a key app: the keys are in sight when the card opens, beside the line that asks for one, and a press reaches the app`, async () => {
+    const APPS = ['Phantom', 'Solflare'], { ctx, page, errors } = await open(lang, APPS), out = {};
+    try {
+      for (const nation of ['none yet', 'chosen']) {
+        if (nation === 'chosen') { await page.setViewportSize({ width: 844, height: 390 }); await choose(page); }
+        for (const [width, height] of [...CARD, [667, 375], [896, 414]]) {
+          const at = `${width}x${height}, ${nation}`; await size(page, width, height);
+          if (SHOTS) await page.screenshot({ path: `${SHOTS}/apps-${width}x${height}-${nation.slice(0, 4)}-${lang}.png` });
+          const no = await page.evaluate(hidden, { words: '.nations > .dn-notice, .banner-pick .bn-name, .nc-wallet-k', keys: '.wallet-list button' }); if (no.length) { out[at] = no; continue; }
+          const keys = await page.evaluate(() => [...document.querySelectorAll('.wallet-list button')].map(b => { const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.height]; })); if (keys.some(k => k[2] < 43.9)) out[`${at}: height`] = keys.map(k => k[2]);
+          for (const [x, y] of keys) { await page.touchscreen.tap(x, y); await page.waitForTimeout(250); }
+          const asked = await page.evaluate(() => globalThis.w4Asked); if (asked.join() !== APPS.join()) out[`${at}: pressed`] = asked;
+        }
+      }
+    } finally { await ctx.close(); }
+    assert.deepEqual([out, errors], [{}, []]);
+  });
+
+  for (const [where, windows] of [['a phone', [...CARD, [667, 375], [896, 414], [390, 844], [360, 740], [430, 932]]], ['a computer', [...LOW, ...DESK]]]) {
+    test(`${lang}: ${where}, a visitor whose key apps cannot be used here: the start is in sight when the card opens and a press reaches it; the card names the apps and says why`, async () => {
+      const APPS = ['MetaMask', 'Rabby Wallet'], desk = where !== 'a phone', { ctx, page, errors } = await open(lang, APPS, { net: 'mainnet', desk }), out = {};
+      try {
+        for (const nation of ['none yet', 'chosen']) {
+          if (nation === 'chosen') { await page.setViewportSize(desk ? { width: 1366, height: 657 } : { width: 844, height: 390 }); if (desk) { await page.locator('.banner-pick[data-f="2"]').click(); await page.waitForTimeout(400); } else await choose(page); }
+          for (const [width, height] of windows) {
+            const at = `${width}x${height}, ${nation}`; await size(page, width, height);
+            if (SHOTS) await page.screenshot({ path: `${SHOTS}/off-${width}x${height}-${nation.slice(0, 4)}-${lang}.png` });
+            const no = await page.evaluate(hidden, { words: `.nation${desk ? '-confirm' : 's'} > .dn-notice, .banner-pick .bn-name`, keys: '[data-act="guest-join"]' }); if (no.length) { out[at] = no; continue; }
+            const [x, y] = await page.evaluate(() => { const r = document.querySelector('[data-act="guest-join"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+            if (nation === 'chosen') { if (desk) await page.mouse.click(x, y); else await page.touchscreen.tap(x, y); await page.waitForTimeout(150); if (!(await page.evaluate(() => globalThis.w4Asked)).includes('start')) out[`${at}: pressed`] = 'nothing came'; }
+            const why = await page.evaluate(hidden, { words: '.nc-guest-off', keys: '[data-recovery="way"] button', to: true }); if (why.length) out[`${at}: why not`] = why;
+          }
+        }
+        const said = await page.evaluate(() => [...document.querySelectorAll('.nc-guest-off')].map(e => e.textContent)); if (said.length !== 1 || !APPS.every(name => said[0].includes(name))) out['said of the apps'] = said;
+        const dead = await page.locator('.nation-confirm [data-act="connect"]').count(); if (dead) out['keys that lead nowhere'] = dead;
+      } finally { await ctx.close(); }
+      assert.deepEqual([out, errors], [{}, []]);
+    });
+  }
+
+  for (const [where, windows] of [['a phone', [...CARD, [667, 375], [896, 414], [390, 844], [360, 740], [430, 932]]], ['a computer', [...LOW, ...DESK]]]) {
+    test(`${lang}: ${where}, who used a key app here before and comes back while it cannot be used: what to do and both keys are in sight when the card opens, and a press reaches them; the start only once they ask for it`, async () => {
+      const desk = where !== 'a phone', press = async (page, [x, y]) => { if (desk) await page.mouse.click(x, y); else await page.touchscreen.tap(x, y); await page.waitForTimeout(200); };
+      const middle = (page, sel) => page.evaluate(sel => [...document.querySelectorAll(sel)].map(b => { const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.height]; }), sel);
+      for (const [who, apps, lines] of [['on another network', ['Phantom'], 3], ['not there', ['MetaMask'], 2]]) {
+        const { ctx, page, errors } = await open(lang, apps, { net: 'mainnet', desk, last: 'Phantom' }), out = {}, KEYS = '.nc-guest[data-guest-entry="back"] > button', SAID = '.nc-what [role="status"] > :is(strong, span)';
+        try {
+          for (const nation of ['none yet', 'chosen']) {
+            if (nation === 'chosen') { await size(page, ...(desk ? [1366, 657] : [390, 844])); await page.locator('.banner-pick[data-f="2"]').click(); await page.waitForTimeout(400); }   // (a phone held sideways shows this person no flags)
+            for (const [width, height] of windows) {
+              const at = `${who}, ${width}x${height}, ${nation}`; await size(page, width, height);
+              if (SHOTS) await page.screenshot({ path: `${SHOTS}/back-${width}x${height}-${who.slice(0, 3)}-${nation.slice(0, 4)}-${lang}.png` });
+              const no = await page.evaluate(hidden, { words: `.nation${desk ? '-confirm' : 's'} > .dn-notice, ${SAID}`, keys: KEYS }); if (no.length) { out[at] = no; continue; }
+              const keys = await middle(page, KEYS); if (!desk && width > height && keys.some(k => k[2] < 43.9)) out[`${at}: height`] = keys.map(k => k[2]);
+              for (const k of keys) await press(page, k);
+              const asked = await page.evaluate(() => globalThis.w4Asked); if (asked.join() !== 'reload,guest-anew') out[`${at}: pressed`] = asked;
+              const lost = await page.evaluate(hidden, { words: `${SAID}, ${desk ? '.nation-confirm' : '.nc-guest'} p`, keys: '.nation-confirm button', to: 'center' }); if (lost.length) out[`${at}: out of reach`] = lost;   // (568 x 320: scrolled back to by as little as it takes, the first key stood right under the sheet's own handle)
+            }
+          }
+          const said = await page.locator(SAID).allTextContents(); if (said.length !== lines || !said[0].includes('Phantom')) out['said of the app'] = said;
+          const start = await page.locator('.nation-confirm :is([data-act="guest-join"], [data-act="connect"])').count(); if (start) out['a start, or a key that leads nowhere'] = start;
+          await size(page, ...(desk ? [1366, 657] : [844, 390])); await page.evaluate(() => { globalThis.w4Let = 'guest-anew'; }); await press(page, (await middle(page, KEYS))[1]); await page.waitForTimeout(400);
+          const then = await page.evaluate(hidden, { words: '.banner-pick .bn-name', keys: '[data-act="guest-join"]' }); if (then.length || await page.locator(KEYS).count()) out['after "Begin anew"'] = then;
+        } finally { await ctx.close(); }
+        assert.deepEqual([out, errors], [{}, []]);
+      }
+    });
+  }
+
+  test(`${lang}: "Begin anew" pressed twice in quick succession begins nothing: the start, which has come in its place, does not take the second press; it takes one a second later`, async () => {
+    for (const [width, height] of [[390, 844], [844, 340], [568, 320]]) {
+      const { ctx, page, errors } = await open(lang, [], { from: 'demo', last: 'Phantom' }), at = `${width}x${height}`;   // (by the demo's link: the nation is chosen already)
+      try {
+        await size(page, width, height);
+        await page.evaluate(() => { globalThis.w4Let = 'guest-anew guest-join'; crypto.subtle.generateKey = async () => { if (!globalThis.w4Asked.includes('the start')) globalThis.w4Asked.push('the start'); throw new Error('no key is made in this check'); }; });   // (a start that is taken makes the visitor's key first: here it is told that this browser cannot)
+        const tap = async act => { const [x, y] = await page.evaluate(act => { const r = document.querySelector(`.nation-confirm [data-act="${act}"]:not(:disabled)`).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, act); await page.touchscreen.tap(x, y); }, asked = () => page.evaluate(() => globalThis.w4Asked.join());
+        await tap('guest-anew'); await page.waitForTimeout(100); await tap('guest-join'); await page.waitForTimeout(1200); assert.equal(await asked(), '', `${at}: the second press of two`);
+        await tap('guest-join'); await page.waitForTimeout(500); assert.equal(await asked(), 'the start', `${at}: a press by itself`);
+      } finally { await ctx.close(); }
+      assert.deepEqual(errors, []);
+    }
+  });
+
+  test(`${lang}: a low window on a computer or a tablet: the note and the start are whole when the card opens, and nothing of the card is out of reach`, async () => {
+    for (const from of ['', 'demo']) {
+      const { ctx, page, errors } = await open(lang, [], { desk: true, from }), out = {};
+      try {
+        if (!from) { await page.locator('.banner-pick[data-f="2"]').click(); await page.waitForTimeout(400); }
+        for (const [width, height] of [...LOW, ...DESK]) {
+          const at = `${width}x${height}${from && `, from the ${from}`}`; await size(page, width, height);
+          if (SHOTS) await page.screenshot({ path: `${SHOTS}/low-${width}x${height}-${from || 'straight'}-${lang}.png` });
+          const no = await page.evaluate(hidden, { words: '.nation-confirm > .dn-notice, .banner-pick .bn-name', keys: '[data-act="guest-join"]' }); if (no.length) out[at] = no;
+          const lost = await page.evaluate(hidden, { words: '.nation-confirm p', keys: '.nation-confirm button', to: true }); if (lost.length) out[`${at}: out of reach`] = lost;
+        }
+      } finally { await ctx.close(); }
+      assert.deepEqual([out, errors], [{}, []]);
+    }
   });
 
   test(`${lang}: what is said of a chosen recovery file is in sight as it is drawn, with its keys`, async () => {

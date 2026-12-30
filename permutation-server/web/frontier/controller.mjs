@@ -79,7 +79,7 @@ import { BROWSER_KEY_NAME, RECOVERY_PARTS, browserKeyScope, currentBrowserKey, k
 import { askToKeep, loadKeepNotes } from './fkeepvillage.mjs';
 import { SPONSORED_MARCH_PARTS, guestMarchClosedText, submitSponsoredAct } from './fguest-act.mjs';
 import { createKeyRenewal } from './fkeyrenew.mjs';
-import { sponsorStatus, sponsorAgainMs, sponsorUnread } from './realworld.mjs';
+import { sponsorStatus, sponsorAgainMs, sponsorUnread, appBefore } from './realworld.mjs';
 import { againTexts, askUntil, keptRefusal, waitNamed } from './fagain.mjs';
 import { loadAgainTexts } from './fagain-load.mjs';
 import { latePart } from './flate.mjs';
@@ -1303,6 +1303,13 @@ export const inviteRequired = season => !!season?.joinGate?.some?.(x => x !== 0)
 const Buffer2hex = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
 let herald = null, refreshTimer = null, cursor = 0, conquestRefresh = 0, homesRefresh = 0, viewerRefresh = 0;
 let walletSyncEpoch = 0, connectingWallet = false, guestJoining = false;
+let guestAnew = false;   // (launch-lane7, 2026-12-30: who comes back without their own key app asked to begin anew all the same — `guest-anew`; until another key comes)
+let startFrom = 0;   // (launch-lane7, 2026-12-31: before this time on the page's clock the start takes no press — `guest-anew`)
+/** (launch-lane7, 2026-12-30) That person, for the nation screen (realworld.mjs guestEntry's `before`), with where their app keeps its network where the page knows it (web/wallet.mjs); null for everybody else. */
+function readAppBefore() {
+  const b = localPlay || guestAnew ? null : appBefore(FS.walletList, wallet.lastWalletName());
+  return b && { ...b, how: b.why === 'net' && Object.hasOwn(wallet.DEVNET_HINTS, b.name) ? () => wallet.DEVNET_HINTS[b.name] : null };
+}
 
 function refreshSoon(ms = 1500) {
   clearTimeout(refreshTimer);
@@ -1352,6 +1359,7 @@ function resetViewer({ wallet: walletChanged = true } = {}) {
   FS.departed = null;
   mySlots = [];
   if (walletChanged) FS.delegation = null;
+  if (walletChanged) guestAnew = false;
   if (walletChanged) FS.agentWallet = undefined;
   FS.homeChoice = null;
   FS.homeDropped = null;
@@ -5517,12 +5525,17 @@ export const ACTIONS = {
   },
   'nft-logout': async () => { adoptResident(null); await refresh(); },
   'pick-faction': d => { FS.joinDraft = { ...(FS.joinDraft ?? {}), faction: num(d.f) }; invalidate('panel'); if (needsHomeChoice()) return refreshHomes({ force: true }); },
+  // (launch-lane7, 2026-12-30) somebody who used a key app of their own here and comes back without it asks for a newcomer's start (screens/join.mjs `backKeys`): the ordinary card of a visitor without an app.
+  // Nothing is made or sent, and the app's name is kept: the page opened again says the same as before.
+  // (2026-12-31: pressed twice in quick succession on a phone, the second press fell on "Start as <nation>", which now stood where this key had been: one person had two villages, and no key led back to the first.
+  //  The start takes no press for 0.7 s)
+  'guest-anew': () => { guestAnew = true; FS.appBefore = null; startFrom = performance.now() + 700; invalidate('panel'); },
   // (p2-w4-guest-join-jp-audit, r0ze 2026-12-24 Q-P2F5-1 (a), Q-P1AO-6) START WITHOUT A KEY APP: this browser makes and
   // keeps the player's key (fbrowserkey.mjs), it becomes the page's connected key through the ordinary Wallet Standard
   // path, and the press goes on as the ordinary Start — the operator-paid Join and first village of this devnet world.
   // Only on a verified devnet world whose gateway pays both; nothing is made, kept or sent anywhere else.
   'guest-join': async () => {
-    if (guestJoining) return;
+    if (guestJoining || performance.now() < startFrom) return;
     const faction = FS.joinDraft?.faction;
     if (!Number.isInteger(faction)) return failed({ code: 'PickFaction' });
     const start = () => (instantHomeEnabled(FS.season) ? confirmHome() : ACTIONS.join());
@@ -6242,6 +6255,7 @@ export async function startPlay({ herald: h, cfg }) {
   let walletEventsReady = false;
   const listWallets = () => {
     FS.walletList = wallet.list(wallet.chainOf(pin?.cluster ?? 'localnet'));
+    FS.appBefore = readAppBefore();
     invalidate('panel');
     if (walletEventsReady && !connectingWallet) syncConnectedWallet().catch(e => console.error('frontier wallet change:', e));
   };

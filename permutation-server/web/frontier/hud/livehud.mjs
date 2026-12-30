@@ -162,6 +162,12 @@ export const ONE_NOTICE = 72;
  */
 export const SIDE_NOTICE_MIN = 44;
 export const sideCap = room => Math.max(Math.floor(room - GAP), Math.min(ONE_NOTICE, Math.max(SIDE_NOTICE_MIN, Math.floor(room))));
+/**
+ * (launch-lane7, 2026-12-30) …and where it begins: at `base`, some way under the turn dial — or, longer (`need` px) than the room from there
+ * down to what stands under it (`foot`), as much higher as it needs, at most right under the dial's bell (`least`). Over a village's bar at
+ * 844 × 390 two lines of "your village was occupied" were in sight, and not the sentence that it stays the player's. Pure.
+ */
+export const sideTop = (base, least, foot, need) => Math.min(base, Math.max(least, Math.floor(foot - GAP - need)));
 export const feedSpot = (top, vh, under, need = 0) => (Math.floor(top - GAP - under - GAP) >= Math.max(ONE_NOTICE, need) ? 'corner' : 'top');
 /**
  * (v1-fix-li LI-4) A phone held sideways, 760 px and wider (844 × 390, 932 × 430): where the notices stand — 'side', one
@@ -308,16 +314,17 @@ export function fitLive(doc = globalThis.document) {
       //  across the middle there: an error line lay over the notice's words)
       const ban = boxes(doc, '#stale-banner, #error-line').map(r => r.bottom);
       // (D-3: its own top always — a line hidden behind an open card, frontier.css LP14-13, still moved it by uplift.css)
-      const base = Math.ceil(cssPx(root, '--strip', 52) + cssPx(root, '--dial', 84) + cssPx(root, '--edge', 12));
-      setTop(feed, here ? Math.ceil(Math.max(base, ...ban.map(b => b + GAP))) : null);
+      const dial = cssPx(root, '--strip', 52) + cssPx(root, '--dial', 84), at = y => Math.ceil(Math.max(y, ...ban.map(b => b + GAP)));
+      const base = at(dial + cssPx(root, '--edge', 12)), least = spot === 'line' ? base : at(dial - 20);   // (the bell ends 25 px above that sum; a milestone's line keeps its title)
       // (…and left of the map's keys and the minimap: the World key stands at x 559–660 at 844 × 390)
       const keys = boxes(doc, '.map-tools > *, .minimap, .lenses').map(r => r.left).filter(x => x > (win.innerWidth ?? 0) / 2);
       setRight(feed, here && keys.length ? Math.ceil((win.innerWidth ?? 0) - Math.min(...keys) + GAP) : null);
       if (here && shown(feed)) {
         const f = feed.getBoundingClientRect();
-        const below = boxes(doc, '.hand:not([hidden]), .tabs').filter(r => r.top >= f.top && r.left < f.right && r.right > f.left);
-        setCap(feed, sideCap(Math.min(vh - GAP, ...below.map(r => r.top)) - f.top));
-      } else setCap(feed, null);
+        const below = boxes(doc, '.hand:not([hidden]), .tabs').filter(r => r.top >= least && r.left < f.right && r.right > f.left);
+        const foot = Math.min(vh - GAP, ...below.map(r => r.top)), top = sideTop(base, least, foot, noticeEnds(feed)[0] ?? 0);
+        setTop(feed, top); setCap(feed, sideCap(foot - top));
+      } else { setTop(feed, here ? base : null); setCap(feed, null); }
       holeLine(doc, feed, spot === 'line');
     } else { setSpot(feed, null); setCap(feed, null); setTop(feed, null); setRight(feed, null); holeLine(doc, feed, false); }
     lineToasts(doc);
