@@ -186,6 +186,23 @@ test('a further request says how many there were when the wallet was shown to ho
   assert.deepEqual(refusal(() => once.reserve({ kind: 'village', wallet: W1, worstLamports: 1, again: 1 })), [429, 'SponsorVillageUsed', { tries: 1 }]);
 });
 
+test('who has no request left hears "used" on a full day too, not a time after which it is refused again; who has one left hears the time, and is served then', () => {
+  const midnight = Date.UTC(2026, 11, 7, 15) / 1000, shares = { from: 50, perNetwork: 1 }, used = [429, 'SponsorVillageUsed', { tries: 3 }];
+  // (`full`: the limits that leave nothing after `n` requests; the last case: what is left is kept for somebody who has just joined)
+  for (const [code, opens, full, others = () => {}] of [
+    ['SponsorVillageDailyCount', midnight, n => ({ dailyCount: n })],
+    ['SponsorVillageDailySol', midnight, n => ({ dailyLamports: n })],
+    ['SponsorVillageDailyCount', T0 / 1000 + VILLAGE_ROOM_SECS, n => ({ dailyCount: n + 2, shares }), b => b.reserve({ wallet: W2, worstLamports: 1 }).commit()],
+  ]) for (const n of [2, 3]) {
+    let at = T0; const { b } = book({ limits: { ...ROOM, ...full(n) }, now: () => at }), ask = again => b.reserve({ kind: 'village', wallet: W1, guest: G1, worstLamports: 1, again });
+    for (let i = 0; i < n; i++) ask(i).commit();
+    others(b);
+    assert.deepEqual(refusal(() => ask(n)), n < 3 ? [429, code, { retryAt: opens }] : used, `${code}, ${n} asked for`);
+    at = opens * 1000;
+    if (n < 3) ask(n).commit(); else assert.deepEqual(refusal(() => ask(n)), used);
+  }
+});
+
 test('a further request that cannot be written, or never landed, leaves the number as it was before; a mark that an older gateway took away is read on the safe side', () => {
   let fail = false, at = T0;
   const { b, store } = book({ limits: ROOM, now: () => at, save: () => { if (fail) throw new Error('disk full'); } });
