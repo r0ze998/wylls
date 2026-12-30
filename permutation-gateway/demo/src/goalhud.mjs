@@ -1149,14 +1149,15 @@ const inRoom = () => Number.isInteger(globalThis.__wyllsOnlineSeat);
 const announces = sm => sm.hold > 0 && sm.known === sm.need - 1;
 /**
  * (2026-12-30) The own flag castle `{p, q, tile}` while it decides a win by science: the player's nation holds it, and either its announcement stands or the
- * next tech announces in time; else null. The page (`FS.demoGuard`, frontier/onboarding.mjs standsGuard) and the golden button do not call a host there idle:
- * the guide's march order had the only guard in hand, and five foreign castles to choose from. An announcement after turn 65 can no longer win; it names the castle until the result all the same (the turns held count in the final ranking). Pure.
+ * next tech announces in time, or the card tells it to keep all its troops there (`bestOn`: Ember, from the turn that sentence names); else null. The page (`FS.demoGuard`,
+ * frontier/onboarding.mjs standsGuard) and the golden button do not call a host there idle: the guide's march order had the only guard in hand, and five foreign
+ * castles to choose from. An announcement after turn 65 can no longer win; it names the castle until the result all the same (the turns held count in the final ranking). Pure.
  */
 export function guardPost(g) {
   const c = (g?.castles ?? []).find(x => x.nation === g.player), hold = c && !g.result ? sciHoldOf(g) : 0;
   if (!hold || c.holder !== g.player) return null;
-  const own = announcedIn(g).some(a => a.nation === g.player);
-  return own || (announces({ hold, known: g.science.known?.[g.player] ?? 0, need: g.science.rules.need }) && !pastEnd(g, g.turn + hold)) ? { p: c.p, q: c.q, tile: c.tile } : null;
+  const own = announcedIn(g).some(a => a.nation === g.player), next = announces({ hold, known: g.science.known?.[g.player] ?? 0, need: g.science.rules.need }), from = late?.guardFrom?.(g.player) ?? Infinity;
+  return own || (!pastEnd(g, g.turn + hold) && (next || (g.turn - g.posted >= from && !!bestOn(cardModel(g))))) ? { p: c.p, q: c.q, tile: c.tile } : null;
 }
 /** What the player is told BEFORE that tech, at the button that gives it: what ends, what comes, or that it is too late to win by it; '' at any other time. Pure. */
 export function announceWords(sm, t = T()) {
@@ -1681,20 +1682,24 @@ export function ownSciJudged(g, at = Number(g?.turn)) {
  * (lane 6, 2026-12-27: those are the classic demo's games. The War has its own rules and its own line, `bestWar` of the late words, and no castle-only nation. None in a room:
  *  the two paths it names are the great work and science, and a person there can order neither a caravan nor a contribution.)
  */
-/** (2026-12-30) The one part of that advice with a turn in it: Ember's guard "from turn 30 on" went with the whole line at the first contribution, on turn 5. Once science is begun it stays, until the announcement or until it is too late for one. HTML. Pure. */
-function guardRow(m, t) {
-  const s = m.science, on = s && !s.own && !s.tooLate && s.castleOf === m.player && (s.known > 0 || s.techs.some(x => !x.known && x.pledged > 0));
-  const words = on ? t.bestGuard?.(m.player) : '';
-  return words ? `<p class="dg-me" data-dg-best="guard">${esc(words)}</p>` : '';
-}
 export function bestStartRow(m, t = T()) {
-  // (recs-race, owner Q-LP54-2 (b): hidden too once the player has started a path, even one it lost since)
-  if (!m?.posted || m.result || inRoom() || !(m.science || m.economy || m.exploration)) return '';
-  if (m.race?.you || m.race?.lost) return guardRow(m, t);
+  const on = bestOn(m), guard = on === 'guard' ? t.bestGuard?.(m.player) : '';
+  if (on !== 'start') return guard ? `<p class="dg-me" data-dg-best="guard">${esc(guard)}</p>` : '';
   // (Q-I21-1 (b)) a castle-only nation (CASTLE_ONLY): its own line, the racing nation and its turn, in place of bestStart
   const c = m.war ? null : castleOnlyOf(m.player), best = m.war ? t.bestWar?.(m.player) : t.bestStart;
   if (c) return `<p class="dg-me" data-dg-best="start" data-dg-castle-only="${c.nation}">${esc(castleOnlyCardLine(c, m.posted_, t))}</p>`;
   return best ? `<p class="dg-me" data-dg-best="start">${esc(best)}</p>` : '';
+}
+/**
+ * What of that advice stands on the card, the ONE condition of the row above and of `guardPost`: 'start', the whole line, until a path is begun or lost (recs-race, owner Q-LP54-2 (b)); then
+ * 'guard', its one part with a turn in it (2026-12-30: Ember's "from turn 30 on" went with the whole line at the first contribution, on turn 5), while science is begun, until the announcement
+ * or until it is too late for one, and while the own castle is the player's; else null. Pure.
+ */
+function bestOn(m) {
+  if (!m?.posted || m.result || inRoom() || !(m.science || m.economy || m.exploration)) return null;
+  if (!m.race?.you && !m.race?.lost) return 'start';
+  const s = m.science;
+  return s && !s.own && !s.tooLate && s.castleOf === m.player && (s.known > 0 || s.techs.some(x => !x.known && x.pledged > 0)) ? 'guard' : null;
 }
 /** (2026-12-30) The same measured advice in the nation picker, one short line, before a village stands (the card says it only after that): nation `n`'s, or — no flag pressed yet, null — what holds for most of them. '' outside the War, once joined, in an online match, and while the late words are not here. Pure. */
 export function bestPickLine(g, n = null, t = T()) {

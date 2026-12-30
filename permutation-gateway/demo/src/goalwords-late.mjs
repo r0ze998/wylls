@@ -15,6 +15,8 @@ const routKey = r => `${r.host}:${r.bell}`;
 /** (lane6-castle) One AI host on its way, by its host and arrival turn; one host that stood in a battle, by its host and the turn. */
 const inboundKey = x => `${x.host}:${x.arrive}`, stoodKey = x => `${x.host}:${x.bell}`;
 const samePlace = (a, b) => !!a && !!b && a.p === b.p && a.q === b.q && a.tile === b.tile;
+/** (2026-12-30) The turn of the war from which nation n's best path keeps all its troops in its own flag castle; null: it does not. The words below say it, and goalhud.mjs guardPost does not call those troops idle. */
+const guardFrom = n => (n === 4 ? 30 : null);
 /**
  * (lane6-castle) What the nation's troops that stood in a battle came to, one entry a place and turn — the player's own hosts
  * and a castle's own guard apart: `{at, what, whose?, bell, mine, by, had, held, home, moved}` (troops: those that held the
@@ -86,10 +88,10 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
       //  a Quarry and a Lumber camp first and a caravan whenever one can leave won 62 / 29 / 45 / 85 / 26 / 82 % of the test wars (Aster … Fjordal), as good as every one of
       //  them by the great work itself. Ember does better with science held by all its troops from turn 30 on: 51 against 26 % in the same worlds. Borealis has no clear best:
       //  exploration 38, the great work 29. The three say HOW: the great work without that order wins 0 to 66 %. Scripts played them, no people)
-      bestWar: n => (n === 4 ? 'Your best path at the start: science. Learn 3 techs, and from turn 30 on keep all your troops in your own flag castle. The test games it won took about 73 turns.'
+      bestWar: n => (n === 4 ? `Your best path at the start: science. Learn 3 techs, and from turn ${guardFrom(n)} on keep all your troops in your own flag castle. The test games it won took about 73 turns.`
         : n === 1 ? 'No path stands out for your nation. One that has won test games is exploration: build a Farm, a Mine and another Farm, train all the troops you can, and send them to hold the unexplored marker. The games it won took about 60 turns.'
           : 'Your best path at the start: the great work. Build a Quarry and a Lumber camp first, then keep sending caravans. The test games it won took about 61 to 67 turns.'),
-      bestGuard: n => (n === 4 ? 'From turn 30 on, keep all your troops in your own flag castle.' : ''),
+      bestGuard: n => (guardFrom(n) ? `From turn ${guardFrom(n)} on, keep all your troops in your own flag castle.` : ''),
       // (the same three in the nation picker, before a village stands: one line of a phone 360 px wide holds 266 px of them)
       pickBest: n => (n === null ? 'Best path for most nations: the great work' : n === 4 ? 'Best path: science (guard your own castle)' : n === 1 ? 'No clear best path (exploration has won)' : 'Best path: great work (Quarry, Lumber camp)'),
       // (2026-12-30, what a newcomer was told nowhere: how many are enough, how far it is, until when. Measured for the War's rules of 2026-12-29: the castle is the player's as it announces, spearmen stand in it, nobody is sent after them.
@@ -188,10 +190,10 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
       dipLast: (n, k, need) => `最後の会議では${n === null ? 'あなたの国' : n}が選ばれました（${k}/${need}）。`,
       dipNoMore: '戦争が終わるまで、会議はもう開かれません。',
       dipClosed: '戦争が終わるまで、会議はもう開かれません。援助も票も名声も、もう勝敗を変えません。',
-      bestWar: n => (n === 4 ? 'はじめのおすすめの道：科学。技術を3つ覚えます。ターン 30 からは、全部の兵で自分の旗の城を守ります。試験対局で勝てたのは、およそ73ターンです。'
+      bestWar: n => (n === 4 ? `はじめのおすすめの道：科学。技術を3つ覚えます。ターン ${guardFrom(n)} からは、全部の兵で自分の旗の城を守ります。試験対局で勝てたのは、およそ73ターンです。`
         : n === 1 ? 'この国には、はっきり良い道がありません。試験対局で勝てた道の1つは探検です。農場、鉱山、農場の順に建て、兵をできるだけ増やし、未踏の印へ送って守ります。勝てたのは、およそ60ターンです。'
           : 'はじめのおすすめの道：大建造物。先に石切り場と伐採場を建て、隊商を送り続けます。試験対局で勝てたのは、およそ61〜67ターンです。'),
-      bestGuard: n => (n === 4 ? 'ターン 30 からは、全部の兵で自分の旗の城を守ります。' : ''),
+      bestGuard: n => (guardFrom(n) ? `ターン ${guardFrom(n)} からは、全部の兵で自分の旗の城を守ります。` : ''),
       pickBest: n => (n === null ? '多くの国のおすすめ：大建造物' : n === 4 ? 'おすすめ：科学（自分の旗の城も守る）' : n === 1 ? 'とくに良い道はありません（勝てた例：探検）' : 'おすすめ：大建造物（石切り場と伐採場が先）'),
       sciEnough: by => `槍兵 1,500 ならほぼ毎回、1,100 なら10回に6回ほど、守り切れました。騎兵と騎士は守りに弱めです。最初の村から城までは約3〜4ターン、発表はターン ${by} までです。`,
       sciConfirming: (hold, left = null) => `城を${hold}ターン守り切りました ✓ 勝利を確かめています。${whenJa(left)}結果が出ます。`,
@@ -437,5 +439,5 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
     for (const r of g.routs ?? []) if (!knownRouts.has(routKey(r))) out.push({ key: `rout:${routKey(r)}`, kind: 'routed', bell: r.bell, castle: null, at: r.at ?? null, rout: r,
       until: Number.isInteger(r.until) && !cardPastWar(g, r.until - g.turn) ? r.until : null });
   }
-  return { words, notWon, sentence, there, count, rivalScience, army, taken, rules, unjudged, alerts };
+  return { words, notWon, sentence, there, count, rivalScience, army, taken, rules, unjudged, alerts, guardFrom };
 }

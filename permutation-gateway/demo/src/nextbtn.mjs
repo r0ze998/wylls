@@ -213,7 +213,7 @@ export function waitLine(a, passed = null) {
  *   draftHost   the host of the march being written (FS.compose), or null
  *   counter     the nation the goal card's "against …" button can buy a council vote against now, or null
  *   hosts       while a win by science stands announced: the player's own hosts `[{id, p, q, tile, unit, troops}]` (hud/subject.mjs ownHosts)
- *   atCastle    … and while the announcement is the player's, or the next tech announces (goalhud.mjs guardPost): those of them on its own flag castle (their ids)
+ *   atCastle    … and while the own flag castle decides a win by science (goalhud.mjs guardPost): those of them that stand on it (their ids)
  *   there       … the troops in that castle, as the goal card tells them (goalhud.mjs castleGuard), or null: not read (then those of `atCastle`)
  *   coming      … and whether another of its hosts is on the way there
  *   arrive(h, to)  the turn one of them would arrive at a place if it left now (marchtime.mjs arrivalsOf): Infinity, no march reaches it; null, not told yet

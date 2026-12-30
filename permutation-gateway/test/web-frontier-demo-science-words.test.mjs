@@ -418,6 +418,31 @@ test('whose guard is not idle (guardPost): the own flag castle, held, once the n
   try { assert.deepEqual(FS.demoGuard, seat); w.stand(0, 3, 9_000); await p.look(); assert.equal(FS.demoGuard, null); } finally { p.done(); }
 });
 
+test('Ember\'s guard is not idle while the card tells it to keep all its troops in its own castle: the very condition of that sentence, from the turn the sentence names', async () => {
+  const make = async nation => { const w = await world({ science: { cost: 5 }, persona: { marchFrom: 99 } }, { nation }); w.stand(1, 2, 25_000); w.until(g => g.science.village > 0); return w; }, w = await make(4), bare = w.g(), seat = N.seatOf(bare, 4);
+  const says = { en: /from turn (\d+) on,? keep all your troops in your own flag castle/i, ja: /ターン (\d+) からは、全部の兵で自分の旗の城を守ります/ }, told = (x, l) => says[l].exec(plain(card(l, x)))?.[1] ?? null, post = x => on('en', x, () => G.guardPost(x));
+  const over = (g, T, holder) => ({ ...g, turn: g.posted + T, war: { ...g.war, left: 75 - T, T }, castles: g.castles.map(c => (c.nation === g.player ? { ...c, holder } : c)) });
+  const sc = (known, pledged = 0) => ({ ...bare, science: { ...bare.science, known: bare.science.known.map((k, n) => (n === 4 ? known : k)), techs: bare.science.techs.map((t, k) => ({ ...t, known: k < known, pledged: k === known ? pledged : 0 })) } });
+  const work = g => ({ ...g, economy: { ...g.economy, sites: g.economy.sites.map(x => (x.nation === 4 ? { ...x, share: 0.2 } : x)) } });
+  const states = { 'nothing begun': sc(0), 'the first contribution': sc(0, 2), 'one tech': sc(1), 'one tech and more given': sc(1, 2), 'one tech and the great work': work(sc(1)), 'two techs': sc(2), 'the great work alone': work(sc(0)) };
+  const seen = {}; for (const [k, g] of Object.entries(states)) for (const T of [1, 29, 30, 33, 46, 65, 66, 74]) for (const holder of [4, 2, null]) {
+    const x = over(g, T, holder), said = LANGS.map(l => told(x, l)), at = `${k}, turn ${T}, the castle ${holder}'s`; assert.equal(said[0], said[1], at);
+    // two techs: the next one announces, from the first turn on; else while the sentence stands, from the turn it names; never in vain
+    const want = holder === 4 && T <= 65 && (k === 'two techs' || (said[0] !== null && T >= Number(said[0])));
+    assert.deepEqual(post(x), want ? seat : null, at); (seen[k] ??= []).push(...(want ? [T] : []));
+  }
+  // … as it was found: turns 30 to 46 with one tech; and who goes another way is told nothing and keeps the button
+  const all = [30, 33, 46, 65]; assert.deepEqual(seen, { 'nothing begun': all, 'the first contribution': all, 'one tech': all, 'one tech and more given': all, 'one tech and the great work': all, 'two techs': [1, 29, ...all], 'the great work alone': [] });
+  // not another nation, not in a room, not before the words are on the page, not in the older demo
+  const a = (await make(0)).g(), one = over(sc(1), 33, 4); assert.equal(post(over({ ...a, science: { ...a.science, known: a.science.known.map((k, n) => (n === 0 ? 1 : k)) } }, 33, 0)), null);
+  globalThis.__wyllsOnlineSeat = 4; assert.equal(post(one), null); delete globalThis.__wyllsOnlineSeat; assert.deepEqual(post(one), seat);
+  const { holdBells, ...rules } = one.science.rules; assert.ok(holdBells > 0); assert.equal(post({ ...one, science: { ...one.science, rules } }), null);
+  // on the page, turn by turn: the same castle is told to the to-do list, the waiting panel, the guide and the golden button
+  await w.research(g => g.science.known[4] === 1); w.until(g => g.turn - g.posted === 29); assert.deepEqual([w.g().result, w.g().science.known[4], w.holder(4)], [null, 1, 4], 'the premise');
+  const FS = { ui: {}, holdings: [], sample: { demo: {} }, provinces: new Map() }; setLang('en'); setTurnTerms(true); const p = await page(w.live, FS);
+  try { assert.equal(FS.demoGuard, null, 'turn 29'); w.turn(); await p.look(); assert.deepEqual(FS.demoGuard, seat, 'turn 30'); assert.ok(says.en.test(plain(p.html()))); } finally { p.done(); }
+});
+
 test('a phone shows one line: the first letters of each notice carry the news', async () => {
   const w = await world(true, { seed: 10 }), seen = {};
   w.until(g => { for (const l of LANGS) if (w.prev) for (const x of alerts(l, w.prev, structuredClone(g))) if (/^sci/.test(x.kind)) (seen[x.kind] ??= {})[l] ??= x; return !!g.result; }, 80);
