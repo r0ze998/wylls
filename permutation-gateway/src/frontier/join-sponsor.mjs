@@ -465,6 +465,12 @@ export class JoinSponsorBook {
     const { L, endsAt, done } = this.ledger();
     const lim = this.limits, h = this.held, V = kind === 'village', hv = h.village;
     if (lim.requireGuest && !guest) return 'guestRequired';
+    // (a first village: the wallet and the device never asked for one; or the wallet holds nothing of all it asked for, and
+    //  neither has asked as often as the operator pays for. Before the day's limits: those name the time when the operator pays
+    //  again, and for whoever is refused here there is none)
+    const paid = V ? this.villagesPaid({ wallet, guest }) : null, proven = V && paid.wallet > 0 && again === paid.wallet, most = proven ? this.villageTries : 1;
+    if (V && paid.wallet >= most) return proven ? 'tries' : 'wallet';
+    if (V && paid.guest >= most) return 'guest';
     // the SAME daily caps for both kinds: a first village is one more unit of the count and its lamports. Fair shares: a
     // Join also needs the room for its village; a village with a room of its own meets only the caps themselves (when more
     // was promised than fits, because the cluster's rent rose, the first to come still get theirs).
@@ -476,16 +482,13 @@ export class JoinSponsorBook {
     if (used + kept + units > lim.dailyCount || spent + worst + later(kept + units - 1) > lim.dailyLamports) return 'kept';
     if (!V && lim.releases && used + kept + units > Math.max(units, releasedNow({ cap: lim.dailyCount, releases: lim.releases, s, endsAt }))) return 'released';
     const n = (stored, mem, k) => (stored[k] ?? 0) + (mem.get(k) ?? 0);
-    // (a first village: the wallet and the device never asked for one; or the wallet holds nothing of all it asked for, and
-    //  neither has asked as often as the operator pays for)
-    const paid = V ? this.villagesPaid({ wallet, guest }) : null, proven = V && paid.wallet > 0 && again === paid.wallet;
-    if (V ? hv.wallets.has(wallet) || (paid.wallet > 0 && !proven) : n(L.wallets, h.wallets, wallet) + 1 > lim.perWallet) return 'wallet';
-    if (V && paid.wallet >= this.villageTries) return 'tries';
+    // (a first village: one of its own, or of its device, is on its way out)
+    if (V ? hv.wallets.has(wallet) : n(L.wallets, h.wallets, wallet) + 1 > lim.perWallet) return 'wallet';
     // (a further request leaves the network's villages of the day to those behind the same address who have just joined and
     //  have not asked yet: for as long as their room is kept)
     const awaited = proven ? rooms.filter(r => r.network === tag).length : 0;
     if (tag !== null && (V ? n(L.villages.ips, hv.ips, tag) + awaited : n(L.ips, h.ips, tag)) + 1 > lim.perIp) return 'ip';
-    if (guest && (V ? hv.guests.has(guest) || (paid.guest > 0 && !(proven && paid.guest < this.villageTries)) : n(L.guests, h.guests, guest) + 1 > lim.perGuest)) return 'guest';
+    if (guest && (V ? hv.guests.has(guest) : n(L.guests, h.guests, guest) + 1 > lim.perGuest)) return 'guest';
     // (whoever was let in to join today is let in for the village too, also after its ten minutes: that Join was asked for both)
     if (!lim.shares || !shares.length || own || (V && Object.hasOwn(L.wallets, wallet))) return null;
     // (the day and what is left of it, in places: as many as the count says, or fewer when the money ends first)
