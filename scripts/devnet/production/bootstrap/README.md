@@ -204,7 +204,7 @@ The move:
     What it takes out of the gateway's state ("Backup" below) costs this: on the day of the move the counts by address and by network begin again, so an address can have once more what it may have for free in a day; the day's totals, and the counts by player and by device, go on.
 11. `$N $B/world-move.mjs cutover state --from /root/opened-1 --go`
 
-    **As soon as this has said OK, the opened copy goes, on both machines:** `rm -r /root/opened-1` on the server and `rm -r ~/opened-1` on your own computer. The keys of all paying wallets lie open in it, and nothing needs it any more. Whoever typed `open` looks after it until it is gone, also when the day is broken off in between: the encrypted file stays, and `open` makes it again. Once this step has taken it, `$N $B/world-move.mjs where` names it for as long as it lies on the server.
+    **As soon as this has said OK, the opened copy goes, on both machines:** `rm -rf /root/opened-1` on the server and `rm -rf ~/opened-1` on your own computer. (With the `f`: without it `rm` asks about each file that is write-protected, and those are the keys.) The keys of all paying wallets lie open in it, and nothing needs it any more. Whoever typed `open` looks after it until it is gone, also when the day is broken off in between: the encrypted file stays, and `open` makes it again. Once this step has taken it, `$N $B/world-move.mjs where` names it for as long as it lies on the server.
 12. `$N $B/world-move.mjs cutover writers --old-machine-stopped --go`. **Say this only if it is true:** two keepers or two gateways with the same wallets spend against each other. It first says how old the copy is, and it starts nothing before the herald here knows the world from its first transaction on, and no less of it than the old machine's. At its end it prints what the keeper itself counts: days of money left, wallets that can pay.
 13. Watch one turn being settled. This prints a number, and ten minutes later one that is higher by one:
 
@@ -305,14 +305,14 @@ scp -r ~/opened root@<server>:/root/opened
 On the server:
 
 ```
-$N $B/world-move.mjs cutover state --from /root/opened --restore --go && rm -r /root/opened
+$N $B/world-move.mjs cutover state --from /root/opened --restore --go && rm -rf /root/opened
 $N $B/world-move.mjs cutover writers --old-machine-stopped --go
 $N $B/world-move.mjs cutover public --go
 ```
 
-On your own computer `rm -r ~/opened`, as soon as the first line has said OK (step 11 says why).
+On your own computer `rm -rf ~/opened`, as soon as the first line has said OK (step 11 says why).
 
-No new server yet? The old machine can keep the turns going meanwhile (visitors do not reach it under `world4.<domain>`): `state-backup.mjs lay ~/opened --restore --old-machine <run directory> --residents-config … --mcp-keys …`, then start its loops. When the new server is ready, that is a move again (step 10).
+No new server yet? The old machine can keep the turns going meanwhile (visitors do not reach it under `world4.<domain>`): `state-backup.mjs lay ~/opened --restore --old-machine <run directory> --residents-config … --mcp-keys …`, then start its loops. As soon as `lay` has said `OK   laid`, `rm -rf ~/opened`: every wallet's key lies open in it. When the new server is ready, that is a move again (step 10).
 
 Compare the paying wallets' addresses with the ones you know (`frontier-keeper --config … --print-addresses`): anybody can encrypt a file to your public key, but only the real backup has your wallets in it. AI residents that were halted stay halted; `rm /var/lib/wylls/ai-supervisor/HALT`, then `systemctl restart wylls-ai-supervisor` lets them act again. (One that was halted alone: remove the `HALT` in its own folder there, nothing else.) What happened after the last backup is missing: up to an hour of accepted but not yet revealed marches, and of the day's counts. So are changes you made by hand to the other settings files in `/etc/wylls` (`gateway.env`, `mcp-public.env`, `mcp-shared-ranges.txt`): keep a note of them.
 

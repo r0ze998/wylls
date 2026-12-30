@@ -348,12 +348,12 @@ const UNIT_PATH = ['/usr/local/sbin', '/usr/local/bin', '/usr/sbin', '/usr/bin']
 /**
  * Can a backup leave this server as backup.env says (WYLLS_BACKUP_SEND: a program and its arguments)? → a line for each thing that is not here: the
  * program itself, and what it needs of its own beside the backups (rclone's settings, a key, known_hosts). Where the file goes is not looked at.
- * `isProgram`, `isThere`: asked with a path on the server.
+ * `isProgram`, `isThere` (there, and not empty: step 8 of the guide makes rclone's before it is filled in): asked with a path on the server.
  */
 export function sendProblems(line, { isProgram, isThere }) {
   const [program, ...args] = String(line ?? '').trim().split(/\s+/), out = [];
   if (!program || program === 'none') return out;
   if (!(program.includes('/') ? [program] : UNIT_PATH.map((d) => `${d}/${program}`)).some(isProgram)) out.push(`${program} is not on this server, so no backup would leave it${/(^|\/)rclone$/.test(program) ? ': apt-get install -y rclone' : ''}`);
-  for (const a of args) { const own = /(?:^|=)(\/var\/lib\/wylls\/backup\/[^{}]+)$/.exec(a)?.[1]; if (own && !isThere(own)) out.push(`${own} is not there (bootstrap/README.md, step 8: how it is made)`); }
+  for (const a of args) { const own = /(?:^|=)(\/var\/lib\/wylls\/backup\/[^{}]+)$/.exec(a)?.[1]; if (own && !isThere(own)) out.push(`${own} is not there, or it is empty (bootstrap/README.md, step 8: how it is made)`); }
   return out;
 }

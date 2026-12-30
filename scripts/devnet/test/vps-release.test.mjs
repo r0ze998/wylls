@@ -837,7 +837,8 @@ test('world-move settings: a backup.env that names a program or settings that ar
   const line = '/opt/made-up/send --config /var/lib/wylls/backup/made-up.conf {} away:b', [code, both] = said(line);
   assert.equal(code, 3); assert.equal(both.length, 2); assert.match(both[0], /\/etc\/wylls\/backup\.env, WYLLS_BACKUP_SEND: \/opt\/made-up\/send is not on this server/); assert.match(both[1], /\/var\/lib\/wylls\/backup\/made-up\.conf is not there/);
   put('opt/made-up/send', '#!/bin/sh\n'); assert.equal(said(line)[1].length, 2, 'a file that nobody can start is no program');
-  fs.chmodSync(at('opt/made-up/send'), 0o755); assert.equal(said(line)[1].length, 1); put('var/lib/wylls/backup/made-up.conf', '[away]\n'); assert.deepEqual(said(line)[1], []);
+  fs.chmodSync(at('opt/made-up/send'), 0o755); assert.equal(said(line)[1].length, 1); put('var/lib/wylls/backup/made-up.conf', ''); assert.match(said(line)[1].join(), /made-up\.conf is not there, or it is empty/, 'step 8 makes it empty before it is filled in');
+  put('var/lib/wylls/backup/made-up.conf', '[away]\n'); assert.deepEqual(said(line)[1], []);
   for (const l of ['none', '']) assert.deepEqual(said(l)[1], [], l);
 });
 

@@ -119,7 +119,7 @@ function edgeIsRight(t, o) {
 /** What is missing here for a backup to leave this server as backup.env says. (A rehearsal's server has no programs of its own: there the ones of this machine count.) */
 function unsendable(t) {
   const starts = (f) => { try { const s = fs.statSync(f); return s.isFile() && (s.mode & 0o111) !== 0; } catch { return false; } };
-  return sendProblems(parseEnv(t.read('/etc/wylls/backup.env') ?? '').WYLLS_BACKUP_SEND, { isProgram: (f) => starts(t.ctx.p(f)) || (!t.real && starts(f)), isThere: (f) => fs.existsSync(t.ctx.p(f)) }).map((x) => `/etc/wylls/backup.env, WYLLS_BACKUP_SEND: ${x}`);
+  return sendProblems(parseEnv(t.read('/etc/wylls/backup.env') ?? '').WYLLS_BACKUP_SEND, { isProgram: (f) => starts(t.ctx.p(f)) || (!t.real && starts(f)), isThere: (f) => (fs.statSync(t.ctx.p(f), { throwIfNoEntry: false })?.size ?? 0) > 0 }).map((x) => `/etc/wylls/backup.env, WYLLS_BACKUP_SEND: ${x}`);
 }
 
 /** The opened copies that `cutover state` was given and that still lie there, those of tries that were given up too (`opened`). */

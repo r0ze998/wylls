@@ -412,8 +412,10 @@ test('the guide: when the walk-through has ended the door is closed again, the r
   assert.match(text, /Steps 16 and 17 come after it/); assert.match(GUIDE.split('## Every step a person must do')[0], /\*\*A newer release on a server that already runs\.\*\*/, 'the way that this sentence points to');
 });
 test('the guide: whoever opened a copy looks after it until it is gone, on both machines, and it goes as soon as the state is in place', () => {
-  const t = STEPS[10][1]; for (const re of [/Whoever typed `open` looks after it until it is gone/, /`rm -r ~\/opened-1`/, /`rm -r \/root\/opened-1`/, /`\$N \$B\/world-move\.mjs where` names it/]) assert.match(t, re);
-  const lost = GUIDE.split('\nThe server is lost:')[1], [gone, starts] = ['rm -r /root/opened\n', 'cutover writers --old-machine-stopped --go'].map((s) => lost.indexOf(s)); assert.ok(gone > lost.indexOf('cutover state --from /root/opened --restore --go') && gone < starts, 'after a restore it goes at the same moment');
+  const t = STEPS[10][1]; for (const re of [/Whoever typed `open` looks after it until it is gone/, /`rm -rf ~\/opened-1`/, /`rm -rf \/root\/opened-1`/, /`\$N \$B\/world-move\.mjs where` names it/]) assert.match(t, re);
+  const lost = GUIDE.split('\nThe server is lost:')[1], [gone, starts] = ['rm -rf /root/opened\n', 'cutover writers --old-machine-stopped --go'].map((s) => lost.indexOf(s)); assert.ok(gone > lost.indexOf('cutover state --from /root/opened --restore --go') && gone < starts, 'after a restore it goes at the same moment');
+  // (the seeds in it are 0400: without -f `rm` asks about just these, and Return keeps them)
+  assert.doesNotMatch(GUIDE, /rm -r (~|\/root)\/opened/); assert.match(lost.split('No new server yet?')[1].split('\n\n')[0], /`rm -rf ~\/opened`/, 'also when the old machine takes the world back');
 });
 test('the guide: the door can be closed with a phone alone, in two ways, and it says that nobody has tried them', () => {
   const t = GUIDE.split('**To close the door with a phone alone.**')[1]?.split('\n\n**')[0] ?? ''; assert.match(t, /\*\*neither tried yet\*\*/);
