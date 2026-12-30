@@ -42,7 +42,7 @@ host>/public/mcp`). No address is announced. Which name serves what, and why Wor
 
 ## 1. Gate: what must be on `main` first
 
-State on 2026-12-26 (`main` at `b964b02bc`). Re-read with `gh pr view <n>` before using this table.
+State on 2026-12-31 (`main` at `7ecaf1151`). Re-read with `gh pr view <n>` before using this table.
 
 | What | Where | State |
 |---|---|---|
@@ -64,10 +64,10 @@ State on 2026-12-26 (`main` at `b964b02bc`). Re-read with `gh pr view <n>` befor
 | **Start without a wallet** on the World 4 page (the browser makes the key; the operator pays the join and the first village) | #916 | merged |
 | No prize line on the demo's start screen; buildings visibly at work; AI residents' diplomatic memory | #917, #918, #919 | merged |
 | Public MCP before strangers reach it: no address in the docs that nobody owns, limits that one caller cannot use up for the others, an audit log that one caller cannot flood, a guide for an AI that arrives cold, one smoke pass, one way to play | #985, #992, #993, #994, #1002, #1004, #1006 | merged |
-| Fixes for the launch itself: keeper and herald, gateway, the page, the edge, watching and moving the world, backups, the public texts | `gh pr list --repo r0ze998/wylls --state open --limit 200 --search "head:claude/ created:>=2026-12-25"` lists them | drafts on 2026-12-26, **not on `main`** |
+| Fixes for the launch itself: keeper and herald, gateway, the page, the edge, watching and moving the world, backups, the public texts | `gh pr list --repo r0ze998/wylls --state merged --limit 200 --search "head:claude/ created:>=2026-12-25"` lists them; the big ones are #1038 and #1055 to #1060 | merged, but **World 4 still runs the programs from before them**: it gets the new ones with its repair and with the move (§2). The terms and the privacy page (#998) are still a draft (§8) |
 | A march without SOL of one's own: the page sends it for a player who started without a wallet, while the gateway pays it (`--sponsor-marches`, off in World 4) | #1025, #1054 | merged together with this line |
 | A village started without a wallet: a recovery file that brings its player back, and a key that the page renews by itself | in the same pull request | merged together with this line |
-| A domain of our own: the names, the demo's move, a build for it | [OWN-DOMAIN.md](../../ops/OWN-DOMAIN.md) | the guide and the build are ready; **nothing is set or switched**. The named tunnel's steps come with the server work |
+| A domain of our own: the names, the demo's move, a build for it | [OWN-DOMAIN.md](../../ops/OWN-DOMAIN.md) | the guide and the build are ready; **nothing is set or switched**. The named tunnel's steps are in the guide (§2) |
 
 - [ ] Each pull request the launch depends on is merged with CI green and an independent verification (a browser
       play-through for anything that changes play or the page).
@@ -161,13 +161,18 @@ the start order and the way back are in it.
       state file with its invite secret and `resident-turns/` (a gateway started on an empty state file gives a returning
       player a second free join that day).
 - [ ] `cutover state`, then `cutover writers`: keeper → judges → gateway → MCP server → AI residents, and each has to answer
-      before the next one starts (runbook §6). By hand after it: one turn is settled while you watch, and the MCP smoke
-      test passes against loopback (§5).
-- [ ] `cutover public` comes last: **the tunnel after every server**, then the watch and the backup. Until here the way back
-      is easy, from here on it is not (§9).
+      before the next one starts (runbook §6). By hand after it: one turn is settled while you watch. (The MCP smoke test of §5
+      comes later, with the AI players: it needs a key that was made for it.)
+- [ ] `cutover public` comes last: the watch, the first backup, and **the tunnel after everything else**. Until here the way
+      back is easy, from here on it is not (§9).
 - [ ] The page, `/h/season` and one join, on a phone that has never been there and with mobile data. Then restart the server
       once and look again.
-- [ ] Keep the Mac's files untouched until the VPS has run a week: the way back (§9) needs its programs and its settings.
+- [ ] **After this walk-through the door is closed again: `systemctl disable --now wylls-tunnel`.** The world goes on behind it,
+      and the watch stays quiet about it. Then, in this order: the release with the terms comes, behind the closed door; only
+      after it the trial with AI players (§5), because a door that is opened for them is open to everybody; then the door is closed
+      once more. On the opening day: `systemctl enable --now wylls-tunnel`.
+- [ ] Keep the Mac's files untouched until the VPS has run a week: the way back (§9) needs its programs and its settings. One
+      exception: what the old programs wrote down about visitors goes before the privacy page comes out.
 
 ## 3. RPC primary + fallback: verify the failover
 
@@ -189,9 +194,9 @@ URL is a secret and lives in `rpc.env` only.
       failure, 3 failed reads open a URL's circuit for 5 s (doubling to 60 s); `sendTransaction`,
       `simulateTransaction`, the reads that settle a send and `getBalance` **stay on the primary** (a send is never
       made twice); with the primary down, play answers "unavailable" and nothing is paid.
-- [ ] Health reads the same pair: `health.mjs --host linux --profile scripts/devnet/devnet-world4-profile.json
-      --rpc-url-env WYLLS_RPC_PRIMARY --rpc-fallback-public` (as `env/world4/status.env.example` sets it); the status
-      view shows no `rpc` FAIL.
+- [ ] The watch asks the same primary: `WATCH_EXTRA_ARGS` in `/etc/wylls/status.env` has `--rpc-url-env WYLLS_RPC_PRIMARY
+      --rpc-fallback-public` (the template in `env/world4/` does). When the primary fails, it reads the public devnet endpoint and
+      says so. While it works, no entry of `alerts` in `/var/lib/wylls/status/status.jsonl` has a `key` that begins with `rpc.`.
 - [ ] Judges: `--rpc` twice (primary, fallback) and `--cluster devnet` (the unit does).
 - [ ] The RPC failover drill (injected 429 storm, timeout, 502, non-JSON, reset) passes on the release commit:
       `node scripts/devnet/load/rpc-failover-drill.mjs` (also part of the one-command preflight, §1).
@@ -249,7 +254,10 @@ widen it, both off in that template: `WYLLS_MCP_PUBLIC_WORLD_TOOLS=1` adds nine 
       valid devnet setting" (it refuses reading without a key unless `WYLLS_MCP_DEVNET_OPEN_READS=1`, a bind that is not
       loopback, a missing pin, a missing audit log, a key file that is not 0600).
 - [ ] Keys: `bin/wylls-mcp-key.mjs add --file … --label … --kind ai|human|service --operator …`; the token is shown
-      once and handed over privately; `revoke --id …` works without a restart.
+      once and handed over privately; `revoke --id …` works without a restart. On the VPS run both as the MCP server's user,
+      `cd / && runuser -u wylls-mcp -- …` (the whole line is in
+      [the guide](../../../scripts/devnet/production/bootstrap/README.md)): root would leave a key file that the server cannot
+      read.
 - [ ] Smoke test: `node workstreams/03-composability/mcp/e2e/devnet-smoke.mjs --url <origin> --token-file <file>
       --expect-program Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes --expect-cluster devnet` → 17 pass, 0 fail; first
       against loopback, then through the tunnel. (It expects 401 without a key and exactly the six
@@ -319,7 +327,9 @@ supervisor). Program: `scripts/devnet/ai-supervisor.mjs`; template: `scripts/dev
 - [ ] Its state directory (the residents' devnet keys, budgets) is in the encrypted daily backup (runbook §10).
 - [ ] The status view reads `supervisor-health.json` (`wylls-ai-supervisor-health-v1`): stale over 20 min or
       `haltedFatal` = FAIL.
-- [ ] Stop: `touch <stateRoot>/HALT`, or SIGTERM to the supervisor's own saved PID.
+- [ ] Stop: `touch <stateRoot>/HALT` (on the VPS `/var/lib/wylls/ai-supervisor/HALT`). Every resident stops; on the VPS the
+      supervisor itself stays up. To let them act again: `rm` that file, then `systemctl restart wylls-ai-supervisor`. (A
+      supervisor that was started by hand also ends by SIGTERM to its own saved PID.)
 
 ## 8. Edge, address and announcement
 
@@ -341,12 +351,12 @@ Runbook: [PRODUCTION-VPS-RUNBOOK.md §8](PRODUCTION-VPS-RUNBOOK.md#8-tls--tunnel
       visitor in one bucket).
 - [ ] An edge rate limit on `/gw/` is in place (layout A's one Cloudflare rule, or layout B's nginx zones).
 - [ ] `wylls-status.timer` runs; `status.jsonl` shows `overall` OK for a full day before the address is given out.
-- [ ] **The world moves.** `node scripts/devnet/health.mjs --profile scripts/devnet/devnet-world4-profile.json --season
-      9uW8wKQrdVrUMNgFTCW7Rk6spALbeppocbc3cBBG5nwx` (on the VPS: `wylls-status.timer` with the arguments of
-      `env/world4/status.env.example`) reports `keeper.resolve` as OK with "all caught up": every province it reads is at
-      most 6 turns behind the chain's turn. It stays so for that same day. OK without those words is not enough (up to 24
-      turns behind is still OK), and more than 144 turns behind is FAIL. On 2026-12-25 the 67 inner provinces were about
-      700 turns behind; `keeper.resolve` does not read the wide provinces.
+- [ ] **The world moves.** `node scripts/devnet/world-watch.mjs --world 4 --state <file>`, given twice with some minutes between
+      (one look alone cannot see that anything advances), says OK in each of its `turns.` lines. On the VPS `wylls-status.timer`
+      looks every 5 minutes: no entry of `alerts` in `status.jsonl` has a `key` that begins with `turns.`. And in the herald's
+      `/h/status`, `settling.state` is `ok` and `settling.lateProvinces` is 0: no province is more than 3 turns behind, the wide
+      ones included, which the watch does not count itself. It stays so for that same day. (`health.mjs`, World 3's older
+      monitor, is not enough. While the world is being repaired, `world-catchup.mjs --world 4` says how far it is.)
 - [ ] **Terms, privacy and contact [r0ze].** The owner decided on 2026-12-19 (Q-OPS-1 (a)): the short notice first, full
       terms and a privacy text after a legal review and **before an announced launch**. So: r0ze approved both texts and
       filled every blank (who runs it, how to reach them, age, region), a lawyer has read them, the page links them, and

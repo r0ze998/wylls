@@ -58,18 +58,21 @@ tunnel), plus the health loop (a copy of `scripts/devnet/health-loop.sh`) and, s
   `LoadCredential=`, `RestartSec=`; unattended-upgrades for security fixes). Debian 12 (systemd 252) also works for the units, but not with the CI-built binaries (they need glibc 2.39, §4).
 - **Size**: 4 vCPU, 8 GB RAM, ≥ 80 GB SSD (herald data 6.7 GB + keeper journal + judges + backups staging; the
   journal is capped at 4 GB, §9). Architecture: **x86_64** unless the Rust binaries are built for aarch64 too (§4).
-- Packages: `curl` (the Rust RPC client runs `curl` with the URL and body on stdin — `fclient/src/https.rs` — so a
-  provider key never appears in `ps`), `sqlite3` (backups of the keeper journal), `nginx` (layout B only),
-  `cloudflared` (pinned binary, §4), `ufw`. Node.js is NOT taken from apt: the release carries its own pinned Node 20
-  (the devnet supervisors run Node 20 today; note the MCP package says `engines >=22`, D-v1-ops-prep-6).
+- Packages (`scripts/devnet/production/bootstrap/harden.sh` installs them): `curl` (the Rust RPC client runs `curl` with the
+  URL and body on stdin — `fclient/src/https.rs` — so a provider key never appears in `ps`), `sqlite3` (backups of the keeper
+  journal), `openssl` (it encrypts the backups), `nginx` (layout B only), `logrotate` (§9), `ufw`, and `ca-certificates`, `git`,
+  `xz-utils`, `unattended-upgrades`. `cloudflared` is a pinned binary (§4). Node.js is NOT taken from apt: the release carries
+  its own pinned Node 20 (the devnet supervisors run Node 20 today; note the MCP package says `engines >=22`, D-v1-ops-prep-6).
 - Time: `timedatectl set-ntp true` (the keeper and judges work in slots and bells; the AI supervisor's caps use the JST
   operator day, `TZ=Asia/Tokyo` in its env).
 
 ## 2. Users and directories
 
+`harden.sh` makes all of this:
+
 ```
 groupadd --system wylls
-for u in herald gateway keeper goals mcp ai tunnel status; do useradd --system --gid wylls --no-create-home --shell /usr/sbin/nologin wylls-$u; done
+for u in herald gateway keeper goals mcp ai tunnel status backup; do useradd --system --gid wylls --no-create-home --shell /usr/sbin/nologin wylls-$u; done
 install -d -o root -g root  -m 0755 /opt/wylls /opt/wylls/releases
 install -d -o root -g wylls -m 0750 /etc/wylls
 install -d -o root -g root  -m 0700 /etc/wylls/credentials
@@ -225,18 +228,20 @@ and `StateDirectory=` does not exist yet. `world-move.mjs cutover state` makes b
 `keys.json` in it (0600), owner `wylls-mcp`, with the old machine's keys, or with none when none came along
 (`workstreams/03-composability/mcp/DEVNET-RUNBOOK.md`).
 
-Start order: `herald → keeper → world-goals → gateway → mcp-public → ai-supervisor → tunnel → status.timer → backup.timer`
-(`systemctl enable --now …`). The tunnel after every server: nothing is public until every check below passes.
+Start order: `herald → keeper → world-goals → gateway → mcp-public → ai-supervisor → status.timer → backup.timer → tunnel`
+(`systemctl enable --now …`). The tunnel after everything else: nothing is public until every check below passes.
 `world-move.mjs` keeps this order: `cutover readers` starts the herald, `cutover writers` the keeper and all up to the
-supervisor, `cutover public` the rest, with nginx before the tunnel. Up to the supervisor each has to answer before the
-next one starts, and the tunnel has to be connected before the watch begins.
+supervisor, `cutover public` the rest, with nginx first. Up to the supervisor each has to answer before the next one starts,
+and when the first backup fails, the tunnel stays closed.
 
-Checks before the tunnel. `cutover writers` asks the first three by itself and stops at a wrong answer; the smoke test is
-yours. (The ports are those of the generic env set, World 3's; **with the World 4 set use 41240, 41250 and
-41233**.) `curl -s http://127.0.0.1:41140/h/season` names the expected program/world;
+Checks before the tunnel. `cutover writers` asks them by itself and stops at a wrong answer; to look again by hand (the ports
+are those of the generic env set, World 3's; **with the World 4 set use 41240, 41250, 41233 and 41246**):
+`curl -s http://127.0.0.1:41140/h/season` names the expected program/world;
 `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:41150/v1/status` = 401 (keeper up, token required);
-`curl -s http://127.0.0.1:41133/f/goals/state` (gateway serves the judge's answer); the MCP smoke
-(`workstreams/03-composability/mcp/e2e/devnet-smoke.mjs`, 17 checks) against loopback.
+`curl -s http://127.0.0.1:41133/f/goals/state` (gateway serves the judge's answer);
+`curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:41146/public/mcp` = 405 (MCP server up). The MCP smoke test
+(`workstreams/03-composability/mcp/e2e/devnet-smoke.mjs`) is not one of them: it needs a key that was made for it
+(`--token-file`), so it comes later, with the AI players (launch checklist §5).
 
 ## 7. Restart policy, limits, hardening (what the units do)
 
@@ -271,8 +276,8 @@ yours. (The ports are those of the generic env set, World 3's; **with the World 
 ### 8.2 Proposed edge (templates in `edge/`)
 
 **For World 4 every forward ends at 41240 (herald) or 41246 (public MCP)**; in layout B cloudflared goes to nginx on 41170
-first. The templates from before #1003 lead to World 3: 41140 and 41146. #1003 changes them and adds
-`edge/edge-check.mjs`, which checks the filled files.
+first. The templates have these numbers since #1003 (a copy from before it leads to World 3: 41140 and 41146), and
+`edge/edge-check.mjs` checks the filled files.
 
 - **Layout A (minimum, = the Mac today with a named tunnel)**: Cloudflare edge → cloudflared → herald. Cloudflare
   appends the visitor to `X-Forwarded-For`; the herald reads the last entry. Add **one Cloudflare rate limiting rule**
@@ -281,9 +286,9 @@ first. The templates from before #1003 lead to World 3: 41140 and 41146. #1003 c
 - **Layout B (recommended for (c) public launch)**: cloudflared → **nginx on 127.0.0.1:41170** → herald
   (`edge/nginx-wylls.conf.example`): the visitor's address comes from `CF-Connecting-IP`, trusted from 127.0.0.1 only;
   limits per visitor for reads, `/gw/` and chat, a connection cap and header/body timeouts — the gaps of §8.1. nginx has
-  `limit_req` built in (no third-party module to pin). **Take the template of #1003 or later**; its numbers and reasons
-  are in `edge/README.md` there. The first template allows 80 reads at once and then 20 a second, while one load of the
-  page asks for about 390 files (counted on 2026-12-25): spread over five seconds, about 180 of them get through.
+  `limit_req` built in (no third-party module to pin). Its numbers and the reasons for them are in `edge/README.md`. **A copy
+  from before #1003 has to go**: it allows 80 reads at once and then 20 a second, while one load of the page asks for about 390
+  files (counted on 2026-12-25). Spread over five seconds, about 180 of them get through.
 - **Layout C (no Cloudflare)**: Caddy with automatic TLS on 80/443 (`edge/Caddyfile.example`). Not recommended: stock
   Caddy has no rate limiter (`caddy-ratelimit` is a third-party module = another binary to build and pin), and the VPS
   IP is public.
@@ -298,16 +303,29 @@ first. The templates from before #1003 lead to World 3: 41140 and 41146. #1003 c
 - **Logs**: journald only (`logrotate/journald-wylls.conf.example`: persistent, 4 GB cap, 30 days). Files WYLLS writes
   itself: `status.jsonl` (logrotate weekly), the MCP audit (drops > 14 days itself), the judges' `archive*.jsonl`
   (history: back up, never rotate away).
-- **One status view**: `wylls-status.timer` runs `status-view.mjs` every 5 min. It merges (a) `systemctl show` of the
+- **The watch**: every 5 min `wylls-status.timer` starts `wylls-status.service`, and that runs three programs in turn. First
+  `world-watch.mjs`, read-only: can the world of this host be played? Do its turns advance, how long can its wallets pay, do the
+  gateway and the MCP server answer, does the public address open, is this machine's clock right, how did the last backup end?
+  (All its checks and their limits: [`scripts/devnet/README.md`](../../../scripts/devnet/README.md), "Is a world playable, and
+  who is told if not".) `WATCH_EXTRA_ARGS` in `/etc/wylls/status.env` names the world, its public host and the files to read
+  (`env/world4/status.env.example`); `/etc/wylls/watch-wallets.json` lists the **public** addresses of the wallets that pay.
+  (The older monitor's `HEALTH_EXTRA_ARGS` is no longer read, and `preflight` says so.)
+- **Who is told**: then `alert.mjs`. The channel, and an outside service that speaks up when this host falls silent, are
+  r0ze's choice (Q-OPS-5); both addresses are secrets and stand in `/etc/wylls/credentials/alert.env`. Without a channel nobody
+  is told, and every report says so. (What it says of itself, sent or not, is in the journal: `journalctl -u wylls-status`.)
+  Every unit also has `OnFailure=wylls-alert@%n.service` → one `crit` journal line, and a message of its own only when the
+  watch itself is dead.
+- **One status view**: last `status-view.mjs`. It merges (a) `systemctl show` of the
   WYLLS units (failed / start-limit-hit = FAIL, restarts = WARN), (b) the AI supervisor's
   `supervisor-health.json` (`wylls-ai-supervisor-health-v1`, #807: stale > 20 min or `haltedFatal` = FAIL; fleet cap,
-  back-off, ≥ 80 % of the SOL cap, 3+ failures in a row = WARN), and (c) `health.mjs --json` (each WARN/FAIL check
-  becomes an alert; stale = FAIL) into one JSON line `wylls-ops-status-v1` (`overall`, `changed`, `alerts[]`), appended
-  to `/var/lib/wylls/status/status.jsonl`; exit 0/1/2 like health.mjs. (What the alert says of itself, sent or not, is in
-  the journal: `journalctl -u wylls-status`.)
-- **On the Mac today** the same script works without systemd:
-  `node scripts/devnet/health.mjs --json > /tmp/h.json; node scripts/devnet/production/status-view.mjs --health /tmp/h.json --supervisor <stateRoot>/supervisor-health.json`.
-- **`health.mjs --host linux`** (G-5, v1-ops-gaps; the default `--host mac` is unchanged): units instead of `ps`
+  back-off, ≥ 80 % of the SOL cap, 3+ failures in a row = WARN), and (c) the report of `world-watch.mjs` (each WARN/FAIL
+  check becomes an alert; stale = FAIL) into one JSON line `wylls-ops-status-v1` (`overall`, `changed`, `alerts[]`), appended
+  to `/var/lib/wylls/status/status.jsonl`; exit 0 OK, 1 WARN, 2 FAIL. A dead unit appears twice in `alerts[]` (source
+  `systemd` and source `health`, which is the watch).
+- **On a Mac** `WORLD=4 zsh scripts/devnet/world-watch-loop.sh` runs the watch and the alert without systemd; its restart job
+  and its settings are in `scripts/devnet/production/mac/README.md`.
+- **`health.mjs --host linux`** (G-5, v1-ops-gaps; the default `--host mac` is unchanged) is the older monitor, of World 3's
+  stack. No unit runs it any more; by hand it still works: units instead of `ps`
   patterns (`unit.herald/gateway/keeper/tunnel` must be active, `unit.world-goals` only once installed; read from
   `--units FILE` = the status unit's `units.txt`, else `systemctl show`), no caffeinate, the world counts as set up (no
   season-driver / join-check logs), the public host from **`--public-host HOST`** (the profile has no host field; a
@@ -315,13 +333,7 @@ first. The templates from before #1003 lead to World 3: 41140 and 41146. #1003 c
   the judge dir `/var/lib/wylls/world-goals` (or `--goals-dir`), and `keeper.landed` only with `--keeper-journal
   FILE` (the keeper's state dir is 0700, so by default the line says "not checked"; `keeper.resolve` still reads the
   chain). RPC is as on the Mac (public devnet endpoint, B5), or the dedicated primary with `--rpc-url-env
-  WYLLS_RPC_PRIMARY` (G-6, §13). `wylls-status.service` runs it in an
-  `ExecStartPre=-` (its exit 1/2 must not stop the status run) into `/run/wylls/status/health.json`, which
-  `env/status.env.example` passes to status-view with `--health`; `HEALTH_EXTRA_ARGS` carries `--public-host`.
-  A dead unit then appears twice in `alerts[]` (source `systemd` and source `health`).
-- **Alerts**: every unit has `OnFailure=wylls-alert@%n.service` → one `crit` journal line. Sending it off the host
-  (mail, chat webhook, pager) is r0ze's choice (Q-OPS-5): add the command to `wylls-alert@.service` then, with its
-  URL/token under `/etc/wylls/credentials/`.
+  WYLLS_RPC_PRIMARY` (G-6, §13).
 
 ## 10. Backup
 
@@ -428,8 +440,8 @@ may still run.
   **The reads that settle a send stay on the primary too** (v1-ops-gaps-2, D-verify-pr812-1; `PRIMARY_ONLY_READS`):
   `getSignatureStatuses`, `getTransaction`, `getSignaturesForAddress`, `getBlockHeight`, `getFirstAvailableBlock`,
   `getLatestBlockhash` (+ their old names). A fallback lagging behind the primary answers "no such signature" for a
-  march that landed, and `null` status + `isBlockhashValid` false is "expired"; one node answers a send's whole fate.
-  With the primary down they fail as without a fallback (callers say pending / unknown / `*RpcUnavailable`).
+  march that landed, and `null` status + a final block past the march's last one is "expired"; one node answers a send's
+  whole fate. With the primary down they fail as without a fallback (callers say pending / unknown / `*RpcUnavailable`).
   **`getBalance` too** (v1-ops-gaps-3, D-verify-pr818-1): the fee payer's balance before / after is compared with the
   primary's simulation (`max(before, after) − post`) to refuse a drain and charge a quota / sponsor book
   (routes/relay.mjs, agent/gateway.mjs, routes/prize.mjs, devnet-play-act.mjs sponsored send); a lagging fallback's
@@ -487,9 +499,15 @@ may still run.
   line) and FAILs on exactly those two settings. **Rolling back** to such a release (§12): first remove `cluster` /
   `expected_genesis_hash` from keeper.toml and set a fallback again, or the keeper / herald will not come back
   (`activate`'s health gate would undo the switch).
-- **health.mjs** reads the public endpoint by default (owner B5). **G-6 (v1-ops-gaps-2, owner Q-OPS-3 (a))**: with
-  `--rpc-url-env WYLLS_RPC_PRIMARY` (in `HEALTH_EXTRA_ARGS`; `wylls-status.service` loads `rpc.env`) it reads the
-  dedicated primary **instead**: the URL comes from the environment, never the command line, and is never printed
+- **The watch** (`world-watch.mjs`, §9) reads the public endpoint by default (owner B5), and with `--rpc-url-env
+  WYLLS_RPC_PRIMARY` (in `WATCH_EXTRA_ARGS`; `wylls-status.service` loads `rpc.env`) the dedicated primary **instead** (owner
+  Q-OPS-3 (a)). The URL comes from the environment, never the command line, and is never printed; https only, a host naming
+  mainnet/testnet refused, the genesis hash asked first, four read-only methods, one call a second, no redirect followed. With
+  `--rpc-fallback-public`, which World 4's template has, a look whose primary fails reads the public endpoint and says so
+  (`rpc.answer`, WARN). Header-auth provider: `--rpc-header-file FILE` (one `Name: value` line).
+- **health.mjs**, the older monitor (§9), reads the public endpoint by default too. **G-6 (v1-ops-gaps-2, owner Q-OPS-3 (a))**:
+  with `--rpc-url-env WYLLS_RPC_PRIMARY` it reads the dedicated primary **instead**: the URL comes from the environment, never
+  the command line, and is never printed
   (`rpc.calls` says "dedicated RPC from WYLLS_RPC_PRIMARY"); https only, no `user:pass`, a host naming mainnet/testnet
   refused, then the same five read-only methods, pacing and genesis check first. A redirect from the dedicated RPC is
   not followed (v1-ops-gaps-3, D-verify-pr818-3: it could lead to a host the rules refuse and would carry the header):
@@ -506,7 +524,7 @@ may still run.
 | G-2 | ~~gateway: no RPC fallback; URL in refusal texts~~ **DONE (v1-ops-gaps)** | `--rpc-fallback` / `FRONTIER_RPC_FALLBACK` for `get*` reads only (`src/frontier/rpc-fallback.mjs`; never a transaction, §13); config errors redact the URL (`redactRpcUrl`) | done | `frontier-ops-gaps.test.mjs`, `frontier-ops-gaps-process.test.mjs` (key job), `web-frontier-devnet-play.test.mjs` |
 | G-3 | ~~gateway operator token only from the environment~~ **DONE (v1-ops-gaps)** | `--operator-token-file` / `FRONTIER_OPERATOR_TOKEN_FILE` (read once at start; refused together with `FRONTIER_OPERATOR_TOKEN`); the unit uses `LoadCredential=gateway-operator.token` | done | `frontier-ops-gaps.test.mjs`, `production-ops.test.mjs` |
 | G-4 | ~~herald: no per-IP limit on `/h/*`, no header timeout, no connection cap, no `Retry-After`~~ done: `--read-limit` (#811); `--header-timeout 10/120`, `--max-connections 16384`, `Retry-After` on the herald's and the gateway's rate-limit 429s (`TooManyReads`, `TooManySocketsFromClient`, `SlowDown`, `RateLimited`), `/gw` body before buffering, MCP timeouts (v1-herald-harden); the gateway's public listener checks every 1 s (v1-ops-gaps-2) and bounds a stalled body: head 10 s, whole request 30 s (v1-ops-gaps-3) | — | done | herald `tests/read_limit.rs`, `tests/conn_limits.rs`; gateway `test/retry-after.test.mjs`, `test/frontier-ops-gaps-2.test.mjs`; MCP `test/public-timeouts.test.mjs` |
-| G-5 | ~~`health.mjs` Mac-shaped~~ **DONE (v1-ops-gaps)** | `--host linux` (§9; `--units`, `--public-host`, `--keeper-journal`); wired into `wylls-status.service` | done | `health-linux.test.mjs`; Mac default: `health.test.mjs`, `test-gaps-23/60-health.test.mjs` |
+| G-5 | ~~`health.mjs` Mac-shaped~~ **DONE (v1-ops-gaps)** | `--host linux` (§9; `--units`, `--public-host`, `--keeper-journal`); wired into `wylls-status.service` until `world-watch.mjs` took its place there | done | `health-linux.test.mjs`; Mac default: `health.test.mjs`, `test-gaps-23/60-health.test.mjs` |
 | G-6 | ~~health.mjs RPC pinned to the public endpoint~~ **DONE (v1-ops-gaps-2, owner Q-OPS-3 (a))** | `--rpc-url-env NAME` (+ `--rpc-header-file`): the dedicated primary instead of the public endpoint, opt-in, devnet-only, URL never printed (§13); the default is unchanged | done | `health-dedicated-rpc.test.mjs`, `production-ops.test.mjs`; default: `health.test.mjs` |
 | G-7 | ~~no Linux release build in CI~~ **prepared (v1-linux-release)**: `.github/workflows/linux-release.yml`, manual start only, artefact only (§4 step 1) | — | — | `scripts/devnet/test/linux-release.test.mjs` |
 | G-8 | ~~MCP `TRUST_PROXY` takes the last XFF entry unchecked~~ **DONE (v1-ops-gaps)** | `audit.mjs` `clientAddress` takes the right-most entry only when `isIP`; `clientBucket` = `addressBucket` (IPv6 /64, a copy of the gateway's) for the owner server's and the public server's per-address limits; the audit keeps the address (hashed) | done | MCP `test/trust-proxy-ip.test.mjs` (not under `test/keyfree`: the MCP CI job runs `test/*.test.mjs`) |
