@@ -12,19 +12,23 @@
 //       the focus is never on <body>; when it stands the focus is on the drawer's body, and ONE Tab reaches
 //       "Choose your first building" (the first useful control of the new view)
 //   B1  Enter on "Choose your first building" → the first enabled "Build" (the existing rule, app.mjs 'home-begin')
-//   B2  Enter on that "Build" (the view turns into the Village drawer): never on <body> for 4 s; on the same Build (same
-//       data-item) or on its card #hp-build (fix-462: once the focus rests on the card it stays there — a Build that
-//       comes back enabled no longer pulls the focus to itself while the person rests)
-//   B3  a second Build by Enter in the Village drawer (same view): the same, never <body>
+//   B2  Enter on that "Build": since a building stands on a tile (bld-impl-1, owner r0ze 2026-12-05) it orders nothing yet.
+//       The map asks for the tile and has the focus, its keyboard cursor on the best one; Enter there builds. Never on
+//       <body>, before the tile or for 4 s after it; the map keeps the focus, and Enter once more there orders nothing
+//   B3  a second Build, as a keyboard goes on: Tab to the "Village" tab, Enter, Tab to a Build, Enter, Enter on the map
+//   B4  a Build given up by Escape: nothing is ordered, the Village drawer is back and the focus is on that same Build
+//       (same data-item), never <body> on the way
 //   T1  (fix-462, verify-pr462 F1) every form of the Village drawer — Train, Muster, Garrison, Vigil, and every other
 //       `#panel-body form` with an enabled submit — pressed by Tab + Enter, then Enter pressed 3 more times without
 //       moving: no order but the first press's own is ever sent (a wrong-target press: "Train" landing on Muster's
 //       "Form" sent Muster), and the focus never moves by itself onto another control. After Join and after Build the
 //       same: Enter pressed again sends no order of another kind
-//   I1  (fix-462, verify-pr462 F2) 30 s with no input after Build, and after the forms: at most 1 focus event each
-//       (was 61–69 a minute: the countdown's write re-created #hp-build and focused it again)
-//   M1  the mouse as before: a click on a Build sends it, and afterwards nothing shows a keyboard ring (:focus-visible)
-//       and nothing was moved onto the drawer's body or a card (no `data-kb-land` focus)
+//   I1  (fix-462, verify-pr462 F2) 30 s with no input on a Build of the Village drawer while a building is under way (its
+//       countdown runs there), and after the forms: at most 1 focus event each (was 61–69 a minute: the countdown's write
+//       re-created #hp-build and focused it again)
+//   M1  the mouse as before: a click on a Build and one on its tile's row (on a phone's width 0.7 s later) send it, and
+//       afterwards nothing shows a keyboard ring (:focus-visible) and nothing was moved onto the drawer's body or a card (no
+//       `data-kb-land` focus)
 //   E1  no page error, no request off the host
 import { chromium } from 'playwright-core';
 import { muted } from '../../scripts/browser/muted.mjs';
@@ -74,7 +78,7 @@ async function open(view, lang) {
   await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 });
   for (let i = 0; i < 40 && await page.evaluate(() => !!document.getElementById('demo-cover')); i++) await sleep(250);
   if (phone && vw > vh) await page.locator('#demo-upright button').first().click({ timeout: 3_000 }).catch(() => {});
-  return { ctx, page, problems };
+  return { ctx, page, problems, phone };
 }
 const AE = page => page.evaluate(() => {
   const a = document.activeElement, pb = document.getElementById('panel-body');
@@ -103,6 +107,12 @@ async function watch(page, ms, until = null) {
   for (let t = 0; t < ms; t += 100) { seen.push(await AE(page)); if (until && await page.evaluate(until)) break; await sleep(100); }
   return seen;
 }
+
+/** The map asks for the tile of a building: the card over the village's bar lists the lit tiles. */
+const picking = page => page.evaluate(() => { const p = document.getElementById('hand-pop'); return p?.dataset.pick === 'build' && p.getClientRects().length > 0; });
+const onMap = a => a.id === 'frontier-map';
+const places = s => [...new Set(s.map(say1))].join(' → ');
+const BUILD = '#panel-body [data-act="build"]:not([disabled])';
 
 for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) {
   const TAG = `${lang}-${view}`;
@@ -139,31 +149,50 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     await page.keyboard.press('Enter'); await sleep(800);
     const b0 = await AE(page);
     check(b0.act === 'build' && b0.item != null, `${TAG}: "Choose your first building" by Enter → ${say1(b0)} (item ${b0.item})`);
-    for (const [step, label] of [['B2', 'first Build (the view turns into the Village drawer)'], ['B3', 'second Build (same view)']]) {
-      if (step === 'B3') {
-        // the next Build the village can pay for, by Tab
-        const sel = `#panel-body [data-act="build"]:not([disabled])`;
-        const ok = await page.locator(sel).count();
-        if (!ok) { say(`  --   ${TAG}: no affordable Build left now (B3 not judged)`); break; }
-        const a = await AE(page);
-        if (!(a.act === 'build' && await page.evaluate(() => !document.activeElement.disabled))) await tabTo(page, sel, 120);
-      }
-      const at = await AE(page), ob = await orders(page);
+    /** Enter on the Build that has the focus: the map asks for a tile (nothing is ordered yet). Its item. */
+    const choose = async what => {
+      const at = await AE(page), n0 = await orders(page);
       await page.keyboard.press('Enter');
-      const s = await watch(page, 4000);
-      const after = await AE(page);
-      const bad = s.filter(a => a.body).length, wrong = s.filter(a => !a.body && !(a.act === 'build' && a.item === at.item) && a.id !== 'hp-build' && !a.panelBody).length;
-      // back on the same control once it can take it (within 8 s more); while it cannot (disabled: the queue holds that
-      // building, or the stocks are short), on its card #hp-build — "its panel"
-      const sameOn = x => x.act === 'build' && x.item === at.item;
-      const canTake = () => page.evaluate(i => !!document.querySelector(`#panel-body [data-act="build"][data-item="${i}"]:not([disabled])`), at.item);
-      let back = sameOn(after) || after.id === 'hp-build';
-      for (let i = 0; i < 40 && !back; i++) { await sleep(200); const x = await AE(page); back = sameOn(x) || x.id === 'hp-build'; }
-      void canTake;
-      await shot(`0${step === 'B2' ? 2 : 3}-${step}`);
-      check((await orders(page)) > ob && bad === 0 && wrong === 0 && back, `${TAG}: ${label} on item ${at.item} by Enter → ${await lastOrder(page)}; <body> ${bad}/${s.length}, elsewhere ${wrong}; places: ${[...new Set(s.map(say1))].join(' → ')}; on the same Build, or its card: ${back}`);
+      const s = await watch(page, 1500), a = await AE(page), asks = await picking(page), n = (await orders(page)) - n0, bad = s.filter(x => x.body).length;
+      check(at.act === 'build' && asks && n === 0 && bad === 0 && onMap(a), `${TAG}: ${what} on item ${at.item} by Enter → the map asks for a tile: ${asks}, orders ${n}; <body> ${bad}/${s.length}; focus on ${say1(a)}`);
+      return at.item;
+    };
+    /** Enter on the map: the building goes onto the tile the keyboard's cursor is on. */
+    const place = async (what, item) => {
+      const n0 = await orders(page);
+      await page.keyboard.press('Enter');
+      const s = await watch(page, 4000), bad = s.filter(x => x.body).length, wrong = s.filter(x => !x.body && !onMap(x)).length;
+      check((await orders(page)) > n0 && (await lastOrder(page)) === 'Build' && !(await picking(page)) && bad === 0 && wrong === 0, `${TAG}: ${what} on item ${item}, Enter on its tile → ${(await orders(page)) > n0 ? await lastOrder(page) : 'nothing'}; <body> ${bad}/${s.length}, elsewhere ${wrong}; places: ${places(s)}`);
+    };
+    /** The Village drawer by keyboard, then Tab to a Build the village can pay for; false (and red: what comes after it would be left out unseen): it has none now. */
+    const toBuild = async what => {
+      const t = await tabTo(page, '#tabs [data-tab="holding"]');
+      check(t > 0, `${TAG}: ${what}: Tab reached the "Village" tab (×${t})`);
+      // (a second press on the open drawer's own tab closes it)
+      if (!(await page.evaluate(() => document.getElementById('panel')?.dataset.drawer === 'open' && !!document.querySelector('#panel-body #hp-build')))) { await page.keyboard.press('Enter'); await sleep(900); }
+      if (!(await page.locator(BUILD).count())) { check(false, `${TAG}: ${what}: the village can pay for no Build now, so what follows it cannot be judged`); return false; }
+      const b = await tabTo(page, BUILD);
+      check(b > 0, `${TAG}: ${what}: Tab reached a Build (×${b})`);
+      return b > 0;
+    };
+    // B2: the first Build, its tile, and Enter once more where the focus rests
+    await place('first Build', await choose('first Build'));
+    await shot('02-B2');
+    { const n0 = await orders(page); await page.keyboard.press('Enter'); await sleep(1200); const a = await AE(page), n = (await orders(page)) - n0; check(n === 0 && !a.body, `${TAG}: after Build, Enter where the focus rests (${say1(a)}) → ${n} new order(s)`); }
+    // B3: the second Build
+    const second = await toBuild('second Build');
+    if (second) { await place('second Build', await choose('second Build')); await shot('03-B3'); }
+    // B4: one given up by Escape
+    if (await toBuild('a Build given up')) {
+      const item = await choose('a Build given up'), n0 = await orders(page);
+      await page.keyboard.press('Escape');
+      const s = await watch(page, 2500), a = await AE(page), bad = s.filter(x => x.body).length, n = (await orders(page)) - n0;
+      check(n === 0 && !(await picking(page)) && bad === 0 && a.inPanel && a.act === 'build' && a.item === item, `${TAG}: Escape → orders ${n}; <body> ${bad}/${s.length}; places: ${places(s)}; on the same Build (item ${item}): ${a.act === 'build' && a.item === item}`);
+      await shot('04-B4');
     }
-    // I1 after Build: no input for 30 s
+    // I1 after Build: no input for 30 s (it says something only while that second building's countdown is written there)
+    const clock = await page.evaluate(() => !!document.querySelector('#panel[data-drawer="open"] #panel-body #hp-build .queue li'));
+    check(clock || !second, `${TAG}: the open Village drawer shows the second building under way: ${clock}`);
     await idle(page, `${TAG}: after Build`);
     // T1: every form by Tab + Enter, then Enter ×3 more without moving
     const forms = await page.evaluate(() => [...document.querySelectorAll('#panel-body form')].map(f => f.id ? `form#${f.id}` : f.dataset.form ? `form[data-form="${f.dataset.form}"]` : null).filter(Boolean));
@@ -181,9 +210,9 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
       await sleep(1500);
       const got = await page.evaluate(async n => (await globalThis.__wyllsDemo.world()).orders.slice(n).map(x => x.name), n0);
       const first = got[0] ?? null, other = got.filter(x => x !== first);
-      const moved = path.filter(a => !a.body && !a.panelBody && !a.land && a.act !== null && a.act !== 'submit').length;
+      const moved = path.filter(a => !a.body && !a.panelBody && !a.land && a.act !== null && a.act !== 'submit').length, lost = path.filter(a => a.body).length;
       pressed++;
-      check(other.length === 0, `${TAG}: ${f} Enter, then Enter ×3 → orders ${got.join(', ') || 'none'}; another kind sent: ${other.length}; focus ${[...new Set(path.map(say1))].join(' → ')}${moved ? ` (on a data-act control ${moved}×)` : ''}`);
+      check(other.length === 0 && lost === 0, `${TAG}: ${f} Enter, then Enter ×3 → orders ${got.join(', ') || 'none'}; another kind sent: ${other.length}; <body> ${lost}/${path.length}; focus ${[...new Set(path.map(say1))].join(' → ')}${moved ? ` (on a data-act control ${moved}×)` : ''}`);
     }
     check(pressed > 0, `${TAG}: T1 pressed ${pressed} form(s)`);
     await idle(page, `${TAG}: after the forms`);
@@ -202,7 +231,13 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     await p.locator('#panel-body [data-act="home-begin"]').first().click();
     await sleep(800);
     const ob = await orders(p);
-    await p.locator('#panel-body [data-act="build"]:not([disabled])').first().click({ timeout: 5_000 });
+    await p.locator(BUILD).first().click({ timeout: 5_000 });
+    // (on a phone a card hears no press for 450 ms after the tap that opened it — app.mjs makeDeafness: a finger that went on tapping
+    //  ordered what the card put under it —, so the row is pressed as a person presses it, 0.7 s later and once: a page that never
+    //  hears it stays red. With a mouse the card of buildings hears at once, and is pressed at once here)
+    if (m.phone) await sleep(700);
+    // (its tile: the lens card's first row — "plot-here", the best tile —, as smoke-plots.mjs)
+    await p.locator('#hand-pop [data-act="plot-here"]').first().click({ timeout: 5_000 });
     await sleep(3000);
     const a = await AE(p);
     check((await orders(p)) > ob && !j.land && !j.panelBody && !a.land && !a.panelBody && !a.anyRing, `${TAG}: mouse — Join and Build by click (${await lastOrder(p)}); after Join focus ${say1(j)}, after Build ${say1(a)}; a keyboard ring shown: ${a.anyRing}`);

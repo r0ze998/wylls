@@ -3,6 +3,7 @@
 // is NOT told: anything that belongs to the person playing at the page. Keyless: nothing is signed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as W from '../screens/world.mjs';
 import { createLive, LIVE } from '../screens/liveworld.mjs';
 import { attachPacts } from '../screens/pactworld.mjs';
@@ -11,16 +12,17 @@ import { kernel } from '../screens/kernel.mjs';
 import { createSeatFacts, SEAT_MARCH, tellable } from '../demo/src/seatfacts.mjs';
 import { seatView } from '../demo/src/seatview.mjs';
 import { startSeatBridge } from '../demo/src/seatbridge.mjs';
+import { createPaths } from '../screens/warport-paths.mjs';
 import { actionBody, createTabMcp, scanSeat } from '../mcp/tab-mcp.mjs';
 import { hostParts } from '../../permutation-server/web/frontier/faddr.mjs';
 import { createServer } from 'node:http';
 
 const TURN = 12_000;
-async function world({ seed = 1, seat = 1, nation = 0 } = {}) {
+async function world({ seed = 1, seat = 1, nation = 0, war = true } = {}) {
   let real = 1_000_000;
   const live = createLive({ viewer: await W.viewer({ keyless: true }), keyless: true, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true,
     turn: 12, delay: 3, landMs: 400, wall: () => real, goal: true, science: true, economy: true, exploration: true, diplomacy: true, plots: true, smallStart: true,
-    seed, war: true, pacts: attachPacts });
+    seed, war, pacts: attachPacts });
   live.seen();
   const step = (ms = TURN) => { real += ms; live.clock(); };
   step(4_000);
@@ -274,6 +276,40 @@ test('after a reload the seat still knows where its armies were sent', { timeout
     });
     await page(w, async t => { await t.claim(1); const v = await t.snapshot(); assert.deepEqual(v.you.onTheWay, before.you.onTheWay); assert.deepEqual(v.news, before.news); });
   } finally { if (had) Object.defineProperty(globalThis, 'sessionStorage', had); else delete globalThis.sessionStorage; }
+});
+
+test('science announced: a held seat is told who has, the turns each has held its castle since and the turn it wins at, as the page counts them', { timeout: 120_000 }, async () => {
+  // (seed 2: Ember announces and loses its castle, and with it the count; Borealis holds its own for ten turns and wins on turn 75)
+  const w = await world({ seed: 2, seat: 2 }), told = { 1: new Set(), 4: new Set() };
+  assert.deepEqual(w.view().ways.science, { need: 3, holdTurns: 10, announced: [], known: [...w.live.goal().science.known] });
+  while (!w.live.goal().result) {
+    const g = w.live.goal(), { announced } = w.view().ways.science;
+    assert.deepEqual(announced, g.science.announced.map(x => ({ nation: x.nation, heldTurns: x.held, winTurn: x.winAt === null ? null : x.winAt - g.posted })));
+    for (const a of announced) { told[a.nation].add(a.winTurn); assert.equal(a.winTurn === null, g.castles.find(c => c.nation === a.nation).holder !== a.nation); }
+    w.step();
+  }
+  const g = w.live.goal();
+  assert.deepEqual([g.result.nations, g.result.paths.map(p => p.path), g.result.bell - g.posted], [[1], ['science'], 75]);
+  assert.deepEqual([[...told[1]], [...told[4]]], [[75], [68, null]]);
+  assert.deepEqual(scanSeat(w.view()), []);
+});
+
+test('where the technologies win at once — the classic demo\'s rule — nothing is told of an announcement, and the words say so', async () => {
+  const w = await world({ seed: 2, seat: 2, war: { science: { holdBells: 0 } } });
+  for (let k = 0; k < 5; k++) w.step();
+  assert.equal(w.live.goal().science.announced, undefined);
+  assert.deepEqual(w.view().ways.science, { need: 3, known: [...w.live.goal().science.known] });
+  const { science } = createPaths({ live: w.live, seat: 2, posted: w.live.goal().posted }).paths(w.live.summary());
+  assert.deepEqual(Object.keys(science), ['need', 'techs']);
+  // (the classic demo itself tells no hold either, and its page offers no seat: only the War page loads the seat's bridge)
+  const classic = (await world({ seed: 2, seat: null, war: false })).live.goal().science;
+  assert.deepEqual([classic.rules.need, classic.rules.holdBells ?? 0, classic.announced], [3, 0, undefined]);
+  const loads = readFileSync(new URL('../demo/src/page-app.mjs', import.meta.url), 'utf8').split('\n').filter(l => l.includes('./seatbridge.mjs'));
+  assert.deepEqual(loads.map(l => l.startsWith('if (globalThis.document && WAR_PAGE) import(')), [true]);
+  // (one bridge serves every page: what it says of the announcement holds only where the page tells holdTurns)
+  const { instructions } = (await createTabMcp({ nation: 1 }).handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })).result;
+  assert.match(instructions, /learn the technologies, finish the great work/);
+  assert.match(instructions, /Where ways\.science has holdTurns, the last technology only announces the win: .*own flag castle.*alliances and truces/);
 });
 
 test('without the facts (they could not be loaded) the seat plays on with the short state', async () => {

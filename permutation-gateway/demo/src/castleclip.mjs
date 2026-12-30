@@ -695,10 +695,15 @@ function buttonLabel(job) {
   return w.share;
 }
 
-/** Put a Share button on the notice and on that castle's row. No-op while nothing is recorded. */
+/**
+ * Put a Share button on the notice and on that castle's row. No-op while nothing is recorded.
+ * (2026-12-30) The row has one button, its castle's last change of hands: it kept every one, and the castle's name beside them was
+ * drawn one letter a line — 828 px high after five changes. An older notice in the feed keeps its own.
+ */
 export function stampShareButtons(doc = globalThis.document) {
   if (!doc?.querySelectorAll || !jobs.size) return;
   ensureStyle(doc);
+  const last = new Map([...jobs.values()].map(job => [job.moment.castle, job]));
   for (const job of jobs.values()) {
     const hosts = [];
     for (const b of doc.querySelectorAll('[data-act="feed-dismiss"]')) {
@@ -708,8 +713,8 @@ export function stampShareButtons(doc = globalThis.document) {
         if (acts) hosts.push(acts);
       }
     }
-    const row = doc.querySelector?.(`#demo-goal li[data-castle="${job.moment.castle}"]`);
-    if (row) hosts.push(row);
+    const row = last.get(job.moment.castle) === job ? doc.querySelector?.(`#demo-goal li[data-castle="${job.moment.castle}"]`) : null;
+    if (row) { hosts.push(row); for (const old of row.querySelectorAll?.('[data-castle-clip]') ?? []) if (old.dataset.castleClip !== job.moment.key) old.remove(); }
     for (const host of hosts) {
       let btn = [...host.querySelectorAll?.('[data-castle-clip]') ?? []].find(el => el.dataset.castleClip === job.moment.key);
       if (!btn) {

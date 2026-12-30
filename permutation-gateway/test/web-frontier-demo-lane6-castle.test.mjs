@@ -91,6 +91,9 @@ test('an army is told as it sets out only where the player\'s own map shows it: 
 
 test('no army is told that arrives after the war\'s last turn; one that arrives on it is fought, and told', async () => {
   const w = await quiet();
+  // (with nobody to stop them the two nations of science would end their ten turns on turn 70: their castles are taken first)
+  await w.until(55);
+  for (const n of [1, 4]) { const { p, q, tile } = w.live.goal().castles[n]; assert.ok(w.live.testPlay.standHost({ faction: 0, unit: 5, troops: 29000, p, q, tile }).ok); }
   await w.until(71);
   const last = await w.sends(2, 600), g = w.live.goal();
   assert.deepEqual([last.arrive - g.posted, last.told], [75, true], 'on the last turn');

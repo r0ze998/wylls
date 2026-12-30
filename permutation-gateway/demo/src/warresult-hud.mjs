@@ -348,7 +348,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     // (Pot PR 5) every seat's alliance record through the war: the record's simulated past + this war's ended alliances
     const hist = g.pact?.rep ? repHistory(g.pact.rep, f.log, { posted: g.posted, end: g.result.bell }) : null;
     const rm = revealModel({ me, personas: f.personas, rulers: g.pact?.rulers ?? null, guess, log: f.log, hist });
-    const events = timelineModel({ me, log: f.log, frames: f.frames, castles: g.castles, result: g.result, posted: g.posted, hist, pot: g.prize });
+    const events = timelineModel({ me, log: f.log, frames: f.frames, castles: g.castles, result: g.result, posted: g.posted, hist, pot: g.prize, announced: g.science?.announced ?? [] });
     box.classList.add('dr-war');
     box.dataset.dwScore = `${rm.score.correct}/${rm.score.of}`;
     const card = box.querySelector('.dr-card'), h2 = card?.querySelector('#demo-result-title'), note = card?.querySelector('.dr-note'), acts = card?.querySelector('.dr-acts');

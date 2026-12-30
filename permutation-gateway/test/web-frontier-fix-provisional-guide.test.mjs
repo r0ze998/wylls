@@ -213,7 +213,7 @@ test('Q-LP23-2 a: once it can be confirmed the panel says so and offers the Harv
 test('the page wiring: the guide and the panel read hud/provisional.mjs; the harvest press is a page send', () => {
   const web = 'permutation-server/web/frontier/';
   assert.ok(src(`${web}screens/conquestguide.mjs`).includes("const pend = id === 'muster' && !x.forming ? villageConfirm(FS) : null;"));
-  assert.ok(src(`${web}hud/waitpanel.mjs`).includes("if (!rows.length && reserve >= 100) { if (!confirmPending(vc)) suggestions.push({ id: 'muster', act: 'cg-go', data: { pop: 'muster' } }); }"));
+  assert.ok(src(`${web}hud/waitpanel.mjs`).includes("if (!others.length && reserve >= 100) { if (!confirmPending(vc)) suggestions.push({ id: 'muster', act: 'cg-go', data: { pop: 'muster' } }); }"));
   assert.ok(src(`${web}app.mjs`).includes("export const SENDS = Object.freeze(new Set(['wide-claim', 'territory-tile', 'harvest',"));
   assert.ok(src(`${web}hud/provisional.mjs`).includes("import { dueText } from '../screens/shell.mjs';"), 'the wall clock of fix-loop22');
 });

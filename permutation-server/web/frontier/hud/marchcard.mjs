@@ -39,7 +39,8 @@ import { conquestOn, crest, holdTurns } from './keephand.mjs';
 import { STANCE_PIC, RETREAT_PIC, sealPic } from './pictos.mjs';
 import { miniCardUrl, MINI_KINDS } from '../people/minis.mjs';
 import { compareKey, forecastKey } from './forecast.mjs';
-import { castleEstimate } from '../onboarding.mjs';
+import { castleEstimate, demoCastles } from '../onboarding.mjs';
+import { matchState } from '../matchturn.mjs';
 import { drillTag } from './doctrinetext.mjs';
 /** The stamina cap and what a fight on arrival costs unless refunded (permutation-rules host.rs STAMINA_CAP, ENGAGE_STAMINA). */
 const STAMINA_CAP = 120, ENGAGE_STAMINA = 20;
@@ -216,6 +217,26 @@ export function lastMarch(rt, nowB, short = false) {
   return short ? L`到着で戦うと、この軍勢の最後の進軍になるかもしれません。` : L`到着で戦うと、この軍勢の最後の進軍になるかもしれません。体力が戻る前に、戦争が終わるからです。`;
 }
 
+/**
+ * (launch-lane7, 2026-12-30) That this march takes a guard out of the player's own flag castle. In the War the third tech only announces the win by science
+ * (r0ze, 2026-12-29): the castle has to be held for the turns after it, and an army of the player's own that stood in it was sent off with nothing said. So from
+ * the tech before the last on, and while the turns are counted: the numbers are the goal card's (demo/src/goalhud.mjs `FS.demoOutlook`), which has none once the
+ * war is decided; a real world has no goal card, and the classic demo is no War (matchturn.mjs). Or while that card names this castle as the one to guard
+ * (`FS.demoGuard` {p, q, tile}: goalhud.mjs guardPost): Ember is told to keep every host in it from turn 30 on, with one tech known. A host of the nation that stays
+ * on the tile — not one that leaves with this turn: its pending SPEND, LEAVE or FORFEIT, rules.mjs OP — still guards it. '' otherwise.
+ */
+export function leavesCastle(FS, c) {
+  const s = FS.demoOutlook?.science, me = FS.citizen?.faction, here = x => x?.p === c.origin.p && x.q === c.origin.q && x.tile === c.host.tile;
+  if (!matchState() || !(s?.known >= s?.need - 1 || here(FS.demoGuard))) return '';
+  const at = demoCastles(FS)?.find(x => x.nation === me && x.holder === me);
+  if (!here(at)) return '';
+  const stay = FS.provinces?.get?.(`${at.p},${at.q}`)?.province?.entries?.some(e => e?.state === 1 && e.tile === at.tile && e.faction === me && String(e.id) !== String(c.host.id) && ![1, 5, 6].includes(e.pendOp));
+  return stay ? L`この軍勢は、あなたの旗の城を守っています。出すと、守りが減ります。` : L`この軍勢は、あなたの旗の城を守っています。出すと、城が空になります。`;
+}
+
+/** Does the host arrive with too little stamina to strike with full force, where somebody stands against it? (fix-loop22, LP22-4: under ENGAGE_STAMINA) */
+const arrivesTired = (rt, def) => !!rt && !!def?.total && rt.arrive < ENGAGE_STAMINA;
+
 /** The label over a forecast, its words and the tag: "Forecast", or "Forecast (estimate)" for a castle out of sight (owner Q-LP70-2 (a)). */
 const fcWord = estimate => estimate ? L`予測（推定）` : L`予測`, fcMark = estimate => html`<span class="state-tag state-forecast">${fcWord(estimate)}</span>`;
 
@@ -243,7 +264,7 @@ export function outlook({ w, awayLine, stam, nowB, def, odds, fc, sight }) {
     <button type="button" class="btn small" data-act="forecast-retry">${icon('return')}${L`見込みをもう一度計算する`}</button></p>` : '';
   // (fix-loop22, LP22-4: a host that arrives under ENGAGE_STAMINA strikes exhausted — clash.rs attacker_exhausted, its
   //  blows at 85 % (combat.rs ATTACKER_EXHAUSTED) —; the forecast counts it, and the card says why before the seal)
-  const tired = rt && def?.total && rt.arrive < ENGAGE_STAMINA ? html`<p class="mc-tired" role="note">${icon('hourglass')}<span>${L`到着したときの体力は ${fmtNum(rt.arrive)} の見込みです。${fmtNum(ENGAGE_STAMINA)} 未満なので疲れた状態で攻め、与える打撃が下がります（予測はこれを含みます）。体力を回復してから出ると強く戦えます。`}</span></p>` : '';
+  const tired = arrivesTired(rt, def) ? html`<p class="mc-tired" role="note">${icon('hourglass')}<span>${L`到着したときの体力は ${fmtNum(rt.arrive)} の見込みです。${fmtNum(ENGAGE_STAMINA)} 未満なので疲れた状態で攻め、与える打撃が下がります（予測はこれを含みます）。体力を回復してから出ると強く戦えます。`}</span></p>` : '';
   const lastLine = last ? html`<p class="mc-moved mc-last" role="note">${icon('hourglass')}<span>${last}</span></p>` : '';
   return html`${tired}${lastLine}<div class="mc-outlook" role="group" aria-label="${L`この命令の見通し`}">
     ${w ? cell(L`到着`, L`ターン ${fmtNum(w.value)}`, awayLine) : ''}
@@ -317,13 +338,17 @@ export { waitWords };
  * them are in this language, at this width, with these warnings. app.mjs settleSoon asks after each draw, each resize and each move of the sheet, and
  * always of the card as it stands without the foot's words: the answer never hangs on the last one. (Asked so, a body scrolled to its end may be
  * taller for a moment and slip: it is put back. And whole pixels are compared, so one may be lost to rounding.)
+ * (launch-lane7, 2026-12-29) The same for the two warnings that stand over the outlook, that the host arrives tired and that it marches for the last time:
+ * `data-warn` names those the foot says. The lower one is asked first: its line in the foot can push the other one under.
  */
 export function settleForecast(panel, settle) {
-  const words = panel?.querySelector('.mo-fc .mo-v'), body = words?.closest('.order-body');
-  if (!body) return settle();
-  const at = body.scrollTop, say = low => { panel.dataset.low = low; settle(); };
-  say(false);
-  if (!body.clientHeight || words.offsetTop + words.offsetHeight > body.clientHeight + 1) say(true);
+  const body = panel?.querySelector('.order-body'), [words, last, tired] = ['.mo-fc .mo-v', '.mc-last', '.mc-tired'].map(q => body?.querySelector(q));
+  if (!words && !last && !tired) return settle();
+  const at = body.scrollTop, under = e => !body.clientHeight || e.offsetTop + e.offsetHeight > body.clientHeight + 1, say = (k, v) => { panel.dataset[k] = v; settle(); };
+  panel.dataset.warn = '';
+  if (words) { say('low', false); if (under(words)) say('low', true); } else settle();
+  if (last && under(last)) say('warn', 'last');
+  if (tired && under(tired)) say('warn', 'last tired');
   if (body.scrollTop !== at) body.scrollTop = at;
 }
 
@@ -414,7 +439,9 @@ export function render(FS) {
       <button type="button" class="btn quiet" data-act="march-wait-cancel" ${raw(waiting ? '' : 'disabled')}>${L`送信待ちを取り消す`}</button>
       <button type="button" class="btn quiet" data-act="compose-close">${L`やめる`}</button>`;
   const devnetRule = devnetWait ? html`<p class="order-irrev order-devnet-rule">${icon('lock')}<span>${L`このページが読む州の決着が遅れていても、押せば待ちます。送るときにだけウォレットが署名を求めます。待っているあいだは何も署名せず、何も送りません。`}</span></p>` : '';
-  const localRule = html`${devnetRule}<p class="order-irrev order-local-rule">${icon('lock')}<span>${L`押すと、送れる状態ならすぐ送ります。州のターンの決着を待っているときは、この同じ命令のまま整い次第1回だけ送ります（時間が進んで到着ターンが先へ動いたときは、その到着ターンで送ります。ほかの内容が変わったら送らずに取り消します）。送った命令は取り消せません。取り消せるのは送信待ちのあいだだけです。`}</span></p>`;
+  // (its first words are the ones that decide, as in the plain card's one line, and it stands before the page's own line: in a laptop's low window,
+  //  1366 × 657, the foot is shorter than these lines and scrolls, and the sentence, then the last, lay behind the keys: the check of 2026-12-28)
+  const localRule = html`<p class="order-irrev order-local-rule">${icon('lock')}<span>${L`送った命令は取り消せません。押すと、送れる状態ならすぐ送ります。州のターンの決着を待っているときは、この同じ命令のまま整い次第1回だけ送ります（時間が進んで到着ターンが先へ動いたときは、その到着ターンで送ります。ほかの内容が変わったら送らずに取り消します）。取り消せるのは送信待ちのあいだだけです。`}</span></p>${devnetRule}`;
   const ch = composerChoices(FS);
   const from = tileName(FS, c.origin.p, c.origin.q, c.host.tile);
   const faction = FS.citizen?.faction;
@@ -474,8 +501,13 @@ export function render(FS) {
   const movedFoot = movedLine ? html`<p class="mc-moved mc-moved-foot" aria-hidden="true">${icon('hourglass')}<span>${movedText}</span></p>` : '';
   const unsent = unsentWords(FS.notice, FS.lastAct?.name, !!c.moved);
   // (lane6) …and that this is the host's last march in this war: the card at its lowest on a phone shows its foot only
-  const lastText = w && c.route && stam !== null && !busy && !c.step && !problems.length ? lastMarch(readyAgain(stam, nowB, w.value), nowB, true) : '';
-  const lastFoot = lastText ? html`<p class="mc-moved mc-moved-foot mc-last-foot" aria-hidden="true">${icon('hourglass')}<span>${lastText}</span></p>` : '';
+  // (launch-lane7) …and, before it, that the host arrives tired: both also in the half-open sheet, while the card's own line is not in sight (settleForecast)
+  const goes = w && c.route && !busy && !c.step && !problems.length, rt = goes && stam !== null ? readyAgain(stam, nowB, w.value) : null;
+  const noteFoot = (cls, text) => (text ? html`<p class="mc-moved mc-moved-foot ${cls}" aria-hidden="true">${icon('hourglass')}<span>${text}</span></p>` : '');
+  const lastFoot = html`${noteFoot('mc-tired-foot', arrivesTired(rt, def) && L`疲れて着きます（体力 ${fmtNum(rt.arrive)}）。打撃が下がります。`)}${noteFoot('mc-last-foot', lastMarch(rt, nowB, true))}`;
+  // (launch-lane7) …and that the player's own flag castle loses its guard by it. Nothing else on the card says so: this line stands at every height of the sheet, and for assistive technology
+  //  too. The sentence about the seal gives it its place in the line below: one line more over the keys, and not two
+  const guard = goes ? leavesCastle(FS, c) : '', guardFoot = guard && html`<p class="mc-moved mc-moved-foot mc-guard-foot">${icon('alert')}<span>${guard}</span></p>`;
   const fcNow = forecastNow(c);
   // (playtest of 2026-12-27: what the attack would leave stands here too — the outlook that says it is below the fold on a phone and on a desktop —:
   //  a part of the summary row, and a line of its own (`.order-left`) where the row does not stand, an open sheet's foot; uplift.css shows one of them.
@@ -531,7 +563,7 @@ export function render(FS) {
     ${problems.includes('NotResident') && !FS.localPlay ? html`<button type="button" class="btn small" data-act="nudge" data-p="${c.origin.p}" data-q="${c.origin.q}">${L`この州の処理を進める`}</button>` : ''}
     ${waitLine}
     ${busy || c.step ? html`<ol class="send-track" aria-label="${L`送信の段階`}">${SEND_STEPS.map(s => html`<li class="${c.step === s ? 'now' : SEND_STEPS.indexOf(s) < SEND_STEPS.indexOf(c.step) ? 'done' : ''}">${STEP_TEXT[s]()}</li>`)}</ol>` : ''}</div>
-    ${localWait ? foot(html`${takenFoot}${movedFoot}${lastFoot}${protoLine}${sum}${localRule}`, localActs) : foot(html`${unsent ? html`<p class="order-unsent" role="status">${icon('alert')}<span>${unsent}</span></p>` : ''}${takenFoot}${blockedFoot}${movedFoot}${lastFoot}${protoLine}${sum}${!busy && !c.step && !problems.length && c.route && w ? html`<p class="order-irrev">${icon('lock')}<span>${L`送ったら取り消せません。行き先と構えはターン ${fmtNum(w.value)} が終わるまで封印されます。`}</span></p>` : ''}`, html`<button type="button" class="btn primary seal-btn" data-act="march-send" ${raw(problems.length || busy || !c.route ? 'disabled' : '')} data-stable="march-seal">${icon('seal')}${L`封をして出発する`}</button>
+    ${localWait ? foot(html`${takenFoot}${movedFoot}${lastFoot}${protoLine}${sum}${localRule}`, localActs) : foot(html`${unsent ? html`<p class="order-unsent" role="status">${icon('alert')}<span>${unsent}</span></p>` : ''}${takenFoot}${blockedFoot}${movedFoot}${lastFoot}${guardFoot}${protoLine}${sum}${goes ? html`<p class="order-irrev">${icon('lock')}<span>${guard ? L`送ったら取り消せません。` : L`送ったら取り消せません。行き先と構えはターン ${fmtNum(w.value)} が終わるまで封印されます。`}</span></p>` : ''}`, html`<button type="button" class="btn primary seal-btn" data-act="march-send" ${raw(problems.length || busy || !c.route ? 'disabled' : '')} data-stable="march-seal">${icon('seal')}${L`封をして出発する`}</button>
       <button type="button" class="btn quiet" data-act="compose-close">${L`やめる`}</button>`)}
   </section>`;
 }

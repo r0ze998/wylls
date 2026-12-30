@@ -56,7 +56,9 @@ const bridge = (nation, lang) => `${LIVE}#wylls-from=demo${Number.isInteger(nati
 const look = ([sel, boxSel]) => {
   const el = document.querySelector(sel);
   if (!el) return null;
-  const r = el.getBoundingClientRect(), b = boxSel ? document.querySelector(boxSel) : null;
+  // (a wrapper that draws no box of its own — the guest entry on a phone held sideways, people/leaders.css —: the box around its parts)
+  const parts = getComputedStyle(el).display === 'contents' ? [...el.children].map(k => k.getBoundingClientRect()).filter(k => k.width > 0) : [], ends = (k, f) => f(...parts.map(q => q[k]));
+  const r = parts.length ? new DOMRect(ends('left', Math.min), ends('top', Math.min), ends('right', Math.max) - ends('left', Math.min), ends('bottom', Math.max) - ends('top', Math.min)) : el.getBoundingClientRect(), b = boxSel ? document.querySelector(boxSel) : null;
   const br = b ? (() => { const c = b.getBoundingClientRect(); return { top: c.top + b.clientTop, bottom: c.top + b.clientTop + b.clientHeight }; })() : { top: 0, bottom: innerHeight };
   const a = el.matches('a, [data-real-href]') ? el : el.querySelector('a, [data-real-href]');
   return { href: a?.getAttribute('href') ?? a?.getAttribute('data-real-href') ?? null, text: (el.innerText ?? '').replace(/\s+/g, ' ').trim(), w: r.width, h: r.height, top: r.top, bottom: r.bottom, left: r.left, right: r.right,
@@ -152,7 +154,7 @@ if (opt['real-port']) {
         over: document.documentElement.scrollWidth > innerWidth }));
       check(a1.lang === 'en' && a1.hash === '' && a1.entry === 'closed' && a1.connect === 0 && a1.chosen === '2' && a1.go === true && /Welcome from the demo\. Cinder is chosen/.test(a1.text), `${tag} A1 ${JSON.stringify(a1)}`);
       const g = await page.evaluate(look, ['.nc-guest']);
-      if (g && !g.vis) await page.locator('.nc-guest').scrollIntoViewIfNeeded();
+      if (g && !g.vis) await page.locator('.nc-guest').evaluate(e => (e.getClientRects().length ? e : e.lastElementChild).scrollIntoView({ block: 'nearest' }));
       const g2 = await page.evaluate(look, ['.nc-guest']);
       check(!!g2 && g2.vis && !a1.over, `${tag} A2 the guest entry fits (in the window ${g2?.vis}, top ${Math.round(g2?.top)}..${Math.round(g2?.bottom)} of ${v.h}, overflow ${a1.over})`);
       await shot('arrival');

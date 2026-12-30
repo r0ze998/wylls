@@ -96,6 +96,29 @@ test('the sheet: its own file (CSP style-src \'self\'), fetched by the module on
   assert.match(mod, /keep\(doc, sec, '\.dn-notice', joinNoteHtml\(\{ guest, at: 'head' \}\), v,/);
 });
 
+// ---- (launch-lane7, 2026-12-30) On a phone held sideways in its browser this note stands over the banners, and the start lay under the edge when the card opened (844x340, 852x343, 873x337: not a letter
+// of it). The owner's three facts are neither shortened nor moved: the banners are lower there, and only on this page. Measured on it: screens/w4-sideways.screen.mjs
+test('a phone held sideways: the note stays whole and first, the banners under it are lower, and still a finger high', () => {
+  const css = src(`${W}frontier/devnetnotice.css`).replace(/\/\*[\s\S]*?\*\//g, '');
+  /** [condition, [selector, declarations]…] of every @media block. */
+  const blocks = [...css.matchAll(/@media ([^{]+) \{\n((?: {2}[^\n]*\n)+)\}/g)].map(m => [m[1], [...m[2].matchAll(/ {2}(.+?) \{ (.+?) \}\n/g)].map(r => [r[1], r[2]])]), SIDEWAYS = '(orientation: landscape) and (max-height:';
+  const mine = blocks.filter(([, rules]) => rules.some(([sel]) => sel.startsWith('.panel'))), low = mine.filter(([, rules]) => rules.some(([sel]) => sel.includes('.ban'))); assert.ok(low.length, 'there are such blocks');
+  for (const [when, rules] of mine) {
+    // (no upright phone, no tablet, no desktop: every one of its windows is wider than high, at most 380 px high for the banners, 500 px for the answer to a recovery file)
+    for (const w of when.split(', ')) { assert.ok(w.includes(SIDEWAYS), w); assert.ok(Number(/max-height: (\d+)px/.exec(w)[1]) <= (rules.some(([sel]) => !sel.includes('data-recovery')) ? 380 : 500), w); }
+    for (const [sel, what] of rules) {
+      assert.ok(sel.startsWith('.panel[data-kind="nation"] '), `${sel}: the join card alone`);
+      if (sel.includes('dn-notice')) assert.match(what, /^margin-bottom: \d+px;$/, 'of the note only the gap under it');
+      const high = /(?:^|; )(?:min-|max-)?height: (\d+)px/.exec(what); if (high && sel.endsWith('.banner-pick')) assert.ok(Number(high[1]) >= 44, `${sel}: ${high[1]} px`);
+    }
+  }
+  assert.ok(low.some(([, rules]) => rules.some(([sel, what]) => sel.endsWith('.banner-pick') && /(^|; )height: 44px;/.test(what))), 'the banners\' own height');
+  // the start's words, two lines of them before a nation is chosen (English, 640 x 360), have its mark beside them and not on a third line
+  assert.ok(mine.some(([, rules]) => rules.some(([sel, what]) => sel.endsWith(' .nation-confirm .nc-btn') && what === 'flex-wrap: nowrap;')));
+  // the order in the sheet: the head, this note, the banners, then the nation's words and the start
+  assert.match(mod, /head\.after\(el\); else sec\.prepend\(el\);/);
+});
+
 test('the guest\'s words follow exactly the nation screen\'s own guest reading (screens/join.mjs guestOf)', () => {
   const args = (text, v) => text.match(new RegExp(`guestEntry\\(\\{ arrival: ${v}\\.arrival[^}]*\\}\\)`))?.[0].replaceAll(`${v}.`, 'X.');
   const join = args(src(`${W}frontier/screens/join.mjs`), 'FS'), mine = args(mod, 'fs');

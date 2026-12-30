@@ -17,6 +17,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as APP from '../../permutation-server/web/frontier/app.mjs';
 import * as hand from '../../permutation-server/web/frontier/hud/hand.mjs';
+import * as home from '../../permutation-server/web/frontier/home.mjs';
 import { arrivalObjective } from '../../permutation-server/web/frontier/screens/onboarding.mjs';
 import { setTurnTerms, setWarLeft } from '../../permutation-server/web/frontier/clock.mjs';
 import { setMatch } from '../../permutation-server/web/frontier/matchturn.mjs';
@@ -51,9 +52,9 @@ function pageOf(ms = 450) {
   let t = 0; const on = { pointerdown: [], click: [] }, frames = [];
   const win = { performance: { now: () => t }, requestAnimationFrame: f => frames.push(f), addEventListener: (k, f, first) => { assert.equal(first, true, 'heard before every listener of the page'); on[k].push(f); } };
   const deafen = APP.makeDeafness(win, ms);
-  const event = (type, timeStamp, detail) => { let heard = true; for (const f of on[type]) f({ type, timeStamp, detail, preventDefault() {}, stopImmediatePropagation() { heard = false; } }); return heard; };
+  const event = (type, timeStamp, detail, [clientX, clientY, act = null] = []) => { let heard = true; for (const f of on[type]) f({ type, timeStamp, detail, clientX, clientY, target: { closest: s => (act && s.includes(`[data-act="${act}"]`) ? {} : null) }, preventDefault() {}, stopImmediatePropagation() { heard = false; } }); return heard; };
   return { deafen, at: x => { t = x; }, draw: async () => { for (const f of frames.splice(0)) f(); await new Promise(r => setTimeout(r)); },
-    press: (from, to = from, seen = to) => { t = Math.max(t, seen); const down = event('pointerdown', from, 0), click = event('click', to, 1); return [down, click]; }, key: () => event('click', t, 0) };
+    press: (from, to = from, seen = to, place) => { t = Math.max(t, seen); const down = event('pointerdown', from, 0, place), click = event('click', to, 1, place); return [down, click]; }, key: () => event('click', t, 0) };
 }
 const HEARD = [true, true], DEAF = [false, false];
 
@@ -90,14 +91,39 @@ test('the keys and the page\'s own presses are taken at once; a press is judged 
   now = 400; assert.equal(down(), false); now = 451; assert.equal(down(), true, 'never deaf for good');
 });
 
+test('a finger that goes on tapping where it opened the card is not heard until it stops: every press refused there starts the 450 ms again; a press on something else is heard after 450 ms as before', async () => {
+  const p = pageOf(), tap = (at, place) => p.press(at, at, at, place), GOLD = [300, 700], TRAIN = [195, 760];
+  assert.deepEqual(tap(100, GOLD), HEARD); p.deafen(); await p.draw();   // (the first picture, at 100)
+  // three, four, five … taps, a third of a second apart: the third one ordered, on a phone, what the card had put under the finger
+  for (let t = 400; t <= 3_100; t += 300) assert.deepEqual(tap(t, [GOLD[0] + (t % 40), GOLD[1] - (t % 30)]), DEAF, `the tap at ${t}`);
+  assert.deepEqual(tap(3_549, GOLD), DEAF, '449 ms after the last one'); assert.deepEqual(tap(3_999, GOLD), HEARD, '450 ms after it: the finger had stopped');
+  // the card known by heart: the button on it pressed too early, and again
+  p.at(5_000); assert.deepEqual(tap(5_000, GOLD), HEARD); p.deafen(); await p.draw();
+  assert.deepEqual(tap(5_200, TRAIN), DEAF); assert.deepEqual(tap(5_400, TRAIN), DEAF); assert.deepEqual(tap(5_450, TRAIN), HEARD, 'not put off by the presses before it');
+  // … a card nobody has seen yet stays closed to every press, and opens 450 ms after its picture
+  p.at(7_000); assert.deepEqual(tap(7_000, GOLD), HEARD); p.deafen(); assert.deepEqual(tap(8_000, GOLD), DEAF); assert.deepEqual(tap(9_000, TRAIN), DEAF); await p.draw();
+  assert.deepEqual(tap(9_449, TRAIN), DEAF); assert.deepEqual(tap(9_450, TRAIN), HEARD);
+});
+
+test('"+", "−" and the kinds of troops order nothing: pressed on beside the button that opened the card, they are heard after 450 ms (on a phone "+" lies 36 to 63 px from it)', async () => {
+  for (const act of ['hand-n', 'hand-unit']) {
+    const p = pageOf(), tap = (at, place) => p.press(at, at, at, place), GOLD = [300, 700], PLUS = [300, 640, act];
+    assert.deepEqual(tap(100, GOLD), HEARD); p.deafen(); await p.draw();
+    assert.deepEqual([220, 340, 460, 549].map(t => tap(t, PLUS)), [DEAF, DEAF, DEAF, DEAF]); assert.deepEqual([550, 670, 790].map(t => tap(t, PLUS)), [HEARD, HEARD, HEARD], act);
+    // … the button that orders, just as near, is not
+    const q = pageOf(), press = (at, place) => q.press(at, at, at, place); press(100, GOLD); q.deafen(); await q.draw(); press(400, [300, 640, 'hand-train']); assert.deepEqual(press(700, [300, 640, 'hand-train']), DEAF);
+  }
+  const card = src('../../permutation-server/web/frontier/hud/hand.mjs'); assert.match(card, /countRow\('hand-n', /, 'the card\'s own names for them'); assert.match(card, /data-act="hand-unit"/);
+});
+
 /** app.mjs `selectVillage`, cut out of the file and run on `FS` with the real bar (hud/subject.mjs) and stand-ins for the rest; `did`: what it called. */
-function villages(FS, { proto = false, phone = false } = {}) {
+function villages(FS, { proto = false, phone = false, plots = true } = {}) {
   const from = app.indexOf('function selectVillage(i, pop = null) {'), code = app.slice(from, app.indexOf('/** The next (dir +1)', from)), did = [];
   assert.ok(from > 0 && code.length > 800 && code.length < 4_000);
   const say = name => (...a) => { did.push(a.length ? `${name} ${a.filter(x => typeof x === 'string').join()}`.trim() : name); };
   const map = { project: () => ({ x: -9, y: -9 }), size: () => ({ width: 390, height: 844 }), view: { zoom: 1 }, flyTo: say('flyTo') };
   const bar = app.slice(app.indexOf('function handNow() {'), app.indexOf("/** When the selected keep's record", app.indexOf('function handNow() {')));
-  const env = { FS: Object.assign(FS, proto ? { proto: {} } : {}), hand: { ...hand, handModel: () => ({ pop: FS.hand?.pop ?? null }) }, phone: () => phone, titleUp: () => false, drawerOf, deafen: say('deafen'),
+  const env = { FS: Object.assign(FS, proto ? { proto: {} } : {}), hand: { ...hand, handModel: () => ({ pop: FS.hand?.pop ?? null }) }, phone: () => phone, plotsOn: () => plots, titleUp: () => false, drawerOf, deafen: say('deafen'),
     ackHomeGrant: () => { const h = FS.homeGrant ?? null; if (h) { FS.homeGrant = null; did.push('welcome read'); } return h; }, clearInspection() {}, clearOutbound() {}, endPick: say('endPick'), clearWideSelect() {}, mapRef: map, project: () => ({ x: 0, y: 0 }), tileHex: () => ({ q: 0, r: 0 }),
     hudInsets: () => ({ right: 0, top: 0, bottom: 0 }), camKeep: { touch() {} }, setPop: p => { did.push(`setPop ${p}`); FS.hand = { ...FS.hand, pop: p }; }, invalidate() { did.push('drawn'); } };
   assert.ok(bar.length > 200 && bar.length < 1_000);
@@ -106,10 +132,13 @@ function villages(FS, { proto = false, phone = false } = {}) {
 const HOME = { p: 2, q: 0, tile: 30, site: 3, gen: 1 }, FARM = { p: 3, q: 0, tile: 12, site: 1, gen: 1 };
 const store = x => ({ mode: 'play', tab: 'map', holdings: [HOME, FARM], provinces: new Map(), activeHolding: 0, view: { lod: 'tile' }, selected: { kind: 'tile', p: 2, q: 0, idx: 30 }, ...x });
 
-test('every way to the troops\' cards goes deaf for the second tap; the building card and the bar\'s own buttons do not', () => {
+test('every way to the troops\' cards goes deaf for the second tap; the building card too, where a press on it orders at once or on a phone; the bar\'s own buttons do not', () => {
   for (const pop of ['train', 'muster', 'promote']) for (const from of [store({ hand: null }), store({ hand: { host: null, pop } })]) assert.equal(villages(from).did.concat(run(from, 0, pop)).filter(x => x === 'deafen').length, 1, pop);
-  for (const pop of ['build', null]) assert.ok(!run(store({ hand: null }), 0, pop).includes('deafen'), String(pop));
-  function run(FS, i, pop) { const v = villages(FS); v.select(i, pop); return v.did; }
+  // (a building pressed on the card starts the choice of its place where the demo has places, and orders nothing: heard at once with a mouse. On a phone the card
+  //  comes up under the finger, and in World 4 the press orders)
+  for (const [x, deaf] of [[{}, false], [{ phone: true }, true], [{ plots: false }, true], [{ phone: true, plots: false }, true]]) assert.equal(run(store({ hand: null }), 0, 'build', x).includes('deafen'), deaf, JSON.stringify(x));
+  for (const x of [{}, { phone: true }, { plots: false }]) assert.ok(!run(store({ hand: null }), 0, null, x).includes('deafen'), 'no card, nothing to press by mistake');
+  function run(FS, i, pop, x) { const v = villages(FS, x); v.select(i, pop); return v.did; }
   // the ways: the golden button, the guide's own and World 4's castle card (`next-army`), the guide's step, the to-do list, "Continue: castle"
   const body = (head, end) => app.slice(app.indexOf(head), app.indexOf(end, app.indexOf(head)));
   assert.match(body("  'next-army': d => {", '\n  },'), /selectVillage\(hi, .*'muster' : 'train'\)/);
@@ -123,14 +152,27 @@ test('a phone\'s first golden button: the first village\'s welcome has the foot 
     assert.equal(drawerOf(FS).kind, 'home'); assert.equal(v.handNow(), null);
     assert.equal(v.select(0, pop), true);
     assert.deepEqual([FS.homeGrant, drawerOf(FS), v.handNow()], [null, null, { pop }], pop); assert.deepEqual(v.did.slice(0, 2), ['welcome read', 'deafen']); assert.equal(v.did.filter(x => x === 'deafen').length, 1);
-    // … asked for again: no welcome is left to put away; the building card takes the next press, as before
-    v.did.length = 0; v.select(0, pop); assert.deepEqual(v.did.filter(x => /welcome|deafen/.test(x)), pop === 'build' ? [] : ['deafen']);
+    // … asked for again: no welcome is left to put away
+    v.did.length = 0; v.select(0, pop); assert.deepEqual(v.did.filter(x => /welcome|deafen/.test(x)), ['deafen']);
   }
   // a wide window has room for both: the welcome stays beside the card; and on a phone it stays when no card is asked for
   for (const [phone, pop] of [[false, 'build'], [false, 'train'], [true, null]]) { const FS = met(), v = villages(FS, { phone }); v.select(0, pop); assert.equal(drawerOf(FS).kind, 'home'); assert.ok(!v.did.includes('welcome read')); if (!phone) assert.deepEqual(v.handNow(), { pop }); }
   // the ways of a phone's golden button, and World 4's
   const body = head => app.slice(app.indexOf(head), app.indexOf('\n  },', app.indexOf(head)));
   assert.match(app, /if \(g\.kind === 'build'\) \{ selectVillage\(hi, 'build'\); return; \}/); assert.match(body("  'village-build': d => {"), /selectVillage\(.*, 'build'\);/); assert.match(body("  'cg-go': d => {"), /selectVillage\(hi, d\.pop\);/);
+});
+
+test('the welcome that was put away is noted on this device: neither the next reading of the village nor the next start brings it back; another first village is welcomed', () => {
+  const ctl = src('../../permutation-server/web/frontier/controller.mjs'), cut = head => { const at = ctl.indexOf(head); assert.ok(at > 0, head); return ctl.slice(at, ctl.indexOf('\n}\n', at) + 3).replace(/^export /, ''); };
+  const kept = new Map(), storage = { get: k => kept.get(k) ?? null, set: (k, v) => { kept.set(k, String(v)); } }, key = home.homeKey({ cluster: 'demo', programId: 'P', seasonId: 7 }, 'A');
+  /** The two functions as the page has them, on a page just started with the village `h`. */
+  const start = h => { const FS = { season: {}, citizen: { flags: home.HOME_GRANTED }, holdings: [h], homeGrant: null, tab: 'map' };
+    const env = { FS, ...home, instantHomeEnabled: () => true, readHome: () => home.loadHome(storage, key), saveHomePatch: x => home.saveHome(storage, key, x), villageInUse: () => false, pacingOf: () => ({ starterHost: 0 }) };
+    return { FS, ...new Function(...Object.keys(env), `${cut('function updateHomeGrant() {')}\n${cut('export function ackHomeGrant() {')}\nreturn { read: updateHomeGrant, ack: ackHomeGrant };`)(...Object.values(env)) }; };
+  const first = { ...HOME, state: 2 }, page = start(first); page.read(); assert.equal(page.FS.homeGrant, first, 'welcomed'); page.read(); assert.equal(page.FS.homeGrant, first, 'until it is put away');
+  assert.equal(page.ack(), first); assert.equal(page.FS.homeGrant, null); page.read(); assert.equal(page.FS.homeGrant, null, 'the next reading');
+  const again = start({ ...first }); again.read(); assert.equal(again.FS.homeGrant, null, 'the next start');
+  const other = start({ ...first, p: 5, gen: 2 }); other.read(); assert.equal(other.FS.homeGrant?.p, 5, 'another village');
 });
 
 // ------------------------------------------------------------------ 2: the choice on the card
@@ -142,6 +184,18 @@ test('the same button pressed again: the kind, the number and the place chosen o
     assert.equal(FS.hand, chosen, 'the very same card'); assert.deepEqual(FS.hand, { host: null, pop, unit: 3, n: 200, troops: 200, at: { p: 2, q: 0, tile: 14 } });
     assert.deepEqual(v.did, ['deafen', 'drawn'], 'not opened anew, no place let go, the map not moved');
     assert.deepEqual([FS.tab, FS.guideOpen, FS.report, FS.todoOpen], ['map', false, null, false], 'the drawer it was pressed in is closed');
+  }
+});
+
+test('the guide\'s step pressed while its card stands: the kind and the number chosen on it stay; the card opened by it starts at the guide\'s own', async () => {
+  const code = app.match(/^async function guideGo\(\) \{\n[\s\S]*?^\}$/m)[0], own = { muster: 300, train: 200 };
+  const go = async (FS, pop, target = {}) => { const v = villages(FS); await new Function('FS', 'guide', 'hand', 'hud', 'selectVillage', 'invalidate', `return ${code.replace(/^async function guideGo/, 'async function')}`)(FS, { guideTarget: () => ({ kind: pop, p: HOME.p, q: HOME.q, tile: HOME.tile, ...target }), guideTroops: () => own[pop] }, hand, { activeHolding: () => FS.holdings[0] }, v.select, () => {})(); return FS.hand; };
+  for (const pop of ['muster', 'train']) {
+    assert.deepEqual(await go(store({ hand: { host: null, pop, unit: 3, n: 700, troops: 700 } }), pop), { host: null, pop, unit: 3, n: 700, troops: 700 }, `${pop}: 700 archers stay`);
+    assert.deepEqual(await go(store({ hand: { host: null, pop, unit: 3, n: 700, troops: 700 } }), pop, { n: 900 }), { host: null, pop, unit: 3, n: 700, troops: 700 }, 'also where the step names its own number');
+    // the card opened by the step: the guide's number, as before; so where another card or no card stood
+    for (const was of [{ host: null, pop: null }, { host: null, pop: pop === 'train' ? 'muster' : 'train', unit: 3, n: 700, troops: 700 }]) assert.deepEqual(await go(store({ hand: was }), pop), { host: null, pop, unit: 0, n: own[pop], troops: own[pop] }, pop);
+    assert.equal((await go(store({ hand: null }), pop, { n: 900 })).n, 900);
   }
 });
 

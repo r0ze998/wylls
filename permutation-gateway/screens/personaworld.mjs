@@ -45,6 +45,12 @@ export const PERSONA_WAR = Object.freeze({
    *  a march's budget: up to `homeTroops` in all for one loss, `homeTroopsLeader` when the taker holds `homeLeader` castles
    *  of others, until turn `homeUntil`. A budget of 124 troops at T8 took back no castle, and nobody answered an early rush. */
   homeTroops: 400, homeTroopsLeader: 600, homeLeader: 3, homeUntil: 45,
+  /** (r0ze 2026-12-29: science is won by holding the own flag castle after the announcement, demoscience.mjs announcedOf) An army against
+   *  such a castle: `[least, most]`, drawn for each, whatever stands there — the nations come together, one alone need not be enough. (One
+   *  number for all let a hundred men more in the castle decide too much: 800 held it against armies of 700 in 22 % of the matches, 900 in 47 %.) */
+  scienceTroops: Object.freeze([400, 1_100]),
+  /** What an AI nation keeps on its own flag castle from one tech before the announcement on, and the most of it that one march brings. */
+  scienceGuard: 1_050, scienceGuardStep: 600,
 });
 
 /**
@@ -59,7 +65,7 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
   /** The marches' numbers: PERSONA_WAR, under a measurement's `war.persona` overrides (goal-playtest --war-json). */
   const PW = { ...PERSONA_WAR, ...(WAR.persona && typeof WAR.persona === 'object' ? WAR.persona : {}) };
   const S = { minds: null, personas: null, rep: null, cursor: 0, losses: [], holders: null, intents: [], stop: new Map(), leader: null, said: new Set(),
-    exile: { done: false, player: null, result: null }, homeUsed: new Map(), hosts: new Map(), contest: new Map(), road: null, seq: new Map(), log: [], threats: null, pot: null, weigh: [] };
+    exile: { done: false, player: null, result: null }, homeUsed: new Map(), counting: [], hosts: new Map(), contest: new Map(), road: null, seq: new Map(), log: [], threats: null, pot: null, weigh: [] };
   const roll = (n, ...k) => pick(n, 'persona', ...k);
   // (seat-carve, from #745) A rival seat a ruler was brought into (the local bridge, mcp/tab-mcp.mjs): not played by its
   // persona. The set stays empty unless a saved POST {op:'hold'} asked for it, so a match with no bridge is the same match.
@@ -340,10 +346,14 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
   }
 
   // ---------------------------------------------------------------- marches
+  /** The nations that hold their own flag castle with their science announced: their count runs (demoscience.mjs announcedOf). */
+  const counting = g => (g.science?.announced ?? []).filter(x => x.from !== null).map(x => x.nation);
   /** The places AI n would march on now, best first: `[{p, q, tile, what}]`. */
   function targets(g, n, b, T) {
-    const out = [], id = S.personas[n], p = PE.PERSONA[id], castles = g.castles ?? [];
+    const out = [], id = S.personas[n], p = PE.PERSONA[id], castles = g.castles ?? [], own = castles.find(c => c.nation === n), sci = g.science;
     const pair = c => c.holder !== null && c.holder !== undefined && c.holder !== n && allied(n, c.holder, b);
+    // (its own science one tech short of the announcement, or announced: its own castle comes first)
+    if (sci?.rules.holdBells > 0 && sci.known[n] >= sci.rules.need - 1 && own && !pair(own)) out.push({ p: own.p, q: own.q, tile: own.tile, what: own.holder === n ? 'guard-science' : 'retake-science' });
     for (const L of stops(n)) {
       if (allied(n, L, b)) continue;
       const th = S.threats[L], lv = path => th.paths.find(y => y.path === path)?.level ?? null;
@@ -354,10 +364,11 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
       if (S.road === L) { const r = (g.economy?.roads ?? []).find(x => x.nation === L); if (r && !r.blocked?.length && !S.log.some(x => x.what === 'stop-road' && x.ok && x.arrive >= b && x.dest.p === r.mid.p && x.dest.q === r.mid.q && x.dest.tile === r.mid.tile)) out.push({ ...r.mid, what: 'stop-road' }); }
       const mk = g.exploration?.marker;
       if (mk && g.exploration.holder === L) out.push({ p: mk.p, q: mk.q, tile: mk.tile, what: 'stop-marker' });
-      // (science and the council have no place to stand on: the coalition stops them with pacts and the exile vote)
+      // (science stands on the nation's own flag castle once it is announced, and on nothing before; the council never does: the
+      //  coalition stops them with pacts and the exile vote)
+      if (counting(g).includes(L)) { const c = castles.find(x => x.nation === L); out.push({ p: c.p, q: c.q, tile: c.tile, what: 'stop-science' }); }
     }
     for (const c of castles) if (S.minds.grudge[n].has(c.holder) && !pair(c)) out.push({ p: c.p, q: c.q, tile: c.tile, what: 'grudge' });
-    const own = castles.find(c => c.nation === n);
     if (own && own.holder !== n && own.holder !== null && !pair(own)) out.push({ p: own.p, q: own.q, tile: own.tile, what: 'retake' });
     if (p.captureFrom !== null && T >= p.captureFrom) {
       const H = villageOf(n), home = H && tileHex(H.p, H.q, H.tile);
@@ -384,11 +395,13 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
       const k = `${d.p},${d.q},${d.tile}`;
       if (seen.has(k)) continue;
       seen.add(k);
-      // (a host of its own already there — standing or on the way — is enough)
-      if (((W.at.get(k) ?? [])[n] ?? 0) > 0) continue;
+      // (a host of its own already there — standing or on the way — is enough; its science's castle wants scienceGuard men)
+      const has = (W.at.get(k) ?? [])[n] ?? 0, guard = d.what === 'guard-science', siege = d.what === 'stop-science', [least, most] = PW.scienceTroops;
+      if (has > 0 && !(guard && has < PW.scienceGuard)) continue;
       if (S.log.some(x => x.kind === 'march' && x.ok && x.nation === n && x.arrive >= b && `${x.dest.p},${x.dest.q},${x.dest.tile}` === k)) continue;
-      const troops = want(foesAt(W, n, d, b)), home = homeArmy(g, n, d, T);
-      if (troops > Math.max(budget(T), home.left)) continue;
+      const home = homeArmy(g, n, d, T);
+      const troops = guard ? Math.max(PW.minTroops, Math.min(PW.scienceGuard - has, PW.scienceGuardStep)) : siege ? least + roll(most - least + 1, 'siege', n, b) : want(foesAt(W, n, d, b));
+      if (!guard && !siege && troops > Math.max(budget(T), home.left)) continue;
       const r = send(W, n, d, troops, b, t, d.what);
       if (r.ok && home.left > 0 && troops > budget(T)) S.homeUsed.set(home.key, (S.homeUsed.get(home.key) ?? 0) + troops);
       if (r.ok || r.code === 'Full') return;
@@ -556,14 +569,16 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
       exileVote(b, T);
       extensions(out.asks, b);
       due(b);
-      const W = survey();
+      // (a nation's count begins — announced, or its castle taken back —: every nation that stops it looks this turn, whenever its own look was due)
+      const W = survey(), counts = counting(g), alarm = counts.filter(n => !S.counting.includes(n));
+      S.counting = counts;
       if (box.length) flush(W, b, t, T);
       for (let n = 0; n < NATIONS; n++) {
         if (!isAi(n)) continue;
         answers(n, b, t, T);
         if ((T + roll(PW.lookEvery, 'look', n)) % PW.lookEvery === 0) { betrayals(W, g, n, b, t, T); offers(g, n, b, T); }
         const every = PE.PERSONA[S.personas[n]].marchEvery;
-        if (T >= PW.marchFrom && (T + roll(every, 'march', n)) % every === 0) march(W, g, n, b, t, T);
+        if (T >= PW.marchFrom && ((T + roll(every, 'march', n)) % every === 0 || stops(n).some(L => alarm.includes(L)))) march(W, g, n, b, t, T);
       }
     },
     /** (resolve) The standing troops of every nation's hosts in a province before the kernel's write-back. */
@@ -618,6 +633,7 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
       const at = GOAL.posted === null ? null : GOAL.posted + (WAR.exileAt ?? 45);
       return { // (r0ze 2026-12-27, F2) the army a nation may send for its own castle, for the page's sentence about it (goalwords-late.mjs)
         home: { troops: PW.homeTroops, leader: PW.homeTroopsLeader, castles: PW.homeLeader, until: PW.homeUntil },
+        siege: [...PW.scienceTroops],   // (r0ze 2026-12-29) and the least and the most one army brings against a nation that has announced its science
         exileVote: { at, mine: S.exile.player, result: S.exile.result ? { ...S.exile.result, votes: { ...S.exile.result.votes }, counts: [...S.exile.result.counts] } : null },
         // (Pot PR 2: every seat's simulated past — `{rate, matches}`; the player's {null, 0} — the offer line's and PR 5's mask)
         ...(S.rep ? { rep: S.rep.map(x => ({ ...x })) } : {}),

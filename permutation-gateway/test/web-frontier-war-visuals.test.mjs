@@ -158,6 +158,15 @@ test('warEvents / pickBanner: the moments once each; the banner order check > be
   assert.equal(WV.bannerWords({ kind: 'betray', a: 1, b: 2, mark: 0 }, { name: n => `N${n}`, l: 'ja' }).sub, WV.WAR_TEXT.ja.betrayFree);
   assert.match(WV.bannerWords({ kind: 'betray', a: 1, b: 2, mark: 10 }, { name: n => `N${n}`, l: 'en' }).sub, /mark for 10 turns/);
   assert.doesNotMatch(WV.WAR_TEXT.en.betrayFree + WV.WAR_TEXT.ja.betrayFree, /\b0\b/);
+  // the player's own nation is named "You": "You is exiled for 10 turns" (2026-12-30); from the pact log to the banner's words, and no other banner of the player's says it so
+  const banner = (nation, l, me = 0) => WV.bannerWords(WV.pickBanner(WV.warEvents(a, pactRec({ log: [...a.pact.log, { kind: 'exiled', bell: 60, a: nation, b: null, until: 70 }] }))), { name: n => (n === me ? WV.WAR_TEXT[l].you : `N${n}`), l });
+  assert.deepEqual(banner(0, 'en'), { title: 'You are exiled for 10 turns', sub: 'Defence ×0.8 — any alliance with you may be broken without the mark', tone: 'exiled', nation: 0 });
+  assert.deepEqual(banner(0, 'ja'), { title: 'あなたの国が10ターン追放されました', sub: '防御×0.8 — あなたの国との同盟は印なしで破れます', tone: 'exiled', nation: 0 });
+  assert.deepEqual(['en', 'ja'].map(l => banner(2, l)), [{ title: 'N2 is exiled for 10 turns', sub: 'Defence ×0.8 — any alliance with it may be broken without the mark', tone: 'exiled', nation: 2 }, { title: 'N2が10ターン追放された', sub: '防御×0.8 — この国との同盟は印なしで破れます', tone: 'exiled', nation: 2 }]);
+  for (const k of WV.BANNER_ORDER) for (const path of ['territory', 'science', 'economy', 'exploration', 'diplomacy']) for (const left of [null, 0, 1, 7]) for (const late of [false, true]) for (const out of [false, true]) for (const seat of [{ a: 0, b: 1 }, { a: 1, b: 0 }]) {
+    const x = WV.bannerWords({ kind: k, bell: 60, nation: 0, own: true, path, left, late, out, prog: { k: 1, need: 3 }, ...seat }, { name: n => (n === 0 ? 'You' : `N${n}`), l: 'en', matchT: 20 });
+    assert.doesNotMatch(`${x.title}. ${x.sub}`, /\b[Yy]ou (is|has|was|wins|holds|cans)\b/, JSON.stringify([k, path, left, late, out, seat]));
+  }
   // threat crossings from two stage answers
   const s0 = { posted: 40, axes: ['economy'], level: { economy: [null, 'rising', null, null, null, null] }, stage: { economy: ['early', 'mid', 'early', 'early', 'early', 'early'] }, left: { economy: Array(6).fill(null) } };
   const s1 = { ...s0, level: { economy: [null, 'check', null, null, null, null] }, stage: { economy: ['early', 'check', 'early', 'early', 'early', 'early'] } };

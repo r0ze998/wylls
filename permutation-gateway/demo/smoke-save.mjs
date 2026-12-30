@@ -27,6 +27,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { serveStatic } from './serve.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
+import { SAVE_KEY } from './src/save.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, port: { type: 'string', default: '0' }, prefix: { type: 'string', default: '/wylls/' },
@@ -80,6 +81,8 @@ const orders = page => page.evaluate(async () => (await globalThis.__wyllsDemo.w
 const saveState = page => page.evaluate(() => globalThis.__wyllsDemo.save());
 // (war-save-split: the war's save has its own key — __wyllsDemo.save().key; the key is left in sessionStorage for the
 //  init scripts below, which put a changed save back under it before the page's first script)
+/** Before the page's first script: a save this check has changed is put where the page said it keeps its own (`savedBlob`; until it has said so, the classic demo's place). */
+const putSave = (context, item) => context.addInitScript(([item, key]) => { const t = sessionStorage.getItem(item); if (t !== null) { localStorage.setItem(sessionStorage.getItem('wss-key') ?? key, t); sessionStorage.removeItem(item); } }, [item, SAVE_KEY]);
 const savedBlob = page => page.evaluate(() => { try { const k = globalThis.__wyllsDemo.save().key; sessionStorage.setItem('wss-key', k); return JSON.parse(localStorage.getItem(k)); } catch { return null; } });
 const noSeason = async (page, what) => {
   const text = await page.evaluate(() => [document.getElementById('sample-tag')?.innerText ?? '', document.getElementById('sample-tag')?.title ?? '', document.querySelector('[data-demo-reset]')?.getAttribute('data-confirm') ?? '',
@@ -230,7 +233,7 @@ if (PARTS.has('long')) {
   const blob = await savedBlob(page), turnBefore = (await summary(page)).turn;
   const moved = JSON.stringify({ ...blob, w: blob.w + turns * 12_000 });
   await page.evaluate(t => sessionStorage.setItem('dp2-inject', t), moved);
-  await w.context.addInitScript(() => { const t = sessionStorage.getItem('dp2-inject'); if (t !== null) { localStorage.setItem(sessionStorage.getItem('wss-key') ?? 'wylls-demo-save', t); sessionStorage.removeItem('dp2-inject'); } });
+  await putSave(w.context, 'dp2-inject');
   const t1 = Date.now();
   await page.reload();
   const shown = await villageShown(page);
@@ -263,7 +266,7 @@ if (PARTS.has('war3') && /(^|&)war=1(&|$)/.test(opt.query)) {
     await villageShown(page);
     for (let i = 0; i < 400; i++) { if ((await summary(page).catch(() => ({}))).me) break; await sleep(50); }
   };
-  await w.context.addInitScript(() => { const t = sessionStorage.getItem('sw3-inject'); if (t !== null) { localStorage.setItem(sessionStorage.getItem('wss-key') ?? 'wylls-demo-save', t); sessionStorage.removeItem('sw3-inject'); } });
+  await putSave(w.context, 'sw3-inject');
   const me = (await goal()).player;
   const s1 = await pact({ op: 'say', to: (me + 1) % 6, phrase: 3 }), s2 = await pact({ op: 'say', to: null, phrase: '🤝' });
   check(s1.ok && s2.ok, `two set phrases said at T0 (${s1.code ?? 'ok'}, ${s2.code ?? 'ok'})`);
@@ -325,7 +328,7 @@ if (PARTS.has('bad')) {
   for (const [name, text, want] of cases) {
     // the page writes its save again on pagehide: the damaged one is put in place by a script that runs before any other
     await page.evaluate(t => { sessionStorage.setItem('dp2-inject', t); }, text);
-    await w.context.addInitScript(() => { const t = sessionStorage.getItem('dp2-inject'); if (t !== null) { localStorage.setItem(sessionStorage.getItem('wss-key') ?? 'wylls-demo-save', t); sessionStorage.removeItem('dp2-inject'); } });
+    await putSave(w.context, 'dp2-inject');
     await page.reload();
     await picker(page);
     let st = null;

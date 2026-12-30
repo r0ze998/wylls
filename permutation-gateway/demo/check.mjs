@@ -187,6 +187,14 @@ check(rebased.size >= 10 && rebased.has('map/sprites.mjs') && missing.length ===
   if ((await readFile(join(D, 'frontier', 'demo-world.js'), 'utf8')).includes(MARK)) hits.push('demo-world.js');
   check(hits.length === 0, `the log table's test vectors are not in the first-load script (${hits.join(' ') || 'none'})`);
 }
+// (launcher-page first-load trim) the start page of a test world on the player's own machine is not in the demo at all: no
+// launcher serves it, and build.mjs leaves out the one line of app.mjs that opens that page. A class only that page writes
+// (flocalplay.mjs openLocalPlayGate) is in no script of the page bundle, eager or dynamic.
+{
+  const MARK = 'local-play-connect', hits = [];
+  for (const f of (await readdir(join(D, 'frontier'))).filter(f => /^(?:app\.bundle|chunk-[A-Z0-9]+)\.mjs$/.test(f))) if ((await readFile(join(D, 'frontier', f), 'utf8')).includes(MARK)) hits.push(f);
+  check(hits.length === 0, `the launcher's start page is not in the page bundle (${hits.join(' ') || 'none'})`);
+}
 // (first-load-trim) the old server pages' English the game page never asks for (src/langsplit.mjs) is a dynamic chunk, not
 // first-load: its mark (src/lang-rest-table.mjs) is in no eager file and in one dynamic chunk, which holds entries (a
 // dictionary key of the faction drawers that the Frontier never shows is the sample)

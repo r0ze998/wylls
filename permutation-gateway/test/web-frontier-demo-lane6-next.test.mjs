@@ -129,7 +129,9 @@ test('over whole matches: whatever the guide and the to-do list say, the first s
           if (gk === 'troops' && s.id.startsWith('guide')) { assert.ok(takes.train() || takes.muster(), `T${g.war.T}: ${s.label.en}`); orders++; }
           if (ask) { assert.ok(takes[ask](), `seed ${seed}, T${g.war.T}, guide ${gk}: "${s.label.en}" cannot be ordered: ${JSON.stringify(a[ask] ?? a.builds)}`); orders++; }
           if (s.sub === 'wait') waits++;
-          if (s.sub === 'threat') { threats++; assert.ok(s.open.do === 'path' || (g.war.T < 60), `T${g.war.T}: ${s.label.en}`); }
+          // (r0ze 2026-12-29: a rival that has announced its win by science is stopped on its castle: a march by a host that can leave)
+          if (s.sub === 'threat' && s.open.act === 'compose') { threats++; assert.ok(g.science.announced.some(x => x.nation === s.nation && x.winAt > g.turn) && a.hosts[s.open.data.host]?.ok, `T${g.war.T}: ${s.label.en}`); }
+          else if (s.sub === 'threat') { threats++; assert.ok(s.open.do === 'path' || (g.war.T < 60), `T${g.war.T}: ${s.label.en}`); }
         }
       }
       await step(port, a.muster.ok ? [{ kind: 'muster', unit: a.muster.unit, troops: a.muster.n, tile: me.tile }] : a.train.ok && k % 4 === 0 ? [{ kind: 'train', unit: 0, n: a.train.n }] : a.builds.find(x => x.ok && x.item === k % 6) ? [{ kind: 'build', item: k % 6 }] : []);

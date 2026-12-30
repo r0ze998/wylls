@@ -862,24 +862,24 @@ function cardOf(over = {}, now = {}, compose = {}) {
   FS.compose = { holding: home, host: { ...entry, troops: 500, ...now.host }, origin: { p: 2, q: 0 }, stance: 1, retreat: 'never', ratio: null, tip: String(tipOptions(CARD_SEASON)[0].lamports), quick: [], dest: { p: 4, q: -1, tile: 60 }, route: { hexes: 13, dirs: [0], provinces: [{ p: 2, q: 0 }, { p: 4, q: -1 }], secs: 1800 }, earliest: 12, arriveBell: 12, ...compose };
   return String(marchCard(FS));
 }
-test('a card that cannot be sent says why beside its grey button; one whose press waits says that; one that can be sent says where to, when, and that it cannot be taken back', () => {
+test('a card that cannot be sent says why beside its grey button; one whose press waits says that; one that can be sent says that it cannot be taken back, where to, and when', () => {
   const rule = c => /<p class="order-irrev order-devnet-rule">[\s\S]*?<span>([^<]*)<\/span>/.exec(c)?.[1], grey = c => /data-act="march-send-wait" disabled/.test(c), tip = String(tipOptions(CARD_SEASON)[0].lamports);
   for (const l of ['ja', 'en']) {
     setLang(l);
     const says = (...x) => { const c = guestOrderCard(cardOf(...x), { tip, busy: x[2]?.sending === true }); return [grey(c), rule(c)]; };
-    const to = /<strong class="os-dest">([^<]*)</.exec(cardOf())[1], order = l === 'ja' ? `${to}へ、ターン 12 に到着。` : `To ${to}, arriving on turn 12. `;
-    const goes = `${order}${l === 'ja' ? '送った命令は取り消せません。' : 'Once sent, an order cannot be taken back.'}`;
+    const to = /<strong class="os-dest">([^<]*)</.exec(cardOf())[1], order = l === 'ja' ? `${to}へ、ターン 12 に到着。` : ` To ${to}, arriving on turn 12.`;
+    const goes = `${l === 'ja' ? '送った命令は取り消せません。' : 'Once sent, an order cannot be taken back.'}${order}`;
     assert.deepEqual(says(), [false, goes]);
     // an army that has just left, and one that rests
     assert.deepEqual(says({}, { away: true }), [true, failureText({ code: 'HostInTransit' })]);
     assert.deepEqual(says({}, { host: { readyBell: 40 } }), [true, failureText({ code: 'Cooldown' })]);
     // the turn before it is not finished: a press waits, and while it does the card says what it waits for
     const lag = { provinces: new Map([['2,0', { province: { p: 2, q: 0, resolvedNext: 8, entries: [], ticketCohorts: [] } }]]) };
-    assert.deepEqual(says(lag), [false, `${order}${l === 'ja' ? '押すと、州のターンの決着を待ってから1回だけ送ります。送った命令は取り消せません。' : 'A press waits for the province to finish its turn, then sends the order once. Once sent, it cannot be taken back.'}`]);
-    assert.deepEqual(says(lag, {}, { pending: { untilBell: 12 } }), [true, `${order}${l === 'ja' ? '州のターンの決着を待っています。整いしだい、1回だけ送ります。' : 'Waiting for the province to finish its turn. The order is then sent once.'}`]); assert.deepEqual(says({}, {}, { sending: true }), [true, goes]); assert.deepEqual(says(lag, {}, { sending: true, step: 'saved' }), [true, goes]);
+    assert.deepEqual(says(lag), [false, `${l === 'ja' ? '押すと、州のターンの決着を待ってから1回だけ送ります。送った命令は取り消せません。' : 'A press waits for the province to finish its turn, then sends the order once. Once sent, it cannot be taken back.'}${order}`]);
+    assert.deepEqual(says(lag, {}, { pending: { untilBell: 12 } }), [true, `${l === 'ja' ? '州のターンの決着を待っています。整いしだい、1回だけ送ります。' : 'Waiting for the province to finish its turn. The order is then sent once.'}${order}`]); assert.deepEqual(says({}, {}, { sending: true }), [true, goes]); assert.deepEqual(says(lag, {}, { sending: true, step: 'saved' }), [true, goes]);
     // (a world that has run for a week: the whole number of the turn)
     const old = says({ season: { ...CARD_SEASON, endBell: 0xffffffff }, nowBell: 1100, chain: { now: () => 1100 * 600 }, provinces: new Map([['2,0', { province: { p: 2, q: 0, resolvedNext: 1100, entries: [], ticketCohorts: [] } }]]) }, {}, { earliest: 1104, arriveBell: 1104 });
-    assert.ok(old[1].startsWith(l === 'ja' ? `${to}へ、ターン 1,104 に到着。` : `To ${to}, arriving on turn 1,104. `), old[1]);
+    assert.ok(old[1].endsWith(l === 'ja' ? `${to}へ、ターン 1,104 に到着。` : ` To ${to}, arriving on turn 1,104.`), old[1]);
     // the steps of a send that failed stay on the card: the grey button has its reason all the same
     assert.deepEqual(says({}, { host: { readyBell: 40 } }, { step: 'saved' }), [true, failureText({ code: 'Cooldown' })]);
     // the way there is still looked for (the card's own list has "no way there" already), and there is none
@@ -895,7 +895,7 @@ test('beside the button: where the army goes, on which turn it arrives, and the 
   // (the card's own markup, with another place, turn and defenders put in: the name of a keep has an apostrophe in English)
   const odds = (w, id = 'weak') => c => c.replace('</div>\n    <footer', `<div class="mc-odds mc-odds-${id}">\n      <p class="mc-odds-head"><strong>${w}</strong><span class="muted">x 1</span></p></div></div>\n    <footer`);
   const put = c => c.replace(/(<strong class="os-dest">)[^<]*/, '$1Dunmar&#39;s keep').replace(/(<strong class="os-dest">[\s\S]*?<span class="os-part">[\s\S]*?<\/svg>[^<\d]*)12/, '$11,034');
-  for (const [l, word, want] of [['ja', 'やや不利', 'Dunmar&#39;s keepへ、ターン 1,034 に到着（見込み：やや不利）。送った命令は取り消せません。'], ['en', 'Slightly behind', 'To Dunmar&#39;s keep, arriving on turn 1,034 (outlook: Slightly behind). Once sent, an order cannot be taken back.']]) {
+  for (const [l, word, want] of [['ja', 'やや不利', '送った命令は取り消せません。Dunmar&#39;s keepへ、ターン 1,034 に到着（見込み：やや不利）。'], ['en', 'Slightly behind', 'Once sent, an order cannot be taken back. To Dunmar&#39;s keep, arriving on turn 1,034 (outlook: Slightly behind).']]) {
     setLang(l); const c = put(cardOf()); assert.match(c, /1,034/);
     assert.equal(rule(guestOrderCard(odds(word)(c), { tip })), want); 
     // (nobody there — the player's own village is such a place — is no odds of a fight: not said)
