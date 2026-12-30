@@ -76,7 +76,7 @@ test('before the first tech the card says what is needed, and what comes after i
   const w = await world(); w.turn();
   const says = { en: ['Science: learn 3 techs, hold your castle',
     "Contribute your village's science to your nation's research. With 3 of these techs known, your nation announces its science. It then wins by holding its own flag castle for 10 turns in a row. A tech costs 42 science.",
-    'Once you announce, rival armies come for that castle. In test games, almost nobody who left it unguarded won. In those games 1,500 spearmen held it nearly always, and 1,100 about 6 times in 10; horsemen and knights less often. The march from your first village takes about 3 to 4 turns. Announce by turn 65.'],
+    'Once you announce, rival armies come for that castle. In test games, almost nobody who left it unguarded won. In other test games 1,500 spearmen held it nearly always, and 1,100 about 6 times in 10; horsemen and knights less often. The march from your first village takes about 3 to 4 turns. Announce by turn 65.'],
   ja: ['科学：技術を3つ覚えて発表し、旗の城を守る', '村の科学を国の研究に差し出します。技術を3つ覚えると、勝ちの発表になります。そこから10ターン続けて自分の旗の城を守ると勝ちです。技術は1つ、科学 42 です。',
     '発表すると、ほかの国の軍が城へ来ます。城を守らなかった試験対局は、ほとんど勝てませんでした。槍兵 1,500 ならほぼ毎回、1,100 なら10回に6回ほど、守り切れました。騎兵と騎士は守りに弱めです。最初の村から城までは約3〜4ターン、発表はターン 65 までです。'] };
   for (const l of LANGS) for (const s of says[l]) assert.ok(plain(sci(l, w.g())).includes(s), `${l}: ${s}\n${plain(sci(l, w.g()))}`);

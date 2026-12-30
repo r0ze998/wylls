@@ -96,7 +96,7 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
       pickBest: n => (n === null ? 'Best path for most nations: the great work' : n === 4 ? 'Best path: science (guard your own castle)' : n === 1 ? 'No clear best path (unexplored marker won)' : 'Best path: great work (Quarry, Lumber camp)'),
       // (2026-12-30, what a newcomer was told nowhere: how many are enough, how far it is, until when. Measured for the War's rules of 2026-12-29: the castle is the player's as it announces, spearmen stand in it, nobody is sent after them.
       //  900 kept it in 38 % of 112 wars, 1,100 in 62 % of 754 (Fjordal 37, Aster 50, Ember 56, Borealis 71, Cinder 74, Dunmar 84), 1,300 in 87 % of 107, 1,500 in 97 % of 725 (Fjordal, the lowest, 89); horsemen and knights: 1,100 in 37 to 39 %, 1,500 in 76 to 78 %. A first series of 92 wars had said 70 for 1,100: too few. The safe number comes first. The march is 3 turns, Borealis' 4, horsemen's one less. Scripts played, no people)
-      sciEnough: by => `In those games 1,500 spearmen held it nearly always, and 1,100 about 6 times in 10; horsemen and knights less often. The march from your first village takes about 3 to 4 turns. Announce by turn ${by}.`,
+      sciEnough: by => `In other test games 1,500 spearmen held it nearly always, and 1,100 about 6 times in 10; horsemen and knights less often. The march from your first village takes about 3 to 4 turns. Announce by turn ${by}.`,
       // (r0ze 2026-12-29: science in the War, once somebody has announced it: the card's lines, the notices. `who` null: the player)
       sciConfirming: (hold, left = null) => `Castle held for ${hold} turns ✓ Victory is being confirmed: the result comes ${whenEn(left)}.`,
       sciSay: {
