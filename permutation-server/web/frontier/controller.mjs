@@ -379,6 +379,12 @@ function fxAction(name, v, order = null) {
 }
 
 /**
+ * (launch-lane3, 2026-12-31) What an order is answered with that is out, or may be, while nobody knows yet what became of it: no refusal, so the map plays none for it (`unknown`: fx/stage.mjs). A red "not sent"
+ * and its sound stood at the army beside the notice "sent, not confirmed yet".
+ */
+const OPEN_ANSWER = /^((LocalAct)?Unconfirmed|TxUnqueryable|SponsoredActNoAnswer|(Relay|Send)OutcomeUnknown|RelayMessageChanged|Duplicate|AlreadyProcessed|AlreadySent)$/;
+
+/**
  * Own orders (UX design 14.2): every order the player places is said on the effects bus once it is answered,
  * with its kind and the tile it is about, and kept for the list of this turn (hud/turnlist.mjs).
  *
@@ -845,6 +851,7 @@ function guestMarchHeld() {
 async function marchBlocked(dm, c, fxa) {
   const guest = browserKeyNow(), told = !guest && ownMarchesTold(c.host.id), held = dm?.sender.held(c.host.id).length;
   if (!told && (guest ? dm && !held : !held)) return false;
+  fxa.unknown = !guest || !!dm;   // (it is about the march before: no refusal at the map)
   fxEmit('action:refused', fxa);
   if (told) return true;
   if (!guest) await askHeldMarches(c.host.id, { told: true, sender: dm.sender }); else if (dm) guestMarchHeld(); else failed({ ...guestMarch?.guestMarchAnswer({ ok: false, step: 'saved', code: 'NoIndexedDB' }) ?? { code: 'PagePart' }, unsent: 'march-send' });
@@ -1166,6 +1173,7 @@ async function actOnce(name, { v, fields, signer, requester, label, after, onSen
     if (moved()) { console.error('frontier order of another viewer or world:', e); quiet(); return { ok: false, code, scopeChanged: true, sent }; }
     throw e;
   } finally {
+    if (OPEN_ANSWER.test(code)) fxa.unknown = true;
     if (!fxDone) { fxEmit('action:refused', fxa); if (!unconfirmed) orderAnswered(order, false, { code, sent }); }
     FS.inFlight -= 1;
     refreshSoon();
@@ -4298,6 +4306,7 @@ async function sendTheMarch() {
     });
     // (launch-lane3: the browser key's march — its answer with what the submit said, in this player's words)
     if (dm?.guest) Object.assign(r, guestMarch.guestMarchAnswer(r, said));   // (`said`: the submit's own answer)
+    if (OPEN_ANSWER.test(r.code) || (dm && r.code === 'HostInTransit')) fxa.unknown = true;   // (… or the army is out already)
     fxEmit(r.ok ? 'march:sealed' : 'action:refused', fxa);
     // (launch-lane3: taken back before it was signed. No order was given, so the village's list has none)
     if (r.code === 'MarchStopped') return setNotice({ ok: true, text: r.text });
