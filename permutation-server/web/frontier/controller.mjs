@@ -4265,11 +4265,11 @@ async function sendTheMarch() {
     else if (unknown) orderUnconfirmed(marchOrder, r.signature, r.code);
     else orderAnswered(marchOrder, r.ok, r.ok ? {} : localSent ? { code: r.code ?? null, sent: true, signature: r.signature } : { code: r.code ?? null, sent: false });
     // (the board keeps the screen: the column sets out there; the marches drawer is one press away. It opened by itself
-    // and, on a phone, covered the departing column)
+    // and, on a phone, covered the departing column. 2026-12-30: a drawer the player has opened meanwhile stays, the page is not sent back to the map)
     // (the selection that was the order's destination goes with the card, in the same instant: the page cleared it a
     // moment later, once this function had returned, and for a quarter of a second the drawer showed that tile's own
     // card — 「地図 草原…」 flashed where the order card had been; the English recording of 2026-10-11)
-    if (r.ok) { r.back ? setNotice(guestMarch.guestLookNotice(r.back, FS)) : done(() => departedText(arrive, moved, home)); if (here) { FS.selected = null; FS.inspectOpen = false; FS.compose = null; FS.tab = 'map'; } FS.departed = { host: String(c.host.id), at: now() }; } else {
+    if (r.ok) { r.back ? setNotice(guestMarch.guestLookNotice(r.back, FS)) : done(() => departedText(arrive, moved, home)); if (here) { FS.selected = null; FS.inspectOpen = false; FS.compose = null; } FS.departed = { host: String(c.host.id), at: now() }; } else {
       // A stale earliest bell: show the new window (the player chooses again).
       if (r.code === 'ArrivalBell' && r.earliest !== null && r.earliest !== undefined) {
         const to = Math.max(c.arriveBell, arrivalWindow(FS.season, nowBell(), r.earliest).min);

@@ -508,7 +508,7 @@ const gateOf = gate => ({ gatewaySilent: () => gate.silent, gateway: { now: () =
 function page(w, key = { over: () => false }, kit = { guestMarchAnswer, guestLookNotice, GUEST_MARCH_CLOSED, guestSend, guestStoppedText }, gate = { silent: false }, more = { src: '', names: () => ({}), out: '' }) {
   const body = ['async function sendTheMarch() {', 'async function keyWait(', 'async function afterAnswer(', 'function marchLater(', 'async function marchKeyEnded('].map(f => cut(f)).join('') + more.src, close = /\n  'compose-close': (\(\) => \{[^\n]+\}),\n/.exec(CTL)[1];
   const compose = { holding: { ...VILLAGE, gen: 0 }, host: { id: F.host_id, unit: 0, troops: 500, tile: 0 }, origin: { ...PROVINCE }, dest: { p: 1, q: 1, tile: 2 }, route: { secs: 1 }, arriveBell: 21 };
-  const FS = { compose, inFlight: 0, holdings: [], provinces: new Map(), selected: 'here', tab: 'village', inspectOpen: true, notice: null }, notices = [], orders = [], fx = [];
+  const FS = { compose, inFlight: 0, holdings: [], provinces: new Map(), selected: 'here', tab: 'map', inspectOpen: true, notice: null }, notices = [], orders = [], fx = [];
   const names = { FS, localPlay: null, failed: r => { notices.push({ ok: false, ...r }); FS.notice = notices.at(-1); }, localPlayReadOnly: () => ({}), holdingByRef: () => ({ ...VILLAGE, gen: 0, tile: 9 }), activeHolding: () => null, guestMarchShut: () => false, io: { pinned: () => ({ addresses: A }) },
     composerArrival: () => ({}), composerMarch: () => ({ earliest: 20, arriveBell: 21 }), invalidate: () => {}, fxSeq: 0, fxEmit: (k) => fx.push(k), marchScope: () => null, devnetOwn: () => ({}), devnetMarchSenderNow: async () => ({ guest: true, book: { flush: async () => {} }, sender: w.sender }), browserKeyNow: () => ({}), marchBlocked: () => false,
     ...gateOf(gate), guestMarch: kit, guestSending: null, keyRenewal: key, orderScope: () => FS.player ?? 'me', loadAgainTexts: () => {}, againTexts, setNotice: n => { FS.notice = n; if (n) notices.push(n); }, done: text => { FS.notice = { ok: true, text }; notices.push(FS.notice); }, sealMarch: null, seasonRulesetHex: null, earliestBell: null, minLeadOf: null, now: () => 0, margin: () => 0, sendMarchRetrying: null, localMarchSenderNow: null, book, bookKey: null, accountsFor: null, ctx: null,
@@ -524,7 +524,7 @@ test('the page: the card put away while the relay is still asked — "stopped, n
   const w = world(), go = slowly(w, '/act/context'), p = page(w), run = p.send().catch(e => assert.fail(e)); await soon();
   assert.equal(p.compose.sending, true); p.close(); assert.equal(p.FS.compose, null); await run;
   assert.deepEqual([p.compose.sending, p.FS.inFlight, p.orders, p.fx, p.sending(), marchPosts(w).length], [false, 0, [], ['action:busy', 'action:refused'], null, 0]);
-  assert.equal(p.notices.length, 1); assert.equal(p.notices[0].ok, true, 'what the player asked for was done: not "that did not work"'); const { ja } = plain(p.notices[0].text, 'stopped'); assert.match(ja, /やめました.*送っていません/); assert.deepEqual([p.FS.tab, p.FS.selected], ['village', 'here']);
+  assert.equal(p.notices.length, 1); assert.equal(p.notices[0].ok, true, 'what the player asked for was done: not "that did not work"'); const { ja } = plain(p.notices[0].text, 'stopped'); assert.match(ja, /やめました.*送っていません/); assert.deepEqual([p.FS.tab, p.FS.selected], ['map', 'here']);
   go();
   // the other side of the moment
   const v = world(), late = slowly(v, '/march/sponsored'), q = page(v), sent = q.send(); await soon();
@@ -538,6 +538,9 @@ test('the page: the card put away while the relay is still asked — "stopped, n
   assert.match(CTL, /guestOrderCard\(card, \{ tip: tipOptions\(FS\.season\)\[0\]\.lamports, left: !!FS\.compose && guestSending\?\.left === FS\.compose, busy: !!FS\.compose\?\.sending \}\)/);
   // (the card still open, as ever: put away by the success, the page on its map)
   const y = page(world()); await y.send(); assert.deepEqual([y.FS.compose, y.FS.tab, y.FS.selected, y.notices.at(-1).ok], [null, 'map', null, true]);
+  // … and another drawer opened over it meanwhile (the village's, with its orders) stays open: the order card stands on the map only (hud/drawer.mjs)
+  const u = world(), slow = slowly(u, '/march/sponsored'), v2 = page(u), out = v2.send(); await soon(); v2.FS.tab = 'holding'; slow(); await out;
+  assert.deepEqual([v2.FS.compose, v2.FS.tab, v2.FS.selected, v2.notices.at(-1).ok], [null, 'holding', null, true]);
 });
 
 // ------------------------------------------------------------------ one army, sent again and again
