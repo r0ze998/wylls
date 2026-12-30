@@ -221,14 +221,15 @@ export function lastMarch(rt, nowB, short = false) {
  * (launch-lane7, 2026-12-30) That this march takes a guard out of the player's own flag castle. In the War the third tech only announces the win by science
  * (r0ze, 2026-12-29): the castle has to be held for the turns after it, and an army of the player's own that stood in it was sent off with nothing said. So from
  * the tech before the last on, and while the turns are counted: the numbers are the goal card's (demo/src/goalhud.mjs `FS.demoOutlook`), which has none once the
- * war is decided; a real world has no goal card, and the classic demo is no War (matchturn.mjs). A host of the nation that stays on the tile — not one that leaves
- * with this turn: its pending SPEND, LEAVE or FORFEIT, rules.mjs OP — still guards it. '' otherwise.
+ * war is decided; a real world has no goal card, and the classic demo is no War (matchturn.mjs). Or while that card names this castle as the one to guard
+ * (`FS.demoGuard` {p, q, tile}: goalhud.mjs guardPost): Ember is told to keep every host in it from turn 30 on, with one tech known. A host of the nation that stays
+ * on the tile — not one that leaves with this turn: its pending SPEND, LEAVE or FORFEIT, rules.mjs OP — still guards it. '' otherwise.
  */
 export function leavesCastle(FS, c) {
-  const s = matchState() ? FS.demoOutlook?.science : null, me = FS.citizen?.faction;
-  if (!(s?.known >= s?.need - 1)) return '';
+  const s = FS.demoOutlook?.science, me = FS.citizen?.faction, here = x => x?.p === c.origin.p && x.q === c.origin.q && x.tile === c.host.tile;
+  if (!matchState() || !(s?.known >= s?.need - 1 || here(FS.demoGuard))) return '';
   const at = demoCastles(FS)?.find(x => x.nation === me && x.holder === me);
-  if (at?.p !== c.origin.p || at.q !== c.origin.q || at.tile !== c.host.tile) return '';
+  if (!here(at)) return '';
   const stay = FS.provinces?.get?.(`${at.p},${at.q}`)?.province?.entries?.some(e => e?.state === 1 && e.tile === at.tile && e.faction === me && String(e.id) !== String(c.host.id) && ![1, 5, 6].includes(e.pendOp));
   return stay ? L`この軍勢は、あなたの旗の城を守っています。出すと、守りが減ります。` : L`この軍勢は、あなたの旗の城を守っています。出すと、城が空になります。`;
 }

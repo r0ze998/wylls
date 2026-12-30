@@ -285,12 +285,12 @@ test('the two warnings stand over the keys while the card\'s own lines are out o
 
 // ---- (launch-lane7, 2026-12-30) In the War the third tech only announces the win by science: the own flag castle then has to be held for the turns after it (r0ze, 2026-12-29), and the host that
 // stood in it was sent off with nothing said (the check of the science words, chapter 3)
+const EMPTY = 'この軍勢は、あなたの旗の城を守っています。出すと、城が空になります。', FEWER = 'この軍勢は、あなたの旗の城を守っています。出すと、守りが減ります。', ONCE = '送ったら取り消せません。', SEAL = `${ONCE}行き先と構えはターン 12 が終わるまで封印されます。`;
+const other = extra => entry({ id: hostId({ p: 2, q: 1, site: 1, gen: 0, seq: 1 }), faction: 0, ...extra });
+// the castles of the goal record: the own one (nation 0) under the host's feet, two others far away
+const war = ({ known = 2, own = {}, others = [], science = { known, need: 3 }, demo = true, guard } = {}) => valid(fs({ entries: [entry({ faction: 0 }), ...others], extra: { sample: { demo, goal: { kind: 'flag-castles', castles: [{ nation: 0, p: 2, q: 0, tile: 20, holder: 0, ...own }, { nation: 1, p: 9, q: 0, tile: 20, holder: 1 }, { nation: 2, p: 9, q: 1, tile: 20, holder: 2 }] } }, demoOutlook: { science }, demoGuard: guard } }));
+const says = s => { const f = footer(String(marchCard(s))), one = c => [...f.matchAll(new RegExp(`<p class="[^"]*${c}"[^>]*>(?:(?!</p>)[\\s\\S])*?<span>([^<]*)</span></p>`, 'g'))].map(m => m[1]); return [one('mc-guard-foot'), one('order-irrev')]; };
 test('a march that takes the guard out of the player\'s own flag castle says so over the keys: in the War, from the second of three techs on', () => {
-  const EMPTY = 'この軍勢は、あなたの旗の城を守っています。出すと、城が空になります。', FEWER = 'この軍勢は、あなたの旗の城を守っています。出すと、守りが減ります。', ONCE = '送ったら取り消せません。', SEAL = `${ONCE}行き先と構えはターン 12 が終わるまで封印されます。`;
-  const other = extra => entry({ id: hostId({ p: 2, q: 1, site: 1, gen: 0, seq: 1 }), faction: 0, ...extra });
-  // the castles of the goal record: the own one (nation 0) under the host's feet, two others far away
-  const war = ({ known = 2, own = {}, others = [], science = { known, need: 3 }, demo = true } = {}) => valid(fs({ entries: [entry({ faction: 0 }), ...others], extra: { sample: { demo, goal: { kind: 'flag-castles', castles: [{ nation: 0, p: 2, q: 0, tile: 20, holder: 0, ...own }, { nation: 1, p: 9, q: 0, tile: 20, holder: 1 }, { nation: 2, p: 9, q: 1, tile: 20, holder: 2 }] } }, demoOutlook: { science } } }));
-  const says = s => { const f = footer(String(marchCard(s))), one = c => [...f.matchAll(new RegExp(`<p class="[^"]*${c}"[^>]*>(?:(?!</p>)[\\s\\S])*?<span>([^<]*)</span></p>`, 'g'))].map(m => m[1]); return [one('mc-guard-foot'), one('order-irrev')]; };
   setMatch({ posted: 0, of: 75 });
   // the numbers: the tech before the last, then all of them, the count under way; not before
   for (const [known, want] of [[0, []], [1, []], [2, [EMPTY]], [3, [EMPTY]]]) assert.deepEqual(says(war({ known }))[0], want, `${known} of 3 techs`);
@@ -318,4 +318,18 @@ test('a march that takes the guard out of the player\'s own flag castle says so 
   const css = src('uplift.css').replace(/\/\*[\s\S]*?\*\//g, ''), all = [...css.matchAll(/\n@media ([^{}]+) \{((?:[^{}]*\{[^{}]*\})*)\s*\}|\n *([^{}@\n]+?) \{ ([^{}\n]*) \}/g)].flatMap(([, when, inner, what, how]) => (when ? [...inner.matchAll(/([^{}\n]+?) \{ ([^{}\n]*) \}/g)].map(m => [when, m[1].trim(), m[2]]) : [['', what, how]])).filter(r => r[1].includes('.mc-guard-foot'));
   assert.deepEqual(all.filter(r => /\.mc-guard-foot$/.test(r[1])).map(r => [r[0], r[2]]), [['', 'display: flex;']], 'the line itself: no other rule of its own');
   assert.ok(all.every(r => /\.mc-guard-foot/.test(r[1])) && all.length > 8, 'and none of the others without it'); assert.deepEqual(all.filter(r => /display: none/.test(r[2])).map(r => [r[0], r[1].replace(/.*> /, '')]), [['(max-width: 759px) and (max-height: 480px)', '.os-part:not(.os-left)'], ['(max-width: 759px) and (max-height: 359px)', '.mc-last-foot']], 'what gives way in the folded card of a phone held sideways: the turn and the stance; in the lowest the last march too, which the card\'s own line says');
+});
+
+// (… and while the goal card itself names that castle as the one to guard, `FS.demoGuard`: Ember's card says to keep every host in it from turn 30 on, and with one tech known a press sent the
+// guard off with nothing said: the second look at the science words, A)
+test('… or while the goal card names the castle under the host as the one to guard, however many techs are known', () => {
+  const POST = { p: 2, q: 0, tile: 20 }; setMatch({ posted: 0, of: 75 });
+  for (const science of [{ known: 0, need: 3 }, { known: 1, need: 3 }, { known: 2, need: 3 }, null]) assert.deepEqual(says(war({ science, guard: POST })), [[EMPTY], [ONCE]], JSON.stringify(science));
+  assert.deepEqual(says(war({ known: 1, guard: POST, others: [other()] }))[0], [FEWER]);
+  // no such castle, or another one: as before, from the second tech on
+  for (const guard of [null, undefined, { ...POST, p: 3 }, { ...POST, q: 1 }, { ...POST, tile: 21 }]) assert.deepEqual([says(war({ known: 1, guard })), says(war({ known: 2, guard }))[0]], [[[], [SEAL]], [EMPTY]], JSON.stringify(guard ?? null));
+  // the words are the own castle's: not the player's now, or another nation's castle under the host
+  for (const own of [{ holder: 1 }, { holder: null }]) assert.deepEqual(says(war({ known: 1, guard: POST, own }))[0], [], JSON.stringify(own));
+  const theirs = war({ known: 1, guard: POST }); theirs.sample.goal.castles[0].tile = 21; Object.assign(theirs.sample.goal.castles[1], { p: 2, q: 0, holder: 0 }); assert.deepEqual(says(theirs)[0], []);
+  setMatch(null); assert.deepEqual(says(war({ guard: POST }))[0], [], '?classic=1');
 });
