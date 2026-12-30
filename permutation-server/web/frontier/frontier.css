@@ -3563,6 +3563,16 @@ html[data-playback] :is(#demo-goal, #demo-trav-list, #demo-trav-panel, #demo-rel
 @media (min-width: 760px) {
   body.dpl-sideways-ok #feed[data-live-spot="side"] { top: calc(var(--strip) + var(--dial) + var(--edge)); bottom: auto; left: calc(var(--plate-w) + 2 * var(--edge)); right: calc(var(--mini) + 2 * var(--edge)); translate: none; width: auto; }
   body.dpl-sideways-ok #feed:is([data-live-spot="side"], [data-live-spot="away"]) > .toast:nth-child(n + 2) { display: none; }
+  /* (launch-lane7, 2026-12-30) what it is, the turn and the close key on one row, and the words under them across the whole notice: beside the mark and the key they had two thirds of it. (Its top moves at
+     once: livehud's sideTop) */
+  body.dpl-sideways-ok #feed[data-live-spot="side"] { transition: right .22s cubic-bezier(.2,.8,.2,1), top 0s; }
+  /* (…and right of the five marks on a village's bar, 188 px from 12 px in: they took 36 px from its foot for the 20 px they reach under it) */
+  body.dpl-sideways-ok[data-hand="village"] #feed[data-live-spot="side"] { left: max(calc(var(--plate-w) + 2 * var(--edge)), calc(var(--hand-l, 0px) + 208px)); }
+  body.dpl-sideways-ok #feed[data-live-spot="side"] > .toast:not(.tx, .turn-strip) { display: flow-root; padding: 3px 10px 4px 12px; line-height: 1.4; }
+  body.dpl-sideways-ok #feed[data-live-spot="side"] > .toast:not(.tx, .turn-strip) > .toast-text { display: block; }
+  body.dpl-sideways-ok #feed[data-live-spot="side"] > .toast:not(.tx, .turn-strip) .toast-kind { min-height: 22px; padding: 0 24px 0 8px; }
+  body.dpl-sideways-ok #feed[data-live-spot="side"] > .toast:not(.tx, .turn-strip) > .toast-icon { float: left; width: 22px; height: 22px; }
+  body.dpl-sideways-ok #feed[data-live-spot="side"] > .toast:not(.tx, .turn-strip) > .toast-x { position: absolute; top: 1px; right: 5px; margin: 0; }
   body.dpl-sideways-ok #feed[data-live-spot="away"] { top: calc(var(--strip) + var(--dial) + var(--edge)); bottom: auto; left: var(--edge); right: auto; translate: none; width: min(348px, calc(100vw - var(--drawer-w) - 3 * var(--edge))); }
   body.dpl-sideways-ok #feed[data-live-spot="away"] > :not([data-key="tx"]) { display: none; }
   /* (v1-fix-li-2 D-3, owner question Q-FLI2-1 ★) while a milestone's line stands under the dial ('line'): no room is left
