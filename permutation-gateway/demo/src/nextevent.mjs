@@ -7,6 +7,7 @@
 //
 // AND AT THE TURN DIAL, a small "»" at all times of a match: a player who does not go by the suggestions always has one standing on
 // the golden button, so that button never offered it to them (a newcomer's match, 2026-12-30: on 0 of 67 turns, 39 of them quiet).
+// It comes with the player's first order (begun): pressed before it, six turns would go by with nothing built.
 //
 // ONLY THE CLOCK IS MOVED (`__wyllsDemo.skip`: the save's own clock, so a reload goes on from there). The world runs every
 // step that is due, in its order (screens/liveworld.mjs settle), so a turn passed over is a turn played: with the same orders
@@ -84,6 +85,10 @@ export const mayRun = ({ g, demo, orders = [], paused = false }) => typeof demo?
   && int(g?.posted) && !g.result && !orders.some(o => o?.name === 'Seat:hold' && o.ok);
 /** … and whether the golden button offers it (pure): there is nothing to order, its first step `first` (nextbtn.mjs nextSteps) is a wait. */
 export const mayGoOn = ({ first, ...x }) => first?.kind === 'watch' && mayRun(x);
+/** What the world's log has before the player orders anything: the nation, the village and its plot (screens/liveworld.mjs), all that is said of a seat lent out (pactworld.mjs). */
+const NO_ORDER = /^(Join|SetSession|PlaceHome|PlotChoose|Seat:.*)$/;
+/** Whether the world has taken an order of the player's yet (pure): the "»" at the turn dial waits for the first. */
+export const begun = orders => (orders ?? []).some(o => o?.ok === true && !NO_ORDER.test(o.name));
 
 /**
  * Where the "»" at the turn dial stands (pure), a `w × h` box: right of the dial, on a line with the top bar's right-hand plaque where there is room between

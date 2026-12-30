@@ -48,7 +48,7 @@ import { threatRows, lateToWin } from './warvisuals.mjs';
 import { outOfReach } from '../../screens/demowar.mjs';
 import { pinOf } from './guesspin.mjs';
 import { pathFxChunk } from './pathfx-load.mjs';
-import { createHush, createRun, mayGoOn, mayRun, sayWhy, skipPlace, aheadOf, EVENT_TEXT, SAID_MS } from './nextevent.mjs';
+import { createHush, createRun, begun, mayGoOn, mayRun, sayWhy, skipPlace, aheadOf, EVENT_TEXT, SAID_MS } from './nextevent.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const int = Number.isInteger;
@@ -663,10 +663,10 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
     if (onward.going) return { on: 'going', mark: '■', main: t.going(onward.left) };
     return offered() ? { on: 'offer', mark: '»', main: t.go, sub: s.label[l] ?? s.label.en, short: what && int(s.turns) ? t.wait(what, s.turns) : null } : {};
   }
-  /** The "»" at the turn dial: not while a march is being written, nor where a card or a notice lies; what it would cover is asked of the page itself. */
+  /** The "»" at the turn dial: from the player's first order on, not while a march is being written, nor where a card or a notice lies; what it would cover is asked of the page itself. */
   function placeSkip(l) {
     const dial = q('#bell-pill'), bar = q('#topbar .strip-r'), on = onward.going, t = EVENT_TEXT[l];
-    skip.hidden = !(on || (mayRun(here()) && !FS()?.compose)) || !shown(dial) || shown(q('#demo-result'));
+    skip.hidden = !(on || (mayRun(here()) && begun(world?.orders) && !FS()?.compose)) || !shown(dial) || shown(q('#demo-result'));
     if (skip.hidden) return;
     const word = on ? t.halt : t.skip, name = `${word}${l === 'ja' ? '：' : ': '}${on ? t.going(onward.left) : t.go}`;
     if (skip.title !== name) {

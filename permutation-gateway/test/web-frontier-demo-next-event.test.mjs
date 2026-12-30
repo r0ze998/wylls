@@ -20,7 +20,7 @@ import { oneMatch } from '../../scripts/playtest/lib/styles.mjs';
 import { createClock, createRecorder, readSave, replay } from '../demo/src/save.mjs';
 import { warHash, warRecord } from '../demo/src/warhash.mjs';
 import { ON_STEP, OPEN_DO, buttonHtml, nextSteps, startNextButton } from '../demo/src/nextbtn.mjs';
-import { EVENT_TEXT, MOST_TURNS, WHY, aheadOf, createHush, createRun, lookOf, mayGoOn, mayRun, restOf, sayWhy, skipPlace, whyStop } from '../demo/src/nextevent.mjs';
+import { EVENT_TEXT, MOST_TURNS, WHY, aheadOf, begun, createHush, createRun, lookOf, mayGoOn, mayRun, restOf, sayWhy, skipPlace, whyStop } from '../demo/src/nextevent.mjs';
 
 const X = { GP, PE, pactworld, mapchanges }, T0 = 1_000_000, TURN = 12_000;
 const text = x => JSON.stringify(x, (k, v) => (typeof v === 'bigint' ? `${v}n` : v));
@@ -263,7 +263,7 @@ test('begun there, past suggestions the player leaves alone: they stop nothing, 
 async function onPage() {
   let wall = 5_000_000, time = 5_000_000, begun = null;
   const live = await fresh(7300, () => wall), at = { says: 'Open the build list', over: null, card: false, room: null, result: false, dial: true }, byId = new Map(), down = [], every = [], had = {};
-  live.seen(); wall += 4_000; live.clock(); assert.ok(live.testPlay.join(2, GP.PAGE_HOMES[2]).ok);
+  live.seen(); wall += 4_000; live.clock(); assert.ok(live.testPlay.join(2, GP.PAGE_HOMES[2]).ok); live.orders.push({ name: 'Build', ok: true, turn: 0 });   // (the player's first order, as the world's log has it)
   const FS = { citizen: { faction: 2 }, holdings: [{ p: 0, q: 0, tile: 1 }], marches: [], activeHolding: 0, compose: null, chain: { seen: () => live.turn() * 600 + 1 }, clock: { genesisTs: 0 } };
   const make = (own = {}) => { const heard = {}, e = { hidden: false, style: {}, dataset: {}, title: '', innerHTML: '', textContent: '', offsetWidth: 44, offsetHeight: 44, offsetLeft: 0, offsetParent: null, classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
     setAttribute() {}, addEventListener: (k, f) => { (heard[k] ??= []).push(f); }, focus() {}, remove() {}, appendChild: x => { if (x.id) byId.set(x.id, x); }, contains: x => x === e, closest: () => null, querySelector: () => null,
@@ -290,14 +290,22 @@ async function onPage() {
   return self;
 }
 
-test('in the page: the "»" stands there whatever the golden button suggests; not in a room, under a card or a notice, nor while a march is being written', async () => {
+test('the "»" comes with the first order that the world takes: founding the village, its plot and a seat lent out are none', () => {
+  const start = ['Join', 'SetSession', 'PlaceHome', 'PlotChoose', 'Seat:hold', 'Seat:release'].map(name => ({ name, ok: true }));
+  assert.equal(begun(undefined), false); assert.equal(begun(start), false); assert.equal(begun([...start, { name: 'Build', ok: false }]), false, 'one that was refused');
+  for (const name of ['Build', 'Train', 'Depart', 'Pact:answer', 'ResearchPledge']) assert.equal(begun([...start, { name, ok: true }]), true, name);
+  // (these are the names the world writes)
+  const said = ['liveworld', 'pactworld'].map(f => readFileSync(new URL(`../screens/${f}.mjs`, import.meta.url), 'utf8')).join('\n'); for (const { name } of start) assert.ok(said.includes(name.startsWith('Seat:') ? '`Seat:${' : `'${name}'`), name);
+});
+
+test('in the page: the "»" stands there whatever the golden button suggests; not before the first order, in a room, under a card or a notice, nor while a march is being written', async () => {
   const p = await onPage();
   try {
     assert.deepEqual([p.golden().dataset.nbKind, p.on().offered, p.on().beside], ['guide', false, true]);
     assert.match(p.skip().innerHTML, />早送り</); assert.equal(p.skip().title, '早送り：次の出来事まで進む'); assert.deepEqual([p.skip().style.left, p.skip().style.top], ['286px', '60px']);
     for (const [why, on, off] of [['a room', () => { p.at.room = {}; }, () => { p.at.room = null; }], ['a notice lies there', () => { p.at.over = { id: 'war-news' }; }, () => { p.at.over = null; }],
       ['a march is being written', () => { p.FS.compose = { host: { id: 7 } }; }, () => { p.FS.compose = null; }],
-      ['the result is told', () => { p.at.result = true; }, () => { p.at.result = false; }], ['no dial (a page that hides it)', () => { p.at.dial = false; }, () => { p.at.dial = true; }]]) { on(); assert.equal(await p.look(), false, why); off(); assert.equal(await p.look(), true, `${why}: no more`); }
+      ['nothing ordered yet', () => { p.live.orders[0].name = 'PlaceHome'; }, () => { p.live.orders[0].name = 'Build'; }], ['the result is told', () => { p.at.result = true; }, () => { p.at.result = false; }], ['no dial (a page that hides it)', () => { p.at.dial = false; }, () => { p.at.dial = true; }]]) { on(); assert.equal(await p.look(), false, why); off(); assert.equal(await p.look(), true, `${why}: no more`); }
   } finally { p.done(); }
 });
 
