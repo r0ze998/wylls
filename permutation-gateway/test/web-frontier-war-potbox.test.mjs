@@ -62,6 +62,10 @@ test('potCourse: before the result — the time-up ranking\'s first, its split, 
   const none = B.potCourse({ ...g, progress: [], pact: { pacts: [] } });
   assert.deepEqual(none.leaders, []);
   assert.equal(B.courseText(none, { l: 'en', name }), 'On course: nobody yet');
+  // one alone on course, no share promised: "Aster takes 100" — and of the player "you take 100"
+  const one = { ...none, leaders: [0], split: [none.total, 0, 0, 0, 0, 0], moves: [] };
+  assert.deepEqual([null, 0].map(me => B.courseText(one, { l: 'en', name, me })), ['On course: Aster takes 100', 'On course: you take 100']);
+  assert.deepEqual([null, 0].map(me => B.courseText(one, { l: 'ja', name, me })), ['賞金に近い国：Asterが100', '賞金に近い国：あなたが100']);
   assert.equal(B.courseHtml(none, { l: 'en', name }), '', 'no line while nobody is on course (ui-trim-1217, owner r0ze 2026-12-17)');
   const tie = B.potCourse({ ...g, progress: [{ nation: 0, captured: 2, capturedLong: 2 }, { nation: 5, captured: 2, capturedLong: 2 }], pact: { pacts: [] } });
   assert.deepEqual(tie.leaders, [0, 5]);

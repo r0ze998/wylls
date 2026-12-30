@@ -21,7 +21,7 @@ import { DEPART_STAMINA, RULES } from '../fmarch.mjs';
 import { NO_ROUTE } from '../screens/march.mjs';
 import { provinceName } from './place.mjs';
 import { queueSlots } from './rulebook.mjs';
-import { FLAG, demoEnded } from '../onboarding.mjs';
+import { FLAG, demoEnded, standsGuard } from '../onboarding.mjs';
 import { conquestFacts } from '../screens/conquestguide.mjs';
 import { ownLandView } from '../flocalplay-territory.mjs';
 import { villageConfirm, confirmPending } from './provisional.mjs';
@@ -63,7 +63,9 @@ export function waitModel(FS, { offer = null, horizon } = {}) {
   //  「いま待っているものはありません」 for about a quarter of each turn at ×60. What the host waits for does not change with
   //  the province catching up: its ready turn and its stamina are its own. Read through the settling moment — settledWait)
   // (launch-lane3: none is ready in a world whose marches this page cannot send)
-  const ready = (marchOpenFor(FS) && rows.find(r => { const w = waitOf(FS, r); return !w || (w.why === 'settling' && r.state === 1 && !settledWait(FS, r)); })) || null;
+  // (2026-12-30: nor is one that guards the own flag castle for a win by science — `others`: with nobody else, the panel offers new troops)
+  const others = rows.filter(r => !standsGuard(FS, r));
+  const ready = (marchOpenFor(FS) && others.find(r => { const w = waitOf(FS, r); return !w || (w.why === 'settling' && r.state === 1 && !settledWait(FS, r)); })) || null;
   // (a ready host and no report awaited: when a march sealed this turn would be reported at the earliest. Said for any
   //  march — the page forgets a march once it is settled, so "first" could not be told from the records)
   // (Q-LP38-1 (a): the walletless demo's finished game advises no march — "seal and depart this turn", "can march now" and
@@ -147,8 +149,8 @@ export function waitModel(FS, { offer = null, horizon } = {}) {
   if (ready && !due && !ended) suggestions.push({ id: 'march', act: 'tab', data: { tab: 'hosts' }, unit: ready.unit, troops: ready.troops });
   const reserve = [0, 1, 2, 3, 4, 5].reduce((a, u) => a + Number(h.reserve?.[u] ?? 0), 0);
   // (no "Form a host" while the village cannot form one yet: the program refuses Muster NotFinal)
-  if (!rows.length && reserve >= 100) { if (!confirmPending(vc)) suggestions.push({ id: 'muster', act: 'cg-go', data: { pop: 'muster' } }); }
-  else if (!rows.length && !(FS.marches ?? []).length) suggestions.push({ id: 'train', act: 'cg-go', data: { pop: 'train' } });
+  if (!others.length && reserve >= 100) { if (!confirmPending(vc)) suggestions.push({ id: 'muster', act: 'cg-go', data: { pop: 'muster' } }); }
+  else if (!others.length && !(FS.marches ?? []).length) suggestions.push({ id: 'train', act: 'cg-go', data: { pop: 'train' } });
   const now = FS.chain?.now?.() ?? 0;
   const busy = (h.queue ?? []).filter(q => q && q.kind === 1 && Number(q.doneAt) > now).length;
   if (busy < queueSlots(h.tier)) suggestions.push({ id: 'build', act: 'cg-go', data: { pop: 'build' } });

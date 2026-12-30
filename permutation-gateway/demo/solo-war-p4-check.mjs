@@ -23,6 +23,7 @@ import { execFileSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { serveStatic } from './serve.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
+import { WAR_SAVE_KEY } from './src/save.mjs';
 import { showWarCard } from './phone-war-card.mjs';   // (phone-goalcard-village: a phone's folded war card — Show first)
 
 const { values: opt } = parseArgs({ options: {
@@ -217,7 +218,7 @@ if (!opt['no-same']) {
   const la = await logsOf(A);
   const ctx2 = await browser.newContext(ctxOpts);
   await ctx2.addInitScript(MUTE_GAME);
-  await ctx2.addInitScript(t => { if (!sessionStorage.getItem('sw4-done')) { localStorage.setItem('wylls-demo-save:war', t); sessionStorage.setItem('sw4-done', '1'); } }, blob);
+  await ctx2.addInitScript(([k, t]) => { if (!sessionStorage.getItem('sw4-done')) { localStorage.setItem(k, t); sessionStorage.setItem('sw4-done', '1'); } }, [WAR_SAVE_KEY, blob]);
   // (Effects off: the player's own setting, FS.ui.effects — fx/motion.mjs reads it; set in the page)
   await ctx2.addInitScript(() => { setInterval(() => { const FS = globalThis.__wyllsDemo?.modules?.['fstate.mjs']?.FS; if (FS?.ui && FS.ui.effects !== 'off') FS.ui = { ...FS.ui, effects: 'off', shake: 'off' }; }, 200); });
   const B = await open(ctx2, '&pathtiles=off');

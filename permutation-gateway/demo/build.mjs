@@ -56,8 +56,8 @@ if (SITE) {
   if (!u || u.protocol !== 'https:' || u.href !== SITE || !SITE.endsWith('/') || u.search || u.hash) throw new Error(`--site-url must be an https:// URL ending with "/" (got ${SITE})`);
   if (opt.base && u.pathname !== opt.base) throw new Error(`--site-url path ${u.pathname} is not --base ${opt.base}`);
 }
-// (worldId: the save's world version, src/save.mjs — filled in below with a hash of the built world bundle, so a save
-//  is replayed only by the world build that wrote it)
+// (worldId: the save's world version, src/save.mjs — filled in below with a hash of the world's rules, so a save is replayed
+//  only by the world that wrote it)
 const WORLD_ID_SLOT = 'demo-world-id-to-be-filled';
 const DEMO = { turnSecs: Number(opt.turn), delaySecs: Number(opt.delay), landMs: Number(opt['land-ms']), liveUrl: opt['live-url'], worldId: WORLD_ID_SLOT, defaultMode: opt['default-mode'] };
 
@@ -122,19 +122,19 @@ const virtual = {
     b.onLoad({ filter: /.*/, namespace: 'demo' }, a => ({ loader: 'js', contents: a.path === 'demo:files' ? `export const FILES = ${JSON.stringify(embedded)};` : `export const DEMO = Object.freeze(${JSON.stringify(DEMO)});` }));
   },
 };
-const res = await build({
-  entryPoints: [join(HERE, 'src', 'boot.mjs')],
+const WORLD_BUILD = {
   bundle: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true, legalComments: 'none', charset: 'utf8',
-  outfile: join(OUT, 'frontier', 'demo-world.js'),
   // (path-map-changes: boot.mjs fetches the map changes' world side at run time — on every page but ?mapchanges=0)
   external: ['./demo-mapchanges.js', './demo-pacts.js'],
   inject: [join(HERE, 'src', 'shim-globals.mjs')],
   nodePaths: [join(HERE, 'node_modules')],
-  plugins: [virtual], metafile: true, logLevel: 'warning',
+  plugins: [virtual], logLevel: 'warning',
   // (test-gaps-17, D-verify-pr345-1: esbuild reads the nearest tsconfig.json up the directory tree, also OUTSIDE the
   //  repo — a "strict" one above a checkout added "use strict" and so another world id. The bundles take no tsconfig)
   tsconfigRaw: {},
-});
+};
+const BOOT = join(HERE, 'src', 'boot.mjs');
+const res = await build({ ...WORLD_BUILD, entryPoints: [BOOT], outfile: join(OUT, 'frontier', 'demo-world.js'), metafile: true });
 // (demo-bundle-headroom-1223) the vectors are embedded in part (above): nothing else in the world bundle may read them
 {
   const readers = [];
@@ -160,11 +160,24 @@ await build({
   bundle: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true, legalComments: 'none', charset: 'utf8',
   outfile: join(OUT, 'frontier', 'demo-pacts.js'), logLevel: 'warning', tsconfigRaw: {},
 });
-// the world's id: sha256 of the bundle as built (with the slot in it), first 16 hex
+// the world's id: sha256, first 16 hex, of what a saved world is made again from (src/worldrules.mjs says what that is) — never of
+// the page's own script round it: with that in the number every repair of the save itself threw away the games it was to keep
+const RULES = await (async () => {
+  const code = (await build({ ...WORLD_BUILD, entryPoints: [join(HERE, 'src', 'worldrules.mjs')], write: false })).outputFiles[0].text;
+  if (code.includes(WORLD_ID_SLOT)) throw new Error('walletless demo: the world\'s rules read the page\'s own settings (demo:config), which are not in their number');
+  const marked = [...(await readFile(BOOT, 'utf8')).matchAll(/^\/\/ <world-rules>[^]*?^\/\/ <\/world-rules>$/gm)].map(m => m[0]);
+  if (!['const createLive = ', 'const MAP_CHANGES = ', 'const WAR_OPT = ', 'const live = createLive({'].every(x => marked.some(m => m.includes(x)))) throw new Error('walletless demo: src/boot.mjs makes the world outside its world-rules marks');
+  const parts = [code, ...await Promise.all(marked.map(async m => (await transform(m, { minify: true, legalComments: 'none', charset: 'utf8', target: 'es2022', tsconfigRaw: {} })).code)),
+    ...await Promise.all(['demo-mapchanges.js', 'demo-pacts.js'].map(f => readFile(join(OUT, 'frontier', f), 'utf8'))), JSON.stringify([DEMO.turnSecs, DEMO.delaySecs, DEMO.landMs])];
+  return createHash('sha256').update(parts.join('\n\0\n')).digest('hex').slice(0, 16);
+})();
+// (the page published on 2026-12-28 stood here, its own number under the one these rules had then. The War's science is another rule
+//  since 2026-12-29, so a game saved there cannot go on, and is said to be over. For a build whose rules only LOOK different: { its own number: the published one })
+const SAME_WORLD = {};
+const WORLD_ID = SAME_WORLD[RULES] ?? RULES;
 const worldFile = join(OUT, 'frontier', 'demo-world.js');
 const worldSrc = await readFile(worldFile, 'utf8');
 if (worldSrc.split(WORLD_ID_SLOT).length !== 2) throw new Error('walletless demo: the world id slot is not in the world bundle exactly once');
-const WORLD_ID = createHash('sha256').update(worldSrc).digest('hex').slice(0, 16);
 await writeFile(worldFile, worldSrc.replace(WORLD_ID_SLOT, WORLD_ID));
 
 // ------------------------------------------------------------------ the page bundle (first-load size)
@@ -441,6 +454,6 @@ console.log(`  page bundle: ${pageIn} modules → ${Object.keys(pageRes.metafile
 console.log(`  first-load trim: ${sheetNotes.dropped} style-sheet notes of ${sheetNotes.files} modules not bundled (${sheetNotes.bytes} B${sheetNotes.kept ? `; ${sheetNotes.kept} left as written` : ''}), embedded JSON without its white space, the fixture vectors' ${vectorParts.join(', ')} only (${jsonTrimmed} B) (src/buildtrim.mjs)`);
 console.log(`  base ${opt.base ? `${opt.base} (404.html sends missing paths there)` : '(none: no 404.html; pass --base /wylls/ for GitHub Pages)'}`);
 console.log(`  link preview ${SITE ? `${SITE} (og:/twitter: tags in ${ogPages} pages, ${OG_IMAGE} ${(ogPng.length / 1024).toFixed(0)} KiB)` : '(none: pass --site-url https://… for og:/twitter: tags)'}`);
-console.log(`  world id ${WORLD_ID} (a save from another world build starts fresh)`);
+console.log(`  world id ${WORLD_ID} (a save of other rules starts fresh)${WORLD_ID === RULES ? '' : `; these rules' own number is ${RULES}`}`);
 console.log(`  default mode ${DEMO.defaultMode} (the other: ${DEMO.defaultMode === 'war' ? '?classic=1' : '?war=1'})`);
 console.log(`  turn ${DEMO.turnSecs} s, first toll after ${DEMO.delaySecs} s, live world link ${DEMO.liveUrl || '(none: pass --live-url https://… to show one)'}`);

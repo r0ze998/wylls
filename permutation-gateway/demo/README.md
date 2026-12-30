@@ -337,25 +337,40 @@ on the wall clock.
   (`wylls-demo-save`) is the world's **inputs**, not its state: the clock reading of the page's first read, and every
   POST the page sent (signed join / orders / reveals, as text) with the world clock reading it was taken at and a
   digest of the answer. At load the same seeded world is made and the inputs are replayed at their readings; the
-  world is deterministic, so it is the same world (every answer is checked against its digest). The page's own
+  world is deterministic, so it is the same world (every answer is checked against its digest). Only signatures differ
+  (Safari's engine signs the same bytes differently each time), so an order keeps the one the page was given (`s`), and
+  what the page asks after with it is answered as the order made again. The page's own
   `ps-*` keys (its guest wallet, in-game key, seal book) stay as they are, as in the real game. It is written after
   every POST, at every turn change and on `pagehide`.
 - **One save per mode** (war-save-split, owner Q-VSW6-3 (b)): the classic demo (`?classic=1`) saves under
-  `wylls-demo-save`, the war under `wylls-demo-save:war`, so opening one mode never takes the other mode's game away.
+  `wylls-demo-save`, the war under `wylls-demo-save:war:2`, so opening one mode never takes the other mode's game away.
   The page's own keys belong to one game: the keys of the mode that is not open wait in `wylls-demo-page:<slot>`
   and come back when that mode is opened again (`wylls-demo-slot` names the slot whose keys are live; `save.mjs`
-  `openSlot`). The war has ONE save: opening another seed (a challenge link, a typed `?seed=`) over a war in progress
-  replaces it, and the nation picker says so (`restore: 'replaced'`; both seeds on the note's `data-war-*`) — not "an earlier version".
-  A war that was only looked at (no nation joined: no input in its save) is replaced without a word — nothing was lost.
-  A browser from before the slots has its one save sorted once (`adoptLegacy`).
-- **Versions**: `v` (the format) and `world` (sha256 of the built `demo-world.js`, first 16 hex, filled in by
-  `build.mjs`). A save of another format or world build, a damaged one, or one whose replay answers differently
-  starts a fresh world, and the nation picker says so in one line. So a deploy that changes the world bundle starts
-  everyone over; a page-only change does not.
+  `openSlot`). The war has ONE save, the war played last. A war nobody has given an order in pushes none aside: another seed (a
+  challenge link, a typed `?seed=`) opened beside a war in progress writes nothing and keeps its page keys to itself (`createGuest`),
+  and the nation picker says at every load that the other war is still there (`restore: 'beside'`; both seeds on the note's
+  `data-war-*`). Its first order takes the place. A war that was only looked at (no nation joined: no input in its save) gives
+  way without a word — nothing is lost. A browser from before the slots has its one save sorted once (`adoptLegacy`).
+- **The war's former place**, `wylls-demo-save:war` (up to the page of 2026-12-28): read once, to say "from an earlier version" where
+  the player looks for that war, and removed (`dropFormer`). A tab with that page still open looks at nothing and writes there at every
+  turn, and once more as it is loaded again; under one name it wrote over the war played in the page of today. So when a page that is
+  still open somewhere would write a save the next one must not lose, the next one saves under a new name.
+- **One War in several tabs**: the page the player is at writes the save, and no other (`save.mjs` `take`). A tab left
+  behind writes nothing over a War that was played on in another; when the player is back at it, it loads itself again,
+  shows the newer one and says so. (Each tab wrote what it knew, and the older one could write last: 2026-12-29.) Each save has a
+  mark of its own for this (`game`). Two wars played in two tabs: the one played last is kept, and the other tab says that its own is
+  not. The classic demo has kept its place: a tab with the page of before the marks, closed last, still leaves the older game there.
+- **Versions**: `v` (the format) and `world` (sha256 of what a saved world is made again from — the world, its options,
+  its pacts and map changes, its three times: `src/worldrules.mjs` —, first 16 hex, filled in by `build.mjs`). A save of
+  another format or other rules, a damaged one, or one whose replay answers differently starts a fresh world, and the
+  nation picker says so in one line. So a deploy that changes the rules starts everyone over; a change of the page, or of
+  its own script round the world (`src/boot.mjs`, the rest of `src/save.mjs`), does not. The number of the present sources is
+  written in `test-gaps-17-worldid.mjs` (W5, in PR CI): a change that moves it is red until somebody says there that it is meant.
 - **Cost**: the replay catches the world up through every turn, ≈ 4 ms a turn (1.2 s for 300 turns ≈ an hour of
   play; the fixture encoder's `snake()` was memoized for this). The cold load to the village is ≈ 4 s.
 - **Quota**: past 2 M characters, or when the storage refuses a write, the save is dropped (a reload then starts
-  fresh) and the tag stops offering "Start over" and says a reload starts over. A short session is a few KB.
+  fresh), the page says so once (`src/savewords.mjs`), and the tag stops offering "Start over" and says a reload starts
+  over. A short session is a few KB.
 - **Start over**: the demo tag's button asks first (`confirm`), then clears the save and the `ps-*` keys and reloads.
 - **No Ed25519** (or not https): the demo tests the browser at load (the `session.mjs` preflight's test: sign and
   verify with WebCrypto Ed25519). If it fails, the world is made keyless (it shows the picker and signs nothing),
@@ -363,6 +378,9 @@ on the wall clock.
   (the versions `session.mjs` states) in place of the join button.
 - `node smoke-save.mjs [--lang en|ja] [--only save,long,bad,reset,crypto] [--port N]`: the Playwright check of all of
   this (manual key-tests job, like `smoke.mjs`).
+- `node save-tabs-check.mjs --dir DIR [--engine chromium|webkit] [--lang ja|en] [--phone] [--only clock,sent,tabs,asleep,old,link,other,full]`:
+  the ways a War in progress was still lost, on a War build — two tabs, a page of before the marks beside a new one, the
+  machine's clock put back, a full storage (not in CI: the page joins, and signs with keys it makes itself).
 
 ## Travelers (demo-npc-merchants; owner r0ze 2026-11-28 16:21, NPCs part 2)
 
@@ -457,6 +475,10 @@ The demo is a complete single-player game. Its first win path is the real flag-k
 compressed (`screens/demogoal.mjs`, liveworld option `goal`); every number is `DEMO_GOAL` there. Four more paths were added and
 any one of the five wins (`screens/demowin.mjs` `WIN_PATHS`): science (`demoscience.mjs`), the great work, the unexplored
 marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontier/PLAY-DEMO.md` §2; this section is the castles.
+In the War three techs do not win at once: with the third the nation announces its science. The nation's alliances and truces end that turn, armies of
+400 to 1,100 from the other nations come for its own flag castle, and it has won when it held that castle for 10 turns in a
+row; taken, the count is gone, and starts anew when it is won back (owner, 2026-12-29; `screens/demoscience.mjs`
+`announcedOf`, the armies in `personaworld.mjs`, the numbers in `demowar.mjs`). In the older game (`?classic=1`) three techs still win.
 
 - **Flag castles**: one per nation (6), each on the tile nearest the centre of the nation's ring-1 province, guarded
   from the start by 110 troops of the nation's AI village. A castle's holder is its tile's owner. Castle tiles are the only
@@ -513,11 +535,14 @@ marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontie
   keyboard. Both change the drawer's view, and the pressed button used to take the focus to `<body>` with it. Now the
   focus goes to the same control in the new view, else to the card that held it (`#hp-build`), else to the drawer's body
   (`web/frontier/hud/kbfocus.mjs`). One Tab after Join reaches "Choose your first building". A click moves nothing.
+  Since buildings stand on tiles, Enter on "Build" gives the map the focus, with the best tile chosen: Enter there builds,
+  Escape gives the focus back to the same "Build".
   fix-462: every drawer form (Train, Muster, Garrison, Vigil …) pressed by Enter and then Enter ×3 more sends no order
-  of another kind (never a lookalike control), and 30 s with no input after Build and after the forms make at most 1
+  of another kind (never a lookalike control), and 30 s with no input on a Build and after the forms make at most 1
   focus event (the same view is patched in place while the focus is in the drawer). Joins (the page signs).
 - The other four paths and the later fixes have their own Playwright checks, each with its options in the file's header:
-  `smoke-science.mjs`, `smoke-economy.mjs`, `smoke-exploration.mjs`, `smoke-diplomacy.mjs`, `smoke-recs-lp45-46.mjs`,
+  `smoke-science.mjs` (the War's end, announced and then held: `--path science --nation 0` on a build whose bare address
+  plays the War), `smoke-economy.mjs`, `smoke-exploration.mjs`, `smoke-diplomacy.mjs`, `smoke-recs-lp45-46.mjs`,
   `peace-check.mjs` (the "Make peace" button stands only while a press would work), `race-side-check.mjs` (the race line
   on a phone held sideways; it needs a classic build, `node build.mjs --out dist-pages --default-mode classic`, and on a
   war-mode build it stops at the first page with that hint, exit 2), `fix-loop55-card.mjs` and `fix-desktop-judged-card.mjs` (the frozen goal card keeps its

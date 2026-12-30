@@ -123,14 +123,39 @@ function fakeDoc() {
     querySelector(sel) { const m = /^#panel \.nc-item\[data-n="(\d+)"\] \.nc-text$/.exec(sel); return m ? boxes[m[1]] ?? null : null; } };
 }
 
-// (lane 6 and lane 5, 2026-12-27: with the War's new rules going for the castles from the start won none of 240 test games, and going for science 234 of 240, with every nation)
-test('in a War no nation is castle-only: its own best path on the card, for every nation, and nothing under any nation in the picker', () => {
+// (r0ze 2026-12-29: science is announced and then held; by lane 5's test games of that rule the great work is the best start of four nations, science Ember's, and none stands out for Borealis)
+test('in a War no nation is castle-only: its own best path on the card, for every nation, and the castle-only line under no nation in the picker', () => {
   const war = { rules: { matchBells: 75 }, left: 70, T: 5 }, row = (player, l) => { const m = H.cardModel({ ...record(), player, war }); assert.ok(m.war, 'the card knows the war'); return H.bestStartRow(m, TEXT[l]); };
   const each = f => { for (const l of ['en', 'ja']) { setLang(l); for (let n = 0; n < 6; n++) f(n, l); } };
   each((n, l) => assert.equal(row(n, l), '', `${l} ${n}: before the page's late words are here, not the classic demo's advice`));
   H.takeLateWords(lateWords);
-  each((n, l) => { assert.match(row(n, l), l === 'en' ? /data-dg-best="start">Your best path at the start: science\./ : /data-dg-best="start">はじめのおすすめの道：科学。/); assert.doesNotMatch(row(n, l), /data-dg-castle-only|56|58|73|90/, `${l} ${n}`); });
+  const says = { en: n => (n === 4 ? 'Your best path at the start: science.' : n === 1 ? 'No path stands out for your nation.' : 'Your best path at the start: the great work.'), ja: n => (n === 4 ? 'はじめのおすすめの道：科学。' : n === 1 ? 'この国には、はっきり良い道がありません。' : 'はじめのおすすめの道：大建造物。') };
+  each((n, l) => { assert.ok(row(n, l).includes(`data-dg-best="start">${says[l](n)}`), `${l} ${n}: ${row(n, l)}`); assert.doesNotMatch(row(n, l), /data-dg-castle-only|56|58|90/, `${l} ${n}`); });
   for (const l of ['en', 'ja']) { setLang(l); const doc = fakeDoc(), pick = castlePickOf(doc); pick({ ...record({ posted: null }), war }); for (let n = 0; n < 6; n++) assert.equal(doc.boxes[n].kids.length, 0, `${l} ${n}`); }
+});
+
+// bestPick, as written in goalhud.mjs, on the item the page shows: the pressed nation's, or "choose a banner" (no nation in it)
+const best0 = SRC.indexOf('  function bestPick(g) {'), bestPickOf = doc => new Function('doc', 'bestPickLine', `${SRC.slice(best0, SRC.indexOf('\n  }\n', best0) + 4)}\nreturn bestPick;`)(doc, H.bestPickLine);
+function pickerDoc() {
+  const mk = () => { const e = { className: '', dataset: {}, textContent: '', kids: [], up: null, appendChild(c) { c.up = e; e.kids.push(c); return c; }, remove() { if (e.up) e.up.kids = e.up.kids.filter(k => k !== e); e.up = null; }, querySelector: sel => e.kids.find(k => k.className.split(' ').includes(sel.slice(1))) ?? null }; return e; };
+  const doc = { item: null, made: 0, show(n) { doc.item = mk(); if (n !== null) doc.item.dataset.n = String(n); const t = mk(); t.className = 'nc-text'; doc.item.appendChild(t); return doc.box; }, get box() { return doc.item.kids[0]; }, createElement() { doc.made++; return mk(); }, querySelector: sel => { assert.equal(sel, '#panel .nc-item.nc-def'); return doc.item; } };
+  return doc;
+}
+test('the picker in a War: the pressed nation\'s measured path in one line, before a press what holds for most; gone after Join, never in the classic demo or an online match', () => {
+  const war = { rules: { matchBells: 75 }, left: 75, T: 0 }, g = { ...record({ posted: null }), war }, says = { en: { none: 'Best path for most nations: the great work', work: 'Best path: great work (Quarry, Lumber camp)', 1: 'No clear best path (unexplored marker won)', 4: 'Best path: science (guard your own castle)' }, ja: { none: '多くの国のおすすめ：大建造物', work: 'おすすめ：大建造物（石切り場と伐採場が先）', 1: 'とくに良い道はなし（勝てた例：未踏の印）', 4: 'おすすめ：科学（自分の旗の城も守る）' } };
+  H.takeLateWords(lateWords); const doc = pickerDoc(), pick = bestPickOf(doc), shown = () => doc.box.kids.map(k => [k.className, k.textContent]);
+  for (const l of ['en', 'ja']) { setLang(l); for (const n of [null, 0, 1, 2, 3, 4, 5]) {
+    doc.show(n); const want = says[l][n === null ? 'none' : n] ?? says[l].work; pick(g); assert.deepEqual(shown(), [['nc-pitch dg-best-pick', want]], `${l} ${n}`);
+    // the same path as the card's own advice after Join, by the name it has in the sheet's list of the paths
+    const list = TEXT[l].anyRule5; if (n !== null) { const card = H.bestStartRow(H.cardModel({ ...record(), player: n, war: { ...war, left: 70, T: 5 } }), TEXT[l]); for (const w of l === 'ja' ? ['大建造物', '科学', '未踏の印'] : ['great work', 'science', 'unexplored marker']) { assert.ok(list.includes(w), w); assert.equal(card.includes(w), want.includes(w), `${l} ${n} ${w}`); } }
+    assert.doesNotMatch(want, /探検|explor(?!ed)/i);
+    // drawn again: not made again; another language's words are written over; joined: gone
+    const made = doc.made; doc.box.kids[0].textContent = 'stale'; pick(g); assert.deepEqual([shown(), doc.made], [[['nc-pitch dg-best-pick', want]], made]); pick({ ...g, posted: 12 }); assert.deepEqual(shown(), []);
+  } }
+  doc.show(0); for (const x of [null, record({ posted: null }), { ...g, posted: 0 }]) { pick(x); assert.deepEqual(shown(), []); }
+  globalThis.__wyllsOnlineSeat = 0; pick(g); assert.deepEqual(shown(), []); delete globalThis.__wyllsOnlineSeat; pick(g); assert.equal(shown().length, 1);
+  doc.item = null; pick(g);   // no picker on the page
+  assert.match(SRC, /castlePick\(g\); bestPick\(g\);/); assert.match(SRC, /@media \(orientation:landscape\) and \(max-height:500px\)\{#panel \.dg-best-pick\{display:none\}\}/, 'no room for it in a low window held sideways');
 });
 
 test('#502: the picker line — in Ember\'s own line box with the pitch style, before Join, never in a castles-only world, gone after Join', () => {

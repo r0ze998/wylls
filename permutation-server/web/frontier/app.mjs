@@ -1009,11 +1009,18 @@ export function makePressGate({ maxHoldMs = 2000, now = () => Date.now() } = {})
  * in. The keys and the page's own click() (`detail` 0) are. A press counts from when it was made, not from when a slow phone
  * comes to it; one a second old or older as a second old, one still to come (WebKit, a mouse that a program moves) as made
  * now, so that a clock read wrongly neither leaves the page deaf nor lets the second press through.
+ * (2026-12-29) A finger may go on tapping: the third tap of a row came after the `ms` and ordered. So a press refused where the
+ * last one that was heard fell (it opened the card; about a finger's breadth around it) starts the `ms` again. One refused
+ * anywhere else is somebody who knows the card, and puts nothing off; nor does one on a number or a kind of troops, which
+ * orders nothing (on a phone "+" lies that near the guide's button: pressed on, it was never heard).
  */
 export function makeDeafness(win, ms) {
-  let until = 0, deaf = false;
+  let until = 0, deaf = false, x = 0, y = 0;
   const now = () => win.performance.now(), hear = e => {
-    if (e.type === 'pointerdown') deaf = Math.min(now(), Math.max(e.timeStamp, now() - 1e3)) < until; else if (!e.detail) return;
+    if (e.type === 'pointerdown') {
+      deaf = Math.min(now(), Math.max(e.timeStamp, now() - 1e3)) < until;
+      if (!deaf) { x = e.clientX; y = e.clientY; } else if (until < Infinity && Math.hypot(e.clientX - x, e.clientY - y) < 64 && !e.target?.closest?.('[data-act="hand-n"], [data-act="hand-unit"]')) until = now() + ms;
+    } else if (!e.detail) return;
     if (deaf) { e.preventDefault(); e.stopImmediatePropagation(); }
   };
   for (const k of ['pointerdown', 'click']) win.addEventListener?.(k, hear, true);
@@ -2361,14 +2368,15 @@ const deafen = makeDeafness(_G, GHOST_CLICK_MS);
 function selectVillage(i, pop = null) {
   const h = (FS.holdings ?? [])[i >= 0 ? i : FS.activeHolding ?? 0];
   if (!h || !Number.isInteger(h.tile)) return false;
-  // (lane6, verify 2026-12-27: a card whose button orders and pays takes no second press of the same tap; asked for again while it
-  //  stands open for this village, it stays as it is — the kind, the number and the place chosen on it were gone)
-  const pays = !!pop && pop !== 'build', stands = pays && hand.cardStands(FS, h, pop);
+  // (lane6, verify 2026-12-27: asked for again while it stands open for this village, a card stays as it is — the kind, the number and
+  //  the place chosen on it were gone)
+  const stands = !!pop && pop !== 'build' && hand.cardStands(FS, h, pop);
   // (2026-12-28) on a phone the first village's welcome has the foot of the screen and no card is drawn while it stands (handNow): a
-  //  newcomer's first golden button opened nothing. A card asked for puts it away for good, as its own button and its × do; the card
-  //  comes up under the finger, so here the card of buildings too takes no second press of the same tap
-  const met = !!pop && phone() && ackHomeGrant();
-  if (pays || met) deafen();
+  //  newcomer's first golden button opened nothing. A card asked for puts it away for good, as its own button and its × do
+  if (pop && phone()) ackHomeGrant();
+  // a card takes no second press of the tap that opened it: its button orders and pays, and on a phone it comes up under the finger. Only
+  //  with a mouse, and where a building's place is chosen first (nothing is ordered by the press), the building card is heard at once
+  if (pop && (phone() || pop !== 'build' || !plotsOn(FS))) deafen();
   clearInspection(FS); clearOutbound(FS);
   if (!stands) endPick();
   clearWideSelect(FS);   // (a legacy village chosen: the wide card leaves the village screen)
@@ -3133,7 +3141,10 @@ async function guideGo() {
   const hi = (FS.holdings ?? []).findIndex(o => o.p === g.p && o.q === g.q && o.tile === g.tile);
   if (g.kind === 'build') { selectVillage(hi, 'build'); return; }
   if (g.kind === 'train' || g.kind === 'muster') {
+    // (lane6, verify 2026-12-28: pressed again while its card stands open, the step set the kind and the number chosen on it back to its own)
+    const h = (FS.holdings ?? [])[hi >= 0 ? hi : FS.activeHolding ?? 0], stood = !!h && hand.cardStands(FS, h, g.kind);
     selectVillage(hi, g.kind);
+    if (stood) return;
     // (Q-LP33-3: in the demo, enough to beat the nearest camp — hud/guide.mjs guideTroops; 200 elsewhere)
     // (Q-LP36-2 (a): the castle step's new host comes with its own amount — what the stores pay for, or the reserve)
     const n = Number.isInteger(g.n) && g.n > 0 ? g.n : guide.guideTroops(FS, FS.holdings?.[hi] ?? hud.activeHolding(FS));
@@ -4961,7 +4972,7 @@ export const HUD_ACTIONS = {
   },
   'drawer-open': () => { FS.drawerShut = false; invalidate('panel'); },
   // the join flow and the guide's steps open in the drawer from the plate and the objective
-  'join-open': () => { FS.joinShut = false; FS.tab = 'map'; FS.report = null; FS.practice = null; FS.selected = null; if (holdsLand(FS)) FS.guideOpen = true; invalidate('map', 'panel', 'tabs', 'rail'); },
+  'join-open': () => { FS.joinShut = false; FS.tab = 'map'; FS.report = null; FS.practice = null; FS.selected = null; FS.guideOpen = holdsLand(FS); invalidate('map', 'panel', 'tabs', 'rail'); },
   'guide-open': () => { FS.tab = 'map'; FS.report = null; FS.practice = null; FS.selected = null; FS.guideOpen = true; FS.joinShut = false; invalidate('map', 'panel', 'tabs', 'rail'); },
   // a selection named on a dock tab opens its inspector
   'sel-open': () => { FS.tab = 'map'; invalidate('panel', 'tabs', 'rail'); },

@@ -204,7 +204,8 @@ test('Q-PP-2 (a), owner r0ze 2026-12-11 03:26: a warning with a deadline is one 
   // goalhud marks its warnings `lead` (and closes them at the result: endWarnings, Q-V373-1 (a))
   // (lane6: and "all castles held: keep them until the turn is resolved" — no warning, but it may not wait behind one)
   assert.match(gh, /demoGoal: a\.kind, lead: LEADS\(a\) \}/);
-  assert.match(gh, /const LEADS = a => WARNING\(a\) \|\| a\.kind === 'held';/);
+  // (r0ze 2026-12-29: … and the player's own announcement of a win by science, and its castle taken back with the count from the start)
+  assert.match(gh, /const LEADS = a => WARNING\(a\) \|\| a\.kind === 'held' \|\| a\.kind === 'sciOwn' \|\| \(a\.kind === 'retaken' && !!a\.sci\);/);
 });
 
 // ------------------------------------------------------------------ Q-PP-3 (a)

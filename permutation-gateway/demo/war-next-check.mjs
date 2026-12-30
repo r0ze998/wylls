@@ -319,8 +319,9 @@ for (let k = 0; k < 110 && !g.result; k++) {
     await page.setViewportSize({ width: W, height: H }); await sleep(700); s = await steps();
   }
   // (lane6: a suggestion that stood first for four turns and was not followed stands behind the others for three — nextbtn.mjs
-  //  standDown — so the list is at most TWO runs, each of them in r0ze's order; a march being written that can be sent stands before both)
-  const ranks = (s[0]?.sub === 'draft' ? s.slice(1) : s).map(x => order.indexOf(x.kind)), falls = ranks.filter((x, i) => i > 0 && x < ranks[i - 1]).length;
+  //  standDown — so the list is at most TWO runs, each of them in r0ze's order; a march being written that can be sent stands before both,
+  //  and so does the hold of the player's own castle while its win by science runs)
+  const ranks = (s[0]?.sub === 'draft' ? s.slice(1) : s).filter(x => x.id !== 'guard:watch').map(x => order.indexOf(x.kind)), falls = ranks.filter((x, i) => i > 0 && x < ranks[i - 1]).length;
   if (falls > 1) check(false, `T${g.war.T}: steps out of order: ${s.map(x => x.kind).join()}`);
   // (read at once: the button, its count and the steps of the same poll)
   const b = await page.evaluate(() => { const e = document.getElementById('war-next'), st = globalThis.__wyllsNext.steps(); return { label: e.querySelector('.nb-t')?.textContent ?? '', more: Number(e.dataset.nbMore), name: e.getAttribute('aria-label') ?? '', badge: !!e.querySelector('.nb-more'), first: st[0] ?? null, n: st.filter((x, i) => i > 0 && x.kind !== 'watch').length, hidden: e.hidden }; });

@@ -169,7 +169,7 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
 
 The numbers in this table are the older demo's (`?classic=1`; `screens/demogoal.mjs`, `demoscience.mjs`, `demoeconomy.mjs`,
 `demoexplore.mjs`, `demodiplo.mjs`). The War (the plain address) uses its own (`screens/demowar.mjs` `DEMO_WAR`, readme-refresh-1217;
-owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 on**, a tech costs **54** science, the great work
+owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 on**, a tech costs **42** science (always the same), the great work
 **640 wood, 480 stone, 160 gold**, the marker held **40 turns, counted from turn 20 on**, and the world council meets at turns
 **25, 45 and 65** (the first 25 turns after the start, then one every 20). Only in the War, too (the goal card says each of the first four in one sentence):
 
@@ -180,6 +180,19 @@ owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 o
 - A ruin near the marker gives **20 wood, 20 stone and 40 gold** (the older demo's are in §2f).
 - What your host takes from a rival caravan reaches your village as **food**.
 - A pact holds through the battle of its last turn: while the page says "1 turn left", the two nations' hosts still do not fight.
+- **Science is won on your own castle** (owner r0ze 2026-12-29; `screens/demoscience.mjs` `announcedOf`). The third tech wins nothing by itself:
+  with it the nation **announces its science**, and everybody sees it. It then wins by holding its **own flag castle for 10 turns in a row**.
+  - From the announcement on it stands alone: its alliances and truces end with that turn, and nobody can make a new one with it.
+  - The other nations send armies of **400 to 1,100** troops each to that castle. (In an online war the built-in rulers do; a person
+    decides for themselves.) In test games almost nobody who left the castle unguarded won (2 of 938). When the castle was the nation's own at
+    the announcement and 1,500 spearmen stood in it, it was held nearly always (705 of 725 games), with 1,100 about 6 times in 10 (465 of 754); horsemen and knights held it less often (1,500: about 3 times in 4; 1,100: about 4 in 10).
+    Nobody was sent there after the announcement, games that another path ended first are left out, and scripts played them all, not people. A march there from your first village takes 3 turns, for Borealis 4; horsemen are one turn faster.
+  - A castle that is lost takes the count with it. Taken back, it counts from the start again.
+  - A nation that announces after turn 65 cannot hold the castle long enough before the war is over. The turns it held count in the
+    final ranking only.
+  - The five AI rulers have the same rule. When one of them announces, the goal card says how many turns are left and has a button to
+    its castle: take that castle, and the win is stopped.
+  - The result then says "Your nation learned 3 techs and then held its own flag castle for 10 turns.", and the chronicle's end line the same.
 
 | path | the goal (the first nation to …) | section |
 |---|---|---|
@@ -191,12 +204,14 @@ owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 o
 
 - **The goal card** (bottom left, on a wide screen; a phone keeps it under the top row) is titled "Goal: win by any one path". Its first line is "Win by ONE path before any
   rival nation does: the flag castles, science, the great work, the unexplored marker, or the world council." Then come
-  one part per path, in this order: "Flag castles", "Science: be the first to learn 3 techs", "Great work: be the first
+  one part per path, in this order: "Flag castles", "Science: be the first to learn 3 techs" (in the War "Science: learn 3 techs, hold your castle"), "Great work: be the first
   to complete it", "Exploration: hold the unexplored marker", "Diplomacy: be chosen by the world council". The folded
   line (the header) shows all five counts: "Held long 0/3 · Techs 0/3 · Work 0% · Marker 0/65 · Council 0/2" (the marker
   count is your own hold, 0 while a rival holds it; the council count is your own councils in a row, 0 while the last
   council chose another nation or nobody).
-- **The race line** (recs-lp45-46, owner Q-LP46-1 (a); also recs-lp41-43's Q-LP41-1 (a) "nearest rival win and your best
+- **The race line**. What this point says of science (how its turns are counted, 20 % less for a known tech, the judging at the 3rd tech) is the older demo's
+  (`?classic=1`). In the War a tech always costs the same, and the turns of a nation that has announced run until it has held its castle long enough
+  ("Race: Ember (science 3/3) — about 10 turns to win"). (recs-lp45-46, owner Q-LP46-1 (a); also recs-lp41-43's Q-LP41-1 (a) "nearest rival win and your best
   path" — the two PRs' lines are ONE line since fix-429). It stands under the header, folded or not, and the two stay at the card's top while the rest of the card scrolls under them (wheel or keyboard; a control you Tab to is shown below them — fix-loop60, loop-play60 BREAK-1: one wheel step used to scroll both out of sight) (on a short desktop window with "While you wait" open, the squeezed card is its header and this line, and the left column starts under it — owner Q-TG33-2 (a), recs-race; the same for a card you folded yourself or left open when the room above the column is too low for both, e.g. 1280×800 while the guide runs — fix-678-laned), once you have joined
   and until the result: the rival nation that wins soonest, its path and about how many turns, then your own best path:
   "Race: Borealis (science 2/3) — about 31 turns to win · You: flag castles 1/3 held long". Turns are given only where the record
@@ -264,9 +279,12 @@ owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 o
   council path: the same exact facts as a rival's, no turn estimate, with the next council's countdown ("You: council 1/2, 3 votes (3 needed), next council turn
   113 (in 12 turns)"; it counts as begun once the council has chosen you or a nation would vote for you now). "You: nothing started yet" (after you lost the marker or a council streak and have no other path: "You: marker lost at turn 120 (held 64/65)" — the turn the hold ended: the count you saw goes on for about 2 turns until the world judges the capture, so the held count is the one of that turn (fix-loop60, loop-play60 nit-3) — / "You: council streak lost (chosen 1/2)", and the start row stays hidden — owner Q-LP54-2 (b), recs-race) until you capture
   a castle, give science, deliver to your work, hold the marker or have a council vote; then the card's body also drops its line on where to
-  begin. In the War it is "Your best path at the start: science. In test games, going for it from the first turn won after about 63
-  turns, for every nation." (measured 2026-12-27 for the War's rules: 234 of 240 and 135 of 144 games won, at turn 63 in the middle; going for
-  three castles from the start instead won none of 240). On the older demo (`?classic=1`), whose rules are others: "Your best path at
+  begin. In the War it depends on your nation (measured 2026-12-29 for the War's rules, played by scripts, not by people). Aster, Cinder, Dunmar and
+  Fjordal: "Your best path at the start: the great work. Build a Quarry and a Lumber camp first, then keep sending caravans. The test games
+  it won took about 61 to 67 turns." Ember: "Your best path at the start: science. Learn 3 techs, and from turn 30 on keep all your troops in
+  your own flag castle. The test games it won took about 73 turns." Borealis: "No path stands out for your nation. …", with exploration as one
+  path that has won test games. Once Ember has given science, the sentence about turn 30 stays on the card until the announcement. The nation picker
+  says the same path in one line before the start (not in a low window held sideways). On the older demo (`?classic=1`), whose rules are others: "Your best path at
   the start: the flag castles. In test games it is the fastest win for every nation (about 56 turns; Dunmar about 58);
   science takes about 90." (reports/paths-balance.md §1–2). Playing Ember there, that row says instead "Your fastest path: the flag
   castles (about 56 turns in test games). Aster races you there: in test games it wins by them about 73 turns after your
@@ -304,7 +322,7 @@ owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 o
   from yours, §2a) marches every castle wave whatever path it favours. The other paths' rivals are listed in their
   own parts of the card.
 - **The first win ends the game.** The world judges every path after each turn's battles. The earliest turn wins (for
-  science: the turn each nation's 3rd tech came, owner Q-VP436-1 (b)).
+  science: on the older demo, `?classic=1`, the turn each nation's 3rd tech came, owner Q-VP436-1 (b); in the War the turn it has held its own castle for 10).
   **A tie:** every path reached on that same turn counts and its nations all win together; if your nation is among
   them, the result is **your** win (as for the castles alone). One nation that reaches two paths on one turn wins by
   both. The council chooses one nation at a time, so two nations never win by diplomacy together (§2e); a council win
@@ -315,7 +333,8 @@ owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 o
   defeat, the winners' path(s). The sentences:
   - castles: "Your nation held 3 rival flag castles for 20 turns each." / "Cinder held 3 flag castles for 20 turns each
     before you did.";
-  - science: "Your nation was the first in the world to learn 3 techs." / "Borealis + Ember learned 3 techs before you
+  - science, in the War: "Your nation learned 3 techs and then held its own flag castle for 10 turns." / "Borealis learned 3 techs and then held its
+    own flag castle for 10 turns." On the older demo (`?classic=1`): "Your nation was the first in the world to learn 3 techs." / "Borealis + Ember learned 3 techs before you
     did.";
   - economy: "Your nation was the first in the world to complete its great work." / "Fjordal completed its great work
     before you did.";
@@ -324,7 +343,7 @@ owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 o
     appears)
   - diplomacy: "The world council chose your nation, again and again: the other nations made you their leader." / "The
     world council chose Aster again and again: the other nations made it their leader."
-  - a win you share (fix-loop43): the "first" sentence becomes "Your nation learned 3 techs on the same turn as
+  - a win you share (fix-loop43; the sentence on science is the older demo's, `?classic=1`: in the War the castles were held to the end on the same turn): the "first" sentence becomes "Your nation learned 3 techs on the same turn as
     Borealis + Ember: a shared win." (economy: "…completed its great work on the same turn as …", exploration:
     "…held the unexplored marker for 65 turns on the same turn as …", castles: "…for 20 turns each, on the same turn as …"), and a
     nation that won on another path the same turn is named after it: "Fjordal also won on the same turn (Economy)."
@@ -403,7 +422,7 @@ owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 o
     still hides the card's own, rival and rule lines there to make room).
   - The chronicle (More → Chronicle) gets a line for each castle held long ("✓") and an end line naming the path that won
     (Q-LP40-4 (b)): "Cinder won: it held 3 rival flag castles for 20 turns each.", "Dunmar won: it learned 3 techs
-    first.", "Fjordal won: it completed its great work first.", "Dunmar won: it held the unexplored marker for 65 turns
+    first." (the older demo, `?classic=1`; in the War "Dunmar won: it learned 3 techs and then held its own flag castle for 10 turns."), "Fjordal won: it completed its great work first.", "Dunmar won: it held the unexplored marker for 65 turns
     first.", "Aster won: the world council chose it at 2 councils in a row." (each followed by "The game is over.");
     a tie gives one sentence per path (fix-council-text, #440).
   - The great-work part's "Your road is blocked: … Clear it with a stronger host, or wait." line and its "clear the
@@ -465,7 +484,7 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     "next turn" or "in N turns": the turn the world's judgement runs in; fix-rwp, owner Q-RWP-4 (a));
   - each castle: who holds it and its "n/20 turns" timer, or "held long ✓"; a castle you hold also says its defenders
     as the page last read them ("305 on guard");
-  - your own castle: "your nation’s (does not count)". If a rival takes it, the row says "held by rival (nation)
+  - your own castle: "your nation’s (not counted for the castle path)". If a rival takes it, the row says "held by rival (nation)
     (counts for (nation))" with that rival's timer: it counts toward the rival's win;
   - the rival leader: "Rival (nation): k/3", with "— wins in N turns if nothing changes" when its castles are enough
     (k counts the castles it holds now). Once the last of them is held long the line says "Rival (nation) has held 3 —
@@ -707,6 +726,9 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   (reports/verify-pr325.md; r0ze chose to keep it so on 2026-11-29: Q-V325-1 (a)).
 
 ## 2b. Science: be the first to learn 3 techs (#375)
+
+This part is about the older demo (`?classic=1`). In the War a nation announces its science with the third tech, and then has to hold its own flag
+castle for 10 turns to win: see the War's own rules at the top of §2.
 
 The card's part "Science: be the first to learn 3 techs" lists the four techs, your village's science and the rivals
 that favour science. The header shows "Techs k/3".
@@ -1797,9 +1819,9 @@ write that calls them).
   save gets "Your saved demo world couldn't be loaded, so a new world starts here."
 - **The war and the old demo are saved apart.** Opening `?classic=1` (the old demo) leaves your war where it was, and
   the plain address brings the war back; the same holds the other way round.
-- **One war at a time.** If you open another war while one is in progress (a challenge link, or an address with another
-  `seed=`), the new war replaces it. The nation picker says "You opened a different war, so the war you were playing
-  was replaced. A new war starts here."
+- **One war at a time.** The war you played last is the one that is kept. Opening another war while one is in progress (a
+  challenge link, or an address with another `seed=`) does not delete it yet. The nation picker says "This is a different war.
+  The one you were playing is still saved; starting here deletes it."
 - **A full store.** If the browser refuses to store more, or the save grows past 2 million characters, the save is
   dropped. The tag then stops offering "Start over" and says that reloading starts over. A short session is a few KB.
 - Every new world is the same map and the same start: the demo's world has a fixed seed.

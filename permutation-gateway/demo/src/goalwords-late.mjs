@@ -15,6 +15,8 @@ const routKey = r => `${r.host}:${r.bell}`;
 /** (lane6-castle) One AI host on its way, by its host and arrival turn; one host that stood in a battle, by its host and the turn. */
 const inboundKey = x => `${x.host}:${x.arrive}`, stoodKey = x => `${x.host}:${x.bell}`;
 const samePlace = (a, b) => !!a && !!b && a.p === b.p && a.q === b.q && a.tile === b.tile;
+/** (2026-12-30) The turn of the war from which nation n's best path keeps all its troops in its own flag castle; null: it does not. The words below say it, and goalhud.mjs guardPost does not call those troops idle. */
+const guardFrom = n => (n === 4 ? 30 : null);
 /**
  * (lane6-castle) What the nation's troops that stood in a battle came to, one entry a place and turn — the player's own hosts
  * and a castle's own guard apart: `{at, what, whose?, bell, mine, by, had, held, home, moved}` (troops: those that held the
@@ -33,10 +35,10 @@ export function stoodGroups(list) {
 }
 
 /**
- * `k`: goalhud.mjs's small helpers (how a number, a wait, a nation is said). → `{words: {en, ja}, notWon, sentence, there, army, taken, rules, unjudged, alerts}`: the same entries in both
+ * `k`: goalhud.mjs's small helpers (how a number, a wait, a nation is said). → `{words: {en, ja}, notWon, sentence, there, count, rivalScience, army, taken, rules, unjudged, alerts}`: the same entries in both
  * languages; the functions speak the page's current language, `t` is goalhud.mjs's words for it with these beside them. Pure.
  */
-export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, confirmIn, tooLateToHold, cardPastWar, dugBy, countStart = (x, since) => since, lateWin, fromEn, fromJa }) {
+export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, confirmIn, tooLateToHold, pastEnd = () => false, cardPastWar, dugBy, countStart = (x, since) => since, lateWin, fromEn, fromJa, outOf = () => ({}) }) {
   const words = {
     en: {
       // (lane6, playtest problem 6: "Victory is being confirmed" stood while an army that would take a castle back had already
@@ -45,10 +47,11 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
         castles: now => `Not won yet: an army that ${now ? 'arrives this turn' : 'has already arrived'} can still take a castle back.`,
         fight: (who, where) => `Not won yet: ${who} ${manyEn(who) ? 'have' : 'has'} reached ${where}, and that battle decides.`,
         marker: now => `Not won yet: an army that ${now ? 'arrives this turn' : 'has already arrived'} can still take it.`,
+        castle: now => `Not won yet: an army that ${now ? 'arrives this turn' : 'has already arrived'} can still take your castle.`,
         rival: now => `Only an army that ${now ? 'arrives this turn' : 'has already arrived'} can still take one back.`,
       },
       expConfirming: (hold, left = null) => `Marker held for ${hold} turns ✓ Victory is being confirmed: the result comes ${whenEn(left)}.`,
-      heldNow: { castles: need => `All ${need} flag castles held long ✓`, marker: hold => `Marker held for ${hold} turns ✓`, result: left => `Keep guarding: the result comes ${whenEn(left)}.` },
+      heldNow: { castles: need => `All ${need} flag castles held long ✓`, marker: hold => `Marker held for ${hold} turns ✓`, castle: hold => `Your flag castle held for ${hold} turns ✓`, result: left => `Keep guarding: the result comes ${whenEn(left)}.` },
       lateCastles: hold => `A castle taken from now on cannot be held for ${hold} turns before the war ends. Held to the end, it counts half in the final ranking.`,
       warnEndgame: (left, hold, of) => `${turnsEn(left)} left: a flag castle taken from now on cannot be held for ${hold} turns before the war ends. If nobody has won by turn ${of}, the nation furthest along one path wins.`,
       tookCastleLate: (c, turn, hold) => `You took ${c} (turn ${turnNo(turn)}). The war ends before it can be held for ${hold} turns. Held to the end, it counts half in the final ranking.`,
@@ -81,10 +84,43 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
       dipLast: (n, k, need) => `The last council chose ${n === null ? 'your nation' : n} (${k}/${need}).`,
       dipNoMore: 'No council meets again before the war ends.',
       dipClosed: 'No council meets again before the war ends: aid, votes and favour no longer change anything.',
-      // (r0ze's Q-LP41-1 (a), "the measured best path" — goalhud.mjs bestStart —, measured for the War's rules of 2026-12-27: going for science from
-      //  the first turn won 234 of 240 and 135 of 144 test wars, each nation's at about turn 63; going for three castles from the start 0 of 240. Not "the soonest":
-      //  a council can win at turn 45, the great work at 61, both far less often)
-      bestWar: 'Your best path at the start: science. In test games, going for it from the first turn won after about 63 turns, for every nation.',
+      // (r0ze's Q-LP41-1 (a), "the measured best path" — goalhud.mjs bestStart —, measured for the War's rules of 2026-12-29, nation by nation: the great work with
+      //  a Quarry and a Lumber camp first and a caravan whenever one can leave won 62 / 29 / 45 / 85 / 26 / 82 % of the test wars (Aster … Fjordal), as good as every one of
+      //  them by the great work itself. Ember does better with science held by all its troops from turn 30 on: 51 against 26 % in the same worlds. Borealis has no clear best:
+      //  exploration 38, the great work 29. The three say HOW: the great work without that order wins 0 to 66 %. Scripts played them, no people)
+      bestWar: n => (n === 4 ? `Your best path at the start: science. Learn 3 techs, and from turn ${guardFrom(n)} on keep all your troops in your own flag castle. The test games it won took about 73 turns.`
+        : n === 1 ? 'No path stands out for your nation. One that has won test games is exploration: build a Farm, a Mine and another Farm, train all the troops you can, and send them to hold the unexplored marker. The games it won took about 60 turns.'
+          : 'Your best path at the start: the great work. Build a Quarry and a Lumber camp first, then keep sending caravans. The test games it won took about 61 to 67 turns.'),
+      bestGuard: n => (guardFrom(n) ? `From turn ${guardFrom(n)} on, keep all your troops in your own flag castle.` : ''),
+      // (the same three in the nation picker, before a village stands: one line of a phone 360 px wide holds 266 px of them. The paths by the names of the list above them, `anyRule5`: not "exploration")
+      pickBest: n => (n === null ? 'Best path for most nations: the great work' : n === 4 ? 'Best path: science (guard your own castle)' : n === 1 ? 'No clear best path (unexplored marker won)' : 'Best path: great work (Quarry, Lumber camp)'),
+      // (2026-12-30, what a newcomer was told nowhere: how many are enough, how far it is, until when. Measured for the War's rules of 2026-12-29: the castle is the player's as it announces, spearmen stand in it, nobody is sent after them.
+      //  900 kept it in 38 % of 112 wars, 1,100 in 62 % of 754 (Fjordal 37, Aster 50, Ember 56, Borealis 71, Cinder 74, Dunmar 84), 1,300 in 87 % of 107, 1,500 in 97 % of 725 (Fjordal, the lowest, 89); horsemen and knights: 1,100 in 37 to 39 %, 1,500 in 76 to 78 %. A first series of 92 wars had said 70 for 1,100: too few. The safe number comes first. The march is 3 turns, Borealis' 4, horsemen's one less. Scripts played, no people)
+      sciEnough: by => `In other test games 1,500 spearmen held it nearly always, and 1,100 about 6 times in 10; horsemen and knights less often. The march from your first village takes about 3 to 4 turns. Announce by turn ${by}.`,
+      // (r0ze 2026-12-29: science in the War, once somebody has announced it: the card's lines, the notices. `who` null: the player)
+      sciConfirming: (hold, left = null) => `Castle held for ${hold} turns ✓ Victory is being confirmed: the result comes ${whenEn(left)}.`,
+      sciSay: {
+        near: (n, k, need, hold) => `Warning: ${n} knows ${k} of ${need} techs. With the next one it announces its science, and then wins by holding its own flag castle for ${hold} turns.`,
+        nearPact: ally => `Once it announces, your ${ally ? 'alliance' : 'truce'} with it ends.`,
+        rival: (n, turn) => `${n} wins by science on turn ${turnNo(turn)} if it holds its own flag castle until then.`,
+        back: (n, turn) => `${n} took its flag castle back: it wins by science on turn ${turnNo(turn)} if it holds it until then.`,
+        act: n => `Take ${n}'s flag castle to stop it.`,
+        said: n => `${n} announced its science.`, tookBack: n => `${n} took its flag castle back.`,
+        kept: (n, who) => (who === null ? `You hold its flag castle: while you do, ${n} cannot win by science.` : `${who} holds its flag castle, so no turns count for it now.`),
+        stopped: n => `While you hold it, ${n} cannot win by science.`,
+        never: 'It cannot win this way.',
+        rank: hold => `The war ends before its ${hold} turns are up; if nobody wins first, the nation furthest along then wins.`,
+        done: (n, hold, left, now) => `${n} has held its flag castle for ${hold} turns: the result comes ${whenEn(left)}. Only an army that ${now ? 'arrives this turn' : 'has already arrived'} can still stop it.`,
+        gone: (n, hold, past, out) => `${n} lost its flag castle, and its count towards winning by science is gone. ${out ? 'It cannot win this way.' : past ? `The war ends before ${hold} new turns are up.` : `If it takes the castle back, its ${hold} turns start again.`}`,
+        own: (turn, armies) => `You have announced your science: hold your own flag castle until turn ${turnNo(turn)} and you win. From the next turn on you have no alliances or truces, and ${armies} come for that castle.`,
+        armies: (siege, room) => `${room ? 'armies of the built-in rulers' : 'rival armies'}${siege ? ` (${num(siege[0])} to ${num(siege[1])} troops each)` : ''}`,
+        ownLost: (who, hold) => `You have announced your science, but ${who} holds your flag castle: take it back and hold it for ${hold} turns, and you win. From the next turn on you have no alliances or truces.`,
+        ownPast: (hold, out) => `You have announced your science, but the war ends before you can hold your castle for ${hold} turns. ${out ? 'You cannot win this way.' : 'The final ranking counts the turns you hold it.'} From the next turn on you have no alliances or truces.`,
+        ownAgain: turn => `Your flag castle was lost and taken back, so your count starts again: hold it until turn ${turnNo(turn)} and you win.`,
+        countGone: (hold, past) => (past ? `Your count towards winning by science is gone, and the war ends before ${hold} new turns are up.` : `Your count towards winning by science is gone: take the castle back and hold it for ${hold} turns.`),
+        countAgain: turn => `Your count starts again: hold it until turn ${turnNo(turn)} and you win by science.`,
+        countPast: hold => `The war ends before you can hold it for ${hold} turns; the final ranking counts the turns you do.`,
+      },
       // (r0ze 2026-12-27, F2: the War's own rules, each in one sentence)
       castlesFrom: turn => `Flag castles start counting at turn ${turnNo(turn)}.`,
       castleFrom: turn => `counts from turn ${turnNo(turn)}`,
@@ -123,10 +159,11 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
         castles: now => `まだ勝ちは決まっていません。${now ? 'このターンに着く' : 'すでに着いている'}敵に、城を奪い返されることがあります。`,
         fight: (who, where) => `まだ勝ちは決まっていません。${who}が${where}に着きました。この戦いで決まります。`,
         marker: now => `まだ勝ちは決まっていません。${now ? 'このターンに着く' : 'すでに着いている'}敵に、印を奪われることがあります。`,
+        castle: now => `まだ勝ちは決まっていません。${now ? 'このターンに着く' : 'すでに着いている'}敵に、城を奪われることがあります。`,
         rival: now => `奪い返せるのは、${now ? 'このターンに着く' : 'すでに着いている'}軍勢だけです。`,
       },
       expConfirming: (hold, left = null) => `印を${hold}ターン守り切りました ✓ 勝利を確かめています。${whenJa(left)}結果が出ます。`,
-      heldNow: { castles: need => `旗の城を${need}つとも守り切りました ✓`, marker: hold => `未踏の印を${hold}ターン守り切りました ✓`, result: left => `まだ守り続けてください：${whenJa(left)}結果が出ます。` },
+      heldNow: { castles: need => `旗の城を${need}つとも守り切りました ✓`, marker: hold => `未踏の印を${hold}ターン守り切りました ✓`, castle: hold => `自分の旗の城を${hold}ターン守り切りました ✓`, result: left => `まだ守り続けてください：${whenJa(left)}結果が出ます。` },
       lateCastles: hold => `いまから取る城は、戦争が終わるまでに${hold}ターン守れません。終わりまで持っていれば、最後の順位で半分に数えます。`,
       warnEndgame: (left, hold, of) => `残り${left}ターン：いまから取る旗の城は、戦争が終わるまでに${hold}ターン守れません。ターン ${of} までにだれも勝たなければ、どれか一つの道でいちばん進んだ国の勝ちです。`,
       tookCastleLate: (c, turn, hold) => `${c}を奪いました（ターン ${turnNo(turn)}）。戦争が終わるまでに${hold}ターンは守れません。終わりまで持っていれば、最後の順位で半分に数えます。`,
@@ -153,7 +190,35 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
       dipLast: (n, k, need) => `最後の会議では${n === null ? 'あなたの国' : n}が選ばれました（${k}/${need}）。`,
       dipNoMore: '戦争が終わるまで、会議はもう開かれません。',
       dipClosed: '戦争が終わるまで、会議はもう開かれません。援助も票も名声も、もう勝敗を変えません。',
-      bestWar: 'はじめのおすすめの道：科学。試験対局では、はじめから力を入れると、どの国でもおよそ63ターンで勝てました。',
+      bestWar: n => (n === 4 ? `はじめのおすすめの道：科学。技術を3つ覚えます。ターン ${guardFrom(n)} からは、全部の兵で自分の旗の城を守ります。試験対局で勝てたのは、およそ73ターンです。`
+        : n === 1 ? 'この国には、はっきり良い道がありません。試験対局で勝てた道の1つは探検です。農場、鉱山、農場の順に建て、兵をできるだけ増やし、未踏の印へ送って守ります。勝てたのは、およそ60ターンです。'
+          : 'はじめのおすすめの道：大建造物。先に石切り場と伐採場を建て、隊商を送り続けます。試験対局で勝てたのは、およそ61〜67ターンです。'),
+      bestGuard: n => (guardFrom(n) ? `ターン ${guardFrom(n)} からは、全部の兵で自分の旗の城を守ります。` : ''),
+      pickBest: n => (n === null ? '多くの国のおすすめ：大建造物' : n === 4 ? 'おすすめ：科学（自分の旗の城も守る）' : n === 1 ? 'とくに良い道はなし（勝てた例：未踏の印）' : 'おすすめ：大建造物（石切り場と伐採場が先）'),
+      sciEnough: by => `槍兵 1,500 ならほぼ毎回、1,100 なら10回に6回ほど、守り切れました。騎兵と騎士は守りに弱めです。最初の村から城までは約3〜4ターン、発表はターン ${by} までです。`,
+      sciConfirming: (hold, left = null) => `城を${hold}ターン守り切りました ✓ 勝利を確かめています。${whenJa(left)}結果が出ます。`,
+      sciSay: {
+        near: (n, k, need, hold) => `警告：${n}が技術を${k}つ覚えました。${need}つ目で発表になり、そこから自国の旗の城を${hold}ターン守ると${n}の勝ちです。`,
+        nearPact: ally => `発表すると、あなたとの${ally ? '同盟' : '停戦'}は終わります。`,
+        rival: (n, turn) => `${n}が科学を発表：ターン ${turnNo(turn)} まで自国の旗の城を守ると、${n}の勝ちです。`,
+        back: (n, turn) => `${n}が旗の城を取り返しました：ターン ${turnNo(turn)} まで守ると、科学で${n}の勝ちです。`,
+        act: n => `止めるには、${n}の旗の城を取ります。`,
+        said: n => `${n}が科学を発表しました。`, tookBack: n => `${n}が自国の旗の城を取り返しました。`,
+        kept: (n, who) => (who === null ? `その旗の城はあなたが持っています。持っているあいだ、${n}は科学で勝てません。` : `その旗の城は${who}が持っているので、いまは数えていません。`),
+        stopped: n => `あなたが持っているあいだ、${n}は科学で勝てません。`,
+        never: 'ただ、この道では勝てません。',
+        rank: hold => `${hold}ターン守る前に戦争が終わります。だれも先に勝たなければ、そのときいちばん進んだ国が勝ちます。`,
+        done: (n, hold, left, now) => `${n}が旗の城を${hold}ターン守り切りました。${whenJa(left)}結果が出ます。止められるのは、${now ? 'このターンに着く' : 'すでに着いている'}軍勢だけです。`,
+        gone: (n, hold, past, out) => `${n}が自国の旗の城を失い、科学のために守ったターンは 0 に戻りました。${out ? 'もう、この道では勝てません。' : past ? `取り返しても、${hold}ターン守る前に戦争が終わります。` : '取り返すと、また 1 ターン目から数えます。'}`,
+        own: (turn, armies) => `勝ちの発表です：ターン ${turnNo(turn)} まで自分の旗の城を守ると勝ちです。次のターンからは同盟も停戦もなく、${armies}がその城へ来ます。`,
+        armies: (siege, room) => `${room ? '組み込みの君主' : 'ほかの国'}の軍${siege ? `（1つ${num(siege[0])}〜${num(siege[1])}兵）` : ''}`,
+        ownLost: (who, hold) => `勝ちの発表です。ただ、あなたの旗の城は${who}が持っています。取り返して${hold}ターン守ると勝ちです。次のターンからは同盟も停戦もありません。`,
+        ownPast: (hold, out) => `発表しました。ただ、${hold}ターン守る前に戦争が終わります。${out ? 'この道では勝てません。' : '守ったターンは、最後の順位で数えます。'}次のターンからは同盟も停戦もありません。`,
+        ownAgain: turn => `あなたの旗の城は一度取られ、取り返しました。また 1 ターン目から数えます。ターン ${turnNo(turn)} まで守ると勝ちです。`,
+        countGone: (hold, past) => `科学のために守ったターンは 0 に戻りました。${past ? `取り返しても、${hold}ターン守る前に戦争が終わります。` : `取り返して、また${hold}ターン守ると勝ちです。`}`,
+        countAgain: turn => `科学のために守るターンは、また 1 ターン目から数えます。ターン ${turnNo(turn)} まで守ると勝ちです。`,
+        countPast: hold => `${hold}ターン守る前に戦争が終わります。守ったターンは、最後の順位で数えます。`,
+      },
       castlesFrom: turn => `旗の城は、ターン ${turnNo(turn)} から数え始めます。`,
       castleFrom: turn => `ターン ${turnNo(turn)} から数えます`,
       homeArmy: (k, lead, castles) => `城を取られた国は、大きな軍（${num(k)}兵まで。城を${castles}つ取った国には${num(lead)}兵まで）で取り返しに来ることがあります。`,
@@ -185,7 +250,7 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
   /** What an unjudged win `u` (goalhud.mjs unjudged) is still open to. */
   function notWon(u, t) {
     if (u.path === 'exploration') return t.notWon.marker(u.now);
-    if (!u.by.length) return t.notWon.castles(u.now);
+    if (!u.by.length) return u.path === 'science' ? t.notWon.castle(u.now) : t.notWon.castles(u.now);
     const uniq = xs => [...new Set(xs)];
     return t.notWon.fight(uniq(u.by.map(a => a.nation)).map(nationName).join(lang() === 'ja' ? 'と' : ' + '), uniq(u.by.map(a => a.castle)).map(c => t.castle(nationName(c))).join(lang() === 'ja' ? 'と' : ' and '));
   }
@@ -203,14 +268,22 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
       const said = a.kind === 'full' ? t.rankFull(n, a.need, a.hold) : a.kind === 'expRival' ? t.rankPlanted(n, a.hold) : t.rankHalf(n);
       return fact ? said : `${said}${gap}${a.kind === 'full' ? t.rankAct.full : t.rankAct.exp}`;
     }
+    if (a.kind === 'sciNear') return `${t.sciSay.near(nationName(a.nation), a.k, a.need, a.hold)}${a.pact ? `${gap}${t.sciSay.nearPact(a.pact === 'ally')}` : ''}`;
+    if (a.kind === 'sciStop') return t.sciSay.gone(nationName(a.nation), a.hold, a.past, a.out);
+    if (a.kind === 'sciOwn') return a.past ? t.sciSay.ownPast(a.hold, a.out) : a.turn === null ? t.sciSay.ownLost(nationName(a.holder), a.hold) : a.again ? t.sciSay.ownAgain(a.turn) : t.sciSay.own(a.turn, t.sciSay.armies(a.siege, inRoom()));
+    if (a.kind === 'sciRival' || a.kind === 'sciAgain') {
+      const n = nationName(a.nation), w = t.sciSay, first = a.kind === 'sciAgain' ? w.tookBack(n) : w.said(n), act = fact ? '' : `${gap}${w.act(n)}`;
+      if (a.past) return a.out ? `${first}${gap}${w.never}` : `${first}${gap}${w.rank(a.hold)}${a.turn === null ? '' : act}`;
+      return a.turn === null ? `${first}${gap}${w.kept(n, a.holder === a.me ? null : nationName(a.holder))}` : `${a.kind === 'sciAgain' ? w.back(n, a.turn) : w.rival(n, a.turn)}${act}`;
+    }
     if (a.kind === 'expPlanted') return !lateWin(a) ? t.expPlantedOwn(a.bell, a.hold, a.from) : a.out ? t.ownMarkLate(a.bell) : t.ownMarkRank(a.bell, a.hold);
     // (… and the council that completes the streak: it has won — "chosen once more" stood there too, for the turns until the result)
     if (a.kind === 'dipRival' && !a.last) { const n = nationName(a.nation); return `${t.warnDipRival(n, a.k, a.need)}${gap}${a.need - a.k === 1 ? t.dipAgain(n, a.next, a.per) : t.cbSub(n, a.k, a.need)}`; }
     if ((a.kind === 'dipRival' || a.kind === 'dipChosen') && a.last) return `${t.dipLast(a.kind === 'dipChosen' ? null : nationName(a.nation), a.k, a.need)}${gap}${t.dipNoMore}`;
-    if (a.kind === 'held') return `${t.heldNow.result(a.open.left)}${gap}${a.open.path === 'exploration' ? t.heldNow.marker(a.hold) : t.heldNow.castles(a.need)} ${notWon(a.open, t)}`;
+    if (a.kind === 'held') return `${t.heldNow.result(a.open.left)}${gap}${a.open.path === 'exploration' ? t.heldNow.marker(a.hold) : a.open.path === 'science' ? t.heldNow.castle(a.hold) : t.heldNow.castles(a.need)} ${notWon(a.open, t)}`;
     if (a.kind === 'decides') return notWon(a.open, t);
     if (a.kind === 'endgame') return t.warnEndgame(a.left, a.hold, a.of);
-    if (a.kind === 'captured') return t.tookCastleLate(cn, a.bell, a.hold ?? 20);
+    if (a.kind === 'captured') return `${t.tookCastleLate(cn, a.bell, a.hold ?? 20)}${a.sci ? count(a, t) : ''}`;
     if (a.kind === 'ruin') return t.ruinDug(goodsOf(a.got, t), a.bell, a.full, a.k);
     if (a.kind === 'castleIn') {
       const [x] = a.hosts, k = a.hosts.length, said = k > 1 ? t.warnInbounds(cn, k, Math.min(...a.hosts.map(y => y.arrive)), a.hosts.map(y => t.inboundHost(nationName(y.nation), y.troops, y.arrive)).join(lang() === 'ja' ? '、' : '; ')) : t.warnInbound(cn, nationName(x.nation), x.troops, x.arrive);
@@ -226,6 +299,18 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
       return `${t.warnRouted(place, r.bell, r.sent, r.left)}${gap}${why}`;
     }
     return '';
+  }
+  /** (r0ze 2026-12-29) What a flag castle's change of hands (alert `a`, its `sci`) did to an announced science, with the gap before it: the player's count gone or begun again, a rival's stopped by the player. */
+  function count(a, t) {
+    const x = a.sci, w = t.sciSay;
+    return `${lang() === 'ja' ? '' : ' '}${a.kind === 'captured' ? w.stopped(nationName(x.nation)) : x.turn === null ? w.countGone(x.hold, x.past) : x.past ? w.countPast(x.hold) : w.countAgain(x.turn)}`;
+  }
+  /** The card's line for rival announcement `a` (goalhud.mjs announcedIn); `me` the player's nation. */
+  function rivalScience(a, me, t) {
+    const n = nationName(a.nation), w = t.sciSay, gap = lang() === 'ja' ? '' : ' ';
+    if (a.done) return w.done(n, a.hold, a.confirmIn, a.open?.now ?? false);
+    if (a.past) return `${w.said(n)}${gap}${a.out ? w.never : w.rank(a.hold)}`;
+    return a.from === null ? `${w.said(n)}${gap}${w.kept(n, a.holder === me ? null : nationName(a.holder))}` : `${w.rival(n, a.winAt)}${gap}${w.act(n)}`;
   }
   /** After the loss of a castle (alert `a`): the troops that stood in it, with the gap before them. */
   const there = (a, t) => a.stood.map(x => `${lang() === 'ja' ? '' : ' '}${(x.mine ? t.stoodThere : t.guardThere)(x.had, stoodEnd(x, t))}`).join('');
@@ -264,22 +349,50 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
    * (screens/liveworld.mjs goalJudge), so an army that arrives by then can still undo it, and none that arrives later: `now`
    * — that turn is still on the dial. `by`: the armies known to stand before one of the castles that count, their battle not
    * fought yet (the record's `arriving`; a nation at peace with `n` does not fight). `left`: turns until the result
-   * (confirmIn). null in every other case. Pure. → `{path, reach, now, left, by: [{nation, castle}]}`
+   * (confirmIn). null in every other case — also when the war is over before the hold can be: the world tells its result two turns after the last one, and a
+   * hold that would be complete in those two is not judged at all. Pure. → `{path, reach, now, left, by: [{nation, castle}]}`
    */
   function unjudged(g, n = g?.player) {
     if (!g || g.result || !Number.isInteger(g.posted) || !Number.isInteger(n)) return null;
     const x = (g.progress ?? []).find(y => y.nation === n), need = Number(g.need) || 0;
-    if (x && need > 0 && (x.capturedLong ?? 0) >= need && Number.isInteger(x.reachAt)) {
+    if (x && need > 0 && (x.capturedLong ?? 0) >= need && Number.isInteger(x.reachAt) && !pastEnd(g, x.reachAt)) {
       const counted = [...(x.castles ?? [])].sort((a, b) => (a.longAt ?? Infinity) - (b.longAt ?? Infinity) || a.p - b.p || a.q - b.q).slice(0, need);
       const by = (g.arriving ?? []).filter(a => a.nation !== n && !(a.bell > x.reachAt) && !pactPeace(g, n, a.nation, a.bell) && counted.some(c => samePlace(c, a)))
         .map(a => ({ nation: a.nation, castle: (g.castles ?? []).find(c => samePlace(c, a))?.nation ?? null })).filter(a => a.castle !== null);
       return { path: 'territory', reach: x.reachAt, now: g.turn <= x.reachAt, left: confirmIn(g, x.reachAt), by: by.filter((a, i) => by.findIndex(b => b.nation === a.nation && b.castle === a.castle) === i) };
     }
+    // (r0ze 2026-12-29: the announced science, its castle held long enough: an army that is there by that turn can still take it)
+    const s = (g.science?.announced ?? []).find(a => a.nation === n), own = s && (g.castles ?? []).find(c => c.nation === n);
+    if (s && own && s.winAt !== null && g.turn >= s.winAt && !pastEnd(g, s.winAt)) {
+      const by = [...new Set((g.arriving ?? []).filter(a => a.nation !== n && !(a.bell > s.winAt) && !pactPeace(g, n, a.nation, a.bell) && samePlace(own, a)).map(a => a.nation))];
+      return { path: 'science', reach: s.winAt, now: g.turn <= s.winAt, left: confirmIn(g, s.winAt), by: by.map(nation => ({ nation, castle: n })) };
+    }
     const e = g.exploration, hold = e?.rules?.holdBells;
     // (r0ze 2026-12-27, F2: planted before turn 20 it counts from there, not from the planting)
     const reach = e && e.holder === n && Number.isInteger(e.since) && Number.isInteger(hold) ? countStart(e, e.since) + hold : null;
-    if (reach !== null && g.turn >= reach) return { path: 'exploration', reach, now: g.turn <= reach, left: confirmIn(g, reach), by: [] };
+    if (reach !== null && g.turn >= reach && !pastEnd(g, reach)) return { path: 'exploration', reach, now: g.turn <= reach, left: confirmIn(g, reach), by: [] };
     return null;
+  }
+  /**
+   * (r0ze 2026-12-29) Science in the War, between the records `prev` and `g`, added to `out`: a rival one tech short of its announcement ('sciNear'; not once it
+   * could no longer hold its castle long enough; `pact`: the kind of the player's pact with it, which that announcement will end), an announcement ('sciOwn',
+   * 'sciRival'), a rival's count gone with its castle ('sciStop') and begun again ('sciAgain'). What happens to the player's own castle, or to one the player took, is said by that castle's own notice (`sci`, `count`). Pure but for `out`.
+   */
+  function science(prev, g, out) {
+    const s = g.science, hold = Number(s?.rules?.holdBells) || 0;
+    if (!(hold > 0) || !prev.science) return;
+    const past = bell => pastEnd(g, bell), need = s.rules.need ?? 3, pact = n => (g.pact?.pacts ?? []).find(p => (p.a === n && p.b === g.player) || (p.b === n && p.a === g.player))?.kind;
+    for (const [n, k] of (s.known ?? []).entries()) if (n !== g.player && k === need - 1 && k > (prev.science.known?.[n] ?? 0) && !past(g.turn + hold)) out.push({ key: `sci:${n}:${k}`, kind: 'sciNear', nation: n, k, need, hold, bell: g.turn, castle: null, ...(pact(n) ? { pact: pact(n) } : {}) });
+    for (const a of s.announced ?? []) {
+      const was = (prev.science.announced ?? []).find(x => x.nation === a.nation) ?? null, mine = a.nation === g.player, castle = g.castles.find(c => c.nation === a.nation) ?? null, late = past(a.winAt ?? g.turn + hold);
+      const x = { nation: a.nation, hold, turn: a.winAt, castle, holder: castle?.holder ?? null, me: g.player, siege: g.pact?.siege ?? null, ...(late ? { past: true, ...outOf(g, a.nation, 'science') } : {}) };
+      if (!was) { out.push({ ...x, key: `sciA:${a.nation}:${a.at}`, kind: mine ? 'sciOwn' : 'sciRival', bell: a.at }); continue; }
+      if (was.from === a.from) continue;
+      const told = out.find(y => ['lostOwn', 'retaken', 'captured'].includes(y.kind) && samePlace(y.castle, castle));
+      if (told) told.sci = x;
+      else if (a.from !== null) out.push({ ...x, key: `sciB:${a.nation}:${a.from}`, kind: mine ? 'sciOwn' : 'sciAgain', bell: a.from, again: true });
+      else if (!mine) out.push({ ...x, key: `sciC:${a.nation}:${castle?.since ?? g.turn}`, kind: 'sciStop', bell: Number(castle?.since) > 0 ? Number(castle.since) : g.turn });
+    }
   }
   /**
    * What is news between the records `prev` and `g` and is said with the words above, added to `out` (goalhud.mjs goalAlerts, which looks at the castles
@@ -305,8 +418,9 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
     // (lane6, playtest problem 6) the player's hold is complete and not judged yet: once, with what can still undo it; and
     //  the battle that decides it, once it is known
     const open = unjudged(g);
-    if (open && !(Number(prev.turn) >= open.reach)) out.push({ key: `held:${open.path}:${open.reach}`, kind: 'held', bell: g.turn, castle: null, open, need: g.need, hold: open.path === 'exploration' ? g.exploration.rules.holdBells : g.rules?.holdBells ?? null });
+    if (open && !(Number(prev.turn) >= open.reach)) out.push({ key: `held:${open.path}:${open.reach}`, kind: 'held', bell: g.turn, castle: null, open, need: g.need, hold: open.path === 'exploration' ? g.exploration.rules.holdBells : open.path === 'science' ? g.science.rules.holdBells : g.rules?.holdBells ?? null });
     else if (open?.by.length && !unjudged(prev)?.by.length) out.push({ key: `decides:${open.reach}`, kind: 'decides', bell: g.turn, castle: null, open });
+    science(prev, g, out);
     // (lane6, playtest problem 7) the turn from which a castle can no longer be held long enough: said once, with how a war
     //  without a winner ends
     const warLeft = tooLateToHold(g);
@@ -325,5 +439,5 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName, co
     for (const r of g.routs ?? []) if (!knownRouts.has(routKey(r))) out.push({ key: `rout:${routKey(r)}`, kind: 'routed', bell: r.bell, castle: null, at: r.at ?? null, rout: r,
       until: Number.isInteger(r.until) && !cardPastWar(g, r.until - g.turn) ? r.until : null });
   }
-  return { words, notWon, sentence, there, army, taken, rules, unjudged, alerts };
+  return { words, notWon, sentence, there, count, rivalScience, army, taken, rules, unjudged, alerts, guardFrom };
 }

@@ -104,7 +104,7 @@ function pageRoute({ live, storage, online = false, name = 'Depart' }) {
   const src = readFileSync(new URL('../demo/src/boot.mjs', import.meta.url), 'utf8'), from = src.indexOf('const KEEP_PATH = '), to = src.indexOf('async function serve(');
   assert.ok(from > 0 && to > from, 'the part is where it was');
   const inputs = [], log = { errors: [] }, SAVER = { post: (method, path, body, run) => { inputs.push({ method, path, body }); return run(); } };
-  const route = new Function('ONLINE', 'LS', 'loadBook', 'revealMaterial', 'SAVER', 'ready', 'serve', 'log', `${src.slice(from, to)}; return route;`)(online, storage, book.loadBook, book.revealMaterial, SAVER, async () => ({ live }),
+  const route = new Function('ONLINE', 'GUEST', 'loadBook', 'revealMaterial', 'SAVER', 'ready', 'serve', 'log', `${src.slice(from, to)}; return route;`)(online, { store: () => storage }, book.loadBook, book.revealMaterial, SAVER, async () => ({ live }),
     // (the world writes every order it took into its list: screens/liveworld.mjs relay)
     async method => { if (method === 'POST') live.orders.push({ name, ok: true, turn: live.turn() }); return { status: 200, body: { ok: true } }; }, log);
   return { inputs, log, order: () => route('POST', new URL('http://x/wylls/gw/f/relay'), '{}'), look: () => route('GET', new URL('http://x/wylls/h/season')) };

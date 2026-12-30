@@ -246,13 +246,14 @@ export function demoCryptoNotice(code) {
 
 /**
  * The walletless demo: why a saved world was not continued (an old demo version, a save that could not be read, or —
- * war-save-split, owner Q-VSW6-3 (b) — another war opened over the war in progress: a challenge link or a typed ?seed=).
+ * war-save-split, owner Q-VSW6-3 (b) — another war is open beside the war in progress: a challenge link or a typed ?seed=;
+ * said until the first order in it, which deletes the one in progress: demo/src/save.mjs).
  */
 export function demoRestoreNote(demo) {
   const r = demo?.save?.restore;
   // (the two wars' numbers — the address's seed= — are on the element for the checks, not in the sentence: "seed" is no
   //  play-screen word, and "#N" is the result's number, warhash.mjs; ★ Q-WSS-1)
-  if (r === 'replaced') return html`<p class="notice" role="status" data-demo-restore="replaced" data-war-seed="${Number(demo.save.seed)}" data-war-was="${Number(demo.save.was)}">${L`別の戦争を開いたので、遊んでいた戦争は置き換わりました。新しい戦争を始めます。`}</p>`;
+  if (r === 'beside') return html`<p class="notice" role="status" data-demo-restore="beside" data-war-seed="${Number(demo.save.seed)}" data-war-was="${Number(demo.save.was)}">${L`別の戦争です。遊んでいた戦争はまだ残っていますが、ここで始めると消えます。`}</p>`;
   if (r === 'old') return html`<p class="notice" role="status" data-demo-restore="old">${L`保存されていた体験版の世界は、体験版が新しくなる前のものなので、続きから遊べません。新しい世界で始めます。`}</p>`;
   if (r === 'corrupt' || r === 'failed') return html`<p class="notice" role="status" data-demo-restore="${r}">${L`保存されていた体験版の世界を読み込めなかったので、新しい世界で始めます。`}</p>`;
   return '';
