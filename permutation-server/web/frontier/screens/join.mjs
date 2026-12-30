@@ -53,6 +53,16 @@ function walletButtons(FS) {
       <p class="muted wallet-get" data-wallet-install="${INSTALL.length}">${INSTALL.map((w, i) => html`${i ? L`・` : ''}<a href="${w.url}" target="_blank" rel="noopener">${w.name}</a>`)}</p>`;
 }
 
+/**
+ * (launch-lane7, 2026-12-30) The key apps the page found that cannot be used here, by name, and why not: one line for each reason, null when there is none. Who has no
+ * other begins as a guest, and still reads that theirs was seen. (Lines, not the greyed keys of `walletButtons`: with those the card ran out of a window 768 px high.)
+ */
+const offKeys = (FS, said = () => false) => {   // (`said`: what the card has said of an app already)
+  const no = (FS.walletList ?? []).filter(w => w.why && !said(w)), names = why => no.filter(w => w.why === why).map(w => w.name).join(L`・`);
+  // (one of the reasons says itself that they cannot be used: said once)
+  return no.length ? [...new Set(no.map(w => w.why))].map(why => html`<p class="nc-early nc-guest-off">${why === L`このページからは使えません` ? L`${names(why)}は、このページからは使えません` : L`${names(why)}は使えません：${why}`}</p>`) : null;
+};
+
 function renderWallets(FS) {
   return html`<section class="vcard" aria-labelledby="join-wallet">${cardHead({ id: 'join-wallet', ic: 'seal', title: L`自分の鍵を選ぶ` })}
     <p>${L`自分の鍵を使うのは、参加の署名のときだけです。そのあとの操作はこの端末のゲーム内の鍵が署名し、手数料はゲーム側が立て替えます（テスト用の SOL で、価値はありません）。`}</p>
@@ -139,7 +149,8 @@ export function renderNations(FS) {
   const cards = factionCards(FS);
   const pick = cards.find(c => c.chosen) ?? null;
   // (item 25-2: a guest who came from the walletless demo — realworld.mjs; no wallet until a payment or prize moment, Q2 a)
-  const guest = guestOf(FS);
+  // (launch-lane7, 2026-12-30: somebody who used a key app of their own here and comes back without it is no newcomer: `backSays`, `backKeys`)
+  const guest = guestOf(FS), off = offKeys(FS), back = guest.back ?? null;
   const instant = Number(FS.season?.programVersion ?? 1) >= 2;
   const busy = !!FS.homeChoice?.busy || !!FS.homeChoice?.pending || FS.inFlight > 0 || !!FS.homeConfirmWait;
   // Before the first turn the program has no turn to place a village in (PlaceHome: WrongStatus): say so, no button to fail.
@@ -164,15 +175,16 @@ export function renderNations(FS) {
   const says = cards.map(c => html`<div class="nc-item${c.chosen ? ' nc-def' : ''}" data-n="${c.faction}" ${raw(c.chosen ? 'aria-live="polite"' : 'aria-hidden="true"')}><span class="nc-fig">${raw(leaderFigure(c.faction, { motion: c.chosen ? 'attack' : 'idle', once: c.chosen ? `pick-${c.faction}` : null }))}</span><span class="nc-face">${raw(leaderSvg(c.faction, { size: 76, shape: 'card' }))}</span>${crestSvg(c.faction, { size: 34 })}<div class="nc-text"><strong class="nc-name">${c.name} <span class="nc-title">— ${L`教義：${c.doctrine}`}</span></strong>
       <span class="nc-pitch">${DOCTRINE_PITCH[c.faction]()}</span><span class="nc-pitch nc-bonus">${doctrineBonusLine(c.faction)}</span>${c.ai ? html`<span class="nc-pitch nc-ai">${L`この国にはAIの住民がいます。選ぶと、そのAIは同じ国の仲間になります。`}</span>` : ''}</div></div>`);
   const confirm = html`<div class="nation-confirm${pick ? '' : ' nc-empty'}">
-    <div class="nc-what" data-stable="join-says">${says}${pick ? '' : html`<div class="nc-item nc-def"><span class="nc-hint">${icon('banner')}</span><div class="nc-text"><strong class="nc-name">${L`旗を一つ選んでください`}</strong></div></div>`}</div>
-    ${!FS.wallet && guest.show ? '' : farLine(FS, 'nc-early')}
+    <div class="nc-what" data-stable="join-says">${back ? backSays(back) : says}${pick || back ? '' : html`<div class="nc-item nc-def"><span class="nc-hint">${icon('banner')}</span><div class="nc-text"><strong class="nc-name">${L`旗を一つ選んでください`}</strong></div></div>`}</div>
+    ${back || (!FS.wallet && guest.show) ? '' : farLine(FS, 'nc-early')}
     <div class="nc-go">${FS.recovery?.panel?.() ?? html`
       ${gated ? html`<label class="field nc-invite">${L`招待コード`}<input name="invite" autocomplete="off" data-bind="invite" value="${FS.joinDraft?.invite ?? ''}"></label>` : ''}
       ${demoCrypto ? demoCryptoNotice(demoCrypto) : FS.wallet ? html`<button type="button" class="btn primary nc-btn" data-stable="join-go" data-act="${instant ? 'home-confirm' : 'join'}" ${raw(pick && !busy && !early && !closed ? '' : 'disabled')}>${icon('banner')}${busy ? L`村を準備しています…` : early ? L`最初のターンの始まりを待っています` : pick ? L`${pick.name}で始める` : L`国を選んで始める`}</button>${early ? html`<p class="nc-early" role="status">${L`最初のターンが始まると参加できます（あと約 ${early} 分）。国はいま選んでおけます。`}</p>` : ''}${closed ? html`<p class="nc-early" role="status">${closed}</p>` : ''}`
+        : back ? backKeys(FS, back)
         : guest.show ? guestJoin(FS, guest, pick, busy)
-        // (p2-w4-guest-join-jp-audit: a devnet page that has not read its gateway's word yet, and no key app found — whether
+        // (p2-w4-guest-join-jp-audit: a devnet page that has not read its gateway's word yet, and no key app found that can be used — whether
         //  this world starts a visitor without one is not known for a moment: a waiting line, not a prompt for a key)
-        : FS.devnetPlayPending && keyAppCount(FS.walletList) === 0 ? html`<p class="nc-early" role="status" data-guest-entry="pending">${waitingLine(FS)}</p>`
+        : FS.devnetPlayPending && keyAppCount(FS.walletList) === 0 ? (off ? html`<div class="nc-guest" data-guest-entry="pending"><p class="nc-early" role="status">${waitingLine(FS)}</p>${off}</div>` : html`<p class="nc-early" role="status" data-guest-entry="pending">${waitingLine(FS)}</p>`)
         : html`<div class="nc-wallet"><span class="nc-wallet-k">${L`始めるには、先に自分の鍵を選びます。`}</span>${walletButtons(FS)}</div>`}
       ${FS.recovery?.way?.() ?? ''}`}
     </div>
@@ -202,15 +214,33 @@ export function renderNations(FS) {
 const waitingLine = FS => (FS.devnetPlayPending === 'long' ? againTexts.noAnswer?.() : null) ?? L`参加の準備をしています…`;
 /** The guest entry's state for this page (realworld.mjs guestEntry over FS). */
 // (p2-w4-guest-join-jp-audit: `sponsored` — this world's gateway pays the Join and the first village, fdevnetplay.mjs;
-//  `wallets` — the key apps found, null before the page listed them: a visitor with none gets the guest entry without the demo)
-export const guestOf = FS => guestEntry({ arrival: FS.arrival ?? null, mode: FS.mode, sample: FS.sample ?? null, localPlay: FS.localPlay ?? null, wallet: FS.wallet ?? null, joined: !!FS.citizen || !!FS.resident, sponsor: FS.sponsor ?? null, walletShown: !!FS.guestWallet, sponsored: FS.devnetPlay?.sponsoredVillage === true, wallets: keyAppCount(FS.walletList) });
+//  `wallets` — the key apps found that can be used here, null before the page listed them: a visitor with none gets the guest entry without the demo)
+export const guestOf = FS => guestEntry({ arrival: FS.arrival ?? null, mode: FS.mode, sample: FS.sample ?? null, localPlay: FS.localPlay ?? null, wallet: FS.wallet ?? null, joined: !!FS.citizen || !!FS.resident, sponsor: FS.sponsor ?? null, walletShown: !!FS.guestWallet, sponsored: FS.devnetPlay?.sponsoredVillage === true, wallets: keyAppCount(FS.walletList), before: FS.appBefore ?? null, pending: !!FS.devnetPlayPending });
+
+/**
+ * (launch-lane7, 2026-12-30) WHO USED A KEY APP OF THEIR OWN HERE AND COMES BACK WITHOUT IT (guestEntry's `back`: realworld.mjs `appBefore`, read by controller.mjs). The first thing on the card is which app it is
+ * and what to do (`backSays`); the first key opens the page again (an app does not tell a page that it is not joined to when its network changes); "begin anew" is the small one under it (`guest-anew`: the
+ * ordinary card of a visitor without an app). It is needed: the name is kept also for who joined their app to the page once and never played, and for every world of this address. So nothing here says that a
+ * village is waiting either; the line under that key says what becomes of one that there may be. The other apps that cannot be used are named last, as to a newcomer, and theirs too where the reason is neither of the
+ * two said above.
+ * (Only the live devnet page has this card: its layout is in devnetnotice.css and its English in lang/en-frontier-live.mjs, which the walletless demo does not load.)
+ */
+const backSays = ({ name, why, how }) => html`<span class="nc-hint">${icon('seal')}</span><div class="nc-text" role="status">
+  <strong class="nc-name">${why === 'gone' ? L`前に使っていた ${name} が、いまは見つかりません。` : why === 'net' ? L`前に使っていた ${name} が、いまは devnet になっていません。` : L`前に使っていた ${name} が、いまはこのページから使えません。`}</strong>
+  <span class="nc-pitch">${why === 'net' ? L`devnet に切り替えてから、ページを読み込み直してください。` : L`${name} を開いてから、ページを読み込み直してください。`}</span>${how ? html`<span class="nc-title">${how()}</span>` : ''}</div>`;
+const backKeys = (FS, { name, why }) => html`<div class="nc-guest" data-guest-entry="back">
+  <button type="button" class="btn primary nc-btn" data-act="reload">${L`読み込み直す`}</button>
+  ${FS.devnetPlayPending ? html`<p class="nc-early" role="status">${waitingLine(FS)}</p>` : html`<button type="button" class="btn small nc-guest-alt" data-act="guest-anew" aria-describedby="nc-anew">${L`${name} を使わずに新しく始める`}</button>
+  <p class="nc-early" id="nc-anew">${L`前の村があれば、新しく始めても消えません。ただし、このブラウザには、そこへ戻るボタンがなくなります。`}</p>`}
+  ${offKeys(FS, w => w.name === name && (why !== 'no' || w.why === L`このページからは使えません`))}</div>`;
 
 /**
  * (item 25-2) The nation screen's confirm for a guest (r0ze 2026-12-07 Q1 b, Q2 a; 2026-12-24 Q-P2F5-1 (a), Q-P1AO-6): a
- * visitor who came from the walletless demo (a welcome line), or one with no key app on a world whose operator pays the
+ * visitor who came from the walletless demo (a welcome line), or one with no key app that can be used here on a world whose operator pays the
  * Join and the first village. "Start as <nation>" is sent with the browser's own key (fbrowserkey.mjs; controller.mjs
  * `guest-join`) while the operator-paid Join is open; a key app the visitor already has is only behind "Join with your
- * own key instead" (not offered when none was found). No crypto words in the guest's own lines.
+ * own key instead" (not offered when none was found), and one that cannot be used here is named, last, to who did not come from the demo
+ * (`offKeys`). No crypto words in the guest's own lines.
  */
 export function guestJoin(FS, g, pick, busy = false) {
   const go = g.open && pick && !busy;
@@ -223,7 +253,7 @@ export function guestJoin(FS, g, pick, busy = false) {
     : g.why === 'SponsorCapReached' ? L`今日の分の、準備なしの参加はいっぱいになりました。明日また来てください。`
     : L`準備なしの参加は、まだ開いていません。開くまでは、自分の鍵を使って参加できます。`;
   // (the welcome is for a guest from the demo; `arrived` is absent on an entry made before this slice: then it is one)
-  const hi = g.arrived === false ? null : g.nation !== null && pick?.faction === g.nation ? L`体験版からようこそ。体験版と同じ${pick.name}を選んであります。ほかの旗を押せば変えられます。` : pick ? L`体験版からようこそ。` : L`体験版からようこそ。旗を一つ選んでください。`;
+  const off = offKeys(FS), hi = g.arrived === false ? null : g.nation !== null && pick?.faction === g.nation ? L`体験版からようこそ。体験版と同じ${pick.name}を選んであります。ほかの旗を押せば変えられます。` : pick ? L`体験版からようこそ。` : L`体験版からようこそ。旗を一つ選んでください。`;
   return html`<div class="nc-guest" data-guest-entry="${FS.devnetPlayPending ? 'pending' : g.asking ? 'asking' : g.open ? 'open' : 'closed'}" data-guest-why="${g.why ?? ''}">
     ${hi === null ? '' : html`<p class="nc-guest-hi">${hi}</p>`}
     ${farLine(FS, 'nc-early')}
@@ -231,7 +261,7 @@ export function guestJoin(FS, g, pick, busy = false) {
     <p class="nc-early" role="status">${status}</p>
     ${keepNotes.html ? keepNotes.html(g) : g.open ? html`<p class="nc-early nc-guest-key">${L`あなたの鍵は、このブラウザが作って覚えておきます。同じブラウザで開けば、続きから遊べます。`}</p>` : ''}
     ${g.walletShown ? html`<div class="nc-wallet"><span class="nc-wallet-k">${L`自分の鍵で参加する：`}</span>${walletButtons(FS)}</div>`
-      : g.wallets === 0 ? ''
+      : g.wallets === 0 && (!off || g.arrived === false) ? off
       : html`<button type="button" class="btn small nc-guest-alt" data-act="guest-wallet">${L`代わりに自分の鍵で参加する`}</button>`}
   </div>`;
 }

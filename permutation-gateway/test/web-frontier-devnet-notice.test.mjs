@@ -56,9 +56,11 @@ test('the markup: the join card\'s note and the More sheet\'s foot, stable hooks
   assert.match(f, /^<footer class="dn-foot" data-devnet-notice="foot"><h3>テスト用の世界について<\/h3><p>この世界は、テスト用の試験運用版です。/);
 });
 
-test('its own words: lang/en-frontier-live.mjs has exactly the module\'s keys, English only, merged at the module\'s load', () => {
-  const keys = [...mod.matchAll(/L`([^`]+)`/g)].map(m => m[1]);
-  assert.deepEqual(keys.sort(), Object.keys(LIVE_EN).sort());
+test('its own words: lang/en-frontier-live.mjs has exactly the module\'s keys and those of the nation card that only this page can show, English only, merged at the module\'s load', () => {
+  const keys = [...mod.matchAll(/L`([^`]+)`/g)].map(m => m[1]), join = src(`${W}frontier/screens/join.mjs`), from = (a, b) => join.slice(join.indexOf(a), join.indexOf(b, join.indexOf(a)));
+  // (launch-lane7, 2026-12-30: who used a key app of their own here before and comes back without it; an app that cannot be used from a page. Its own reason, web/wallet.mjs, and the lines every page has are in the lists of all pages)
+  const card = [from('const backSays =', '\n\n'), from('const offKeys =', '\n};')].flatMap(s => [...s.matchAll(/L`((?:[^`$]|\$\{[^}]*\})+)`/g)]).map(m => m[1].replace(/\$\{[^}]*\}/g, '{0}')).filter(k => !/^(?:読み込み直す|このページからは使えません|・|\{0\}は使えません：\{0\})$/.test(k)); assert.ok(card.length >= 7);
+  assert.deepEqual([...new Set([...keys, ...card])].sort(), Object.keys(LIVE_EN).sort());
   for (const v of Object.values(LIVE_EN)) assert.doesNotMatch(v, /[぀-ヿ㐀-鿿]/);
   assert.match(mod, /addEnglish\(\{ 'frontier-live': liveEn \}\);/);
   // not an eager group of lang.mjs: the demo's first-load dictionaries are unchanged
@@ -98,14 +100,13 @@ test('the sheet: its own file (CSP style-src \'self\'), fetched by the module on
 
 // ---- (launch-lane7, 2026-12-30) On a phone held sideways in its browser this note stands over the banners, and the start lay under the edge when the card opened (844x340, 852x343, 873x337: not a letter
 // of it). The owner's three facts are neither shortened nor moved: the banners are lower there, and only on this page. Measured on it: screens/w4-sideways.screen.mjs
+/** [condition, [selector, declarations]…] of every @media block of the sheet. */
+const BLOCKS = [...src(`${W}frontier/devnetnotice.css`).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/@media ([^{]+) \{\n((?: {2}[^\n]*\n)+)\}/g)].map(m => [m[1], [...m[2].matchAll(/ {2}(.+?) \{ (.+?) \}\n/g)].map(r => [r[1], r[2]])]);
 test('a phone held sideways: the note stays whole and first, the banners under it are lower, and still a finger high', () => {
-  const css = src(`${W}frontier/devnetnotice.css`).replace(/\/\*[\s\S]*?\*\//g, '');
-  /** [condition, [selector, declarations]…] of every @media block. */
-  const blocks = [...css.matchAll(/@media ([^{]+) \{\n((?: {2}[^\n]*\n)+)\}/g)].map(m => [m[1], [...m[2].matchAll(/ {2}(.+?) \{ (.+?) \}\n/g)].map(r => [r[1], r[2]])]), SIDEWAYS = '(orientation: landscape) and (max-height:';
-  const mine = blocks.filter(([, rules]) => rules.some(([sel]) => sel.startsWith('.panel'))), low = mine.filter(([, rules]) => rules.some(([sel]) => sel.includes('.ban'))); assert.ok(low.length, 'there are such blocks');
+  const SIDEWAYS = '(orientation: landscape) and (max-height:', mine = BLOCKS.filter(([when, rules]) => !when.includes('min-height') && rules.some(([sel]) => sel.startsWith('.panel'))), low = mine.filter(([, rules]) => rules.some(([sel]) => sel.includes('.ban'))); assert.ok(low.length, 'there are such blocks');
   for (const [when, rules] of mine) {
-    // (no upright phone, no tablet, no desktop: every one of its windows is wider than high, at most 380 px high for the banners, 500 px for the answer to a recovery file)
-    for (const w of when.split(', ')) { assert.ok(w.includes(SIDEWAYS), w); assert.ok(Number(/max-height: (\d+)px/.exec(w)[1]) <= (rules.some(([sel]) => !sel.includes('data-recovery')) ? 380 : 500), w); }
+    // (no upright phone, no tablet, no desktop: every one of its windows is wider than high, at most 380 px high for the banners, 500 px for the answer to a recovery file, for the key apps and for who comes back without theirs)
+    for (const w of when.split(', ')) { assert.ok(w.includes(SIDEWAYS), w); assert.ok(Number(/max-height: (\d+)px/.exec(w)[1]) <= (rules.some(([sel]) => !/data-recovery|\.nc-wallet|data-guest-entry="back"/.test(sel)) ? 380 : 500), w); }
     for (const [sel, what] of rules) {
       assert.ok(sel.startsWith('.panel[data-kind="nation"] '), `${sel}: the join card alone`);
       if (sel.includes('dn-notice')) assert.match(what, /^margin-bottom: \d+px;$/, 'of the note only the gap under it');
@@ -117,6 +118,52 @@ test('a phone held sideways: the note stays whole and first, the banners under i
   assert.ok(mine.some(([, rules]) => rules.some(([sel, what]) => sel.endsWith(' .nation-confirm .nc-btn') && what === 'flex-wrap: nowrap;')));
   // the order in the sheet: the head, this note, the banners, then the nation's words and the start
   assert.match(mod, /head\.after\(el\); else sec\.prepend\(el\);/);
+});
+
+// ---- (launch-lane7, 2026-12-30) In a low window on a computer or a tablet the card's copy is the last line of a visitor's card and lay partly under the tabs, where nothing scrolls: 1366x625 (a screen of 1366 x 768)
+// a line of it, 1024x600 the recovery file's button too. Measured on the page itself: screens/w4-sideways.screen.mjs, part 5
+test('a low window on a computer or a tablet: what is too long is scrolled to, and the note stays at the foot of what is seen, whole', () => {
+  const low = BLOCKS.filter(([when]) => when.includes('min-height')), px = (w, what) => Number(new RegExp(`\\(${what}: (\\d+)px\\)`).exec(w)?.[1] ?? NaN), rules = low.flatMap(([when, r]) => r.map(([sel, what]) => [when, sel, what])); assert.ok(low.length);
+  // no phone in either position (their layouts are their own: up to 759 px wide, up to 500 px high), and no window with room for the card as it is
+  for (const [when] of low) for (const w of when.split(', ')) assert.ok(px(w, 'min-width') >= 760 && px(w, 'min-height') >= 501 && px(w, 'max-height') < (px(w, 'max-width') < 1100 ? 760 : 720), w);
+  for (const [, sel] of rules) assert.match(sel, /^\.panel(\[data-doc="stage"\])?\[data-kind="nation"\]/, 'the join card alone');
+  const [stage] = rules.filter(([, sel]) => sel === '.panel[data-doc="stage"][data-kind="nation"]'); assert.match(stage[2], /^overflow: hidden auto; .*scroll-padding-bottom: 60px;/, 'it scrolls, and what is stepped to with the keyboard does not stop under the note');
+  // the note: neither shortened, hidden nor smaller. It stays at the foot, in every such window with room for the start above it
+  const note = rules.filter(([, sel]) => sel.includes('dn-notice')); assert.equal(note.length, 1); assert.match(note[0][2], /^position: sticky; bottom: 0; z-index: 1; padding-bottom: 4px; background: #[0-9a-f]{6};$/);
+  assert.equal(note[0][0].replaceAll('min-height: 560px', 'min-height: 501px'), stage[0], 'wherever the card scrolls, from 560 px high');
+  // who has a key app has a lower card: their banners and the heading stay as they were; hidden from sight only, as on a phone, so that it is still read out
+  for (const [, sel, what] of rules.filter(([, s]) => /banners|nations-head/.test(s))) { assert.ok(sel.includes('.nations:has(.nc-guest)'), sel); if (sel.includes('head')) assert.equal(what, 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);'); }
+});
+
+// ---- (launch-lane7, 2026-12-30) A visitor whose browser has a key app, straight here on a phone held sideways, read "To begin, choose your key first." and saw no key: they lay under the card's edge in every such window
+// (18 of 18). Measured, and pressed by a finger, on the page itself: screens/w4-sideways.screen.mjs
+test('a phone held sideways, a visitor with a key app: the keys stand beside the line that asks for them, over the nation\'s words, a finger high; one that cannot be used comes last', () => {
+  const css = src(`${W}frontier/devnetnotice.css`).replace(/\/\*[\s\S]*?\*\//g, ''), at = css.indexOf('@media (max-width: 1099px) and (orientation: landscape) and (max-height: 500px) {\n'); assert.ok(at > 0, 'a phone held sideways, no desktop');
+  const block = css.slice(at, css.indexOf('\n}\n', at)), P = '.panel[data-kind="nation"] ', what = sel => { const m = block.split(`\n  ${P}${sel} { `); assert.equal(m.length, 2, sel); return m[1].slice(0, m[1].indexOf(' }')); };
+  const CARD = '.nation-confirm:has(> .nc-go > .nc-wallet > .wallet-list)', areas = what(CARD);
+  assert.match(areas, /grid-template-areas: 'say keys' 'what keys' 'note note';/); assert.match(areas, /grid-template-columns: minmax\(0, 1fr\) fit-content\(52%\);/, 'the words give way, never the keys');
+  assert.match(what('.nc-go > .nc-wallet > .nc-wallet-k'), /^grid-area: say;/); assert.match(what('.nc-go > .nc-wallet > .wallet-list'), /^grid-area: keys;/); assert.match(what(`${CARD} > .nc-what`), /^grid-area: what;/);
+  assert.match(what('.nc-go > .nc-wallet > .wallet-list .btn'), /^min-height: 44px;$/); assert.match(what('.nc-go > .nc-wallet > .wallet-list > li:has(> :disabled)'), /^order: 1;/);
+  // the wrappers between the card and its cells draw no box, and only while there is a list: a page that found no app says so in lines of its own
+  assert.equal(what('.nc-go:has(> .nc-wallet > .wallet-list), .panel[data-kind="nation"] .nc-go > .nc-wallet:has(> .wallet-list)'), 'display: contents;');
+  // the markup these are written for (screens/join.mjs)
+  const join = src(`${W}frontier/screens/join.mjs`);
+  assert.match(join, /: html`<div class="nc-wallet"><span class="nc-wallet-k">\$\{L`始めるには、先に自分の鍵を選びます。`\}<\/span>\$\{walletButtons\(FS\)\}<\/div>`\}/);
+  assert.match(join, /<ul class="wallet-list">\$\{list\.map\(\(w, i\) => html`<li><button type="button" class="btn" data-act="connect" data-i="\$\{i\}" \$\{raw\(w\.why \? 'disabled' : ''\)\}>/);
+});
+
+// ---- (launch-lane7, 2026-12-30) Who used a key app of their own here and comes back while it cannot be used (screens/join.mjs `backSays`, `backKeys`): on a phone held sideways the card had 50 to 70 px under the flags, and
+// its second key lay under the edge. Measured, and pressed by a finger, on the page itself: screens/w4-sideways.screen.mjs
+test('a phone held sideways, who comes back without their key app: the sentence beside the two keys, one under the other, a finger high; the flags are not drawn for that person alone, the note stays', () => {
+  const BACK = '[data-guest-entry="back"]', mine = BLOCKS.filter(([, rules]) => rules.some(([sel]) => sel.startsWith('.panel') && sel.includes(BACK))), rules = mine.flatMap(([, r]) => r); assert.equal(mine.length, 2);
+  for (const [sel] of rules) assert.ok(sel.includes(BACK), `${sel}: nobody else's card`);
+  const all = mine.find(([when]) => when === '(orientation: landscape) and (max-height: 500px)')[1], what = part => { const r = all.filter(([sel]) => sel.endsWith(part)); assert.equal(r.length, 1, part); return r[0][1]; };
+  assert.equal(what(`.nations:has(${BACK}) > .banners`), 'display: none;'); assert.match(what(`.nation-confirm:has(${BACK})`), /^grid-template-areas: 'what go' 'what anew'; grid-template-rows: auto 1fr;/);
+  assert.match(what(`.nc-guest${BACK} > :nth-child(2)`), /^grid-area: anew;/); assert.equal(what(`.nc-guest${BACK} > .btn`), 'min-height: 44px;'); assert.equal(what(`.nc-guest${BACK} > #nc-anew`), 'grid-column: 1 / -1;'); assert.ok(!rules.some(([sel]) => sel.includes('dn-notice')));
+  // the markup these are written for: the reload key first, "begin anew" (or the line until it is known whether one can) second
+  assert.match(src(`${W}frontier/screens/join.mjs`), /data-guest-entry="back">\n  <button [^\n]*data-act="reload">[^\n]*<\/button>\n  \$\{FS\.devnetPlayPending \? html`<p [^\n]*<\/p>` : html`<button [^\n]*data-act="guest-anew"[^\n]*<\/button>\n  <p [^\n]*id="nc-anew">/);
+  // (on a computer that last line is kept narrow: as wide as it would be it took the sentence's room)
+  assert.match(src(`${W}frontier/devnetnotice.css`), /\n@media \(min-width: 760px\) and \(min-height: 501px\) \{[^\n]* #nc-anew \{ max-width: 28em; \} \}\n/);
 });
 
 test('the guest\'s words follow exactly the nation screen\'s own guest reading (screens/join.mjs guestOf)', () => {

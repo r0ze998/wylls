@@ -210,14 +210,18 @@ for (const view of Object.keys(VIEWS)) {
     await page.locator('#mc-title').waitFor({ state: 'attached' });
     if (view === 'phone') await dragIntoSight(page, { p: PLAYER.p, q: PLAYER.q, tile: land });
     await tapTile(page, { p: PLAYER.p, q: PLAYER.q, tile: land });
-    const there = await g.depart();
+    const there = await g.depart(), open = () => page.evaluate(async () => (await import('/frontier/hud/drawer.mjs')).drawerOf((await import('/frontier/fstate.mjs')).FS)?.kind ?? null);
+    assert.equal(await open(), null, 'the order card has gone by itself, and the map has the screen');
     await g.live(there + 1, 420); await g.seesTurn(there + 1); await g.shot('there');
     // ---- a march costs strength: the army can go again when it has rested
     await g.live(there + 50, 420); await g.seesTurn(there + 50); await hosts(page);
     const back = page.locator('[data-act="host-return"]:not([disabled])').first();
     await back.waitFor({ state: 'visible' }); await g.shot('rested');
     await back.click(); await page.getByRole('button', { name: '命令を続ける' }).click(); await page.locator('#mc-title').waitFor({ state: 'attached' });
-    const home = await g.depart();
+    // (the player looks into the village while the order is still being sent: what they have opened stays when the army has left)
+    let looked; const looks = new Promise(r => { looked = r; }); await page.route('**/gw/f/devnet-play/march/sponsored', async r => { await looks; await r.continue(); }, { times: 1 });
+    const home = await g.depart(async () => { await page.locator('#tabs [data-tab="holding"]').click(); await until('the village is open', async () => await open() === 'holding'); looked(); });
+    await page.waitForTimeout(1500); assert.equal(await open(), 'holding', 'the village stays open'); await g.shot('the-village-stays-open');
     await g.live(home + 2, 420); await g.seesTurn(home + 2); await page.waitForTimeout(12_000); await hosts(page); await page.waitForTimeout(1000);
     await g.says('the player reads that the army is home', new RegExp(`集落に着きました。戦いはありませんでした（ターン ${home} の到着）`));
     await g.says('and finds it in the village', /集落にいます/);

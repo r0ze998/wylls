@@ -39,7 +39,7 @@ export const noticeOn = (fs = FS, g = globalThis) => !g.__wyllsDemo && fs?.pin?.
 
 /** Does a guest from the walletless demo read it (no crypto words)? */
 // (the same reading as screens/join.mjs guestOf: the nation screen shows the guest's confirm exactly then)
-const isGuest = (fs = FS) => { try { return !!guestEntry({ arrival: fs.arrival ?? null, mode: fs.mode, sample: fs.sample ?? null, localPlay: fs.localPlay ?? null, wallet: fs.wallet ?? null, joined: !!fs.citizen || !!fs.resident, sponsor: fs.sponsor ?? null, walletShown: !!fs.guestWallet, sponsored: fs.devnetPlay?.sponsoredVillage === true, wallets: keyAppCount(fs.walletList) }).show; } catch { return false; } };
+const isGuest = (fs = FS) => { try { return !!guestEntry({ arrival: fs.arrival ?? null, mode: fs.mode, sample: fs.sample ?? null, localPlay: fs.localPlay ?? null, wallet: fs.wallet ?? null, joined: !!fs.citizen || !!fs.resident, sponsor: fs.sponsor ?? null, walletShown: !!fs.guestWallet, sponsored: fs.devnetPlay?.sponsoredVillage === true, wallets: keyAppCount(fs.walletList), before: fs.appBefore ?? null, pending: !!fs.devnetPlayPending }).show; } catch { return false; } };
 
 /** The notice's sentence (the language now). `guest`: the same three facts without "Solana devnet" / "SOL". */
 export function noticeText({ guest = false } = {}) {

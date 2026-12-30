@@ -215,9 +215,8 @@ test('the words stand on the screen once: the foot has them where the outlook\'s
   assert.deepEqual(all.filter(r => r[1].includes(':has(.mc-outlook)') && !r[1].includes('.mc-guard-foot')), [
     [side, `${open} ${order} .order-foot`, 'display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; padding-top: 1px;'], [side, `${open} ${order} .order-foot > .order-irrev`, 'flex: 1 1 0; line-height: 1.35;'],
     [side, `${open} ${order} .order-foot > :is(.order-local-rule + .order-devnet-rule, .order-acts)`, 'flex: 1 0 100%;'], [side, `${open}${id} ${order} .order-foot > .order-acts`, 'padding-top: 4px;'],
-    ['(max-width: 759px) and (max-height: 359px)', '.panel[data-sheet="half"]:has(.mc-outlook)', 'max-height: min(calc(100% - var(--dial) - 18px), calc(var(--vvh) - var(--dial) - 26px));'],
     [drawer, `${Q} ${order} .order-foot`, 'gap: 1px; padding-top: 1px;'], [drawer, `${Q}${id} ${order} .order-foot > .order-acts`, 'padding-top: 4px;'], [drawer, `${Q}${id} ${order} .order-body`, 'min-height: 77px;'],
-    [drawer, `${Q} ${order} .c-label:has(+ .mc-dest)`, 'float: left; margin: 5px 10px 0 0;'], [drawer, `${Q} ${order} .c-label:has(+ .mc-dest)::after`, 'display: none;'],
+    ['(max-height: 480px)', `${Q} ${order} .c-label:has(+ .mc-dest)`, 'float: left; margin: 5px 10px 0 0;'], ['(max-height: 480px)', `${Q} ${order} .c-label:has(+ .mc-dest)::after`, 'display: none;'],
     [bars, `${Q} ${order} .order-titles > .c-sub`, 'display: none;'], [bars, `${Q} ${order} .order-head .pic-seal`, 'width: 22px; height: 22px;'], [bars, `${Q}${id} ${order} .order-body`, 'min-height: 62px;'],
     // (two lines of words over World 4's three keys: English on 812 x 331. Not lower: on 760 x 304 the first line would come into sight, the number, and the word that judges it not)
     [two, `${Q}${id} #panel-body:has(.mc-outlook)`, 'padding-top: 4px;'], [two, `${Q} ${order} .order-head`, 'margin-bottom: 1px; padding-bottom: 1px;'], [two, `${Q}${id} ${order} .order-body`, 'min-height: 56px;']]);
@@ -229,6 +228,17 @@ test('the words stand on the screen once: the foot has them where the outlook\'s
   // (a row of the foot is never lower than its words: squeezed to the row's least height, two lines of them lay over the long rule of World 4's order)
   assert.deepEqual(all.filter(r => /grid-auto-rows/.test(r[2])), [['', '.order-foot', 'grid-auto-rows: max-content;']]);
   for (const c of ['order-sum', 'os-left', 'order-left', 'order-irrev', 'order-devnet-rule', 'order-local-rule', 'order-acts', 'mc-dest', 'c-label', 'mc-outlook', 'order-titles', 'c-sub', 'order-head']) assert.match(html, new RegExp(`class="[^"]*(?<![\\w-])${c}(?![\\w-])`), `${c}: a name those rules read`);
+});
+
+// ---- (launch-lane7, 2026-12-30) A phone held sideways, a place chosen, the card raised: 4 to 52 px were left of its body, and no stance, retreat or other place could be reached. (Measured on the page, with
+// every key of the body brought into sight: screens/marchcard-readable.screen.mjs)
+test('a small phone held sideways: the raised card has the whole window, its body a floor of its own, and the top bar steps aside only then', () => {
+  const css = src('uplift.css').replace(/\/\*[\s\S]*?\*\//g, ''), all = [...css.matchAll(/\n@media ([^{}]+) \{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)].flatMap(([, when, inner]) => [...inner.matchAll(/([^{}\n]+?) \{ ([^{}\n]*) \}/g)].map(m => [when, m[1].trim(), m[2]])), side = '(max-width: 759px) and (max-height: 480px)', up = '.panel:not([data-sheet="peek"])';
+  assert.deepEqual(all.filter(r => r[1].includes('.mc-dest)') && !r[1].includes('.c-label') || r[1].includes('.topbar')), [[side, `${up}:has(.mc-dest)`, 'max-height: calc(100% - 4px);'], [side, `${up} .order-body:has(.mc-dest)`, 'min-height: 80px;'], [side, `body:has(${up} .mc-dest) .topbar`, 'visibility: hidden;']]);
+  // (no other rule for such a window sets the raised sheet's height: two of them did, each for a line of the foot)
+  assert.deepEqual(all.filter(r => r[0].startsWith('(max-width: 759px)') && !r[0].includes('min-height: 481px') && /^\.panel\S*$/.test(r[1]) && /max-height/.test(r[2])).map(r => r[1]), [`${up}:has(.mc-dest)`]);
+  // the name these rules go by stands on every card that has a place, and on none without one
+  const s = valid(fs({ extra: DEVNET })), at = () => String(marchCard(s)).split('class="mc-dest"').length - 1; assert.equal(at(), 1); s.compose.dest = null; assert.equal(at(), 0);
 });
 
 // ---- (launch-lane7, 2026-12-29) The three keys of a devnet order. In Japanese the sending key shrank to its shorter words when its order began to wait, and "take the waiting send back"

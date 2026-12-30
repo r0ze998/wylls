@@ -369,7 +369,7 @@ globalThis.fetch = async function demoFetch(input, init = {}) {
 
 // (tests and the curious: what the world answered, what was refused; the world itself for a summary)
 // (modules: the page bundle's own module instances, filled by src/page-app.mjs for tests; see there)
-// (skip: tests fast-forward the world's clock — the save's own clock, so a reload replays it; nothing else calls it)
+// (skip: the world's clock goes forward — the save's own clock, so a reload replays it: tests, and the next-step button on to the next event, nextevent.mjs)
 // (sections: the page's own parts of the save that are no world input — the travelers' talk (src/travelhud.mjs); save.mjs)
 // (online: a room's page only — the lockstep clock and the POST gate for matchplay.mjs; null on every solo page)
 globalThis.__wyllsDemo = Object.freeze({ log, world: () => ready().then(x => x.live), config: DEMO, modules: {}, skip: ms => CLOCK.skip(ms),

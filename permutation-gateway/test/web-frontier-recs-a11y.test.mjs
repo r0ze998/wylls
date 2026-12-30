@@ -26,6 +26,14 @@ function fakeDoc() {
   return doc;
 }
 
+// (launch-lane7, 2026-12-30) That browser play turned red by chance on a slow machine: it found a flag, or an effects key, in one step and pressed it in the next, and between the two the drawer was written anew.
+test('the browser play presses what the drawer holds in the step that finds it, and once', () => {
+  const play = read('../demo/smoke-recs-a11y.mjs');
+  assert.match(play, /await page\.waitForFunction\(\(\) => \{ const b = document\.querySelector\('\[data-act="pick-faction"\]'\); b\?\.click\(\); return !!b; \}, null, /);
+  assert.match(play, /await page\.waitForFunction\(v => \{ const b = document\.querySelector\(`\[data-act="fx-level"\]\[data-v="\$\{v\}"\]`\); b\?\.click\(\); return !!b; \}, v, /);
+  assert.doesNotMatch(play, /locator\(['"`]\[data-act="(?:pick-faction|fx-level)"[^()\n]*\)(?:\.first\(\))?\.(?:click|evaluate)\(/, 'not in two');
+});
+
 test('Q-A11Y-4 (b): the drawer learns its opener — the control outside it; a press inside keeps the one before; <body> knows none', () => {
   const doc = fakeDoc(), panel = doc.el('SECTION'), tab = doc.el('BUTTON', { act: 'tab', tab: 'territory' }), inner = doc.el('BUTTON', { act: 'x' }, panel);
   panel.ownerDocument = doc;

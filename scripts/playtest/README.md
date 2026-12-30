@@ -92,7 +92,10 @@ page's own 12 seconds a turn; the default moves the match's clock on when the pl
 theirs that has arrived (the page does that itself, a few seconds into the turn; an army it never opens loses half its troops
 without a battle, and the record counts those), and presses nothing on the new turn before the page has read the clock again (it
 does so every quarter of a turn, and does not know of a jump; a turn it was too late for is counted). `--most 2` plays two of the missing matches and stops; the same
-command goes on with the rest. A page that does not answer for `--limit` seconds (120) ends its match; a world
+command goes on with the rest. `--read 700` is how long (ms) the player looks at a card before it
+presses on it: the page takes no press in the first 450 ms of a card, so that a double tap does nothing twice, and a player
+quicker than that counts stuck turns no person would have (48 % of the turns instead of 7 % in the same two matches,
+2026-12-30). A page that does not answer for `--limit` seconds (120) ends its match; a world
 that stands still is kept as `frozen`; the command ends with 1 after either, and after an error on a page.
 
 ## Claude matches
