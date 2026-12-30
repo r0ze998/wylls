@@ -98,11 +98,10 @@ test('the sheet: its own file (CSP style-src \'self\'), fetched by the module on
 
 // ---- (launch-lane7, 2026-12-30) On a phone held sideways in its browser this note stands over the banners, and the start lay under the edge when the card opened (844x340, 852x343, 873x337: not a letter
 // of it). The owner's three facts are neither shortened nor moved: the banners are lower there, and only on this page. Measured on it: screens/w4-sideways.screen.mjs
+/** [condition, [selector, declarations]…] of every @media block of the sheet. */
+const BLOCKS = [...src(`${W}frontier/devnetnotice.css`).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/@media ([^{]+) \{\n((?: {2}[^\n]*\n)+)\}/g)].map(m => [m[1], [...m[2].matchAll(/ {2}(.+?) \{ (.+?) \}\n/g)].map(r => [r[1], r[2]])]);
 test('a phone held sideways: the note stays whole and first, the banners under it are lower, and still a finger high', () => {
-  const css = src(`${W}frontier/devnetnotice.css`).replace(/\/\*[\s\S]*?\*\//g, '');
-  /** [condition, [selector, declarations]…] of every @media block. */
-  const blocks = [...css.matchAll(/@media ([^{]+) \{\n((?: {2}[^\n]*\n)+)\}/g)].map(m => [m[1], [...m[2].matchAll(/ {2}(.+?) \{ (.+?) \}\n/g)].map(r => [r[1], r[2]])]), SIDEWAYS = '(orientation: landscape) and (max-height:';
-  const mine = blocks.filter(([, rules]) => rules.some(([sel]) => sel.startsWith('.panel'))), low = mine.filter(([, rules]) => rules.some(([sel]) => sel.includes('.ban'))); assert.ok(low.length, 'there are such blocks');
+  const SIDEWAYS = '(orientation: landscape) and (max-height:', mine = BLOCKS.filter(([when, rules]) => !when.includes('min-height') && rules.some(([sel]) => sel.startsWith('.panel'))), low = mine.filter(([, rules]) => rules.some(([sel]) => sel.includes('.ban'))); assert.ok(low.length, 'there are such blocks');
   for (const [when, rules] of mine) {
     // (no upright phone, no tablet, no desktop: every one of its windows is wider than high, at most 380 px high for the banners, 500 px for the answer to a recovery file and for the key apps)
     for (const w of when.split(', ')) { assert.ok(w.includes(SIDEWAYS), w); assert.ok(Number(/max-height: (\d+)px/.exec(w)[1]) <= (rules.some(([sel]) => !/data-recovery|\.nc-wallet/.test(sel)) ? 380 : 500), w); }
@@ -117,6 +116,21 @@ test('a phone held sideways: the note stays whole and first, the banners under i
   assert.ok(mine.some(([, rules]) => rules.some(([sel, what]) => sel.endsWith(' .nation-confirm .nc-btn') && what === 'flex-wrap: nowrap;')));
   // the order in the sheet: the head, this note, the banners, then the nation's words and the start
   assert.match(mod, /head\.after\(el\); else sec\.prepend\(el\);/);
+});
+
+// ---- (launch-lane7, 2026-12-30) In a low window on a computer or a tablet the card's copy is the last line of a visitor's card and lay partly under the tabs, where nothing scrolls: 1366x625 (a screen of 1366 x 768)
+// a line of it, 1024x600 the recovery file's button too. Measured on the page itself: screens/w4-sideways.screen.mjs, part 5
+test('a low window on a computer or a tablet: what is too long is scrolled to, and the note stays at the foot of what is seen, whole', () => {
+  const low = BLOCKS.filter(([when]) => when.includes('min-height')), px = (w, what) => Number(new RegExp(`\\(${what}: (\\d+)px\\)`).exec(w)?.[1] ?? NaN), rules = low.flatMap(([when, r]) => r.map(([sel, what]) => [when, sel, what])); assert.ok(low.length);
+  // no phone in either position (their layouts are their own: up to 759 px wide, up to 500 px high), and no window with room for the card as it is
+  for (const [when] of low) for (const w of when.split(', ')) assert.ok(px(w, 'min-width') >= 760 && px(w, 'min-height') >= 501 && px(w, 'max-height') < (px(w, 'max-width') < 1100 ? 760 : 720), w);
+  for (const [, sel] of rules) assert.match(sel, /^\.panel(\[data-doc="stage"\])?\[data-kind="nation"\]/, 'the join card alone');
+  const [stage] = rules.filter(([, sel]) => sel === '.panel[data-doc="stage"][data-kind="nation"]'); assert.match(stage[2], /^overflow: hidden auto; .*scroll-padding-bottom: 60px;/, 'it scrolls, and what is stepped to with the keyboard does not stop under the note');
+  // the note: neither shortened, hidden nor smaller. It stays at the foot, in every such window with room for the start above it
+  const note = rules.filter(([, sel]) => sel.includes('dn-notice')); assert.equal(note.length, 1); assert.match(note[0][2], /^position: sticky; bottom: 0; z-index: 1; padding-bottom: 4px; background: #[0-9a-f]{6};$/);
+  assert.equal(note[0][0].replaceAll('min-height: 560px', 'min-height: 501px'), stage[0], 'wherever the card scrolls, from 560 px high');
+  // who has a key app has a lower card: their banners and the heading stay as they were; hidden from sight only, as on a phone, so that it is still read out
+  for (const [, sel, what] of rules.filter(([, s]) => /banners|nations-head/.test(s))) { assert.ok(sel.includes('.nations:has(.nc-guest)'), sel); if (sel.includes('head')) assert.equal(what, 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);'); }
 });
 
 // ---- (launch-lane7, 2026-12-30) A visitor whose browser has a key app, straight here on a phone held sideways, read "To begin, choose your key first." and saw no key: they lay under the card's edge in every such window
