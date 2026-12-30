@@ -30,8 +30,8 @@ There is no address today. When there is one, it will be in this repository's [R
 it will be announced is not decided yet. A page with the game on it ends with `/frontier/frontier/` and shows the title and
 the six nations.
 
-**Starting without a wallet.** If your browser has no wallet, or you came from the demo, the nation card has a working
-"Join <nation>" at once. This works only while the operator pays for joining, as World 4's settings do.
+**Starting without a wallet.** If your browser has no wallet, or none you can use here (the page says which and why), or you came
+from the demo, you can press "Join <nation>" at once, but only while the operator pays for joining (World 4's settings do).
 
 - The browser makes your key and keeps it: "This browser makes your key and keeps it. Open this page in the same browser to
   carry on."
@@ -130,8 +130,8 @@ who pays before you press.
 ## 5. How a game goes
 
 1. **Choose a nation.** The title page shows the six nations, the world's number and one button, "Choose a nation" (someone
-   who has already joined sees "Back to your village" or "Back to the Frontier"). With a wallet, the next screen says "To
-   begin, choose your key first." and has one button per wallet. Then press a nation's card and "Join <nation>".
+   who has already joined sees "Back to your village" or "Back to the Frontier"). With a wallet you can use here, the next
+   screen says "To begin, choose your key first." and has one button per wallet. Then press a nation's card and "Join <nation>".
 2. **Join and first village.** That one press sends two commands, first your Join and then your first village, so a wallet
    asks you to sign twice. The second comes once the page sees your Join, which can take tens of seconds ("Waiting for the
    record…"). If it has not shown after 180 seconds, press "Check again"; nothing is sent twice. A village that is placed
