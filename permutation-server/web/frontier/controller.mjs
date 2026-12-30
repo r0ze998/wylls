@@ -4037,8 +4037,9 @@ function armMarchWait() {
   if (!c || c.sending || c.pending || pendingDriver.armed || !marchWaitOn()) return;
   if (guestMarchShut()) return;
   if (devnetMarchSender?.guest && devnetHeldNow(c)) return guestMarchHeld();
-  // (devnet: an earlier march of this host with an unknown outcome — nothing is armed; the card says it is held)
-  if (!localPlay && devnetHeldNow(c)) return;
+  // (devnet: an earlier march of this host with an unknown outcome — nothing is armed; as above, the press asks about it. 2026-12-30: it did nothing and said nothing, and a new card of
+  //  that army had no other key; "try again" on the notice asks the same: marchBlocked)
+  if (!localPlay && devnetHeldNow(c)) { FS.lastAct = MARCH_LAST_ACT(); return askHeldMarches(c.host?.id ?? null, { told: true, sender: devnetMarchSender.sender }); }
   const { problems, intent } = marchNow(c);
   // ready now, and not at the turn's very end: this press is an ordinary press — and the page remembers it as the march
   // (fix-loop29 audit, the same gap as loop-play29 BREAK-1: `march-send-wait` is not one of app.mjs SENDS, so a march sent

@@ -576,7 +576,7 @@ function armyStory() {
         + `function list(holding, b) { const store = guestStore, key = 'guest', revealed = [], forming = [];\n${LIST}}\n${more.src}`,
       names: FS => ({ devnetMarchSenderNow: async () => lane, devnetMarchSender: lane, guestStore: w.storage, nowBell: () => at.turn, composerArrival, composerMarch, sendMarch, sealMarch: async ({ plain, arriveBell }) => { const seal = hex(F.seal); seal[seal.length - 1] = arriveBell; const commit = sha(Buffer.from(plain)), ctHash = sha(Buffer.from(seal));
         return { ok: true, commit: Uint8Array.from(commit), salt: new Uint8Array(32), seal, ctHash: Uint8Array.from(ctHash), sealRoot: Uint8Array.from(sha(commit, ctHash)), round: arriveBell }; },
-        orderSeq: 0, orderHere: () => true, ORDERS_MAX: 12, failureText, heldMarchAnswer, Buffer2hex: b => Buffer.from(b).toString('hex'), ...more.names(FS) }), out: 'look: guestMarchLook, list' }), { FS } = p;
+        orderSeq: 0, orderHere: () => true, ORDERS_MAX: 12, failureText, heldMarchAnswer, Buffer2hex: b => Buffer.from(b).toString('hex'), ...more.names(FS) }), out: `look: guestMarchLook, list${more.out ? `, ${more.out}` : ''}` }), { FS } = p;
     /** What the page reads at every refresh: the turn, the village with its four records of marches, the armies that stand in the province; then the look, and the list. */
     const refresh = async () => {
       const free = { state: 0, hostId: 0n, arriveBell: 0, sealRoot: new Uint8Array(32), flags: 0 }, t = record.transits[0];
@@ -678,7 +678,9 @@ function ownWallet(s, lane = devnetMarchLane(SEASON_ID)) {
     return (await new Function(...Object.keys(names), `${cut('async function lostOrder(')}${cut('async function devnetMarchSenderNow() {')}return devnetMarchSenderNow();`)(...Object.values(names))).sender;
   };
   const words = new Function('L', `${/\nconst localMarchUnconfirmedText = [^\n]+\n/.exec(CTL)[0]}return localMarchUnconfirmedText;`)((x, ...v) => x.reduce((a, b, i) => a + v[i - 1] + b));
-  const open = async () => { const p = s.open(await make(), false, { src: `${cut('const HELD_TOLD = {', '\n};\n')}${cut('function heldTold(')}${cut('async function askHeldMarches(')}`, names: () => ({ browserKeyNow: () => null, localMarchUnconfirmedText: words, localMarchSender: null, refresh: async () => {} }) }); await p.refresh(); return p; };
+  // (`button`: the order card's own key, `march-send-wait` on a devnet page with its wallet; `press`: "try again" on the notice, and the key of every other page)
+  const open = async () => { const p = s.open(await make(), false, { src: `${cut('const HELD_TOLD = {', '\n};\n')}${cut('function heldTold(')}${cut('async function askHeldMarches(')}${cut('const devnetHeldNow = ', ';\n')}${cut('function armMarchWait() {')}`, out: 'button: armMarchWait',
+    names: () => ({ browserKeyNow: () => null, localMarchUnconfirmedText: words, localMarchSender: null, refresh: async () => {}, marchWaitOn: () => true, heldNow: null, marchNow: () => ({ problems: [], intent: null }), marchNearEnd: () => false, pendable: null, armPending: null }) }); await p.refresh(); return p; };
   return { net, make, open, pass: n => { net.height += n; net.slot += n; net.folded = net.slot; }, entry: () => book.loadBook(s.w.storage, 'guest').at(-1) };
 }
 const ONWAY = '送信済みだった進軍は記録されました。軍勢は進軍中です。', NEVER = '進軍は期限までに記録されませんでした。これから記録されることはありません。';
@@ -693,6 +695,17 @@ for (const closed of [false, true])
     assert.deepEqual([net.asked, net.signed.length, p.books(), p.held(), toldOf(p.FS).map, entry().failure], [['status', 'context', 'tx', 'me'], 1, [['failed', 20]], 0, `できませんでした ${NEVER}`, 'LocalMarchExpired']); assert.ok(p.FS.compose, 'its card stays, to press again');
     net.takes = true; net.asked.length = 0; await p.press(); assert.deepEqual([net.asked, net.signed.length, p.books().at(-1), p.FS.notice.ok, p.held()], [['context', 'submit', 'status'], 2, ['landed', 20], true, 0], 'the next press sends it, once');
   });
+
+test('the page, a wallet of the player\'s own: the order card\'s own key asks about a march of that army that is not known yet, as "try again" on the notice does (it did nothing and said nothing); nothing is sealed or sent until it is over', async () => {
+  const s = armyStory(), { net, open, pass } = ownWallet(s), p = await open(); await p.press();
+  // a new card of the same army, the notice put away: the key is all that is left
+  for (const at of [1_000, 1_300]) { pass(at - net.height); p.FS.compose = null; p.card(); p.FS.notice = p.FS.lastAct = null; net.asked.length = 0; await p.button();
+    assert.deepEqual([net.asked, net.signed.length, p.books(), p.FS.lastAct?.name, toldOf(p.FS).state], [['status', 'context'], 1, [['sent', 20]], 'march-send', 'unconfirmed'], `block ${at}`); assert.match(toldOf(p.FS).map, /^進軍は送信済みですが、まだ確認できていません。.*もう一度$/); assert.ok(p.FS.compose); }
+  pass(1); net.asked.length = 0; await p.button(); assert.deepEqual([net.asked, net.signed.length, p.held(), toldOf(p.FS).map], [['status', 'context', 'tx', 'me'], 1, 0, `できませんでした ${NEVER}`]);
+  net.takes = true; await p.button(); await soon(); assert.deepEqual([net.signed.length, p.books().at(-1), p.FS.notice.ok, p.FS.compose], [2, ['landed', 20], true, null], 'the next press sends it, once');
+  // found on its way by the press: said, and its card goes
+  const t = armyStory(), w = ownWallet(t), q = await w.open(); await q.press(); w.net.heard[w.net.signed[0]] = 'confirmed'; await q.button(); assert.deepEqual([toldOf(q.FS).map, q.FS.compose, w.net.signed.length], [ONWAY, null, 1]);
+});
 
 test('the page, a wallet of the player\'s own: a march its gateway never heard of, and the chain or the world\'s record knows it (or nobody can say): told as what it is; only a march is let go of which nothing more can come', async () => {
   // what is known of it, long after the send, and what the press says. `seal`: of the march in the record
