@@ -292,7 +292,7 @@ test('begun there, past suggestions the player leaves alone: they stop nothing, 
 
 /**
  * startNextButton on a stand-in page of a phone's size, with a real world just begun (nation 2). `at`: what the page shows — `says` its own suggestion (or a function that gives it), `over` what
- * lies over the map at the "»", `card` a card over the golden button, `room`, `result` the result's screen, `dial` the turn dial. `down(on)`: a finger on it; `press(on)`: down, and the click once a run it stopped is
+ * lies over the map at the "»", `card` a card over the golden button, `room`, `result` the result's screen, `dial` the turn dial. `down(on)`: a finger on it; `press(on, ms)`: `ms` later (a second) down, and the click once a run it stopped is
  * over; `turns(n)`, `rest()`: until so many turns have passed, until no run is on. The page's time is made up: nothing is waited for.
  */
 async function onPage() {
@@ -316,8 +316,8 @@ async function onPage() {
   let hooks;
   const self = { at, FS, live, T, golden: () => byId.get('war-next'), skip: () => byId.get('nb-skip'), said: () => byId.get('nb-said'), on: () => hooks.on(), hooks: () => hooks,
     async look() { await hooks.poll(); every.find(x => x[1] === 250)[0](); await beat(); return !byId.get('nb-skip').hidden; },
-    down: on => { for (const f of down) f({ isTrusted: true, target: on }); }, async rest() { for (let k = 0; k < 2_000 && hooks.on().going; k++) await beat(); assert.equal(hooks.on().going, false, 'the run is over'); return T(); },
-    async press(on) { self.down(on); await self.rest(); on.click(); begun = T(); return hooks.on().going; }, async turns(n) { for (let k = 0; k < 2_000 && hooks.on().going && T() < begun + n; k++) await beat(); assert.equal(T(), begun + n); },
+    down: (on, x = {}) => { for (const f of down) f({ isTrusted: true, target: on, ...x }); }, later(ms) { time += ms; }, async rest() { for (let k = 0; k < 2_000 && hooks.on().going; k++) await beat(); assert.equal(hooks.on().going, false, 'the run is over'); return T(); },
+    async press(on, ms = 1_000) { self.later(ms); self.down(on); await self.rest(); on.click(); begun = T(); return hooks.on().going; }, async turns(n) { for (let k = 0; k < 2_000 && hooks.on().going && T() < begun + n; k++) await beat(); assert.equal(T(), begun + n); },
     done() { Date.now = now; for (const [k, v] of Object.entries(had)) if (v === undefined) delete globalThis[k]; else globalThis[k] = v; } };
   hooks = startNextButton(doc, { lang: () => 'ja', FS, items: () => [] });
   for (let k = 0; k < 40 && !Number.isInteger(live.goal().posted); k++) { wall += 1_000; live.clock(); } assert.equal(T(), 0);
@@ -357,6 +357,24 @@ test('in the page: a press begins it, the next one ends it on the turn it has re
     p.at.card = true; await p.rest(); await p.look();
     assert.equal(p.golden().hidden, true); assert.equal(p.said().textContent, '6ターン後：大きな出来事はありません'); assert.equal(p.said().style.maxWidth, '200px'); assert.equal(p.T(), 9);
     assert.equal(live.orders.length, orders, 'no order was given');
+  } finally { p.done(); }
+});
+
+test('in the page: a press that comes just as a run has ended by itself begins no other, however late the page hears it; and a double press is one press', async () => {
+  // (2026-12-30, a newcomer's match on the page: 7 of 17 presses meant to stop a run came a moment after it had stopped for an event of its own, and up to six turns went by)
+  const p = await onPage(), six = '6ターン後：大きな出来事はありません';
+  try {
+    assert.equal(await p.press(p.skip()), true); assert.equal(await p.rest(), 6); assert.equal(await p.press(p.skip(), 200), false, 'meant to stop the run that is over'); assert.deepEqual([p.T(), p.said().textContent], [6, six], 'and the line stays');
+    // (a slow phone: pressed 100 ms after the end, heard 700 ms after it)
+    assert.equal(await p.press(p.skip()), true); assert.equal(await p.rest(), 12); p.later(700); p.down(p.skip(), { timeStamp: performance.now() - 600 }); p.skip().click(); assert.deepEqual([p.on().going, p.T()], [false, 12]);
+    p.later(1_000); p.down(p.skip(), { timeStamp: -1e9 }); p.skip().click(); assert.equal(p.on().going, true, 'a clock of the press that is far off does not silence the button'); assert.equal(await p.rest(), 18);
+    // (a double press: its second half neither stops the run nor begins another; one somewhere else stops it at once)
+    assert.equal(await p.press(p.skip()), true, 'half a second on, it is a press of its own'); p.later(150); p.down(p.skip()); p.skip().click(); assert.equal(p.on().going, true); assert.equal(await p.rest(), 24);
+    assert.equal(await p.press(p.skip()), true); p.later(150); p.down({}); assert.ok(await p.rest() <= 25, 'a press elsewhere');
+    // (in the middle of a run a press is heard at any moment, also just as the button has been drawn for the next turn)
+    const from = p.T(); assert.equal(await p.press(p.skip()), true); while (!p.skip().title.includes('あと4')) await new Promise(r => setImmediate(r)); assert.equal(await p.press(p.skip(), 0), false); assert.equal(p.T(), from + 2);
+    // (the same on the golden button: what it suggests once the run is over is not pressed by it — a press there puts the line away)
+    assert.equal(await p.press(p.skip()), true); await p.rest(); await p.press(p.golden(), 200); assert.ok(p.on().said, 'not heard'); await p.press(p.golden()); assert.equal(p.on().said, null, 'a second later it is');
   } finally { p.done(); }
 });
 

@@ -712,11 +712,18 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
     wake: () => press('state-reread'),
     hold: () => FS()?.holdings,
     seen: (turn, was) => { const fs = FS(), t = fs?.chain?.seen?.(), t0 = fs?.clock?.genesisTs; return fs?.holdings !== was && Number.isFinite(t) && Number.isFinite(t0) && Math.floor((t - t0) / BELL_WORLD_SECS) >= turn; },
-    changed: () => { hush(onward.going); render(); },
+    changed: () => { if (ran !== onward.going) { ran = !ran; turnedAt = Date.now(); } hush(ran); render(); },
   });
-  // (a person's press, wherever it is, stops it on the turn it has reached; one on the button, or on the "»", does nothing else)
-  let stopped = false;
-  for (const ev of ['pointerdown', 'keydown']) doc.addEventListener(ev, e => { if (e.isTrusted && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) stopped = onward.stop() && (btn.contains(e.target) || skip.contains(e.target)); }, true);
+  // (a person's press, wherever it is, stops it on the turn it has reached; one on the button, or on the "»", does nothing else. Nor does one there that comes just after a run has begun or
+  //  ended: it is the other half of a double press, or was meant to stop a run that had ended by itself a moment before. It would begin the next one, six turns long. As long as a card that has
+  //  come up hears no press: app.mjs GHOST_CLICK_MS. Counted from when it was made, not from when a slow page gets to it, a second back at the most)
+  let stopped = false, ran = false, turnedAt = -Infinity;
+  const same = e => Date.now() - Math.min(1_000, Math.max(0, (globalThis.performance?.now() ?? 0) - (e.timeStamp ?? Infinity))) - turnedAt < 450;
+  for (const ev of ['pointerdown', 'keydown']) doc.addEventListener(ev, e => {
+    if (!e.isTrusted || ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
+    const on = btn.contains(e.target) || skip.contains(e.target);
+    stopped = on && same(e) || onward.stop() && on;
+  }, true);
 
   function render() {
     const l = L(), resultUp = shown(q('#demo-result'));
