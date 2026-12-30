@@ -251,6 +251,10 @@ const KNOWN_SLOTS = 300;
 const OLD_BLOCKS = 400;
 /** An act older than that which could not be proven lost: how long until `status` tries again (it takes reads that nobody shares). */
 const LATE_PROOF_MS = 10_000;
+/** How long an act on a blockhash not handed out here is held back for what `lifeOf` needs, at most. */
+const LIFE_WAIT_MS = 2_000;
+/** A node that answers here is fewer blocks than this behind the others (one that is 128 slots behind no longer calls itself healthy). */
+const BEHIND_BLOCKS = 400;
 /** How long a display read that has a kept good answer waits for a newer one. */
 export const DEVNET_DISPLAY_WAIT_MS = 2_500;
 const check = (ok, code = 'LocalActInvalid') => { if (!ok) fail(code); };
@@ -372,8 +376,9 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
   //  DEVNET_RENT_SHARE_MS (rent: a cluster constant moved only by a feature gate) after it arrived; a failed read is never
   //  kept. Only the PREVIEW reads of the context routes use them: submit's account reads, the sponsor's balance,
   //  simulation and rent figures, the status reads and sendTransaction are each asked afresh, as before — reads that
-  //  WAIT together may leave as one call, rpc-pace.mjs, and are still read after each was asked. One more is shared, for
-  //  `status`: the newest final block, `finalBlock`; what is final stays so.)
+  //  WAIT together may leave as one call, rpc-pace.mjs, and are still read after each was asked. Two more are shared: for
+  //  `status` the newest final block, `finalBlock` (what is final stays so), and for `lifeOf` the latest blockhash, while
+  //  it is in flight.)
   const shared = ttlMs => {
     let entry = null;   // {read: Promise, at: null (in flight) | ms of `now` it arrived}
     return readNow => {
@@ -409,11 +414,11 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       }
     };
   };
-  const blockhashShare = shared(DEVNET_BLOCKHASH_SHARE_MS);
+  const blockhashShare = shared(DEVNET_BLOCKHASH_SHARE_MS), lifeShare = shared(0);
   // (the blockhashes handed out → `{lastValid, slot}`, the latest thousand; and the height the chain had at the newest read)
   const handed = new Map(); let height = 0;
   /** The cluster's latest blockhash at `confirmed`, checked → `{hash, lastValid, slot}` (shared: DEVNET_BLOCKHASH_SHARE_MS). */
-  const latestBlockhash = (wait = readWait()) => blockhashShare(async () => {
+  const latestBlockhash = (wait = readWait(), share = blockhashShare) => share(async () => {
     const r = await ask('getLatestBlockhash', [{ commitment: 'confirmed' }], { ...wait, priority: 2 });
     const v = r.result?.value, slot = r.result?.context?.slot;
     if (!address(v?.blockhash) || !Number.isSafeInteger(v.lastValidBlockHeight) || v.lastValidBlockHeight < 0 || !Number.isSafeInteger(slot) || slot < 0) fail('LocalActRpcUnavailable');
@@ -427,9 +432,27 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
   const freshBlockhash = hash => { if (pastBlockhash(hash)) throw new LocalActError('LocalActRejected', { err: 'BlockhashNotFound', logs: [] }); };
   /** A slot at which a march's blockhash was known: that of the answer it was handed out from, or of the march's own account read. */
   const knownAt = (hash, slot) => handed.get(hash)?.slot ?? slot;
-  /** What `status` needs to prove that an act never landed: the slot its blockhash is of, and the height of the last block it is good
-   *  for. Kept with the act (play-sent.mjs), so the next gateway can prove it too. Nothing for a blockhash not handed out here. */
-  const lifeOf = hash => ({ ...handed.get(hash) });
+  /**
+   * What `status` needs to prove that an act never landed: the slot its blockhash is of, and the height of the last block it is good
+   * for. Kept with the act (play-sent.mjs), so the next gateway can prove it too.
+   * For a blockhash not handed out here (this gateway was started while the wallet's window was open): those of a NEWER one, read
+   * before the act leaves. The act is good for no longer than that one, so the proof comes a little later, never too soon. It is
+   * newer for sure when its node is as far as one that knows the act's own. When not, that node may be behind and call an older one
+   * the latest: then the act may land up to `spare` blocks after its end, and `lastValid` says so. When it cannot be read in time:
+   * nothing, and the act leaves all the same. (Asked once the act has its place to send, not before: one that is told to come back
+   * costs the RPC no more than it did.)
+   */
+  const lifeOf = async hash => {
+    if (handed.has(hash)) return { ...handed.get(hash) };
+    const wait = { deadline: clock() + LIFE_WAIT_MS, priority: 2 };
+    const newer = async () => {
+      const known = await ask('isBlockhashValid', [hash, { commitment: 'confirmed' }], wait).then(r => r.result, () => null);
+      const { lastValid, slot } = await latestBlockhash(wait, lifeShare), from = known?.value === true ? known.context?.slot : null;
+      return Number.isSafeInteger(from) && slot >= from ? { lastValid, slot } : { lastValid: lastValid + BEHIND_BLOCKS, slot, spare: BEHIND_BLOCKS };
+    };
+    let timer; const late = new Promise(r => { timer = setTimeout(r, LIFE_WAIT_MS, {}); });
+    return Promise.race([newer().catch(() => ({})), late]).finally(() => clearTimeout(timer));
+  };
   /** A sent act → how far its proof is (`status`): `{past, old: a slot by which there is a final block past its last one, and one OLD_BLOCKS
    *  past that, before, after: the blocks around those it could be in (`blockAt`), next: not tried again before that, gone: the slot of the answer that proved it}`. */
   const proofs = new WeakMap();
@@ -647,6 +670,7 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       // (the place to send comes first, so what the simulation measured is sent at once; from here on this order goes first)
       place = await sendPlace(wait, wallet, { needs: ['simulateTransaction'] });
       freshBlockhash(tx.recentBlockhash);
+      if (!march) Object.assign(mine, await lifeOf(tx.recentBlockhash));
       const last = wait.last;
       const { pre, post } = await measureOrder(async () => {
         const before = await balanceOf(feePayer, last);
@@ -745,9 +769,9 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       const { intent } = ok;
       const wait = orderWait();
       await readChecked(intent, pins, wait.start);
-      const place = await sendPlace(wait, signer);
+      const place = await sendPlace(wait, signer), life = await lifeOf(ok.blockhash);
       check(!seen.has(digest), 'LocalActMessageUsed');   // (re-checked after the await; claimed at once)
-      const sent = await sendOnce(place, { digest, wait, tx: body.transaction_b64, entry: { signature: ok.signature, name: intent.name, ...lifeOf(ok.blockhash), at: now() } });
+      const sent = await sendOnce(place, { digest, wait, tx: body.transaction_b64, entry: { signature: ok.signature, name: intent.name, ...life, at: now() } });
       if (sent === null) return { status: 'unknown', name: intent.name, signature: ok.signature, status_route: DEVNET_ACT_ROUTES.status };
       if (sent?.error) throw new LocalActError(runnerRejection(sent.error) ? 'LocalActRejected' : 'LocalActSendRefused', sendRefusalDetail(sent.error, ok.signature));
       return { status: sent?.result === ok.signature ? 'submitted' : 'unknown', name: intent.name, signature: ok.signature, status_route: DEVNET_ACT_ROUTES.status };
@@ -796,7 +820,7 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       unused();   // (re-checked after the await; claimed synchronously below)
       return sponsoredSend({ tx, wait, feePayer, digest, wallet: pins.wallet, ip: meta.ip ?? null, name: intent.name, worst: SPONSORED_ACT_FEE,
         over: moved => sponsorRefusal(403, 'SponsorActPaysRent', `this ${intent.name} would make the operator's payer pay ${moved} lamports (more than the fee ${SPONSORED_ACT_FEE}: an account's rent); send it wallet-paid`, { moved: String(moved) }),
-        entry: lifeOf(tx.recentBlockhash), answer: { status_route: DEVNET_ACT_ROUTES.status } });
+        answer: { status_route: DEVNET_ACT_ROUTES.status } });
     },
 
     /**
@@ -917,13 +941,14 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       };
       let { word, slot } = await look();
       // (an act without `lifeOf` ends here; and so does one that is too young for a proof, without a further read)
-      if (word.status !== 'pending' || entry.lastValid === undefined || !(slot >= entry.slot + BLOCKHASH_BLOCKS)) return word;
+      const good = BLOCKHASH_BLOCKS + (entry.spare ?? 0);   // (so many blocks after the one at `entry.slot` may hold it)
+      if (word.status !== 'pending' || entry.lastValid === undefined || !(slot >= entry.slot + good)) return word;
       try {
         const late = slot > entry.slot + KNOWN_SLOTS, past = late ? 'old' : 'past';
         if (proof[past] === undefined) {
           // (by the first such block, not by the newest one, which is `over` blocks and so at least as many slots after it: a block may be
           //  final two slots later, and then the answer to a first question is never FINAL_SLOTS past the newest)
-          const final = await finalBlock(wait), need = BLOCKHASH_BLOCKS + (late ? OLD_BLOCKS : 0) + 1, over = final.height - (entry.lastValid - BLOCKHASH_BLOCKS) - need;
+          const final = await finalBlock(wait), need = good + (late ? OLD_BLOCKS : 0) + 1, over = final.height - (entry.lastValid - good) - need;
           if (over < 0) return word;
           proof[past] = Math.max(final.slot - over, entry.slot + need);
         }
@@ -938,11 +963,11 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
           }
           if (!proof.after) {
             // (the blocks from the blockhash's own on. The height shows that none is missing in that list)
-            const list = (await ask('getBlocksWithLimit', [entry.slot, BLOCKHASH_BLOCKS + 5, { commitment: 'finalized' }], wait)).result;
-            for (let i = BLOCKHASH_BLOCKS + 1; !proof.after; i++) {
+            const list = (await ask('getBlocksWithLimit', [entry.slot, good + 5, { commitment: 'finalized' }], wait)).result;
+            for (let i = good + 1; !proof.after; i++) {
               if (!Array.isArray(list) || !Number.isSafeInteger(list[i])) return word;
               const block = await blockAt(list[i], wait);
-              if (block.height !== entry.lastValid - BLOCKHASH_BLOCKS + i) return word;
+              if (block.height !== entry.lastValid - good + i) return word;
               if (block.some.length) proof.after = block;
             }
           }
