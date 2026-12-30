@@ -184,9 +184,9 @@ owner r0ze 2026-12-27): each flag castle held **20 turns, counted from turn 40 o
   with it the nation **announces its science**, and everybody sees it. It then wins by holding its **own flag castle for 10 turns in a row**.
   - From the announcement on it stands alone: its alliances and truces end with that turn, and nobody can make a new one with it.
   - The other nations send armies of **400 to 1,100** troops each to that castle. (In an online war the built-in rulers do; a person
-    decides for themselves.) In test games almost nobody who left the castle unguarded won (2 of 938). With 1,100 spearmen in it as the
-    count began the castle was held 7 times in 10, with 1,500 nearly always (92 test games for each number, played by scripts, not by people).
-    A march there from your first village takes 3 turns, for Borealis 4; horsemen are one turn faster.
+    decides for themselves.) In test games almost nobody who left the castle unguarded won (2 of 938). When the castle was the nation's own at
+    the announcement and 1,500 spearmen stood in it, it was held nearly always (705 of 725 games), with 1,100 about 6 times in 10 (465 of 754); horsemen and knights held it less often (1,500: about 3 times in 4; 1,100: about 4 in 10).
+    Nobody was sent there after the announcement, games that another path ended first are left out, and scripts played them all, not people. A march there from your first village takes 3 turns, for Borealis 4; horsemen are one turn faster.
   - A castle that is lost takes the count with it. Taken back, it counts from the start again.
   - A nation that announces after turn 65 cannot hold the castle long enough before the war is over. The turns it held count in the
     final ranking only.

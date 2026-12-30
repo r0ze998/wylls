@@ -1150,7 +1150,7 @@ const announces = sm => sm.hold > 0 && sm.known === sm.need - 1;
 /**
  * (2026-12-30) The own flag castle `{p, q, tile}` while it decides a win by science: the player's nation holds it, and either its announcement stands or the
  * next tech announces in time; else null. The page (`FS.demoGuard`, frontier/onboarding.mjs standsGuard) and the golden button do not call a host there idle:
- * the guide's march order had the only guard in hand, and five foreign castles to choose from. Pure.
+ * the guide's march order had the only guard in hand, and five foreign castles to choose from. An announcement after turn 65 can no longer win; it names the castle until the result all the same (the turns held count in the final ranking). Pure.
  */
 export function guardPost(g) {
   const c = (g?.castles ?? []).find(x => x.nation === g.player), hold = c && !g.result ? sciHoldOf(g) : 0;
