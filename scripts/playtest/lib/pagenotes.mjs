@@ -8,26 +8,29 @@ export const promptName = p => (p ? `${p.kind}: ${String(p.label ?? '').replace(
 export const samePrompt = (a, b) => !!a && !!b && a.id === b.id && promptName(a) === promptName(b);
 
 const MARCH = ['march-send', 'dest-quick', 'compose', 'hand-march', 'sel-open'];
-/** Of the "Details" and "Continue the order" buttons of a folded order card only the second goes on with the order. */
-const TEXT = { 'sel-open': /continue|続き/i };
+/** Of the "Details" and "Continue the order" buttons of a folded order card only the second goes on with the order; of the answers to "who rules this nation?" one is no guess. */
+const TEXT = { 'sel-open': /continue|続き/i, 'gp-pick': /^(?!no guess$|推理なし$)/i };
 /** Whether a control does what its name in `acts` stands for. */
 export const fits = c => !TEXT[c.act] || TEXT[c.act].test(c.text ?? '');
 /**
  * What a person does with an opened suggestion: `acts` — the controls that finish it, the finishing one first —, `focus`
- * — controls it follows when the page itself puts the focus on them —, `once` — one order settles it.
+ * — controls it follows when the page itself puts the focus on them —, `once` — one order settles it —, `note` — the page
+ * keeps the answer for itself: no order goes out.
  */
 export function wantsOf(p) {
   const t = String(p?.label ?? '');
   const focus = /^(wp:(accept|extend|vote|share|ally|gift|truce)|dg:(sci|eco|aid|med|buy|counter|vote|exp)|village-build|\.village-build|research-pledge|plot-here|train|muster|build|march-send|dest-quick|compose)$/;
   if (p?.kind === 'urgent' && (p.sub === 'offer' || p.sub === 'extend')) return { acts: p.sub === 'offer' ? ['wp:accept'] : ['wp:extend'], focus, once: true };
   if (p?.kind === 'urgent' && p.sub === 'vote') return { acts: ['wp:vote', 'wp:vote-open'], focus, once: true };
+  // (science announced, 2026-12-30: a march on a castle, its order card open with the place already written; or troops for the player's own castle)
+  if (p?.kind === 'urgent' && (p.sub === 'guard' || /^stop /i.test(t))) return { acts: /troops/i.test(t) ? ['muster', 'train'] : ['march-send', 'sel-open'], focus, once: true };
   // (an alliance is two presses: the button, then the share of the prize; with neither open to them, a truce or a gift)
   if (p?.kind === 'urgent' || p?.kind === 'pact') return { acts: ['wp:share', 'wp:ally', 'wp:truce', 'wp:gift'], focus, once: true };
   if (p?.kind === 'path') {
     const build = ['plot-here', 'village-build', '.village-build', 'build'], give = ['dg:sci', 'research-pledge', 'dg:eco', 'dg:aid', 'explore-send'];
     return { acts: /build/i.test(t) ? [...build, ...give] : [...give, ...build], focus, once: true };
   }
-  if (p?.kind === 'pin') return { acts: ['.gp-opt', '.gp-pick'], focus, once: true };
+  if (p?.kind === 'pin') return { acts: ['gp-pick'], focus, once: true, note: true };
   // (when the troops are there already the same card offers to form them: a person presses that)
   if (/train/i.test(t)) return { acts: ['train', 'muster'], focus, once: true };
   if (/\bform\b/i.test(t)) return { acts: ['muster'], focus, once: true };
@@ -36,6 +39,15 @@ export function wantsOf(p) {
   if (p?.sub === 'draft' || /march|readiness|ready|host|draft/i.test(t)) return { acts: MARCH, focus, once: true };
   return { acts: ['muster', 'train', 'plot-here', 'build', ...MARCH], focus, once: true };
 }
+
+/**
+ * Of the other nations' castles (`[{far, on}]`, nearest to the player's armies first; `on`: it can be pressed where it stands
+ * on the screen) the one a person marches to. Never one where an army of their own stands already (`far` 0): a press there
+ * opens that army's card, and the order that was begun is gone.
+ */
+export const castleOf = list => list.find(c => c.on && c.far > 0) ?? null;
+/** Whether the map has come to rest between two looks: the same castle (`{nation, x, y}`) at the same spot. */
+export const atRest = (was, now) => !!was && !!now && was.nation === now.nation && Math.hypot(now.x - was.x, now.y - was.y) < 1;
 
 /** Of the choices that stand open for one step, the one a person takes: the standard share of an alliance, else the first. */
 export const pickOf = list => list.find(c => /35/.test(c.text ?? '')) ?? list[0] ?? null;
