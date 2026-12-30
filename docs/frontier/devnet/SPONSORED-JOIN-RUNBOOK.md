@@ -398,17 +398,20 @@ RPC does not hold up the orders behind it. With `--rpc-fallback` the existing br
 
 **When an order never reached the chain**, wallet-paid or operator-paid. The page sends nothing more while it does not know what
 became of its last order. So `act/status` says `expired` once that order can never land any more, about 185 slots after its
-blockhash was handed out (45 seconds at 0.24 s a slot), and the player can order again. Until that is proven it says `pending`;
-the proof is one answer of the RPC that does not know the order although it would have to (`devnet-play-act.mjs` `status`). If the
+blockhash was handed out (45 seconds at 0.24 s a slot), and the player can order again; `march/status` and `expedition/status` say
+it of a march by the same proof. Until that is proven they say `pending`;
+the proof is one answer of the RPC that does not know the order although it would have to (`devnet-play-act.mjs` `wordOf`). If the
 gateway was started again while the wallet's window was open, the order's blockhash is not one that this run handed out. Then it
 reads a newer one as it sends the order (two reads), and the 185 slots count from there; when these do not show that it is newer (the
 order's own has run out, or a node that answers is behind), the order counts as good for 400 blocks more, and the proof comes from
 about 1,000 slots on (4 minutes). The order stays `pending` when the newer one cannot be read within 2 seconds (it leaves all the
-same), and when a version before this sent it.
+same), and when a version before this sent it. Only a march has an older, weaker rule for these two cases: `expired` once
+`isBlockhashValid` says that its own blockhash has run out and the RPC does not know the march.
 An order nobody asked about in its first 300 slots is proven from about 600 slots on (2.5 minutes), and needs
 an `--rpc` that serves `getBlock` and `getBlocksWithLimit` and keeps its whole history; without that it stays `pending` too.
 Besides the one status read of every question, a proof costs reads that all orders share (one in 1.5 s, while an order waits for
-the last block it was good for) and, for such a late one, a few of its own, at most once in 10 s. The queue above lets at most 20
+the last block it was good for) and, for such a late one, a few of its own, at most once in 10 s, and for one order of a network
+address at a time, so that everybody has a turn. The queue above lets at most 20
 reads of blocks of a kind go in 10 s (4 on the public devnet RPC), so that many of them at once do not hold up the orders; and when
 one is refused, the orders of the others go on.
 
@@ -472,7 +475,7 @@ POST /f/devnet-play/march/sponsored
 
 The fee payer comes from §7's sponsored context. The status routes are the wallet-paid march's (`march/status`,
 `expedition/status`); they also know what was sent before a restart (§4), and say `expired` only once the march can no longer
-land. The route is a funded route on the public listener (rate limit 10 burst, 0.5/s per address).
+land (§7.4). The route is a funded route on the public listener (rate limit 10 burst, 0.5/s per address).
 
 ### 8.2 Checks, in order
 
@@ -513,7 +516,8 @@ ExpeditionDepart. As with §7's acts, that player signs with the session key the
 - `permutation-gateway/test/frontier-march-sponsor.test.mjs` (key-free: fixed vectors in
   `test/fixtures/march-sponsor-vectors.json`, written by `scripts/gen-march-sponsor-vectors.mjs` — public key and
   signatures only). It pins the program lines above, the off switch, honest Depart and ExpeditionDepart, every refusal
-  before the send, the over-cost refusal, the limits, the configuration and the page texts.
+  before the send, the over-cost refusal, the limits, the configuration and the page texts. When a march is said to be over:
+  `frontier-act-sponsor.test.mjs`, together with the acts.
 
 ## 9. Sends without an answer yet (`state.relayPending`)
 
