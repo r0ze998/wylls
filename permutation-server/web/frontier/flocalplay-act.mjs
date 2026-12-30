@@ -250,7 +250,7 @@ export function settleLocalSend(ledger, { scope, key }, name, sent, { still, onS
  * stops at once; what it had read, if anything, is NOT a result for the page as it is now. Nothing is sent.
  */
 export async function followLocalAct(signature, { origin, still, post = postLocalAct, lane = LOCAL_LANE, tries = 40, every = 1500, wait = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
-  const read = localActRead({ allowed: () => ({ ok: true, relay: origin }), post, lane });
+  const read = localActRead({ allowed: () => ({ ok: true, relay: origin }), post, lane, lost: tries > 1 ? null : lane.lost });   // (a press asks once; the following of a send that has just left does not ask so much)
   for (let i = 0; i < tries; i++) {
     if (!still()) return { state: 'left' };
     const s = await read(signature);
@@ -478,12 +478,13 @@ export async function submitLocalAct({ name, v, fields }, { allowed, identity, r
  * (launch-lane3, 2026-12-27: that word is its proof that the send can no longer reach the chain — as a march's status has it,
  * devnet-play-act.mjs marchStatus —, so it is over as one that the chain refused. Before, a player whose own wallet had paid was held by
  * that send in this browser for good. A gateway that does not say it leaves everything as it was; no answer and no other word count as it.)
+ * (2026-12-30: nor can the gateway say it of a send that never reached it. `lost`, of a lane that has one: unheard, below.)
  */
-export function localActRead({ allowed, post = postLocalAct, lane = LOCAL_LANE } = {}) {
+export function localActRead({ allowed, post = postLocalAct, lane = LOCAL_LANE, lost = lane.lost } = {}) {
   return async signature => {
     try {
       const a = allowed(); if (!a?.ok) return { ok: false, code: a?.code ?? 'LocalActNotAllowed' };
-      const v = await post(a.relay, lane.paths.status, { schema: lane.schemas.status, signature });
+      let v; try { v = await post(a.relay, lane.paths.status, { schema: lane.schemas.status, signature }); } catch (e) { v = await unheard(e, 'LocalActUnknownSignature', lost, signature); }
       check(object(v) && v.signature === signature && ['pending', 'processed', 'confirmed', 'finalized', 'failed', 'expired'].includes(v.status), 'BadLocalActStatus');
       if (v.status === 'confirmed' || v.status === 'finalized') return { ok: true, state: 'landed', slot: Number.isSafeInteger(v.slot) ? v.slot : null };
       // (fix-loop11, LP11-1 audit: with the program's error number when the chain's error carries one — the page then says
@@ -492,4 +493,13 @@ export function localActRead({ allowed, post = postLocalAct, lane = LOCAL_LANE }
       return v.status === 'expired' ? { ok: true, state: 'failed', code: 'Expired' } : { ok: true, state: 'pending' };
     } catch (e) { return { ok: false, code: codeOf(e, 'LocalActNoAnswer') }; }
   };
+}
+/**
+ * (launch-lane3, 2026-12-30) The gateway answered that it has never heard of a signature (404, `code`): the send was lost before it got there. `lost(…of)` (controller.mjs lostOrder): what
+ * became of it by the chain and the world's record, in the shape of the gateway's own answer; null: nobody knows, and `e` stands, as for every other error. A page without `lost` (local play) is as it was.
+ */
+export async function unheard(e, code, lost, ...of) {
+  const v = lost && e?.status === 404 && e.code === code ? await lost(...of) : null;
+  if (v) return v;
+  throw e;
 }
