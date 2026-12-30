@@ -4925,16 +4925,16 @@ export const HUD_ACTIONS = {
   'explore-send': d => handOrder(() => ACTIONS['explore-send'](d)),
   // 探索 on a host's card of the drawer: the Scouts take the hand on the board, where their tiles are picked
   'explore-open': d => { const row = hand.ownHosts(FS).find(r => r.id === String(d.host)); if (row && selectHost(row, { fly: true })) setPop('explore'); },
-  // the seal: once the march has left, the board has the screen (the selection that was its destination goes; the column sets out)
+  // the seal: once the march has left, the board has the screen (the selection that was its destination goes; the column sets out). (2026-12-30) A card the player has opened meanwhile stays: another selection, or another card of the bar, than when the seal was pressed
   'march-send': async () => {
     const c = FS.compose;
     if (c?.host && c.dest && pm.fights(c.host)) protoPromise({ host: String(c.host.id), p: c.dest.p, q: c.dest.q, tile: c.dest.tile });
     // (only a forecast of the march as sent: a stance changed a moment ago has not been forecast yet)
     const fc = c?.forecast?.ok && c.forecast.key === forecastKey(c) ? { hostId: c.host.id, bell: c.arriveBell, stance: c.stance ?? 0, fc: c.forecast } : null;
-    const r = await ACTIONS['march-send']();
+    const sel = FS.selected, was = FS.hand, r = await ACTIONS['march-send']();
     // (sent: what the card forecast is kept on this device, for the report's 予測 beside its 確定: hud/forecastbook.mjs)
     if (c && !FS.compose && fc) keepForecast(uiStorage, scope()?.seasonId, fc);
-    if (c && !FS.compose) { FS.selected = null; FS.hand = null; FS.inspectOpen = false; FS.actor = null; FS.mapNote = null; invalidate('map', 'panel', 'tabs', 'rail'); }
+    if (c && !FS.compose && (!FS.selected || (FS.selected === sel && (FS.hand ?? was) === was))) { FS.selected = null; FS.hand = null; FS.inspectOpen = false; FS.actor = null; FS.mapNote = null; invalidate('map', 'panel', 'tabs', 'rail'); }
     return r;
   },
   // this turn's list (hud/turnlist.mjs): 見る flies to where the order or the result is

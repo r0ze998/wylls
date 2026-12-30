@@ -1,14 +1,18 @@
 // (launch-lane3 2026-12-25) The village a card shows is the village its order is for. KEY-FREE: plain records, the program's own wallet
-// Citizen bytes (frontier-abi vectors/v2/resident-citizen.json), controller.mjs applyMeResult, and app.mjs read as text.
+// Citizen bytes (frontier-abi vectors/v2/resident-citizen.json), controller.mjs applyMeResult, and app.mjs read as text; the last
+// test presses the page's own actions (app.mjs HUD_ACTIONS) with a stand-in for the send.
 // The village orders act on the OPEN village (controller.mjs activeHolding, a place in the list); the bar finds its card by
 // the selected tile (hud/subject.mjs). Reproduced in the real page on main before the fix: the card said village B, the order
 // was village A's — screens/village-orders.screen.mjs plays the presses.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { applyMeResult } from '../../permutation-server/web/frontier/controller.mjs';
+import { ACTIONS, applyMeResult } from '../../permutation-server/web/frontier/controller.mjs';
+import { HUD_ACTIONS } from '../../permutation-server/web/frontier/app.mjs';
 import { FS, activeHolding } from '../../permutation-server/web/frontier/fstate.mjs';
 import { subjectOf } from '../../permutation-server/web/frontier/hud/subject.mjs';
+import { handModel } from '../../permutation-server/web/frontier/hud/hand.mjs';
+import { hostId } from '../../permutation-server/web/frontier/faddr.mjs';
 import { decode } from '../../permutation-server/web/frontier/fcodec.mjs';
 import { fromHex } from '../../permutation-server/web/sdk/bytes.mjs';
 import { NO_TICKET } from '../../permutation-server/web/frontier/fland.mjs';
@@ -156,4 +160,51 @@ test('a phone: the lowered sheet comes up once when the card that is there alrea
   draw(); assert.deepEqual(page.sets, ['half'], 'a card that opens'); page.sheet = 'peek'; draw(); draw(); assert.equal(page.sheet, 'peek');
   page.FS.lift = true; draw(); assert.deepEqual([page.sheet, page.FS.lift], ['half', false]); page.sheet = 'peek'; draw(); assert.equal(page.sheet, 'peek', 'once');
   page.FS.lift = true; applyDrawer({ kind: 'more' }); page.sheet = 'peek'; applyDrawer({ kind: 'more' }); assert.equal(page.sheet, 'peek', 'and not later, when something else has opened');
+});
+
+// ---- (launch-lane3, 2026-12-30) a card opened while an army is still being sent
+const ARMY = hostId({ p: 2, q: 0, site: 1, gen: 1, seq: 1 });
+/** What is open: the drawer; the card of the bar (none is drawn while the order card stands: app.mjs handNow); the place it is about. */
+const opened = () => [drawerOf(FS)?.kind ?? null, FS.compose ? null : handModel(FS)?.pop ?? null, FS.selected ? `${FS.selected.p},${FS.selected.q},${FS.selected.idx}` : null];
+/** The page with the order of an army of village A on the screen (`under`: what stood below it), its seal just pressed; the page's own actions are pressed, nothing is sent. `ends(ok)`: the army has left, as sendTheMarch puts its card away (its own words, read there), or it was refused. */
+function sealing(t, under, reserve = 0) {
+  const army = { id: ARMY, unit: 0, state: 1, tile: 7, troops: 300_000, staminaValue: 120, staminaBell: 10, readyBell: 10, pendOp: 0, fromBell: 10 }, none = Array(8).fill(0), h = { ...A(), flags: 0, tier: 0, reserve: [reserve, ...none.slice(1)], upkeep: none.map(BigInt), stores: [], queue: [], transit: [{ state: 0 }], explore: { state: 0 }, shieldUntil: 0n };
+  page(t, [h, { ...h, ...C(), reserve: none }], 0);
+  Object.assign(FS, { season: { programVersion: 2 }, nowBell: 20, inFlight: 0, marches: [], orders: [], tab: 'map', report: null, practice: null, guideOpen: false, inspectOpen: false, homeGrant: null, titleUp: false, playReady: true, land: { stage: 'final' }, provinces: new Map([['2,0', { province: { p: 2, q: 0, resolvedNext: 20, entries: [army], ticketCohorts: [] } }]]),
+    compose: { host: { id: ARMY, unit: 0, troops: 300, tile: 7 }, holding: { p: 2, q: 0, site: 1, gen: 1 }, origin: { p: 2, q: 0 }, dest: { p: 2, q: 0, tile: 30 }, arriveBell: 21, sending: false }, ...under });
+  const own = ACTIONS['march-send'], away = new Function('FS', 'here', /if \(here\) \{[^\n}]+\}/.exec(fn(ctl, 'async function sendTheMarch() {'))[0]); let answer = null;
+  t.after(() => { ACTIONS['march-send'] = own; });
+  ACTIONS['march-send'] = async () => { const c = FS.compose; c.sending = true; if (await new Promise(r => { answer = r; })) away(FS, FS.compose === c); c.sending = false; };
+  const sent = HUD_ACTIONS['march-send'](); assert.ok(FS.compose.sending);
+  return async ok => { answer(ok); await sent; };
+}
+/** Where an order comes from: the army in the bar (its own tile selected), a list of armies or places (the place it goes to selected), the village's card that stood open. */
+const FROM = { 'the army in the bar': { selected: { kind: 'tile', p: 2, q: 0, idx: 7 }, hand: { host: String(ARMY), pop: null } }, 'a list': { selected: { kind: 'tile', p: 2, q: 0, idx: 30 }, hand: null }, 'the village\'s open card': { selected: { kind: 'tile', p: 2, q: 0, idx: 7 }, hand: { host: null, pop: 'train' } } };
+const PRESSED = {
+  'the golden button: train troops': [() => HUD_ACTIONS['next-army']({ holding: '0' }), [null, 'train', '2,0,7']],
+  'the golden button: form an army': [() => HUD_ACTIONS['next-army']({ holding: '0' }), [null, 'muster', '2,0,7'], 100],
+  'the golden button: build': [() => HUD_ACTIONS['village-build']({}), [null, 'build', '2,0,7']],
+  'cancel, then a tile of the map': [() => { ACTIONS['compose-close'](); HUD_ACTIONS['turn-see']({ p: '2', q: '0', tile: '44' }); }, ['inspect', null, '2,0,44']],
+  'cancel, then the very place the army goes to': [() => { ACTIONS['compose-close'](); HUD_ACTIONS['turn-see']({ p: '2', q: '0', tile: '30' }); }, ['inspect', null, '2,0,30']],
+  'cancel, then the other village': [() => { ACTIONS['compose-close'](); HUD_ACTIONS['turn-see']({ p: '2', q: '0', tile: '43' }); HUD_ACTIONS['hand-pop']({ pop: 'build' }); }, [null, 'build', '2,0,43']],
+  'cancel, then another card of the same bar': [() => { ACTIONS['compose-close'](); HUD_ACTIONS['hand-pop']({ pop: FS.hand.host ? 'dissolve' : 'build' }); }, () => [null, FS.hand.host ? 'dissolve' : 'build', '2,0,7'], 0, 'a list'],
+  'the dock: village': [() => HUD_ACTIONS.tab({ tab: 'holding' }), ['holding']], 'the dock: armies': [() => HUD_ACTIONS.tab({ tab: 'hosts' }), ['hosts']], 'the dock: marches': [() => HUD_ACTIONS.tab({ tab: 'marches' }), ['marches']], 'the dock: more': [() => HUD_ACTIONS.tab({ tab: 'more' }), ['more']],
+};
+
+test('a card or a drawer opened while an army is still being sent stays open when the army has left; the order\'s own card goes by itself, as ever', async t => {
+  // (what the order leaves behind when nothing else was opened: the place it went to, the army that is gone, the card below it; `gone`: the page has seen the army leave before the send is answered, and let it out of the hand itself, app.mjs renderHand)
+  const cancel = ACTIONS['compose-close'], LEFT = { 'nothing pressed': () => {}, 'cancel, and nothing more': cancel, 'cancel, and the army is seen to leave': () => { cancel(); FS.provinces.get('2,0').province.entries = []; FS.hand = null; } };
+  for (const [from, under] of Object.entries(FROM)) {
+    for (const [what, [press, shows, reserve, not]] of Object.entries(PRESSED)) if (not !== from) await t.test(`${what} (the order came from ${from})`, async u => {
+      const ends = sealing(u, under, reserve); press(); const want = typeof shows === 'function' ? shows() : shows, now = () => opened().slice(0, want.length); assert.deepEqual(now(), want, 'it opens at once');
+      await ends(true); assert.equal(FS.compose, null); assert.deepEqual(now(), want, 'and stands when the army has left');
+    });
+    for (const [what, press] of Object.entries(LEFT)) await t.test(`${what} (the order came from ${from})`, async u => {
+      const ends = sealing(u, under); press(); await ends(true); assert.deepEqual([FS.compose, FS.hand, ...opened()], [null, null, null, null, null]);
+    });
+    // refused: the order card stands, with everything under it
+    await t.test(`refused (the order came from ${from})`, async u => {
+      const ends = sealing(u, under), { compose, selected, hand } = FS; await ends(false); assert.equal(drawerOf(FS).kind, 'march'); assert.ok(FS.compose === compose && FS.selected === selected && FS.hand === hand);
+    });
+  }
 });
