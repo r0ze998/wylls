@@ -73,7 +73,7 @@ test('smoke-steady.mjs records from load and runs S0 before S1, on the CI views;
 });
 
 // ---------- #404 fix-smoke-flake: smoke.mjs's Relations judge (demo/smoke-rel-judge.mjs) on the merge-live-381 jitter ----------
-import { REL_EXPLAIN, REL_LIMIT, REL_SETTLE, REL_WINDOW, judgeRelations, relSettled } from '../demo/smoke-rel-judge.mjs';
+import { REL_EXPLAIN, REL_FRAMES, REL_LIMIT, REL_SETTLE, REL_WINDOW, judgeRelations, relRecord, relSettled } from '../demo/smoke-rel-judge.mjs';
 
 /** A frame record as smoke.mjs's page makes it: every `dt` ms until the page would stop (settled + 3 s, else 20 s). */
 function record(place, lay = () => 'panel@0,400,375,667', dt = 16.7) {
@@ -139,12 +139,47 @@ test('#404 judge: hidden all the time, or too few frames, is not a pass of the s
   assert.equal(judgeRelations(short).ok, false);
 });
 
+/**
+ * smoke.mjs's own recorder run as the browser runs it, from its source alone, in a stand-in page: a frame every `dt(t)` ms, the
+ * button at `place(t)`, nothing else on the page. (launch-lane7, 2026-12-30: a slow machine is a page with few frames.)
+ */
+async function recorded(place, dt = () => 16.7) {
+  let now = 0, next = null;
+  const box = e => { const [left, top] = e.split(',').map(Number); return { left, top, right: left + 90, bottom: top + 40 }; };
+  const page = {
+    performance: { now: () => now }, requestAnimationFrame: f => { next = f; }, getComputedStyle: () => ({ visibility: 'visible' }),
+    document: { querySelectorAll: () => [], getElementById: () => ({ classList: { contains: () => true }, getBoundingClientRect: () => box(place(now)) }) },
+  };
+  const done = new Function(...Object.keys(page), `return (${relRecord})(${JSON.stringify({ SETTLE: REL_SETTLE, WINDOW: REL_WINDOW, LIMIT: REL_LIMIT, FRAMES: REL_FRAMES })})`)(...Object.values(page));
+  while (next) { const f = next; next = null; now += dt(now); f(now); }
+  const all = await done, j = judgeRelations(all.out);
+  assert.equal(j.settled, all.settled, 'the page and the judge settle at the same frame');
+  return { ...j, over: all.out.at(-1).t - (all.settled ?? 0) };
+}
+
+test('launch-lane7: on a slow machine the recorder looks on until there is enough to judge, and a button that moves is as red there as anywhere', async () => {
+  const at = (n, base = 300) => { let i = 0; return () => base + [0, 40, -30, 70, 10][i++ % n]; };   // (frames of uneven length, as a busy machine draws them)
+  // a machine that is quick enough: the 3 s and no more, as ever
+  const quick = await recorded(() => A);
+  assert.equal(quick.ok, true); assert.ok(quick.over >= REL_WINDOW && quick.over < REL_WINDOW + 17, `${quick.over}`);
+  // ten frames in the 3 s, as on GitHub: looked on to the 21st, and judged
+  const slow = await recorded(() => A, at(5));
+  assert.equal(slow.ok, true); assert.equal(slow.rec.length, REL_FRAMES + 1); assert.ok(slow.over > 2 * REL_WINDOW - 500 && slow.over < REL_LIMIT, `${slow.over}`);
+  // the bug of merge-live-381 and the slower jitters, on that same machine: red
+  for (const period of [200, 700, 1500, 2500, 5000]) assert.equal((await recorded(t => (Math.floor(t / period) % 2 ? B : A), at(5))).ok, false, `a jitter of ${period} ms passed on a slow machine`);
+  // a page that draws next to nothing is never enough: red once the time is up
+  const dead = await recorded(() => A, () => 1500);
+  assert.equal(dead.ok, false); assert.ok(dead.rec.length <= REL_FRAMES && dead.over >= REL_LIMIT && dead.over < REL_LIMIT + 1500, `${dead.rec.length} frames in ${dead.over} ms`);
+});
+
 test('#404: smoke.mjs judges with smoke-rel-judge.mjs, its page records with the same times, and a settle mismatch is a problem', () => {
   const src = readFileSync(new URL('../demo/smoke.mjs', import.meta.url), 'utf8');
-  assert.match(src, /import \{ REL_LIMIT, REL_SETTLE, REL_WINDOW, judgeRelations \} from '\.\/smoke-rel-judge\.mjs';/);
-  assert.match(src, /const SETTLE = REL_SETTLE, WINDOW = REL_WINDOW, LIMIT = REL_LIMIT;/);
+  assert.match(src, /import \{ REL_FRAMES, REL_LIMIT, REL_SETTLE, REL_WINDOW, judgeRelations, relRecord \} from '\.\/smoke-rel-judge\.mjs';/);
+  assert.match(src, /const SETTLE = REL_SETTLE, WINDOW = REL_WINDOW, LIMIT = REL_LIMIT;\n  const all = await page\.evaluate\(relRecord, \{ SETTLE, WINDOW, LIMIT, FRAMES: REL_FRAMES \}\);/);
   assert.match(src, /const \{ ok: steady, settled, rec, at, hid, bare \} = judgeRelations\(all\.out, \{ settle: SETTLE \}\);/);
   assert.match(src, /if \(settled !== all\.settled\) problems\.push\(/);
+  // (the longer look on a slow machine is the check's own time: it does not count against the page's limit for the village)
+  assert.match(src, /lookedOn \+= all\.out\.at\(-1\)\.t - all\.out\.find\(x => x\.t - all\.settled >= WINDOW\)\.t;/); assert.match(src, /check\(tVillage - lookedOn <= Number\(opt\.budget\) \+ 5_000, /);
   assert.match(src, /check\(steady, `\$\{step\}: the Relations button never moves or hides unless something around it moved/);
   // no second, inline judge left beside it
   assert.doesNotMatch(src, /x\.t - layAt > 1000/);

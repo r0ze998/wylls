@@ -35,7 +35,7 @@ import { parseArgs } from 'node:util';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { serveStatic, TYPES } from './serve.mjs';
-import { REL_LIMIT, REL_SETTLE, REL_WINDOW, judgeRelations } from './smoke-rel-judge.mjs';
+import { REL_FRAMES, REL_LIMIT, REL_SETTLE, REL_WINDOW, judgeRelations, relRecord } from './smoke-rel-judge.mjs';
 import { hexDistance } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
@@ -326,6 +326,7 @@ async function noWalletPrompt(step) {
 // <span> as something on top of it); real clicks missed it, fell to the map and closed the nation picker. Here: it stays in
 // one place over 3 s; real immediate clicks (taps on a phone) at its middle open and close its card; every pointer event of
 // those clicks is the button's (none reaches the map); the nation picker is still there afterwards.
+let lookedOn = 0;   // (ms: how much longer than ever a slow machine's button was looked at. The check's own time: the village's limit below leaves it out)
 async function relationsButton(step, picker) {
   // (in the page from its first poll; then placed in a frame where the map is free. A layout with no free map for it — the CI
   //  runner's phone: the picker's sheet from y 227, the goal card down to 189, 38 px for a 32 px button and its margins — keeps
@@ -363,31 +364,16 @@ async function relationsButton(step, picker) {
   //  once the button has stood in one place (or stayed hidden) for 1 s: a moment, read from the frames, not a fixed delay.
   //  Changes around it from before the 3 s still explain a move in them. A button that never stands still for 1 s — the bug
   //  of merge-live-381 — never starts the 3 s and fails: its whole record is judged)
-  //  (the judge itself is smoke-rel-judge.mjs; test-gaps-23 unit-tests it on the merge-live-381 jitter)
+  //  (the recorder and the judge are smoke-rel-judge.mjs; test-gaps-23 unit-tests both on the merge-live-381 jitter)
   const SETTLE = REL_SETTLE, WINDOW = REL_WINDOW, LIMIT = REL_LIMIT;
-  const all = await page.evaluate(({ SETTLE, WINDOW, LIMIT }) => new Promise(done => {
-    const out = [], t0 = performance.now();
-    const AROUND = '#demo-trav-list.placed,#panel,.sheet-handle,#demo-goal,#feed > *,.toasts > *,.toast,.banner,.mile-banner,.hand-pop,#tabs';
-    const r = e => { const b = e.getBoundingClientRect(); return `${Math.round(b.left)},${Math.round(b.top)},${Math.round(b.right)},${Math.round(b.bottom)}`; };
-    let kAt = 0, settled = null;
-    const tick = () => {
-      const t = performance.now() - t0;
-      const b = document.getElementById('demo-rel-btn');
-      const k = b?.classList.contains('placed') ? r(b).split(',').slice(0, 2).join(',') : 'unplaced';
-      const lay = [...document.querySelectorAll(AROUND)].filter(e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden').map(e => `${e.id || e.className}@${r(e)}`).join(';');
-      if (out.length && out.at(-1).k !== k) kAt = t;
-      out.push({ t, k, lay });
-      if (settled === null && t - kAt >= SETTLE) settled = t;
-      if (settled !== null ? t - settled < WINDOW : t < LIMIT) requestAnimationFrame(tick); else done({ out, settled });
-    };
-    requestAnimationFrame(tick);
-  }), { SETTLE, WINDOW, LIMIT });
+  const all = await page.evaluate(relRecord, { SETTLE, WINDOW, LIMIT, FRAMES: REL_FRAMES });
   // (the page's settle and the judge's are the same rule over the same frames: smoke-rel-judge.mjs relSettled)
   const { ok: steady, settled, rec, at, hid, bare } = judgeRelations(all.out, { settle: SETTLE });
   if (settled !== all.settled) problems.push(`relations judge: settle ${settled} ≠ the page's ${all.settled}`);
+  if (all.settled !== null) lookedOn += all.out.at(-1).t - all.out.find(x => x.t - all.settled >= WINDOW).t;
   const still = all.settled === null ? `; it never stood still for ${SETTLE} ms in ${LIMIT / 1000} s` : `; judged from ${Math.round(all.settled)} ms, once it had stood still ${SETTLE} ms`;
   if (!at.size) return hiddenForRoom();
-  check(steady, `${step}: the Relations button never moves or hides unless something around it moved (${rec.length} frames${still}; places ${[...at].join(' | ') || 'none'}${hid ? `; hidden ${hid} frames` : ''}${bare.length ? `; moved with nothing behind it: ${bare.slice(0, 4).join(', ')}` : ''})`);
+  check(steady, `${step}: the Relations button never moves or hides unless something around it moved (${rec.length} frames${rec.length > REL_FRAMES ? '' : ', too few to judge'}${still}; places ${[...at].join(' | ') || 'none'}${hid ? `; hidden ${hid} frames` : ''}${bare.length ? `; moved with nothing behind it: ${bare.slice(0, 4).join(', ')}` : ''})`);
   for (let i = 0; i < 150 && (await where()).k === 'unplaced'; i++) await sleep(100);
   if ((await where()).k === 'unplaced') return hiddenForRoom();
   await page.evaluate(() => {
@@ -599,7 +585,7 @@ for (let i = 0; i < 160 && !me; i++) { await sleep(250); me = (await summary()).
 await page.locator('#tabs [data-tab="holding"]').first().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {});
 const tVillage = Date.now() - t0;
 check(!!me, `one click → own village (button ready at ${tReady} ms, village at ${tVillage} ms after load)`);
-check(tVillage <= Number(opt.budget) + 5_000, `village within ${Number(opt.budget) + 5_000} ms of the cold load`);
+check(tVillage - lookedOn <= Number(opt.budget) + 5_000, `village within ${Number(opt.budget) + 5_000} ms of the cold load${lookedOn ? ` (and ${Math.round(lookedOn)} ms of looking on, for frames enough to judge the button by)` : ''}`);
 await sleep(1500);
 await shot(page, '02-village');
 await noWalletPrompt('the village');

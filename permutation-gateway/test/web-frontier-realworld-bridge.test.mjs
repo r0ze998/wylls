@@ -6,11 +6,13 @@
 // "season", nobody called an AI). Keyless: no key is derived or used here.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import * as RW from '../../permutation-server/web/frontier/realworld.mjs';
 import { renderNations, guestJoin } from '../../permutation-server/web/frontier/screens/join.mjs';
 import { render as titleRender } from '../../permutation-server/web/frontier/intro/title.mjs';
-import { setLang } from '../../permutation-server/web/lang.mjs';
+import { L, setLang } from '../../permutation-server/web/lang.mjs';
+import { scanForbidden } from '../../scripts/ci/first5-audit-lib.mjs';
+import '../../permutation-server/web/frontier/devnetnotice.mjs';   // (the live page's own part: it brings the English of who comes back without their key app)
 import EN from '../../permutation-server/web/lang/en-frontier-play.mjs';
 
 const web = f => readFileSync(new URL(`../../permutation-server/web/${f}`, import.meta.url), 'utf8');
@@ -130,6 +132,96 @@ test('the nation screen: everyone else sees what they saw before (no arrival, a 
   assert.match(withWallet, /data-act="home-confirm"/);
   const demo = String(renderNations({ ...base, wallet: { address: 'w' }, sample: { demo: { save: { on: true } } }, arrival: { from: 'demo', nation: 1 }, joinDraft: { faction: 1 } }));
   assert.doesNotMatch(demo, /data-guest-entry/);
+});
+
+// (launch-lane7, 2026-12-30) A key app that cannot be used on this world (`why`, web/wallet.mjs unsupported: another network, no such signature) was counted
+// like one that can: who had no other was asked to choose a key, saw theirs greyed out, and could not begin at all, where a visitor without any app can.
+test('key apps that cannot be used here, and no other: the visitor begins as one without any, and still reads which were found and why not', () => {
+  const off = [{ name: 'MetaMask', why: 'other network' }, { name: 'Suiet', why: 'no signature' }, { name: '<b>Rabby', why: 'other network' }], good = { name: 'Phantom', why: null }, own = { name: RW.BROWSER_KEY_NAME, why: null };
+  assert.deepEqual([off, [own, ...off], [...off, good], [own, good, ...off], []].map(RW.keyAppCount), [0, 0, 1, 1, 0]);
+  const pays = { ...base, devnetPlay: { sponsoredJoin: true, sponsoredVillage: true }, sponsor: { open: true, left: null, code: null }, joinDraft: { faction: 2 } }, draw = o => String(renderNations({ ...pays, ...o }));
+  const starts = page => page.match(/<button[^>]*data-act="guest-join"[^>]*>/g) ?? [], LINE = /<p class="nc-early nc-guest-off">([^<]*)<\/p>/g, lines = page => [...page.matchAll(LINE)].map(m => m[1]);
+  const keys = page => [...page.matchAll(/data-act="connect" data-i="(\d)" (disabled)?>([^<]*)<\/button>(?: <span class="muted">([^<]*)<)?/g)].map(m => m.slice(1, 5).map(x => x ?? '').join('|')), KEYS = ['0|disabled|MetaMask|other network', '1|disabled|Suiet|no signature', '2|disabled|&lt;b&gt;Rabby|other network'];
+  for (const l of ['ja', 'en']) {
+    setLang(l);
+    // one line for each reason, with the names of all it is true of
+    const LINES = l === 'en' ? ['MetaMask, &lt;b&gt;Rabby cannot be used: other network', 'Suiet cannot be used: no signature'] : ['MetaMask・&lt;b&gt;Rabbyは使えません：other network', 'Suietは使えません：no signature'];
+    const page = draw({ walletList: off });
+    assert.equal(starts(page).length, 1, l); assert.doesNotMatch(starts(page)[0], /disabled/, `${l}: the start can be pressed`);
+    assert.deepEqual([lines(page), keys(page)], [LINES, []], l);
+    // else it is the card of a visitor without any app, and those lines come after the start and all that is said of it
+    assert.equal(page.replace(LINE, ''), draw({ walletList: [] }), `${l}: the same card`);
+    assert.doesNotMatch(page.slice(page.search(LINE)).replace(LINE, '').split('</div>')[0], /\S/, `${l}: last`);
+    assert.deepEqual(lines(draw({ walletList: [own, ...off] })), LINES, `${l}: this browser's own key is no key app: not named`);
+    // before the gateway has said whether it pays: the waiting line, as for one without any app, and the same lines
+    const wait = draw({ walletList: off, devnetPlay: undefined, devnetPlayPending: true, sponsor: undefined }), plain = draw({ walletList: [], devnetPlay: undefined, devnetPlayPending: true, sponsor: undefined });
+    assert.deepEqual([lines(wait), keys(wait), starts(wait).length], [LINES, [], 0], l); assert.match(wait, /<div class="nc-guest" data-guest-entry="pending"><p class="nc-early" role="status">/); assert.match(plain, /<p class="nc-early" role="status" data-guest-entry="pending">/);
+    // one that can be used is enough: the choice among all of them, as before
+    const some = draw({ walletList: [...off, good] });
+    assert.doesNotMatch(some, /data-guest-entry|nc-guest-off/); assert.deepEqual(keys(some), [...KEYS, '3||Phantom|'], l);
+    // a world that does not pay starts nobody without a key: as before
+    const unpaid = draw({ walletList: off, devnetPlay: null, sponsor: undefined });
+    assert.doesNotMatch(unpaid, /data-guest-entry|nc-guest-off/); assert.deepEqual(keys(unpaid), KEYS, l);
+    // from the demo no key app is named before the guest asks (r0ze 2026-12-07, Q2 a), also not one that cannot be used; asked, it says why: as before
+    const demo = { walletList: off, arrival: { from: 'demo', nation: 2, lang: l } }, first = draw(demo), asked = draw({ ...demo, guestWallet: true });
+    assert.deepEqual([starts(first).length, /MetaMask|Suiet|Rabby/.test(first), /data-act="guest-wallet"/.test(first)], [1, false, true], l);
+    assert.deepEqual([starts(asked).length, lines(asked), keys(asked), /data-act="guest-wallet"/.test(asked)], [1, [], KEYS, false], l);
+  }
+  setLang('ja');
+});
+
+// (launch-lane7, 2026-12-30) Who used a key app of their own here and comes back while it cannot be used got that newcomer's start: one press gave one person two villages, and no key led back to the first.
+// (From the page's start on, with stand-in apps: web-frontier-come-back.test.mjs. In a browser: screens/w4-sideways.screen.mjs.)
+const NET = 'このネットワーク（solana:devnet）に対応していません', NOPAGE = 'このページからは使えません';
+test('who used a key app here before and comes back without it: read from the name this browser keeps; never for one of the page\'s own keys, nor while another app can be used', () => {
+  const app = (name, why = null) => ({ name, why }), own = app(RW.BROWSER_KEY_NAME), mm = app('MetaMask', NET), read = (list, last = 'Phantom') => RW.appBefore(list, last);
+  for (const [list, why] of [[[], 'gone'], [[mm], 'gone'], [[own], 'gone'], [[own, mm], 'gone'], [[app('Phantom', NET)], 'net'], [[mm, own, app('Phantom', NET)], 'net'], [[app('Phantom', '取引の署名に対応していません')], 'no'], [[app('Phantom', NOPAGE)], 'no'],
+    [[app('Phantom', NOPAGE), app('Phantom', NET)], 'net'], [[app('Phantom', NET), app('Phantom', NOPAGE)], 'net']]) assert.deepEqual(read(list), { name: 'Phantom', why }, JSON.stringify(list));   // (the last two: an app that is there twice, once for another chain)
+  // the app itself, or another that can be used: the choice among them, as before; no list yet: nothing is said yet
+  for (const list of [[app('Phantom')], [mm, app('Phantom')], [app('Solflare')], [app('Phantom', NET), app('Solflare')], [app('Phantom', NOPAGE), app('Phantom')], null, undefined]) assert.equal(read(list), null, JSON.stringify(list));
+  for (const last of [null, undefined, '']) assert.equal(RW.appBefore([mm], last), null, 'nobody was here');
+  // every name the page gives a key of its own, wherever one is defined
+  const files = readdirSync(new URL('../../permutation-server/web/', import.meta.url), { recursive: true }).filter(f => f.endsWith('.mjs')), names = files.flatMap(f => [...web(f).matchAll(/export const \w+_(?:WALLET|KEY)_NAME = (['`])(.+?)\1/g)].map(m => m[2].replace('${EPHEMERAL_WALLET_NAME}', 'Local Play Wallet (memory only)')));
+  assert.deepEqual(names.sort(), ['Dev Wallet (localnet)', 'Local Play TEST Wallet (kept in this browser)', 'Local Play Wallet (memory only)', 'Local Play Wallet (memory only) — co-op records only', RW.BROWSER_KEY_NAME]);
+  for (const last of names) for (const list of [[], [mm]]) assert.equal(RW.appBefore(list, last), null, last);
+});
+test('that person is no newcomer, from the demo either, where one can start without an app or nobody knows yet; elsewhere as before', () => {
+  const before = { name: 'Phantom', why: 'net' }, arrival = { from: 'demo', nation: 3, lang: 'ja' }, pays = { sponsored: true, wallets: 0, before }, back = { show: false, back: before };
+  for (const o of [pays, { ...pays, sponsor: { open: true } }, { ...pays, sponsor: { open: false, code: 'SponsorCapReached' } }, { ...pays, arrival }, { ...pays, sponsored: false, pending: true }, { ...pays, sponsored: false, pending: true, arrival }]) assert.deepEqual(RW.guestEntry(o), back, JSON.stringify(o));
+  for (const o of [{ sponsored: false }, { wallet: { address: 'w' } }, { joined: true }, { mode: 'spectate' }, { localPlay: {} }, { sample: {} }]) assert.deepEqual(RW.guestEntry({ ...pays, ...o }), { show: false }, JSON.stringify(o));
+  assert.deepEqual(RW.guestEntry({ ...pays, sponsored: false, arrival }), RW.guestEntry({ arrival, wallets: 0 }), 'from the demo to a world that does not pay');
+  for (const o of [{}, { arrival }, { sponsor: { open: true } }]) assert.deepEqual(RW.guestEntry({ ...pays, ...o, before: null }), RW.guestEntry({ sponsored: true, wallets: 0, ...o }), 'everybody else');
+});
+test('their card: which app it is and what to do, "Reload" first and "Begin anew without it" under it, no start; the nations stay; without a word a visitor may not read', () => {
+  const app = '<i>Phantom', kept = '&lt;i&gt;Phantom', mm = { name: 'MetaMask', why: NET }, pays = { ...base, devnetPlay: { sponsoredJoin: true, sponsoredVillage: true }, sponsor: { open: true, left: null, code: null }, joinDraft: { faction: 2 } }, draw = o => String(renderNations({ ...pays, ...o }));
+  const text = s => s.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim(), card = page => page.slice(page.indexOf('<div class="nation-confirm')), says = page => [.../<div class="nc-text" role="status">([\s\S]*?)<\/div>/.exec(page)[1].matchAll(/<(strong|span) class="(nc-[a-z]+)">([\s\S]*?)<\/\1>/g)].map(m => `${m[2]}|${text(m[3])}`);
+  const keys = page => [...card(page).matchAll(/<button type="button" class="([^"]*)" data-act="([^"]*)"([^>]*)>([\s\S]*?)<\/button>/g)].filter(m => /^(?:reload|guest-|connect)/.test(m[2])).map(m => `${m[1]}|${m[2]}|${text(m[4])}${m[3].trim() && `|${m[3].trim()}`}`), off = page => [...page.matchAll(/<p class="nc-early nc-guest-off">([^<]*)<\/p>/g)].map(m => m[1]);
+  for (const l of ['ja', 'en']) {
+    setLang(l); const en = l === 'en', RELOAD = `btn primary nc-btn|reload|${en ? 'Reload' : '読み込み直す'}`, ANEW = `btn small nc-guest-alt|guest-anew|${en ? `Begin anew without ${kept}` : `${kept} を使わずに新しく始める`}`;
+    const OPEN = en ? `Open ${kept}, then reload the page.` : `${kept} を開いてから、ページを読み込み直してください。`, FIRST = { gone: en ? `You used ${kept} here before. It is not found now.` : `前に使っていた ${kept} が、いまは見つかりません。`, net: en ? `You used ${kept} here before. It is not on devnet now.` : `前に使っていた ${kept} が、いまは devnet になっていません。`,
+      no: en ? `You used ${kept} here before. It cannot be used from this page now.` : `前に使っていた ${kept} が、いまはこのページから使えません。` }, THEN = { gone: OPEN, no: OPEN, net: en ? 'Switch it to devnet, then reload the page.' : 'devnet に切り替えてから、ページを読み込み直してください。' };
+    const OFF = name => (en ? `${name} cannot be used: ${NET}` : `${name}は使えません：${NET}`);
+    for (const [why, list, want] of [['gone', [], []], ['gone', [mm], [OFF('MetaMask')]], ['net', [{ name: app, why: NET }], []], ['net', [mm, { name: app, why: NET }, { name: app, why: NOPAGE }], [OFF('MetaMask')]], ['no', [{ name: app, why: 'x' }], [en ? `${kept} cannot be used: x` : `${kept}は使えません：x`]]]) {
+      const page = draw({ walletList: list, appBefore: { name: app, why } }), at = `${l} ${why} ${list.length}`;
+      assert.deepEqual([says(page), keys(page), off(page)], [[`nc-name|${FIRST[why]}`, `nc-pitch|${THEN[why]}`], [RELOAD, ANEW], want], at); assert.doesNotMatch(page, /guest-join|guest-wallet|nc-guest-hi|join-go/, at);
+      assert.deepEqual(scanForbidden([{ text: text(page) }]).map(h => h.match), [], at); assert.equal((page.match(/class="banner-pick/g) ?? []).length, (draw({ walletList: [] }).match(/class="banner-pick/g) ?? []).length, `${at}: the nations`);
+    }
+    // where an app keeps its network, when the page knows it (web/wallet.mjs DEVNET_HINTS): under the two sentences
+    assert.deepEqual(says(draw({ walletList: [], appBefore: { name: app, why: 'net', how: () => 'its settings' } })), [`nc-name|${FIRST.net}`, `nc-pitch|${THEN.net}`, 'nc-title|its settings']);
+    // until the gateway has said whether one can begin here without an app: the waiting line in the second key's place; and no nation chosen, or a full day: the same sentence
+    const wait = draw({ walletList: [], devnetPlay: undefined, devnetPlayPending: true, sponsor: undefined, appBefore: { name: app, why: 'gone' } }); assert.deepEqual([says(wait)[0], keys(wait)], [`nc-name|${FIRST.gone}`, [RELOAD]]); assert.match(card(wait), en ? /<p class="nc-early" role="status">Preparing to join…<\/p>/ : /<p class="nc-early" role="status">参加の準備をしています…<\/p>/);
+    for (const o of [{ joinDraft: {} }, { sponsor: { open: false, left: null, code: 'SponsorCapReached' } }, { arrival: { from: 'demo', nation: 2, lang: l } }]) { const page = draw({ walletList: [], appBefore: { name: app, why: 'gone' }, ...o }); assert.deepEqual([says(page)[0], keys(page)], [`nc-name|${FIRST.gone}`, [RELOAD, ANEW]], JSON.stringify(o)); }
+    // a world that starts nobody without an app: the choice of a key, as before; and "begin anew" (controller.mjs takes `appBefore` away): the newcomer's card, letter for letter
+    const unpaid = { walletList: [mm], devnetPlay: null, sponsor: undefined }; assert.equal(draw({ ...unpaid, appBefore: { name: app, why: 'gone' } }), draw(unpaid)); assert.match(draw(unpaid), /data-act="connect" data-i="0" disabled/);
+    assert.match(draw({ walletList: [mm], appBefore: null }), /data-act="guest-join"/); assert.equal(draw({ walletList: [mm], appBefore: null }), draw({ walletList: [mm] }));
+  }
+  setLang('ja');
+});
+test('an app that cannot be used from this page is said to be so once', () => {
+  const pays = { ...base, devnetPlay: { sponsoredJoin: true, sponsoredVillage: true }, sponsor: { open: true, left: null, code: null }, joinDraft: { faction: 2 } }, line = why => /<p class="nc-early nc-guest-off">([^<]*)<\/p>/.exec(String(renderNations({ ...pays, walletList: [{ name: 'Keyring', why }, { name: 'Suiet', why }] })))[1];
+  setLang('ja'); assert.equal(line(NOPAGE), 'Keyring・Suietは、このページからは使えません');
+  setLang('en'); assert.equal(line(L`このページからは使えません`), 'Keyring, Suiet cannot be used from this page');
+  setLang('ja'); assert.match(web('wallet.mjs'), new RegExp(`return L\`${NOPAGE}\`;`), 'the reason, as web/wallet.mjs `unsupported` gives it'); assert.match(web('wallet.mjs'), /return L`このネットワーク（\$\{chain\}）に対応していません`;/);
 });
 
 test('guestJoin: open (once wired) enables "Join <nation>"; a nation not the demo\'s, or none, changes the welcome; the cap says come back tomorrow', () => {
