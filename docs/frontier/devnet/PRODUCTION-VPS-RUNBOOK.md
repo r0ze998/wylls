@@ -220,16 +220,20 @@ needs W+X pages), S7 (LimitNOFILE / MemoryMax / TasksMax), S8 (no inline secret,
 `--rpc ${WYLLS_RPC_…}` or `--rpc env:WYLLS_RPC_…` names exactly one `--cluster devnet`, the genesis-hash guard of §13), S13 (no
 `StandardOutput=append:…`: systemd opens such a file as root, before it has made `StateDirectory=`).
 
-Before the first start of `wylls-mcp-public` (D-verify-pr809-11): its unit's `--check` refuses without the key file,
-and `StateDirectory=` does not exist yet — create it once: `install -d -o wylls-mcp -g wylls -m 0700 /var/lib/wylls/mcp`,
-then write `keys.json` there (0600, owner `wylls-mcp`; `workstreams/03-composability/mcp/DEVNET-RUNBOOK.md`).
+`wylls-mcp-public` needs its key file before its first start (D-verify-pr809-11): the unit's `--check` refuses without it,
+and `StateDirectory=` does not exist yet. `world-move.mjs cutover state` makes both: `/var/lib/wylls/mcp` (0700) and
+`keys.json` in it (0600), owner `wylls-mcp`, with the old machine's keys, or with none when none came along
+(`workstreams/03-composability/mcp/DEVNET-RUNBOOK.md`).
 
 Start order: `herald → keeper → world-goals → gateway → mcp-public → ai-supervisor → tunnel → status.timer → backup.timer`
-(`systemctl enable --now …`; `backup.timer` comes with #1019, before that there is none to start). The tunnel after every
-server: nothing is public until every check below passes.
+(`systemctl enable --now …`). The tunnel after every server: nothing is public until every check below passes.
+`world-move.mjs` keeps this order: `cutover readers` starts the herald, `cutover writers` the keeper and all up to the
+supervisor, `cutover public` the rest, with nginx before the tunnel. Up to the supervisor each has to answer before the
+next one starts, and the tunnel has to be connected before the watch begins.
 
-Checks before the tunnel (the ports of the generic env set, World 3's; **with the World 4 set use 41240, 41250 and
-41233**): `curl -s http://127.0.0.1:41140/h/season` names the expected program/world;
+Checks before the tunnel. `cutover writers` asks the first three by itself and stops at a wrong answer; the smoke test is
+yours. (The ports are those of the generic env set, World 3's; **with the World 4 set use 41240, 41250 and
+41233**.) `curl -s http://127.0.0.1:41140/h/season` names the expected program/world;
 `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:41150/v1/status` = 401 (keeper up, token required);
 `curl -s http://127.0.0.1:41133/f/goals/state` (gateway serves the judge's answer); the MCP smoke
 (`workstreams/03-composability/mcp/e2e/devnet-smoke.mjs`, 17 checks) against loopback.
@@ -334,9 +338,9 @@ some of them were not encrypted.
 ## 11. First cut-over from the Mac (when r0ze says go)
 
 **The steps are in [`scripts/devnet/production/bootstrap/README.md`](../../../scripts/devnet/production/bootstrap/README.md), "Every step a person must
-do", and nowhere else**: `state-backup.mjs` takes the last copy, `world-move.mjs` puts it on the server and starts one service after the other,
-and the same text says how to go back. Copying seeds and journals by hand is no longer the way: nothing checks then that the parts belong
-together, that the copy is the newest one, and that the server knows the whole world.
+do", and nowhere else**: `harden.sh` and `install.sh` make the server ready (§6), `state-backup.mjs` takes the last copy, `world-move.mjs` puts it
+on the server and starts one service after the other, and the same text says how to go back. Copying seeds and journals by hand is no longer the
+way: nothing checks then that the parts belong together, that the copy is the newest one, and that the server knows the whole world.
 
 **Never run two keepers (or two gateways) with the same seed.** The keeper's journal lock is a local file and cannot
 see the other host; both would sign the same duties from the same payers.
