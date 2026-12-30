@@ -344,7 +344,8 @@ export function nextSteps(g, page = {}) {
   if (!passed && page.guide && page.guide.act) {
     const act = OPENERS.includes(page.guide.act) ? page.guide.act : 'guide-open';
     const lead = page.guide.short ?? '';
-    add('guide', { id: `guide:${page.guide.act}:${lead}`, label: { en: lead, ja: lead }, target: { card: 'guide' }, open: { do: 'act', act, data: act === page.guide.act ? { ...(page.guide.data ?? {}) } : {} } });
+    // (`late`: "Check the army" while the world says that an army can march. The page's line has not caught up with the turn yet: 0.1 to 0.2 s at the start of each, up to 3 s with a processor six times slower. nextevent.mjs waits for it)
+    add('guide', { id: `guide:${page.guide.act}:${lead}`, ...(a && asks === 'march' && page.guide.act === 'tab' ? { late: true } : {}), label: { en: lead, ja: lead }, target: { card: 'guide' }, open: { do: 'act', act, data: act === page.guide.act ? { ...(page.guide.data ?? {}) } : {} } });
   }
   for (const grp of ['village', 'march', 'todo']) {
     const xs = items.filter(y => ITEM_GROUP[y.kind] === grp);

@@ -20,7 +20,7 @@ import { oneMatch } from '../../scripts/playtest/lib/styles.mjs';
 import { createClock, createRecorder, readSave, replay } from '../demo/src/save.mjs';
 import { warHash, warRecord } from '../demo/src/warhash.mjs';
 import { ON_STEP, OPEN_DO, buttonHtml, nextSteps, startNextButton } from '../demo/src/nextbtn.mjs';
-import { EVENT_TEXT, MOST_TURNS, WHY, aheadOf, begun, createHush, createRun, lookOf, mayGoOn, mayRun, restOf, sayWhy, skipPlace, whyStop } from '../demo/src/nextevent.mjs';
+import { EVENT_TEXT, MOST_TURNS, READ_MS, WHY, aheadOf, begun, createHush, createRun, lookOf, mayGoOn, mayRun, restOf, sayWhy, skipPlace, whyStop } from '../demo/src/nextevent.mjs';
 
 const X = { GP, PE, pactworld, mapchanges }, T0 = 1_000_000, TURN = 12_000;
 const text = x => JSON.stringify(x, (k, v) => (typeof v === 'bigint' ? `${v}n` : v));
@@ -175,13 +175,48 @@ test('it stops on the turn that brings something, and counts down on the way: th
   assert.deepEqual(p.log.drawn.filter(y => y[0]).map(y => y[1]), [6, 5, 4]);
   const q = page({ list: t => [t < 12 ? { id: 'wait:march', kind: 'watch', turns: 12 - t } : { id: 'item:idle', kind: 'march' }] }), y = await q.run.go();
   assert.deepEqual([kinds(y), y.turns], [['step'], 2]);
-  assert.deepEqual(q.log.drawn.filter(z => z[0]).map(z => z[1]), [2, 1]);
+  assert.deepEqual(q.log.drawn.filter(z => z[0]).map(z => z[1]), [2, 1, 1], 'the number does not go up again while the new suggestion is made sure of');
   assert.deepEqual(kinds(await page({ news: { 11: 'result' } }).run.go()), ['result']);
+  // (begun past a suggestion left alone; from the second turn on the button names a wait of two turns: so many it is then)
+  const compose = { id: 'guide:compose', kind: 'guide' }, r = page({ list: t => [t < 12 ? compose : t < 14 ? { id: 'wait:march', kind: 'watch', turns: 14 - t } : { id: 'item:idle', kind: 'march' }] }), z = await r.run.go();
+  assert.deepEqual([kinds(z), z.turns], [['step'], 4]); assert.deepEqual(r.log.drawn.filter(y => y[0]).map(y => y[1]), [6, 5, 2, 1, 1]);
 });
 
 test('what the page draws a little later than it reads still stops it on the same turn', async () => {
   const p = page({ list: (t, ms) => [t === 12 && ms > 800 ? { id: 'path:science:sci', kind: 'path' } : { id: 'wait:march', kind: 'watch' }] }), x = await p.run.go();
   assert.deepEqual([kinds(x), x.turns], [['step'], 2]);
+});
+
+test('another suggestion that is first for a moment only, while the page has read some of the turn and not yet the rest, does not stop it; one that stands does, on that turn', async () => {
+  // (found by the verifier, 2026-12-30: an army at home, "Choose where to go" left alone. At the start of every turn the guide said "Check the army" for 0.1 to 0.2 s, and each run ended after one turn for "something to do")
+  const compose = { id: 'guide:compose', kind: 'guide' }, tab = { id: 'guide:tab', kind: 'guide', late: true }, build = { id: 'item:build', kind: 'village' };
+  for (const [when, flash, after = 0] of [['as the turn is read', ms => (ms < 160 ? tab : null)], ['any other one', ms => (ms < 160 ? build : null)], ['just as the page is looked at again', ms => (ms >= 1_000 && ms < 1_250 ? build : null)],
+    ['one, then another', ms => (ms < 160 ? tab : ms >= 1_000 && ms < 1_250 ? build : null)], ['on a page that is slow to read', ms => (ms < 2_700 ? tab : null), 900], ['… any other one there', ms => (ms < 1_300 ? build : null), 1_200]]) {
+    const p = page({ list: (turn, ms) => [(turn > 10 && flash(ms)) || compose], reads: (turn, ms) => ms >= after }), x = await p.run.go();
+    assert.deepEqual([kinds(x), x.turns], [['most'], MOST_TURNS], when);
+  }
+  // (two that change places at every look, and one of them for a moment as the next turn begins: two looks at ONE turn are asked for)
+  let last = null; const o = page({ list: (turn, ms) => [last = turn === 11 && ms >= 1_000 ? [build, { id: 'item:idle', kind: 'march' }][Math.floor(ms / 250) % 2] : turn === 12 && ms < 160 ? last : compose] }), u = await o.run.go(); assert.deepEqual([kinds(u), u.turns], [['most'], MOST_TURNS]);
+  // (the golden button's run, begun with a wait of three turns: it goes to the end of it, and the number on the button does not jump — a suggestion of that moment has no turns to go)
+  const n = page({ list: (turn, ms) => [turn > 10 && ms < 160 ? tab : turn < 13 ? { id: 'wait:march', kind: 'watch', turns: 13 - turn } : compose] }), seen = []; n.tick = () => { if (n.run.going) seen.push(n.run.left); };
+  const v = await n.run.go(); assert.deepEqual([kinds(v), v.turns], [['step'], 3]); assert.deepEqual(seen, [...seen].sort((a, b) => b - a), 'never up'); assert.deepEqual([n.log.drawn[0][1], ...new Set(seen)], [3, 2, 1]);
+  // (the same flicker, and on the third turn a building can be ordered: that stands)
+  const q = page({ list: (turn, ms) => [turn > 10 && ms < 160 ? tab : turn >= 13 ? build : compose] }), y = await q.run.go(); assert.deepEqual([kinds(y), y.turns], [['step'], 3]);
+  // ("Check the army" is waited out — but one that stands is the page's own word in the end; and a press ends the waiting at once)
+  const l = page({ list: turn => [turn >= 12 ? tab : compose] }), s = await l.run.go(); assert.deepEqual([kinds(s), s.turns], [['step'], 2]); assert.ok(l.t() > READ_MS && l.t() < READ_MS + 2_000, `${l.t()} ms`);
+  for (const how of ['stop', 'back']) { let back = false; const h = page({ list: turn => [turn >= 11 ? tab : compose], hidden: () => back }); h.tick = t => { if (t >= 2_000) { if (how === 'stop') h.run.stop(); else back = true; } }; const r = await h.run.go(); assert.deepEqual([kinds(r), r.turns], [[], 1], how); assert.ok(h.t() < 2_100, `${how}: ${h.t()} ms`); }
+  // (all else is news at the first look)
+  const z = page({ news: { 11: 'castle' }, list: (turn, ms) => [turn > 10 && ms < 160 ? tab : compose] }), w = await z.run.go(); assert.deepEqual([kinds(w), w.turns], [['changed'], 1]); assert.ok(z.t() < 300, `${z.t()} ms`);
+});
+
+test('the list says which line of the page has not caught up: "Check the army" while the world says that an army can march, and no other', () => {
+  const g = { posted: 95, turn: 100, player: 2, castles: [], war: { T: 5, rules: {} } }, host = ok => ({ ok, turns: ok ? 0 : 4, why: ok ? null : 'stamina' });
+  const advice = ok => ({ turn: 100, left: 50, builds: [], queue: { free: false, turns: 5 }, train: { ok: false, n: 0, turns: 7, why: 'stores', res: 3 }, muster: { ok: false, n: 0, unit: 0 }, march: { host: '7', hosts: 1, ...host(ok) }, hosts: { 7: host(ok) } });
+  const first = (act, data, a) => { const s = nextSteps(g, { joined: true, items: [], paths: [], guess: null, secsLeft: 7, name: String, guide: { act, data, short: 'x' }, advice: a })[0]; return [s.id.split(':').slice(0, 2).join(':'), s.late]; }, hosts = { tab: 'hosts' };
+  assert.deepEqual(first('tab', hosts, advice(true)), ['guide:tab', true]);
+  assert.deepEqual(first('tab', hosts, advice(false)), ['wait:march', undefined], 'no army can march: the wait is said, not the line');
+  assert.deepEqual(first('tab', hosts, null), ['guide:tab', undefined], 'a world without advice');
+  assert.deepEqual(first('compose', { host: '7' }, advice(true)), ['guide:compose', undefined]); assert.deepEqual(first('tab', { tab: 'holding' }, advice(true)), ['guide:tab', undefined]);
 });
 
 test('a press stops it on the turn it has reached, and nothing is said of it; so does a page that goes to the back', async () => {
@@ -256,13 +291,13 @@ test('begun there, past suggestions the player leaves alone: they stop nothing, 
 });
 
 /**
- * startNextButton on a stand-in page of a phone's size, with a real world just begun (nation 2). `at`: what the page shows — `says` its own suggestion, `over` what
+ * startNextButton on a stand-in page of a phone's size, with a real world just begun (nation 2). `at`: what the page shows — `says` its own suggestion (or a function that gives it), `over` what
  * lies over the map at the "»", `card` a card over the golden button, `room`, `result` the result's screen, `dial` the turn dial. `down(on)`: a finger on it; `press(on)`: down, and the click once a run it stopped is
  * over; `turns(n)`, `rest()`: until so many turns have passed, until no run is on. The page's time is made up: nothing is waited for.
  */
 async function onPage() {
   let wall = 5_000_000, time = 5_000_000, begun = null;
-  const live = await fresh(7300, () => wall), at = { says: 'Open the build list', over: null, card: false, room: null, result: false, dial: true }, byId = new Map(), down = [], every = [], had = {};
+  const live = await fresh(7300, () => wall), at = { says: 'Open the build list', over: null, card: false, room: null, result: false, dial: true }, says = () => (typeof at.says === 'function' ? at.says() : at.says), byId = new Map(), down = [], every = [], had = {};
   live.seen(); wall += 4_000; live.clock(); assert.ok(live.testPlay.join(2, GP.PAGE_HOMES[2]).ok); live.orders.push({ name: 'Build', ok: true, turn: 0 });   // (the player's first order, as the world's log has it)
   const FS = { citizen: { faction: 2 }, holdings: [{ p: 0, q: 0, tile: 1 }], marches: [], activeHolding: 0, compose: null, chain: { seen: () => live.turn() * 600 + 1 }, clock: { genesisTs: 0 } };
   const make = (own = {}) => { const heard = {}, e = { hidden: false, style: {}, dataset: {}, title: '', innerHTML: '', textContent: '', offsetWidth: 44, offsetHeight: 44, offsetLeft: 0, offsetParent: null, classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
@@ -271,7 +306,7 @@ async function onPage() {
     click: () => { if (e.dataset.act === 'state-reread') FS.holdings = [...FS.holdings]; else for (const f of heard.click ?? []) f({ target: e, isTrusted: true, preventDefault() {}, stopPropagation() {} }); }, ...own }; return e; };
   const parts = { '#bell-pill': make({ offsetWidth: 90, offsetLeft: 189 }), '#topbar .strip-r': make({ getBoundingClientRect: () => ({ left: 283, right: 384, top: 6, bottom: 50, width: 101, height: 44 }) }) };
   const doc = { hidden: false, hasFocus: () => true, head: make(), body: make(), createElement: () => make(), getElementById: () => null, querySelectorAll: () => [], addEventListener: (k, f) => { if (k === 'pointerdown') down.push(f); },
-    querySelector: s => (s === '#bell-pill' && !at.dial ? null : parts[s]) ?? (s === '#demo-result' && at.result ? make() : null) ?? (s === '#attn-pill' && at.says ? make({ dataset: { key: at.says, next: 'guide', act: 'ob-go' }, querySelector: () => ({ textContent: at.says }) }) : null),
+    querySelector: s => (s === '#bell-pill' && !at.dial ? null : parts[s]) ?? (s === '#demo-result' && at.result ? make() : null) ?? (s === '#attn-pill' && says() ? make({ dataset: { key: says(), next: 'guide', act: 'ob-go' }, querySelector: () => ({ textContent: says() }) }) : null),
     elementFromPoint: () => (at.card ? { closest: s => (s === '#hand-pop' ? {} : null) } : null), elementsFromPoint: () => [byId.get('nb-skip'), ...(at.over ?? []), { id: 'frontier-map' }],
     defaultView: { innerWidth: 390, innerHeight: 844, addEventListener() {}, getComputedStyle: () => ({ translate: 'none' }) } };
   const put = (k, v) => { had[k] = globalThis[k]; globalThis[k] = v; }, now = Date.now;
@@ -322,6 +357,16 @@ test('in the page: a press begins it, the next one ends it on the turn it has re
     p.at.card = true; await p.rest(); await p.look();
     assert.equal(p.golden().hidden, true); assert.equal(p.said().textContent, '6ターン後：大きな出来事はありません'); assert.equal(p.said().style.maxWidth, '200px'); assert.equal(p.T(), 9);
     assert.equal(live.orders.length, orders, 'no order was given');
+  } finally { p.done(); }
+});
+
+test('in the page: the "»" goes on past a suggestion left alone also while the page\'s own line flickers at every turn', async () => {
+  const p = await onPage(); let turn = null, since = 0;
+  try {
+    p.at.says = () => { const t = p.live.turn(); if (t !== turn) { turn = t; since = Date.now(); } return p.T() > 0 && Date.now() - since < 160 ? 'Check the army' : 'Choose where to go'; };
+    await p.look(); assert.match(p.golden().innerHTML, /Choose where to go/);
+    assert.equal(await p.press(p.skip()), true); assert.equal(await p.rest(), MOST_TURNS); await p.look();
+    assert.equal(p.said().textContent, '6ターン後：大きな出来事はありません'); assert.match(p.golden().innerHTML, /Choose where to go/);
   } finally { p.done(); }
 });
 

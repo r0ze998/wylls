@@ -31,6 +31,11 @@ export const LANDS_AT = 170;
 export const BEAT_MS = 1_100;
 /** The page is waited for this long to have read a turn before the next one; later than that the run ends where it is. */
 export const READ_MS = 6_000;
+/**
+ * What the button itself says is news only if it says so at two looks, this many ms apart at the least: as a turn begins the page reads the turn, then the village,
+ * then the provinces, and in between its first suggestion can be another one (nextbtn.mjs `late`: "Check the army", for an army that stood ready all the while).
+ */
+export const SURE_MS = 250;
 /** An order on its way holds the clock: the next turn is asked for again and again for this long. */
 export const HELD_MS = 2_000;
 /** The line beside the button that says why it stopped stands this long (ms). */
@@ -194,14 +199,14 @@ export function createHush(audio = () => globalThis.__fxAudio) {
  */
 export function createRun({ demo, world, steps, poll, wake = () => {}, hold = () => null, seen = () => true, changed = () => {}, hidden = () => false, sleep = ms => new Promise(r => setTimeout(r, ms)), now = () => Date.now() }) {
   let run = null, said = null;
-  /** The turns to go at the latest: the cap, or the end of the wait the button names, if that comes first. */
-  const left = () => { const most = run.most - run.turns, w = steps()[0]; return Math.max(1, w?.kind === 'watch' && int(w.turns) && w.turns > 0 ? Math.min(most, w.turns) : most); };
+  /** So many turns of the run at the latest: the cap, or the end of the wait the button names, if that comes first. Counted anew at a look that is sure alone: the number on the button does not jump. */
+  const count = () => { const w = steps()[0]; run.end = w?.kind === 'watch' && int(w.turns) && w.turns > 0 ? Math.min(run.most, run.turns + w.turns) : run.most; };
   /** Waits until `ok()`, the run is stopped, or `ms` have passed. → whether it is `ok()`. */
   async function until(ok, ms) { const from = now(); while (!ok()) { if (run.stop || hidden() || now() - from >= ms) return false; await sleep(50); } return true; }
   async function go(past = []) {
     if (run) return null;
     const most = MOST_TURNS, known = new Set([...past, ...steps().map(s => s.id)]);
-    run = { most, turns: 0, stop: false }; said = null;
+    run = { most, turns: 0, stop: false }; said = null; count();
     let why = [];
     changed();
     try {
@@ -212,11 +217,22 @@ export function createRun({ demo, world, steps, poll, wake = () => {}, hold = ()
         //  it has not opened by the turn's end is opened by the world, as for a page in the back: liveworld.mjs npcReveals)
         if (!await until(() => { if (live.turn() === turn) demo().skip(restOf(lookOf(live))); return live.turn() !== turn; }, HELD_MS)) break;
         run.turns++;
+        let stood = null, unsure = false;
         wake();
-        const read = await until(() => seen(live.turn(), held), READ_MS), look = async () => { await poll(); return whyStop(was, lookOf(live), { first: steps()[0] ?? null, known }); };
+        const read = await until(() => seen(live.turn(), held), READ_MS), look = async () => {
+          await poll();
+          const first = steps()[0] ?? null, all = whyStop(was, lookOf(live), { first, known }), stands = first?.id === stood && !(first.late && now() - from < READ_MS);
+          stood = first?.id ?? null; unsure = !stands && all.some(x => x.kind === 'step');
+          if (!unsure) { count(); return all; }
+          return all.filter(x => x.kind !== 'step');
+        };
         why = await look();
-        // (what the page draws later than it reads — the goal card's own buttons — is asked for once more before the next turn)
-        if (!why.length && !run.stop) { changed(); await until(() => now() - from >= BEAT_MS, BEAT_MS); why = await look(); }
+        // (what the page draws later than it reads — the goal card's own buttons — is asked for once more before the next turn; and a suggestion that is new, until it is sure)
+        if (!why.length && !run.stop) {
+          const at = now();
+          changed(); await until(() => now() - from >= BEAT_MS && (!unsure || now() - at >= SURE_MS), BEAT_MS + SURE_MS); why = await look();
+          while (unsure && !why.length && !run.stop && !hidden() && now() - from < READ_MS) { await until(() => false, SURE_MS); why = await look(); }
+        }
         if (why.length || !read) break;
         was = lookOf(live);
       }
@@ -228,5 +244,5 @@ export function createRun({ demo, world, steps, poll, wake = () => {}, hold = ()
     }
     return said;
   }
-  return { go, stop() { if (run) run.stop = true; return !!run; }, forget() { said = null; }, get going() { return !!run; }, get left() { return run ? left() : 0; }, get said() { return said; } };
+  return { go, stop() { if (run) run.stop = true; return !!run; }, forget() { said = null; }, get going() { return !!run; }, get left() { return run ? Math.max(1, run.end - run.turns) : 0; }, get said() { return said; } };
 }
