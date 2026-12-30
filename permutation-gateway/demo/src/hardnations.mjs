@@ -23,7 +23,7 @@ const any = attr => `:is(${HARD.map(n => `[${attr}="${n}"]`).join(',')})`;
 const FLAG = any('data-f'), LI = `#panel .banners>li:has(>${FLAG})`, ON_FLAG = `${LI}::after`, IN_CARD = `#panel .nc-item${any('data-n')} .nc-name::after`;
 const CINDER = `#panel .nc-item[data-n="2"]`; // its doctrine takes two lines on a phone: the card is full
 const lifted = (state, up) => `#panel .banners>li:has(>${FLAG}${state})::after{transform:translateY(${up}px)}`;
-const words = l => `--hard:"${TEXT[l].full}";--hard-small:"${TEXT[l].small}"`;
+const words = l => `--hard:"${TEXT[l].full}";--hard-small:"${TEXT[l].small}";--hard-said:"${TEXT[l].full}${l === 'ja' ? '。' : '.'}"`;
 
 /** The style sheet, whole. Every selector of it that draws anything names a nation of HARD. */
 export const CSS = `
@@ -31,8 +31,12 @@ export const CSS = `
 #panel:lang(ja){${words('ja')}}
 /* a note, not a prize: dark, because gold is what the page paints on what it recommends */
 ${ON_FLAG},${IN_CARD}{content:var(--hard);box-sizing:border-box;padding:0 6px;border:1px solid #b9854a;border-radius:4px;background:#1d1109;color:#ffd9a3;font:700 var(--t1)/1.3 var(--ui);letter-spacing:0;white-space:nowrap}
+/* for whoever hears the page: part of the flag's own name, at every width */
+#panel .banners>li>${FLAG} .bn-name::after{content:var(--hard-said);position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* on the flag: at its foot, under the doctrine. It takes no height, lets every press through, and goes up and dims with the flag by the flag's own rules (people/leaders.css .bn-figure does the same) */
-${ON_FLAG}{position:absolute;left:50%;bottom:4px;translate:-50% 0;pointer-events:none;transition:transform var(--out),opacity var(--out)}
+${ON_FLAG}{content:var(--on-flag,var(--hard));position:absolute;left:50%;bottom:4px;translate:-50% 0;pointer-events:none;transition:transform var(--out),opacity var(--out)}
+/* (it stands beside the button and is no part of it: not read there once more, where the browser knows how to say that) */
+@supports (content:"a" / ""){${ON_FLAG}{content:var(--on-flag,var(--hard)) / ""}}
 ${lifted(':is(:hover,:focus-visible)', -5)}
 ${lifted(':active', -2)}
 ${lifted('[aria-pressed="true"]', -10)}
@@ -44,8 +48,8 @@ ${lifted('[aria-pressed="true"]', -10)}
 /* in the card: beside the name */
 ${IN_CARD}{display:inline-block;margin-left:8px;vertical-align:2px}
 @media (max-width:1199px){${ON_FLAG}{font-size:var(--t0)}}
-@media (max-width:999px){${ON_FLAG}{content:var(--hard-small)}}
-@media (min-width:480px) and (max-width:759px){${ON_FLAG}{content:var(--hard)}}
+@media (max-width:999px){#panel .banners{--on-flag:var(--hard-small)}}
+@media (min-width:480px) and (max-width:759px){#panel .banners{--on-flag:var(--hard)}}
 @media (max-width:759px){
 ${ON_FLAG}{bottom:2px;padding:0 3px}
 ${lifted(':is(:hover,:focus-visible)', -2)}
