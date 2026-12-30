@@ -53,7 +53,7 @@ export const EVENT_TEXT = {
     vote: () => 'the exile vote is next turn', voted: x => (x.n ? `${x.n} was exiled` : 'the exile vote is over'),
     offer: x => `an offer from ${x.n}`, answer: x => (x.yes ? `${x.n} agreed` : `${x.n} said no`), ended: x => `your ${x.what === 'truce' ? 'truce' : 'alliance'} with ${x.n} is over`,
     marched: () => 'your march is over', arrived: () => 'your host has arrived', tech: () => 'a technology is known', built: () => 'a building is done', ready: () => 'a host is ready',
-    step: () => 'there is something to do', most: () => 'nothing new',
+    step: () => 'there is something to do', most: () => 'nothing big happened',
   },
   ja: {
     go: '次の出来事まで進む', skip: '早送り', halt: '止める', going: k => `進めています（あと${k}ターン）`, press: '押すと止まります',
@@ -67,7 +67,7 @@ export const EVENT_TEXT = {
     vote: () => '次のターンは追放の投票です', voted: x => (x.n ? `${x.n}が追放されました` : '追放の投票が終わりました'),
     offer: x => `${x.n}から申し出が来ました`, answer: x => (x.yes ? `${x.n}と話がまとまりました` : `${x.n}に断られました`), ended: x => `${x.n}との${x.what === 'truce' ? '停戦' : '同盟'}が終わりました`,
     marched: () => '進軍が終わりました', arrived: () => '軍勢が着きました', tech: () => '技術をひとつ覚えました', built: () => '建設が終わりました', ready: () => '軍勢の用意ができました',
-    step: () => '次にやることができました', most: () => '変わったことはありません',
+    step: () => '次にやることができました', most: () => '大きな出来事はありません',
   },
 };
 const words = l => EVENT_TEXT[l] ?? EVENT_TEXT.en;

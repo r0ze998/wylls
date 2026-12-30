@@ -320,7 +320,7 @@ test('in the page: a press begins it, the next one ends it on the turn it has re
     assert.equal(await p.press(p.skip()), true); await p.turns(1); p.down({}); assert.equal(await p.rest(), 3, 'a press elsewhere'); assert.equal(await p.press(p.skip()), true, 'and the one after it begins again');
     // (behind a card the golden button is gone: the line then stands under the "»")
     p.at.card = true; await p.rest(); await p.look();
-    assert.equal(p.golden().hidden, true); assert.equal(p.said().textContent, '6ターン後：変わったことはありません'); assert.equal(p.said().style.maxWidth, '200px'); assert.equal(p.T(), 9);
+    assert.equal(p.golden().hidden, true); assert.equal(p.said().textContent, '6ターン後：大きな出来事はありません'); assert.equal(p.said().style.maxWidth, '200px'); assert.equal(p.T(), 9);
     assert.equal(live.orders.length, orders, 'no order was given');
   } finally { p.done(); }
 });
