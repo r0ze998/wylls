@@ -31,12 +31,13 @@ there is nothing for you to order, the next-step button (bottom right, gold edge
 under it in small letters what you are waiting for. The small "» Skip" near the turn dial does the same on any other
 turn, once your first order has gone through (it steps aside while you write a march order, or while a notice lies
 there). One press lets the turns pass, about a second each and 6 at the most, and stops by itself as soon as something
-comes up that you should see: a battle, an army marching on your castle or village, an offer, an exile vote on the next
-turn, a building or a march of yours that is done, a new suggestion. A line next to the button says why ("3 turns
-later: an offer from Ember", "6 turns later: nothing big happened"). Press it again, or press anywhere else, and it
-stops on the turn it has reached. **It sends no order**: only the clock goes faster, and every turn is played as if you
-had waited for it. You cannot skip in an online match, in the older demo (`?classic=1`), after the result, or once an
-outside AI has taken a seat in the War ("Open a seat").
+comes up that you should see: a battle, an army marching on your castle or your unexplored marker, an offer, an exile
+vote on the next turn, a building or a march of yours that is done, a new suggestion. A session of the world council,
+or the turn from which castles or the marker count, does not stop it by itself. A line next to the button says why it
+stopped ("3 turns later: an offer from Ember", "6 turns later: stopping here"). Press it again, or press anywhere else,
+and it stops on the turn it has reached. **It sends no order**: only the clock goes faster, and every turn is played as
+if you had waited for it. You cannot skip in an online match, in the older demo (`?classic=1`), after the result, or
+once an outside AI has taken a seat in the War ("Open a seat").
 
 **The War's prize from Wylls** (owner r0ze 2026-12-15; `permutation-gateway/screens/demopot.mjs` `DEMO_PRIZE`): Wylls
 puts up a prize of 100 Demo USDC for each war and the winner receives it; a shared first place (the same turn, or a tie

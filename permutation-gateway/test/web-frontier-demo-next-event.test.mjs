@@ -20,6 +20,7 @@ import { oneMatch } from '../../scripts/playtest/lib/styles.mjs';
 import { createClock, createRecorder, readSave, replay } from '../demo/src/save.mjs';
 import { warHash, warRecord } from '../demo/src/warhash.mjs';
 import { ON_STEP, OPEN_DO, buttonHtml, nextSteps, startNextButton } from '../demo/src/nextbtn.mjs';
+import { goalAlerts } from '../demo/src/goalhud.mjs';
 import { EVENT_TEXT, MOST_TURNS, READ_MS, WHY, aheadOf, begun, createHush, createRun, lookOf, mayGoOn, mayRun, restOf, sayWhy, skipPlace, whyStop } from '../demo/src/nextevent.mjs';
 
 const X = { GP, PE, pactworld, mapchanges }, T0 = 1_000_000, TURN = 12_000;
@@ -78,8 +79,19 @@ test('a run stops at what these matches really bring: every kind of news is met,
     assert.deepEqual(why.map(x => WHY.indexOf(x.kind)), [...why.map(x => WHY.indexOf(x.kind))].sort((a, b) => a - b), 'the weightiest first');
   }
   // (`back`, a host turned away at a full Province, is rare; `vote`, `offer` and `incoming` are the player's to answer: below, one by one)
-  for (const kind of ['result', 'castle', 'changed', 'inbound', 'battle', 'announced', 'check', 'voted', 'offer', 'answer', 'arrived', 'marched', 'tech', 'built', 'ready']) assert.ok(met.get(kind) > 0, `${kind} is met: ${JSON.stringify(Object.fromEntries(met))}`);
+  for (const kind of ['result', 'castle', 'changed', 'marker', 'inbound', 'onmarker', 'battle', 'announced', 'check', 'voted', 'offer', 'answer', 'arrived', 'marched', 'tech', 'built', 'ready']) assert.ok(met.get(kind) > 0, `${kind} is met: ${JSON.stringify(Object.fromEntries(met))}`);
   assert.ok(quiet > 0, 'and there are turns that bring nothing');
+});
+
+test('the player\'s own marker: a run stops on the turns, and on no others, on which the goal card says that it is lost or that an army marches on it', () => {
+  // (found by the verifier, 2026-12-31: whyStop did not look at the marker. 25 of 35 lost ones and 154 of 402 armies on their way were passed, and the line said "nothing big happened")
+  const card = { expLost: 'marker', expInbound: 'onmarker' }, met = { marker: 0, onmarker: 0 };
+  for (const m of matches) for (let i = 1; i < m.looks.length; i++) {
+    const [a, b] = [m.looks[i - 1], m.looks[i]], want = [...new Set(goalAlerts(a.g, b.g).filter(x => card[x.kind]).map(x => card[x.kind]))], why = whyStop(a, b);
+    if (!b.g.result) assert.deepEqual(why.map(x => x.kind).filter(k => k in met).sort(), want.sort(), `${m.style} ${m.nation} ${m.seed}, turn ${b.turn - b.g.posted}`);
+    for (const x of why) if (x.kind in met) met[x.kind]++;
+  }
+  assert.ok(met.marker > 0 && met.onmarker > 0, JSON.stringify(met));
 });
 
 // ------------------------------------------------------------------ where it stops, one thing at a time
@@ -92,22 +104,39 @@ const base = await (async () => {
 })();
 function between(change = () => {}, x = {}) {
   const was = structuredClone(base), now = structuredClone(base);
-  for (const s of [was, now]) { Object.assign(s.g, { inbound: [], stood: [], routs: [], result: null }); s.g.pact.offers = []; s.g.pact.exileVote = null; Object.assign(s.me, { marches: [], queue: [], hosts: [] }); }
+  for (const s of [was, now]) { Object.assign(s.g, { inbound: [], stood: [], routs: [], result: null }); Object.assign(s.g.exploration, { holder: null, inbound: [] }); s.g.pact.offers = []; s.g.pact.exileVote = null; Object.assign(s.me, { marches: [], queue: [], hosts: [] }); }
   now.turn = was.turn + 1;
   change(was, now, now.g.player);
   return whyStop(was, now, x).map(y => (y.kind === 'castle' ? `${y.kind} ${y.lost ? 'lost' : 'taken'}` : Number.isInteger(y.nation) ? `${y.kind} ${y.nation}` : y.kind));
 }
+/** The marker at the two looks: who holds it, and the armies the world says are on their way to it. */
+const mark = (a, b, from, to, was = [], now = []) => { Object.assign(a.g.exploration, { holder: from, inbound: was }); Object.assign(b.g.exploration, { holder: to, inbound: now }); }, ON = { host: '9', nation: 3, moving: true };
 const HOST = { id: '7', state: 1, pending: false, readyBell: 0 }, first = (id, kind = 'village', sub = null) => ({ first: { id, kind, sub } });
 for (const [what, want, change, x] of [
   ['nothing', []],
   ['the match is over', ['result'], (a, b) => { b.g.result = { bell: b.turn }; b.g.castles[2].holder = 4; }],
   ['a castle of the player is taken', ['castle lost'], (a, b, me) => { b.g.castles[me].holder = 4; }],
   ['the player takes one', ['castle taken'], (a, b, me) => { b.g.castles[4].holder = me; }],
+  ['the player takes one and loses another on the same turn: the lost one is told', ['castle lost'], (a, b, me) => { b.g.castles[0].holder = me; b.g.castles[me].holder = 4; }],
+  ['… wherever the two stand in the list', ['castle lost'], (a, b, me) => { b.g.castles[me].holder = 4; b.g.castles[5].holder = me; }],
   ['a rival takes one from a rival', ['changed 5'], (a, b) => { b.g.castles[4].holder = 5; }],
   ['a castle nobody holds any more', [], (a, b) => { b.g.castles[4].holder = null; }],
   ['a rival army sets out for the player\'s castle', ['inbound 3'], (a, b) => { b.g.inbound = [{ host: '9', nation: 3 }]; }],
   ['… and is still on its way', [], (a, b) => { a.g.inbound = [{ host: '9', nation: 3 }]; b.g.inbound = [{ host: '9', nation: 3 }]; }],
   ['… and one more comes', ['inbound 4'], (a, b) => { a.g.inbound = [{ host: '9', nation: 3 }]; b.g.inbound = [{ host: '9', nation: 3 }, { host: '11', nation: 4 }]; }],
+  ['the player\'s marker is held by nobody any more', ['marker'], (a, b, me) => mark(a, b, me, null)],
+  ['… or by a rival', ['marker'], (a, b, me) => mark(a, b, me, 3, [ON], [])],
+  ['… and that was a turn before', [], (a, b) => mark(a, b, null, null)],
+  ['a rival\'s marker goes to another rival', [], (a, b) => mark(a, b, 1, 3)],
+  ['a rival army sets out for the player\'s marker', ['onmarker 3'], (a, b, me) => mark(a, b, me, me, [], [ON])],
+  ['… and is still on its way', [], (a, b, me) => mark(a, b, me, me, [ON], [ON])],
+  ['… and one more comes', ['onmarker 4'], (a, b, me) => mark(a, b, me, me, [ON], [ON, { host: '11', nation: 4, moving: true }])],
+  ['… one that stands at home and has not set out', [], (a, b, me) => mark(a, b, me, me, [], [{ ...ON, moving: false }])],
+  ['… and then does', ['onmarker 3'], (a, b, me) => mark(a, b, me, me, [{ ...ON, moving: false }], [ON])],
+  ['… one that marches on a rival\'s marker', [], (a, b) => mark(a, b, 1, 1, [], [ON])],
+  ['the player takes the marker while an army is on its way to it', ['onmarker 3'], (a, b, me) => mark(a, b, 1, me, [ON], [ON])],
+  ['a castle and the marker lost on one turn, an army on its way to another castle: the castle first', ['castle lost', 'marker', 'inbound 3'], (a, b, me) => { mark(a, b, me, null); b.g.castles[me].holder = 4; b.g.inbound = [{ host: '12', nation: 3 }]; }],
+  ['a battle, an army on its way to the castle and one to the marker', ['inbound 4', 'onmarker 3', 'battle'], (a, b, me) => { mark(a, b, me, me, [], [ON]); b.g.stood = [{ told: b.turn }]; b.g.inbound = [{ host: '12', nation: 4 }]; }],
   ['a battle at the player\'s castle', ['battle'], (a, b) => { b.g.stood = [{ told: b.turn }]; }],
   ['… one told before', [], (a, b) => { a.g.stood = b.g.stood = [{ told: a.turn }]; }],
   ['the player\'s army is turned back', ['back'], (a, b) => { b.g.routs = [{ told: b.turn }]; }],
@@ -355,14 +384,14 @@ test('in the page: a press begins it, the next one ends it on the turn it has re
     assert.equal(await p.press(p.skip()), true); await p.turns(1); p.down({}); assert.equal(await p.rest(), 3, 'a press elsewhere'); assert.equal(await p.press(p.skip()), true, 'and the one after it begins again');
     // (behind a card the golden button is gone: the line then stands under the "»")
     p.at.card = true; await p.rest(); await p.look();
-    assert.equal(p.golden().hidden, true); assert.equal(p.said().textContent, '6ターン後：大きな出来事はありません'); assert.equal(p.said().style.maxWidth, '200px'); assert.equal(p.T(), 9);
+    assert.equal(p.golden().hidden, true); assert.equal(p.said().textContent, '6ターン後：ここで一度止まります'); assert.equal(p.said().style.maxWidth, '200px'); assert.equal(p.T(), 9);
     assert.equal(live.orders.length, orders, 'no order was given');
   } finally { p.done(); }
 });
 
 test('in the page: a press that comes just as a run has ended by itself begins no other, however late the page hears it; and a double press is one press', async () => {
   // (2026-12-30, a newcomer's match on the page: 7 of 17 presses meant to stop a run came a moment after it had stopped for an event of its own, and up to six turns went by)
-  const p = await onPage(), six = '6ターン後：大きな出来事はありません';
+  const p = await onPage(), six = '6ターン後：ここで一度止まります';
   try {
     assert.equal(await p.press(p.skip()), true); assert.equal(await p.rest(), 6); assert.equal(await p.press(p.skip(), 200), false, 'meant to stop the run that is over'); assert.deepEqual([p.T(), p.said().textContent], [6, six], 'and the line stays');
     // (a slow phone: pressed 100 ms after the end, heard 700 ms after it)
@@ -384,7 +413,7 @@ test('in the page: the "»" goes on past a suggestion left alone also while the 
     p.at.says = () => { const t = p.live.turn(); if (t !== turn) { turn = t; since = Date.now(); } return p.T() > 0 && Date.now() - since < 160 ? 'Check the army' : 'Choose where to go'; };
     await p.look(); assert.match(p.golden().innerHTML, /Choose where to go/);
     assert.equal(await p.press(p.skip()), true); assert.equal(await p.rest(), MOST_TURNS); await p.look();
-    assert.equal(p.said().textContent, '6ターン後：大きな出来事はありません'); assert.match(p.golden().innerHTML, /Choose where to go/);
+    assert.equal(p.said().textContent, '6ターン後：ここで一度止まります'); assert.match(p.golden().innerHTML, /Choose where to go/);
   } finally { p.done(); }
 });
 
@@ -404,7 +433,7 @@ test('in the page: a suggestion the player went past stops no later run when it 
 test('every stop has its line in both languages, with the turns that passed; no word the page does not use', () => {
   const EN = /\bbell \d|\bsecret|beacon|\bsettle[ds]?\b|settlement|\bseed\b|site ticket|keeper|lamport/i, JA = /第[\d,]+鐘|秘密|ビーコン|精算|乱数|入植希望|キーパー|ランポート|区画|M1/;
   assert.deepEqual(Object.keys(EVENT_TEXT.en).sort(), Object.keys(EVENT_TEXT.ja).sort());
-  const name = n => ['Aster', 'Borealis'][n], NAMED = ['betrayed', 'changed', 'inbound', 'announced', 'check', 'offer', 'answer', 'ended'];   // (these always come with a nation)
+  const name = n => ['Aster', 'Borealis'][n], NAMED = ['betrayed', 'changed', 'inbound', 'onmarker', 'announced', 'check', 'offer', 'answer', 'ended'];   // (these always come with a nation)
   for (const l of ['en', 'ja']) for (const kind of WHY) for (const x of [{ lost: true, yes: true, mine: true, what: 'ally' }, { lost: false, yes: false, mine: false, what: 'truce' }]) for (const nation of [1, null]) {
     if (nation === null && NAMED.includes(kind)) continue;
     const s = sayWhy([{ kind, nation, ...x }], 3, l, { name });
@@ -417,6 +446,10 @@ test('every stop has its line in both languages, with the turns that passed; no 
   assert.equal(sayWhy([{ kind: 'inbound', nation: 1 }, { kind: 'built' }], 2, 'en', { name }), '2 turns later: Borealis marches on your castle (+1)');
   assert.equal(sayWhy([{ kind: 'arrived' }, { kind: 'step' }], 1, 'en'), '1 turn later: your host has arrived', 'what the button itself says is not one more');
   assert.equal(sayWhy([], 3, 'ja'), '');
+  assert.deepEqual([sayWhy([{ kind: 'marker' }], 2, 'ja', { name }), sayWhy([{ kind: 'marker' }], 2, 'en', { name })], ['2ターン後：未踏の印を失いました', '2 turns later: you lost the marker']);
+  assert.deepEqual([sayWhy([{ kind: 'onmarker', nation: 1 }], 2, 'ja', { name }), sayWhy([{ kind: 'onmarker', nation: 1 }], 2, 'en', { name })], ['2ターン後：Borealisの軍が未踏の印へ向かっています', '2 turns later: Borealis marches on your marker']);
+  // (six turns without a stop are not six turns without anything: a council may have met, the castles or the marker may have begun to count. It says that it stops, and nothing of what there was)
+  assert.deepEqual([sayWhy([{ kind: 'most' }], 6, 'ja'), sayWhy([{ kind: 'most' }], 6, 'en')], ['6ターン後：ここで一度止まります', '6 turns later: stopping here']);
   assert.deepEqual([EVENT_TEXT.ja.skip, EVENT_TEXT.ja.halt, EVENT_TEXT.en.skip, EVENT_TEXT.en.halt], ['早送り', '止める', 'Skip', 'Stop']);
   for (const l of ['en', 'ja']) for (const what of ['road', 'march', 'build', 'train', 'guard']) for (const k of [1, 4]) assert.doesNotMatch(EVENT_TEXT[l].wait(what, k), /undefined|NaN|1 turns|4 turn\b/, `${l} ${what}`);
 });

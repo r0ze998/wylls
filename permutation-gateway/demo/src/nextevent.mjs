@@ -41,8 +41,12 @@ export const HELD_MS = 2_000;
 /** The line beside the button that says why it stopped stands this long (ms). */
 export const SAID_MS = 6_000;
 
-/** Why a run stops, the weightiest first: the line names the first and counts the others. `step`: the button has something new to say itself. `most`: nothing came. */
-export const WHY = Object.freeze(['result', 'betrayed', 'castle', 'inbound', 'incoming', 'battle', 'back', 'announced', 'check', 'vote', 'voted', 'offer', 'answer', 'ended', 'marched', 'arrived', 'tech', 'built', 'ready', 'changed', 'step', 'most']);
+/**
+ * Why a run stops, the weightiest first: the line names the first and counts the others. `marker`: the unexplored marker is the player's no more; `onmarker`: an army
+ * sets out for it. `step`: the button has something new to say itself. `most`: the six turns are over — not "nothing happened": a council's session and the turns from
+ * which castles and the marker count do not stop a run (left out on purpose: each further stop makes a press worth less), so its line says only that it stops here.
+ */
+export const WHY = Object.freeze(['result', 'betrayed', 'castle', 'marker', 'inbound', 'onmarker', 'incoming', 'battle', 'back', 'announced', 'check', 'vote', 'voted', 'offer', 'answer', 'ended', 'marched', 'arrived', 'tech', 'built', 'ready', 'changed', 'step', 'most']);
 
 /** The words, English and Japanese. `n`: a nation's name. */
 export const EVENT_TEXT = {
@@ -52,13 +56,14 @@ export const EVENT_TEXT = {
     passed: k => `${k} turn${k === 1 ? '' : 's'} later`, more: k => ` (+${k})`,
     betrayed: x => `${x.n} betrayed you`,
     castle: x => (x.lost ? 'you lost a castle' : 'you took a castle'), changed: x => `${x.n} took a castle`,
+    marker: () => 'you lost the marker', onmarker: x => `${x.n} marches on your marker`,
     inbound: x => `${x.n} marches on your castle`, incoming: () => 'an army marches on your village',
     battle: () => 'there was a battle', back: () => 'your host was turned back',
     announced: x => (x.mine ? 'your science is announced' : `${x.n} announced its science`), check: x => `${x.n} is close to winning`,
     vote: () => 'the exile vote is next turn', voted: x => (x.n ? `${x.n} was exiled` : 'the exile vote is over'),
     offer: x => `an offer from ${x.n}`, answer: x => (x.yes ? `${x.n} agreed` : `${x.n} said no`), ended: x => `your ${x.what === 'truce' ? 'truce' : 'alliance'} with ${x.n} is over`,
     marched: () => 'your march is over', arrived: () => 'your host has arrived', tech: () => 'a technology is known', built: () => 'a building is done', ready: () => 'a host is ready',
-    step: () => 'there is something to do', most: () => 'nothing big happened',
+    step: () => 'there is something to do', most: () => 'stopping here',
   },
   ja: {
     go: '次の出来事まで進む', skip: '早送り', halt: '止める', going: k => `進めています（あと${k}ターン）`, press: '押すと止まります',
@@ -66,13 +71,14 @@ export const EVENT_TEXT = {
     passed: k => `${k}ターン後`, more: k => `（ほか${k}）`,
     betrayed: x => `${x.n}が裏切りました`,
     castle: x => (x.lost ? '城を取られました' : '城を取りました'), changed: x => `${x.n}が城を取りました`,
+    marker: () => '未踏の印を失いました', onmarker: x => `${x.n}の軍が未踏の印へ向かっています`,
     inbound: x => `${x.n}の軍が城へ向かっています`, incoming: () => '敵の軍が村へ向かっています',
     battle: () => '戦いがありました', back: () => '軍勢が入れずに戻りました',
     announced: x => (x.mine ? '科学を発表しました' : `${x.n}が科学を発表しました`), check: x => `${x.n}が勝利目前です`,
     vote: () => '次のターンは追放の投票です', voted: x => (x.n ? `${x.n}が追放されました` : '追放の投票が終わりました'),
     offer: x => `${x.n}から申し出が来ました`, answer: x => (x.yes ? `${x.n}と話がまとまりました` : `${x.n}に断られました`), ended: x => `${x.n}との${x.what === 'truce' ? '停戦' : '同盟'}が終わりました`,
     marched: () => '進軍が終わりました', arrived: () => '軍勢が着きました', tech: () => '技術をひとつ覚えました', built: () => '建設が終わりました', ready: () => '軍勢の用意ができました',
-    step: () => '次にやることができました', most: () => '大きな出来事はありません',
+    step: () => '次にやることができました', most: () => 'ここで一度止まります',
   },
 };
 const words = l => EVENT_TEXT[l] ?? EVENT_TEXT.en;
@@ -112,14 +118,17 @@ const checks = g => { try { return threatRows(g).filter(r => r.level === 'check'
 export function whyStop(was, now, { first = null, known = new Set() } = {}) {
   const g = now.g, me = g.player, b = now.turn, out = [], add = (kind, x = {}) => { if (!out.some(y => y.kind === kind)) out.push({ kind, ...x }); };
   if (g.result) return [{ kind: 'result' }];
-  // ---- castles, and what stood or marched on them
-  (g.castles ?? []).forEach((c, i) => {
-    const h = was.g.castles?.[i]?.holder;
-    if (h === undefined || h === c.holder) return;
-    if (c.holder === me || h === me) add('castle', { lost: h === me }); else if (int(c.holder)) add('changed', { nation: c.holder });
-  });
+  // ---- castles, and what stood or marched on them (one won and another lost on the same turn: the lost one is told)
+  const moved = (g.castles ?? []).map((c, i) => ({ from: was.g.castles?.[i]?.holder, to: c.holder })).filter(x => x.from !== undefined && x.from !== x.to);
+  if (moved.some(x => x.from === me)) add('castle', { lost: true });
+  for (const x of moved) if (x.to === me) add('castle', { lost: false }); else if (x.from !== me && int(x.to)) add('changed', { nation: x.to });
   const coming = new Set((was.g.inbound ?? []).map(x => x.host)), foe = (g.inbound ?? []).find(x => !coming.has(x.host));
   if (foe) add('inbound', { nation: foe.nation });
+  // ---- the unexplored marker while the player holds it: lost, or an army on the road to it that was not before (the goal card's own two notices: goalhud.mjs `expLost`, `expInbound`)
+  const [then, mark] = [was.g.exploration ?? null, g.exploration ?? null], onRoad = x => (x?.holder === me ? x.inbound ?? [] : []).filter(i => i.moving !== false);
+  if (mark && then?.holder === me && mark.holder !== me) add('marker');
+  const seen = new Set(onRoad(then).map(i => i.host)), next = then ? onRoad(mark).find(i => !seen.has(i.host)) : null;
+  if (next) add('onmarker', { nation: next.nation });
   if ((g.stood ?? []).some(x => x.told > was.turn)) add('battle');
   if ((g.routs ?? []).some(x => x.told > was.turn)) add('back');
   // ---- a win announced, a win one step away
