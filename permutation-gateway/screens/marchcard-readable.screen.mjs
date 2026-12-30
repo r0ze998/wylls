@@ -8,7 +8,8 @@
 // their ground (4.5:1); keys are large enough; every line and key can be brought clear of the bars; the main key is in
 // sight without scrolling. And in small and low windows every key stands still while the forecast and its words over the keys
 // come and go, from the first draw on, and those words are not cut (2026-12-28). And as the card opens, a tired host's warning and
-// the last march's are in sight with the key that sends (2026-12-29). Muted; the seal is never pressed, nothing is
+// the last march's are in sight with the key that sends (2026-12-29); and raised on a small phone held sideways every key of
+// its body comes whole into sight (2026-12-30). Muted; the seal is never pressed, nothing is
 // sent. Not run in CI. (The plain order and the marches: march-readable.screen.mjs; every answer of the forecast:
 // forecast-readable.screen.mjs.)
 //   PORT=<port> (default: any free one)   SHOTS=<directory for pictures and measurements>
@@ -188,6 +189,18 @@ async function warned(devnet) {
   const k = document.querySelector(`${root} .seal-btn`).getBoundingClientRect();
   return { there: document.querySelectorAll(`${root} .order-body :is(.mc-tired, .mc-last)`).length, tired: times('.mc-tired, .mc-tired-foot'), last: times('.mc-last, .mc-last-foot'), send: [k.top + 4, k.bottom - 4].every(y => on(document.querySelector(`${root} .seal-btn`), (k.left + k.right) / 2, y)) };
 }
+/** The card raised on a small phone held sideways: the keys of its body that do not come whole into sight when they are scrolled there, whether the place and the key that sends are in sight as it opens, and whether the top bar is. */
+function reached() {
+  const body = document.querySelector('#panel-body .order-body'), seal = document.querySelector('#panel-body .seal-btn'), bar = getComputedStyle(document.getElementById('topbar')).visibility; if (!body.checkVisibility()) return { bar };
+  for (const d of body.querySelectorAll('details')) d.open = true;
+  body.scrollTop = 0; const v = body.getBoundingClientRect(), n = body.querySelector('.mc-dest-name').getBoundingClientRect(), s = seal.getBoundingClientRect(), cut = [];
+  const place = n.top >= v.top - 1 && n.bottom <= v.bottom + 1, send = seal.contains(document.elementFromPoint(s.left + s.width / 2, s.top + s.height / 2));
+  for (const k of new Set([...body.querySelectorAll('button, summary, input, select')].map(k => k.closest('label') ?? k))) {
+    if (!k.checkVisibility()) continue; k.scrollIntoView({ block: 'center' }); const r = k.getBoundingClientRect(), b = body.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    if (r.top < b.top - 1 || r.bottom > b.bottom + 1 || !(k.contains(hit) || hit?.contains(k))) cut.push(`${k.className} ${k.textContent.replace(/\s+/g, ' ').trim().slice(0, 30)}`);
+  }
+  body.scrollTop = 0; return { bar, cut, place, send };
+}
 /** Windows too low for the outlook: phones held sideways, with their browser's bars and without; a small one; a folded sheet. `true`: the words over the keys have their room there; 'devnet': in World 4's foot only (this world's plain order cannot be sent, and on the small phone the reason stands above its words, where they had their place). */
 const LOW = [[480, 320], [653, 280], [640, 304, true], [667, 331, true], [667, 375, true], [760, 304], [760, 360, true], [800, 360, true], [812, 331, true], [844, 340, true], [844, 390, true], [915, 356, true], [320, 480, 'devnet'], [375, 667, true]];
 /** The plain order can be sent (the fixture's own village is under its founding shield, and an order it cannot send says that over its keys, and nothing of what cannot be taken back). */
@@ -249,6 +262,12 @@ describe('the sealed order card', { concurrency: 12 }, () => { for (const [name,
       const { made, ...others } = await page.evaluate(stand), id = `${w} x ${h}, ${at}, ${foot}`; assert.equal(made.keys.length, foot === 'devnet' && w < 760 && h < 481 ? 3 : 2, `${id}: its keys (the one that takes a waiting send back is drawn only while one waits, but for a small phone held sideways)`); assert.equal(made.words, 3, `${id}: the foot says what the attack would leave, and the word for it`);
       if ((fits === true || fits === foot) && (at !== 'peek' || h > 480)) assert.deepEqual([made.whole, others['made again'].whole], [true, true], `${id}: its words are whole`);
       for (const [when, x] of Object.entries(others)) assert.deepEqual(x.keys, made.keys, `${id}: the keys where they stand with the words, ${when}`);
+    }
+    // (launch-lane7, 2026-12-30: raised, the card had 4 to 52 px for its body, and no finger reached a stance, a retreat or another place)
+    if (phone && k === 1) for (const [w, h] of LOW.filter(v => v[0] < 760 && v[1] < 481)) for (const foot of ['order', 'devnet']) for (const at of ['peek', 'half', 'full']) {
+      await page.setViewportSize({ width: w, height: h }); await page.evaluate(put, foot); await sheet(at); await page.waitForTimeout(350); const id = `${w} x ${h}, ${at}, ${foot}`;
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${lang}-raised-${w}x${h}-${at}-${foot}.png` });
+      assert.deepEqual(await page.evaluate(reached), at === 'peek' ? { bar: 'visible' } : { bar: 'hidden', cut: [], place: true, send: true }, id);
     }
     // (launch-lane7, 2026-12-29: the card opens half-high or folded, and both lay under its edge on every upright phone, and in a desktop's drawer)
     if (k === 1) for (const [w, h] of phone ? [[390, 844], [390, 664], [375, 667], [375, 553]] : [[1440, 900], [1280, 720], [1024, 768], [768, 1024]]) for (const foot of ['order', 'devnet']) for (const at of phone ? ['half', 'peek'] : ['drawer']) {
