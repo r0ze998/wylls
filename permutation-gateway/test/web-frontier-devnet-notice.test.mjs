@@ -159,11 +159,24 @@ test('a phone held sideways, who comes back without their key app: the sentence 
   for (const [sel] of rules) assert.ok(sel.includes(BACK), `${sel}: nobody else's card`);
   const all = mine.find(([when]) => when === '(orientation: landscape) and (max-height: 500px)')[1], what = part => { const r = all.filter(([sel]) => sel.endsWith(part)); assert.equal(r.length, 1, part); return r[0][1]; };
   assert.equal(what(`.nations:has(${BACK}) > .banners`), 'display: none;'); assert.match(what(`.nation-confirm:has(${BACK})`), /^grid-template-areas: 'what go' 'what anew'; grid-template-rows: auto 1fr;/);
-  assert.match(what(`.nc-guest${BACK} > :nth-child(2)`), /^grid-area: anew;/); assert.equal(what(`.nc-guest${BACK} > .btn`), 'min-height: 44px;'); assert.equal(what(`.nc-guest${BACK} > #nc-anew`), 'grid-column: 1 / -1;'); assert.ok(!rules.some(([sel]) => sel.includes('dn-notice')));
+  assert.match(what(`.nc-guest${BACK} > :nth-child(2)`), /^grid-area: anew;/); assert.equal(what(`.nc-guest${BACK} > .btn`), 'min-height: 44px;'); assert.equal(what(`.nc-guest${BACK} > :is(#nc-shut, #nc-anew)`), 'grid-column: 1 / -1;'); assert.ok(!rules.some(([sel]) => sel.includes('dn-notice')));
   // the markup these are written for: the reload key first, "begin anew" (or the line until it is known whether one can) second
-  assert.match(src(`${W}frontier/screens/join.mjs`), /data-guest-entry="back">\n  <button [^\n]*data-act="reload">[^\n]*<\/button>\n  \$\{FS\.devnetPlayPending \? html`<p [^\n]*<\/p>` : html`<button [^\n]*data-act="guest-anew"[^\n]*<\/button>\n  <p [^\n]*id="nc-anew">/);
+  assert.match(src(`${W}frontier/screens/join.mjs`), /data-guest-entry="back">\n  <button [^\n]*data-act="reload">[^\n]*<\/button>\n  \$\{FS\.devnetPlayPending \? html`<p [^\n]*<\/p>` : html`<button [^\n]*data-act="guest-anew"[^\n]*<\/button>\n  [^\n]*<p [^\n]*id="nc-shut"[^\n]*<p [^\n]*id="nc-anew">/);
   // (on a computer that last line is kept narrow: as wide as it would be it took the sentence's room)
   assert.match(src(`${W}frontier/devnetnotice.css`), /\n@media \(min-width: 760px\) and \(min-height: 501px\) \{[^\n]* #nc-anew \{ max-width: 28em; \} \}\n/);
+  // (2026-12-31) on a low phone held upright the flags took 200 px and the small key lay under the tabs (360x640): that person sees none there either. From 720 px on there is room for both
+  const css = src(`${W}frontier/devnetnotice.css`), low = /\n@media \(max-width: 759px\) and \(orientation: portrait\) and \(max-height: (\d+)px\) \{ ([^\n]*) \}\n/.exec(css); assert.equal(low?.[1], '719'); assert.equal(low[2], `.nations:has(${BACK}) > .banners { display: none; }`);
+  // an app's name is its own choice: one of 60 letters without a space ran 40 to 311 px out of the card. It breaks wherever such a name stands: the sentence, the small key, the lines on apps that cannot be used, the list of keys
+  const long = css.split('\n').filter(l => l.includes('overflow-wrap')); assert.deepEqual(long, [`.nations:has(${BACK}) .nc-what > .nc-text, .nc-guest${BACK} > .btn, .nc-guest-off, .nation-confirm .wallet-list { overflow-wrap: anywhere; }`]);
+});
+
+// ---- (launch-lane7, 2026-12-31) Until the gateway has answered, the card of a visitor without an app is held to the sheet's foot, two lines high: in the lowest windows it lay over the note's last line (480x320, 640x304),
+// and the flags over its words. Measured on the page itself: screens/w4-sideways.screen.mjs
+test('the lowest windows of a phone held sideways, while the gateway has not answered: the card stands under the flags, the line that says so first; nothing of it lies over the note', () => {
+  const WAIT = '.nc-early[data-guest-entry="pending"]', mine = BLOCKS.filter(([, rules]) => rules.some(([sel]) => sel.includes(WAIT))); assert.equal(mine.length, 1); const [[when, rules]] = mine; assert.equal(when, '(max-width: 759px) and (orientation: landscape) and (max-height: 350px)');
+  const [card, line] = rules; assert.equal(rules.length, 2); assert.equal(card[0], `.panel[data-kind="nation"] .nation-confirm:has(> .nc-go > ${WAIT})`); assert.match(card[1], /^position: static; .*grid-template-areas: 'wait' 'what';/); assert.deepEqual(line, [`.panel[data-kind="nation"] .nc-go > ${WAIT}`, 'grid-area: wait;']);
+  // the markup these are written for: that line is the only thing beside the nation's words then (with an app in the browser the card is another one)
+  assert.match(src(`${W}frontier/screens/join.mjs`), /html`<p class="nc-early" role="status" data-guest-entry="pending">\$\{waitingLine\(FS\)\}<\/p>`/);
 });
 
 test('the guest\'s words follow exactly the nation screen\'s own guest reading (screens/join.mjs guestOf)', () => {

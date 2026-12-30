@@ -40,6 +40,12 @@
 @media (max-width: 759px) and (orientation: landscape) and (max-height: 350px) {
   .panel[data-kind="nation"] .nations .bn-field { padding: 12px 0 var(--tail); background: var(--tex-cloth, none) 0 0 / 48px 48px, linear-gradient(180deg, var(--bn, #8a8a80) 6px, var(--bn-d, #333) 7px); }
 }
+/* (2026-12-31) Until the gateway has answered, the card of a visitor without an app is the nation's words and "Preparing to join…", held to the sheet's foot (frontier.css): in the lowest of these windows (480x320, 568x320,
+   640x304) it lay over this note's last line, and the flags over its words. It stands under the flags there, that line first */
+@media (max-width: 759px) and (orientation: landscape) and (max-height: 350px) {
+  .panel[data-kind="nation"] .nation-confirm:has(> .nc-go > .nc-early[data-guest-entry="pending"]) { position: static; grid-template-columns: minmax(0, 1fr); grid-template-areas: 'wait' 'what'; margin-top: 2px; padding-top: 2px; }
+  .panel[data-kind="nation"] .nc-go > .nc-early[data-guest-entry="pending"] { grid-area: wait; }
+}
 /* (launch-lane7, 2026-12-30) A visitor whose browser has a key app, straight here on a phone held sideways: the card says "To begin, choose your key first", and
    the keys lay under its edge (844x390: 27 px, 568x320: 56). They stand at the card's right end now, a finger high, where a visitor without one has the start
    (people/leaders.css), beside that line, which stands first: with a nation chosen its words filled the card. An app that cannot be used here comes after those
@@ -71,12 +77,16 @@
 @media (min-width: 760px) and (min-height: 501px) { .nc-what > .nc-hint { display: grid; position: absolute; left: 32px; top: 50%; translate: 0 -50%; width: 40px; height: 40px; } #nc-anew { max-width: 28em; } }
 @media (max-width: 1099px) { .nc-guest[data-guest-entry="back"] { justify-items: start; } .nc-guest[data-guest-entry="back"] > .nc-early { text-align: left; } }
 @media (max-width: 759px) { .nc-guest[data-guest-entry="back"] { flex: 1 1 100%; } }
+/* (2026-12-31: …nor on a low phone held upright: 360x640, 375x667. The flags took 200 px there, and the small key lay under the tabs, in English "Reload" too) */
+@media (max-width: 759px) and (orientation: portrait) and (max-height: 719px) { .nations:has([data-guest-entry="back"]) > .banners { display: none; } }
+/* (an app may give itself a name of any length without a space: it is broken where it has to be, and does not run out of the card) */
+.nations:has([data-guest-entry="back"]) .nc-what > .nc-text, .nc-guest[data-guest-entry="back"] > .btn, .nc-guest-off, .nation-confirm .wallet-list { overflow-wrap: anywhere; }
 @media (orientation: landscape) and (max-height: 500px) {
   .panel[data-kind="nation"] .nations:has([data-guest-entry="back"]) > .banners { display: none; }
   .panel[data-kind="nation"] .nation-confirm:has([data-guest-entry="back"]) { grid-template-areas: 'what go' 'what anew'; grid-template-rows: auto 1fr; align-items: start; gap: 6px 12px; }
   .panel[data-kind="nation"] .nc-guest[data-guest-entry="back"] > :nth-child(2) { grid-area: anew; justify-self: stretch; margin: 0; }
   .panel[data-kind="nation"] .nc-guest[data-guest-entry="back"] > .btn { min-height: 44px; }
-  .panel[data-kind="nation"] .nc-guest[data-guest-entry="back"] > #nc-anew { grid-column: 1 / -1; }
+  .panel[data-kind="nation"] .nc-guest[data-guest-entry="back"] > :is(#nc-shut, #nc-anew) { grid-column: 1 / -1; }
 }
 @media (max-width: 759px) and (orientation: landscape) and (max-height: 350px) {
   .panel[data-kind="nation"] .nation-confirm:has([data-guest-entry="back"]) { margin-top: 2px; padding-top: 2px; row-gap: 4px; }
