@@ -18,6 +18,27 @@ table's column is **Per turn** ("+40/h" → "+6.7/turn"), the strip's hover text
 (Wheat) +2.8/turn", the goal card's science "(+0.8 a turn; each Library adds 0.5)", the lakes "+0.2/turn", and the land
 upkeep to the thousandth ("0.165 food/turn" for the classic demo's 0.99 an hour). Only the words change: the stores grow
 exactly as before. The quotes below are the classic demo's, by the hour.
+
+**Two nations are marked as hard for a first game** (owner r0ze 2026-12-31; `demo/src/hardnations.mjs`): when you
+choose a nation for a War played alone, the flags of Borealis and Cinder say "Hard for a first game" (on a phone's
+narrow flags "Hard first game"), and so does the nation's card where it has room. On a phone held sideways only the
+card says it. It is advice for somebody who has not played before: scripts that play like a beginner won least often
+with these two (measured 2026-12-30; no people played). It changes nothing in the match: no rule, no number, no
+nation's strength. You can choose them like any other.
+
+**Skip to the next event** (owner r0ze 2026-12-31; `demo/src/nextevent.mjs`): in a War played alone, on a turn on which
+there is nothing for you to order, the next-step button (bottom right, gold edge) says "» Skip to the next event", and
+under it in small letters what you are waiting for. The small "» Skip" near the turn dial does the same on any other
+turn, once your first order has gone through (it steps aside while you write a march order, or while a notice lies
+there). One press lets the turns pass, about a second each and 6 at the most, and stops by itself as soon as something
+comes up that you should see: a battle, an army marching on your castle or your unexplored marker, an offer, an exile
+vote on the next turn, a building or a march of yours that is done, a new suggestion. A session of the world council,
+or the turn from which castles or the marker count, does not stop it by itself. A line next to the button says why it
+stopped ("3 turns later: an offer from Ember", "6 turns later: stopping here"). Press it again, or press anywhere else,
+and it stops on the turn it has reached. **It sends no order**: only the clock goes faster, and every turn is played as
+if you had waited for it. You cannot skip in an online match, in the older demo (`?classic=1`), after the result, or
+once an outside AI has taken a seat in the War ("Open a seat").
+
 **The War's prize from Wylls** (owner r0ze 2026-12-15; `permutation-gateway/screens/demopot.mjs` `DEMO_PRIZE`): Wylls
 puts up a prize of 100 Demo USDC for each war and the winner receives it; a shared first place (the same turn, or a tie
 at time-up) splits it equally. There is no entry fee: nobody pays anything to play, nothing is taken from anyone, and
