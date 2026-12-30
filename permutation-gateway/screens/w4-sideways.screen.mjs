@@ -6,6 +6,8 @@
 //   1  The card as it opens: the note, the six names, the chosen nation's line and the start, each of them whole, before a nation is chosen and after.
 //   2  What is said of a chosen recovery file, whole and with its keys, as it is drawn, its longest form too: a file saved under another address. A wrong file is
 //      really chosen; the other answers are put where the page keeps them (its module is served with one line more), so that no right file is made or read here, and no key.
+//   3  The card of a visitor whose browser has two key apps: the line that asks for one, and both keys, whole, before a nation is chosen and after; a finger's press in the middle
+//      of a key reaches its app. The apps are stand-ins that only say their name: they hold no key and sign nothing.
 // Muted; nothing leaves this machine.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,17 +26,24 @@ let browser, srv;
 before(async () => { srv = await startW4({ turn: 31 }); browser = await (SAFARI ? webkit : chromium).launch(muted({ headless: true })); if (SHOTS) mkdirSync(SHOTS, { recursive: true }); });
 after(async () => { await browser?.close(); await srv?.close(); });
 
-/** The page as a visitor without a wallet opens it. */
-async function open(lang) {
+/** The page as a visitor without a wallet opens it; `apps`: the names of the key apps in the browser (globalThis.w4Asked: which of them a press reached; none ever answers, as while its own window is open). */
+async function open(lang, apps = []) {
   const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, locale: lang === 'ja' ? 'ja-JP' : 'en-US', reducedMotion: 'reduce' });
   await ctx.addInitScript(([lang, ahead]) => {
     for (const [k, v] of [['ps-lang', lang], ['ps-fintro:v1', '1'], ['wylls-bgm:v1', '{"v":1,"on":false}'], ['ps-ffx:v1', '{"muted":true}'], ['wylls-bell:v1', '{"v":1,"on":false}']]) localStorage.setItem(k, v);
     const wall = Date.now; Date.now = () => wall() + ahead;   // (the player's clock shows the world's hour)
   }, [lang, Math.round(srv.clock.t * 1000 - Date.now())]);
+  await ctx.addInitScript(apps => {
+    globalThis.w4Asked = []; const no = async () => { throw new Error('a stand-in: it has no key'); };
+    for (const name of apps) {
+      const app = { version: '1.0.0', name, icon: 'data:image/svg+xml;base64,PHN2Zy8+', chains: ['solana:devnet'], accounts: [], features: { 'standard:connect': { version: '1.0.0', connect: () => { globalThis.w4Asked.push(name); return new Promise(() => {}); } }, 'standard:events': { version: '1.0.0', on: () => () => {} }, 'solana:signTransaction': { version: '1.0.0', supportedTransactionVersions: ['legacy', 0], signTransaction: no }, 'solana:signMessage': { version: '1.0.0', signMessage: no } } };
+      addEventListener('wallet-standard:app-ready', e => e.detail.register(app));
+    }
+  }, apps);
   await ctx.route('**/frontier/frecovery-ui.mjs*', async r => { const x = await r.fetch(); await r.fulfill({ response: x, body: `${await x.text()}\nglobalThis.w4Answer = x => { back = x; if (x) tell(); else P.draw(); };\n` }); });
   const page = await ctx.newPage(), errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.goto(`http://127.0.0.1:${new URL(srv.url).port}/frontier/index.html?devWallet=off`);
-  await page.waitForFunction(() => document.querySelector('#panel-body .nations > .dn-notice') && document.querySelector('#panel-body [data-act="guest-join"]') && document.querySelector('#panel-body [data-recovery="way"]') && globalThis.w4Answer, null, { timeout: 60_000 });
+  await page.waitForFunction(go => document.querySelector('#panel-body .nations > .dn-notice') && document.querySelector(`#panel-body [data-act="${go}"]`) && document.querySelector('#panel-body [data-recovery="way"]') && globalThis.w4Answer, apps.length ? 'connect' : 'guest-join', { timeout: 60_000 });
   await page.waitForTimeout(1500);
   await page.evaluate(() => { for (const id of ['panel', 'panel-body']) document.getElementById(id).style.scrollbarWidth = 'none'; });   // (Safari's own scroll bar comes and goes over the last 3 px of a line)
   return { ctx, page, errors };
@@ -59,6 +68,24 @@ for (const lang of ['ja', 'en']) {
           if (SHOTS) await page.screenshot({ path: `${SHOTS}/card-${width}x${height}-${nation.slice(0, 4)}-${lang}.png` });
           const no = await page.evaluate(hidden, { words: '.nations > .dn-notice, .banner-pick .bn-name, .nc-item.nc-def .nc-name', keys: '[data-stable="join-go"]' }); if (no.length) out[size] = no;
           const low = await page.evaluate(() => Math.min(...[...document.querySelectorAll('.banner-pick')].map(b => b.getBoundingClientRect().height))); if (low < 43.9) out[`${size}: banner`] = low;
+        }
+      }
+    } finally { await ctx.close(); }
+    assert.deepEqual([out, errors], [{}, []]);
+  });
+
+  test(`${lang}: a visitor with a key app: the keys are in sight when the card opens, beside the line that asks for one, and a press reaches the app`, async () => {
+    const APPS = ['Phantom', 'Solflare'], { ctx, page, errors } = await open(lang, APPS), out = {};
+    try {
+      for (const nation of ['none yet', 'chosen']) {
+        if (nation === 'chosen') { await page.setViewportSize({ width: 844, height: 390 }); await choose(page); }
+        for (const [width, height] of [...CARD, [667, 375], [896, 414]]) {
+          const size = `${width}x${height}, ${nation}`; await page.setViewportSize({ width, height }); await page.waitForTimeout(450); await page.evaluate(() => { for (const id of ['panel', 'panel-body']) document.getElementById(id).scrollTop = 0; globalThis.w4Asked.length = 0; }); await page.waitForTimeout(150);
+          if (SHOTS) await page.screenshot({ path: `${SHOTS}/apps-${width}x${height}-${nation.slice(0, 4)}-${lang}.png` });
+          const no = await page.evaluate(hidden, { words: '.nations > .dn-notice, .banner-pick .bn-name, .nc-wallet-k', keys: '.wallet-list button' }); if (no.length) { out[size] = no; continue; }
+          const keys = await page.evaluate(() => [...document.querySelectorAll('.wallet-list button')].map(b => { const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.height]; })); if (keys.some(k => k[2] < 43.9)) out[`${size}: height`] = keys.map(k => k[2]);
+          for (const [x, y] of keys) { await page.touchscreen.tap(x, y); await page.waitForTimeout(250); }
+          const asked = await page.evaluate(() => globalThis.w4Asked); if (asked.join() !== APPS.join()) out[`${size}: pressed`] = asked;
         }
       }
     } finally { await ctx.close(); }

@@ -40,6 +40,28 @@
 @media (max-width: 759px) and (orientation: landscape) and (max-height: 350px) {
   .panel[data-kind="nation"] .nations .bn-field { padding: 12px 0 var(--tail); background: var(--tex-cloth, none) 0 0 / 48px 48px, linear-gradient(180deg, var(--bn, #8a8a80) 6px, var(--bn-d, #333) 7px); }
 }
+/* (launch-lane7, 2026-12-30) A visitor whose browser has a key app, straight here on a phone held sideways: the card says "To begin, choose your key first", and
+   the keys lay under its edge (844x390: 27 px, 568x320: 56). They stand at the card's right end now, a finger high, where a visitor without one has the start
+   (people/leaders.css), beside that line, which stands first: with a nation chosen its words filled the card. An app that cannot be used here comes after those
+   that can. (From 1100 px wide they stand there anyway: frontier.css) */
+@media (max-width: 1099px) and (orientation: landscape) and (max-height: 500px) {
+  .panel[data-kind="nation"] .nation-confirm:has(> .nc-go > .nc-wallet > .wallet-list) { grid-template-columns: minmax(0, 1fr) fit-content(52%); grid-template-areas: 'say keys' 'what keys' 'note note'; grid-template-rows: auto 1fr; align-items: start; gap: 0 10px; margin-top: 2px; padding-top: 2px; }
+  .panel[data-kind="nation"] .nc-go:has(> .nc-wallet > .wallet-list), .panel[data-kind="nation"] .nc-go > .nc-wallet:has(> .wallet-list) { display: contents; }
+  .panel[data-kind="nation"] .nc-go > .nc-wallet > .nc-wallet-k { grid-area: say; line-height: 1.25; }
+  .panel[data-kind="nation"] .nc-go > .nc-wallet > .wallet-list { grid-area: keys; justify-content: flex-end; }
+  .panel[data-kind="nation"] .nc-go > .nc-wallet > .wallet-list > li:has(> :disabled) { order: 1; display: flex; align-items: center; gap: 6px; max-width: 15rem; line-height: 1.25; }
+  .panel[data-kind="nation"] .nc-go > .nc-wallet > .wallet-list .btn { min-height: 44px; }
+  .panel[data-kind="nation"] .nation-confirm:has(> .nc-go > .nc-wallet > .wallet-list) > .nc-what { grid-area: what; }
+  .panel[data-kind="nation"] .nation-confirm:has(> .nc-go > .nc-wallet > .wallet-list) .nc-name { line-height: 1.15; }
+  .panel[data-kind="nation"] .nation-confirm:has(> .nc-go > .nc-wallet > .wallet-list) .nc-fig .lfig { height: 40px; }
+  .panel[data-kind="nation"] .nation-confirm:has(> .nc-go > .nc-wallet > .wallet-list) .nc-hint { width: 24px; height: 24px; }
+}
+/* (this visitor reads the longer note, three lines of it in Japanese: at 640x360 the keys lay 7 px too low, and once one is chosen the banners' feet lay over the start there, at 740x304 and at 568x320) */
+@media (max-width: 759px) and (orientation: landscape) and (max-height: 380px) {
+  .panel[data-kind="nation"] .nations:has(.nc-go > .nc-wallet > .wallet-list, .nc-go > .nc-btn) > .dn-notice { margin-bottom: 2px; }
+  .panel[data-kind="nation"] .nation-confirm:has(> .nc-go > .nc-btn) { margin-top: 2px; padding-top: 2px; }
+  .panel[data-kind="nation"] .nation-confirm:has(> .nc-go > .nc-btn) > .nc-go { align-self: end; }
+}
 /* (launch-lane7, 2026-12-30) What is said of a chosen recovery file (frecovery-ui.mjs `answer`), on a phone held sideways: lower, so that it is in sight
    whole as it is drawn. Its longest form, a file saved under another address, was 236 px high where 181 are in sight, and is 167 now. The last of its
    lines stands beside the keys; every warning still stands before them. */
