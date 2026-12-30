@@ -437,6 +437,8 @@ test('Ember\'s guard is not idle while the card tells it to keep all its troops 
   const a = (await make(0)).g(), one = over(sc(1), 33, 4); assert.equal(post(over({ ...a, science: { ...a.science, known: a.science.known.map((k, n) => (n === 0 ? 1 : k)) } }, 33, 0)), null);
   globalThis.__wyllsOnlineSeat = 4; assert.equal(post(one), null); delete globalThis.__wyllsOnlineSeat; assert.deepEqual(post(one), seat);
   const { holdBells, ...rules } = one.science.rules; assert.ok(holdBells > 0); assert.equal(post({ ...one, science: { ...one.science, rules } }), null);
+  // … nor before Join: the card gives no advice yet (the nation picker does), and there is nobody's guard
+  const before = { ...one, posted: null }; assert.deepEqual(LANGS.map(l => [told(one, l), told(before, l), /dg-best/.test(card(l, before))]), LANGS.map(() => ['30', null, false])); assert.equal(post(before), null);
   // on the page, turn by turn: the same castle is told to the to-do list, the waiting panel, the guide and the golden button
   await w.research(g => g.science.known[4] === 1); w.until(g => g.turn - g.posted === 29); assert.deepEqual([w.g().result, w.g().science.known[4], w.holder(4)], [null, 1, 4], 'the premise');
   const FS = { ui: {}, holdings: [], sample: { demo: {} }, provinces: new Map() }; setLang('en'); setTurnTerms(true); const p = await page(w.live, FS);
