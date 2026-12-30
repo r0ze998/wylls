@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { playerEyes } from '../../../permutation-gateway/demo/whole-match-eyes.mjs';
-import { fits, pageNotes, pickOf, promptName, REPEAT_FROM, samePrompt, stuckWhy, wantsOf } from '../lib/pagenotes.mjs';
+import { atRest, castleOf, fits, pageNotes, pickOf, promptName, REPEAT_FROM, samePrompt, stuckWhy, wantsOf } from '../lib/pagenotes.mjs';
 import { onThePage } from '../lib/report.mjs';
 
 const first = (label, x = {}) => wantsOf({ kind: 'guide', label, ...x }).acts[0];
@@ -17,9 +17,32 @@ test('the button that finishes a suggestion comes first', () => {
   assert.equal(first('Train 200 spearmen'), 'train'); assert.equal(first('Form a host'), 'muster'); assert.equal(first('Prepare troops in my village'), 'muster'); assert.equal(first('Build something'), 'plot-here');
   assert.equal(first('Choose land to march to'), 'march-send'); assert.equal(first('Check your host\'s readiness'), 'march-send');
   assert.equal(first('Ally with Aster?', { kind: 'pact' }), 'wp:share'); assert.equal(first('Aster offers an alliance', { kind: 'urgent', sub: 'offer' }), 'wp:accept'); assert.equal(first('…', { kind: 'urgent', sub: 'extend' }), 'wp:extend'); assert.equal(first('…', { kind: 'urgent', sub: 'vote' }), 'wp:vote');
-  assert.equal(first('Build a Library', { kind: 'path' }), 'plot-here'); assert.equal(first('Give science', { kind: 'path' }), 'dg:sci'); assert.equal(first('Guess a ruler', { kind: 'pin' }), '.gp-opt');
+  assert.equal(first('Build a Library', { kind: 'path' }), 'plot-here'); assert.equal(first('Give science', { kind: 'path' }), 'dg:sci');
   for (const on of ['wp:ally', 'dg:eco', 'march-send', 'plot-here']) assert.match(on, wantsOf({ kind: 'guide', label: '' }).focus);
   assert.doesNotMatch('wp:betray', wantsOf({ kind: 'guide', label: '' }).focus, 'a betrayal is never pressed because the page put the focus there');
+});
+test('a rival close to its win is answered with the march the page has written, the own castle with troops', () => {
+  for (const label of ['Stop Ember: march on its castle', 'Stop Aster: take a castle from it', 'Stop Dunmar: march on the marker']) {
+    const w = wantsOf({ kind: 'urgent', sub: 'threat', label });
+    assert.deepEqual([w.acts, w.once], [['march-send', 'sel-open'], true], `${label}: the order card stands open with the place in it; it is not looked for among the pacts`);
+  }
+  for (const label of ['Guard your flag castle (6 turns left)', 'Take your flag castle back']) assert.deepEqual(wantsOf({ kind: 'urgent', sub: 'guard', label }).acts, ['march-send', 'sel-open'], label);
+  for (const label of ['Get troops to your castle (6 turns left)', 'Raise troops to retake your castle']) assert.deepEqual(wantsOf({ kind: 'urgent', sub: 'guard', label }).acts, ['muster', 'train'], label);
+});
+test('a guess about a ruler is a note the page keeps: no order goes out, and "no guess" is none', () => {
+  const pin = wantsOf({ kind: 'pin', label: "Guess Ember's ruler (2 left)" });
+  assert.deepEqual([pin.acts, pin.once, pin.note], [['gp-pick'], true, true]);
+  assert.deepEqual(['The Oathkeeper', '誓約者', 'No guess', '推理なし'].map(text => fits({ act: 'gp-pick', text })), [true, true, false, false]);
+  assert.equal(wantsOf({ kind: 'guide', label: 'Train 200 spearmen' }).note, undefined, 'everything else is done only once an order went out');
+});
+test('the castle pressed on the map is the nearest one that can be pressed, never one an army of the player stands on', () => {
+  const at = (nation, far, on = true) => ({ nation, far, on });
+  assert.equal(castleOf([at(2, 0), at(3, 2, false), at(4, 5), at(5, 9)]).nation, 4);
+  assert.equal(castleOf([at(2, 0), at(3, 2, false)]), null); assert.equal(castleOf([]), null);
+});
+test('a press waits until the map has come to rest', () => {
+  const c = { nation: 3, x: 200, y: 90 };
+  assert.deepEqual([atRest(null, c), atRest(c, null), atRest(c, { ...c, x: 214 }), atRest(c, { ...c, nation: 4 }), atRest(c, { ...c, x: 200.4 })], [false, false, false, false, true]);
 });
 test('an order begun and not sent is gone on with, its details are not', () => {
   const draft = wantsOf({ kind: 'march', sub: 'draft', label: 'Order not sent' }).acts;
