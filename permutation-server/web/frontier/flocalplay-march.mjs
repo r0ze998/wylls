@@ -377,11 +377,17 @@ export function createLocalMarchSender({ allowed, open, identity, rulesetHash, s
             if (s?.state === 'landed') return { ok: true, slot: s.slot };
             if (s?.state === 'failed') return { ok: false, state: 'failed', code: 'TransactionFailed', programCode: s.programCode };
             if (s?.state === 'expired') return { ok: false, state: 'expired', code: 'LocalMarchExpired' };
+            // (2026-12-30, the devnet page: the player's record has shown it on its way meanwhile, `seen` or marchbook.mjs reconcile: it has left, whatever the gateway answers or not)
+            if (laneStorage && ['landed', 'revealing', 'revealed', 'settled'].includes(read().find(e => e.signature === signature)?.state)) return { ok: true, slot: null };
             if (n + 1 < tries) await wait(every);
           }
           return { ok: false, state: 'unconfirmed', code: 'Unconfirmed' };
         },
       };
+    },
+    /** (2026-12-30) The marches that the player's own record shows on their way (`transits`: of every village, each with its seal root) have left, whatever became of the answer: kept so in the book. Asks and sends nothing. */
+    seen(transits) {
+      for (const e of read()) if (e.state === 'sent' && transits?.some(t => String(t.host) === e.host && String(t.sealRoot).toLowerCase() === e.sealRoot_hex)) patch(e.signature, { state: 'landed' });
     },
     /** ONE status read of a held march, through the relay it was sent through: `'landed'`, `'failed'` or `'expired'` (the book lets it go), or `'unconfirmed'` (still held). Sends nothing. */
     async ask(signature) {
