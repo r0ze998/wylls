@@ -159,9 +159,11 @@ test('a phone held sideways, who comes back without their key app: the sentence 
   for (const [sel] of rules) assert.ok(sel.includes(BACK), `${sel}: nobody else's card`);
   const all = mine.find(([when]) => when === '(orientation: landscape) and (max-height: 500px)')[1], what = part => { const r = all.filter(([sel]) => sel.endsWith(part)); assert.equal(r.length, 1, part); return r[0][1]; };
   assert.equal(what(`.nations:has(${BACK}) > .banners`), 'display: none;'); assert.match(what(`.nation-confirm:has(${BACK})`), /^grid-template-areas: 'what go' 'what anew'; grid-template-rows: auto 1fr;/);
-  assert.match(what(`.nc-guest${BACK} > :nth-child(2)`), /^grid-area: anew;/); assert.equal(what(`.nc-guest${BACK} > .btn`), 'min-height: 44px;'); assert.ok(!rules.some(([sel]) => sel.includes('dn-notice')));
+  assert.match(what(`.nc-guest${BACK} > :nth-child(2)`), /^grid-area: anew;/); assert.equal(what(`.nc-guest${BACK} > .btn`), 'min-height: 44px;'); assert.equal(what(`.nc-guest${BACK} > #nc-anew`), 'grid-column: 1 / -1;'); assert.ok(!rules.some(([sel]) => sel.includes('dn-notice')));
   // the markup these are written for: the reload key first, "begin anew" (or the line until it is known whether one can) second
-  assert.match(src(`${W}frontier/screens/join.mjs`), /data-guest-entry="back">\n  <button [^\n]*data-act="reload">[^\n]*<\/button>\n  \$\{FS\.devnetPlayPending \? html`<p [^\n]*<\/p>` : html`<button [^\n]*data-act="guest-anew">/);
+  assert.match(src(`${W}frontier/screens/join.mjs`), /data-guest-entry="back">\n  <button [^\n]*data-act="reload">[^\n]*<\/button>\n  \$\{FS\.devnetPlayPending \? html`<p [^\n]*<\/p>` : html`<button [^\n]*data-act="guest-anew"[^\n]*<\/button>\n  <p [^\n]*id="nc-anew">/);
+  // (on a computer that last line is kept narrow: as wide as it would be it took the sentence's room)
+  assert.match(src(`${W}frontier/devnetnotice.css`), /\n@media \(min-width: 760px\) and \(min-height: 501px\) \{[^\n]* #nc-anew \{ max-width: 28em; \} \}\n/);
 });
 
 test('the guest\'s words follow exactly the nation screen\'s own guest reading (screens/join.mjs guestOf)', () => {

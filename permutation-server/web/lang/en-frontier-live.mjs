@@ -17,5 +17,6 @@ export default {
   '{0} を開いてから、ページを読み込み直してください。': 'Open {0}, then reload the page.',
   'devnet に切り替えてから、ページを読み込み直してください。': 'Switch it to devnet, then reload the page.',
   '{0} を使わずに新しく始める': 'Begin anew without {0}',
+  '前の村があれば、新しく始めても消えません。ただし、このブラウザには、そこへ戻るボタンがなくなります。': 'If you had a village, beginning anew does not remove it, but this browser then has no button back to it.',
   '{0}は、このページからは使えません': '{0} cannot be used from this page',
 };

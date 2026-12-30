@@ -221,7 +221,8 @@ export const guestOf = FS => guestEntry({ arrival: FS.arrival ?? null, mode: FS.
  * (launch-lane7, 2026-12-30) WHO USED A KEY APP OF THEIR OWN HERE AND COMES BACK WITHOUT IT (guestEntry's `back`: realworld.mjs `appBefore`, read by controller.mjs). The first thing on the card is which app it is
  * and what to do (`backSays`); the first key opens the page again (an app does not tell a page that it is not joined to when its network changes); "begin anew" is the small one under it (`guest-anew`: the
  * ordinary card of a visitor without an app). It is needed: the name is kept also for who joined their app to the page once and never played, and for every world of this address. So nothing here says that a
- * village is waiting either. The other apps that cannot be used are named last, as to a newcomer, and theirs too where the reason is neither of the two said above.
+ * village is waiting either; the line under that key says what becomes of one that there may be. The other apps that cannot be used are named last, as to a newcomer, and theirs too where the reason is neither of the
+ * two said above.
  * (Only the live devnet page has this card: its layout is in devnetnotice.css and its English in lang/en-frontier-live.mjs, which the walletless demo does not load.)
  */
 const backSays = ({ name, why, how }) => html`<span class="nc-hint">${icon('seal')}</span><div class="nc-text" role="status">
@@ -229,7 +230,8 @@ const backSays = ({ name, why, how }) => html`<span class="nc-hint">${icon('seal
   <span class="nc-pitch">${why === 'net' ? L`devnet に切り替えてから、ページを読み込み直してください。` : L`${name} を開いてから、ページを読み込み直してください。`}</span>${how ? html`<span class="nc-title">${how()}</span>` : ''}</div>`;
 const backKeys = (FS, { name, why }) => html`<div class="nc-guest" data-guest-entry="back">
   <button type="button" class="btn primary nc-btn" data-act="reload">${L`読み込み直す`}</button>
-  ${FS.devnetPlayPending ? html`<p class="nc-early" role="status">${waitingLine(FS)}</p>` : html`<button type="button" class="btn small nc-guest-alt" data-act="guest-anew">${L`${name} を使わずに新しく始める`}</button>`}
+  ${FS.devnetPlayPending ? html`<p class="nc-early" role="status">${waitingLine(FS)}</p>` : html`<button type="button" class="btn small nc-guest-alt" data-act="guest-anew" aria-describedby="nc-anew">${L`${name} を使わずに新しく始める`}</button>
+  <p class="nc-early" id="nc-anew">${L`前の村があれば、新しく始めても消えません。ただし、このブラウザには、そこへ戻るボタンがなくなります。`}</p>`}
   ${offKeys(FS, w => w.name === name && (why !== 'no' || w.why === L`このページからは使えません`))}</div>`;
 
 /**

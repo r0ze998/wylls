@@ -13,6 +13,7 @@
 //   5  Low windows on a computer or a tablet: the note and the start whole when the card opens, and every line and key of the card whole where it stands or once it is scrolled to.
 //   6  Who used a key app of their own here and comes back while it cannot be used (on another network; not there, and another that cannot be used either) is not offered a newcomer's start: which app it is and what
 //      to do, "Reload" and "Begin anew without it", whole when the card opens, and a press reaches both keys, on a phone in both positions and on a computer; pressed, "Begin anew" gives the start.
+//      Pressed twice in quick succession it begins nothing: the second press, which falls on the start in its place, is not taken; one a second later is.
 // Muted; nothing leaves this machine.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,7 +36,7 @@ after(async () => { await browser?.close(); await srv?.close(); });
 
 /** The page as a visitor without a wallet opens it; `apps`: the names of the key apps in the browser (globalThis.w4Asked: which of them a press reached; none ever answers, as while its own window is open).
     `net`: the network those apps know; `desk`: a computer; `from`: 'demo' = by the demo's link; `last`: the app this browser was used with before. A press on the start is noted in w4Asked too and goes no further,
-    nor does one on the two keys of who comes back without their app, until the page is told to let it through (globalThis.w4Let). */
+    nor does one on the two keys of who comes back without their app, until the page is told to let it through (globalThis.w4Let: their names). */
 async function open(lang, apps = [], { net = 'devnet', desk = false, from = '', last = null } = {}) {
   const ctx = await browser.newContext({ ...(desk ? { viewport: { width: 1366, height: 657 } } : { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }), locale: lang === 'ja' ? 'ja-JP' : 'en-US', reducedMotion: 'reduce' });
   await ctx.addInitScript(([lang, ahead]) => {
@@ -44,7 +45,7 @@ async function open(lang, apps = [], { net = 'devnet', desk = false, from = '', 
   }, [lang, Math.round(srv.clock.t * 1000 - Date.now())]);
   await ctx.addInitScript(([apps, net, last]) => {
     if (last) localStorage.setItem('ps-wallet', last);
-    addEventListener('click', e => { const what = e.target.closest?.('.nation-confirm :is([data-act="guest-join"], [data-act="guest-anew"], [data-act="reload"])')?.dataset.act; if (what && what !== globalThis.w4Let) { globalThis.w4Asked.push(what === 'guest-join' ? 'start' : what); e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+    addEventListener('click', e => { const what = e.target.closest?.('.nation-confirm :is([data-act="guest-join"], [data-act="guest-anew"], [data-act="reload"])')?.dataset.act; if (what && !globalThis.w4Let?.includes(what)) { globalThis.w4Asked.push(what === 'guest-join' ? 'start' : what); e.stopImmediatePropagation(); e.preventDefault(); } }, true);
     globalThis.w4Asked = []; const no = async () => { throw new Error('a stand-in: it has no key'); };
     for (const name of apps) {
       const app = { version: '1.0.0', name, icon: 'data:image/svg+xml;base64,PHN2Zy8+', chains: [`solana:${net}`], accounts: [], features: { 'standard:connect': { version: '1.0.0', connect: () => { globalThis.w4Asked.push(name); return new Promise(() => {}); } }, 'standard:events': { version: '1.0.0', on: () => () => {} }, 'solana:signTransaction': { version: '1.0.0', supportedTransactionVersions: ['legacy', 0], signTransaction: no }, 'solana:signMessage': { version: '1.0.0', signMessage: no } } };
@@ -62,11 +63,11 @@ async function open(lang, apps = [], { net = 'devnet', desk = false, from = '', 
 const choose = async page => { await page.locator('.banner-pick[data-f="2"]').tap(); await page.waitForTimeout(400); };
 /** The window at this size, scrolled to its top, nothing pressed yet. */
 const size = async (page, width, height) => { await page.setViewportSize({ width, height }); await page.waitForTimeout(450); await page.evaluate(() => { for (const id of ['panel', 'panel-body']) document.getElementById(id).scrollTop = 0; globalThis.w4Asked.length = 0; }); await page.waitForTimeout(150); };
-/** Of the words and the keys that `sel` names, those which are not drawn, or not on top, whole, where they stand; with `to`, once each is scrolled to. */
+/** Of the words and the keys that `sel` names, those which are not drawn, or not on top, whole, where they stand; with `to`, once each is scrolled to (true: as little as it takes; 'center': to the middle). */
 const hidden = ({ words, keys, to = false }) => {
   const out = [], on = (e, x, y) => { const at = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight ? document.elementFromPoint(x, y) : null; return !!at && e.contains(at); }, say = e => e.textContent.replace(/\s+/g, ' ').trim().slice(0, 32), W = [...document.querySelectorAll(words)], K = [...document.querySelectorAll(keys)];
-  for (const e of W) { if (to) e.scrollIntoView({ block: 'nearest' }); const own = e.closest('.banner-pick') ?? e, g = document.createRange(); g.selectNodeContents(e); const R = [...g.getClientRects()].filter(r => r.width > 2); if (!R.length || R.some(r => [.2, .5, .8].some(f => [r.left + 2, (r.left + r.right) / 2, r.right - 5].some(x => !on(own, x, r.top + r.height * f))))) out.push(say(e)); }
-  for (const e of K) { if (to) e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); if (![r.left + 8, (r.left + r.right) / 2, r.right - 8].every(x => [r.top + 5, r.bottom - 5].every(y => on(e, x, y)))) out.push(`key: ${say(e)}`); }
+  for (const e of W) { if (to) e.scrollIntoView({ block: to === true ? 'nearest' : to }); const own = e.closest('.banner-pick') ?? e, g = document.createRange(); g.selectNodeContents(e); const R = [...g.getClientRects()].filter(r => r.width > 2); if (!R.length || R.some(r => [.2, .5, .8].some(f => [r.left + 2, (r.left + r.right) / 2, r.right - 5].some(x => !on(own, x, r.top + r.height * f))))) out.push(say(e)); }
+  for (const e of K) { if (to) e.scrollIntoView({ block: to === true ? 'nearest' : to }); const r = e.getBoundingClientRect(); if (![r.left + 8, (r.left + r.right) / 2, r.right - 8].every(x => [r.top + 5, r.bottom - 5].every(y => on(e, x, y)))) out.push(`key: ${say(e)}`); }
   return W.length && K.length ? out : ['nothing is there'];
 };
 
@@ -143,7 +144,7 @@ for (const lang of ['ja', 'en']) {
               const keys = await middle(page, KEYS); if (!desk && width > height && keys.some(k => k[2] < 43.9)) out[`${at}: height`] = keys.map(k => k[2]);
               for (const k of keys) await press(page, k);
               const asked = await page.evaluate(() => globalThis.w4Asked); if (asked.join() !== 'reload,guest-anew') out[`${at}: pressed`] = asked;
-              const lost = await page.evaluate(hidden, { words: `${SAID}, ${desk ? '.nation-confirm' : '.nc-guest'} p`, keys: '.nation-confirm button', to: true }); if (lost.length) out[`${at}: out of reach`] = lost;
+              const lost = await page.evaluate(hidden, { words: `${SAID}, ${desk ? '.nation-confirm' : '.nc-guest'} p`, keys: '.nation-confirm button', to: 'center' }); if (lost.length) out[`${at}: out of reach`] = lost;   // (568 x 320: scrolled back to by as little as it takes, the first key stood right under the sheet's own handle)
             }
           }
           const said = await page.locator(SAID).allTextContents(); if (said.length !== lines || !said[0].includes('Phantom')) out['said of the app'] = said;
@@ -155,6 +156,20 @@ for (const lang of ['ja', 'en']) {
       }
     });
   }
+
+  test(`${lang}: "Begin anew" pressed twice in quick succession begins nothing: the start, which has come in its place, does not take the second press; it takes one a second later`, async () => {
+    for (const [width, height] of [[390, 844], [844, 340], [568, 320]]) {
+      const { ctx, page, errors } = await open(lang, [], { from: 'demo', last: 'Phantom' }), at = `${width}x${height}`;   // (by the demo's link: the nation is chosen already)
+      try {
+        await size(page, width, height);
+        await page.evaluate(() => { globalThis.w4Let = 'guest-anew guest-join'; crypto.subtle.generateKey = async () => { if (!globalThis.w4Asked.includes('the start')) globalThis.w4Asked.push('the start'); throw new Error('no key is made in this check'); }; });   // (a start that is taken makes the visitor's key first: here it is told that this browser cannot)
+        const tap = async act => { const [x, y] = await page.evaluate(act => { const r = document.querySelector(`.nation-confirm [data-act="${act}"]:not(:disabled)`).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, act); await page.touchscreen.tap(x, y); }, asked = () => page.evaluate(() => globalThis.w4Asked.join());
+        await tap('guest-anew'); await page.waitForTimeout(100); await tap('guest-join'); await page.waitForTimeout(1200); assert.equal(await asked(), '', `${at}: the second press of two`);
+        await tap('guest-join'); await page.waitForTimeout(500); assert.equal(await asked(), 'the start', `${at}: a press by itself`);
+      } finally { await ctx.close(); }
+      assert.deepEqual(errors, []);
+    }
+  });
 
   test(`${lang}: a low window on a computer or a tablet: the note and the start are whole when the card opens, and nothing of the card is out of reach`, async () => {
     for (const from of ['', 'demo']) {

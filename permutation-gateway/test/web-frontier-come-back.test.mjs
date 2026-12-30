@@ -2,7 +2,7 @@
 // newcomer's start. One press gave one person two villages, the page opened with the new one from then on, and no key led back to the first.
 // This is the page itself, from its start on: controller.mjs startPlay and ACTIONS, ../../permutation-server/web/wallet.mjs, and the nation screen as it is drawn from what they leave in FS. (In a real browser: screens/w4-sideways.screen.mjs.)
 // KEY-FREE: the apps are stand-ins that hold no key (screens/w4/keyapp.mjs) and are never asked to sign; the browser's store, the herald and the gateway are stand-ins of this file, and the only network is its
-// `fetch`. "Start as <nation>" is never pressed: that press makes a key.
+// `fetch`. "Start as <nation>" is pressed only while no nation is chosen, and answers that: with one it would make a key.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { encode } from '../client/src/base58.mjs';
@@ -125,6 +125,17 @@ test('"begin anew": the card of a visitor without an app, with the nation they c
   const app = phantom({ net: 'mainnet' }); here.push(come(app)); await settled(); assert.deepEqual(card(), { says: null, keys: [START], off: [NOTNET('Phantom')] }, 'they have said it once');
   app.move('devnet'); here.push(come(keyApp('Solflare', { byte: 0x43 }))); await settled(); assert.deepEqual(card().keys, ['connect: Phantom', 'connect: Solflare']);
   await C.ACTIONS.connect({ i: '0' }); await settled(); app.move('mainnet'); here.splice(-1)[0](); await settled(); assert.deepEqual(card(), { says: NET, keys: [RELOAD, ANEW], off: [] }, 'after they have played with it again');
+});
+
+test('"begin anew" pressed twice in quick succession: the second press falls on the start, which now stands there, and is not taken; from 0.7 s on it is', async () => {
+  const clock = Object.getOwnPropertyDescriptor(performance, 'now'), press = async () => { FS.notice = null; await C.ACTIONS['guest-join'](); return FS.notice?.code ?? null; };
+  await open({ last: 'Phantom' }); FS.joinDraft = {};   // (no nation: a press that is taken is answered with that, and no key is made)
+  let at = performance.now() + 1_000; Object.defineProperty(performance, 'now', { value: () => at, configurable: true, writable: true });
+  try {
+    assert.equal(await press(), 'PickFaction', 'the start takes a press');
+    C.ACTIONS['guest-anew'](); assert.deepEqual([card().keys, await press()], [['guest-join: 国を選んで始める (off)'], null], 'at once');
+    at += 690; assert.equal(await press(), null, '0.69 s later'); at += 20; assert.equal(await press(), 'PickFaction', '0.71 s later');
+  } finally { if (clock) Object.defineProperty(performance, 'now', clock); else delete performance.now; }
 });
 
 test('a world that starts nobody without a key app asks for one, as before', async () => {
