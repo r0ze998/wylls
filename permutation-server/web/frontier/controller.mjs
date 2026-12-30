@@ -591,6 +591,13 @@ export const HELD_RECHECK_MS = 5000, HELD_RECHECK_TRIES = 24;
 /** A signed march's answer that is final (not held as "unconfirmed"): refused on chain, or read `expired` — never landed, never will (fmarch.mjs sendMarch: the book already let it go). */
 export const LOCAL_MARCH_ANSWERED = Object.freeze(['TransactionFailed', 'LocalMarchExpired']);
 const heldRechecks = new Set();
+/**
+ * (launch-lane3, 2026-12-30) The marches of the player's own wallet that this devnet page has called sent and not known yet, by their signatures. What became of one is told once, whoever finds it: a press
+ * that asks (askHeldMarches), the village's record, another tab (ownMarchesTold).
+ */
+const heldSaid = new Set();
+/** The book of those marches as it stands (a guest's marches have their own look: fguest-march.mjs). */
+const ownMarches = () => (devnetMarchSender && !devnetMarchSender.guest ? book.loadBook(devnetMarchSender.sender.storage, devnetMarchSender.sender.bookKey) : []);
 const HELD_TOLD = {
   landed: () => L`送信済みだった進軍は記録されました。軍勢は進軍中です。`,
   failed: () => L`送信済みだった進軍はチェーンで断られました。軍勢は村にいます。もう一度命令できます。`,
@@ -602,7 +609,10 @@ function heldTold(x, signature = null) {
   //  first answer's is since #193; left 'unconfirmed', the guide still counted it as "marched")
   const a = heldMarchAnswer(FS.orders, signature, x);
   if (a) orderAnswered(a.record, a.ok, a.extra);
-  if (x === 'landed') done(HELD_TOLD.landed); else setNotice({ ok: false, busy: false, text: HELD_TOLD[x], unsent: 'march-held', retry: false });
+  heldSaid.delete(signature);
+  // (launch-lane3, 2026-12-30: the devnet page's armies also leave from other places than their village: told there in the words of the first press, which name none. One whose arrival turn is over is not "on its way")
+  const m = ownMarches().find(e => e.signature === signature);
+  if (x === 'landed') done(() => (nowBell() > m?.arriveBell ? departedText(m.arriveBell, null, false) : HELD_TOLD.landed())); else setNotice({ ok: false, busy: false, ...(localPlay ? { text: HELD_TOLD[x] } : { code: x === 'failed' ? 'TransactionFailed' : 'LocalMarchExpired' }), unsent: 'march-held', retry: false });
   refresh().catch(e => console.error('frontier refresh:', e));
   return true;
 }
@@ -621,16 +631,32 @@ function recheckHeldMarch(signature, { tries = HELD_RECHECK_TRIES, every = HELD_
   };
   setTimeout(tick, every);
 }
-/** The press on a host held by an earlier march: ONE read of each of its held signatures; told when one is settled. */
-async function askHeldMarches(hostId, { told = false } = {}) {
-  if (!localMarchSender) return;
+/**
+ * (launch-lane3, 2026-12-30) A march that this page has called "not known yet", and the book knows more by now: the village's record shows it on its way (flocalplay-march.mjs `seen`), or another tab has
+ * asked. Told as the press that asks tells it, and the card of an army that has left goes. Before, the notice and the card stayed; its "try again" said that the march was not sent, and, pressed when the
+ * army was home again, sent it a second time. `host`: only that army's (its order is pressed: marchBlocked). → whether anything was told. Nothing is asked or sent.
+ */
+function ownMarchesTold(host = null) {
+  let told = false;
+  for (const { signature, state, failure, host: army } of ownMarches()) {
+    if (state === 'sent' || !heldSaid.has(signature) || (host !== null && army !== String(host))) continue;
+    const x = state !== 'failed' ? 'landed' : failure === 'TransactionFailed' ? 'failed' : 'expired';
+    if (x === 'landed' && String(FS.compose?.host?.id) === army) { pendingDriver.cancel('changed'); FS.compose = null; }
+    told = heldTold(x, signature);
+  }
+  return told;
+}
+/** The press on a host held by an earlier march: ONE read of each of its held signatures; told when one is settled. `sender`: whose march it is (the devnet page's own wallet: marchBlocked). */
+async function askHeldMarches(hostId, { told = false, sender = localMarchSender } = {}) {
+  if (!sender) return;
   busy(() => L`送信済みの進軍の結果を確認しています…`);
   let last = 'unconfirmed', answered = null;
-  for (const sig of localMarchSender.held(hostId)) { try { last = await localMarchSender.ask(sig); } catch { last = 'unconfirmed'; } if (last !== 'unconfirmed') { answered = sig; break; } }
+  for (const sig of sender.held(hostId)) { try { last = await sender.ask(sig); } catch { last = 'unconfirmed'; } if (last !== 'unconfirmed') { answered = sig; break; } }
   invalidate('panel');
+  if (last === 'landed' && String(FS.compose?.host?.id) === String(hostId)) FS.compose = null;   // (on its way: its card goes, as after every march that leaves)
   if (heldTold(last, answered)) return;
-  const sig = localMarchSender.held(hostId)[0];
-  if (told && sig) setNotice({ busy: false, text: localMarchUnconfirmedText(sig), code: 'LocalActUnconfirmed', unsent: 'march-send' });
+  const sig = sender.held(hostId)[0];
+  if (told && sig) { heldSaid.add(sig); setNotice({ busy: false, text: localMarchUnconfirmedText(sig), code: 'LocalActUnconfirmed', unsent: 'march-send' }); }
 }
 /** A press on an order that is held as sent-and-unconfirmed: ONE question about its signature; nothing is built or sent. */
 async function localActAsk(name, lo, { order, say, after }) {
@@ -812,12 +838,16 @@ function guestMarchHeld() {
   setNotice({ busy: false, code: 'LocalActUnconfirmed', unsent: 'march-send', retry: false, text: guestMarch.guestMarchText({ code: 'LocalMarchHeld' }) });
   refreshSoon(300);
 }
-/** A march that cannot go out now — its file did not load, this browser keeps no book of marches, or an earlier march of this host is not answered —: said, and true. `fxa`: the press, for the effects layer. */
-function guestMarchStopped(dm, c, fxa) {
-  if (!browserKeyNow()) return false;
-  if (dm && !dm.sender.held(c.host.id).length) return false;
+/**
+ * A march that cannot go out now — its file did not load, this browser keeps no book of marches, or an earlier march of this host is not answered —: said, and true. `fxa`: the press, for the effects layer.
+ * (2026-12-30: a wallet's own earlier march too. "Try again" stands on the notice that says it is not known yet; pressed, it said that the march was not sent. Now it asks what became of it)
+ */
+async function marchBlocked(dm, c, fxa) {
+  const guest = browserKeyNow(), told = !guest && ownMarchesTold(c.host.id), held = dm?.sender.held(c.host.id).length;
+  if (!told && (guest ? dm && !held : !held)) return false;
   fxEmit('action:refused', fxa);
-  if (dm) guestMarchHeld(); else failed({ ...guestMarch?.guestMarchAnswer({ ok: false, step: 'saved', code: 'NoIndexedDB' }) ?? { code: 'PagePart' }, unsent: 'march-send' });
+  if (told) return true;
+  if (!guest) await askHeldMarches(c.host.id, { told: true, sender: dm.sender }); else if (dm) guestMarchHeld(); else failed({ ...guestMarch?.guestMarchAnswer({ ok: false, step: 'saved', code: 'NoIndexedDB' }) ?? { code: 'PagePart' }, unsent: 'march-send' });
   return true;
 }
 /** What a look found of marches sent earlier (fguest-march.mjs `look`): each said once, its order record answered, the card of an army that is not where it was put away. */
@@ -837,11 +867,18 @@ function guestLookTold(found) {
  * reconcile would mark them without telling anybody).
  */
 async function guestMarchLook(record) {
-  if (localPlay || !browserKeyNow()) return;
+  if (localPlay || !browserKeyNow()) return ownMarchLook(record);
   const s = await devnetMarchSenderNow().catch(() => null);
   if (!s?.guest) return;
   s.sender.look(record, { nowBell: nowBell(), behind: FS.stale?.stale === true })
     .then(found => { if (found.length && s === devnetMarchSender) { guestLookTold(found); refreshSoon(300); } }, e => console.error('frontier guest march:', e));
+}
+/** (2026-12-30) … and of a wallet's own marches: what the record shows on its way has left, whatever became of the answer; what this page has called "not known yet" is told (not while an order is being sent, whose own words stand there: at the next refresh, or at the next press). */
+async function ownMarchLook(record) {
+  const s = devnetOwn() && await devnetMarchSenderNow().catch(() => null);
+  if (!s || s.guest) return;
+  s.sender.seen(record?.transits);
+  if (!FS.inFlight && !FS.notice?.busy) ownMarchesTold();
 }
 /** The scope this page's browser key is kept under: this origin, the pinned devnet program and its Season account; null elsewhere. */
 function browserKeyScopeNow() {
@@ -891,8 +928,22 @@ function playLane() {
   const own = devnetOwn();
   if (!own) return null;
   const sign = async wire => wallet.signTransaction(wire);
-  return { lane: devnetPlay.lane, identity: own.identity, gate: devnetGate, otherwise: 'general',
+  return { lane: browserKeyNow() ? devnetPlay.lane : { ...devnetPlay.lane, lost: lostOrder }, identity: own.identity, gate: devnetGate, otherwise: 'general',
     deps: { allowed: devnetGate, identity: () => devnetOwn()?.identity ?? null, rulesetHash: seasonRulesetHex, signer: () => devnetOwn()?.signer ?? null, lane: devnetPlay.lane, sign } };
+}
+
+/**
+ * (launch-lane3, 2026-12-30) An order of the player's own wallet that its gateway has never heard of (flocalplay-act.mjs `unheard`): what became of it, by the chain and the world's
+ * record (fagain-text.mjs `lostSend`), or null: not known, and it stays held. `march`: its entry in the book; any other order's note, if it is one of the start's, is in the home record.
+ * (What the operator pays for has ways of its own: playLane and devnetMarchSenderNow hand this to no player without a wallet.)
+ */
+async function lostOrder(signature, march = null) {
+  const at = orderScope(), a = FS.wallet?.address, lane = devnetPlay?.lane;
+  if (!a || !lane) return null;
+  await loadAgainTexts();
+  const note = readHome().pending, v = await againTexts.lostSend?.(signature, march ?? (note?.signature === signature ? note : {}), { status: io.txStatus, me: () => herald.me(a), stage: landState,
+    chain: () => localAct.postLocalAct(devnetPlay.relay, lane.paths.context, { schema: lane.schemas.context, wallet: a }) });
+  return orderScope() === at ? v ?? null : null;   // (another player or world meanwhile: the record read was not this order's)
 }
 
 // DEVNET PLAY — the ordinary sealed march (devnet-page-war): the march book kept ENCRYPTED in this browser for the
@@ -931,7 +982,7 @@ async function devnetMarchSenderNow() {
       identity: () => devnetOwn()?.identity ?? null, rulesetHash: seasonRulesetHex, signer: () => devnetOwn()?.signer ?? null, session: () => browserKeyNow()?.session ?? null,
       lane: localMarch.devnetMarchLane(devnetPlay.seasonId), storage: bk.storage, bookKey: key, flush: () => bk.flush() }) }) : Object.freeze({ book: bk, sender: localMarch.createLocalMarchSender({ allowed: devnetGate, open: () => devnetGate().ok === true,
       identity: () => devnetOwn()?.identity ?? null, rulesetHash: seasonRulesetHex, signer: () => devnetOwn()?.signer ?? null,
-      lane: localMarch.devnetMarchLane(devnetPlay.seasonId), storage: bk.storage, bookKey: key,
+      lane: localMarch.devnetMarchLane(devnetPlay.seasonId), storage: bk.storage, bookKey: key, lost: lostOrder,
       sign: localMarch.connectedWalletSigner(w => wallet.signTransaction(w)) }) });
   }
   return devnetMarchSender;
@@ -1046,6 +1097,7 @@ async function actOnce(name, { v, fields, signer, requester, label, after, onSen
       const s = localAct.settleLocalSend(localActLedger, lo, name, r, { still: stillScope, onSent });
       if (s.state === 'left') { code = 'LocalActScopeChanged'; fxDone = true; return { ok: false, code, signature: r.signature, sent: true }; }
       if (s.callbackError) console.error('frontier local order callback:', s.callbackError);
+      if (lo.lane.lost) againTexts.sentUntil?.(r, readHome().pending, saveHomePatch);
       fxEmit('action:sent', fxa);
     } else if (r.ok) {
       // the transaction left this browser (a refusal before sending never reaches here)
@@ -3473,9 +3525,10 @@ export async function confirmHome() {
         onLost: () => dropHomeNote(run.note, run.sent) });
       if (fv && !filed?.ok) noteVillageRefusal(filed);
       if (!mine()) return;
-      const no = villageRefusal(filed);
+      // (launch-lane3, 2026-12-30: one that is out, or may be, and is not known yet: its notice says so. The card said beside it that it could not be sent)
+      const no = villageRefusal(filed), open = filed?.sent || /^(InFlight|(LocalAct)?Unconfirmed|TxUnqueryable|(Relay|Send)OutcomeUnknown|RelayMessageChanged|Duplicate|AlreadyProcessed)$/.test((filed ?? FS.notice)?.code);
       if (await goOn(no)) { tries--; continue; }
-      if (!filed?.ok) { await refresh(); if (mine() && !ticketShown()) error(filed?.code ?? FS.notice?.code ?? 'PlaceFailed', no ? null : L`村の申し込みを送れませんでした。候補を更新してください。`, no); onceOnly(no); return; }
+      if (!filed?.ok) { await refresh(); if (mine() && !ticketShown() && (no || !open)) error(filed?.code ?? FS.notice?.code ?? 'PlaceFailed', no ? null : L`村の申し込みを送れませんでした。候補を更新してください。`, no); onceOnly(no); return; }
       // (fix-loop6, LP6-9: a rim ticket is settled by the world's runner at a turn's end; under load that took ~60 turns
       //  in loop-play6 with only 「村の受け取りを確認しています…」 on the card. The card now says the ticket's turn and how
       //  many turns have gone by: screens/join.mjs renderInstantPlacing, pending 'ticket')
@@ -4016,8 +4069,9 @@ function armMarchWait() {
   if (!c || c.sending || c.pending || pendingDriver.armed || !marchWaitOn()) return;
   if (guestMarchShut()) return;
   if (devnetMarchSender?.guest && devnetHeldNow(c)) return guestMarchHeld();
-  // (devnet: an earlier march of this host with an unknown outcome — nothing is armed; the card says it is held)
-  if (!localPlay && devnetHeldNow(c)) return;
+  // (devnet: an earlier march of this host with an unknown outcome — nothing is armed; as above, the press asks about it. 2026-12-30: it did nothing and said nothing, and a new card of
+  //  that army had no other key; "try again" on the notice asks the same: marchBlocked)
+  if (!localPlay && devnetHeldNow(c)) { FS.lastAct = MARCH_LAST_ACT(); return askHeldMarches(c.host?.id ?? null, { told: true, sender: devnetMarchSender.sender }); }
   const { problems, intent } = marchNow(c);
   // ready now, and not at the turn's very end: this press is an ordinary press — and the page remembers it as the march
   // (fix-loop29 audit, the same gap as loop-play29 BREAK-1: `march-send-wait` is not one of app.mjs SENDS, so a march sent
@@ -4203,7 +4257,7 @@ async function sendTheMarch() {
     //  the book entry is kept encrypted BEFORE the wallet is asked to sign)
     if (keyRenewal.over() && await marchKeyEnded(c, fxa)) return;
     const dm = !localPlay && devnetOwn() ? await devnetMarchSenderNow() : null;
-    if (guestMarchStopped(dm, c, fxa)) return;
+    if (await marchBlocked(dm, c, fxa)) return;
     if (!localPlay && devnetOwn() && !dm) { failed({ code: 'NoIndexedDB' }); return; }
     let said = null;
     guestSending = dm?.guest ? guestMarch.guestSend(c, FS, setNotice) : null;
@@ -4239,6 +4293,12 @@ async function sendTheMarch() {
     fxEmit(r.ok ? 'march:sealed' : 'action:refused', fxa);
     // (launch-lane3: taken back before it was signed. No order was given, so the village's list has none)
     if (r.code === 'MarchStopped') return setNotice({ ok: true, text: r.text });
+    // (launch-lane3, 2026-12-30: the book has this very march as sent — pressed again before the page has seen the army leave —: no second order, and no word that it was not sent)
+    // (… nor when the record has the army out. "Try again" has nothing to do there; and the card of the march that has left goes: pressed when the army was home again, it sent it once more)
+    if (r.code === 'AlreadySent' || (dm && r.code === 'HostInTransit')) {
+      if (dm && r.code === 'AlreadySent' && FS.compose === c) FS.compose = null;
+      return failed({ code: 'LocalActUnconfirmed', unsent: 'march-send', text: () => failureText({ code: r.code }), ...(dm ? { retry: false } : {}) });
+    }
     // (its card may be put away by now, and its player at another card or place: told, and left there)
     const here = FS.compose === c;
     const arrive = r.arriveBell ?? c.arriveBell, moved = r.ok && Number.isInteger(r.arriveFrom) && r.arriveFrom !== arrive ? r.arriveFrom : null, home = !!c.home || (c.dest && h && c.dest.p === h.p && c.dest.q === h.q && c.dest.tile === h.tile);
@@ -4251,14 +4311,18 @@ async function sendTheMarch() {
     //  answered too, like a chain refusal: sent, not recorded. It was held as "unconfirmed" with a re-check that could
     //  never answer — the sender's book had already let it go — and 「…まだ確認できていません…自動で確かめます」 stayed)
     const localHeld = localSent && !LOCAL_MARCH_ANSWERED.includes(r.code);
+    // (launch-lane3, 2026-12-30: … nor is one signed with the in-game key, as `act` records every other order since 2026-11-17)
+    const unknown = /^(Unconfirmed|TxUnqueryable)$/.test(r.code);
+    if (localHeld) heldSaid.add(r.signature);
     if (localHeld) orderUnconfirmed(marchOrder, r.signature);
+    else if (unknown) orderUnconfirmed(marchOrder, r.signature, r.code);
     else orderAnswered(marchOrder, r.ok, r.ok ? {} : localSent ? { code: r.code ?? null, sent: true, signature: r.signature } : { code: r.code ?? null, sent: false });
     // (the board keeps the screen: the column sets out there; the marches drawer is one press away. It opened by itself
-    // and, on a phone, covered the departing column)
+    // and, on a phone, covered the departing column. 2026-12-30: a drawer the player has opened meanwhile stays, the page is not sent back to the map)
     // (the selection that was the order's destination goes with the card, in the same instant: the page cleared it a
     // moment later, once this function had returned, and for a quarter of a second the drawer showed that tile's own
     // card — 「地図 草原…」 flashed where the order card had been; the English recording of 2026-10-11)
-    if (r.ok) { r.back ? setNotice(guestMarch.guestLookNotice(r.back, FS)) : done(() => departedText(arrive, moved, home)); if (here) { FS.selected = null; FS.inspectOpen = false; FS.compose = null; FS.tab = 'map'; } FS.departed = { host: String(c.host.id), at: now() }; } else {
+    if (r.ok) { r.back ? setNotice(guestMarch.guestLookNotice(r.back, FS)) : done(() => departedText(arrive, moved, home)); if (here) { FS.selected = null; FS.inspectOpen = false; FS.compose = null; } FS.departed = { host: String(c.host.id), at: now() }; } else {
       // A stale earliest bell: show the new window (the player chooses again).
       if (r.code === 'ArrivalBell' && r.earliest !== null && r.earliest !== undefined) {
         const to = Math.max(c.arriveBell, arrivalWindow(FS.season, nowBell(), r.earliest).min);
@@ -4274,7 +4338,7 @@ async function sendTheMarch() {
         if (shut) askMarchPays({ force: true });
       } else if (localHeld) { setNotice({ busy: false, text: localMarchUnconfirmedText(r.signature), code: 'LocalActUnconfirmed', unsent: 'march-send' }); if (localPlay) recheckHeldMarch(r.signature); }
       else if (localPlay && r.code === 'LocalMarchRejected') failed({ ...r, unsent: 'march-send', text: () => `${localMarchRejectedText(r)} ${L`命令は送られていません。カードはそのままです。確かめてから、もう一度押してください。`}` });
-      else failed(localPlay ? { ...r, unsent: 'march-send' } : r);
+      else failed(localPlay ? { ...r, unsent: 'march-send' } : unknown ? { ...r, state: 'unknown' } : r);
     }
   } finally {
     c.sending = false; delete c.sendingArrival; guestSending = null;

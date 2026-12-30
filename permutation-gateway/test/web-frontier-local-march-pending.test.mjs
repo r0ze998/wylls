@@ -75,7 +75,8 @@ test('the controller: armed only on local play\'s test march with a known world 
   assert.match(c, /const devnetMarchWait = \(\) => !localPlay && !!devnetPlay && devnetGate\(\)\.ok === true;/);
   assert.match(c, /const marchWaitOn = \(\) => localMarchTrial\(\) \|\| devnetMarchWait\(\);/);
   assert.match(c, /if \(!c \|\| c\.sending \|\| c\.pending \|\| pendingDriver\.armed \|\| !marchWaitOn\(\)\) return;/, 'no other path arms it');
-  assert.match(c, /if \(!localPlay && devnetHeldNow\(c\)\) return;/, 'devnet: never armed past an unknown outcome');
+  // (launch-lane3, 2026-12-30: asked about there too, where the press used to do nothing; web-frontier-guest-march.test.mjs plays it)
+  assert.match(c, /if \(!localPlay && devnetHeldNow\(c\)\) \{ FS\.lastAct = MARCH_LAST_ACT\(\); return askHeldMarches\(c\.host\?\.id \?\? null, \{ told: true, sender: devnetMarchSender\.sender \}\); \}/, 'devnet: never armed past an unknown outcome');
   // (2026-11-19, fix-march-held) a held host's press asks about its march (one read) before anything else; a non-settling
   // problem never arms; ready but in the turn's last moments arms the wait (the muster's nearTurnEnd guard)
   assert.match(c, /if \(c && !c\.sending && !c\.pending && !pendingDriver\.armed && localPlay && heldNow\(c\)\) return askHeldMarches\(/, 'never armed past an unknown outcome');

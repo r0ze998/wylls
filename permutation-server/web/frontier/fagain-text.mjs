@@ -1,7 +1,7 @@
 // WHAT IS SAID OF A REFUSAL THAT NAMES WHEN TO ASK AGAIN (launch-lane3, 2026-12-26): what this file exports stands in fagain.mjs
 // `againTexts` once it is here, which is after a real world's page has started (fagain-load.mjs, with its own English,
 // lang/en-frontier-again.mjs). The walletless demo meets no operator and never fetches it. Text only, nothing is asked, kept
-// or sent, but for its last part, a first village that is asked for again after a lost draw. What it uses of the page is handed to it
+// or sent, but for its last parts: a send that was lost, and a first village that is asked for again after a lost draw. What it uses of the page is handed to it
 // (`use`; flate.mjs says why). `farHome` is a guest here: a sentence of the start that few visitors ever need.
 import { L, fmtDateTime, fmtNum, lang } from '../lang.mjs';
 
@@ -269,6 +269,40 @@ export async function noteOver(FS, saved, status) {
  * null, the page's own words.
  */
 export const sentOnce = (name, signature) => (/^(Join|FileTicket|PlaceHome)$/.test(name) ? L`この命令は送信済みですが、まだ確認できていません。もう一度押すと、まず結果を確認し、通らなかったと分かった時だけ送り直します。署名 ${signature}` : null);
+
+/**
+ * (launch-lane3, 2026-12-30) AN ORDER THAT THE PLAYER'S OWN WALLET SIGNED AND THE GATEWAY HAS NEVER HEARD OF: the send was lost on its way there, as on a phone that has just come back
+ * from its wallet's app. Taken for "no answer", it held this browser for good: no march of that army, no Join, no village. → what the gateway would say of it, in its own shape
+ * ({signature, status, …}), or null: not known, it stays held. It is over ('expired') only if all of this is so, and no clock of this device counts in it:
+ *   1. the chain is SURE blocks past the last one that could take it (`of.height`, named with its blockhash; a blockhash of now, `chain()`, says where the chain is);
+ *   2. asked after that, the chain does not know the signature (`status`, GET /f/tx: what is final, old ones too). What it does know landed or failed, and that is said;
+ *   3. the world's own record, read last (`me`), was written after that last block and does not show what the order would have done. What it shows has landed.
+ * `of`: the order's note, {kind, height}, or its entry in the book of marches, {host, sealRoot_hex, height}. One that names no height (kept by an older page, or of a page loaded anew): not
+ * later than a blockhash of its first question here, so a later question is answered.
+ */
+export async function lostSend(signature, of, { chain, status, me, stage }) {
+  const now = (await chain()).blockhash, top = now.last_valid_block_height - LIVES, last = Number(of.height ?? lastBlock.get(signature));
+  if (!last) lastBlock.set(signature, now.last_valid_block_height);
+  if (!(top - last > SURE)) return null;
+  const t = await status(signature);
+  if (t.ok && t.state === 'landed') return { signature, status: 'finalized', slot: t.slot };
+  if (t.ok && t.state === 'failed') return { signature, status: 'failed', err: { InstructionError: [0, { Custom: t.programCode }] } };
+  if (!t.ok || t.state !== 'unknown') return null;
+  // (a block has a slot of its own: the last one that could take it is at least as many slots back as blocks)
+  const w = await me();
+  if (!w.ok || !(w.record.latestSlot > now.context_slot - (top - last))) return null;
+  const shows = of.sealRoot_hex ? w.record.transits.some(x => String(x.host) === String(of.host) && String(x.sealRoot).toLowerCase() === of.sealRoot_hex)
+    : of.kind === 'Join' ? w.citizen : of.kind && (w.holdings.length || (of.kind === 'FileTicket' && stage(w.citizen).stage === 'ticket'));
+  return { signature, status: shows ? 'finalized' : 'expired' };
+}
+/** How many blocks a blockhash lives, and how many more the chain is to be past an order's last one (a node may be behind the one asked before it). */
+const LIVES = 150, SURE = 150;
+const lastBlock = new Map();
+/** The moment such an order has left (`r`, flocalplay-act.mjs submitLocalAct): until which block it can land. In the note of the start's orders too (`note`, `save`), for a page that is opened again. */
+export function sentUntil(r, note, save) {
+  lastBlock.set(r.signature, r.lastValidBlockHeight);
+  if (note?.signature === r.signature) save({ pending: { ...note, height: r.lastValidBlockHeight } });
+}
 
 /** While `goOn` waits, in place of what the card says of a press that is under way. */
 export const checking = () => L`前に送った分を確かめています。終わるまで、押し直さなくて大丈夫です。`;
