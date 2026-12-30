@@ -50,8 +50,9 @@ ${IN_CARD}{display:inline-block;margin-left:8px;vertical-align:2px}
 ${ON_FLAG}{bottom:2px;padding:0 3px}
 ${lifted(':is(:hover,:focus-visible)', -2)}
 ${lifted('[aria-pressed="true"]', -4)}
+${IN_CARD}{
 /* a phone's card keeps 78 px for its words (frontier.css .nc-what). Borealis' three lines leave room for one more, under the name. Cinder's four leave none: beside its name, in smaller type, and where the line is too short for that (English at 360 px) not at all, the flag above it says it. So the sheet stays exactly as high as it was */
-${IN_CARD}{display:block;width:max-content;max-width:100%;margin:0 0 1px;line-height:14px}
+display:block;width:max-content;max-width:100%;margin:0 0 1px;line-height:14px}
 ${CINDER} .nc-name{height:1.3em;overflow:hidden}
 ${CINDER} .nc-name::after{display:inline-block;margin:0 0 0 6px;padding:0 3px;font-size:var(--t0)}
 }
