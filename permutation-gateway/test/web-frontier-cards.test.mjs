@@ -122,6 +122,22 @@ test('the village drawer: five short parts, the stores as a ruled ledger, the co
   setLang('ja');
 });
 
+// (lane 7, 2026-12-30) The sample world — the walletless demo, the screens world — plays no change of the vigil hours: its
+// answer to that order is none, so every press of 変える read "The server did not answer". A real World has no FS.sample.
+test('the village drawer of a sample world shows no vigil hours to change; a real World keeps them', () => {
+  const played = readFileSync(new URL('../screens/liveworld.mjs', import.meta.url), 'utf8');
+  assert.match(played, /'no joining, tickets, vigil hours,/, 'the sample world says itself that it plays no vigil hours');
+  assert.doesNotMatch(played, /SetVigil/, 'it plays them now: give the fold back (screens/holding.mjs `others`)');
+  for (const lang of ['ja', 'en']) {
+    setLang(lang);
+    const { FS } = world(), folds = sample => { FS.sample = sample; const rest = String(holdingScreen.render(FS)[4]); return { keys: [...rest.matchAll(/data-fold="([^"]+)"/g)].map(m => m[1]), form: rest.includes('data-form="vigil"') }; };
+    assert.deepEqual(folds(null), { keys: ['v-garrison', 'v-vigil', 'v-facts'], form: true }, `${lang}: a real World`);
+    assert.deepEqual(folds({ world: 'sample' }), { keys: ['v-garrison', 'v-facts'], form: false }, `${lang}: a sample world`);
+    assert.deepEqual(folds({ world: 'sample', demo: { live: '', war: true } }), { keys: ['v-garrison', 'v-facts'], form: false }, `${lang}: the walletless demo`);
+  }
+  setLang('ja');
+});
+
 test('the hosts drawer: one entry per host with its state stamped and a stamina bar; the order is written on the map', () => {
   setLang('ja');
   const { FS } = world();

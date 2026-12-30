@@ -1519,6 +1519,10 @@ export default {
   '多かった結果': 'Most often',
   '構えごとに、ルールで {0} 回ずつ試した幅です。同じターンに着くほかの進軍は封印中のため、数えていません。': 'Each stance tried {0} times with the rules. Other marches arriving that turn are sealed, so they are not counted.',
   '送ったら取り消せません。行き先と構えはターン {0} が終わるまで封印されます。': 'Once sent, this cannot be taken back. The destination and stance stay sealed until turn {0} ends.',
+  // (launch-lane7, 2026-12-30: a march that takes a guard out of the player's own flag castle, hud/marchcard.mjs leavesCastle)
+  '送ったら取り消せません。': 'Once sent, this cannot be taken back.',
+  'この軍勢は、あなたの旗の城を守っています。出すと、城が空になります。': 'This host guards your flag castle. If it leaves, nobody guards it.',
+  'この軍勢は、あなたの旗の城を守っています。出すと、守りが減ります。': 'This host guards your flag castle. If it leaves, fewer troops guard it.',
   // workstream 07: the display contract of other workstreams' states (hud/statusview.mjs) and the cooperation slot
   '状態を受け取れていません': 'State not received',
   'なし': 'None',
@@ -1792,7 +1796,7 @@ export default {
   '送信待ちを取り消す': 'Cancel the waiting send',
   '確認した命令で出発': 'Send this order',
   '送信待ち': 'Waiting to send',
-  '押すと、送れる状態ならすぐ送ります。州のターンの決着を待っているときは、この同じ命令のまま整い次第1回だけ送ります（時間が進んで到着ターンが先へ動いたときは、その到着ターンで送ります。ほかの内容が変わったら送らずに取り消します）。送った命令は取り消せません。取り消せるのは送信待ちのあいだだけです。': 'A press sends this order now if it can be sent. While the province is still finishing its turn, this same order is sent once as soon as it can be (if time moves its arrival turn on, it is sent for that arrival turn; if anything else of the order changes, it is cancelled instead of sent). Once sent, an order cannot be taken back; only a waiting send can be cancelled.',
+  '送った命令は取り消せません。押すと、送れる状態ならすぐ送ります。州のターンの決着を待っているときは、この同じ命令のまま整い次第1回だけ送ります（時間が進んで到着ターンが先へ動いたときは、その到着ターンで送ります。ほかの内容が変わったら送らずに取り消します）。取り消せるのは送信待ちのあいだだけです。': 'Once sent, an order cannot be taken back. A press sends this order now if it can be sent. While the province is still finishing its turn, this same order is sent once as soon as it can be (if time moves its arrival turn on, it is sent for that arrival turn; if anything else of the order changes, it is cancelled instead of sent). Only a waiting send can be cancelled.',
   // round 21: the Form a host card's waiting send (local play only)
   '送信待ちを取り消しました。編成の内容（兵種・兵数・場所）が変わったためです。命令は送られていません。確かめてから、もう一度押してください。': 'The waiting send is cancelled because the host to form changed (unit, troops or place). The order was not sent. Check it, then press again.',
   '送信待ちを取り消しました。この世界ではいま編成を送れません。命令は送られていません。': 'The waiting send is cancelled: a host cannot be formed in this world now. The order was not sent.',
@@ -2899,6 +2903,7 @@ export default {
   "軍勢あり": "Hosts there",
   "{0} がマスにいます。勝ち目は命令の予測で": "{0} on the tile; see the order's forecast for the odds",
   "疲れて着く（体力 {0}）。{1}": "arrives tired (stamina {0}); {1}",
+  "疲れて着きます（体力 {0}）。打撃が下がります。": "Arrives tired (stamina {0}): weaker blows.",
   "それでも残れる見込み": "should still hold",
   "体力を回復してから": "rest it first",
   // fix-provisional-guide (loop-play23 BREAK-1): the provisional first village in the guide and the "While you wait" panel

@@ -9,6 +9,58 @@
   .nation-confirm > .dn-notice { display: none; }
   .nations > .dn-notice { display: block; }
 }
+/* (launch-lane7, 2026-12-30) A phone held sideways in its browser (844x340, 812x331, 568x320): this note takes 42 px over the banners, and the
+   start lay under the edge when the card opened. The note stays whole and first; the banners are lower instead, still a finger high: from
+   760 px wide the leader's face stands beside the name, narrower the crest and the name alone. (The rest of that layout: people/leaders.css) */
+@media (min-width: 760px) and (orientation: landscape) and (max-height: 380px), (max-width: 759px) and (orientation: landscape) and (max-height: 350px) {
+  .panel[data-kind="nation"] .nations > .dn-notice { margin-bottom: 2px; }
+  .panel[data-kind="nation"] .nations .banners { padding-top: 2px; }
+  .panel[data-kind="nation"] .nations .banner-pick { --tail: 8px; height: 44px; }
+  .panel[data-kind="nation"] .nations .banner-pick:is(:hover, :focus-visible, [aria-pressed="true"]) { transform: translateY(-2px); }
+  .panel[data-kind="nation"] .nations .bn-cloth { grid-template-rows: 1fr; }
+  .panel[data-kind="nation"] .nations .bn-field { align-content: center; }
+  .panel[data-kind="nation"] .nations .bn-name { font-size: 13px; letter-spacing: 0; white-space: nowrap; }
+  .panel[data-kind="nation"] .nations .bn-crest { top: -4px; }
+  .panel[data-kind="nation"] .nations .bn-mark { top: -4px; }
+  .panel[data-kind="nation"] .nation-confirm { margin-top: 2px; }
+  .panel[data-kind="nation"] .nation-confirm :is(.nc-go, .nc-btn) { align-self: start; }
+}
+/* (before a nation is chosen the start says "Choose a nation to begin": two lines in English at 640 x 360 and 568 x 320, with its mark on a line of its own over them, and "begin" lay under
+   the tabs. The mark stands beside the words) */
+@media (orientation: landscape) and (max-height: 380px) {
+  .panel[data-kind="nation"] .nation-confirm .nc-btn { flex-wrap: nowrap; }
+}
+@media (min-width: 760px) and (orientation: landscape) and (max-height: 380px) {
+  .panel[data-kind="nation"] .nations .bn-field { padding: 0 0 var(--tail) 30px; }
+  .panel[data-kind="nation"] .nations .bn-hex { display: block; left: 3px; top: 4px; translate: none; }
+  .panel[data-kind="nation"] .nations .bn-hex .leader-hex { width: 28px; height: 28px; }
+  .panel[data-kind="nation"] .nations .bn-crest { left: 20px; top: 19px; translate: none; }
+  .panel[data-kind="nation"] .nations .bn-mark { left: 0; }
+}
+@media (max-width: 759px) and (orientation: landscape) and (max-height: 350px) {
+  .panel[data-kind="nation"] .nations .bn-field { padding: 12px 0 var(--tail); background: var(--tex-cloth, none) 0 0 / 48px 48px, linear-gradient(180deg, var(--bn, #8a8a80) 6px, var(--bn-d, #333) 7px); }
+}
+/* (launch-lane7, 2026-12-30) What is said of a chosen recovery file (frecovery-ui.mjs `answer`), on a phone held sideways: lower, so that it is in sight
+   whole as it is drawn. Its longest form, a file saved under another address, was 236 px high where 181 are in sight, and is 167 now. The last of its
+   lines stands beside the keys; every warning still stands before them. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .panel[data-kind="nation"] [data-recovery="panel"] > p { line-height: 1.35; }
+  .panel[data-kind="nation"] [data-recovery="panel"] > .callout { margin: 0; padding: 3px 10px; font-size: var(--t1); }
+  .panel[data-kind="nation"] [data-recovery="panel"] > .actions { margin-top: 0; }
+}
+@media (min-width: 560px) and (orientation: landscape) and (max-height: 500px) {
+  .panel[data-kind="nation"] [data-recovery="panel"] { grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; }
+  .panel[data-kind="nation"] [data-recovery="panel"] > * { grid-column: 1 / -1; }
+  .panel[data-kind="nation"] [data-recovery="panel"] > .nc-early:nth-last-child(2) { grid-column: 1; align-self: center; }
+  .panel[data-kind="nation"] [data-recovery="panel"] > .actions { grid-column: 2; align-self: center; }
+}
+/* (…and in the lowest of these windows, 568 x 320, its first line, whose village it is, was half under the title: less space between the lines) */
+@media (max-width: 759px) and (orientation: landscape) and (max-height: 339px) {
+  .panel[data-kind="nation"] [data-recovery="panel"] { row-gap: 1px; }
+  .panel[data-kind="nation"] [data-recovery="panel"] > .callout { padding-block: 1px; }
+}
+/* (it is scrolled to: the banners pass under the sheet's title. They stand over it for the start line of a player with a wallet, which is not there now) */
+@media (max-width: 759px) and (orientation: landscape) and (max-height: 500px) { .panel[data-kind="nation"] .nations:has([data-recovery="panel"]) .banners { z-index: 2; } }
 /* the More sheet's foot (an "About" line, as a site footer): the sheet's own section rule stands above it (frontier.css) */
 #panel-body > .dn-foot { font-size: var(--t1); line-height: 1.5; color: var(--ink-2); }
 #panel-body > .dn-foot h3 { margin: 0 0 2px; font-size: var(--t2); }

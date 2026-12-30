@@ -4,6 +4,7 @@
 // on the real game page over the fixture server (a FIXTURE herald, no chain, no key), at 390 x 844 and 375 x 667 in both
 // languages, and presses one. Then the War's own words: a host whose stamina is back only after the war says so in the foot, which
 // is all the card shows at its lowest, and the button that sends stays in reach. Muted; nothing is sent. Not run in CI.
+// (launch-lane7, 2026-12-30) The row, and one press, on a phone held sideways too, 667 x 375 and 568 x 320, at every height of the sheet: the foot lay over the places there.
 //   PORT=<port> (default: any free one)   SHOTS=<directory for pictures>
 //   CSS_FILE=<another frontier.css to try instead: the one before this change shows the fault>
 import { describe, test, before, after } from 'node:test';
@@ -34,7 +35,7 @@ function measure() {
   const reach = b => { const r = b.getBoundingClientRect(), x = Math.min(r.right, innerWidth) / 2 + Math.max(r.left, 0) / 2, y = (r.top + r.bottom) / 2; return r.width > 0 && r.height > 0 && x > 0 && x < innerWidth && b.contains(document.elementFromPoint(x, y)); };
   const row = [...sheet.querySelectorAll('.quick-dest button')], tabs = document.querySelector('.tabs').getBoundingClientRect(), f = foot.getBoundingClientRect();
   return { sheet: sheet.dataset.sheet, all: row.length, reach: row.filter(reach).length, tall: Math.min(...row.map(b => b.getBoundingClientRect().height)), lines: new Set(row.filter(b => b.checkVisibility()).map(b => Math.round(b.getBoundingClientRect().top))).size,
-    shown: [...body.children].filter(e => e.checkVisibility()).map(e => e.className), foot: [...foot.querySelectorAll('button')].every(reach), clear: f.bottom <= tabs.top + 1, map: Math.round(sheet.getBoundingClientRect().top), wide: document.documentElement.scrollWidth <= innerWidth };
+    shown: [...body.children].filter(e => e.checkVisibility()).map(e => e.className), keys: [...foot.querySelectorAll('button')].filter(b => b.checkVisibility()).length, foot: [...foot.querySelectorAll('button')].filter(b => b.checkVisibility()).every(reach), clear: f.bottom <= tabs.top + 1, map: Math.round(sheet.getBoundingClientRect().top), wide: document.documentElement.scrollWidth <= innerWidth };
 }
 
 /** A line of the foot — the host's last march, for `left` turns of the war still to come; or, `refused`, why the order was not sent: its words, whole and in sight, with the button that sends. */
@@ -55,7 +56,7 @@ async function lastFoot({ left, refused = null, none = false }) {
     send: send?.textContent.trim() ?? null, reach: !!send && reach(send), clear: f.bottom <= document.querySelector('.tabs').getBoundingClientRect().top + 1, map: Math.round(sheet.getBoundingClientRect().top) };
 }
 
-describe('the order card at its lowest on a phone', { concurrency: 1 }, () => { for (const [width, height] of [[390, 844], [375, 667]]) for (const lang of ['ja', 'en']) test(`${width} x ${height}, ${lang}: the nearby places are in sight and one press chooses`, { timeout: 120_000 }, async () => {
+describe('the order card at its lowest on a phone', { concurrency: 1 }, () => { for (const [width, height, low = false] of [[390, 844], [375, 667], [667, 375, true], [568, 320, true]]) for (const lang of ['ja', 'en']) test(`${width} x ${height}, ${lang}: the nearby places are in sight and one press chooses`, { timeout: 120_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {
     await NK.prepare(ctx, srv.viewer, { lang }); await ctx.addInitScript(quiet); ctx.setDefaultTimeout(15_000);
@@ -86,11 +87,19 @@ describe('the order card at its lowest on a phone', { concurrency: 1 }, () => { 
     assert.ok(m.reach >= 2, `at least two in sight, to be pressed as they stand: ${JSON.stringify(m)}`);
     assert.deepEqual([m.lines, m.shown.length, m.shown.at(-1)], [1, 2, 'quick-dest'], `one row under its heading, and nothing else of the folded part: ${m.shown}`);
     assert.ok(m.tall >= 40, `tall enough for a finger: ${m.tall}`);
-    assert.ok(m.foot && m.clear && m.wide, `the foot stays whole above the tabs: ${JSON.stringify(m)}`);
-    assert.ok(m.map > height * .55, `the map keeps more than half of the screen: the sheet begins at ${m.map} of ${height}`);
+    assert.ok(m.foot && m.keys === (low ? 1 : 2) && m.clear && m.wide, `the foot stays whole above the tabs, held sideways its one key beside the places: ${JSON.stringify(m)}`);
+    assert.ok(m.map > height * (low ? .32 : .55), `the map keeps ${low ? 'its room' : 'more than half of the screen'}: the sheet begins at ${m.map} of ${height}`);
+    // (held sideways the raised sheet left the places 4 px: they come into reach there too, by scrolling)
+    for (const at of low ? ['half', 'full', 'peek'] : []) {
+      for (let i = 0; i < 4 && (await page.locator('#panel').getAttribute('data-sheet')) !== at; i++) { await page.locator('[data-sheet-handle]').click(); await page.waitForTimeout(350); }
+      await page.locator('.quick-dest button').first().evaluate(b => b.scrollIntoView({ block: 'center' })); const r = await page.evaluate(measure);
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/march-peek-${width}-${lang}-${at}.png` });
+      assert.deepEqual([r.sheet, r.reach > 0, r.foot, r.keys], [at, true, true, 1], JSON.stringify(r));
+    }
     await page.locator('.quick-dest button').first().tap();
     await page.locator('#panel-body > .order:not(.order-empty)').waitFor();
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/march-peek-${width}-${lang}-chosen.png` });
+    if (low) { assert.deepEqual([errors, posts], [[], []]); await NK.assertKeyless(ctx, assert); return; }
     for (let i = 0; i < 4 && (await page.locator('#panel').getAttribute('data-sheet')) !== 'peek'; i++) { await page.locator('[data-sheet-handle]').click(); await page.waitForTimeout(350); }
     // (the last march for certain, then the first length of war at which only a fight on arrival makes it the last, then neither)
     const sure = await page.evaluate(lastFoot, { left: 1 });

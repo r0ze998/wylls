@@ -6,6 +6,7 @@
 // is painted behind them (4.5 : 1), every key is large enough, and every line and key can be brought clear of the bars.
 // And in seven sizes of window: when the start can be pressed, the line that says "far from everybody" is in sight; so are the
 // words of a draw that was lost and the button that asks again, the moment it is lost, also where a phone's sheet lay low.
+// And on a phone held sideways the start is in sight the moment the card opens.
 // Muted; nothing is sent. Not drawn here: the entry-fee card (screens/prize.mjs) and the provisional village
 // (renderProvisional: the drawer opens the village itself once land is held).
 //   PORT=<first of four ports> (default: any free ones)   SHOTS=<directory>   CSS_FILE=<people/leaders.css to try instead>
@@ -212,6 +213,26 @@ describe('a first village far from everybody, a nation without land for one, or 
     for (const [state, s] of Object.entries(out)) assert.ok(s.start && s.rows > 0 && s.seen === s.rows, `${state}: ${JSON.stringify(s)}`);
   });
 } });
+// (launch-lane7, 2026-12-29) A phone held sideways, also with its browser's bars (844 x 340 is the 844 x 390 one in Safari): the whole start is in
+// sight the moment the card opens, with the six names and the chosen nation's line. Before, it lay under the edge on every one of 760 px and
+// wider (at 844 x 390 by 64 px, for a visitor from the demo by 104) and nothing hinted at it. `guest` comes from the demo: the longest card.
+const SIDE = [[640, 304], [667, 331], [667, 375], [740, 360], [800, 304], [812, 331], [844, 340], [844, 390], [932, 430]];
+function opened() {
+  const go = document.querySelector('#panel-body [data-stable="join-go"]'), says = document.querySelector('#panel-body .nc-item.nc-def .nc-name'), on = (e, x, y) => { const at = document.elementFromPoint(x, y); return !!at && e.contains(at); };
+  const mid = (e, w = e) => { const r = w.getBoundingClientRect(); return on(e, (r.left + r.right) / 2, (r.top + r.bottom) / 2); }, r = go?.getBoundingClientRect();
+  return go && { act: go.dataset.act ?? null, start: mid(go) && [r.left + 8, r.right - 8].every(x => [r.top + 5, r.bottom - 5].every(y => on(go, x, y))), names: [...document.querySelectorAll('#panel-body .banner-pick')].filter(b => mid(b, b.querySelector('.bn-name'))).length, said: mid(says) };
+}
+describe('sideways the start is in sight when the card opens', { concurrency: 2 }, () => { for (const lang of ['ja', 'en']) test(`${lang}: ${SIDE.map(x => x.join(' x ')).join(', ')}`, async () => {
+  const out = {}, ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, locale: lang === 'ja' ? 'ja-JP' : 'en-US', reducedMotion: 'reduce' });
+  try {
+    await NK.prepare(ctx, srv.none.viewer, { lang }); await ctx.addInitScript(quiet); const page = await ctx.newPage(); await page.goto(`${NK.pageBase(port.none)}/frontier/index.html`);
+    await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 }); await page.waitForTimeout(1500);
+    for (const [width, height] of SIDE) { await page.setViewportSize({ width, height }); await page.waitForTimeout(300);
+      for (const [state, act] of [['guest', 'guest-join'], ['pick-1', 'join'], ['choose', 'join']]) { let s = null; for (let i = 0; i < 8 && s?.act !== act; i++) { await page.evaluate(put, state); await page.waitForTimeout(120); s = await page.evaluate(opened); } out[`${width}x${height} ${state}`] = s; } }
+    await NK.assertKeyless(ctx, assert);
+  } finally { await ctx.close(); }
+  assert.deepEqual(Object.entries(out).filter(([, s]) => !(s?.start && s.names === 6 && s.said)), []);
+}); });
 // (launch-lane3, 2026-12-27) And who asked for a first village and got none knows at that moment what happened and what to press.
 // The words and the button in every size; the heading too, but for a small phone held sideways, whose sheet has room for the other two
 // (after a refusal, with its time and its second key, and where the nation has no land now, for the words alone). After a refusal the heading is known.

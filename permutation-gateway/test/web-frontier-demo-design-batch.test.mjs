@@ -19,6 +19,7 @@ import { battleScene } from '../../permutation-server/web/frontier/people/battle
 import { ownClashText } from '../../permutation-server/web/frontier/map/ownclash.mjs';
 import { tileWhat, tileName } from '../../permutation-server/web/frontier/hud/place.mjs';
 import { castleDestinations, castlesFirst, demoCastles } from '../../permutation-server/web/frontier/onboarding.mjs';
+import { marchCastles } from '../demo/src/phonelayout.mjs';
 import { cardModel, castleRows, goalAlerts, alertNotice, alertsNotice, castleClashTiles, TEXT } from '../demo/src/goalhud.mjs';
 import EN from '../../permutation-server/web/lang/en-frontier-play.mjs';
 
@@ -222,6 +223,8 @@ test('Q-LP32-2 "flavour": the trade panel says the trades are small and promise 
 });
 
 test('Q-LP33-1 on a phone too (#345 Q-LPP-2 b): the March card\'s castle list has every castle the player does not hold', () => {
-  assert.match(src('../demo/src/phonelayout.mjs'), /st\.castles = g\.castles\.filter\(c => c\.holder !== g\.player\)/);
+  assert.match(src('../demo/src/phonelayout.mjs'), /st\.castles = marchCastles\(g\);/);
+  // (besides them only the player's own flag castle, while it is held: web-frontier-demo-phone-layout2.test.mjs)
+  for (const player of [0, 2, 4]) { const g = { player, castles: [2, 0, 2, 3, 4, 0].map((holder, nation) => ({ nation, holder, p: nation, q: 0, tile: 20 })) }; assert.deepEqual(marchCastles(g).filter(c => c.own !== 'held').map(c => c.nation), g.castles.filter(c => c.holder !== player).map(c => c.nation)); }
   assert.match(src('../demo/src/page-app.mjs'), /startPhoneLayout\(\); startGoalHud\(document, \{ FS: fstate\.FS, invalidate: fstate\.invalidate \}\);/);
 });

@@ -804,7 +804,7 @@ ${full.length ? html`<span class="muted">${L`${full.map(s => RESOURCES[s.resourc
       <div class="actions"><button type="submit" class="btn primary" ${raw(actionBusy || m.blocks.Garrison.length ? 'disabled' : '')}>${L`守備隊を増やす`}</button>${termButton('garrison')}</div>
       <p class="muted">${L`守備隊は増やすことだけできます（引き上げはまだできません）。`}</p>
       ${blockedLine(m.blocks.Garrison)}</form>`)}
-    ${fold('v-vigil', html`${icon('moon')}${L`夜番の時間`}<span class="fold-val">${L`${String(vigilHour).padStart(2, '0')}:${String(vigil % 60).padStart(2, '0')} から（UTC）`}</span>`, html`<form class="vform" data-form="vigil">
+    ${FS.sample ? '' /* (a sample world plays no vigil hours — screens/liveworld.mjs says so —: every press was answered "the server did not answer") */ : fold('v-vigil', html`${icon('moon')}${L`夜番の時間`}<span class="fold-val">${L`${String(vigilHour).padStart(2, '0')}:${String(vigil % 60).padStart(2, '0')} から（UTC）`}</span>`, html`<form class="vform" data-form="vigil">
       <label class="field">${L`開始（UTC の時）`}<select name="hour">${Array.from({ length: 24 }, (_, hr) => html`<option value="${hr}" ${raw(hr === vigilHour ? 'selected' : '')}>${L`${String(hr).padStart(2, '0')}:00 UTC（あなたの時刻 ${localHour(hr)}）`}</option>`)}</select></label>
       <div class="actions"><button type="submit" class="btn">${L`変える`}</button>${termButton('vigil')}</div>
       <p class="muted">${L`変更は24時間以上あとの最初の UTC 0時から有効で、週に1回までです。`}</p></form>`)}
