@@ -81,7 +81,7 @@ Each reveal payer fronts, per reveal, the ArrivalSlot rent (1,463,040 lamports),
 
 `F_r = 3 × ⌈R99 / N⌉ × (rent(slot) + rent(day) + fee(P_def, Reveal))`
 
-(The rents above are at 5,080 lamports/byte. The keeper prices `F_r` at the compile-time 5,080 only until its first read of the cluster's Rent sysvar, then at the cluster's rate, and again whenever the rate changes; keeper-rent-floor. A configured `reveal_floor` is never repriced.)
+(The rents above are at 5,080 lamports/byte. The keeper prices `F_r` at the compile-time 5,080 only until its first read of the cluster's Rent sysvar, then at the cluster's rate, and again whenever the rate changes; keeper-rent-floor. In a world with wide land (`wide_rings` above 0) the slot and the day are larger, and it counts with those. A configured `reveal_floor` is never repriced.)
 
 where R99 is the p99 number of reveals per bell one fleet makes (`r99_reveals`) and N the reveal pool size. **R99 recommendations (W6-E, c4 model v3 final, DESIGN §22.4):**
 
@@ -91,9 +91,11 @@ where R99 is the p99 number of reveals per bell one fleet makes (`r99_reveals`) 
 | Up to 50,000 wallets (simulated R99 = 243) | **300** | ≈ 0.016 SOL | ≈ 2.4 – 4.8 SOL |
 | Contract default (`fclient::payers::R99_DEFAULT`) | 4,000 | ≈ 0.215 SOL | ≈ 32 – 65 SOL |
 
-The default of 4,000 stays in the code until the owner accepts the recommendation; set `r99_reveals` (or `reveal_floor` in lamports) in `keeper.toml`. Delay payers have a flat floor, `delay_floor` (default 0.5 SOL).
+The default of 4,000 stays in the code until the owner accepts the recommendation; set `r99_reveals` in `keeper.toml`. Delay payers have a flat floor, `delay_floor` (default 0.5 SOL).
 
-**Effective N** is the number of reveal payers above the floor. Below 150 the keeper alerts and tops the pool up at once from the funders (drawn at random, batched at rest and before any bell marked contested, never inside a critical transaction); **it never stops sending reveals** — stopping would be exactly the exclusion the design guards against. Payer care runs every `care_every_slots` (150 slots, one minute at 400-ms slots) **or** `care_every_game_secs` (300 game seconds), whichever comes first (W6-C: at 100× a slot is 40 game seconds, so the slot cadence alone ran every 10 bells and a pool starved), and 2 slots after a care that planned top-ups while a pool is below its minimum effective N; never while care transfers are still pending. The stack's reports gate effective N ≥ 150 in every bell (E5 criterion 4).
+**What a wallet keeps back, and two lines to leave out.** Before a payer signs, it must hold the fee, its own rent-exempt minimum and the rent of what this one write may create. The keeper works that out for each write (`frontier-node/crates/keeper/src/front.rs`), so nobody sets it. Leave `reveal_floor` and `send_spare_lamports` out of `keeper.toml`: a `reveal_floor` above `F_r` fills 150 wallets with SOL that no march uses, and `send_spare_lamports` keeps its amount in every wallet, where no write can spend it. The keeper names such a line, with the SOL it ties up, in its log at the start and in `--check-funding`. Taking the lines out needs a restart; the reveal payers then give what is too much back to the funders by themselves.
+
+**Effective N** is the number of reveal payers above the floor. Below 150 the keeper alerts and tops the pool up at once from the funders (drawn at random, batched at rest and before any bell marked contested, never inside a critical transaction); **it never stops sending reveals** — stopping would be exactly the exclusion the design guards against. When no reveal payer can pay for a reveal, a delay payer does, and then a funder; never the other way round. Payer care runs every `care_every_slots` (150 slots, one minute at 400-ms slots) **or** `care_every_game_secs` (300 game seconds), whichever comes first (W6-C: at 100× a slot is 40 game seconds, so the slot cadence alone ran every 10 bells and a pool starved), and 2 slots after a care that planned top-ups while a pool is below its minimum effective N; never while care transfers are still pending. The stack's reports gate effective N ≥ 150 in every bell (E5 criterion 4).
 
 ### 4.4 Funding
 
@@ -115,9 +117,9 @@ reveal_pool = 150                        # ≥ 150
 delay_pool = 32                          # ≥ 32
 funders = 4                              # ≥ 4
 r99_reveals = 150                        # W6-E recommendation for M1-size seasons (default 4000)
-# reveal_floor = 8000000                 # lamports; overrides the R99 formula
+# reveal_floor = …                       # lamports; leave it out (§4.3): it overrides the R99 formula, and what is above F_r is never used
 # delay_floor = 500000000
-# send_spare_lamports = 0                # a payer signs only at ≥ fee + its rent-exempt minimum + this (lamports); covers the rent of an account the write creates (Q-FKC-1, default 0)
+# send_spare_lamports = 0                # leave it out (§4.3): each write keeps back what it may create itself; more than 0 stays unused in every wallet (Q-FKC-1)
 p_def_milli = 2000                       # ≤ 2000 and ≤ the season's defence cap
 p_delay_milli = 500
 # p_low_milli = 100
