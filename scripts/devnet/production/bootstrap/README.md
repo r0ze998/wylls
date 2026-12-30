@@ -10,7 +10,7 @@ Three programs, run in this order on a fresh Ubuntu 24.04 x86_64 server. Each on
 
 **This is the only instruction for the move.** `docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md` explains the parts and why they are so.
 
-**A newer release on a server that already runs.** (The first one is the release with the terms, after step 15.) Put its files into the stage directory, check `repo/` out at its commit (`git -C repo fetch`, then `git -C repo checkout <commit>`), run `install.sh` for that commit (while another release runs, its units stay as they are), then, in `tmux` (below) and with `N=/opt/wylls/current/node/bin/node` and `T=/root/wylls-stage/repo/scripts/devnet/production`:
+**A newer release on a server that already runs.** (The first one is the release with the terms, after step 15.) Put its files into the stage directory (step 4, and the `scp` at the end of step 5), check `repo/` out at its commit (`git -C repo fetch`, then `git -C repo checkout <commit>`), run `install.sh` for that commit (while another release runs, its units stay as they are), then, in `tmux` (below) and with `N=/opt/wylls/current/node/bin/node` and `T=/root/wylls-stage/repo/scripts/devnet/production`:
 
 ```
 $N $T/vps-release.mjs activate --release <commit>
@@ -38,10 +38,10 @@ Before:
     gh workflow run linux-release.yml --ref <branch>
     gh run list --workflow linux-release.yml --limit 1        # its ID is the <number>
     gh run watch <number>                                     # until it has ended, without an X
-    gh run download <number> --name wylls-linux-x86_64-<commit> --dir wylls-build
+    gh run download <number> --name wylls-linux-x86_64-<commit> --dir wylls-build-<commit>
     ```
 
-    Take the commit that the old machine's keeper was built from, or a later one: an older keeper may not be able to read what a newer one wrote into its journal. (A commit whose terms or privacy page still has a blank that only you can fill in is refused in step 7.) Then make the backup key ("Backup" below, step 1), and the place that backups are sent to, with its rule that deletes them after 14 days (for example a bucket at Cloudflare R2; what the server needs to know of it: step 8). The move needs the key too.
+    (A folder of its own for each release: `gh` stops when a file of that name is there already.) Take the commit that the old machine's keeper was built from, or a later one: an older keeper may not be able to read what a newer one wrote into its journal. (A commit whose terms or privacy page still has a blank that only you can fill in is refused in step 7.) Then make the backup key ("Backup" below, step 1), and the place that backups are sent to, with its rule that deletes them after 14 days (for example a bucket at Cloudflare R2; what the server needs to know of it: step 8). The move needs the key too.
 5. **Rent the server now** (Ubuntu 24.04, x86_64). What the order page asks, at Akamai ([their page](https://techdocs.akamai.com/cloud-computing/docs/create-a-compute-instance), seen 2026-12-31; others ask the same in other words):
 
     | asked | answer |
@@ -70,7 +70,7 @@ Before:
     echo <rulesetHash> > ruleset-hash
     ```
 
-    `<its sha256>`: the 64 characters behind `cloudflared-linux-amd64:` on https://github.com/cloudflare/cloudflared/releases/latest. `<rulesetHash>`: on the old machine, `curl -s http://127.0.0.1:41240/h/season | grep -o '"rulesetHash":"[^"]*"'`. Then the build, from your own computer: `scp wylls-build/* root@<server>:/root/wylls-stage/`.
+    `<its sha256>`: the 64 characters behind `cloudflared-linux-amd64:` on https://github.com/cloudflare/cloudflared/releases/latest. `<rulesetHash>`: on the old machine, `curl -s http://127.0.0.1:41240/h/season | grep -o '"rulesetHash":"[^"]*"'`. Then the build, from your own computer: `scp wylls-build-<commit>/* root@<server>:/root/wylls-stage/`.
 
 On the server, as root. Work in `tmux`: a command in it goes on when your connection breaks. After every login: `tmux new -A -s wylls`; the same line brings you back to where you were. In it say once (and again after a restart of the server) where the scripts lie: `B=/root/wylls-stage/repo/scripts/devnet/production/bootstrap`. From step 8 on they need Node too: `N=/opt/wylls/releases/<commit>/node/bin/node`.
 
@@ -81,7 +81,7 @@ On the server, as root. Work in `tmux`: a command in it goes on when your connec
 8. What only you know. Each file says what belongs into it (`nano <file>` opens it; Ctrl-O saves, Ctrl-X leaves):
     - `/etc/wylls/credentials/rpc.env`: the RPC address.
     - `/etc/wylls/credentials/alert.env`: who is told. `WYLLS_ALERT_FORMAT` and `WYLLS_ALERT_URL` are your channel. `WYLLS_HEARTBEAT_URL` is an outside service that tells you when the pings of this server stop, because a dead server cannot; `none` means that you do without it.
-    - `/etc/wylls/watch-wallets.json`: the addresses of the paying wallets.
+    - `/etc/wylls/watch-wallets.json`: the addresses of the paying wallets. At this moment only the old machine can name the keeper's four, in its run directory: `bin/frontier-keeper --config keeper-a/keeper.toml --print-addresses | grep '^funder'`. (The command that stands in the file works on this server from step 11 on.)
     - `/etc/wylls/backup.env`: how a backup is sent away. A program that stands there, and the files that it needs of its own, you bring yourself; step 7, run again below, says when one is not on this server. For `rclone`:
 
       ```
@@ -151,7 +151,7 @@ On the server, as root. Work in `tmux`: a command in it goes on when your connec
 
     So that no second herald writes into its data folder, it keeps a lock beside it: `/var/lib/wylls/herald/data.lock`. If that folder ever goes onto a disk of its own, `--data` names a folder on the disk, never the place where the disk is mounted: beside that place it may not write.
 
-**Only a world that keeps up is moved.** One that stands still or is behind is repaired first, on the old machine (`docs/frontier/devnet/WORLD4-DEPLOY-RUNBOOK.md` §10; on a Mac also `../mac/README.md`, "While the world catches up"). It is ready when `node scripts/devnet/world-catchup.mjs --world 4` there says that it is done (`http://127.0.0.1:41240/h/status`: `"settling":{"state":"ok"`). Steps 1 to 9 change nothing on the old machine: they can be done meanwhile.
+**Only a world that keeps up is moved.** One that stands still or is behind is repaired first, on the old machine (`docs/frontier/devnet/WORLD4-DEPLOY-RUNBOOK.md` §10; on a Mac also `../mac/README.md`, "While the world catches up"). It is ready when `node scripts/devnet/world-catchup.mjs --world 4` there says that it is done (`http://127.0.0.1:41240/h/status`: in `settling`, `"state":"ok"`). Steps 1 to 9 change nothing on the old machine: they can be done meanwhile.
 
 The move:
 
@@ -171,7 +171,9 @@ The move:
 
     It asks for the passphrase; only its owner types it. `OK opened … all whole` is what you want to see, and the opened copy is thrown away at once. `STOP it cannot be opened` means another key, a wrong passphrase or a damaged file. The second time, stop here: the world still runs on the old machine. Then delete this copy.
 
-    **Now the move itself; players notice from here on.** On the old machine, let the keeper count its money once: `bin/frontier-keeper --config keeper-a/keeper.toml --check-funding` in the run directory ends with 0 when it is enough and with 3 when it is not, and prints what to add (an older build does not know it). In the two days after a repair it may end with 3 although nothing is wrong: what the late turns hold comes back 48 hours after each was written, and only while a keeper runs. Wait for it, or add SOL. (The journal goes along, so after the move it comes back too.) `--print-addresses` names the funders that the SOL goes to. Then look where the programs that were started by hand write their logs, and note the files (`../mac/README.md`, "Logs"): afterwards nobody can ask them any more, and step 18 needs it. Keep a list of what was started by hand, `ps -Awwo pid,command | grep -E '[w]4\.sh|[a]i-supervisor'`, to be able to start the same again (a loop: `nohup /bin/zsh <its path> > /dev/null 2>&1 &`).
+    **Now the move itself; players notice from here on.** **From the last copy to the end of step 14 it goes in one go, never with a night in between.** Until step 12 the world stands still; after it the world runs here with no watch and no backup, for step 14 starts both. If the day has to end all the same: before step 12, give the move up ("Giving the move up?", below; a copy older than six hours is refused anyway); after it, do step 14 first, and close the door again ("To close the door", below).
+
+    On the old machine, let the keeper count its money once: `bin/frontier-keeper --config keeper-a/keeper.toml --check-funding` in the run directory ends with 0 when it is enough and with 3 when it is not, and prints what to add (an older build does not know it). In the two days after a repair it may end with 3 although nothing is wrong: what the late turns hold comes back 48 hours after each was written, and only while a keeper runs. Wait for it, or add SOL. (The journal goes along, so after the move it comes back too.) `--print-addresses` names the funders that the SOL goes to. Then look where the programs that were started by hand write their logs, and note the files (`../mac/README.md`, "Logs"): afterwards nobody can ask them any more, and step 18 needs it. Keep a list of what was started by hand, `ps -Awwo pid,command | grep -E '[w]4\.sh|[a]i-supervisor'`, to be able to start the same again (a loop: `nohup /bin/zsh <its path> > /dev/null 2>&1 &`).
 
     Then the last copy. Its command first, while everything still runs: it refuses, changes nothing, and names the keeper, gateway, judges and AI residents of World 4 and their loops, each with its number.
 
@@ -214,7 +216,17 @@ The move:
 
     `journalctl -fu wylls-keeper` shows meanwhile what the keeper does (Ctrl-C ends the showing, not the keeper).
 14. `$N $B/world-move.mjs cutover public --go`. **Until here the way back is easy; from here on it is not** ("If it goes wrong", below).
+
+    It opens the door last, when the watch runs and the first backup has been made and sent. If it says STOP, its last sentence says whether the door is open all the same, and how it is closed; `$N $B/world-move.mjs where` says so at any time.
 15. Open the address on a phone that has never been there, with mobile data, and join. Restart the server once (`reboot`), and look again. When all is well, stop what is left of World 4 on the old machine: its tunnel, its MCP server and its herald (the restart job first, then the loop, then the program). The address that it had is over: it would go on showing the world, and nobody could play there.
+
+    Then give its loops another name, so that nobody starts one again out of habit: `MOVED-TO-SERVER` holds back the restart jobs only, and a second keeper would spend from the same wallets. In its run directory: `for f in run-*-w4.sh; do mv $f $f.moved; done`. (Should that machine ever run the world again, they get their names back first: `for f in run-*-w4.sh.moved; do mv $f ${f%.moved}; done`.)
+
+    **Before strangers come in, open one backup that this server has made itself.** (The one of step 10 was made on the old machine.) Fetch the newest file to your own computer: `wylls-w4-<date and time>.tar.cms`. At Cloudflare that needs only the dashboard, neither the server nor `rclone`: "R2 object storage" → the bucket → "…" beside the file → "Download" ([their page](https://developers.cloudflare.com/r2/objects/download-objects/)). Then, as in step 10, and delete this copy afterwards too:
+
+    ```
+    node scripts/devnet/production/state-backup.mjs check <the file> --key ~/wylls-backup-key/wylls-backup-key.pem
+    ```
 
     **After the walk-through the door is closed again**, until the opening day. (The walk-through is this step, the same phone once more on the next day, and a practice of the alarm and of closing the door.) `systemctl disable --now wylls-tunnel`; the world goes on behind it. (`cutover public --go`, given once more, would open it.)
 
@@ -261,7 +273,7 @@ The move:
 - **After step 12, before step 14:** nobody has come in from outside, but the world has run on the server, and its state is the newer one. Carry it back first (below), or the old keeper has forgotten the marches of the meantime. Then start the old machine's programs again.
 - **After step 14 the way is forward.** Visitors have come in under `world4.<domain>`, and a village without a wallet is kept by their browser under that name. The old machine's own address is another one: whoever goes there finds no village. So mend the server, or build a new one under the same name ("the server is lost", below). The old machine can keep the turns going meanwhile (carry the state back), but under its own address only. (It could serve the same name through the same tunnel. Nobody has written those steps or tried them.)
 
-**Carrying the state back.** On the server: `$N $B/../state-backup.mjs pack --last --server --recipient /etc/wylls/backup-recipient.pem --out <directory>`. (It puts the open copy into memory. After about two weeks the state no longer fits there: `mkdir -m 700 /root/open`, and `TMPDIR=/root/open` in front of the command.) On your own computer: `open`. On the old machine: `state-backup.mjs lay <opened directory> --old-machine <run directory> --residents-config … --mcp-keys …`; it keeps that machine's own settings files and renames what was there. It also takes `MOVED-TO-SERVER` away. Then start the programs there again, and delete the opened directory (step 11 says why).
+**Carrying the state back.** On the server: `$N $B/../state-backup.mjs pack --last --server --recipient /etc/wylls/backup-recipient.pem --out <directory>`. (It puts the open copy into memory. After about two weeks the state no longer fits there: `mkdir -m 700 /root/open`, and `TMPDIR=/root/open` in front of the command.) On your own computer: `open`. On the old machine: `state-backup.mjs lay <opened directory> --old-machine <run directory> --residents-config … --mcp-keys …`; it keeps that machine's own settings files and renames what was there. It also takes `MOVED-TO-SERVER` away. Then give its loops their names back (step 15) if they had been renamed, start the programs there again, and delete the opened directory (step 11 says why).
 
 ## Backup, and what to do when the server is lost
 
@@ -275,8 +287,8 @@ The move:
     ```
 
     Keep `wylls-backup-key.pem` in two places (here and on a USB stick), and the passphrase in two others (a password manager and paper), never beside the file. **Without both nobody can open a backup, you neither.** Whether they fit is seen in step 10, before anything is stopped.
-2. Put `wylls-backup-recipient.pem` on the server as `/etc/wylls/backup-recipient.pem` (mode 0644), and in `/etc/wylls/backup.env` say how a file is sent away (and give that place a rule that deletes after 14 days: here old files go by themselves, there they do not). Then `cutover public --go` starts the timer and makes the first backup at once. A backup that fails, or is not sent, raises an alert; so does a newest backup that is more than 12 hours old (`world-watch.mjs --backups`).
-3. Now and then, on your own computer: `state-backup.mjs check <newest file> --key ~/wylls-backup-key/wylls-backup-key.pem`.
+2. Put `wylls-backup-recipient.pem` on the server as `/etc/wylls/backup-recipient.pem` (mode 0644), and in `/etc/wylls/backup.env` say how a file is sent away (and give that place a rule that deletes after 14 days: here old files go by themselves, there they do not). Then `cutover public --go` starts the timer and makes the first backup at once, before it opens the door. A backup that fails, or is not sent, raises an alert; so does a newest backup that is more than 12 hours old (`world-watch.mjs --backups`).
+3. Now and then, on your own computer: `state-backup.mjs check <newest file> --key ~/wylls-backup-key/wylls-backup-key.pem` (step 15 says how it is fetched).
 
 **It grows.** The keeper writes some 10 MB a day into its journal and never tidies it, and reads some 17 MB a day of the chain; the judges' record gets some 12 MB a day once the wide land is open (packed hardly anything). A month after World 4's repair a packed file has about 320 MB: some 18 GB for the files that stay here, and some 86 GB for the hourly files of 14 days in the place that they are sent to.
 
@@ -295,7 +307,9 @@ No visitor's address is in a copy, and nothing that would tell one. `quotaSecret
 
 The hourly backup puts its open copy beside the state itself (`/var/lib/wylls/backup-open`) and takes it away at its end, however it ends; after a power cut at the next hour. It always leaves 1 GB of that disk free for the world: with less room it leaves out what the keeper has read of the chain, and with still less it makes no backup and raises an alert. While one of these commands works that you give by hand, the state lies open in a folder of its own. Ctrl-C and a closed window take it away; after a `kill -9` or a power cut run any of them once more, it removes what is left and says so. If you had put `TMPDIR=…` in front, do it again with the same one: a command looks only where it would put its own copy.
 
-The server is lost: make sure that it is really gone and cannot come back by itself (two keepers must never run). Then do steps 5 to 9 on a new server, step 9 with your newest copy of the history (`scp ~/wylls-history-<day>/* root@<server>:/root/history/`; the world stands still until its herald has caught up). On your own computer:
+The server is lost: **switch it off on its provider's page, never from inside, and never switch it on again**, also when it seems dead: one that merely cannot be reached goes on settling turns. (At Akamai: https://cloud.linode.com → "Linodes" → the server → "Power Off", top right. Wait until it is off.) Two keepers must never run, and the old one starts together with its server: [the provider switches a server on again that went off by itself](https://techdocs.akamai.com/cloud-computing/docs/recover-from-unexpected-shutdowns-with-lassie), after a crash as well as after a `poweroff` that was typed on it. Delete it there once the new one has settled a turn (step 13).
+
+Then do steps 5 to 9 on a new server, step 9 with your newest copy of the history (`scp ~/wylls-history-<day>/* root@<server>:/root/history/`; the world stands still until its herald has caught up). On your own computer, with the newest backup (step 15 says how it is fetched):
 
 ```
 node scripts/devnet/production/state-backup.mjs open <newest file> --key ~/wylls-backup-key/wylls-backup-key.pem --to ~/opened
@@ -310,9 +324,11 @@ $N $B/world-move.mjs cutover writers --old-machine-stopped --go
 $N $B/world-move.mjs cutover public --go
 ```
 
+**Was the door closed before? Close it again right after this:** `systemctl disable --now wylls-tunnel`. The last line opens it, and it cannot be left out, for only it starts the watch and the backup.
+
 On your own computer `rm -rf ~/opened`, as soon as the first line has said OK (step 11 says why).
 
-No new server yet? The old machine can keep the turns going meanwhile (visitors do not reach it under `world4.<domain>`): `state-backup.mjs lay ~/opened --restore --old-machine <run directory> --residents-config … --mcp-keys …`, then start its loops. As soon as `lay` has said `OK   laid`, `rm -rf ~/opened`: every wallet's key lies open in it. When the new server is ready, that is a move again (step 10).
+No new server yet? The old machine can keep the turns going meanwhile (visitors do not reach it under `world4.<domain>`): `state-backup.mjs lay ~/opened --restore --old-machine <run directory> --residents-config … --mcp-keys …`, then give its loops their names back (step 15) and start them. As soon as `lay` has said `OK   laid`, `rm -rf ~/opened`: every wallet's key lies open in it. When the new server is ready, that is a move again (step 10).
 
 Compare the paying wallets' addresses with the ones you know (`frontier-keeper --config … --print-addresses`): anybody can encrypt a file to your public key, but only the real backup has your wallets in it. AI residents that were halted stay halted; `rm /var/lib/wylls/ai-supervisor/HALT`, then `systemctl restart wylls-ai-supervisor` lets them act again. (One that was halted alone: remove the `HALT` in its own folder there, nothing else.) What happened after the last backup is missing: up to an hour of accepted but not yet revealed marches, and of the day's counts. So are changes you made by hand to the other settings files in `/etc/wylls` (`gateway.env`, `mcp-public.env`, `mcp-shared-ranges.txt`): keep a note of them.
 

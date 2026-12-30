@@ -108,8 +108,10 @@ async function stop(unit) {
 }
 process.on('uncaughtException', (e) => { fs.mkdirSync(LOG, { recursive: true }); fs.appendFileSync(path.join(LOG, 'mini-systemctl.log'), `${process.argv.slice(2).join(' ')}: ${e.stack}\n`); process.exit(1); });
 const args = process.argv.slice(2), cmd = args.find((a) => !a.startsWith('-')), units = args.filter((a) => /\.(service|timer)$/.test(a));
-let code = 0;
+let code = 0; const boots = (u) => path.join(ROOT, '.enabled', u); // (what would start at the next boot)
+if (cmd === 'enable' || cmd === 'disable') for (const u of units) { fs.mkdirSync(path.dirname(boots(u)), { recursive: true }); if (cmd === 'enable') fs.writeFileSync(boots(u), ''); else fs.rmSync(boots(u), { force: true }); }
 if (cmd === 'is-active') { const on = units.every(active); console.log(on ? 'active' : units.some((u) => rec(u).waits) ? 'activating' : 'inactive'); code = on ? 0 : 3; }
+else if (cmd === 'is-enabled') { const yes = units.every((u) => fs.existsSync(boots(u))); console.log(yes ? 'enabled' : 'disabled'); code = yes ? 0 : 1; }
 else if (cmd === 'show') console.log(units.map((u) => { const have = fs.existsSync(path.join(ROOT, 'etc/systemd/system', u)), on = active(u), r = rec(u); return `Id=${u}\nLoadState=${have ? 'loaded' : 'not-found'}\nActiveState=${on ? 'active' : r.waits ? 'activating' : r.failed ? 'failed' : 'inactive'}\nSubState=${on ? 'running' : r.waits ? 'auto-restart' : r.failed ? 'failed' : 'dead'}\nResult=${r.failed ?? 'success'}\nNRestarts=0\nExecMainExitTimestampMonotonic=${r.ended ? 1 : 0}`; }).join('\n\n'));
 else if (cmd === 'start' || (cmd === 'enable' && args.includes('--now'))) for (const u of units) code ||= start(u);
 else if (cmd === 'stop' || (cmd === 'disable' && args.includes('--now'))) for (const u of units) code ||= await stop(u);

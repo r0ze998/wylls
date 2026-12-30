@@ -343,8 +343,9 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     check('the RPC\'s address stands on no command line but the herald\'s', same(shown, ['wylls-herald.service.json']), shown.join(' '));
     await step('cutover writers, twice', ...node('cutover', 'writers', '--old-machine-stopped', '--go'));
     check('… the second time restarts nothing', before === pids());
-    const benv = path.join(root, 'etc/wylls/backup.env'), says = fs.readFileSync(benv, 'utf8'); fs.writeFileSync(benv, says.replace(/^WYLLS_BACKUP_SEND=.*$/m, 'WYLLS_BACKUP_SEND='));
-    await step('the door stays closed while a backup would not leave the server', ...node('cutover', 'public', '--go'), { want: 1, says: /WYLLS_BACKUP_SEND is empty/ }); fs.writeFileSync(benv, says);
+    const benv = path.join(root, 'etc/wylls/backup.env'), says = fs.readFileSync(benv, 'utf8'), sends = (how) => fs.writeFileSync(benv, says.replace(/^WYLLS_BACKUP_SEND=.*$/m, `WYLLS_BACKUP_SEND=${how}`));
+    sends(''); await step('the door stays closed while a backup would not leave the server', ...node('cutover', 'public', '--go'), { want: 1, says: /WYLLS_BACKUP_SEND is empty.*The door is closed/ });
+    sends('/usr/bin/false {}'); await step('… also when that is seen only at the first one', ...node('cutover', 'public', '--go'), { want: 1, says: /OK +start +wylls-status\.timer[^]*STOP the first backup failed: .*The door is closed/ }); fs.writeFileSync(benv, says);
     await step('cutover public', ...node('cutover', 'public', '--go'), { says: /the door is open/ });
     const started = starts().split('\n').filter((l, i) => l && i !== byMe).map((l) => JSON.parse(l)).filter((x) => x.what === 'started' || x.what === 'flag').map((x) => x.unit);
     // (the herald's first start was the one without a history)
@@ -356,7 +357,7 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     const at = (level) => seen.checks.filter((l) => l.level === level).map((l) => l.key), other = at('FAIL').filter((k) => !/^(residents\.act$|public|mcp|cert|disk)/.test(k));
     check('the watch sees the turns advance and every unit up; it says that no resident acts (they are switched off) and that the made-up address is not there', other.length === 0 && at('FAIL').includes('residents.act') && ['turns.posted', 'turns.behind', 'backup', 'mcp.answer', 'keeper.report', 'funds.pools'].every((k) => at('OK').includes(k)), JSON.stringify(seen.checks.map((l) => `${l.level} ${l.key}`)));
     { const kept = fs.readFileSync(path.join(root, 'var/lib/wylls/status/status.jsonl'), 'utf8').trim().split('\n'); check('… and its first look, into a directory that nobody had made for it, left one line of JSON', kept.length === 1 && JSON.parse(kept[0]).schema === 'wylls-ops-status-v1', kept.join('\n').slice(0, 900)); }
-    await step('where', ...node('where'), { says: /OK +public/ });
+    await step('where', ...node('where'), { says: /OK +public[^]*OK +door +the door IS open/ });
     // the keeper dies: systemd starts it again by itself, after a pause that has grown to minutes. Until then it does not run, and it is not off
     const K = 'wylls-keeper.service', dies = () => run(...systemctl('dies', K)); await dies();
     await step('the keeper died and waits for its next start: `where` says so', ...node('where'), { says: /wylls-keeper\.service does not run: it ended and waits for its next start/ });
@@ -376,7 +377,7 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     await look(); await look(); check('… and the person hears that it is over', items('over') === 1, JSON.stringify(told));
 
     // --- and back
-    await step('back', ...node('back', '--go'), { says: /nothing here writes any more/ });
+    await step('back', ...node('back', '--go'), { says: /nothing here writes any more/ }); await step('… and the door is closed, also after a restart', ...node('where'), { says: /NOTE +door +the door is closed\n/ });
     // (--restore: the copy of the try that was given up is refused without it, before anything else is looked at)
     await dies(); await step('no state is put under a keeper that waits for its next start', ...node('cutover', 'state', '--from', opened2, '--restore', '--go'), { want: 1, says: /wylls-keeper\.service runs on this server, or starts again by itself/ });
     await step('back, twice: that one is stopped for good too', ...node('back', '--go'));

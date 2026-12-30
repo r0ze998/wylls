@@ -366,7 +366,7 @@ test('one instruction for the move: the runbook keeps what others point to in it
 test('the guide: eighteen steps, each with its commands, and every command and flag in it is one that the tool knows', () => {
   assert.deepEqual(STEPS.map(([n]) => n), Array.from({ length: 18 }, (_, i) => i + 1));
   // (the first command's whole name is not written out here: by that word CI takes a file for one that makes keys, and leaves all of it out)
-  const has = { 1: [/`ssh-\S+ -t ed25519`/], 2: [/`rm ~\/\.cloudflared\/cert\.pem`/], 4: [/gh workflow run linux-release\.yml --ref/, /gh run download <number> --name wylls-linux-x86_64-<commit>/], 5: [/`ssh root@<server>`/, /git clone \S+ repo && git -C repo checkout <commit>/, /SHASUMS256\.txt/, /cloudflared-linux-amd64$/m, /> cloudflared\.sha256$/m, /> ruleset-hash$/m, /scp wylls-build\/\*/],
+  const has = { 1: [/`ssh-\S+ -t ed25519`/], 2: [/`rm ~\/\.cloudflared\/cert\.pem`/], 4: [/gh workflow run linux-release\.yml --ref/, /gh run download <number> --name wylls-linux-x86_64-<commit> --dir wylls-build-<commit>$/m], 5: [/`ssh root@<server>`/, /git clone \S+ repo && git -C repo checkout <commit>/, /SHASUMS256\.txt/, /cloudflared-linux-amd64$/m, /> cloudflared\.sha256$/m, /> ruleset-hash$/m, /scp wylls-build-<commit>\/\*/],
     6: [/console/, /ufw allow 22\/tcp/], 8: [/scp \S+\.json root@<server>:\/etc\/wylls\/credentials\/cloudflared-tunnel\.json/, /apt-get install -y rclone/, /systemctl status wylls-herald/], 9: [/scp manifest\.json seg-\*\.log root@<server>:\/root\/history\//, /cutover history --from \/root\/history --go/],
     10: [/--to ~\/opened-1\n +scp -r ~\/opened-1 root@<server>:\/root\/$/m, /--herald http:\/\/127\.0\.0\.1:41240/, /\*\*World 3 on the same machine stays alone\.\*\*/, /\*\*Giving the move up\?\*\* On the server `\$N \$B\/world-move\.mjs back --go`/], 11: [/cutover state --from \/root\/opened-1 --go/], 12: [/--old-machine-stopped --go/], 13: [/province\/0,1\/latest/], 14: [/\*\*Until here the way back is easy; from here on it is not\*\*/] };
   for (const [n, all] of Object.entries(has)) for (const re of all) assert.match(STEPS[n - 1][1], re, `step ${n}`);
@@ -416,6 +416,22 @@ test('the guide: whoever opened a copy looks after it until it is gone, on both 
   const lost = GUIDE.split('\nThe server is lost:')[1], [gone, starts] = ['rm -rf /root/opened\n', 'cutover writers --old-machine-stopped --go'].map((s) => lost.indexOf(s)); assert.ok(gone > lost.indexOf('cutover state --from /root/opened --restore --go') && gone < starts, 'after a restore it goes at the same moment');
   // (the seeds in it are 0400: without -f `rm` asks about just these, and Return keeps them)
   assert.doesNotMatch(GUIDE, /rm -r (~|\/root)\/opened/); assert.match(lost.split('No new server yet?')[1].split('\n\n')[0], /`rm -rf ~\/opened`/, 'also when the old machine takes the world back');
+});
+test('the guide: a lost server is switched off by its provider and never on again; a door that was closed is closed again; the newest backup is fetched without the server', () => {
+  const lost = GUIDE.split('\nThe server is lost:')[1].split('\n## ')[0], at = (s) => { const i = lost.indexOf(s); assert.ok(i >= 0, s); return i; };
+  // (a server that crashed, or on which somebody typed `poweroff`, is switched on again by its provider, and its keeper starts with it, beside the new one's)
+  assert.ok(at("**switch it off on its provider's page, never from inside, and never switch it on again**") < at('steps 5 to 9')); at('recover-from-unexpected-shutdowns-with-lassie)'); assert.match(lost, /Delete it there once the new one has settled a turn \(step 13\)/);
+  assert.ok(at('cutover public --go') < at('**Was the door closed before? Close it again right after this:** `systemctl disable --now wylls-tunnel`')); assert.match(lost, /\(step 15 says how it is fetched\)/);
+  assert.match(STEPS[14][1], /"Download" \(\[their page\]\(https:\/\/developers\.cloudflare\.com\/r2\/objects\/download-objects\/\)\)/); assert.match(STEPS[14][1], /state-backup\.mjs check <the file> --key ~\/wylls-backup-key\/wylls-backup-key\.pem/);
+});
+test('the guide: the move itself goes in one go, its settings can be filled where it stands, and nobody starts an old loop out of habit', () => {
+  // (from step 12 to step 14 the world runs with no watch and no backup; and a copy is too old after some hours)
+  const [, move] = STEPS[9], go = '**From the last copy to the end of step 14 it goes in one go, never with a night in between.**'; assert.ok(move.indexOf(go) > move.indexOf('**Now the move itself') && move.indexOf(go) < move.indexOf('Then the last copy.')); assert.match(move.slice(move.indexOf(go)).split('\n')[0], /"Giving the move up\?"[^]*step 14 first/);
+  // the program and the keeper's settings are not on the server yet when step 8 asks for the wallets
+  assert.match(STEPS[7][1], /`bin\/frontier-keeper --config keeper-a\/keeper\.toml --print-addresses \| grep '\^funder'`/);
+  // the loops of the old machine: another name, and the names back wherever the guide lets them start again
+  const [, live] = STEPS[14], away = 'for f in run-*-w4.sh; do mv $f $f.moved; done', again = 'for f in run-*-w4.sh.moved; do mv $f ${f%.moved}; done'; assert.ok(live.indexOf('stop what is left of World 4') < live.indexOf(away) && live.indexOf(away) < live.indexOf(again));
+  for (const [from, to] of [['**Carrying the state back.**', '\n## '], ['No new server yet?', '\n\n']]) assert.match(GUIDE.split(from)[1].split(to)[0], /names back \(step 15\)/, from);
 });
 test('the guide: the door can be closed with a phone alone, in two ways, and it says that nobody has tried them', () => {
   const t = GUIDE.split('**To close the door with a phone alone.**')[1]?.split('\n\n**')[0] ?? ''; assert.match(t, /\*\*neither tried yet\*\*/);

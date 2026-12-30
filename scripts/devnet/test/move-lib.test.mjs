@@ -282,7 +282,7 @@ test('order: the herald first and alone, the door last; back stops every writer 
   const unit = (n) => { try { return readFileSync(new URL(`../production/systemd/${n}`, import.meta.url), 'utf8'); } catch { return null; } };
   for (const u of [...ORDER.readers, ...ORDER.writers, ...ORDER.public]) assert.ok(u === 'nginx.service' || unit(u), u);
   for (const u of ORDER.writers) assert.ok(STOP_ORDER.indexOf(u) > STOP_ORDER.indexOf('wylls-tunnel.service'), u);
-  assert.equal(STOP_ORDER.indexOf('wylls-keeper.service'), STOP_ORDER.length - 1);
+  assert.equal(STOP_ORDER.indexOf('wylls-keeper.service'), STOP_ORDER.length - 1); assert.equal(ORDER.public.at(-1), 'wylls-tunnel.service', 'the watch and the backup run before anybody can come in');
   const world = JSON.parse(readFileSync(new URL('../worlds/world-4.json', import.meta.url), 'utf8'));
   for (const { unit: u } of world.units) assert.ok([...ORDER.readers, ...ORDER.writers, ...ORDER.public].includes(u), `${u} is watched but never started`);
   for (const { unit: u } of world.jobs) assert.ok(ORDER.public.includes(u.replace(/\.service$/, '.timer')), `${u} is watched, but nothing starts its timer`);

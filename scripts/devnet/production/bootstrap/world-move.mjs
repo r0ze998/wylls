@@ -9,9 +9,9 @@
 //   world-move.mjs cutover readers --commit C     the release becomes `current`, the herald starts and reads what is new on the chain
 //   world-move.mjs cutover state --from BUNDLE    the last copy from the old machine goes to its places (state-backup.mjs makes it)
 //   world-move.mjs cutover writers --old-machine-stopped     keeper → judges → gateway → MCP → AI residents, each proven before the next
-//   world-move.mjs cutover public                 nginx, the tunnel, the watch: from here strangers come in
+//   world-move.mjs cutover public                 nginx, the watch, the first backup, then the tunnel: from here strangers come in
 //   world-move.mjs back                           stops everything that writes or lets people in, so that the old machine may start again
-//   world-move.mjs where                          what is done and what runs
+//   world-move.mjs where                          what is done and what runs, and whether the door is open
 //
 //   --restore (with `cutover state`)  BUNDLE is a backup, not the last copy of a move: it may be old
 //             (with `cutover writers`)  the copy that lies here is old, and nothing has run on the old machine since it was taken
@@ -333,27 +333,47 @@ async function money(t, o) {
   for (const c of checks) t.say(c.level === 'OK' ? 'OK' : 'WARN', c.key, `${c.detail}${c.key === 'funds.pools' && c.level !== 'OK' ? '. Send SOL to the keeper\'s funders before you open the door (frontier-keeper --config … --check-funding: how much; --print-addresses: to whom)' : ''}`);
 }
 
+const TUNNEL = 'wylls-tunnel.service';
+/** Can anybody come in? As systemd has the tunnel, not as this tool remembers its own steps: one that stopped half-way remembers nothing, and a door may be opened or closed by hand. (Asked also without --go: it changes nothing.) Only a clear answer makes it "closed". → ['open' | 'opens' | 'closed' | 'unknown', what is said behind "the door"] */
+async function theDoor(t, o) {
+  // (asks: a made-up server without a stand-in for systemd has no tunnel)
+  const sc = context({ ...o, world: WORLD, dryRun: false, quiet: true }).sc, asks = t.real || o.systemctl, close = 'systemctl disable --now wylls-tunnel';
+  const runs = sc('is-active', TUNNEL), ready = runs.status === 0 ? (await t.ask(41160, '/ready')).status : 0;
+  if (ready === 200) return ['open', `IS open. To close it: ${close}`];
+  if (ready > 0 || runs.stdout === 'activating') return ['opens', `is not open yet, but it opens by itself as soon as the tunnel reaches Cloudflare. To keep it closed: ${close}`];
+  if (asks && !['inactive', 'failed', 'unknown'].includes(runs.stdout)) return ['unknown', `may be open: nothing here says for certain that it is closed. To close it: ${close}`];
+  const boots = sc('is-enabled', TUNNEL);
+  if (boots.status === 0 || (asks && !boots.stdout)) return ['opens', `is closed, but it ${boots.status === 0 ? 'opens' : 'may open'} by itself when this server starts anew. To keep it closed: ${close}`];
+  return ['closed', 'is closed'];
+}
+/** Whatever stops this step, the person who reads it must know whether strangers can come in all the same. */
 async function openDoor(o) {
-  const t = tools(o), done = t.memory();
+  const t = tools(o);
+  try { return await goPublic(t, o); } catch (e) { const [, is] = await theDoor(t, o).catch(() => []); if (is) e.message += `. The door ${is}`; throw e; }
+}
+async function goPublic(t, o) {
+  const done = t.memory();
   if (!done.writers && o.go) stop('first: cutover writers');
-  if (!edgeIsRight(t, o)) stop('the edge files are not right: the door stays closed');
+  if (!edgeIsRight(t, o)) stop('the edge files are not right');
   if (t.read(`${CRED}/cloudflared-tunnel.json`) === null) stop(`${CRED}/cloudflared-tunnel.json is missing (cloudflared tunnel create)`);
   for (const u of o.go ? ORDER.writers : []) if (!(u === 'wylls-ai-supervisor.service' && !done.state?.residents) && !t.active(u)) stop(`${u} does not run: strangers would find a broken world`);
   // the backup: only when the owner has given the public half of the backup key; and then it must go somewhere
   const backup = t.read('/etc/wylls/backup-recipient.pem') !== null, away = parseEnv(t.read('/etc/wylls/backup.env') ?? '').WYLLS_BACKUP_SEND;
   if (backup && !away) stop('/etc/wylls/backup.env: WYLLS_BACKUP_SEND is empty, so a backup would be lost together with this server. Say how it is sent away, or `none` if that is what you want');
-  // (the first backup is sent when the door is open already: what it lacks is said before)
   const lacks = backup ? unsendable(t) : []; if (lacks.length) stop(lacks.join('; '));
+  // The door is opened last: neither the watch nor the backup needs it, and what stops this step before that leaves nobody in a world that nobody watches. (The watch says nothing about a tunnel that was never switched on)
   await bringUp(t, o, 'nginx.service', async () => ''); if (o.go) t.ctx.sc('reload', 'nginx.service');
-  await bringUp(t, o, 'wylls-tunnel.service', async () => { const r = await t.ask(41160, '/ready'); return r.status === 200 ? '' : 'it is not connected to Cloudflare yet'; });
   await bringUp(t, o, 'wylls-status.timer', async () => '');
   // (a backup that is sent away, and a look at a world that is down, take longer than other commands get. The unit's own limit ends them, never this one)
   const first = (unit) => context({ ...o, world: WORLD, dryRun: false, scTimeoutS: 60 + Number(/^TimeoutStartSec=(\d+)$/m.exec(t.read(`/etc/systemd/system/${unit}`))?.[1] ?? 900) }).sc('start', unit).status;
   if (backup) { await bringUp(t, o, 'wylls-backup.timer', async () => ''); if (o.go && first('wylls-backup.service') !== 0) stop('the first backup failed: journalctl -u wylls-backup.service -n 50'); } else t.say('TODO', 'backup', '/etc/wylls/backup-recipient.pem is missing: NO BACKUP is made (state-backup.mjs says how to make the key)');
+  await bringUp(t, o, TUNNEL, async () => { const r = await t.ask(41160, '/ready'); return r.status === 200 ? '' : 'it is not connected to Cloudflare yet'; });
   if (!o.go) return { ok: true };
-  first('wylls-status.service'); // the first look now, not in five minutes
+  // The first look with the door open now, not in five minutes. One that is under way may have begun with the door closed, and `start` would only wait for its end: it is waited for, and another one made
+  const LOOK = 'wylls-status.service'; if (t.ctx.sc('is-active', LOOK).stdout === 'activating') first(LOOK);
+  const since = Date.now(); first(LOOK);
   let last = null; try { last = JSON.parse(t.read('/var/lib/wylls/status/last.json')); } catch { /* none */ }
-  if (!last) stop('the watch has written nothing: journalctl -u wylls-status.service -n 50');
+  if (!(Date.parse(last?.at) >= since)) stop('the watch has written nothing new: journalctl -u wylls-status.service -n 50');
   t.remember('public');
   t.say(last.overall === 'OK' ? 'OK' : 'WARN', 'watch', `the watch says ${last.overall}${last.overall === 'OK' ? '' : ': look at /var/lib/wylls/status/status.jsonl'}`);
   t.say('OK', 'cutover', 'the door is open. Open the address on a phone that has never been here, and join'); stillOpen(t, done);
@@ -379,8 +399,9 @@ async function back(o) {
 
 async function where(o) {
   const t = tools({ ...o, go: false }), m = t.memory();
-  const sc = context({ ...o, dryRun: false, quiet: true }).sc;
-  for (const k of ['history', 'readers', 'state', 'writers', 'public']) t.say(m[k] ? 'OK' : 'NOTE', k, !m[k] ? 'not done' : `${typeof m[k] === 'string' ? m[k] : m[k].at}${k === 'state' ? ` (${startsFrom(m, Date.now(), keeperHere(o)).text || `from a copy taken ${m.state.takenAt}; the world has run here since`})` : ''}`);
+  const sc = context({ ...o, dryRun: false, quiet: true }).sc, [now, is] = await theDoor(t, o);
+  for (const k of ['history', 'readers', 'state', 'writers', 'public']) t.say(m[k] ? 'OK' : 'NOTE', k, !m[k] ? (k === 'public' && now.startsWith('open') ? 'not finished: `cutover public --go`, once more' : 'not done') : `${typeof m[k] === 'string' ? m[k] : m[k].at}${k === 'state' ? ` (${startsFrom(m, Date.now(), keeperHere(o)).text || `from a copy taken ${m.state.takenAt}; the world has run here since`})` : ''}`);
+  t.say(now === 'closed' ? 'NOTE' : now === 'open' && m.public ? 'OK' : 'WARN', 'door', `the door ${is}`);
   for (const u of [...ORDER.readers, ...ORDER.writers, ...ORDER.public]) { const a = sc('is-active', u), runs = a.status === 0; t.say(runs ? 'OK' : 'NOTE', 'unit', `${u} ${runs ? 'runs' : a.stdout === 'activating' ? 'does not run: it ended and waits for its next start' : 'does not run'}`); }
   if (sc('is-active', ORDER.readers[0]).status === 0) { const why = await heraldProof(t, true); t.say(why ? 'NOTE' : 'OK', 'herald', why || 'has caught up with the chain, and knows the world from its first transaction on'); }
   stillOpen(t, m);

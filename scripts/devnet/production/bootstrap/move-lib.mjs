@@ -33,11 +33,11 @@ export const STATE_DIRS = Object.freeze([['keeper', 'wylls-keeper', 0o700], ['ga
 
 /** Which processes own that state on the old machine: all must have ended before the last copy (worlds/world-4.json `processes`). */
 export const WRITERS = Object.freeze(['keeper', 'gateway', 'judges', 'residents']);
-/** The start order (runbook §6), herald first and alone; the way in from outside is last. */
+/** The start order (runbook §6), herald first and alone; the way in from outside is last, behind the watch and the backup. */
 export const ORDER = Object.freeze({
   readers: ['wylls-herald.service'],
   writers: ['wylls-keeper.service', 'wylls-world4-judges.service', 'wylls-gateway.service', 'wylls-mcp-public.service', 'wylls-ai-supervisor.service'],
-  public: ['nginx.service', 'wylls-tunnel.service', 'wylls-status.timer', 'wylls-backup.timer'],
+  public: ['nginx.service', 'wylls-status.timer', 'wylls-backup.timer', 'wylls-tunnel.service'],
 });
 /** Everything that writes or lets people in, last started first: what `back` stops. The herald and nginx only read. */
 export const STOP_ORDER = Object.freeze(['wylls-tunnel.service', 'wylls-status.timer', 'wylls-backup.timer', ...[...ORDER.writers].reverse()]);
