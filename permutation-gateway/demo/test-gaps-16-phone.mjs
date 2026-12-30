@@ -20,7 +20,7 @@
 //   M  Q-LPP-2 = b: the March card lists (behind one folded row, Q-LP36-1 a) every flag castle the player does not hold (the own nation's castle too while a
 //      rival holds it — Q-LP33-1) with "March here" (≥ 44 px, tappable); a tap opens the order with THAT castle's tile as
 //      its destination (verify-pr345 B3: the row no longer set the destination, 0/10 marches went to the castle). The own
-//      castle taken back: it stands first, "Your own flag castle: reinforce it", and its tap leads there too.
+//      castle stands first: "Your own flag castle: take it back", then, taken back, "…: reinforce it", and its tap leads there too.
 import { chromium } from 'playwright-core';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
@@ -226,7 +226,7 @@ try {
       }));
       const NAMES = { en: ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'], ja: ['アステル', 'ボレアリス', 'シンダー', 'ダンマール', 'エンバー', 'フィヨルダル'] }[lang];
       check(JSON.stringify(rows.map(r => r.nation)) === JSON.stringify(NOT_HELD), `${tag} the March card lists the castles the player does not hold, the own one a rival holds too (${rows.map(r => r.nation)} = ${NOT_HELD})`);
-      check(rows.length > 0 && rows.every(r => r.name === TEXT[lang].castle(NAMES[r.nation]) && r.word === TEXT[lang].march), `${tag} each row "${TEXT[lang].castle(NAMES[0])}" with "${TEXT[lang].march}" (${rows.map(r => r.name).join(', ')})`);
+      check(rows.length > 0 && rows.every((r, i) => r.name === (i ? TEXT[lang].castle(NAMES[r.nation]) : TEXT[lang].castleLost) && r.word === TEXT[lang].march), `${tag} the first row "${TEXT[lang].castleLost}", each other "${TEXT[lang].castle(NAMES[1])}", with "${TEXT[lang].march}" (${rows.map(r => r.name).join(', ')})`);
       check(rows.every(r => r.h >= 44 && r.host === 'H7'), `${tag} each "March here" ≥ 44 px, for the host of the card (${rows.map(r => r.h)})`);
       check(rows.length > 0 && rows[0].before, `${tag} the castle list stands above the card's "pick from the chart" foot`);
       // tap the row of the own nation's castle (held by the rival Cinder): the order opens with that tile as destination
