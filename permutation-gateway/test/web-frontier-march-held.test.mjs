@@ -50,6 +50,7 @@ test('the controller: a rejection goes back to the card; a held march is re-chec
   assert.match(src, /busy: !!card\.sending \|\| FS\.inFlight > 0 \|\| marchNearEnd\(\)/, 'a waiting march is not sent in the last moments of a turn');
   // only the march's compose stays open on a refusal: FS.compose is cleared on success alone
   const from = src.indexOf('async function sendTheMarch()'), body = src.slice(from, src.indexOf('\n}\n', from));
-  assert.equal(body.split('FS.compose = null').length - 1, 1);
-  assert.ok(body.indexOf('FS.compose = null') < body.indexOf('} else {'), 'cleared on the success branch only');
+  // (2026-12-30, launch-lane3: and, on a devnet page, when this very march had left at an earlier press; web-frontier-guest-march.test.mjs plays it)
+  const [gone, ...more] = body.split('FS.compose = null').slice(0, -1); assert.match(gone, /if \(dm && r\.code === 'AlreadySent' && FS\.compose === c\) $/);
+  assert.equal(more.length, 1); assert.match(more[0], /if \(r\.ok\) \{[^\n]*$/); assert.ok(body.lastIndexOf('FS.compose = null') < body.indexOf('} else {'), 'cleared on the success branch only');
 });
