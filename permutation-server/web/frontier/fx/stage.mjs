@@ -787,7 +787,8 @@ export function installStage(fx, { bus = defaultBus } = {}) {
     // a Train on the chain: the recruits walk into the village (the reserve rose at once: nothing is timed)
     if (a.name === 'Train') playRecruits(fx.later(0.35), { ...rec?.a, ...a });
   });
-  on('action:refused', a => { const rec = settle(a.id); playRefused(fx, { ...rec?.a, ...a }); });
+  // (launch-lane3, 2026-12-31: `unknown`: it is out, or may be, and what became of it is not known yet: no refusal. What stood for its being sent goes, the notice has the words)
+  on('action:refused', a => { const rec = settle(a.id); if (!a.unknown) playRefused(fx, { ...rec?.a, ...a }); });
   on('march:sealed', a => {
     const rec = settle(a.id);
     const at = spot(a.tile);

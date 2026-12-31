@@ -204,7 +204,8 @@ export function createHush(audio = () => globalThis.__fxAudio) {
  *   changed()  draws the button                   hidden()  whether the page is in the back
  *   sleep(ms), now()   the page's own time
  * → `{go(past?), stop(), get going, get left, get said}`. `past`: ids of suggestions the player has gone past before, which stop nothing when they come
- * back. `said`: `{why, turns, at}` of the last run, until `forget()`.
+ * back. `said`: `{why, turns, at}` of the last run, until `forget()`. `turns`: the world's own, since the press. A browser that slept in between (a closed
+ * lid) has let several go by at one look; the cap counts the looks.
  */
 export function createRun({ demo, world, steps, poll, wake = () => {}, hold = () => null, seen = () => true, changed = () => {}, hidden = () => false, sleep = ms => new Promise(r => setTimeout(r, ms)), now = () => Date.now() }) {
   let run = null, said = null;
@@ -215,11 +216,11 @@ export function createRun({ demo, world, steps, poll, wake = () => {}, hold = ()
   async function go(past = []) {
     if (run) return null;
     const most = MOST_TURNS, known = new Set([...past, ...steps().map(s => s.id)]);
-    run = { most, turns: 0, stop: false }; said = null; count();
+    run = { most, turns: 0, passed: 0, stop: false }; said = null; count();
     let why = [];
     changed();
     try {
-      const live = await world();
+      const live = await world(), start = live.turn();
       for (let was = lookOf(live); !run.stop && !hidden() && run.turns < most;) {
         const from = now(), held = hold(), turn = live.turn();
         // (the clock does not move while an order is on its way: the player's last one, or the page's own opening of an army that has arrived — one
@@ -229,7 +230,7 @@ export function createRun({ demo, world, steps, poll, wake = () => {}, hold = ()
         let stood = null, unsure = false;
         wake();
         const read = await until(() => seen(live.turn(), held), READ_MS), look = async () => {
-          await poll();
+          await poll(); run.passed = live.turn() - start;
           const first = steps()[0] ?? null, all = whyStop(was, lookOf(live), { first, known }), stands = first?.id === stood && !(first.late && now() - from < READ_MS);
           stood = first?.id ?? null; unsure = !stands && all.some(x => x.kind === 'step');
           if (!unsure) { count(); return all; }
@@ -247,7 +248,7 @@ export function createRun({ demo, world, steps, poll, wake = () => {}, hold = ()
       }
     } finally {
       if (!why.length && !run.stop && run.turns >= most) why = [{ kind: 'most' }];
-      said = run.turns ? { why, turns: run.turns, at: now() } : null;
+      said = run.turns ? { why, turns: run.passed, at: now() } : null;
       run = null;
       changed();
     }

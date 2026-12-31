@@ -234,9 +234,15 @@ test('the words stand on the screen once: the foot has them where the outlook\'s
 // every key of the body brought into sight: screens/marchcard-readable.screen.mjs)
 test('a small phone held sideways: the raised card has the whole window, its body a floor of its own, and the top bar steps aside only then', () => {
   const css = src('uplift.css').replace(/\/\*[\s\S]*?\*\//g, ''), all = [...css.matchAll(/\n@media ([^{}]+) \{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)].flatMap(([, when, inner]) => [...inner.matchAll(/([^{}\n]+?) \{ ([^{}\n]*) \}/g)].map(m => [when, m[1].trim(), m[2]])), side = '(max-width: 759px) and (max-height: 480px)', up = '.panel:not([data-sheet="peek"])';
-  assert.deepEqual(all.filter(r => r[1].includes('.mc-dest)') && !r[1].includes('.c-label') || r[1].includes('.topbar')), [[side, `${up}:has(.mc-dest)`, 'max-height: calc(100% - 4px);'], [side, `${up} .order-body:has(.mc-dest)`, 'min-height: 80px;'], [side, `body:has(${up} .mc-dest) .topbar`, 'visibility: hidden;']]);
+  assert.deepEqual(all.filter(r => (r[1].includes('.mc-dest)') && !r[1].includes('.c-label') || r[1].includes('.topbar')) && !r[1].includes('#stale-banner')), [[side, `${up}:has(.mc-dest)`, 'max-height: calc(100% - 4px);'], [side, `${up} .order-body:has(.mc-dest)`, 'min-height: 80px;'], [side, `body:has(${up} .mc-dest) .topbar`, 'visibility: hidden;']]);
   // (no other rule for such a window sets the raised sheet's height: two of them did, each for a line of the foot)
   assert.deepEqual(all.filter(r => r[0].startsWith('(max-width: 759px)') && !r[0].includes('min-height: 481px') && /^\.panel\S*$/.test(r[1]) && /max-height/.test(r[2])).map(r => r[1]), [`${up}:has(.mc-dest)`]);
+  // (2026-12-31) the page's own line — turns resolved late, no connection — lay on the raised card's send key there: it stands in the card's title row, one line, over no key of the card: it takes no press itself (the sheet's
+  // handle is that whole row), and one that has a button of its own is left alone. The two ids of each selector are what lifts it over frontier.css, which names both lines
+  const line = `body:has(#${up.replace('.', '')} .mc-dest)`, own = ':not(:has(button))', red = ':has(#error-line:not([hidden]))', low = '(max-width: 759px) and (orientation: landscape) and (max-height: 480px)', mine = all.filter(r => r[1].includes('#stale-banner'));
+  assert.deepEqual(mine.map(r => r.slice(0, 2)), [[low, `${line} :is(#stale-banner, #error-line)${own}`], [low, `${line}${red} #stale-banner${own}`]]);
+  assert.match(mine[0][2], /^top: \d\dpx; left: auto; right: 56px; translate: none; max-width: calc\(100% - \d{3}px\); .*overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none;$/); assert.match(mine[1][2], /^top: \d\dpx; max-width: calc\(100% - \d{3}px\);$/);
+  for (const x of ['<p class="banner" id="stale-banner" role="status" hidden></p>', '<p class="banner error" id="error-line" role="alert" hidden></p>', '<section class="panel" id="panel" ']) assert.ok(src('index.html').includes(x), x);
   // the name these rules go by stands on every card that has a place, and on none without one
   const s = valid(fs({ extra: DEVNET })), at = () => String(marchCard(s)).split('class="mc-dest"').length - 1; assert.equal(at(), 1); s.compose.dest = null; assert.equal(at(), 0);
 });

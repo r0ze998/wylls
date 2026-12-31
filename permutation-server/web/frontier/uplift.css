@@ -219,6 +219,12 @@
   .panel:not([data-sheet="peek"]) .order-body:has(.mc-dest) { min-height: 80px; }
   body:has(.panel:not([data-sheet="peek"]) .mc-dest) .topbar { visibility: hidden; }
 }
+/* (2026-12-31: …and the page's own line — turns resolved late, no connection — which stands over the map lay on that card's send key, 667x331 and 568x320. Held sideways it stands in the card's title row, one line between the
+   title and the key that closes it, and a finger on the handle goes through it; the red line first, the other under it, beside what marches. One with a button of its own, local play's, stays where it is) */
+@media (max-width: 759px) and (orientation: landscape) and (max-height: 480px) {
+  body:has(#panel:not([data-sheet="peek"]) .mc-dest) :is(#stale-banner, #error-line):not(:has(button)) { top: 18px; left: auto; right: 56px; translate: none; max-width: calc(100% - 230px); padding: 4px 10px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; }
+  body:has(#panel:not([data-sheet="peek"]) .mc-dest):has(#error-line:not([hidden])) #stale-banner:not(:has(button)) { top: 50px; max-width: calc(100% - 370px); }
+}
 /* (launch-lane7, 2026-12-30: …and before a destination is chosen. The foot — the line that says so and the key that puts the card away — took the room of the nearby places: folded it lay over
    the lower half of their keys, and a finger in the middle of one chose nothing (667 × 375); raised it left the card's body 4 px, and no key came into reach. The key stands at the right end now,
    the body beside it has the sheet's whole height, and the line goes: the raised card's own words say it, and folded the places' heading asks for one) */

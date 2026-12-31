@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { KEEPER_REPORT } from '../production/release-files.mjs';
-import { anotherCopy, answersProblems, BUNDLE_SCHEMA, bundleProblems, COPY_HOURS, FILL, fillText, historyMissing, historyOf, keepList, KEEPER_HEAD, keeperForServer, notReadYet, ORDER, parseBundleSums, residentsForServer, rpcOnly, runningWriters, servicePort, settledSince, startsFrom, STATE, STOP_ORDER, storeProblem, triedBefore, wholeLines, WRITERS } from '../production/bootstrap/move-lib.mjs';
+import { anotherCopy, answersProblems, BUNDLE_SCHEMA, bundleProblems, COPY_HOURS, FILL, fillText, historyMissing, historyOf, keepList, KEEPER_HEAD, keeperForServer, notReadYet, ORDER, parseBundleSums, residentsForServer, rpcOnly, runningWriters, sendProblems, servicePort, settledSince, startsFrom, STATE, STOP_ORDER, storeProblem, triedBefore, wholeLines, WRITERS } from '../production/bootstrap/move-lib.mjs';
 
 const W = { world: 4, program: 'P', season: 4 }, NOW = Date.parse('2026-12-25T12:00:00Z');
 const about = { schema: BUNDLE_SCHEMA, ...W, takenAt: '2026-12-25T11:00:00Z', writersStopped: true };
@@ -230,6 +230,25 @@ test('a line that waits for a decision behind a # is filled too: later only the 
   const [, , fills] = FILL.find(([f]) => f === '/etc/wylls/mcp-public.env'), shipped = readFileSync(new URL('../production/env/world4/mcp-public.env.example', import.meta.url), 'utf8');
   const open = fillText(shipped, fills, { mcpHost: 'mcp.example.net', worldHost: 'world4.example.net' }).text.replace(/^#(?=WYLLS_)/gm, ''); assert.doesNotMatch(open, /^[^#].*CHANGE-ME/m); assert.match(open, /^WYLLS_MCP_PUBLIC_WORLD_URL=https:\/\/world4\.example\.net$/m);
 });
+test('a backup leaves by a program: that program, and what it needs of its own beside the backups, must be on the server. Nothing else in the line is judged', () => {
+  const here = new Set(['/usr/bin/rclone', '/usr/bin/scp', '/var/lib/wylls/backup/rclone.conf', '/var/lib/wylls/backup/known_hosts', '/var/lib/wylls/backup/id_ed25519']);
+  const of = (line, ...gone) => { const is = (f) => here.has(f) && !gone.includes(f); return sendProblems(line, { isProgram: is, isThere: is }); };
+  // the two lines of the shipped example, as they stand there
+  const lines = [...readFileSync(new URL('../production/env/backup.env.example', import.meta.url), 'utf8').matchAll(/^# {3}WYLLS_BACKUP_SEND=(.+)$/gm)].map((m) => m[1]), [rclone, scp] = lines;
+  assert.equal(lines.length, 2); assert.match(rclone, /rclone/); assert.match(scp, /scp/);
+  for (const l of lines) assert.deepEqual(of(l), [], l);
+  const no = of(rclone, '/usr/bin/rclone'); assert.equal(no.length, 1); assert.match(no[0], /^\/usr\/bin\/rclone is not on this server.*: apt-get install -y rclone$/);
+  assert.match(of(rclone, '/var/lib/wylls/backup/rclone.conf').join(), /^\/var\/lib\/wylls\/backup\/rclone\.conf is not there/);
+  assert.equal(of(rclone, '/usr/bin/rclone', '/var/lib/wylls/backup/rclone.conf').length, 2);
+  // … also one that stands behind an `=`; a program that no package was said for is only named
+  assert.deepEqual(of(scp, '/var/lib/wylls/backup/known_hosts', '/var/lib/wylls/backup/id_ed25519').map((x) => x.split(' ')[0]), ['/var/lib/wylls/backup/known_hosts', '/var/lib/wylls/backup/id_ed25519']);
+  assert.doesNotMatch(of(scp, '/usr/bin/scp').join(), /apt-get/);
+  // a name alone is looked for where systemd looks
+  assert.deepEqual(of('rclone copy {} away:b'), []); assert.match(of('rclone copy {} away:b', '/usr/bin/rclone').join(), /^rclone is not on this server/); assert.equal(sendProblems('x {}', { isProgram: (f) => f === '/opt/x', isThere: () => true }).length, 1);
+  // "it may stay here", and no answer yet, are no program; where the file goes is the other side's business
+  for (const l of ['none', '', '  ', undefined]) assert.deepEqual(sendProblems(l, { isProgram: () => false, isThere: () => false }), []);
+  assert.deepEqual(of('/usr/bin/scp {} backup@host:/srv/wylls/'), []);
+});
 test('every CHANGE-ME of the shipped settings has somebody who fills it', () => {
   const at = (f) => new URL(`../production/${f}`, import.meta.url), read = (f) => { try { return readFileSync(at(f), 'utf8'); } catch { return null; } };
   for (const [file, template, pairs] of FILL) {
@@ -263,7 +282,7 @@ test('order: the herald first and alone, the door last; back stops every writer 
   const unit = (n) => { try { return readFileSync(new URL(`../production/systemd/${n}`, import.meta.url), 'utf8'); } catch { return null; } };
   for (const u of [...ORDER.readers, ...ORDER.writers, ...ORDER.public]) assert.ok(u === 'nginx.service' || unit(u), u);
   for (const u of ORDER.writers) assert.ok(STOP_ORDER.indexOf(u) > STOP_ORDER.indexOf('wylls-tunnel.service'), u);
-  assert.equal(STOP_ORDER.indexOf('wylls-keeper.service'), STOP_ORDER.length - 1);
+  assert.equal(STOP_ORDER.indexOf('wylls-keeper.service'), STOP_ORDER.length - 1); assert.equal(ORDER.public.at(-1), 'wylls-tunnel.service', 'the watch and the backup run before anybody can come in');
   const world = JSON.parse(readFileSync(new URL('../worlds/world-4.json', import.meta.url), 'utf8'));
   for (const { unit: u } of world.units) assert.ok([...ORDER.readers, ...ORDER.writers, ...ORDER.public].includes(u), `${u} is watched but never started`);
   for (const { unit: u } of world.jobs) assert.ok(ORDER.public.includes(u.replace(/\.service$/, '.timer')), `${u} is watched, but nothing starts its timer`);

@@ -79,7 +79,7 @@ import { BROWSER_KEY_NAME, RECOVERY_PARTS, browserKeyScope, currentBrowserKey, k
 import { askToKeep, loadKeepNotes } from './fkeepvillage.mjs';
 import { SPONSORED_MARCH_PARTS, guestMarchClosedText, submitSponsoredAct } from './fguest-act.mjs';
 import { createKeyRenewal } from './fkeyrenew.mjs';
-import { sponsorStatus, sponsorAgainMs, sponsorUnread, appBefore } from './realworld.mjs';
+import { sponsorStatus, sponsorAgainMs, sponsorUnread, appBefore, nothingLeft } from './realworld.mjs';
 import { againTexts, askUntil, keptRefusal, waitNamed } from './fagain.mjs';
 import { loadAgainTexts } from './fagain-load.mjs';
 import { latePart } from './flate.mjs';
@@ -379,6 +379,12 @@ function fxAction(name, v, order = null) {
 }
 
 /**
+ * (launch-lane3, 2026-12-31) What an order is answered with that is out, or may be, while nobody knows yet what became of it: no refusal, so the map plays none for it (`unknown`: fx/stage.mjs). A red "not sent"
+ * and its sound stood at the army beside the notice "sent, not confirmed yet".
+ */
+const OPEN_ANSWER = /^((LocalAct)?Unconfirmed|TxUnqueryable|SponsoredActNoAnswer|(Relay|Send)OutcomeUnknown|RelayMessageChanged|Duplicate|AlreadyProcessed|AlreadySent)$/;
+
+/**
  * Own orders (UX design 14.2): every order the player places is said on the effects bus once it is answered,
  * with its kind and the tile it is about, and kept for the list of this turn (hud/turnlist.mjs).
  *
@@ -593,7 +599,7 @@ export const LOCAL_MARCH_ANSWERED = Object.freeze(['TransactionFailed', 'LocalMa
 const heldRechecks = new Set();
 /**
  * (launch-lane3, 2026-12-30) The marches of the player's own wallet that this devnet page has called sent and not known yet, by their signatures. What became of one is told once, whoever finds it: a press
- * that asks (askHeldMarches), the village's record, another tab (ownMarchesTold).
+ * that asks (askHeldMarches), the page that asks by itself (ownMarchLook), the village's record, another tab (ownMarchesTold).
  */
 const heldSaid = new Set();
 /** The book of those marches as it stands (a guest's marches have their own look: fguest-march.mjs). */
@@ -646,17 +652,24 @@ function ownMarchesTold(host = null) {
   }
   return told;
 }
-/** The press on a host held by an earlier march: ONE read of each of its held signatures; told when one is settled. `sender`: whose march it is (the devnet page's own wallet: marchBlocked). */
+/**
+ * The press on a host held by an earlier march: ONE read of each of its held signatures; told when one is settled. `sender`: whose march it is (the devnet page's own wallet: marchBlocked).
+ * (2026-12-31) While it asks, somebody else may find out what became of the march (a second press, the page's own question, the player's record, another tab). It is told once, and the words of this press go: they
+ * stayed when its own question got no answer and no march was open any more, and beside them the page asks and tells nothing. Only its own words: another order may have been given since.
+ */
 async function askHeldMarches(hostId, { told = false, sender = localMarchSender } = {}) {
   if (!sender) return;
   busy(() => L`送信済みの進軍の結果を確認しています…`);
+  const mine = FS.notice;
   let last = 'unconfirmed', answered = null;
-  for (const sig of sender.held(hostId)) { try { last = await sender.ask(sig); } catch { last = 'unconfirmed'; } if (last !== 'unconfirmed') { answered = sig; break; } }
+  for (const sig of sender.held(hostId)) { heldSaid.add(sig); try { last = await sender.ask(sig); } catch { last = 'unconfirmed'; } if (last !== 'unconfirmed') { answered = sig; break; } }
   invalidate('panel');
   if (last === 'landed' && String(FS.compose?.host?.id) === String(hostId)) FS.compose = null;   // (on its way: its card goes, as after every march that leaves)
+  if (answered && !heldSaid.has(answered)) return;   // (told meanwhile)
   if (heldTold(last, answered)) return;
   const sig = sender.held(hostId)[0];
   if (told && sig) { heldSaid.add(sig); setNotice({ busy: false, text: localMarchUnconfirmedText(sig), code: 'LocalActUnconfirmed', unsent: 'march-send' }); }
+  else if (!sig && FS.notice === mine && !ownMarchesTold(hostId)) setNotice(null);
 }
 /** A press on an order that is held as sent-and-unconfirmed: ONE question about its signature; nothing is built or sent. */
 async function localActAsk(name, lo, { order, say, after }) {
@@ -845,6 +858,7 @@ function guestMarchHeld() {
 async function marchBlocked(dm, c, fxa) {
   const guest = browserKeyNow(), told = !guest && ownMarchesTold(c.host.id), held = dm?.sender.held(c.host.id).length;
   if (!told && (guest ? dm && !held : !held)) return false;
+  fxa.unknown = !guest || !!dm;   // (it is about the march before: no refusal at the map)
   fxEmit('action:refused', fxa);
   if (told) return true;
   if (!guest) await askHeldMarches(c.host.id, { told: true, sender: dm.sender }); else if (dm) guestMarchHeld(); else failed({ ...guestMarch?.guestMarchAnswer({ ok: false, step: 'saved', code: 'NoIndexedDB' }) ?? { code: 'PagePart' }, unsent: 'march-send' });
@@ -873,12 +887,26 @@ async function guestMarchLook(record) {
   s.sender.look(record, { nowBell: nowBell(), behind: FS.stale?.stale === true })
     .then(found => { if (found.length && s === devnetMarchSender) { guestLookTold(found); refreshSoon(300); } }, e => console.error('frontier guest march:', e));
 }
-/** (2026-12-30) … and of a wallet's own marches: what the record shows on its way has left, whatever became of the answer; what this page has called "not known yet" is told (not while an order is being sent, whose own words stand there: at the next refresh, or at the next press). */
+/** (2026-12-31) How long after one answer the page asks again by itself (ownMarchLook). */
+const OWN_ASK_EVERY_MS = 20_000;
+let ownAskAt = 0;
+/**
+ * (2026-12-30) … and of a wallet's own marches: what the record shows on its way has left, whatever became of the answer; what this page has called "not known yet" is told (not while an order is being sent, whose own words stand there: at the next refresh, or at the next press).
+ * (2026-12-31: and what is still open is asked again, now and then, while the page is in front. The notice says that the page keeps checking, and it asked at a press only. Told as soon as it is known, also by a page opened since, whose list has the march on its way.
+ * A question may wait half a minute for its answer: the refresh does not wait with it.)
+ */
 async function ownMarchLook(record) {
   const s = devnetOwn() && await devnetMarchSenderNow().catch(() => null);
   if (!s || s.guest) return;
   s.sender.seen(record?.transits);
-  if (!FS.inFlight && !FS.notice?.busy) ownMarchesTold();
+  if (FS.inFlight || FS.notice?.busy) return;
+  ownMarchesTold();
+  const open = s.sender.held(null);
+  if (!open.length || globalThis.document?.hidden || Date.now() < ownAskAt) return;
+  ownAskAt = Infinity;
+  for (const sig of open) heldSaid.add(sig);
+  (async () => { for (const sig of open) if (HELD_TOLD[await s.sender.ask(sig)]) refreshSoon(300); })()
+    .catch(e => console.error('frontier own march:', e)).finally(() => { ownAskAt = Date.now() + OWN_ASK_EVERY_MS; });
 }
 /** The scope this page's browser key is kept under: this origin, the pinned devnet program and its Season account; null elsewhere. */
 function browserKeyScopeNow() {
@@ -1132,6 +1160,8 @@ async function actOnce(name, { v, fields, signer, requester, label, after, onSen
     if (!r.ok && moved()) { code = r.code ?? null; quiet(); return { ...r, scopeChanged: true }; }
     // (launch-lane3: a refusal that says when to ask again says it in the turn's list and on the village's card too)
     if (!r.ok && order && waitNamed(r)) order = { ...order, why: failureText({ ...r, guest: FS.guest }) };
+    // (launch-lane3, 2026-12-31: without a wallet, given to the gateway and never answered: SENT and not known, so no refusal, here or in the turn's list. Its words say not to press the same order again at once: no "again" beside them)
+    if (r.code === 'SponsoredActNoAnswer') { code = r.code; unconfirmed = true; orderUnconfirmed(order, undefined, code); return setNotice({ busy: false, code, retry: false }); }
     if (!r.ok) { code = r.code ?? null; return failed(r); }
     // sent, and the chain says it failed or it expired: definitely not landed (an unknown outcome is neither)
     if (!t.ok && (t.state === 'failed' || t.state === 'expired')) onLost?.(t);
@@ -1166,6 +1196,7 @@ async function actOnce(name, { v, fields, signer, requester, label, after, onSen
     if (moved()) { console.error('frontier order of another viewer or world:', e); quiet(); return { ok: false, code, scopeChanged: true, sent }; }
     throw e;
   } finally {
+    if (OPEN_ANSWER.test(code)) fxa.unknown = true;
     if (!fxDone) { fxEmit('action:refused', fxa); if (!unconfirmed) orderAnswered(order, false, { code, sent }); }
     FS.inFlight -= 1;
     refreshSoon();
@@ -1304,11 +1335,26 @@ const Buffer2hex = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join
 let herald = null, refreshTimer = null, cursor = 0, conquestRefresh = 0, homesRefresh = 0, viewerRefresh = 0;
 let walletSyncEpoch = 0, connectingWallet = false, guestJoining = false;
 let guestAnew = false;   // (launch-lane7, 2026-12-30: who comes back without their own key app asked to begin anew all the same — `guest-anew`; until another key comes)
-let startFrom = 0;   // (launch-lane7, 2026-12-31: before this time on the page's clock the start takes no press — `guest-anew`)
+/**
+ * (launch-lane7, 2026-12-31) The key app somebody had used here before they began without one, for as long as nothing of theirs may have left this page; else null. The browser keeps one name, that of the key used
+ * last, and looks for that one when the page is opened again (web/wallet.mjs lastWalletName). The page's own key wrote its name over the app's as it was made, so a start that was refused — the day's places
+ * gone in between, a trial run that failed — left nobody a village, and their app was neither asked nor named from then on. Now the own key's name stands from right before its Join leaves (ACTIONS.join), or where it
+ * has a village here; after a refusal that is certain the app's stands again.
+ */
+let appThen = null;
 /** (launch-lane7, 2026-12-30) That person, for the nation screen (realworld.mjs guestEntry's `before`), with where their app keeps its network where the page knows it (web/wallet.mjs); null for everybody else. */
 function readAppBefore() {
-  const b = localPlay || guestAnew ? null : appBefore(FS.walletList, wallet.lastWalletName());
+  const b = localPlay || guestAnew ? null : appBefore(FS.walletList, wallet.lastWalletName(), FS.arrival);
   return b && { ...b, how: b.why === 'net' && Object.hasOwn(wallet.DEVNET_HINTS, b.name) ? () => wallet.DEVNET_HINTS[b.name] : null };
+}
+/**
+ * (launch-lane7, 2026-12-31) A press has changed the start card: for 0.7 s what may have come up under the finger takes none (`FS.flagsWait`: the start and "begin anew" below, the flags in screens/join.mjs), so that the second of two
+ * quick presses does nothing. Not one wait of 0.7 s but seven short ones, one after the other: a slow phone may draw the card for longer than that, the second press stood in line all the while, the time was up when its turn came, and it
+ * began. However long the page is busy, only the one wait that is running then is used up.
+ */
+function pressedOnce() {
+  const wait = more => setTimeout(() => { if (more) return wait(more - 1); FS.flagsWait = false; invalidate('panel'); }, 100);
+  FS.flagsWait = true; invalidate('panel'); wait(6);
 }
 
 function refreshSoon(ms = 1500) {
@@ -3534,7 +3580,7 @@ export async function confirmHome() {
       if (fv && !filed?.ok) noteVillageRefusal(filed);
       if (!mine()) return;
       // (launch-lane3, 2026-12-30: one that is out, or may be, and is not known yet: its notice says so. The card said beside it that it could not be sent)
-      const no = villageRefusal(filed), open = filed?.sent || /^(InFlight|(LocalAct)?Unconfirmed|TxUnqueryable|(Relay|Send)OutcomeUnknown|RelayMessageChanged|Duplicate|AlreadyProcessed)$/.test((filed ?? FS.notice)?.code);
+      const no = villageRefusal(filed), open = filed?.sent || /^(InFlight|(LocalAct)?Unconfirmed|SponsoredActNoAnswer|TxUnqueryable|(Relay|Send)OutcomeUnknown|RelayMessageChanged|Duplicate|AlreadyProcessed)$/.test((filed ?? FS.notice)?.code);
       if (await goOn(no)) { tries--; continue; }
       if (!filed?.ok) { await refresh(); if (mine() && !ticketShown() && (no || !open)) error(filed?.code ?? FS.notice?.code ?? 'PlaceFailed', no ? null : L`村の申し込みを送れませんでした。候補を更新してください。`, no); onceOnly(no); return; }
       // (fix-loop6, LP6-9: a rim ticket is settled by the world's runner at a turn's end; under load that took ~60 turns
@@ -4298,6 +4344,7 @@ async function sendTheMarch() {
     });
     // (launch-lane3: the browser key's march — its answer with what the submit said, in this player's words)
     if (dm?.guest) Object.assign(r, guestMarch.guestMarchAnswer(r, said));   // (`said`: the submit's own answer)
+    if (OPEN_ANSWER.test(r.code) || (dm && r.code === 'HostInTransit')) fxa.unknown = true;   // (… or the army is out already)
     fxEmit(r.ok ? 'march:sealed' : 'action:refused', fxa);
     // (launch-lane3: taken back before it was signed. No order was given, so the village's list has none)
     if (r.code === 'MarchStopped') return setNotice({ ok: true, text: r.text });
@@ -5528,14 +5575,16 @@ export const ACTIONS = {
   // (launch-lane7, 2026-12-30) somebody who used a key app of their own here and comes back without it asks for a newcomer's start (screens/join.mjs `backKeys`): the ordinary card of a visitor without an app.
   // Nothing is made or sent, and the app's name is kept: the page opened again says the same as before.
   // (2026-12-31: pressed twice in quick succession on a phone, the second press fell on "Start as <nation>", which now stood where this key had been: one person had two villages, and no key led back to the first.
-  //  The start takes no press for 0.7 s)
-  'guest-anew': () => { guestAnew = true; FS.appBefore = null; startFrom = performance.now() + 700; invalidate('panel'); },
+  //  The start takes no press for 0.7 s, nor do the flags: on a low phone it is they that come up there, and the second press chose another nation: `pressedOnce`)
+  'guest-anew': () => { if (FS.flagsWait) return; guestAnew = true; FS.appBefore = null; pressedOnce(); },
+  // (2026-12-31) The first key of the same card where an app can be used: the list of them in its place. On a computer "begin anew" may come up to where it was
+  'guest-keys': () => { FS.guestWallet = true; pressedOnce(); },
   // (p2-w4-guest-join-jp-audit, r0ze 2026-12-24 Q-P2F5-1 (a), Q-P1AO-6) START WITHOUT A KEY APP: this browser makes and
   // keeps the player's key (fbrowserkey.mjs), it becomes the page's connected key through the ordinary Wallet Standard
   // path, and the press goes on as the ordinary Start — the operator-paid Join and first village of this devnet world.
   // Only on a verified devnet world whose gateway pays both; nothing is made, kept or sent anywhere else.
   'guest-join': async () => {
-    if (guestJoining || performance.now() < startFrom) return;
+    if (guestJoining || FS.flagsWait) return;
     const faction = FS.joinDraft?.faction;
     if (!Number.isInteger(faction)) return failed({ code: 'PickFaction' });
     const start = () => (instantHomeEnabled(FS.season) ? confirmHome() : ACTIONS.join());
@@ -5551,11 +5600,14 @@ export const ACTIONS = {
       catch (e) { return failed({ code: ['NoIndexedDB', 'NoEd25519', 'StoredKeyInvalid'].includes(e?.code) ? `BrowserKey${e.code}` : 'BrowserKeyFailed' }); }
       askToKeep({ first: true });   // (launch-lane3: the key is in this browser only — it is asked not to throw it away; not waited for)
       connectingWallet = true;
+      const had = appBefore([], wallet.lastWalletName())?.name;
       try { await wallet.connect(key.wallet, { chain: wallet.chainOf('devnet') }); }
       catch { return failed({ code: 'BrowserKeyFailed' }); }
       finally { connectingWallet = false; }
       await syncConnectedWallet({ refreshUnchanged: true });
       if (!browserKeyNow()) return failed({ code: 'BrowserKeyFailed' });
+      appThen = had && !FS.citizen && !readHome().pending ? had : null;   // (a note of a Join that was sent earlier: it may have a village)
+      if (appThen && FS.meStatus === 'ready') wallet.rememberWallet(appThen);
       setNotice(null);
       // (a kept key that has joined already: the page shows its village now — nothing is sent)
       if (FS.citizen) return;
@@ -5579,12 +5631,17 @@ export const ACTIONS = {
       //  The note says the Join went through the relay, so a later re-check follows it with the ordinary tracker.)
       if (!localPlay && devnetPlay?.sponsoredJoin === true) {
         const noteAt = FS.homeChoice?.busy ? homeNoteNow() : null, noteSent = new Set();
-        return act('Join', { v: { faction: FS.joinDraft.faction }, via: 'relay',
+        const app = browserKeyNow() ? appThen : null; let sent = '';
+        appThen = null; if (app) wallet.rememberWallet(BROWSER_KEY_NAME);
+        const r = await act('Join', { v: { faction: FS.joinDraft.faction }, via: 'relay',
           // (p2-w4-guest-join-jp-audit: the browser key names its own SESSION key — the actor of its fee-paid acts,
           //  which the relay refuses from the authority itself; every other wallet stays its own session key, as before)
           fields: { faction: FS.joinDraft.faction, session: fromBase58(FS.wallet.address), session_expiry: BigInt(Math.floor(now()) + SESSION_DAYS - 600), ...(browserKeyNow() ? { session: fromBase58(browserKeyNow().session.address) } : {}) },
-          onSent: r => { if (noteAt) { noteSent.add(r.signature); saveHomeAt(noteAt, { pending: { kind: 'Join', signature: r.signature, via: 'relay' } }); } },
-          onLost: () => dropHomeNote(noteAt, noteSent) });
+          onSent: r => { sent = 'yes'; if (noteAt) { noteSent.add(r.signature); saveHomeAt(noteAt, { pending: { kind: 'Join', signature: r.signature, via: 'relay' } }); } },
+          onLost: () => { sent = 'lost'; dropHomeNote(noteAt, noteSent); } });
+        // (`act` says a refusal in the notice; the page may have found a village of its key meanwhile; and a key they have connected in between has written its own name)
+        if (app && !FS.citizen && (sent ? sent === 'lost' : nothingLeft(r?.code ? r : FS.notice)) && wallet.lastWalletName() === BROWSER_KEY_NAME) { appThen = app; wallet.rememberWallet(app); }
+        return r;
       }
       return act('Join', { v: { faction: FS.joinDraft.faction }, fields: { faction: FS.joinDraft.faction, session_expiry: BigInt(Math.floor(now()) + SESSION_DAYS - 600) },
         // (the note carries the scope the Join was SENT under: it is asked about again only at that relay, for that wallet and world)

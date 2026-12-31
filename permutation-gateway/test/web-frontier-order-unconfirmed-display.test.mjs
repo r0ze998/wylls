@@ -31,6 +31,9 @@ test('the turn list: an unconfirmed order says it was sent and is not confirmed,
   // the other states are said as before
   assert.match(rows['t-a'].text, /訓練しました/); assert.equal(rows['t-a'].unconfirmed, undefined);
   assert.match(rows['t-r'].text, /訓練は送られていません/); assert.equal(rows['t-r'].refused, true);
+  // (launch-lane3, 2026-12-31: an order without a wallet that the gateway never answered for has no signature to show: its code's own words stand in the line, and no empty 「署名」)
+  const [none] = turnModel({ nowBell: 40, orders: [order({ id: 't-n', state: 'unconfirmed', sent: true, signature: undefined, code: 'SponsoredActNoAnswer' })] }, { now: 100 }).orders;
+  assert.deepEqual([none.refused, none.unconfirmed, none.why], [false, true, '']); assert.match(none.text, /^訓練 — 命令を送りましたが、返事がありませんでした。/); assert.doesNotMatch(none.text, /署名|undefined|訓練しました/);
 });
 
 test('the status toast: an unknown outcome is its own state, not a refusal and not "not sent"; retry as before', () => {
@@ -57,6 +60,9 @@ test('the status toast: an unknown outcome is its own state, not a refusal and n
   const local = { busy: false, text: () => '送信済みの線', code: 'LocalActUnconfirmed' };
   const st = statusOf({ notice: local, lastAct }, { canRetry: true });
   assert.deepEqual([st.state, st.text, st.what], ['unconfirmed', '送信済みの線', null]);
+  // (launch-lane3, 2026-12-31: without a wallet, given to the gateway and never answered: the same card. Its words say not to press the same order again at once, so the controller leaves "again" out — there only)
+  const lost = statusOf({ notice: { busy: false, code: 'SponsoredActNoAnswer', retry: false }, lastAct }, { canRetry: true }), card = String(renderStatus(lost));
+  assert.deepEqual([lost.state, lost.what, lost.retry], ['unconfirmed', null, false]); assert.match(card, /命令を送りましたが、返事がありませんでした。/); assert.doesNotMatch(card, /role="alert"|toast-kind|tx-refused|tx-what|notice-retry/);
   // a refusal is still a refusal: before sending (no state), or a failure the chain reported
   for (const n of [{ ok: false, code: 'NotOwner' }, { ok: false, code: 'TransactionFailed', state: 'failed' }, { ok: false, code: 'Unconfirmed' }]) {
     assert.equal(unconfirmedNotice(n), false, JSON.stringify(n));
@@ -81,4 +87,29 @@ test('the controller marks local play\'s two order notices, and the march send\'
   assert.match(ctl, /if \(localHeld\) \{ setNotice\(\{ busy: false, text: localMarchUnconfirmedText\(r\.signature\), code: 'LocalActUnconfirmed', unsent: 'march-send' \}\); if \(localPlay\) recheckHeldMarch\(r\.signature\); \}/);
   assert.doesNotMatch(ctl, /setNotice\(\{ busy: false, text: local(Act|March)UnconfirmedText\([a-z]\.signature(, name)?\) \}\)/, 'no unmarked "sent, not confirmed" notice is left');
   assert.equal(unconfirmedNotice({ busy: false, text: () => 'x', code: 'LocalActUnconfirmed', unsent: 'march-send' }), true);
+});
+
+/** One order through controller.mjs `actOnce` as it stands there, with stand-ins for what it calls: what the effects at the map are told, in order. `sent`: the answer to its send; `became`: what following it says; `lane`: an order of World 4's own way, of a player without a wallet. */
+async function toldAtTheMap({ sent, became = null, lane = null }) {
+  const ctl = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8'), from = ctl.indexOf('async function actOnce('), code = ctl.slice(from, ctl.indexOf('\n}\n', from) + 3), line = /\nconst OPEN_ANSWER = [^\n]+\n/.exec(ctl)?.[0] ?? '';
+  const told = [], none = () => null, names = { FS: { wallet: { address: 'W' }, session: {}, inFlight: 0 }, orderScope: () => 'me', fwide: { wideRefusal: none, assertLegacySubjects: (_n, v) => v }, io: { pinned: () => ({}) }, localPlay: null, devnetPlay: {}, busy: none, setNotice: none, failed: r => r, done: none, L: String, DONE_TEXT: {},
+    localAct: { localOrderRoute: () => (lane ? 'local-act' : 'general') }, localActScopeNow: none, browserKeyPays: () => !!lane, browserKeyNow: none, submitSponsoredAct: async () => sent, tx: { submit: async () => sent, track: async () => became }, accountsFor: none, ctx: none, viewerCitizen: none, retryAfterCatchUp: () => false, waitNamed: () => false,
+    fxAction: name => ({ id: `${name}#1`, name, tile }), fxEmit: (event, a) => told.push(a.unknown ? `${event}, not known` : event), orderUnconfirmed: none, orderAnswered: none, refresh: async () => {}, refreshSoon: none };
+  await new Function(...Object.keys(names), `${line}${code}return actOnce;`)(...Object.values(names))('Harvest', { v: {}, fields: {}, order: { id: 'o1' } }, r => assert.fail(`${r.code}: not even tried`), lane);
+  return told;
+}
+
+test('an order that is out, or may be, and is not known yet is no refusal at the map either (a red "not sent" and its sound stood beside "sent, not confirmed yet"); one that was not sent, or was refused, is, as ever', async () => {
+  const out = { ok: true, signature: 'S' };
+  for (const [what, given, says] of [
+    ['recorded', { sent: out, became: { ok: true, state: 'landed' } }, ['action:busy', 'action:sent', 'action:landed']],
+    ['followed, and nobody could say', { sent: out, became: { ok: false, state: 'unknown', code: 'Unconfirmed' } }, ['action:busy', 'action:sent', 'action:refused, not known']],
+    ['followed, and nobody answered', { sent: out, became: { ok: false, state: 'unqueryable', code: 'TxUnqueryable' } }, ['action:busy', 'action:sent', 'action:refused, not known']],
+    ['the relay cannot say whether its send arrived', { sent: { ok: false, code: 'RelayOutcomeUnknown' } }, ['action:busy', 'action:refused, not known']],
+    ['the relay has this very order already', { sent: { ok: false, code: 'Duplicate' } }, ['action:busy', 'action:refused, not known']],
+    ['World 4, no wallet: given to the gateway, and no answer came', { sent: { ok: false, code: 'SponsoredActNoAnswer', sent: true }, lane: { deps: {}, lane: {} } }, ['action:busy', 'action:refused, not known']],
+    ['refused before it was sent', { sent: { ok: false, code: 'NotOwner' } }, ['action:busy', 'action:refused']],
+    ['World 4, no wallet: refused before it was sent', { sent: { ok: false, code: 'RateLimited' }, lane: { deps: {}, lane: {} } }, ['action:busy', 'action:refused']],
+    ['refused by the world', { sent: out, became: { ok: false, state: 'failed', code: 'TransactionFailed' } }, ['action:busy', 'action:sent', 'action:refused']],
+    ['never recorded', { sent: out, became: { ok: false, state: 'expired', code: 'Expired' } }, ['action:busy', 'action:sent', 'action:refused']]]) assert.deepEqual(await toldAtTheMap(given), says, what);
 });

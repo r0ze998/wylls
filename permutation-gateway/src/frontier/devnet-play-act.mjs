@@ -25,7 +25,7 @@
 //
 // devnet-page-war: the ORDINARY sealed march (legacy Depart 0x50) on the same terms, over its own two routes:
 //   POST /f/devnet-play/march/submit {schema: …-march-submit-v1, name: 'Depart', subject, fields, transaction_b64}
-//   POST /f/devnet-play/march/status {schema: …-march-status-v1, signature} → also `expired` (the blockhash read first)
+//   POST /f/devnet-play/march/status {schema: …-march-status-v1, signature} → also `expired`, proven as an act's
 // The checks are local play's march validator (local-play-march.mjs `localMarchSubmit` / `localMarchAccountsCheck`):
 // the Depart rebuilt for the ONE signer with the game's builder, byte-compared, the signature verified, the seal's
 // shape, the host of THIS village; then one read of the Citizen, the legacy village and its province; the replay
@@ -121,6 +121,7 @@ import { createPacedRpc, paceOf, rpcOnce } from './rpc-pace.mjs';
 import { playSentRecord } from './play-sent.mjs';
 import { measureOrder } from './payer-measure.mjs';
 import { redactRpcUrl } from './rpc-fallback.mjs';
+import { addressBucket } from '../guards.mjs';
 import { SPONSOR_VILLAGE_TRIES } from './join-sponsor.mjs';
 import { LocalActError, localActAccountOf, localActAccountsCheck, localActHoldingAt, localActIntent, localActMessage, localActSubmit, runnerRejection, sendRefusalDetail } from './local-play-act.mjs';
 import { LOCALNET_PLAYABLE_LANE } from './playable-lane-profile.mjs';
@@ -249,11 +250,11 @@ const FINAL_SLOTS = 32;
 const KNOWN_SLOTS = 300;
 /** And once a final block is this many past them, no node has those blocks in that short memory any more: who knows them has them in its history. */
 const OLD_BLOCKS = 400;
-/** An act older than that which could not be proven lost: how long until `status` tries again (it takes reads that nobody shares). */
+/** An order older than that which could not be proven lost: how long until `wordOf` tries again (it takes reads that nobody shares). */
 const LATE_PROOF_MS = 10_000;
-/** How long an act on a blockhash not handed out here is held back for what `lifeOf` needs, at most. */
+/** How long an order on a blockhash not handed out here is held back for what `lifeOf` needs, at most. */
 const LIFE_WAIT_MS = 2_000;
-/** A node that answers here is fewer blocks than this behind the others (one that is 128 slots behind no longer calls itself healthy). */
+/** A node that answers here is fewer blocks than this behind the others, where no read shows how many (one that is 128 slots behind no longer calls itself healthy). */
 const BEHIND_BLOCKS = 400;
 /** How long a display read that has a kept good answer waits for a newer one. */
 export const DEVNET_DISPLAY_WAIT_MS = 2_500;
@@ -377,7 +378,7 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
   //  kept. Only the PREVIEW reads of the context routes use them: submit's account reads, the sponsor's balance,
   //  simulation and rent figures, the status reads and sendTransaction are each asked afresh, as before — reads that
   //  WAIT together may leave as one call, rpc-pace.mjs, and are still read after each was asked. Two more are shared: for
-  //  `status` the newest final block, `finalBlock` (what is final stays so), and for `lifeOf` the latest blockhash, while
+  //  `wordOf` the newest final block, `finalBlock` (what is final stays so), and for `lifeOf` the latest blockhash, while
   //  it is in flight.)
   const shared = ttlMs => {
     let entry = null;   // {read: Promise, at: null (in flight) | ms of `now` it arrived}
@@ -433,14 +434,15 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
   /** A slot at which a march's blockhash was known: that of the answer it was handed out from, or of the march's own account read. */
   const knownAt = (hash, slot) => handed.get(hash)?.slot ?? slot;
   /**
-   * What `status` needs to prove that an act never landed: the slot its blockhash is of, and the height of the last block it is good
-   * for. Kept with the act (play-sent.mjs), so the next gateway can prove it too.
-   * For a blockhash not handed out here (this gateway was started while the wallet's window was open): those of a NEWER one, read
-   * before the act leaves. The act is good for no longer than that one, so the proof comes a little later, never too soon. It is
-   * newer for sure when its node is as far as one that knows the act's own. When not, that node may be behind and call an older one
-   * the latest: then the act may land up to `spare` blocks after its end, and `lastValid` says so. When it cannot be read in time:
-   * nothing, and the act leaves all the same. (Asked once the act has its place to send, not before: one that is told to come back
-   * costs the RPC no more than it did.)
+   * What `wordOf` needs to prove that an order never landed: the slot its blockhash is of, and the height of the last block it is
+   * good for. Kept with the order (play-sent.mjs), so the next gateway can prove it too.
+   * For a blockhash not handed out here (this gateway was started while the order was being signed): those of a NEWER one, read
+   * before the order leaves. The order is good for no longer than that one, so the proof comes a little later, never too soon. It is
+   * newer for sure when its node is as far as one that knows the order's own. When not, that node may be behind and call an older one
+   * the latest: then the order may land up to `spare` blocks after its end, and `lastValid` says so. So many are they as that node is
+   * slots behind the other (the order's own is of no later slot than one at which it is known, and a slot has one block at most), or
+   * BEHIND_BLOCKS when nobody says that it is known. When the newer one cannot be read in time: nothing, and the order leaves all the
+   * same. (Asked once the order has its place to send, not before: one that is told to come back costs the RPC no more than it did.)
    */
   const lifeOf = async hash => {
     if (handed.has(hash)) return { ...handed.get(hash) };
@@ -448,14 +450,17 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
     const newer = async () => {
       const known = await ask('isBlockhashValid', [hash, { commitment: 'confirmed' }], wait).then(r => r.result, () => null);
       const { lastValid, slot } = await latestBlockhash(wait, lifeShare), from = known?.value === true ? known.context?.slot : null;
-      return Number.isSafeInteger(from) && slot >= from ? { lastValid, slot } : { lastValid: lastValid + BEHIND_BLOCKS, slot, spare: BEHIND_BLOCKS };
+      const spare = Number.isSafeInteger(from) ? Math.max(0, from - slot) : BEHIND_BLOCKS;
+      return { lastValid: lastValid + spare, slot, ...(spare ? { spare } : {}) };
     };
     let timer; const late = new Promise(r => { timer = setTimeout(r, LIFE_WAIT_MS, {}); });
     return Promise.race([newer().catch(() => ({})), late]).finally(() => clearTimeout(timer));
   };
-  /** A sent act → how far its proof is (`status`): `{past, old: a slot by which there is a final block past its last one, and one OLD_BLOCKS
+  /** A sent order → how far its proof is (`wordOf`): `{past, old: a slot by which there is a final block past its last one, and one OLD_BLOCKS
    *  past that, before, after: the blocks around those it could be in (`blockAt`), next: not tried again before that, gone: the slot of the answer that proved it}`. */
   const proofs = new WeakMap();
+  /** The addresses (`addressBucket`) for which such reads of blocks are under way: one order's at a time for each. They are few, and so everybody has a turn. */
+  const proving = new Set();
   const finalShare = shared(DEVNET_BLOCKHASH_SHARE_MS);
   /** The cluster's newest final block → `{slot, height}` (one read for everybody who asks, as `latestBlockhash`). */
   const finalBlock = wait => finalShare(async () => {
@@ -670,7 +675,7 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       // (the place to send comes first, so what the simulation measured is sent at once; from here on this order goes first)
       place = await sendPlace(wait, wallet, { needs: ['simulateTransaction'] });
       freshBlockhash(tx.recentBlockhash);
-      if (!march) Object.assign(mine, await lifeOf(tx.recentBlockhash));
+      Object.assign(mine, await lifeOf(tx.recentBlockhash));
       const last = wait.last;
       const { pre, post } = await measureOrder(async () => {
         const before = await balanceOf(feePayer, last);
@@ -697,6 +702,79 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
     if (sent?.error) throw new LocalActError(runnerRejection(sent.error) ? 'LocalActRejected' : 'LocalActSendRefused', sendRefusalDetail(sent.error, signature));
     ticket.settle(Math.max(0, moved));
     return { status: sent?.result === signature ? 'submitted' : 'unknown', name, signature, sponsored: true, ...answer };
+  };
+
+  /**
+   * The chain's word on an order this gateway sent. One that nobody knows is `pending` until it is proven that it can never land:
+   * then `expired`, and the page lets the player order, and pay, again. Any question may be answered by another node, so the proof is
+   * ONE answer that does not know the order although it would have to:
+   *   - it is FINAL_SLOTS or more past a final block that is itself past the last block the order was good for: no later block takes
+   *     it, and every earlier one is below that answer;
+   *   - it has not forgotten what landed back then: up to KNOWN_SLOTS no node has; later it shows that by knowing every transaction
+   *     it is asked for beside the order, of the block the order's blockhash is of (`before`) AND of the first block too late for the
+   *     order (`after`): what it could be in lies between them. Its short memory shows nothing of that, so not before a final block is
+   *     OLD_BLOCKS past the order's last one. (Nor does a block without transactions: then the nearest one further out, four at most.)
+   * Whatever leaves this open stays `pending`: a node that is behind or forgets, a read that fails, an order without `lifeOf`.
+   * `ip`: the address that asks (null: the operator's own listener). `code`: the refusal when the chain says nothing at all.
+   */
+  const wordOf = async (entry, { ip, code = 'LocalActRpcUnavailable' }) => {
+    const { signature } = entry, who = ip === null ? null : addressBucket(ip), proof = proofs.get(entry) ?? {}, wait = { ...readWait(), priority: 2 };
+    const expired = () => ({ signature, status: 'expired', context_slot: proof.gone });
+    proofs.set(entry, proof);
+    if (proof.gone !== undefined) return expired();
+    const look = async (...ends) => {
+      const beside = ends.flatMap(b => b.some.map(signature => ({ signature, slot: b.slot })));
+      const r = await ask('getSignatureStatuses', [[signature, ...beside.map(o => o.signature)], { searchTransactionHistory: true }], wait, code);
+      const value = r.result?.value, slot = r.result?.context?.slot;
+      if (!Number.isSafeInteger(slot) || slot < 0 || !Array.isArray(value) || value.length !== 1 + beside.length) throw noAnswer(code);
+      const [s, ...rest] = value, goesBack = beside.every((o, i) => rest[i]?.slot === o.slot);
+      if (s === null) return { word: { signature, status: 'pending', context_slot: slot }, slot, goesBack };
+      if (typeof s !== 'object' || Array.isArray(s) || !Object.hasOwn(s, 'err') || !Number.isSafeInteger(s.slot) || s.slot < 0
+          || !['processed', 'confirmed', 'finalized'].includes(s.confirmationStatus)) throw noAnswer(code);
+      return { word: { signature, status: s.err !== null ? 'failed' : s.confirmationStatus, err: s.err, slot: s.slot, context_slot: slot }, slot, goesBack };
+    };
+    let { word, slot } = await look();
+    // (an order without `lifeOf` ends here; and so does one that is too young for a proof, without a further read)
+    const good = BLOCKHASH_BLOCKS + (entry.spare ?? 0);   // (so many blocks after the one at `entry.slot` may hold it)
+    if (word.status !== 'pending' || entry.lastValid === undefined || !(slot >= entry.slot + good)) return word;
+    let turn = null;   // (`who`, once the reads of blocks are this question's)
+    try {
+      const late = slot > entry.slot + KNOWN_SLOTS, past = late ? 'old' : 'past';
+      if (proof[past] === undefined) {
+        // (by the first such block, not by the newest one, which is `over` blocks and so at least as many slots after it: a block may be
+        //  final two slots later, and then the answer to a first question is never FINAL_SLOTS past the newest)
+        const final = await finalBlock(wait), need = good + (late ? OLD_BLOCKS : 0) + 1, over = final.height - (entry.lastValid - good) - need;
+        if (over < 0) return word;
+        proof[past] = Math.max(final.slot - over, entry.slot + need);
+      }
+      if (late) {
+        if (now() < proof.next || proving.has(who)) return word;
+        proof.next = now() + LATE_PROOF_MS;
+        if (who !== null) proving.add(turn = who);
+        for (let at = entry.slot, tries = 4; !proof.before; tries--) {
+          const block = await blockAt(at, wait);
+          if (block.some.length) proof.before = block;
+          else if (tries > 1 && Number.isSafeInteger(block.parent) && block.parent < at) at = block.parent;
+          else return word;
+        }
+        if (!proof.after) {
+          // (the blocks from the blockhash's own on. The height shows that none is missing in that list)
+          const list = (await ask('getBlocksWithLimit', [entry.slot, good + 5, { commitment: 'finalized' }], wait)).result;
+          for (let i = good + 1; !proof.after; i++) {
+            if (!Array.isArray(list) || !Number.isSafeInteger(list[i])) return word;
+            const block = await blockAt(list[i], wait);
+            if (block.height !== entry.lastValid - good + i) return word;
+            if (block.some.length) proof.after = block;
+          }
+        }
+        const again = await look(proof.before, proof.after);
+        if (again.word.status !== 'pending' || !again.goesBack) return again.word;
+        ({ word, slot } = again);
+      }
+      if (slot < proof[past] + FINAL_SLOTS) return word;
+      proof.gone = slot;
+      return expired();
+    } catch (e) { if (['LocalActRpcUnavailable', code].includes(e?.code)) return word; throw e; } finally { proving.delete(turn); }
   };
 
   return Object.freeze({
@@ -909,76 +987,10 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
         entry: { blockhash: tx.recentBlockhash, slot: knownAt(tx.recentBlockhash, slot) }, answer: { cost: String(worst), ...answer } });
     },
 
-    /**
-     * The chain's word on an act this gateway sent. One that nobody knows is `pending` until it is proven that it can never land:
-     * then `expired`, the march's own answer (marchStatus), and the page lets the player order, and pay, again. Any question may be
-     * answered by another node, so the proof is ONE answer that does not know the act although it would have to:
-     *   - it is FINAL_SLOTS or more past a final block that is itself past the last block the act was good for: no later block takes
-     *     it, and every earlier one is below that answer;
-     *   - it has not forgotten what landed back then: up to KNOWN_SLOTS no node has; later it shows that by knowing every transaction
-     *     it is asked for beside the act, of the block the act's blockhash is of (`before`) AND of the first block too late for the
-     *     act (`after`): what it could be in lies between them. Its short memory shows nothing of that, so not before a final block is
-     *     OLD_BLOCKS past the act's last one. (Nor does a block without transactions: then the nearest one further out, four at most.)
-     * Whatever leaves this open stays `pending`: a node that is behind or forgets, a read that fails, an act without `lifeOf`.
-     */
-    async status(body) {
+    /** The chain's word on an act this gateway sent: `wordOf`. */
+    async status(body, meta) {
       check(exact(body, ['schema', 'signature']) && body.schema === DEVNET_ACT_STATUS_SCHEMA && typeof body.signature === 'string' && body.signature.length <= 100);
-      const entry = [...seen.values()].find(e => e.signature === body.signature) ?? fail('LocalActUnknownSignature');
-      const proof = proofs.get(entry) ?? {}, wait = { ...readWait(), priority: 2 };
-      const expired = () => ({ signature: body.signature, status: 'expired', context_slot: proof.gone });
-      proofs.set(entry, proof);
-      if (proof.gone !== undefined) return expired();
-      const look = async (...ends) => {
-        const beside = ends.flatMap(b => b.some.map(signature => ({ signature, slot: b.slot })));
-        const r = await ask('getSignatureStatuses', [[body.signature, ...beside.map(o => o.signature)], { searchTransactionHistory: true }], wait);
-        const value = r.result?.value, slot = r.result?.context?.slot;
-        if (!Number.isSafeInteger(slot) || slot < 0 || !Array.isArray(value) || value.length !== 1 + beside.length) fail('LocalActRpcUnavailable');
-        const [s, ...rest] = value, goesBack = beside.every((o, i) => rest[i]?.slot === o.slot);
-        if (s === null) return { word: { signature: body.signature, status: 'pending', context_slot: slot }, slot, goesBack };
-        if (typeof s !== 'object' || Array.isArray(s) || !Object.hasOwn(s, 'err') || !Number.isSafeInteger(s.slot) || s.slot < 0
-            || !['processed', 'confirmed', 'finalized'].includes(s.confirmationStatus)) fail('LocalActRpcUnavailable');
-        return { word: { signature: body.signature, status: s.err !== null ? 'failed' : s.confirmationStatus, err: s.err, slot: s.slot, context_slot: slot }, slot, goesBack };
-      };
-      let { word, slot } = await look();
-      // (an act without `lifeOf` ends here; and so does one that is too young for a proof, without a further read)
-      const good = BLOCKHASH_BLOCKS + (entry.spare ?? 0);   // (so many blocks after the one at `entry.slot` may hold it)
-      if (word.status !== 'pending' || entry.lastValid === undefined || !(slot >= entry.slot + good)) return word;
-      try {
-        const late = slot > entry.slot + KNOWN_SLOTS, past = late ? 'old' : 'past';
-        if (proof[past] === undefined) {
-          // (by the first such block, not by the newest one, which is `over` blocks and so at least as many slots after it: a block may be
-          //  final two slots later, and then the answer to a first question is never FINAL_SLOTS past the newest)
-          const final = await finalBlock(wait), need = good + (late ? OLD_BLOCKS : 0) + 1, over = final.height - (entry.lastValid - good) - need;
-          if (over < 0) return word;
-          proof[past] = Math.max(final.slot - over, entry.slot + need);
-        }
-        if (late) {
-          if (now() < proof.next) return word;
-          proof.next = now() + LATE_PROOF_MS;
-          for (let at = entry.slot, tries = 4; !proof.before; tries--) {
-            const block = await blockAt(at, wait);
-            if (block.some.length) proof.before = block;
-            else if (tries > 1 && Number.isSafeInteger(block.parent) && block.parent < at) at = block.parent;
-            else return word;
-          }
-          if (!proof.after) {
-            // (the blocks from the blockhash's own on. The height shows that none is missing in that list)
-            const list = (await ask('getBlocksWithLimit', [entry.slot, good + 5, { commitment: 'finalized' }], wait)).result;
-            for (let i = good + 1; !proof.after; i++) {
-              if (!Array.isArray(list) || !Number.isSafeInteger(list[i])) return word;
-              const block = await blockAt(list[i], wait);
-              if (block.height !== entry.lastValid - good + i) return word;
-              if (block.some.length) proof.after = block;
-            }
-          }
-          const again = await look(proof.before, proof.after);
-          if (again.word.status !== 'pending' || !again.goesBack) return again.word;
-          ({ word, slot } = again);
-        }
-        if (slot < proof[past] + FINAL_SLOTS) return word;
-        proof.gone = slot;
-        return expired();
-      } catch (e) { if (e?.code === 'LocalActRpcUnavailable') return word; throw e; }
+      return wordOf([...seen.values()].find(e => e.signature === body.signature) ?? fail('LocalActUnknownSignature'), { ip: meta?.ip ?? null });
     },
 
     /** ONE page-signed Depart (the wallet the only signer, fee payer AND actor), checked as local play's march. */
@@ -998,34 +1010,30 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       const slot = got?.result?.context?.slot, rows = got?.result?.value;
       if (got?.error !== undefined || !Number.isSafeInteger(slot) || slot < 0 || !Array.isArray(rows) || rows.length !== 3) mfail('LocalMarchRpcUnavailable');
       localMarchAccountsCheck(ok.intent, pins, { citizenAt, holdingAt }, rows.map(localMarchAccountOf));
-      const place = await sendPlace(wait, pins.wallet, { code: 'LocalMarchRpcUnavailable' });
+      const place = await sendPlace(wait, pins.wallet, { code: 'LocalMarchRpcUnavailable' }), life = await lifeOf(ok.blockhash);
       if (seen.has(digest)) mfail('LocalMarchMessageUsed');   // (re-checked after the await; claimed at once)
       const binding = sealBinding(ok.intent);
-      const sent = await sendOnce(place, { digest, wait, code: 'LocalMarchRpcUnavailable', tx: body.transaction_b64, entry: { signature: ok.signature, name: 'Depart', blockhash: ok.blockhash, slot: knownAt(ok.blockhash, slot), at: now() } });
+      const sent = await sendOnce(place, { digest, wait, code: 'LocalMarchRpcUnavailable', tx: body.transaction_b64, entry: { signature: ok.signature, name: 'Depart', blockhash: ok.blockhash, slot: knownAt(ok.blockhash, slot), ...life, at: now() } });
       if (sent === null) return { status: 'unknown', name: 'Depart', signature: ok.signature, ...binding, status_route: DEVNET_MARCH_ROUTES.status };
       if (sent?.error) throw new LocalMarchError(runnerRejection(sent.error) ? 'LocalMarchRejected' : 'LocalMarchSendRefused', sendRefusalDetail(sent.error, ok.signature));
       return { status: sent?.result === ok.signature ? 'submitted' : 'unknown', name: 'Depart', signature: ok.signature, ...binding, status_route: DEVNET_MARCH_ROUTES.status };
     },
 
-    /** The chain's word on a march this gateway sent; `expired` once its blockhash is no longer valid and it is unknown: the page
-     *  then lets the player send it again, so no answer of a node that is behind may count as that. */
-    async marchStatus(body, _meta, name = 'Depart') {   // (the routes hand every step a second argument, {ip})
+    /**
+     * The chain's word on a march this gateway sent: `wordOf`, as on an act. (The routes hand every step a second argument, `{ip}`.)
+     * Only a march without `lifeOf` — its reads came to nothing, or an older gateway sent it — keeps the older, weaker rule: `expired`
+     * once its own blockhash is no longer valid and it is unknown.
+     */
+    async marchStatus(body, meta, name = 'Depart') {
       if (!(exact(body, ['schema', 'signature']) && body.schema === DEVNET_MARCH_STATUS_SCHEMA && typeof body.signature === 'string' && body.signature.length <= 100)) mfail('LocalMarchInvalid');
-      const entry = [...seen.values()].find(e => e.signature === body.signature && e.name === name);
+      const entry = [...seen.values()].find(e => e.signature === body.signature && e.name === name), code = 'LocalMarchRpcUnavailable';
       if (!entry) mfail('LocalMarchUnknownSignature');
-      const q = (m, p) => ask(m, p, { ...readWait(), priority: 2 }, 'LocalMarchRpcUnavailable');
-      const v = await q('isBlockhashValid', [entry.blockhash, { commitment: 'processed' }]);
+      const v = entry.lastValid === undefined ? (await ask('isBlockhashValid', [entry.blockhash, { commitment: 'processed' }], { ...readWait(), priority: 2 }, code)).result : null;
       // (a blockhash lives for 150 blocks: "not valid" less than 150 slots after it was known is a node that does not know it yet)
-      const gone = v.result?.value === false && v.result.context?.slot >= entry.slot + BLOCKHASH_BLOCKS ? v.result.context.slot : Infinity;
-      const r = await q('getSignatureStatuses', [[body.signature], { searchTransactionHistory: true }]);
-      const value = r.result?.value, slot = r.result?.context?.slot;
-      if (!Number.isSafeInteger(slot) || slot < 0 || !Array.isArray(value) || value.length !== 1) mfail('LocalMarchRpcUnavailable');
-      const s = value[0];
+      const gone = v?.value === false && v.context?.slot >= entry.slot + BLOCKHASH_BLOCKS ? v.context.slot : Infinity;
+      const word = await wordOf(entry, { ip: meta?.ip ?? null, code });
       // (and "not found" counts only at a node that has seen every block it could be in)
-      if (s === null) return { signature: body.signature, status: slot >= gone ? 'expired' : 'pending', context_slot: slot };
-      if (typeof s !== 'object' || Array.isArray(s) || !Object.hasOwn(s, 'err') || !Number.isSafeInteger(s.slot) || s.slot < 0
-          || !['processed', 'confirmed', 'finalized'].includes(s.confirmationStatus)) mfail('LocalMarchRpcUnavailable');
-      return { signature: body.signature, status: s.err !== null ? 'failed' : s.confirmationStatus, err: s.err, slot: s.slot, context_slot: slot };
+      return word.status === 'pending' && word.context_slot >= gone ? { ...word, status: 'expired' } : word;
     },
 
     /**
@@ -1058,20 +1066,20 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       if (got?.error !== undefined || !Number.isSafeInteger(slot) || slot < 0 || !Array.isArray(rows) || rows.length !== 3) mfail('LocalMarchRpcUnavailable');
       localMarchAccountsCheck({ subject: { holding: home, province: { p: Number(request.standing.p), q: Number(request.standing.q) } } }, pins,
         { citizenAt, holdingAt }, rows.map(localMarchAccountOf));
-      const place = await sendPlace(wait, pins.wallet, { code: 'LocalMarchRpcUnavailable' });
+      const place = await sendPlace(wait, pins.wallet, { code: 'LocalMarchRpcUnavailable' }), life = await lifeOf(body.blockhash);
       if (seen.has(digest)) mfail('LocalMarchMessageUsed');   // (re-checked after the await; claimed at once)
       const signature = encode(signed.signature);
-      const sent = await sendOnce(place, { digest, wait, code: 'LocalMarchRpcUnavailable', tx: body.transaction_b64, entry: { signature, name: 'ExpeditionDepart', blockhash: body.blockhash, slot: knownAt(body.blockhash, slot), at: now() } });
+      const sent = await sendOnce(place, { digest, wait, code: 'LocalMarchRpcUnavailable', tx: body.transaction_b64, entry: { signature, name: 'ExpeditionDepart', blockhash: body.blockhash, slot: knownAt(body.blockhash, slot), ...life, at: now() } });
       if (sent === null) return { status: 'unknown', name: 'ExpeditionDepart', signature, message_digest: digest, status_route: DEVNET_EXPEDITION_ROUTES.status };
       if (sent?.error) throw new LocalMarchError(runnerRejection(sent.error) ? 'LocalMarchRejected' : 'LocalMarchSendRefused', sendRefusalDetail(sent.error, signature));
       return { status: sent?.result === signature ? 'submitted' : 'unknown', name: 'ExpeditionDepart', signature, message_digest: digest, status_route: DEVNET_EXPEDITION_ROUTES.status };
     },
 
     /** The chain's word on a boundary departure this gateway sent (as marchStatus). */
-    async expeditionStatus(body) {
+    async expeditionStatus(body, meta) {
       if (!(exact(body, ['schema', 'signature']) && body.schema === DEVNET_EXPEDITION_STATUS_SCHEMA && typeof body.signature === 'string' && body.signature.length <= 100)) throw new LocalMarchError('LocalMarchInvalid');
       if (![...seen.values()].some(e => e.signature === body.signature && e.name === 'ExpeditionDepart')) throw new LocalMarchError('LocalMarchUnknownSignature');
-      return this.marchStatus({ schema: DEVNET_MARCH_STATUS_SCHEMA, signature: body.signature }, null, 'ExpeditionDepart');
+      return this.marchStatus({ schema: DEVNET_MARCH_STATUS_SCHEMA, signature: body.signature }, meta, 'ExpeditionDepart');
     },
 
     stats: () => ({ history: seen.size }),

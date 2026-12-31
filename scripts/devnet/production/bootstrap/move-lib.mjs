@@ -33,11 +33,11 @@ export const STATE_DIRS = Object.freeze([['keeper', 'wylls-keeper', 0o700], ['ga
 
 /** Which processes own that state on the old machine: all must have ended before the last copy (worlds/world-4.json `processes`). */
 export const WRITERS = Object.freeze(['keeper', 'gateway', 'judges', 'residents']);
-/** The start order (runbook §6), herald first and alone; the way in from outside is last. */
+/** The start order (runbook §6), herald first and alone; the way in from outside is last, behind the watch and the backup. */
 export const ORDER = Object.freeze({
   readers: ['wylls-herald.service'],
   writers: ['wylls-keeper.service', 'wylls-world4-judges.service', 'wylls-gateway.service', 'wylls-mcp-public.service', 'wylls-ai-supervisor.service'],
-  public: ['nginx.service', 'wylls-tunnel.service', 'wylls-status.timer', 'wylls-backup.timer'],
+  public: ['nginx.service', 'wylls-status.timer', 'wylls-backup.timer', 'wylls-tunnel.service'],
 });
 /** Everything that writes or lets people in, last started first: what `back` stops. The herald and nginx only read. */
 export const STOP_ORDER = Object.freeze(['wylls-tunnel.service', 'wylls-status.timer', 'wylls-backup.timer', ...[...ORDER.writers].reverse()]);
@@ -341,4 +341,19 @@ export function fillText(text, pairs, answers) {
     else if (answers[key] !== undefined && !live().includes(answers[key])) other.push(key);
   }
   return { text: t, missing, other };
+}
+
+/** Where a program is looked for that a unit names without its place (systemd.exec(5): the PATH of a system service). */
+const UNIT_PATH = ['/usr/local/sbin', '/usr/local/bin', '/usr/sbin', '/usr/bin'];
+/**
+ * Can a backup leave this server as backup.env says (WYLLS_BACKUP_SEND: a program and its arguments)? → a line for each thing that is not here: the
+ * program itself, and what it needs of its own beside the backups (rclone's settings, a key, known_hosts). Where the file goes is not looked at.
+ * `isProgram`, `isThere` (there, and not empty: step 8 of the guide makes rclone's before it is filled in): asked with a path on the server.
+ */
+export function sendProblems(line, { isProgram, isThere }) {
+  const [program, ...args] = String(line ?? '').trim().split(/\s+/), out = [];
+  if (!program || program === 'none') return out;
+  if (!(program.includes('/') ? [program] : UNIT_PATH.map((d) => `${d}/${program}`)).some(isProgram)) out.push(`${program} is not on this server, so no backup would leave it${/(^|\/)rclone$/.test(program) ? ': apt-get install -y rclone' : ''}`);
+  for (const a of args) { const own = /(?:^|=)(\/var\/lib\/wylls\/backup\/[^{}]+)$/.exec(a)?.[1]; if (own && !isThere(own)) out.push(`${own} is not there, or it is empty (bootstrap/README.md, step 8: how it is made)`); }
+  return out;
 }

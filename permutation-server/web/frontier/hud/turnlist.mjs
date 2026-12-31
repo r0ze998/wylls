@@ -76,10 +76,10 @@ export function turnModel(FS, { next = [], now = FS.chain?.now?.() ?? 0, endBell
     if (o.state === 'refused') return { id: o.id, icon: ORDER_ICON[o.kind] ?? 'flag', refused: true, text: L`${REFUSED_TEXT[o.kind]?.() ?? ''}は送られていません`, why: o.why ?? (o.code ? clientText(o.code) : ''), go };
     // (2026-11-17) SENT, OUTCOME NOT KNOWN (controller orderUnconfirmed: local play's, or the ordinary path's unknown):
     // never said as done ("訓練しました", "建設中（完成）") nor as not sent — what was ordered, that it was sent, and
-    // that it is not confirmed, with its signature; why: the code's own text
+    // that it is not confirmed, with its signature; why: the code's own text (launch-lane3: without a signature — the gateway never named it — that text alone)
     if (o.state === 'unconfirmed') return { id: o.id, icon: ORDER_ICON[o.kind] ?? 'flag', refused: false, unconfirmed: true,
-      text: `${REFUSED_TEXT[o.kind]?.() ?? ''} — ${L`送信しました。確定はまだ確認できていません。署名 ${String(o.signature ?? '').slice(0, 12)}`}`,
-      why: o.code ? clientText(o.code) : '', go };
+      text: `${REFUSED_TEXT[o.kind]?.() ?? ''} — ${o.signature ? L`送信しました。確定はまだ確認できていません。署名 ${String(o.signature).slice(0, 12)}` : clientText(o.code)}`,
+      why: o.signature && o.code ? clientText(o.code) : '', go };
     return { id: o.id, icon: ORDER_ICON[o.kind] ?? 'flag', refused: false, text: orderText(FS, o, now), why: '', go };
   }).reverse();
   // (a threat that still stands is said once, among what the next toll holds, with its count as it is now)

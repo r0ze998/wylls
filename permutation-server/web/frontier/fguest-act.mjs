@@ -14,7 +14,7 @@
 // The transaction's signature is the PAYER's, so it is known only from the relay's answer: it is then followed by the
 // ordinary devnet act status route. When the POST gets no answer at all there is nothing to follow — that is said as
 // such (`SponsoredActNoAnswer`), never as "not sent".
-import { localActIntentOf, localActMessage, postLocalAct, DEVNET_ACT_CONTEXT_PATH } from './flocalplay-act.mjs';
+import { localActIntentOf, localActMessage, postLocalAct, DEVNET_ACT_CONTEXT_PATH, LOCAL_ACT_PRESEND_REFUSALS, LOCAL_ACT_REJECTED } from './flocalplay-act.mjs';
 import { DEVNET_SPONSORED_MARCH_PATH, DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA, DEVNET_SPONSORED_ACT_PATH, DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_ACT_COMMANDS, sponsoredActMessage } from './fsponsored-act.mjs';
 import { localMarchIntentOf, localMarchMessageOf, localMarchBinding, postLocalMarch } from './flocalplay-march.mjs';
 import { loadBook, saveBook, mark, sameEntry } from './marchbook.mjs';
@@ -62,6 +62,14 @@ export async function postSponsored(origin, path, body, { fetch: fetcher = (...a
 }
 
 /**
+ * (launch-lane3, 2026-12-31) The refusals of such an order that the relay makes BEFORE its one send, and its runner's definite "not taken". A closed list, as for every other sender of this page (flocalplay-act.mjs, fguest-march.mjs):
+ * after any other answer the order may be out. `LocalActMessageUsed`: the relay has these very bytes already (a browser posts them again by itself when the connection broke before the answer); `LocalActSendRefused`: its send was
+ * attempted; the herald's `RelayUnavailable` and `RelayTimeout`: it lost its line to the relay. Taken for "not sent", such an order was called failed, and the player's next press paid for it a second time.
+ */
+const NOT_SENT = [...LOCAL_ACT_PRESEND_REFUSALS, ...LOCAL_ACT_REJECTED, 'NotFound', 'RateLimited', 'OperatorLowFunds', 'SponsorActOff', 'SponsorActNotAllowed', 'SponsorActPaysRent', 'SponsorActPayer', 'SponsorActNotSession',
+  'SponsorActSessionExpired', 'SponsorActBookUnavailable', 'SponsorActDailyCount', 'SponsorActDailySol', 'SponsorActWalletLimit', 'SponsorActIpLimit'];
+
+/**
  * Send one fee-paid act, answering as flocalplay-act.mjs `submitLocalAct`: `{ok: true, signature, message, feePayer,
  * lastValidBlockHeight, bytes}` once the relay named the transaction's signature, or `{ok: false, code, error}`.
  * `deps`: `allowed()` → the devnet gate (`{ok, relay}`), `identity()` → the wallet's devnet identity, `rulesetHash()`,
@@ -105,14 +113,14 @@ export async function submitSponsoredAct({ name, v, fields }, { allowed, identit
   } catch (e) {
     const code = codeOf(e, 'LocalActFailed');
     if (!attempted) return no(code, { ...statusOf(e), ...againPart(e) });
-    // A refusal the relay states: every one but "the send was refused" is made BEFORE its one send (the validation, the
-    // caps, the simulation, the book). The runner's definite "not taken" carries the program's code.
-    if (e?.refused === true && code !== 'LocalActSendRefused') {
+    // A refusal the relay states before its one send (the validation, the caps, the simulation, the book): not sent. The
+    // runner's definite "not taken" carries the program's code.
+    if (e?.refused === true && NOT_SENT.includes(code)) {
       const pc = e.detail?.program_code;
       return no(code, { ...statusOf(e), ...againPart(e), ...(Number.isInteger(pc) && pc >= 0 && pc <= 0xffffffff ? { programCode: pc } : {}) });
     }
-    // The send was attempted, or no believable answer came: with the relay's signature the act is followed, without it
-    // nothing can be asked — said as that, and never built again by this call.
+    // It may be out — the relay has it already, its send was attempted, or no believable answer came —: with the relay's
+    // signature the act is followed, without it nothing can be asked — said as that, and never built again by this call.
     const known = e?.detail?.signature;
     if (signatureText(known)) return { ok: true, signature: known, message: null, feePayer: null, lastValidBlockHeight: null, bytes: 0, outcome: 'unknown', relayCode: code, sponsored: true };
     return no('SponsoredActNoAnswer', { sent: true });

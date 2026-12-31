@@ -12,8 +12,8 @@ import { CSS, HARD, TEXT, startHardNations } from '../demo/src/hardnations.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 const NAMES = { ja: ['アステル', 'ボレアリス', 'シンダー', 'ダンマール', 'エンバー', 'フィヨルダル'], en: ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'] };
-/** The sheet's rules, comments off, media queries opened: [{ selector, body }]. */
-const RULES = [...CSS.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@media[^{]*\{/g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(m => ({ selector: m[1].trim(), body: m[2] }));
+/** The sheet's rules, comments off, media queries (and the one @supports) opened: [{ selector, body }]. */
+const RULES = [...CSS.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@(?:media|supports)[^{]*\{/g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(m => ({ selector: m[1].trim(), body: m[2] }));
 /** Split at the commas between selectors, not at those inside :is(…). */
 const each = s => { const out = ['']; let depth = 0; for (const c of s) { if (c === '(') depth++; if (c === ')') depth--; if (c === ',' && depth === 0) out.push(''); else out[out.length - 1] += c; } return out.map(x => x.trim()); };
 
@@ -24,10 +24,10 @@ test('the sheet draws on Borealis and Cinder alone, by the marks the nation pick
   assert.deepEqual([...HARD], [1, 2]);
   const drawing = RULES.filter(r => r.selector.includes('::')), rest = RULES.filter(r => !r.selector.includes('::'));
   assert.ok(drawing.length >= 6, `${drawing.length} rules that draw`);
-  for (const r of drawing) for (const s of each(r.selector)) assert.match(s, /^#panel (?:\.banners.*>li:has\(>|\.nc-item):?(?:is\()?\[data-(?:f|n)="[12]"\].*::after$/, `names a nation, and draws after it: ${s}`);
-  // everything else in it is the words, and one height: Cinder's card must not grow on a phone
-  assert.deepEqual(rest.map(r => r.selector), ['#panel', '#panel:lang(ja)', '#panel .nc-item[data-n="2"] .nc-name', '#panel .nc-item[data-n="2"] .nc-name']);
-  for (const r of rest.slice(0, 2)) assert.match(r.body, /^--hard:"[^"]+";--hard-small:"[^"]+"$/);
+  for (const r of drawing) for (const s of each(r.selector)) assert.match(s, /^#panel (?:\.banners.*>li(?::has\()?>|\.nc-item):?(?:is\()?\[data-(?:f|n)="[12]"\].*::after$/, `names a nation, and draws after it: ${s}`);
+  // everything else in it is the words, which of them stand on a flag at two widths, and one height: Cinder's card must not grow on a phone
+  assert.deepEqual(rest.map(r => r.selector), ['#panel', '#panel:lang(ja)', '#panel .banners', '#panel .banners', '#panel .nc-item[data-n="2"] .nc-name', '#panel .nc-item[data-n="2"] .nc-name']);
+  for (const r of rest.slice(0, 2)) assert.match(r.body, /^--hard:"[^"]+";--hard-small:"[^"]+";--hard-said:"[^"]+"$/); assert.deepEqual(rest.slice(2, 4).map(r => r.body), ['--on-flag:var(--hard-small)', '--on-flag:var(--hard)']);
   assert.deepEqual([...new Set([...CSS.matchAll(/\[data-[a-z]+="([^"]*)"\]/g)].map(m => m[1]))].sort(), ['1', '2'], 'no other nation is named anywhere in it');
   for (const lang of ['ja', 'en']) {
     setLang(lang);
@@ -43,6 +43,20 @@ test('the sheet draws on Borealis and Cinder alone, by the marks the nation pick
     }
   }
   setLang('ja');
+});
+
+test('for whoever hears the page the words are part of the flag\'s own name; the line drawn on the flag is not read once more, and lets every press through', () => {
+  // (a screen reader says a button's name, and what is drawn inside the button is part of that; the line stands beside the button, so with Tab from flag to flag it was never heard)
+  const said = RULES.filter(r => / \.bn-name::after$/.test(r.selector)), line = RULES.filter(r => /^#panel \.banners>li:has\(>:is\([^)]*\)\)::after$/.test(r.selector));
+  assert.deepEqual(said.map(r => r.selector), ['#panel .banners>li>:is([data-f="1"],[data-f="2"]) .bn-name::after']); assert.ok(CSS.indexOf(said[0].body) < CSS.indexOf('@media'), 'at every width');
+  assert.match(said[0].body, /^content:var\(--hard-said\);position:absolute;.*clip-path:inset\(50%\)/, 'unseen, but not taken away: what is not shown at all is not read'); assert.doesNotMatch(said[0].body, /display:none|visibility|content:[^;]*""/);
+  for (const [l, end] of [['ja', '。'], ['en', '.']]) assert.ok(CSS.includes(`--hard-said:"${TEXT[l].full}${end}"`), l);
+  setLang('ja'); const html = String(renderNations({ clock: { genesisTs: 1000 }, chain: { now: () => 2000 }, wallet: { address: 'w' }, joinDraft: { faction: 1 }, overviews: new Map(), season: { programVersion: 3 } }));
+  for (const n of HARD) assert.match(html, new RegExp(`<li><button [^>]*data-f="${n}"[^>]*>(?:(?!</button>)[\\s\\S])*<strong class="bn-name">${NAMES.ja[n]}</strong>`), 'the name stands inside the flag\'s button');
+  // the line on the flag: the same words once more with an empty other text (/ ""), after every other rule that sets them; and no rule gives it the presses back
+  assert.deepEqual(line.map(r => r.body.match(/(?:^|;)(content:[^;]*)/)?.[1]).filter(Boolean), ['content:var(--on-flag,var(--hard))', 'content:var(--on-flag,var(--hard)) / ""']);
+  assert.match(CSS, /@supports \(content:"a" \/ ""\)\{[^{}]*::after\{content:var\(--on-flag,var\(--hard\)\) \/ ""\}\}/, 'only where the browser knows it: with a text it cannot read it would draw nothing');
+  assert.equal(line.filter(r => /position:absolute/.test(r.body)).length, 1); assert.match(line.find(r => /position:absolute/.test(r.body)).body, /(?:^|;)pointer-events:none(?:;|$)/); assert.equal((CSS.match(/pointer-events/g) ?? []).length, 1);
 });
 
 test('a War played alone, once; not a room, not the classic demo, not a page without the demo', () => {

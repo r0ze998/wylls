@@ -120,7 +120,9 @@ With `--sponsor-first-village` (env `FRONTIER_SPONSOR_FIRST_VILLAGE=1`; refused 
   - nothing: the request goes, if the finalized record says the same, read from a node that is past the last block of every
     request of this wallet the relay has sent. An RPC error, a node that is behind, a record that is not there: 503
     `RelayPending`, `Retry-After: 15`, for as long as that lasts. It never makes a second paid village, and never says "used";
-  - the last of its requests gone, and nothing to show for it: 429 `SponsorVillageUsed` with `tries`.
+  - the last of its requests gone, and nothing to show for it: 429 `SponsorVillageUsed` with `tries`. But while nobody can tell what
+    became of one sent that day (§9: `stays unknown`), 503 `RelayPending`, `Retry-After: 600`: if it never landed, it is there
+    again. The same for another wallet of a device whose request that was. From the next day on it is "used" until there is a proof.
   - Of two presses at once one goes; the other hears `RelayPending`. For another wallet of a device whose guest key was used
     there is no such proof: 429 `SponsorVillageGuestUsed`, as before.
 - **The rent is paid once.** After a lost draw the rent stays in the player's Citizen (`TICKET_ESCROW`), and the next FileTicket
@@ -398,17 +400,22 @@ RPC does not hold up the orders behind it. With `--rpc-fallback` the existing br
 
 **When an order never reached the chain**, wallet-paid or operator-paid. The page sends nothing more while it does not know what
 became of its last order. So `act/status` says `expired` once that order can never land any more, about 185 slots after its
-blockhash was handed out (45 seconds at 0.24 s a slot), and the player can order again. Until that is proven it says `pending`;
-the proof is one answer of the RPC that does not know the order although it would have to (`devnet-play-act.mjs` `status`). If the
+blockhash was handed out (45 seconds at 0.24 s a slot), and the player can order again; `march/status` and `expedition/status` say
+it of a march by the same proof. Until that is proven they say `pending`;
+the proof is one answer of the RPC that does not know the order although it would have to (`devnet-play-act.mjs` `wordOf`). If the
 gateway was started again while the wallet's window was open, the order's blockhash is not one that this run handed out. Then it
-reads a newer one as it sends the order (two reads), and the 185 slots count from there; when these do not show that it is newer (the
-order's own has run out, or a node that answers is behind), the order counts as good for 400 blocks more, and the proof comes from
-about 1,000 slots on (4 minutes). The order stays `pending` when the newer one cannot be read within 2 seconds (it leaves all the
-same), and when a version before this sent it.
+reads a newer one as it sends the order (two reads), and the 185 slots count from there. The first read says at which slot a node
+knew the order's own blockhash. When the node of the second is not that far, the order counts as good for as many blocks more as it
+is slots behind: the proof comes no later for up to about 110 of them, and from about 600 slots on (2.5 minutes) for more. When the
+first read does not say it (it failed, that node is behind, or the blockhash has run out), the order counts as good for 400 blocks
+more, and the proof comes from about 1,000 slots on (4 minutes). The order stays `pending` when the newer one cannot be read within 2
+seconds (it leaves all the same), and when a version before this sent it. Only a march has an older, weaker rule for these two cases: `expired` once
+`isBlockhashValid` says that its own blockhash has run out and the RPC does not know the march.
 An order nobody asked about in its first 300 slots is proven from about 600 slots on (2.5 minutes), and needs
 an `--rpc` that serves `getBlock` and `getBlocksWithLimit` and keeps its whole history; without that it stays `pending` too.
 Besides the one status read of every question, a proof costs reads that all orders share (one in 1.5 s, while an order waits for
-the last block it was good for) and, for such a late one, a few of its own, at most once in 10 s. The queue above lets at most 20
+the last block it was good for) and, for such a late one, a few of its own, at most once in 10 s, and for one order of a network
+address at a time, so that everybody has a turn. The queue above lets at most 20
 reads of blocks of a kind go in 10 s (4 on the public devnet RPC), so that many of them at once do not hold up the orders; and when
 one is refused, the orders of the others go on.
 
@@ -417,14 +424,14 @@ one is refused, the orders of the others go on.
   network changes: a number that is too high only leaves lost orders `pending`.
 - What an RPC node knows of the orders is less than 32 slots behind the slot its answer names.
 - It has not forgotten what landed in its last 300 blocks, also when it has just started again.
-- Its history has no hole that lies within the 150 blocks in which a late order could be (550 for an order that counts as good for
-  400 blocks more).
+- Its history has no hole that lies within the 150 blocks in which a late order could be (as many more as the order counts as good
+  for: 550 with those 400).
 - It is not cut off with a minority of the network for more than 32 slots.
 - A block that it calls `confirmed` is never dropped: the blockhashes are read from such blocks.
 - The slots it names with a blockhash are right: with `getLatestBlockhash` that of the blockhash's own block, with a `true` of
   `isBlockhashValid` that one or a later one.
-- For an order sent just after a restart: the node that gave the newer blockhash (the second of the two reads, whatever the first
-  one said) was less than 400 blocks behind the others.
+- For an order sent just after a restart, when the first of the two reads did not say that a node knew its blockhash: the node of the
+  second one was less than 400 blocks behind the others.
 
 **Before the gateway moves to another `--rpc`, check that one once, by reading only.** Ask `getSignatureStatuses` as the gateway
 does, with `searchTransactionHistory`, for transactions of final blocks 32 to 300 slots old, an hour old and 22 hours old; some
@@ -472,7 +479,7 @@ POST /f/devnet-play/march/sponsored
 
 The fee payer comes from §7's sponsored context. The status routes are the wallet-paid march's (`march/status`,
 `expedition/status`); they also know what was sent before a restart (§4), and say `expired` only once the march can no longer
-land. The route is a funded route on the public listener (rate limit 10 burst, 0.5/s per address).
+land (§7.4). The route is a funded route on the public listener (rate limit 10 burst, 0.5/s per address).
 
 ### 8.2 Checks, in order
 
@@ -513,7 +520,8 @@ ExpeditionDepart. As with §7's acts, that player signs with the session key the
 - `permutation-gateway/test/frontier-march-sponsor.test.mjs` (key-free: fixed vectors in
   `test/fixtures/march-sponsor-vectors.json`, written by `scripts/gen-march-sponsor-vectors.mjs` — public key and
   signatures only). It pins the program lines above, the off switch, honest Depart and ExpeditionDepart, every refusal
-  before the send, the over-cost refusal, the limits, the configuration and the page texts.
+  before the send, the over-cost refusal, the limits, the configuration and the page texts. When a march is said to be over:
+  `frontier-act-sponsor.test.mjs`, together with the acts.
 
 ## 9. Sends without an answer yet (`state.relayPending`)
 
@@ -521,7 +529,7 @@ Every `POST /f/join` and `POST /f/relay` is written to the state file before its
 the chain's answer is final (`landed`, `failed`) or it is proven that it can never land (`expired`: past its lifetime, and
 the RPC shows it holds the history of that time and has no such transaction). Time alone closes nothing.
 
-- If the record cannot be written (a full disk), nothing is sent or counted, and the answer says so: 503
+- If the record cannot be written (a full disk), nothing is sent or counted, an invite is as good as before, and the answer says so: 503
   `SponsorBookUnavailable`, `SponsorVillageBookUnavailable` or `SponsorActBookUnavailable`, on the operator's own listener
   too. The same transaction may be sent again.
 - An open record holds back **its own payer** only (503 `RelayPending`). `GET /f/relay` hands out another payer meanwhile,
@@ -535,8 +543,8 @@ the RPC shows it holds the history of that time and has no such transaction). Ti
 **A free Join or first village that provably never landed gives its place back** (r0ze 2026-12-25). Its record keeps what was
 counted for it (`sponsored`: join or village, operator day, wallet, device key, lamports; not from which network it came).
 
-- **One write** holds the count and the record, before the bytes leave: whenever the gateway dies (`kill -9`, a power cut), no
-  place is lost.
+- **One write** holds the count and the record (and the mark of the invite, in a gated season), before the bytes leave: whenever the
+  gateway dies (`kill -9`, a power cut), no place is lost.
 - **Proof**, all at finalized: the send's lifetime is over, the RPC has no such transaction although it holds the history of that
   time, and the wallet's own record on the chain shows that it has nothing (a Join: no Citizen; a village: no village now or
   ever, no ticket), read from a node that is past that lifetime. An RPC error, a timeout or a node that is behind proves nothing:

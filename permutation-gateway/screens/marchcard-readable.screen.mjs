@@ -7,7 +7,8 @@
 // Measured: nothing is cut, runs out of the sheet or lies over other words; no word is on two lines; words stand out from
 // their ground (4.5:1); keys are large enough; every line and key can be brought clear of the bars; the main key is in
 // sight without scrolling. And in small and low windows every key stands still while the forecast and its words over the keys
-// come and go, from the first draw on, and those words are not cut (2026-12-28). And as the card opens, a tired host's warning and
+// come and go, from the first draw on, and those words are not cut (2026-12-28). The page's own line (turns resolved late, no
+// connection) lies on no key of the card raised on a small phone held sideways (2026-12-31). And as the card opens, a tired host's warning and
 // the last march's are in sight with the key that sends (2026-12-29); and raised on a small phone held sideways every key of
 // its body comes whole into sight (2026-12-30). Muted; the seal is never pressed, nothing is
 // sent. Not run in CI. (The plain order and the marches: march-readable.screen.mjs; every answer of the forecast:
@@ -218,6 +219,18 @@ function finger(at) {
 }
 
 // (each view's states in three parts, looked at side by side: each part has its own page, and the server only answers reads)
+/** The page's own lines over the map: `late` the world's turns are resolved late, `red` a read failed, `both`. Held until the next state is put. */
+async function warn(said) {
+  const { FS } = await import('/frontier/fstate.mjs'), { clientText } = await import('/frontier/fi18n.mjs'), hold = (k, v) => { const d = Object.getOwnPropertyDescriptor(FS, k); globalThis.__back.push(() => (d ? Object.defineProperty(FS, k, d) : delete FS[k])); Object.defineProperty(FS, k, { configurable: true, enumerable: true, get: () => v, set() {} }); };
+  if (said !== 'red') hold('record', { ...FS.record, settling: { state: 'behind', turn: FS.nowBell, settledThrough: FS.nowBell - 9, provinces: 100, lateProvinces: 90 } });
+  if (said !== 'late') hold('error', { source: 'x', code: 'HeraldUnreachable', text: clientText('HeraldUnreachable') });
+}
+/** Those lines: how many stand in one row within the window; what of the card they lie on: its keys, the row's handle and close key, the letters of the title and of what marches. */
+function warnedOver() {
+  const lines = [...document.querySelectorAll('#stale-banner:not([hidden]), #error-line:not([hidden])')], P = document.getElementById('panel'), on = e => { const r = e.getBoundingClientRect(); return [.1, .5, .9].every(x => [.2, .5, .8].every(y => e.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height * y)))); };
+  const over = e => { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), g = document.createRange(), rs = []; for (let n; (n = w.nextNode());) { g.selectNodeContents(n); rs.push(...g.getClientRects()); } return lines.some(l => { const b = l.getBoundingClientRect(); return rs.some(r => b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top); }); };
+  return { lines: lines.filter(l => { const r = l.getBoundingClientRect(); return r.height < 36 && r.width > 60 && r.top >= 0 && r.right <= innerWidth; }).length, under: [...P.querySelectorAll('.order-acts button, [data-act="drawer-close"]')].filter(k => k.checkVisibility() && (over(k) || !on(k))).map(k => k.dataset.act), handle: on(P.querySelector('[data-sheet-handle]')), title: over(document.getElementById('panel-title')) || over(P.querySelector('.order-titles')) };
+}
 describe('the sealed order card', { concurrency: 12 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) for (const k of [0, 1, 2]) test(`${name}, ${lang}, part ${k + 1} of 3`, { timeout: 600_000 }, async () => {
   const phone = min === 44, ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {
@@ -268,6 +281,14 @@ describe('the sealed order card', { concurrency: 12 }, () => { for (const [name,
       await page.setViewportSize({ width: w, height: h }); await page.evaluate(put, foot); await sheet(at); await page.waitForTimeout(350); const id = `${w} x ${h}, ${at}, ${foot}`;
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${lang}-raised-${w}x${h}-${at}-${foot}.png` });
       assert.deepEqual(await page.evaluate(reached), at === 'peek' ? { bar: 'visible' } : { bar: 'hidden', cut: [], place: true, send: true }, id);
+    }
+    // (2026-12-31: that line, two lines high, lay on the key that sends and on the one that puts the card away)
+    if (phone && k === 1) for (const [w, h] of [[667, 331], [568, 320]]) for (const foot of ['order', 'devnet']) for (const said of ['late', 'red', 'both']) {
+      await page.setViewportSize({ width: w, height: h }); await sheet('full'); await page.evaluate(put, foot); if (foot === 'order') await page.evaluate(sendable); await page.evaluate(warn, said);
+      // (the page draws these lines with its next second, not with the card)
+      await page.waitForFunction(said => document.getElementById('stale-banner').hidden === (said === 'red') && document.getElementById('error-line').hidden === (said === 'late'), said); await page.waitForTimeout(250);
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${lang}-line-${w}x${h}-${foot}-${said}.png` });
+      assert.deepEqual(await page.evaluate(warnedOver), { lines: said === 'both' ? 2 : 1, under: [], handle: true, title: false }, `${w} x ${h}, ${foot}, ${said}: the page's own line`);
     }
     // (launch-lane7, 2026-12-29: the card opens half-high or folded, and both lay under its edge on every upright phone, and in a desktop's drawer)
     if (k === 1) for (const [w, h] of phone ? [[390, 844], [390, 664], [375, 667], [375, 553]] : [[1440, 900], [1280, 720], [1024, 768], [768, 1024]]) for (const foot of ['order', 'devnet']) for (const at of phone ? ['half', 'peek'] : ['drawer']) {

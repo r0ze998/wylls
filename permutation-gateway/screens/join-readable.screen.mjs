@@ -86,7 +86,8 @@ async function put(state) {
     if (own) { const no = { code: 'SponsorVillageDailyCount', ...(state.endsWith('time') ? { retryAt: at } : {}) }; await againTexts.goOn(no, { ...FS, notice: { ok: false, ...no } }, {}); }
     if (state.startsWith('draw')) againTexts.meRead(FS, { citizen: FS.citizen, record: {} }, 'ticket');
     const used = { code: 'SponsorVillageUsed', guest: true }; if (state === 'draw-used') await againTexts.goOn(used, { ...FS, notice: { ok: false, ...used, tries: 3 } }, {});
-    FS.homeChoice = { faction: FS.citizen?.faction ?? 3, candidates: [], ...{ 'draw-asking': { busy: true, pending: 'checking' }, 'draw-refused': { error: { code: 'SponsorVillageIpLimit', guest: true, retryAt: at } }, 'draw-used': { error: used } }[state] };
+    // (`loadedBell`: the places were read in this turn. Without it the page reads them once more, controller.mjs refreshHomes, and takes the refusal off the card again: whether it had done so when the card was measured was chance)
+    FS.homeChoice = { faction: FS.citizen?.faction ?? 3, candidates: [], loadedBell: FS.nowBell, ...{ 'draw-asking': { busy: true, pending: 'checking' }, 'draw-refused': { error: { code: 'SponsorVillageIpLimit', guest: true, retryAt: at } }, 'draw-used': { error: used } }[state] };
     if (state.includes('full')) FS.homeChoice = { ...FS.homeChoice, error: { code: 'NoFreeHome', text: againTexts.noPlace(FS) } };   // (as controller.mjs refreshHomes writes it)
   }
   if (state === 'invite') { FS.inviteRequired = true; pick(0); }

@@ -202,7 +202,7 @@ export function renderNations(FS) {
     ${renderWorldLines(FS)}
     ${FS.prize && !FS.citizen ? renderJoinTerms(FS) : ''}
   </div>`;
-  return html`<section class="nations" aria-labelledby="join-faction">
+  return html`<section class="nations" aria-labelledby="join-faction"${raw(FS.flagsWait ? ' data-flags-wait' : '')}>
     <header class="nations-head"><h3 id="join-faction">${L`国を選ぶ`}</h3></header>
     ${keepNotes.above?.(guest) ?? ''}
     <ul class="banners" data-stable="join-banners">${banners}</ul>
@@ -224,15 +224,38 @@ export const guestOf = FS => guestEntry({ arrival: FS.arrival ?? null, mode: FS.
  * village is waiting either; the line under that key says what becomes of one that there may be. The other apps that cannot be used are named last, as to a newcomer, and theirs too where the reason is neither of the
  * two said above.
  * (Only the live devnet page has this card: its layout is in devnetnotice.css and its English in lang/en-frontier-live.mjs, which the walletless demo does not load.)
+ * (2026-12-31) From the demo the same card stands while an app can be used (`any`): its first key is "choose your key", with all of them in its place once it is pressed; `why` null: theirs is among them. The card says first, as in the other states, that they used it here before, and then asks for it.
  */
-const backSays = ({ name, why, how }) => html`<span class="nc-hint">${icon('seal')}</span><div class="nc-text" role="status">
-  <strong class="nc-name">${why === 'gone' ? L`前に使っていた ${name} が、いまは見つかりません。` : why === 'net' ? L`前に使っていた ${name} が、いまは devnet になっていません。` : L`前に使っていた ${name} が、いまはこのページから使えません。`}</strong>
-  <span class="nc-pitch">${why === 'net' ? L`devnet に切り替えてから、ページを読み込み直してください。` : L`${name} を開いてから、ページを読み込み直してください。`}</span>${how ? html`<span class="nc-title">${how()}</span>` : ''}</div>`;
-const backKeys = (FS, { name, why }) => html`<div class="nc-guest" data-guest-entry="back">
-  <button type="button" class="btn primary nc-btn" data-act="reload">${L`読み込み直す`}</button>
-  ${FS.devnetPlayPending ? html`<p class="nc-early" role="status">${waitingLine(FS)}</p>` : html`<button type="button" class="btn small nc-guest-alt" data-act="guest-anew" aria-describedby="nc-anew">${L`${name} を使わずに新しく始める`}</button>
-  <p class="nc-early" id="nc-anew">${L`前の村があれば、新しく始めても消えません。ただし、このブラウザには、そこへ戻るボタンがなくなります。`}</p>`}
-  ${offKeys(FS, w => w.name === name && (why !== 'no' || w.why === L`このページからは使えません`))}</div>`;
+const backSays = ({ name, why, how }) => {
+  const was = why === null ? L`前に ${name} を使っていました。` : why === 'gone' ? L`前に使っていた ${name} が、いまは見つかりません。` : why === 'net' ? L`前に使っていた ${name} が、いまは devnet になっていません。` : L`前に使っていた ${name} が、いまはこのページから使えません。`;
+  const now = why === null ? L`始めるには、先に自分の鍵を選びます。` : why === 'net' ? L`devnet に切り替えてから、ページを読み込み直してください。` : L`${name} を開いてから、ページを読み込み直してください。`;
+  // (their app can be used and has a very long name: only what to do. From 44 letters without a space on, the first line took the second key 21 px down and more in a small window on a computer, under the note; up to 40 it moves nothing there. A wide letter counts as two)
+  const only = why === null && name.replace(/[^ -~]/g, 'xx').length > 40;
+  return html`<span class="nc-hint">${icon('seal')}</span><div class="nc-text" role="status">
+  <strong class="nc-name">${only ? now : was}</strong>
+  ${only ? '' : html`<span class="nc-pitch">${now}</span>`}${how ? html`<span class="nc-title">${how()}</span>` : ''}</div>`;
+};
+const backKeys = (FS, { name, why, any }) => {
+  // (2026-12-31: while nobody can begin without an app — the day's places are used up — it is said here too, right under "begin anew": it stood only on the card that comes after that key)
+  const g = guestOf({ ...FS, appBefore: null }), shut = !g.open && !g.asking;
+  return html`<div class="nc-guest" data-guest-entry="back">
+  ${!any ? html`<button type="button" class="btn primary nc-btn" data-act="reload">${L`読み込み直す`}</button>` : FS.guestWallet ? html`<div class="nc-wallet">${walletButtons(FS)}</div>` : html`<button type="button" class="btn primary nc-btn" data-act="guest-keys">${L`自分の鍵を選ぶ`}</button>`}
+  ${FS.devnetPlayPending ? html`<p class="nc-early" role="status">${waitingLine(FS)}</p>` : html`<button type="button" class="btn small nc-guest-alt" data-act="guest-anew" aria-describedby="${shut ? 'nc-shut ' : ''}nc-anew">${L`${name} を使わずに新しく始める`}</button>
+  ${shut ? html`<p class="nc-early" id="nc-shut" role="status">${startWord(FS, g)}</p>` : ''}<p class="nc-early" id="nc-anew">${L`前の村があれば、新しく始めても消えません。ただし、このブラウザには、そこへ戻るボタンがなくなります。`}</p>`}
+  ${any ? '' : offKeys(FS, w => w.name === name && (why !== 'no' || w.why === L`このページからは使えません`))}</div>`;
+};
+
+/** Whether a visitor without an app can begin now, in a line (`g`: guestEntry's state): under the start, and on the card of who comes back (`backKeys`) while they cannot. */
+function startWord(FS, g) {
+  // (launch-lane3: `later`: when a place opens, in the visitor's own clock, or that the read failed; until those words are here
+  //  — fagain-text.mjs — the waiting line: the page does ask again by itself, controller.mjs askSponsorAgain)
+  const later = g.open || g.asking ? null : g.unread ? againTexts.notKnown : waitNamed(g) ? againTexts.placesAgain : null;
+  return FS.devnetPlayPending ? waitingLine(FS) : g.asking || (later === undefined) ? L`準備なしで参加できるか確かめています…`
+    : g.open ? L`インストールもいりません。参加の手続きは運営が引き受けます。`
+    : later ? later(g)
+    : g.why === 'SponsorCapReached' ? L`今日の分の、準備なしの参加はいっぱいになりました。明日また来てください。`
+    : L`準備なしの参加は、まだ開いていません。開くまでは、自分の鍵を使って参加できます。`;
+}
 
 /**
  * (item 25-2) The nation screen's confirm for a guest (r0ze 2026-12-07 Q1 b, Q2 a; 2026-12-24 Q-P2F5-1 (a), Q-P1AO-6): a
@@ -243,15 +266,7 @@ const backKeys = (FS, { name, why }) => html`<div class="nc-guest" data-guest-en
  * (`offKeys`). No crypto words in the guest's own lines.
  */
 export function guestJoin(FS, g, pick, busy = false) {
-  const go = g.open && pick && !busy;
-  // (launch-lane3: `later`: when a place opens, in the visitor's own clock, or that the read failed; until those words are here
-  //  — fagain-text.mjs — the waiting line: the page does ask again by itself, controller.mjs askSponsorAgain)
-  const later = g.open || g.asking ? null : g.unread ? againTexts.notKnown : waitNamed(g) ? againTexts.placesAgain : null;
-  const status = FS.devnetPlayPending ? waitingLine(FS) : g.asking || (later === undefined) ? L`準備なしで参加できるか確かめています…`
-    : g.open ? L`インストールもいりません。参加の手続きは運営が引き受けます。`
-    : later ? later(g)
-    : g.why === 'SponsorCapReached' ? L`今日の分の、準備なしの参加はいっぱいになりました。明日また来てください。`
-    : L`準備なしの参加は、まだ開いていません。開くまでは、自分の鍵を使って参加できます。`;
+  const go = g.open && pick && !busy, status = startWord(FS, g);
   // (the welcome is for a guest from the demo; `arrived` is absent on an entry made before this slice: then it is one)
   const off = offKeys(FS), hi = g.arrived === false ? null : g.nation !== null && pick?.faction === g.nation ? L`体験版からようこそ。体験版と同じ${pick.name}を選んであります。ほかの旗を押せば変えられます。` : pick ? L`体験版からようこそ。` : L`体験版からようこそ。旗を一つ選んでください。`;
   return html`<div class="nc-guest" data-guest-entry="${FS.devnetPlayPending ? 'pending' : g.asking ? 'asking' : g.open ? 'open' : 'closed'}" data-guest-why="${g.why ?? ''}">

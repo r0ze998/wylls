@@ -18,8 +18,12 @@ import { wideVillageAccounts } from '../../permutation-server/web/frontier/floca
 import { failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 import { sponsoredActMessage, DEVNET_SPONSORED_ACT_COMMANDS, DEVNET_UNSPONSORED_ACTS, DEVNET_SPONSORED_ACT_ROUTE, DEVNET_SPONSORED_ACT_PATH, SPONSORED_ACT_FEE,
-  DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA } from '../../permutation-server/web/frontier/fsponsored-act.mjs';
-import { createDevnetPlayAct, DEVNET_WIDE_VILLAGE_CONTEXT_SCHEMA, DEVNET_TERRITORY_CONTEXT_SCHEMA, DEVNET_OUTPOST_CONTEXT_SCHEMA, DEVNET_ACT_COMMANDS, DEVNET_ACT_ROUTES, DEVNET_ACT_CONTEXT_SCHEMA, DEVNET_ACT_STATUS_SCHEMA, DEVNET_ACT_SUBMIT_SCHEMA, DEVNET_WIDE_HOLDING, CITIZEN_SESSION } from '../src/frontier/devnet-play-act.mjs';
+  DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA } from '../../permutation-server/web/frontier/fsponsored-act.mjs';
+import { departUnsignedMessage } from '../../permutation-server/web/frontier/fexpedition-depart-message.mjs';
+import { createDevnetPlayAct, DEVNET_WIDE_VILLAGE_CONTEXT_SCHEMA, DEVNET_TERRITORY_CONTEXT_SCHEMA, DEVNET_OUTPOST_CONTEXT_SCHEMA, DEVNET_ACT_COMMANDS, DEVNET_ACT_ROUTES, DEVNET_ACT_CONTEXT_SCHEMA, DEVNET_ACT_STATUS_SCHEMA, DEVNET_ACT_SUBMIT_SCHEMA, DEVNET_WIDE_HOLDING, CITIZEN_SESSION,
+  DEVNET_MARCH_ROUTES, DEVNET_MARCH_STATUS_SCHEMA, DEVNET_MARCH_SUBMIT_SCHEMA, DEVNET_EXPEDITION_ROUTES, DEVNET_EXPEDITION_STATUS_SCHEMA, DEVNET_EXPEDITION_SUBMIT_SCHEMA, SEASON_MARCH, hostHome } from '../src/frontier/devnet-play-act.mjs';
+import { localMarchIntent, localMarchMessage } from '../src/frontier/local-play-march.mjs';
+import { canonicalDepartProposal } from '../src/frontier/expedition-depart-prepare.mjs';
 import { localActIntent, localActMessage, LocalActError } from '../src/frontier/local-play-act.mjs';
 import { JoinSponsorBook, sponsorJoinLimits, sponsorJoinConfigProblems, SPONSOR_ACT_CODES, SPONSOR_ACTS_DEFAULTS } from '../src/frontier/join-sponsor.mjs';
 import { loadFrontierConfig, validateRelayRecords } from '../src/frontier/config.mjs';
@@ -56,7 +60,7 @@ const memStore = (state = {}) => { const s = { state, saves: 0, file: '{}', fail
 const restarted = store => memStore(JSON.parse(store.file));
 
 /** The flow over a scripted chain: `citizen` (bytes), the payer's balance, what a simulation moves and answers. */
-function chain({ citizen = citizenBytes(), balance = 5_000_000, moves = SPONSORED_ACT_FEE, simErr = null, sendError = null, sponsorOn = true, limits = limitsOf(), store = memStore(), payers = [PAYER], now = () => NOW } = {}) {
+function chain({ citizen = citizenBytes(), balance = 5_000_000, moves = SPONSORED_ACT_FEE, simErr = null, sendError = null, sponsorOn = true, limits = limitsOf(), store = memStore(), payers = [PAYER], now = () => NOW, over = {} } = {}) {
   const calls = [], sims = [], sent = [];
   const book = new JoinSponsorBook({ limits, store, now, log: () => {} });
   const rpc = async (method, params) => {
@@ -70,7 +74,7 @@ function chain({ citizen = citizenBytes(), balance = 5_000_000, moves = SPONSORE
     return { error: { code: -1 } };
   };
   const sponsor = sponsorOn ? { book, payers: { draw: () => payers[0], has: a => payers.includes(a), cosign: (a, m) => { assert.ok(payers.includes(a)); return standIn(m); } } } : null;
-  const flowWith = r => createDevnetPlayAct({ cfg: { ...cfg, sponsorJoin: true, sponsorActs: sponsorOn }, rpc: r, now, sponsor, store });
+  const flowWith = r => createDevnetPlayAct({ cfg: { ...cfg, sponsorJoin: true, sponsorActs: sponsorOn, ...over }, rpc: r, now, sponsor, store });
   return { flow: flowWith(rpc), flowWith, rpc, book, store, calls, sims, sent };
 }
 /** The submitted body of vector `id`: the session key's signature in slot 1, the payer's slot empty. */
@@ -278,9 +282,33 @@ test('a restart: an act is written down before its bytes leave, so the same byte
 // land any more. The blockhash here is of the block at slot 90 and good up to block 300, which is the one at slot 240 when no
 // slot is skipped.
 const LANDED = { slot: 241, confirmationStatus: 'confirmed', err: null }, LATE = { slot: 90, confirmationStatus: 'finalized', err: null }, AFTER = { ...LATE, slot: 241 };
-/** An order sent (the player's own request for a village, or an act the operator pays for), and nodes that answer as `say` tells them: `sig` one [slot, what it knows of the order, of the block's others, of those of the first block too late] a look (the last one stays), `not` the one of them it does not know, `final` [slot, height] of the newest final block, `block` the others, `parents` those of the blocks before it, `after` those of the blocks too late, `list` the slots from the block on. Every question is 10 s after the last one. `between`: after the gateway gave out the blockhash it was started again, and so the nodes answer the new one when the order comes: `knows` [slot, whether they know the order's blockhash], `latest` one [slot, the last block it is good for] a read of the latest one (the last one stays); a function answers itself; `context`: somebody asked the new one for a blockhash just before. */
+/** The orders a page sends: an act (a request for a village, or a harvest), a march, and a departure over the border; the player's own wallet pays, or the operator. → `post` (on the blockhash number `n`), who answers for it with which `code`s, the accounts it is checked against. (The operator's marches: fixed vectors too, those of frontier-march-sponsor.test.mjs.) */
+const KINDS = ['own', 'operator', 'own march', 'operator march', 'own departure', 'operator departure'], ACTS = KINDS.slice(0, 2), MARCHES = JSON.parse(readFileSync(new URL('./fixtures/march-sponsor-vectors.json', import.meta.url), 'utf8'));
+function orderOf(kind) {
+  const [who, what] = kind.split(' '), own = who === 'own' ? ownWallet() : null, wallet = own?.wallet ?? WALLET, hash = n => V.cases[`harvest-${n}`].blockhash;
+  if (!what) {
+    const act = { name: 'FileTicket', subject: { sites: [RIM] }, fields: { sites: [RIM] } };
+    return { own, wallet, name: own ? act.name : 'Harvest', route: DEVNET_ACT_ROUTES.status, schema: DEVNET_ACT_STATUS_SCHEMA, code: 'LocalAct', rows: own?.rows, post: (f, n = 9) => (own ? f.submit(own.order(act, hash(n))) : f.sponsoredSubmit(bodyOf(`harvest-${n}`))) };
+  }
+  const march = what === 'march', at = A.of('Citizen', { wallet }), pins = { ...PINS, wallet, rulesetHash: 'c3'.repeat(32) }, vector = n => MARCHES.cases[`${march ? 'depart' : 'expedition'}-${n}`], { body } = vector(9);
+  const { proposal, ...scope } = { ...body.request, wallet, payer: wallet }, request = march ? null : { ...scope, proposal: canonicalDepartProposal(scope) };
+  const home = march ? RIM : hostHome(request.host), land = march ? body.subject.province : { p: Number(request.standing.p), q: Number(request.standing.q) };
+  const record = (magic, size, { p, q, site = null }) => { const b = Buffer.alloc(size); b.write(magic, 0, 'latin1'); b.writeBigUInt64LE(1n, 8); b.writeInt16LE(p, 64); b.writeInt16LE(q, 66); if (site !== null) { b[68] = site; b.set(decode(at), 72); } return b; };
+  const season = Buffer.alloc(SEASON_MARCH.SIZE); season.write(SEASON_MARCH.MAGIC, 0, 'latin1'); season.writeBigUInt64LE(1n, 8); season.writeBigUInt64LE(20_000n, SEASON_MARCH.MARCH_FEE); season.writeBigUInt64LE(50_000n, SEASON_MARCH.SEAL_BOND);
+  season.writeUInt32LE(1_000, SEASON_MARCH.MIN_REVEAL_PRIORITY_MILLI); season.writeUInt32LE(200_000, SEASON_MARCH.REVEAL_CU_LIMIT); season.writeUInt32LE(65_536, SEASON_MARCH.REVEAL_LOADED_LIMIT);
+  const wire = (message, sigs) => ({ transaction_b64: Buffer.from(wireTransaction(message, sigs)).toString('base64') });
+  const post = (f, n = 9) => {
+    if (!own) { const c = vector(n); return f.sponsoredMarchSubmit({ schema: DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA, wallet, ...c.body, ...wire(Buffer.from(c.message_b64, 'base64'), [new Uint8Array(64), Buffer.from(c.session_sig_b64, 'base64')]) }); }
+    return march ? f.marchSubmit({ schema: DEVNET_MARCH_SUBMIT_SCHEMA, ...body, ...wire(localMarchMessage(localMarchIntent(body), pins, hash(n)), [own.sig]) })
+      : f.expeditionSubmit({ schema: DEVNET_EXPEDITION_SUBMIT_SCHEMA, request, blockhash: hash(n), ...wire(departUnsignedMessage({ request, blockhash: hash(n) }).message, [own.sig]) });
+  };
+  return { own, wallet, name: march ? 'Depart' : 'ExpeditionDepart', code: 'LocalMarch', post, chain: { limits: limitsOf({ sponsorMarches: true }), over: { devnetPlayRulesetHash: pins.rulesetHash, sponsorMarches: true } },
+    ...(march ? { route: DEVNET_MARCH_ROUTES.status, schema: DEVNET_MARCH_STATUS_SCHEMA } : { route: DEVNET_EXPEDITION_ROUTES.status, schema: DEVNET_EXPEDITION_STATUS_SCHEMA }),
+    rows: [own?.rows[0] ?? row(citizenBytes({ session: MARCHES.session })), row(record('PSF1HOLD', 1280, home)), row(record('PSF1PROV', 4096, land)), row(season)] };
+}
+/** An order sent (`KINDS`), and nodes that answer as `say` tells them: `sig` one [slot, what it knows of the order, of the block's others, of those of the first block too late] a look (the last one stays), `not` the one of them it does not know, `final` [slot, height] of the newest final block, `block` the others, `parents` those of the blocks before it, `after` those of the blocks too late, `list` the slots from the block on. Every question is 10 s after the last one. `between`: after the gateway gave out the blockhash it was started again, and so the nodes answer the new one when the order comes: `knows` [slot, whether they know the order's blockhash], `latest` one [slot, the last block it is good for] a read of the latest one (the last one stays); a function answers itself; `context`: somebody asked the new one for a blockhash just before. */
 async function sentAndLost(kind, { between = null } = {}) {
-  const own = kind === 'own' ? ownWallet() : null, asked = [], before = [], say = {}, clock = { t: NOW }, then = { knows: [99, true], latest: [[100, 310]], context: false, ...between }, newest = [...then.latest], at = between ? newest.at(-1)[0] ?? 100 : 90;
+  const order = orderOf(kind), { own, wallet, code: refusal } = order, asked = [], before = [], say = {}, clock = { t: NOW }, then = { knows: [99, true], latest: [[100, 310]], context: false, ...between }, newest = [...then.latest], at = between ? newest.at(-1)[0] ?? 100 : 90;
   let stopped = false;
   const node = next => async (m, p, o) => {
     if (stopped && (m === KNOWS || (m === FINAL && p[0].commitment !== 'finalized'))) {
@@ -292,36 +320,37 @@ async function sentAndLost(kind, { between = null } = {}) {
     const reads = { [STATUS]: () => { const [slot, s, other = null, after = null] = say.sig.length > 1 ? say.sig.shift() : say.sig[0]; return { context: { slot }, value: p[0].map((x, i) => (i === 0 ? s : x === say.not || !p[1]?.searchTransactionHistory ? null : x[0] === 'z' ? after : other)) }; },   // (without its history a node knows none of the others)
       [LIST]: () => say.list ?? Array.from({ length: p[1] }, (_, i) => p[0] + i),
       [FINAL]: () => ({ context: { slot: say.final[0] }, value: { blockhash: WALLET, lastValidBlockHeight: say.final[1] + 150 } }), [BLOCK]: () => ({ parentSlot: p[0] - 2, blockHeight: p[0] + 60, signatures: p[0] === at ? say.block : p[0] > at ? say.after[p[0] - at - say.good - 1] ?? [] : say.parents[(at - 2 - p[0]) / 2] ?? [] }) };
-    if (own && m === 'getMultipleAccounts') return { result: { context: { slot: 91 }, value: own.rows.slice(0, p[0].length) } };
+    if (order.rows && m === 'getMultipleAccounts') return { result: { context: { slot: 91 }, value: order.rows.slice(0, p[0].length) } };
+    if (m === 'getMinimumBalanceForRentExemption') return { result: 3_229_440 };
     if (m === FINAL && p[0].commitment !== 'finalized') return { result: { context: { slot: 90 }, value: { blockhash: V.cases['harvest-9'].blockhash, lastValidBlockHeight: 300 } } };
     if (!Object.hasOwn(reads, m)) return next(m, p, o);
     asked.push([m, p, o]);
     const down = say.down[`${m} ${asked.filter(a => a[0] === m).length}`];
     return down ? down() : { result: reads[m]() };
   };
-  let h = chain({ now: () => clock.t }), flow = h.flowWith(node(h.rpc)); const context = () => flow.context(own ? { schema: DEVNET_ACT_CONTEXT_SCHEMA, wallet: own.wallet } : { schema: DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, wallet: WALLET });
+  let h = chain({ now: () => clock.t, ...order.chain }), flow = h.flowWith(node(h.rpc)); const context = () => flow.context({ schema: own ? DEVNET_ACT_CONTEXT_SCHEMA : DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, wallet });
   await context();
-  if (between) { stopped = true; h = chain({ store: restarted(h.store), now: () => clock.t }); flow = h.flowWith(node(h.rpc)); if (then.context) await context(); }
-  const post = f => (own ? f.submit(own.order({ name: 'FileTicket', subject: { sites: [RIM] }, fields: { sites: [RIM] } })) : f.sponsoredSubmit(bodyOf('harvest-9')));
+  if (between) { stopped = true; h = chain({ store: restarted(h.store), now: () => clock.t, ...order.chain }); flow = h.flowWith(node(h.rpc)); if (then.context) await context(); }
+  const { post } = order;
   const { signature } = await post(flow); assert.equal(h.sent.length, 1); if (!between) assert.ok(!h.calls.includes(KNOWS), 'an order on a blockhash that was handed out here asks for nothing more');
   /** What the route says, as the page asks for it. */
   const ask = async (over = {}, f = flow, after = 10_000) => {
     Object.assign(say, { sig: [[95, null]], final: [63, 123], block: ['a', 'b', 'c'], parents: [], not: null, after: [['z1', 'z2']], list: null, good: 150, down: {} }, over); say.sig = [...say.sig]; asked.length = 0; clock.t += after;
-    const r = await devnetPlayRoutes[DEVNET_ACT_ROUTES.status]({ devnetPlay: f }, { json: async () => ({ schema: DEVNET_ACT_STATUS_SCHEMA, signature }), surface: 'public', ip: '203.0.113.5' });
+    const r = await devnetPlayRoutes[order.route]({ devnetPlay: f }, { json: async () => ({ schema: order.schema, signature }), surface: 'public', ip: '203.0.113.5' });
     assert.equal(r.status, 200); return r.body;
   };
   /** The next gateway, over what this one saved (or `store`). */
-  const next = (store = restarted(h.store)) => { const n = chain({ store, now: () => clock.t }); return n.flowWith(node(n.rpc)); };
+  const next = (store = restarted(h.store)) => { const n = chain({ store, now: () => clock.t, ...order.chain }); return n.flowWith(node(n.rpc)); };
   /** What was written down of it for its proof. */
   const kept = () => Object.fromEntries(Object.entries(Object.values(JSON.parse(h.store.file).playSent)[0]).filter(([k]) => ['slot', 'lastValid', 'spare'].includes(k)));
-  return { ...h, flow, post, ask, asked, before, kept, next, signature, reads: () => asked.map(a => a[0]) };
+  return { ...h, flow, post, ask, asked, before, kept, next, signature, refusal, reads: () => asked.map(a => a[0]) };
 }
 const KNOWS = 'isBlockhashValid', STATUS = 'getSignatureStatuses', FINAL = 'getLatestBlockhash', BLOCK = 'getBlock', LIST = 'getBlocksWithLimit', LATE_READS = [STATUS, FINAL, BLOCK, LIST, BLOCK, STATUS];
 /** What the nodes say when it can never land any more; `n`: the blockhash the proof stands on is of so many blocks later; `spare`: and it may land so many after that one's end. */
-const gone = (n = 0) => ({ sig: [[273 + n, null]], final: [241 + n, 301 + n] }), goneLongAgo = (n = 0, spare = 0) => ({ good: 150 + spare, sig: [[9_000, null], [9_000, null, { ...LATE, slot: 90 + n }, { ...AFTER, slot: 241 + n + spare }]], final: [8_960, 701 + n + spare] }), GONE = gone(), GONE_LONG_AGO = goneLongAgo();
+const gone = (n = 0, spare = 0) => ({ sig: [[273 + n + spare, null]], final: [241 + n + spare, 301 + n + spare] }), goneLongAgo = (n = 0, spare = 0) => ({ good: 150 + spare, sig: [[9_000, null], [9_000, null, { ...LATE, slot: 90 + n }, { ...AFTER, slot: 241 + n + spare }]], final: [8_960, 701 + n + spare] }), GONE = gone(), GONE_LONG_AGO = goneLongAgo();
 
 test('an order that never reached the chain: `expired` once it can never land any more, never before; also from the next gateway, over the saved file', async () => {
-  for (const kind of ['own', 'operator']) for (const again of [false, true]) {
+  for (const kind of KINDS) for (const again of [false, true]) {
     for (const [what, say, want, reads] of [
       ['just sent', {}, 'pending', [STATUS]],
       ['too young for a proof', { ...GONE, sig: [[239, null]] }, 'pending', [STATUS]],
@@ -363,15 +392,15 @@ test('an order that never reached the chain: `expired` once it can never land an
       for (const [i, p] of h.asked.filter(a => a[0] === BLOCK && a[1][0] <= 90).map(a => a[1]).entries()) assert.deepEqual(p, [90 - 2 * i, { transactionDetails: 'signatures', rewards: false, maxSupportedTransactionVersion: 0, commitment: 'finalized' }]);
       for (const [, p] of h.asked.filter(a => a[0] === LIST)) assert.deepEqual(p, [90, 155, { commitment: 'finalized' }]);
       if (want !== 'expired') continue;
-      assert.deepEqual(answer, { signature: h.signature, status: 'expired', context_slot: say.sig.at(-1)[0] }, 'the march\'s own answer (marchStatus)');
+      assert.deepEqual(answer, { signature: h.signature, status: 'expired', context_slot: say.sig.at(-1)[0] });
       assert.deepEqual([await h.ask({}, flow), h.reads()], [answer, []], 'that is for good: the chain is not asked again');
-      await code(h.post(flow), 'LocalActMessageUsed');   // (the lost bytes themselves never leave a second time)
+      await code(h.post(flow), `${h.refusal}MessageUsed`);   // (the lost bytes themselves never leave a second time)
     }
   }
 });
 
 test('an order that never reached the chain, asked about in time and again later: the later proof stands on the later final block', async () => {
-  for (const kind of ['own', 'operator']) {
+  for (const kind of KINDS) {
     // (a node that is between the two may know the block that is too late from its short memory, and have lost the ones before)
     const h = await sentAndLost(kind); assert.equal((await h.ask({ ...GONE, sig: [[272, null]] })).status, 'pending');
     assert.equal((await h.ask({ ...GONE_LONG_AGO, sig: [[9_000, null], [8_000, null, LATE, AFTER]] })).status, 'pending'); assert.deepEqual(h.reads(), LATE_READS);
@@ -382,20 +411,20 @@ test('an order that never reached the chain, asked about in time and again later
 test('an order that never reached the chain: a read that fails, is late or makes no sense leaves it `pending`; one time to wait for all of them', async () => {
   const bad = [() => { throw new Error('429'); }, () => { throw Object.assign(new Error('busy'), { code: 'RpcBusy', retryInMs: 2_000 }); }, () => ({ error: { code: -32601, message: 'Method not found' } }), () => null, () => ({ result: null }), () => ({ result: 0 }),
     () => ({ result: { context: { slot: '9000' }, value: { lastValidBlockHeight: 9_000 } } }), () => ({ result: { context: { slot: 9_000 }, value: { lastValidBlockHeight: '9000' } } }), () => ({ result: { context: { slot: 9_000 }, value: [null, LATE] } }), () => ({ result: { signatures: [7] } }), () => ({ result: { signatures: [] } }), () => ({ result: { signatures: [], parentSlot: 90 } })];
-  for (const kind of ['own', 'operator']) {
+  for (const kind of KINDS) {
     const h = await sentAndLost(kind);
     for (const [k, read] of [FINAL, BLOCK, LIST, BLOCK, STATUS].entries()) for (const [i, down] of bad.entries()) {   // (the second block: the one too late, once the first is known)
       const answer = await h.ask({ ...GONE_LONG_AGO, down: { [read === STATUS ? `${STATUS} 2` : `${read} 1`]: down } });
       assert.deepEqual(answer, { signature: h.signature, status: 'pending', context_slot: 9_000 }, `${kind}, ${k} ${read}, ${i}`);
     }
-    for (const down of [...bad.slice(0, 7), bad[8]]) await assert.rejects(h.ask({ ...GONE, down: { [`${STATUS} 1`]: down } }), e => e.status === 503 && e.code === 'LocalActRpcUnavailable');   // (as before: no answer at all)
+    for (const down of [...bad.slice(0, 7), bad[8]]) await assert.rejects(h.ask({ ...GONE, down: { [`${STATUS} 1`]: down } }), e => e.status === 503 && e.code === `${h.refusal}RpcUnavailable` && e.extra.retryIn > 0);   // (as before: no answer at all)
     const all = await sentAndLost(kind); assert.equal((await all.ask(GONE_LONG_AGO)).status, 'expired'); assert.equal(all.asked.length, 6);
     assert.equal(new Set(all.asked.map(([, , o]) => o.deadline)).size, 1); assert.deepEqual(new Set(all.asked.map(([, , o]) => o.priority)), new Set([2]));
   }
 });
 
 test('an order that never reached the chain: who asks again and again, or many at once, costs the RPC what one question does', async () => {
-  for (const kind of ['own', 'operator']) {
+  for (const kind of KINDS) {
     // (one read of the newest final block for everybody in 1.5 s, and none any more once it is past the order's last block)
     const h = await sentAndLost(kind), soon = { sig: [[250, null]], final: [240, 300] };
     assert.deepEqual([(await Promise.all(Array.from({ length: 40 }, (_, i) => h.ask(soon, h.flow, i ? 0 : 10_000)))).every(a => a.status === 'pending'), h.reads().filter(m => m === FINAL).length], [true, 1]);
@@ -415,7 +444,7 @@ test('an order that never reached the chain: who asks again and again, or many a
 
 // (its blockhash is of the block at slot 90 and good up to block 300, as above; the latest one when it comes is of the block at slot 100, and good up to block 310)
 test('an order that never reached the chain, whose gateway was started again while the wallet\'s window was open: `expired` too, by a newer blockhash than its own; a little later, never too soon', async () => {
-  for (const kind of ['own', 'operator']) for (const again of [false, true]) for (const [what, say, want, reads] of [
+  for (const kind of KINDS) for (const again of [false, true]) for (const [what, say, want, reads] of [
     ['it landed in the last block it could', { ...GONE, sig: [[273, { ...LANDED, slot: 240 }]] }, 'confirmed', [STATUS]],
     ['where one whose blockhash was handed out here is proven lost', GONE, 'pending', [STATUS, FINAL]],
     ['the newest final block is the last one that takes the newer blockhash', { ...gone(10), final: [250, 310] }, 'pending', [STATUS, FINAL]],
@@ -430,37 +459,42 @@ test('an order that never reached the chain, whose gateway was started again whi
     // (two reads before it left, and no more)
     assert.deepEqual(h.before.map(([m, p]) => [m, p]), [[KNOWS, [V.cases['harvest-9'].blockhash, { commitment: 'confirmed' }]], [FINAL, [{ commitment: 'confirmed' }]]]);
     for (const [, , o, t] of h.before) { assert.deepEqual([Object.keys(o).sort(), o.priority], [['deadline', 'priority'], 2]); assert.ok(o.deadline > t && o.deadline <= t + 2_000); }
-    if (want === 'expired') await code(h.post(flow), 'LocalActMessageUsed');
+    if (want === 'expired') await code(h.post(flow), `${h.refusal}MessageUsed`);
   }
 });
 
 const NO = [() => { throw new Error('429'); }, () => { throw Object.assign(new Error('busy'), { code: 'RpcBusy', retryInMs: 2_000 }); }, () => ({ error: { code: -32601, message: 'Method not found' } }), () => null, () => ({ result: null }), () => ({ result: 0 }), () => ({ result: {} })];
-test('an order over a restart: a node may be behind and call an older blockhash than the order\'s own the latest; unless it is seen to be newer, the order counts as good for 400 blocks more', async () => {
+test('an order over a restart: a node may be behind and call an older blockhash than the order\'s own the latest; the order counts as good for as many blocks more as that node is slots behind, and for 400 when nobody can say', async () => {
   const known = (slot, value) => ({ knows: () => ({ result: { context: { slot }, value } }) });
-  for (const kind of ['own', 'operator']) for (const [between, slot, newer, reads = [KNOWS, FINAL]] of [
-    [{ latest: [[99, 309]] }, 99, true],
-    [{ latest: [[95, 305], [100, 310]], context: true }, 100, true, [FINAL, KNOWS, FINAL]],   // (not the one that is kept for the players who ask for a context)
-    [{ latest: [[98, 308]] }, 98, false],
-    [{ knows: [99, false] }, 100, false],   // (it has run out, or that node is behind)
-    ...[known(99, 'true'), known(99, null), known(null, true), known('99', true), known(undefined, true), { knows: () => ({ result: { value: true } }) }, ...NO.map(knows => ({ knows }))].map(odd => [odd, 100, false]),
+  for (const kind of KINDS) for (const [between, slot, spare, reads = [KNOWS, FINAL]] of [
+    [{ latest: [[99, 309]] }, 99, 0],
+    [{ latest: [[95, 305], [100, 310]], context: true }, 100, 0, [FINAL, KNOWS, FINAL]],   // (not the one that is kept for the players who ask for a context)
+    [{ knows: [90, true], latest: [[79, 289]] }, 79, 11],   // (just what it needs: its own blockhash is of slot 90, and good up to block 300)
+    [{ latest: [[98, 308]] }, 98, 1], [{ knows: [217, true] }, 100, 117], [{ knows: [218, true] }, 100, 118], [{ knows: [1_100, true] }, 100, 1_000],
+    [{ knows: [99, false] }, 100, 400],   // (it has run out, or that node is behind)
+    ...[known(99, 'true'), known(99, null), known(null, true), known('99', true), known(undefined, true), { knows: () => ({ result: { value: true } }) }, ...NO.map(knows => ({ knows }))].map(odd => [odd, 100, 400]),
   ]) {
-    const h = await sentAndLost(kind, { between }), n = slot - 90, name = `${kind}: ${JSON.stringify(between)} ${between.knows ?? ''}`, spare = newer ? {} : { spare: 400 }, is = async (say, want, asks, flow) => { assert.deepEqual([(await h.ask(say, flow)).status, h.reads()], [want, asks], `${name}: ${JSON.stringify(say)}`); };
-    assert.deepEqual([h.kept(), h.before.map(b => b[0])], [{ slot, lastValid: slot + (newer ? 210 : 610), ...spare }, reads], name);
-    if (newer) { await is(gone(n), 'expired', [STATUS, FINAL]); continue; }
-    const last = goneLongAgo(n, 400), landed = { ...LANDED, slot: slot + 550 };
-    await is(gone(n), 'pending', [STATUS]); await is({ ...last, sig: [[slot + 549, null]] }, 'pending', [STATUS]);
-    await is({ ...last, sig: [[slot + 583, null]], final: [slot + 551, slot + 611] }, 'pending', [STATUS, FINAL]);   // (its 400 blocks more are over, but by now a node may have forgotten what landed early: that it does not know the order is no proof)
-    await is(goneLongAgo(n), 'pending', [STATUS, FINAL]); await is({ ...last, final: [8_960, 1_100 + n] }, 'pending', [STATUS, FINAL]);
+    const h = await sentAndLost(kind, { between }), n = slot - 90, name = `${kind}: ${JSON.stringify(between)} ${between.knows ?? ''}`, is = async (say, want, asks, flow) => { assert.deepEqual([(await h.ask(say, flow)).status, h.reads()], [want, asks], `${name}: ${JSON.stringify(say)}`); };
+    assert.deepEqual([h.kept(), h.before.map(b => b[0])], [{ slot, lastValid: slot + 210 + spare, ...(spare ? { spare } : {}) }, reads], name);
+    const end = slot + 150 + spare, landed = { ...LANDED, slot: end }, over = gone(n, spare), last = goneLongAgo(n, spare);   // (`end`: the last slot it could be in)
+    await is({ ...over, sig: [[end - 1, null]] }, 'pending', [STATUS]);
+    if (spare <= 117) {   // (so many blocks more, and the proof still comes within the 300 slots that every node remembers)
+      await is({ ...over, final: [end, end + 60] }, 'pending', [STATUS, FINAL]); await is({ ...over, sig: [[end + 32, null]] }, 'pending', [STATUS, FINAL]);
+      await is({ ...over, sig: [[end + 33, landed]] }, 'confirmed', [STATUS]); await is(over, 'expired', [STATUS, FINAL], h.next()); await is(over, 'expired', [STATUS]);
+      continue;
+    }
+    await is(over, 'pending', [STATUS, FINAL]);   // (its blocks more are over, but by now a node may have forgotten what landed early: that it does not know the order is no proof)
+    await is(goneLongAgo(n), 'pending', [STATUS, FINAL]); await is({ ...last, final: [8_960, 700 + n + spare] }, 'pending', [STATUS, FINAL]);
     await is({ ...last, sig: [[9_000, landed]] }, 'confirmed', [STATUS]); await is({ ...last, sig: [[9_000, null], [9_000, landed, ...last.sig[1].slice(2)]] }, 'confirmed', LATE_READS);
     await is({ ...last, not: 'z1' }, 'pending', [STATUS, STATUS]);   // (the blocks it has to know are read once; and by the first gateway only: the next one reads them itself)
     await is(last, 'expired', LATE_READS, h.next()); await is(last, 'expired', [STATUS, STATUS]);
   }
 });
 
-test('an order over a restart: when no newer blockhash can be read, that does not keep it here; it leaves, and stays `pending` as before', async () => {
+test('an act over a restart: when no newer blockhash can be read, that does not keep it here; it leaves, and stays `pending` as before', async () => {
   const latest = (slot, value) => () => ({ result: { context: { slot }, value } }), silent = () => new Promise(() => {});
   const bad = [...NO, latest('100', { blockhash: PAYER, lastValidBlockHeight: 310 }), latest(100, { blockhash: PAYER, lastValidBlockHeight: '310' }), latest(100, { blockhash: 'none', lastValidBlockHeight: 310 }), latest(100, null)];
-  await Promise.all(['own', 'operator'].map(async kind => {
+  await Promise.all(ACTS.map(async kind => {
     const took = async list => {   // (that it was sent, `sentAndLost` looks itself)
       const t = Date.now();
       for (const [i, between] of list.entries()) { const h = await sentAndLost(kind, { between }); assert.deepEqual([h.kept(), (await h.ask(goneLongAgo(10, 400))).status, h.reads()], [{}, 'pending', [STATUS]], `${kind} ${i}`); }
@@ -473,21 +507,20 @@ test('an order over a restart: when no newer blockhash can be read, that does no
 });
 
 test('orders over a restart, many at once: the same bytes leave once, one read of the latest blockhash serves them all, the next order reads it again, and one that is refused asks for nothing', async () => {
-  const own = ownWallet(), act = { name: 'FileTicket', subject: { sites: [RIM] }, fields: { sites: [RIM] } };
-  const node = (h, rows) => (m, p) => (rows && m === 'getMultipleAccounts' ? { result: { context: { slot: 91 }, value: rows.slice(0, p[0].length) } } : m === KNOWS ? { result: { context: { slot: 90 }, value: true } } : h.rpc(m, p));
-  for (const [rows, posts, next] of [[own.rows, f => [f.submit(own.order(act)), f.submit(own.order(act)), f.submit(own.order(act, V.cases['harvest-10'].blockhash))], f => f.submit(own.order(act, V.cases['harvest-11'].blockhash))], [null, f => ['harvest-10', 'harvest-10', 'harvest-11'].map(id => f.sponsoredSubmit(bodyOf(id))), f => f.sponsoredSubmit(bodyOf('harvest-12'))]]) {
-    const h = chain(), all = []; const flow = h.flowWith(async (m, p) => { all.push(m); return node(h, rows)(m, p); });
-    const got = await Promise.allSettled(posts(flow));
-    assert.deepEqual([got.map(r => r.value?.status ?? r.reason.code), h.sent.length, all.filter(m => m === FINAL).length], [['submitted', 'LocalActMessageUsed', 'submitted'], 2, 1]);
-    assert.deepEqual([(await next(flow)).status, all.filter(m => m === FINAL).length], ['submitted', 2]);
+  const own = ownWallet(), node = (h, rows) => (m, p) => (rows && m === 'getMultipleAccounts' ? { result: { context: { slot: 91 }, value: rows.slice(0, p[0].length) } } : m === KNOWS ? { result: { context: { slot: 90 }, value: true } } : h.rpc(m, p));
+  for (const kind of KINDS.slice(0, 5)) {   // (of the operator's departures there are two vectors only)
+    const order = orderOf(kind), h = chain(order.chain), all = [], flow = h.flowWith(async (m, p) => { all.push(m); return node(h, order.rows)(m, p); });
+    const got = await Promise.allSettled([10, 10, 11].map(n => order.post(flow, n)));
+    assert.deepEqual([got.map(r => r.value?.status ?? r.reason.code), h.sent.length, all.filter(m => m === FINAL).length], [['submitted', `${order.code}MessageUsed`, 'submitted'], 2, 1], kind);
+    assert.deepEqual([(await order.post(flow, 12)).status, all.filter(m => m === FINAL).length], ['submitted', 2], kind);
   }
   const strangers = [[row(citizenBytes()), own.rows[1]], null].map(rows => { const h = chain({ citizen: citizenBytes({ session: encode(new Uint8Array(32).fill(0x31)) }) }), all = []; return [rows, all, h.flowWith(async (m, p) => { all.push(m); return node(h, rows)(m, p); })]; });
   await code(strangers[0][2].submit(own.order(V.cases['harvest-9'].body)), 'LocalActCitizen'); await code(strangers[1][2].sponsoredSubmit(bodyOf('harvest-9')), 'SponsorActNotSession');
   for (const [, all] of strangers) assert.deepEqual(all, ['getMultipleAccounts']);
 });
 
-test('an order that never reached the chain, and the gateway does not know since when: `pending` for good, as before; without the file it does not know the order', async () => {
-  for (const kind of ['own', 'operator']) {
+test('an act that never reached the chain, and the gateway does not know since when: `pending` for good, as before; without the file it does not know the act', async () => {
+  for (const kind of ACTS) {
     // (a blockhash that was not handed out here, and no newer one could be read: how long it is good would be a guess, also when the gateway knows it of another one)
     for (const between of [{ latest: [NO[0]] }, { latest: [[95, 305], NO[0]], context: true }]) {
       const stranger = await sentAndLost(kind, { between });
@@ -506,6 +539,31 @@ test('an order that never reached the chain, and the gateway does not know since
       await assert.rejects(h.ask(GONE, h.next(memStore(JSON.parse(JSON.stringify(old))))), e => e.status === 404 && e.code === 'LocalActUnknownSignature'); assert.deepEqual(h.reads(), []);
     }
   }
+});
+
+// (what proves an old order lost takes reads of blocks, and the public devnet RPC allows few of them: whoever has many such orders waits for them one after the other)
+test('old orders that never reached the chain: the blocks for them are read for one order of an address at a time, so everybody has a turn; the turn is given back whatever comes of it', async () => {
+  const ways = ['operator', 'own march', 'own departure'].map(orderOf), orders = Array.from({ length: 7 }, (_, i) => ({ signature: encode(new Uint8Array(64).fill(i + 1)), name: ways[i % 3].name, at: NOW, slot: 90, lastValid: 300, ...(i % 3 ? { blockhash: V.cases['harvest-9'].blockhash } : {}) }));
+  const clock = { t: NOW }, h = chain({ now: () => clock.t, store: memStore({ playSent: Object.fromEntries(orders.map((o, i) => [createHash('sha256').update(`${i}`).digest('hex'), o])) }) }), blocks = [];
+  const flow = h.flowWith(async (m, p) => {
+    if (m === STATUS) return { result: { context: { slot: 9_000 }, value: p[0].map((s, i) => (i ? { ...LATE, slot: Number(s.slice(1)) } : null)) } };
+    if (m === FINAL) return { result: { context: { slot: 8_960 }, value: { blockhash: WALLET, lastValidBlockHeight: 8_960 + 210 } } };
+    if (m === LIST) return { result: Array.from({ length: p[1] }, (_, i) => p[0] + i) };
+    await new Promise((go, stop) => blocks.push({ go, stop })); return { result: { parentSlot: p[0] - 1, blockHeight: p[0] + 60, signatures: [`s${p[0]}`] } };
+  });
+  const ask = (i, ip, surface = 'public') => devnetPlayRoutes[ways[i % 3].route]({ devnetPlay: flow }, { json: async () => ({ schema: ways[i % 3].schema, signature: orders[i].signature }), surface, ip }).then(r => r.body.status);
+  const soon = () => new Promise(r => setImmediate(r)), answer = async (all, no = null) => { let done = false; const words = Promise.all(all).finally(() => { done = true; }); while (!done) { for (const b of blocks.splice(0)) if (no) b.stop(new Error(no)); else b.go(); await soon(); } return words; };
+  // (three questions of one network — an IPv6 /64 counts as one, as everywhere here — and one of another)
+  const first = ask(0, '2001:db8:1:2::1'), others = [ask(1, '2001:db8:1:2::1'), ask(2, '2001:DB8:1:2:0:0:0:ffff')], stranger = ask(3, '203.0.113.5'); await soon();
+  assert.equal(blocks.length, 2, 'one block for each of the two'); assert.deepEqual(await Promise.all(others), ['pending', 'pending'], 'told at once: they do not wait');
+  assert.deepEqual(await answer([first, stranger]), ['expired', 'expired']);
+  // (then it is the next one's turn, and not only ten seconds later)
+  assert.deepEqual(await answer([ask(1, '2001:db8:1:2::1')]), ['expired']);
+  // the operator's own listener has no address and no such limit
+  const both = [ask(2, null, 'operator'), ask(4, null, 'operator')]; await soon(); assert.equal(blocks.length, 2); assert.deepEqual(await answer(both), ['expired', 'expired']);
+  // a read that fails: that order is tried again after its ten seconds, and the next one at once
+  assert.deepEqual(await answer([ask(5, '203.0.113.5')], '429'), ['pending']); assert.deepEqual([await ask(5, '203.0.113.5'), blocks.length], ['pending', 0]);
+  assert.deepEqual(await answer([ask(6, '203.0.113.5')]), ['expired']); clock.t += 10_000; assert.deepEqual(await answer([ask(5, '203.0.113.5')]), ['expired']);
 });
 
 test('an act that did not leave is not written down: a simulation that failed, a book that cannot be written', async () => {

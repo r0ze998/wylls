@@ -664,6 +664,8 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
     if (onward.going) return { on: 'going', mark: '■', main: t.going(onward.left) };
     return offered() ? { on: 'offer', mark: '»', main: t.go, sub: s.label[l] ?? s.label.en, short: what && int(s.turns) ? t.wait(what, s.turns) : null } : {};
   }
+  /** What lies at a point of the window, `own` and the load cover looked through (travelhud.mjs mapUnder, written out as in seatbridge.mjs: this late part pulls in nothing of the first load). */
+  const under = (x, y, own) => (doc.elementsFromPoint?.(x, y) ?? []).find(e => !own.contains(e) && !e.closest?.('#demo-cover'));
   /** The "»" at the turn dial: from the player's first order on, not while a march is being written, nor where a card or a notice lies; what it would cover is asked of the page itself. */
   function placeSkip(l) {
     const dial = q('#bell-pill'), bar = q('#topbar .strip-r'), on = onward.going, t = EVENT_TEXT[l];
@@ -681,23 +683,35 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
     const at = skipPlace(edge, shown(bar) ? bar.getBoundingClientRect() : null, skip.offsetWidth, skip.offsetHeight);
     skip.style.left = `${at.left}px`; skip.style.top = `${at.top}px`;
     const r = skip.getBoundingClientRect();
-    // (travelhud.mjs mapUnder, written out as in seatbridge.mjs: this late part pulls in nothing of the first load. It looks through the load cover: the "»" does not pop in once that lifts)
-    const free = (x, y) => (doc.elementsFromPoint?.(r.left + x, r.top + y) ?? []).find(e => !skip.contains(e) && !e.closest?.('#demo-cover'))?.id === 'frontier-map';
+    // (through the load cover too: the "»" does not pop in once that lifts)
+    const free = (x, y) => under(r.left + x, r.top + y, skip)?.id === 'frontier-map';
     skip.hidden = r.right > win.innerWidth - 4 || ![[2, 2], [r.width - 2, 2], [r.width / 2, r.height / 2], [2, r.height - 2], [r.width - 2, r.height - 2]].every(p => free(...p));
   }
   /** The line beside the button (under the "»" where the button has no room): how to stop a run, then why it stopped. */
+  let told = { say: '', at: 0 };
   function tell(l) {
     const x = saidNow(), t = onward.going ? EVENT_TEXT[l].press : x ? sayWhy(x.why, x.turns, l, { name }) : '', from = !btn.hidden ? btn : !skip.hidden ? skip : null, b = t && from ? from.getBoundingClientRect() : null;
     const say = b?.width ? t : '';
     if (spoken.textContent !== say) spoken.textContent = say;
-    if (!say) return;
-    const w = win.innerWidth;
-    if (from === skip) { spoken.style.maxWidth = '200px'; spoken.style.right = `${Math.max(8, Math.round(w - b.left - 200))}px`; spoken.style.bottom = `${Math.round(win.innerHeight - b.bottom - 6 - spoken.offsetHeight)}px`; return; }
-    // (to its left, as high as it; with no room there, over it)
-    const room = b.left - 14, beside = room >= 130;
-    spoken.style.maxWidth = `${Math.min(320, beside ? room : w - 16)}px`;
-    spoken.style.right = `${Math.round(beside ? w - b.left + 6 : w - b.right)}px`;
-    spoken.style.bottom = `${Math.round(win.innerHeight - (beside ? (b.top + b.bottom + spoken.offsetHeight) / 2 : b.top - 6))}px`;
+    if (!say) { told.say = ''; return; }
+    const w = win.innerWidth, room = b.left - 14, most = Math.min(320, w - 16), pill = q('#demo-rel-btn.placed'), rel = pill && shown(pill) ? pill.getBoundingClientRect() : null;
+    /** Puts it there: its right edge, its lower one (by its height), its greatest width. → the box it takes. */
+    const put = (right, low, wide) => {
+      spoken.style.maxWidth = `${wide}px`; spoken.style.right = `${Math.round(w - right)}px`;
+      const high = spoken.offsetHeight, bottom = low(high);
+      spoken.style.bottom = `${Math.round(win.innerHeight - bottom)}px`;
+      return { left: right - spoken.offsetWidth, right, top: bottom - high, bottom };
+    };
+    // (a phone has "Relations" to the left of the button, or right over it. The line does not lie on that if it has another place where nothing but the map lies: over both, or under the "»")
+    const below = s => put(Math.min(w - 8, s.left + 200), h => s.bottom + 6 + h, 200), over = top => put(b.right, () => top - 6, most);
+    const places = from === skip ? [() => below(b)] : [() => (room >= 130 ? put(b.left - 6, h => (b.top + b.bottom + h) / 2, Math.min(320, room)) : over(b.top)), () => over(Math.min(b.top, rel?.top ?? b.top)), ...(skip.hidden ? [] : [() => below(skip.getBoundingClientRect())])];
+    const map = e => !!e && (e.id === 'frontier-map' || !!e.closest?.('#map-clip,#demo-castles,#demo-camps,#demo-travelers'));
+    const free = (r, k) => !(rel && r.left < rel.right && rel.left < r.right && r.top < rel.bottom && rel.top < r.bottom)
+      && (!k || [0, 0.25, 0.5, 0.75, 1].every(x => [0, 0.5, 1].every(y => map(under(r.left + (r.right - r.left) * x, r.top + (r.bottom - r.top) * y, spoken)))));
+    // (where it stands is asked first: a line that is being read moves only when it has to)
+    let at = [told.say === say ? told.at : 0, 0, 1, 2].find(k => places[k] && free(places[k](), k));
+    if (at === undefined) places[at = 0]();
+    told = { say, at };
   }
   const hush = createHush();
   const spoken = doc.createElement('p');
@@ -722,6 +736,8 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   for (const ev of ['pointerdown', 'keydown']) doc.addEventListener(ev, e => {
     if (!e.isTrusted || ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
     const on = btn.contains(e.target) || skip.contains(e.target);
+    // (a key held down on one of the two says itself again, 30 times a second. All of that is the one press it began with: Enter would press the button anew each time)
+    if (on && e.repeat) { if (e.key === 'Enter') e.preventDefault(); return; }
     stopped = on && same(e) || onward.stop() && on;
   }, true);
 

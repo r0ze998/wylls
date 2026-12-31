@@ -204,11 +204,15 @@ jobs:
       # test-gaps-30 (#420, GHSA-37g9-w4hg-h9qr): the audit reads the lockfile only, so it runs BEFORE the Rust build and a new
       # advisory is red in seconds, not after it. scripts/ci/audit-lockfile.mjs prints one ::error per advisory (GHSA id,
       # installed versions, fix command) and fails closed, said as "could not run", when the registry gives no answer.
+      # (2026-12-31: the lockfiles of the two programs that strangers reach, the gateway and the public MCP, are asked about too:
+      # an advisory of 9 December stood in the gateway's unseen.)
       - name: Audit JavaScript dependencies
         working-directory: .
         run: |
           scripts/ci/node-keyfree.sh scripts/ci audit-lockfile.test.mjs
           node scripts/ci/audit-lockfile.mjs permutation-state-solana-receipt-spike --level moderate
+          node scripts/ci/audit-lockfile.mjs permutation-gateway --level moderate
+          node scripts/ci/audit-lockfile.mjs workstreams/03-composability/mcp --level moderate
       - name: Run Rust tests
         run: |
           cargo fmt -- --check

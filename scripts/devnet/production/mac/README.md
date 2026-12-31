@@ -110,7 +110,7 @@ It shows the turns that are still missing, how many were settled in the last hou
 
 If the keeper is interrupted, its loop or its job starts it again with the same journal, and it goes on where it was. What it had written before still holds SOL; that comes back 48 hours after each was written, but only while the keeper runs.
 
-It is over when the command says so (`http://127.0.0.1:41240/h/status`: `"settling":{"state":"ok"`). Let the keeper run on. For two more days the SOL in its wallets gets less, and that is no fault: what it left as a deposit comes back 48 hours after each turn was written. That is a part of what went out, not all of it.
+It is over when the command says so (`http://127.0.0.1:41240/h/status`: in `settling`, `"state":"ok"`). Let the keeper run on. For two more days the SOL in its wallets gets less, and that is no fault: what it left as a deposit comes back 48 hours after each turn was written. That is a part of what went out, not all of it.
 
 ## An RPC of its own
 
