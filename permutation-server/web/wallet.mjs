@@ -81,17 +81,19 @@ export function discover(target = globalThis.window) {
   try { target.dispatchEvent(new CustomEvent('wallet-standard:app-ready', { detail: api })); } catch { /* no events here */ }
 }
 
-/** Why a wallet cannot be used on `chain` (in the current language), or null. */
-export function unsupported(w, chain) {
+/** What a wallet lacks to be used on `chain`: the function that says it, in the language of the moment it is called; or null. */
+function lacks(w, chain) {
   const f = w?.features || {};
-  if (typeof f['standard:connect']?.connect !== 'function') return L`このページからは使えません`;
+  if (typeof f['standard:connect']?.connect !== 'function') return () => L`このページからは使えません`;
   const st = f['solana:signTransaction'];
-  if (typeof st?.signTransaction !== 'function') return L`取引の署名に対応していません`;
-  if (!(st.supportedTransactionVersions || []).includes('legacy')) return L`従来形式（legacy）の取引に対応していません`;
-  if (typeof f['solana:signMessage']?.signMessage !== 'function') return L`メッセージの署名に対応していません`;
-  if (!(w.chains || []).includes(chain)) return L`このネットワーク（${chain}）に対応していません`;
+  if (typeof st?.signTransaction !== 'function') return () => L`取引の署名に対応していません`;
+  if (!(st.supportedTransactionVersions || []).includes('legacy')) return () => L`従来形式（legacy）の取引に対応していません`;
+  if (typeof f['solana:signMessage']?.signMessage !== 'function') return () => L`メッセージの署名に対応していません`;
+  if (!(w.chains || []).includes(chain)) return () => L`このネットワーク（${chain}）に対応していません`;
   return null;
 }
+/** Why a wallet cannot be used on `chain` (in the current language), or null. */
+export function unsupported(w, chain) { return lacks(w, chain)?.() ?? null; }
 
 /**
  * Every wallet found, the dev wallet first: `[{wallet, name, icon, dev, why}]`
@@ -99,11 +101,16 @@ export function unsupported(w, chain) {
  */
 export function list(chain) {
   const all = [...(dev ? [dev] : []), ...[...wallets].filter(w => w !== dev)];
-  return all.map(w => ({ wallet: w, name: String(w.name ?? '?'), icon: /^data:image\//.test(String(w.icon ?? '')) ? w.icon : '', dev: w === dev, why: unsupported(w, chain) }));
+  // (launch-lane7, 2026-12-31: a page keeps this list, and an app may change what it offers while the page stands on it. Whether it can be used is decided here, once, for everything that is drawn from this list
+  //  and for what was read from it beside it: asked anew at each look, a card that wanted the key of somebody with a village turned into a newcomer's start as their app changed its network, and one press founded a
+  //  second one. Only the words of the reason are asked for anew: they follow the page's language)
+  return all.map(w => { const say = lacks(w, chain); return { wallet: w, name: String(w.name ?? '?'), icon: /^data:image\//.test(String(w.icon ?? '')) ? w.icon : '', dev: w === dev, get why() { return say?.() ?? null; } }; });
 }
 
 /** The name of the wallet connected last time (for a silent reconnect), or null. */
 export const lastWalletName = () => local.get(LAST_KEY);
+/** (launch-lane7, 2026-12-31) … and to put another name there: `connect` writes that of a key the page made itself before anybody plays with it (frontier/controller.mjs `appThen`). */
+export const rememberWallet = name => local.set(LAST_KEY, name);
 
 // ------------------------------------------------------------------ connection
 let current = null; // { wallet, account, chain, off }

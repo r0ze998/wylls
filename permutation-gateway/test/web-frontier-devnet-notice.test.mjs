@@ -143,13 +143,15 @@ test('a phone held sideways, a visitor with a key app: the keys stand beside the
   const CARD = '.nation-confirm:has(> .nc-go > .nc-wallet > .wallet-list)', areas = what(CARD);
   assert.match(areas, /grid-template-areas: 'say keys' 'what keys' 'note note';/); assert.match(areas, /grid-template-columns: minmax\(0, 1fr\) fit-content\(52%\);/, 'the words give way, never the keys');
   assert.match(what('.nc-go > .nc-wallet > .nc-wallet-k'), /^grid-area: say;/); assert.match(what('.nc-go > .nc-wallet > .wallet-list'), /^grid-area: keys;/); assert.match(what(`${CARD} > .nc-what`), /^grid-area: what;/);
-  assert.match(what('.nc-go > .nc-wallet > .wallet-list .btn'), /^min-height: 44px;$/); assert.match(what('.nc-go > .nc-wallet > .wallet-list > li:has(> :disabled)'), /^order: 1;/);
+  assert.match(what('.nc-go > .nc-wallet > .wallet-list .btn'), /^min-height: 44px;$/); assert.match(what('.nc-go > .nc-wallet > .wallet-list > li:has(> :disabled)'), /^order: 1; display: flex; flex-wrap: wrap;/);
+  // (2026-12-31: such a name may break wherever it has to, so its key gave way to the reason beside it down to its smallest width, and short names stood there as "Phan / tom". The reason gives way, down to its longest word, or stands under the key)
+  assert.equal(what('.nc-go > .nc-wallet > .wallet-list > li > :disabled'), 'flex: none; max-width: 100%;'); assert.equal(what('.nc-go > .nc-wallet > .wallet-list > li > :disabled + *'), 'flex: 1 1 7rem; min-width: min-content; overflow-wrap: break-word;');
   // the wrappers between the card and its cells draw no box, and only while there is a list: a page that found no app says so in lines of its own
   assert.equal(what('.nc-go:has(> .nc-wallet > .wallet-list), .panel[data-kind="nation"] .nc-go > .nc-wallet:has(> .wallet-list)'), 'display: contents;');
   // the markup these are written for (screens/join.mjs)
   const join = src(`${W}frontier/screens/join.mjs`);
   assert.match(join, /: html`<div class="nc-wallet"><span class="nc-wallet-k">\$\{L`始めるには、先に自分の鍵を選びます。`\}<\/span>\$\{walletButtons\(FS\)\}<\/div>`\}/);
-  assert.match(join, /<ul class="wallet-list">\$\{list\.map\(\(w, i\) => html`<li><button type="button" class="btn" data-act="connect" data-i="\$\{i\}" \$\{raw\(w\.why \? 'disabled' : ''\)\}>/);
+  assert.match(join, /<ul class="wallet-list">\$\{list\.map\(\(w, i\) => html`<li><button type="button" class="btn" data-act="connect" data-i="\$\{i\}" \$\{raw\(w\.why \? 'disabled' : ''\)\}>\$\{w\.name\}<\/button>\$\{w\.why \? html` <span /);
 });
 
 // ---- (launch-lane7, 2026-12-30) Who used a key app of their own here and comes back while it cannot be used (screens/join.mjs `backSays`, `backKeys`): on a phone held sideways the card had 50 to 70 px under the flags, and
@@ -159,11 +161,33 @@ test('a phone held sideways, who comes back without their key app: the sentence 
   for (const [sel] of rules) assert.ok(sel.includes(BACK), `${sel}: nobody else's card`);
   const all = mine.find(([when]) => when === '(orientation: landscape) and (max-height: 500px)')[1], what = part => { const r = all.filter(([sel]) => sel.endsWith(part)); assert.equal(r.length, 1, part); return r[0][1]; };
   assert.equal(what(`.nations:has(${BACK}) > .banners`), 'display: none;'); assert.match(what(`.nation-confirm:has(${BACK})`), /^grid-template-areas: 'what go' 'what anew'; grid-template-rows: auto 1fr;/);
-  assert.match(what(`.nc-guest${BACK} > :nth-child(2)`), /^grid-area: anew;/); assert.equal(what(`.nc-guest${BACK} > .btn`), 'min-height: 44px;'); assert.equal(what(`.nc-guest${BACK} > #nc-anew`), 'grid-column: 1 / -1;'); assert.ok(!rules.some(([sel]) => sel.includes('dn-notice')));
+  assert.match(what(`.nc-guest${BACK} > :nth-child(2)`), /^grid-area: anew;/); assert.equal(what(`.nc-guest${BACK} > .btn`), 'min-height: 44px;'); assert.equal(what(`.nc-guest${BACK} > :is(#nc-shut, #nc-anew)`), 'grid-column: 1 / -1;'); assert.ok(!rules.some(([sel]) => sel.includes('dn-notice')));
   // the markup these are written for: the reload key first, "begin anew" (or the line until it is known whether one can) second
-  assert.match(src(`${W}frontier/screens/join.mjs`), /data-guest-entry="back">\n  <button [^\n]*data-act="reload">[^\n]*<\/button>\n  \$\{FS\.devnetPlayPending \? html`<p [^\n]*<\/p>` : html`<button [^\n]*data-act="guest-anew"[^\n]*<\/button>\n  <p [^\n]*id="nc-anew">/);
+  assert.match(src(`${W}frontier/screens/join.mjs`), /data-guest-entry="back">\n  <button [^\n]*data-act="reload">[^\n]*<\/button>\n  \$\{FS\.devnetPlayPending \? html`<p [^\n]*<\/p>` : html`<button [^\n]*data-act="guest-anew"[^\n]*<\/button>\n  [^\n]*<p [^\n]*id="nc-shut"[^\n]*<p [^\n]*id="nc-anew">/);
   // (on a computer that last line is kept narrow: as wide as it would be it took the sentence's room)
   assert.match(src(`${W}frontier/devnetnotice.css`), /\n@media \(min-width: 760px\) and \(min-height: 501px\) \{[^\n]* #nc-anew \{ max-width: 28em; \} \}\n/);
+  // (2026-12-31) on a low phone held upright the flags took 200 px and the small key lay under the tabs (360x640): that person sees none there either. From 720 px on there is room for both
+  const css = src(`${W}frontier/devnetnotice.css`), low = /\n@media \(max-width: 759px\) and \(orientation: portrait\) and \(max-height: (\d+)px\) \{ ([^\n]*) \}\n/.exec(css); assert.equal(low?.[1], '719'); assert.equal(low[2], `.nations:has(${BACK}) > .banners { display: none; }`);
+  // an app's name is its own choice: one of 60 letters without a space ran 40 to 311 px out of the card. It breaks wherever such a name stands: the sentence, the small key, the lines on apps that cannot be used, the list of keys
+  const long = css.split('\n').filter(l => l.includes('overflow-wrap: anywhere')); assert.deepEqual(long, [`.nations:has(${BACK}) .nc-what > .nc-text, .nc-guest${BACK} > .btn, .nc-guest-off, .nation-confirm .wallet-list { overflow-wrap: anywhere; }`]);
+  // right after "begin anew" the flags, which come up where that key was, take no press for a moment (controller.mjs `guest-anew`; the attribute: screens/join.mjs, web-frontier-come-back.test.mjs)
+  assert.ok(css.includes('\n.nations[data-flags-wait] .banner-pick { pointer-events: none; }\n')); assert.equal(css.split('data-flags-wait').length, 2);
+});
+
+// ---- (launch-lane7, 2026-12-31) Up to 759 px wide the flags are 44 px high in windows up to 350 px, and people/leaders.css took the leaders' heads away only up to 335: from 336 to 350 px they stood over the note's last line and
+// over all six names, and no scrolling helped. Measured on the page itself: screens/w4-sideways.screen.mjs
+test('a phone held sideways, up to 759 px wide: wherever the flags are only a finger high, they are the crest and the name; no head stands over the note', () => {
+  const NARROW = '(max-width: 759px) and (orientation: landscape) and (max-height: 350px)', of = (what, part) => BLOCKS.filter(([, rules]) => rules.some(([sel, r]) => sel.endsWith(` ${part}`) && what.test(r))).flatMap(([when]) => when.split(', ')).filter(w => w.startsWith('(max-width: 759px)'));
+  assert.deepEqual(of(/(^|; )height: 44px;/, '.banner-pick'), [NARROW]); assert.deepEqual(of(/^display: none;$/, '.bn-hex'), [NARROW]); assert.deepEqual(of(/^left: 50%; translate: -50% 0;$/, '.bn-crest'), [NARROW], 'the crest in the middle, as in the lower windows');
+});
+
+// ---- (launch-lane7, 2026-12-31) Until the gateway has answered, the card of a visitor without an app is held to the sheet's foot, two lines high: in the lowest windows it lay over the note's last line (480x320, 640x304),
+// and the flags over its words. Measured on the page itself: screens/w4-sideways.screen.mjs
+test('the lowest windows of a phone held sideways, while the gateway has not answered: the card stands under the flags, the line that says so first; nothing of it lies over the note', () => {
+  const WAIT = '.nc-early[data-guest-entry="pending"]', mine = BLOCKS.filter(([, rules]) => rules.some(([sel]) => sel.includes(WAIT))); assert.equal(mine.length, 1); const [[when, rules]] = mine; assert.equal(when, '(max-width: 759px) and (orientation: landscape) and (max-height: 350px)');
+  const [card, line] = rules; assert.equal(rules.length, 2); assert.equal(card[0], `.panel[data-kind="nation"] .nation-confirm:has(> .nc-go > ${WAIT})`); assert.match(card[1], /^position: static; .*grid-template-areas: 'wait' 'what';/); assert.deepEqual(line, [`.panel[data-kind="nation"] .nc-go > ${WAIT}`, 'grid-area: wait;']);
+  // the markup these are written for: that line is the only thing beside the nation's words then (with an app in the browser the card is another one)
+  assert.match(src(`${W}frontier/screens/join.mjs`), /html`<p class="nc-early" role="status" data-guest-entry="pending">\$\{waitingLine\(FS\)\}<\/p>`/);
 });
 
 test('the guest\'s words follow exactly the nation screen\'s own guest reading (screens/join.mjs guestOf)', () => {
