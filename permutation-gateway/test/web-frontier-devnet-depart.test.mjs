@@ -50,18 +50,21 @@ function holdingBytes(owner = CITIZEN_AT) { const b = new Uint8Array(1280), v = 
 function provinceBytes() { const b = new Uint8Array(4096), v = new DataView(b.buffer); b.set(Buffer.from('PSF1PROV'), 0); v.setBigUint64(8, 1n, true); v.setInt16(64, PROVINCE.p, true); v.setInt16(66, PROVINCE.q, true); return b; }
 const row = bytes => (bytes === null ? null : { owner: PROGRAM, executable: false, lamports: 1, data: [Buffer.from(bytes).toString('base64'), 'base64'] });
 
+/** What the page asks first: the blockhash it signs on is handed out there. */
+const CONTEXT = { schema: 'frontier-devnet-play-act-context-v1', wallet: W.address };
 /** The gateway's flow over a stand-in RPC. */
 function gateway({ gcfg = cfg, holdingOwner = CITIZEN_AT, blockhashValid = true, statusValue = { slot: 93, confirmationStatus: 'confirmed', err: null }, sendError = null } = {}) {
   const rpc = [], sent = [];
   const flow = createDevnetPlayAct({ cfg: gcfg, rpc: async (method, params) => {
     rpc.push(method);
     if (method === 'getMinimumBalanceForRentExemption') { assert.equal(params[0], 336); return { result: 2357120 }; }
+    // (a blockhash is good for 150 blocks: the newest final block is past them, or not there yet)
+    if (method === 'getLatestBlockhash' && params[0].commitment === 'finalized' && !blockhashValid) return { result: { context: { slot: 241 }, value: { blockhash: BLOCKHASH, lastValidBlockHeight: 451 } } };
     if (method === 'getLatestBlockhash') return { result: { context: { slot: 90 }, value: { blockhash: BLOCKHASH, lastValidBlockHeight: 300 } } };
     if (method === 'getMultipleAccounts') return { result: { context: { slot: 91 }, value: params[0].map(a => (a === CITIZEN_AT ? row(citizenBytes()) : a === HOLDING_AT ? row(holdingBytes(holdingOwner)) : a === PROVINCE_AT ? row(provinceBytes()) : null)) } };
     if (method === 'sendTransaction') { if (sendError) return { error: sendError }; sent.push(params[0]); return { result: encode(Buffer.from(params[0], 'base64').subarray(1, 65)) }; }
-    // (a blockhash is no longer valid 150 slots later, at the earliest)
     if (method === 'isBlockhashValid') return { result: { context: { slot: blockhashValid ? 94 : 244 }, value: blockhashValid } };
-    if (method === 'getSignatureStatuses') return { result: { context: { slot: blockhashValid ? 95 : 245 }, value: [statusValue] } };
+    if (method === 'getSignatureStatuses') return { result: { context: { slot: blockhashValid ? 95 : 273 }, value: [statusValue] } };
     return { error: { code: -1 } };
   } });
   const routeOf = { [DD.DEVNET_DEPART_CONTEXT_PATH]: 'context', [DD.DEVNET_DEPART_SUBMIT_PATH]: 'expeditionSubmit', [DD.DEVNET_DEPART_STATUS_PATH]: 'expeditionStatus' };
@@ -253,15 +256,15 @@ test('the gateway refuses before any send: another signer, a tampered message, a
   { const g = gateway({ holdingOwner: A.of('Citizen', { wallet: OTHER.address }) }); await refused(g, await bodyOf(request), 'LocalMarchHolding'); }
   { const g = gateway(); await refused(g, { ...(await bodyOf(request)), schema: 'frontier-devnet-play-march-submit-v1' }, 'LocalMarchInvalid'); }
   // the honest one passes, once
-  const g = gateway(), b = await bodyOf(request);
+  const g = gateway(), b = await bodyOf(request); await g.flow.context(CONTEXT);
   const r = await g.flow.expeditionSubmit(b);
   assert.equal(r.status, 'submitted'); assert.equal(g.sent.length, 1); assert.equal(r.status_route, DEVNET_EXPEDITION_ROUTES.status);
-  assert.deepEqual(g.rpc, ['getMultipleAccounts', 'sendTransaction']);
+  assert.deepEqual(g.rpc, ['getLatestBlockhash', 'getMultipleAccounts', 'sendTransaction']);
 });
 
-test('the expedition status: confirmed, failed with the chain\'s error, `expired` once its blockhash is gone and it is unknown; another signature is not this gateway\'s', async () => {
+test('the expedition status: confirmed, failed with the chain\'s error, `expired` once no block can hold it any more and it is unknown; another signature is not this gateway\'s', async () => {
   const request = await requestOf();
-  const statusOf = async more => { const g = gateway(more), r = await g.flow.expeditionSubmit(await bodyOf(request)); return g.flow.expeditionStatus({ schema: DEVNET_EXPEDITION_STATUS_SCHEMA, signature: r.signature }); };
+  const statusOf = async more => { const g = gateway(more); await g.flow.context(CONTEXT); const r = await g.flow.expeditionSubmit(await bodyOf(request)); return g.flow.expeditionStatus({ schema: DEVNET_EXPEDITION_STATUS_SCHEMA, signature: r.signature }); };
   assert.equal((await statusOf()).status, 'confirmed');
   assert.equal((await statusOf({ statusValue: { slot: 93, confirmationStatus: 'confirmed', err: { InstructionError: [4, { Custom: 32 }] } } })).status, 'failed');
   assert.equal((await statusOf({ statusValue: null, blockhashValid: false })).status, 'expired');

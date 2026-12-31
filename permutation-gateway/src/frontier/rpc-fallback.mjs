@@ -16,9 +16,9 @@
 //
 // Reads that SETTLE a send stay on the primary too (v1-ops-gaps-2, D-verify-pr812-1): `getSignatureStatuses`,
 // `getTransaction` and the rest of PRIMARY_ONLY_READS (and, since v1-ops-gaps-3, `getBalance`: see the list). Their "not found" answer is a decision — `null` status +
-// `isBlockhashValid` false = "expired" (devnet-play-act.mjs marchStatus), no status + block height past the lifetime +
+// a final block past the lifetime = "expired" (devnet-play-act.mjs wordOf), no status + block height past the lifetime +
 // no transaction = "expired" (agent/fate.mjs, send.mjs confirm) — and a fallback lagging behind the primary answers
-// "not found" for a transaction the primary already saw land: the gateway would call a landed march expired. One
+// "not found" for a transaction the primary already saw land: the gateway would call a landed order expired. One
 // node answers the whole fate of a send (blockhash, send, status, height, history); when the primary is down these
 // reads fail as they did without a fallback, and the callers already read a failed read as "pending" / "unknown" /
 // `*RpcUnavailable` (try again), never as "expired".
@@ -36,9 +36,9 @@ export const isReadMethod = m => typeof m === 'string' && /^get[A-Za-z]+$/.test(
  * (v1-ops-gaps-2) Reads that go to the primary only, even with a fallback: the ones whose answer settles a send's fate
  * (see the header). Status and history: a lagging node says "no such signature / transaction". Block height and the
  * first available block: compared with that status (a node AHEAD of the primary would make "past its lifetime" true
- * while the primary has not shown the transaction yet). The blockhash: the primary later judges it
- * (`isBlockhashValid`, never a fallback) and is the only URL a transaction is sent to, so a blockhash from another
- * node is either "not valid" there (→ "expired") or of no use for a send anyway.
+ * while the primary has not shown the transaction yet). The blockhash: the primary later judges it (by its slot and
+ * height, or by `isBlockhashValid`, never a fallback) and is the only URL a transaction is sent to, so a blockhash from
+ * another node is either "not valid" there (→ "expired") or of no use for a send anyway.
  * (v1-ops-gaps-3, D-verify-pr818-1) The balance: the fee payer's balance before / after is compared with the PRIMARY's
  * simulation (`max(before, after) − post`: routes/relay.mjs, agent/gateway.mjs, routes/prize.mjs, devnet-play-act.mjs
  * sponsored send) to refuse a drain and to charge a quota / sponsor book. A lagging fallback's balance (higher: the

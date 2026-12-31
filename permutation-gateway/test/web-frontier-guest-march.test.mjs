@@ -80,7 +80,8 @@ function world({ marches = true, limits = {}, session = SESSION, expiry = BigInt
   const clock = { t: T0 }, posts = [], sent = [];
   const chain = { height: 1_000, slot: 90, status: { slot: 93, confirmationStatus: 'confirmed', err: null }, sim: null, send: null, blockhash: DEPART.blockhash, valid: true };
   const rpc = async (method, params) => {
-    if (method === 'getLatestBlockhash') return { result: { context: { slot: chain.slot }, value: { blockhash: chain.blockhash, lastValidBlockHeight: chain.height + 150 } } };
+    // (the newest final block is 32 behind the newest one)
+    if (method === 'getLatestBlockhash') { const back = params[0].commitment === 'finalized' ? 32 : 0; return { result: { context: { slot: chain.slot - back }, value: { blockhash: chain.blockhash, lastValidBlockHeight: chain.height - back + 150 } } }; }
     if (method === 'getMultipleAccounts') return { result: { context: { slot: chain.slot }, value: params[0].map(a => (a === CITIZEN_AT ? row(citizen(session, expiry)) : ROWS.has(a) ? row(ROWS.get(a)) : null)) } };
     if (method === 'getBalance') return { result: { context: { slot: chain.slot }, value: 50_000_000 } };
     if (method === 'simulateTransaction') return { result: { context: { slot: chain.slot }, value: { err: chain.sim, logs: [], accounts: [{ lamports: 50_000_000 - 10_000 }] } } };
@@ -305,7 +306,7 @@ test('"over" from the relay is one node\'s word: not believed right after the se
     w.http.swap = async (path, run) => { if (path.endsWith('/march/status') && ++polls === 3) { w.chain.status = { slot: 93, confirmationStatus: 'confirmed', err: null }; } return run(); };
     assert.deepEqual(await r.track(), { ok: true, slot: null }); assert.equal(polls, 3); }
   // once a blockhash of that age can be over, the word ends the following — the march stays held, and is looked for
-  { const w = world(); const r = await press(w); w.chain.status = null; w.chain.valid = false; let polls = 0; w.clock.t += GUEST_OVER_FROM_MS; w.chain.height += 151; w.chain.slot = 301;
+  { const w = world(); const r = await press(w); w.chain.status = null; w.chain.valid = false; let polls = 0; w.clock.t += GUEST_OVER_FROM_MS; w.chain.height += 183; w.chain.slot = 301;
     w.http.swap = async (path, run) => { if (path.endsWith('/march/status')) polls++; return run(); };
     assert.deepEqual(await r.track(), { ok: false, state: 'unconfirmed', code: 'Unconfirmed' }); assert.equal(polls, 1); assert.deepEqual(w.sender.held(null), [r.signature]);
     // … it had landed after all

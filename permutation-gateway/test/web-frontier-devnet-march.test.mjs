@@ -51,12 +51,13 @@ function joined({ province = row(provinceBytes()), blockhashValid = true, status
   const rpc = [], sent = [];
   const flow = createDevnetPlayAct({ cfg, rpc: wrap(async (method, params) => {
     rpc.push(method);
+    // (a blockhash is good for 150 blocks: the newest final block is past them, or not there yet)
+    if (method === 'getLatestBlockhash' && params[0].commitment === 'finalized' && !blockhashValid) return { result: { context: { slot: 241 }, value: { blockhash: BLOCKHASH, lastValidBlockHeight: 451 } } };
     if (method === 'getLatestBlockhash') return { result: { context: { slot: 90 }, value: { blockhash: BLOCKHASH, lastValidBlockHeight: 300 } } };
     if (method === 'getMultipleAccounts') return { result: { context: { slot: 91 }, value: params[0].map(a => (a === CITIZEN_AT ? row(citizenBytes()) : a === HOLDING_AT ? row(holdingBytes()) : a === PROVINCE_AT ? province : null)) } };
     if (method === 'sendTransaction') { sent.push(params[0]); return { result: encode(Buffer.from(params[0], 'base64').subarray(1, 65)) }; }
-    // (a blockhash is no longer valid 150 slots later, at the earliest)
     if (method === 'isBlockhashValid') return { result: { context: { slot: blockhashValid ? 94 : 244 }, value: blockhashValid } };
-    if (method === 'getSignatureStatuses') return { result: { context: { slot: blockhashValid ? 95 : 245 }, value: [statusValue] } };
+    if (method === 'getSignatureStatuses') return { result: { context: { slot: blockhashValid ? 95 : 273 }, value: [statusValue] } };
     return { error: { code: -1 } };
   }) });
   const routeOf = { [P.DEVNET_MARCH_SUBMIT_PATH]: 'marchSubmit', [P.DEVNET_MARCH_STATUS_PATH]: 'marchStatus', '/gw/f/devnet-play/act/context': 'context' };
@@ -135,7 +136,7 @@ test('refusals before the send: local play\'s schema, another command, a provinc
   assert.equal(h.sent.length, 1);
 });
 
-test('the march status: `expired` once the blockhash is no longer valid and the signature unknown; a failure with its program code', async () => {
+test('the march status: `expired` once no block can hold the march any more and the signature is unknown; a failure with its program code', async () => {
   const h = joined({ blockhashValid: false, statusValue: null });
   const r = await h.deps.submit({ name: 'Depart', fields: FIELDS });
   assert.equal((await h.flow.marchStatus({ schema: 'frontier-devnet-play-march-status-v1', signature: r.signature })).status, 'expired');
@@ -167,10 +168,10 @@ test('(v1-ops-gaps-2, D-verify-pr812-1) with --rpc-fallback, a lagging fallback 
   asked.length = 0;
   const e = await h.flow.marchStatus({ schema: 'frontier-devnet-play-march-status-v1', signature: r.signature }).catch(x => x);
   assert.equal(e.code, 'LocalMarchRpcUnavailable', 'unavailable (ask again), never expired');
-  assert.deepEqual(asked, [[PRIMARY, 'isBlockhashValid'], [PRIMARY, 'getSignatureStatuses']], 'the status read never reaches the fallback');
+  assert.deepEqual(asked, [[PRIMARY, 'getSignatureStatuses']], 'the status read never reaches the fallback');
   primaryStatusDown = false;
   assert.equal((await h.flow.marchStatus({ schema: 'frontier-devnet-play-march-status-v1', signature: r.signature })).status, 'confirmed', 'the primary answers: landed');
-  // the context's blockhash stays on the primary too (the primary judges it later with isBlockhashValid)
+  // the context's blockhash stays on the primary too (the primary judges it later)
   assert.ok(asked.every(([url]) => url === PRIMARY));
 });
 

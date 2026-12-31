@@ -16,7 +16,7 @@ import { seasonAddresses } from '../../permutation-server/web/frontier/faddr.mjs
 import { failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 import { minTipLamports } from '../../permutation-server/web/sdk/frontier/fees.mjs';
-import { DEVNET_SPONSORED_MARCH_ROUTE, DEVNET_SPONSORED_MARCH_PATH, DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA, DEVNET_SPONSORED_MARCH_COMMANDS, SPONSORED_ACT_FEE,
+import { DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_MARCH_ROUTE, DEVNET_SPONSORED_MARCH_PATH, DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA, DEVNET_SPONSORED_MARCH_COMMANDS, SPONSORED_ACT_FEE,
   sponsoredMarchWorst } from '../../permutation-server/web/frontier/fsponsored-act.mjs';
 import { createDevnetPlayAct, CITIZEN_SESSION, SEASON_MARCH, DEVNET_EXPEDITION_TRANSIT_BYTES, DEVNET_MARCH_ROUTES, DEVNET_EXPEDITION_ROUTES,
   DEVNET_EXPEDITION_STATUS_SCHEMA, DEVNET_MARCH_STATUS_SCHEMA, hostHome } from '../src/frontier/devnet-play-act.mjs';
@@ -86,7 +86,7 @@ function chain({ citizen = citizenBytes(), balance = 50_000_000, moves = null, l
     // (`valid`, `status`: the answers of the status route's two reads, each with the slot its node is at)
     if (method === 'isBlockhashValid') return { result: { context: { slot: at.valid[0] }, value: at.valid[1] } };
     if (method === 'getSignatureStatuses') return { result: { context: { slot: at.status[0] }, value: [at.status[1]] } };
-    if (method === 'getLatestBlockhash') return { result: { context: { slot: at.handed ?? 90 }, value: { blockhash: V.cases['depart-9'].blockhash, lastValidBlockHeight: 300 } } };
+    if (method === 'getLatestBlockhash') return at.handed === null ? { error: { code: -1 } } : { result: { context: { slot: at.handed ?? 90 }, value: { blockhash: V.cases['depart-9'].blockhash, lastValidBlockHeight: 300 } } };
     return { error: { code: -1 } };
   };
   const sponsor = { book, payers: { draw: () => payers[0], has: a => payers.includes(a), cosign: (a, m) => { assert.ok(payers.includes(a)); return standIn(m); } } };
@@ -133,18 +133,18 @@ test('off unless --sponsor-marches: 403 SponsorMarchOff, nothing read or sent; t
 });
 
 test('an honest Depart: one read (with the Season), one simulation, one send; the book counts one act, one march, and what the simulation moved', async () => {
-  const c = chain({ moves: w => w - 3_000 });
+  const c = chain({ moves: w => w - 3_000 }); await c.flow.context({ schema: DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, wallet: WALLET });
   const r = await c.flow.sponsoredMarchSubmit(bodyOf('depart-9'), { ip: '203.0.113.7' });
   assert.equal(r.status, 'submitted'); assert.equal(r.sponsored, true); assert.equal(r.name, 'Depart');
   assert.equal(r.cost, String(DEPART_WORST)); assert.equal(r.status_route, DEVNET_MARCH_ROUTES.status);
   assert.match(r.seal_root, /^[0-9a-f]{64}$/);
-  assert.deepEqual(c.calls, ['getMultipleAccounts', 'getBalance', 'simulateTransaction', 'getBalance', 'sendTransaction']);
+  assert.deepEqual(c.calls, ['getLatestBlockhash', 'getMultipleAccounts', 'getBalance', 'simulateTransaction', 'getBalance', 'sendTransaction']);
   assert.equal(c.sent.length, 1);
   const a = c.store.state.sponsorJoin.acts;
   assert.equal(a.count, 1); assert.equal(a.marches.count, 1); assert.equal(a.marches.wallets[WALLET], 1);
   assert.equal(a.lamports, DEPART_WORST - 3_000, 'settled at what the simulation moved');
   assert.equal(DEPART_WORST, SPONSORED_ACT_FEE + Number(TIP) + 20_000 + 50_000);
-  // the wallet-paid status route answers for it (its blockhash kept)
+  // the wallet-paid status route answers for it
   const s = await c.flow.marchStatus({ schema: DEVNET_MARCH_STATUS_SCHEMA, signature: r.signature });
   assert.equal(s.status, 'confirmed');
   // the same bytes again: refused (replay), nothing more sent
@@ -155,11 +155,11 @@ test('an honest Depart: one read (with the Season), one simulation, one send; th
 });
 
 test('an honest boundary departure: the transit record\'s rent is in the worst case; the expedition status route answers for it', async () => {
-  const c = chain();
+  const c = chain(); await c.flow.context({ schema: DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, wallet: WALLET });
   const r = await c.flow.sponsoredMarchSubmit(bodyOf('expedition-9'));
   assert.equal(r.status, 'submitted'); assert.equal(r.name, 'ExpeditionDepart'); assert.equal(r.cost, String(EXPEDITION_WORST));
   assert.equal(r.status_route, DEVNET_EXPEDITION_ROUTES.status);
-  assert.deepEqual(c.calls, ['getMultipleAccounts', 'getMinimumBalanceForRentExemption', 'getBalance', 'simulateTransaction', 'getBalance', 'sendTransaction']);
+  assert.deepEqual(c.calls, ['getLatestBlockhash', 'getMultipleAccounts', 'getMinimumBalanceForRentExemption', 'getBalance', 'simulateTransaction', 'getBalance', 'sendTransaction']);
   assert.equal(c.store.state.sponsorJoin.acts.lamports, EXPEDITION_WORST);
   assert.equal(EXPEDITION_WORST - DEPART_WORST, TRANSIT_RENT);
   const s = await c.flow.expeditionStatus({ schema: DEVNET_EXPEDITION_STATUS_SCHEMA, signature: r.signature });
@@ -251,10 +251,11 @@ test('a restart: a march sent before it still has its status, on its own route o
   }
 });
 
-test('`expired` only once the march can no longer land: never from a node that does not know its blockhash yet, or that is behind', async () => {
+// (when `expired` is said of every other march: frontier-act-sponsor.test.mjs, for a march is proven lost as an act is)
+test('a march for which no newer blockhash could be read, or that an older gateway sent: `expired` once its own blockhash has run out; never from a node that does not know that one yet, or that is behind', async () => {
   // (read at slot 91: a blockhash of then lives until slot 241 at least)
   for (const [id, own, schema] of [['depart-9', 'marchStatus', DEVNET_MARCH_STATUS_SCHEMA], ['expedition-9', 'expeditionStatus', DEVNET_EXPEDITION_STATUS_SCHEMA]]) {
-    const c = chain(), { signature } = await c.flow.sponsoredMarchSubmit(bodyOf(id)), word = async (valid, status, flow = c.flow) => { Object.assign(c.at, { valid, status }); return (await flow[own]({ schema, signature })).status; };
+    const c = chain(); c.at.handed = null; const { signature } = await c.flow.sponsoredMarchSubmit(bodyOf(id)), word = async (valid, status, flow = c.flow) => { Object.assign(c.at, { valid, status }); return (await flow[own]({ schema, signature })).status; };
     assert.equal(await word([92, false], [95, null]), 'pending', 'a node that does not know the blockhash yet');
     assert.equal(await word([240, false], [240, null]), 'pending');
     assert.equal(await word([241, false], [241, null]), 'expired');
@@ -265,10 +266,12 @@ test('`expired` only once the march can no longer land: never from a node that d
     assert.equal((await next.flow[own]({ schema, signature })).status, 'pending', 'and so after a restart');
     next.at.valid = [241, false]; next.at.status = [241, null]; assert.equal((await next.flow[own]({ schema, signature })).status, 'expired');
   }
-  // a blockhash this gateway handed out: its life counts from there, not from the march's own read later on
+  // the file of an older gateway, for a blockhash that one had handed out: its life counts from there, not from the march's own read later on
   const c = chain(); c.at.handed = 60; await c.flow.context({ schema: 'frontier-devnet-play-act-context-v1', wallet: WALLET });
-  const { signature } = await c.flow.sponsoredMarchSubmit(bodyOf('depart-9'));
-  for (const [slot, want] of [[209, 'pending'], [210, 'expired']]) { Object.assign(c.at, { valid: [slot, false], status: [slot, null] }); assert.equal((await c.flow.marchStatus({ schema: DEVNET_MARCH_STATUS_SCHEMA, signature })).status, want); }
+  const { signature } = await c.flow.sponsoredMarchSubmit(bodyOf('depart-9')), old = JSON.parse(c.store.file), [mine] = Object.values(old.playSent);
+  assert.deepEqual([mine.slot, mine.lastValid, mine.blockhash], [60, 300, V.cases['depart-9'].blockhash]); delete mine.lastValid;
+  const next = chain({ store: memStore(old) });
+  for (const [slot, want] of [[209, 'pending'], [210, 'expired']]) { Object.assign(next.at, { valid: [slot, false], status: [slot, null] }); assert.equal((await next.flow.marchStatus({ schema: DEVNET_MARCH_STATUS_SCHEMA, signature })).status, want); }
 });
 
 test('through the ROUTES, as a page asks: a march this gateway sent has a status; each kind answers on its own route only', async () => {
