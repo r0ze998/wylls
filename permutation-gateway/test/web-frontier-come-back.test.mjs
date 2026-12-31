@@ -115,6 +115,31 @@ test('their app comes later: its own key at once, whether the gateway has answer
   await open({ last: 'Phantom', apps: [phantom({ net: 'mainnet' }), keyApp('Solflare', { byte: 0x43 })] }); assert.deepEqual(card(), { says: null, keys: ['connect: Phantom (off)', 'connect: Solflare'], off: [] });
 });
 
+// (2026-12-31) By the demo's link, while an app could be used, they were offered the start: at once, or as soon as one said that it was there. Pressed once, it founded a second village.
+test('by the demo\'s link, while their app is there and locked, or another can be used, or one comes later: never the start; "choose your key", then all the apps, and "begin anew", with the nation of the demo', async () => {
+  const from = { from: 'demo', nation: 2, lang: 'ja' }, ASK = ['始めるには、先に自分の鍵を選びます。'], CHOOSE = 'guest-keys: 自分の鍵を選ぶ', OTHER = 'guest-wallet: 代わりに自分の鍵で参加する', mine = () => phantom({ trusts: false }), sol = () => keyApp('Solflare', { byte: 0x43, trusts: false }), sees = () => [card(), guestOf(FS).show, FS.joinDraft.faction, local.get('ps-wallet') ?? null];
+  for (const [name, apps, says, list] of [
+    ['theirs, locked', () => [mine()], ASK, ['connect: Phantom']], ['theirs, locked, and one that cannot be used', () => [meta(), mine()], ASK, ['connect: MetaMask (off)', 'connect: Phantom']],
+    ['theirs on another network, and another', () => [phantom({ net: 'mainnet' }), sol()], NET, ['connect: Phantom (off)', 'connect: Solflare']], ['theirs not there, and another', () => [sol()], GONE, ['connect: Solflare']],
+  ]) {
+    const CARD = [{ says, keys: [CHOOSE, ANEW], off: [] }, false, 2, 'Phantom'];
+    await open({ last: 'Phantom', apps: apps(), from }); assert.deepEqual(sees(), CARD, name); C.ACTIONS['guest-keys'](); const LIST = [{ says, keys: [...list, ANEW], off: [] }, false, 2, 'Phantom']; assert.deepEqual(sees(), LIST, `${name}: the first key pressed`);
+    // (on a computer "begin anew" may come up to where that key was: it takes the second of two quick presses no more than the start does)
+    runOut(6); C.ACTIONS['guest-anew'](); assert.deepEqual(sees(), LIST, `${name}: pressed twice`); runOut(); assert.equal(waits.length, 0);
+    C.ACTIONS['guest-anew'](); assert.deepEqual(sees(), [{ says: null, keys: [START, ...list], off: [] }, true, 2, 'Phantom'], `${name}: "begin anew"`); FS.guestWallet = false; assert.deepEqual(card().keys, [START, OTHER]);
+    // they come one by one while the card stands, and go again
+    await open({ last: 'Phantom', from }); assert.deepEqual(sees(), [{ says: GONE, keys: [RELOAD, ANEW], off: [] }, false, 2, 'Phantom']);
+    for (const app of apps()) { here.push(come(app)); await settled(); assert.equal(guestOf(FS).show, false, `${name}: later`); } assert.deepEqual(sees(), CARD, `${name}: later`);
+    for (const go of here.splice(0)) { go(); await settled(); assert.equal(guestOf(FS).show, false); } assert.deepEqual(sees(), [{ says: GONE, keys: [RELOAD, ANEW], off: [] }, false, 2, 'Phantom'], `${name}: gone again`);
+    // the gateway has not answered
+    await open({ last: 'Phantom', apps: apps(), from, answers: false }); assert.deepEqual(sees(), [{ says, keys: [CHOOSE], off: [] }, false, 2, 'Phantom'], `${name}: no answer yet`); for (const go of gate.waiting) go(); await settled(); assert.deepEqual(sees(), CARD, name);
+    // a newcomer from the demo, and whoever comes to a world that starts nobody without an app: as before
+    await open({ apps: apps(), from }); assert.deepEqual(sees(), [{ says: null, keys: [START, OTHER], off: [] }, true, 2, null], `${name}: a newcomer`); await open({ last: 'Phantom', apps: apps(), from, pays: false }); assert.deepEqual(sees(), [{ says: null, keys: [`${START} (off)`, OTHER], off: [] }, true, 2, 'Phantom']);
+  }
+  const app = mine(); await open({ last: 'Phantom', apps: [app], from, lang: 'en' }); assert.deepEqual(card(), { says: ['To begin, choose your key first.'], keys: ['guest-keys: Choose your key', 'guest-anew: Begin anew without Phantom'], off: [] });
+  await C.ACTIONS.connect({ i: '0' }); await settled(); assert.equal(FS.wallet?.address, app.address, 'their key: one press in the list');
+});
+
 test('their app is there and trusts the page: they are in without a press; it changes its network while they play: the same sentence, never the start', async () => {
   const app = phantom(); await open({ last: 'Phantom', apps: [app] }); assert.deepEqual([FS.wallet?.address, app.asked], [app.address, ['silent']]);
   app.move('mainnet'); await settled();
