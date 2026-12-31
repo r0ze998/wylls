@@ -12,7 +12,7 @@ import { failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
 import { againTexts, askUntil, keptRefusal, waitNamed } from '../../permutation-server/web/frontier/fagain.mjs';
 import { loadAgainTexts } from '../../permutation-server/web/frontier/fagain-load.mjs';
 import { submitSponsoredAct, postSponsoredAct } from '../../permutation-server/web/frontier/fguest-act.mjs';
-import { submitLocalAct, postLocalAct, devnetLane, DEVNET_ACT_CONTEXT_PATH, DEVNET_ACT_INFO_SCHEMA, DEVNET_ACT_NAMES } from '../../permutation-server/web/frontier/flocalplay-act.mjs';
+import * as localAct from '../../permutation-server/web/frontier/flocalplay-act.mjs';
 import { devnetIdentityOf, readDevnetPlay } from '../../permutation-server/web/frontier/fdevnetplay.mjs';
 import { seasonAddresses } from '../../permutation-server/web/frontier/faddr.mjs';
 import { rulesetFor } from '../../permutation-server/web/sdk/frontier/profile.mjs';
@@ -22,9 +22,12 @@ import { renderNameForm } from '../../permutation-server/web/frontier/people/ui.
 import { guestJoin, render as joinScreen } from '../../permutation-server/web/frontier/screens/join.mjs';
 import { renderVillageOrders } from '../../permutation-server/web/frontier/screens/villageorders.mjs';
 import { turnModel } from '../../permutation-server/web/frontier/hud/turnlist.mjs';
+import { statusOf, renderStatus } from '../../permutation-server/web/frontier/hud/status.mjs';
+import { SPONSOR_ACT_CODES } from '../src/frontier/join-sponsor.mjs';
 import { L, setLang } from '../../permutation-server/web/lang.mjs';
 import { scanForbidden } from '../../scripts/ci/first5-audit-lib.mjs';
 
+const { submitLocalAct, postLocalAct, devnetLane, DEVNET_ACT_CONTEXT_PATH, DEVNET_ACT_INFO_SCHEMA, DEVNET_ACT_NAMES } = localAct;
 const { headText, confirmedText } = returnWords;
 const NOW = Date.UTC(2026, 11, 26, 8, 0, 0);   // 17:00 in Japan, 03:00 in New York
 const at = (h, m = 0, s = 0) => Date.UTC(2026, 11, 26, h, m, s) / 1000;
@@ -260,6 +263,75 @@ test('the same for an order a player\'s own wallet pays', async () => {
   const r = await ja(() => submitLocalAct(HARVEST, { ...d, sign: async () => assert.fail('nothing is signed') }));
   assert.deepEqual([r.ok, r.code, r.httpStatus, r.retryIn], [false, 'LocalActRpcUnavailable', 503, 12]);
   assert.equal(DEVNET_ACT_CONTEXT_PATH, lane.paths.context);
+});
+
+// ------------------------------------------------------------------ an order that arrived, and its answer did not
+const NAME = encode(new Uint8Array(64).fill(5));
+
+test('an order of a player without a wallet that has reached the gateway: only what is refused before the one send is "not sent"; an order the gateway has already is followed by the name it gives, and what nobody can say is said as that', async () => {
+  const says = (status, body, headers) => ja(() => submitSponsoredAct(HARVEST, order({ send: answer(status, { error: 'x', ...body }, headers) })));
+  // (a browser posts the same bytes again by itself when the connection broke before the answer. `sent: false`: the first one still waits for its place there)
+  for (const detail of [{ signature: NAME }, { signature: NAME, sent: false }]) { const r = await says(409, { code: 'LocalActMessageUsed', detail }); assert.deepEqual([r.ok, r.signature, r.outcome, r.relayCode, r.sponsored], [true, NAME, 'unknown', 'LocalActMessageUsed', true], JSON.stringify(detail)); }
+  // no name (an older gateway), the herald in front of it lost its line, or an answer this page does not know: it may have gone out
+  for (const [status, body] of [[409, { code: 'LocalActMessageUsed' }], [409, { code: 'LocalActMessageUsed', detail: { signature: 'x' } }], [502, { code: 'LocalActSendRefused' }], [502, { code: 'RelayUnavailable' }], [504, { code: 'RelayTimeout' }], [502, { code: 'RelayAnswer' }], [500, { code: null }], [418, { code: 'SomethingNew' }]])
+    assert.deepEqual(await says(status, body), { ok: false, code: 'SponsoredActNoAnswer', error: 'SponsoredActNoAnswer', sent: true }, `${status} ${body.code}`);
+  // refused before the send: the reason, as ever, with the program's own number and the time where there is one
+  for (const [status, body, more] of [[403, { code: 'SponsorActNotSession' }, {}], [409, { code: 'LocalActHolding' }, {}], [404, { code: 'NotFound' }, {}], [503, { code: 'LocalActRpcUnavailable', retryIn: 9 }, { retryIn: 9 }], [422, { code: 'LocalActRejected', detail: { program_code: 21 } }, { programCode: 21 }], [503, { code: 'SponsorActBookUnavailable' }, {}]])
+    assert.deepEqual(await says(status, body), { ok: false, code: body.code, error: body.code, httpStatus: status, ...more });
+});
+
+test('every refusal the gateway makes of such an order before its send is "not sent" to this page, read from the gateway\'s source; the two that may be an order that has left are not, nor is anything the herald says of its own line', async () => {
+  const act = readFileSync(new URL('../src/frontier/devnet-play-act.mjs', import.meta.url), 'utf8'), part = (from, to) => { const a = act.indexOf(from), b = act.indexOf(to, a); assert.ok(a > 0 && b > a, from); return act.slice(a, b); };
+  const source = [part('async sponsoredSubmit(', '\n    },'), part('const sponsoredSend = async', '\n  };'), part('const requireSponsor =', '\n'), part('const balanceOf =', '\n'), part('const readChecked =', '\n  };')].join('\n');
+  const named = new Set([...[...source.matchAll(/'((?:LocalAct|SponsorAct)[A-Z][A-Za-z]*)'/g)].map(m => m[1]), ...SPONSOR_ACT_CODES, ...localAct.LOCAL_ACT_PRESEND_REFUSALS, 'NotFound', 'RateLimited', 'OperatorLowFunds']), perhaps = ['LocalActMessageUsed', 'LocalActSendRefused'];
+  for (const c of [...perhaps, 'LocalActRejected', 'LocalActRpcUnavailable', 'SponsorActPayer']) assert.ok(named.has(c), c); assert.ok(named.size > 30, [...named].join());
+  for (const c of [...named, 'RelayUnavailable', 'RelayTimeout', 'RelayAnswer', 'LocalActRefused', 'LocalActUnknownSignature']) {
+    const r = await ja(() => submitSponsoredAct(HARVEST, order({ send: answer(409, { error: 'x', code: c }) }))), out = perhaps.includes(c) || !named.has(c);
+    assert.deepEqual([r.ok, r.code, r.sent], out ? [false, 'SponsoredActNoAnswer', true] : [false, c, undefined], c);
+  }
+});
+
+/**
+ * The page of a player without a wallet, from the press to the last word: controller.mjs `act`, `actOnce` and `localActAsk` as they stand there, the page's own sender and book of orders, over a gateway of a few lines that
+ * remembers what it was given, as the real one does. `net.line`, the answer to an order that has arrived: 'repeated' (the connection broke, and the browser posts the same bytes again by itself), 'broken' (the herald in front of
+ * the gateway lost its line), or whole. `net.names`: whether the gateway names what it has already. `net.known`: whether the world has the order yet. No key: the "signature" is 64 zero bytes.
+ */
+function guestPage(net) {
+  const piece = (from, to = '\n}\n') => { const a = CTL.indexOf(from), b = CTL.indexOf(to, a); assert.ok(a > 0 && b > a, from); return CTL.slice(a, b + to.length); };
+  const got = new Map(), asked = [], fx = [], FS = { notice: null, orders: [], inFlight: 0, guest: true, wallet: { address: OWN }, nowBell: 7 }, identity = devnetIdentityOf(dp, OWN), signer = Object.freeze({ address: OWN, destroyed: false }), gate = () => ({ ok: true, relay: ORIGIN }); let block = 0x80;
+  const gateway = (what, body) => {
+    asked.push(what);
+    if (what === 'context') return [200, { wallet: OWN, blockhash: { hash: addr(++block), last_valid_block_height: '300', context_slot: '90' }, fee_payer: PAYER }];
+    if (what === 'status') return [200, { signature: body.signature, status: net.known ? 'confirmed' : 'pending' }];
+    const b = body.transaction_b64; if (got.has(b)) return [409, { error: 'x', code: 'LocalActMessageUsed', ...(net.names ? { detail: { signature: got.get(b) } } : {}) }];
+    got.set(b, encode(new Uint8Array(64).fill(got.size + 1))); return [200, { status: 'submitted', name: body.name, signature: got.get(b), sponsored: true }];
+  };
+  const fetch = async (url, init) => { const what = new URL(url).pathname.split('/').at(-1), body = JSON.parse(init.body); let a = gateway(what, body);
+    if (what === 'sponsored') a = net.line === 'repeated' ? gateway(what, body) : net.line === 'broken' ? [502, { error: 'RelayUnavailable', code: 'RelayUnavailable' }] : a;
+    return new Response(JSON.stringify(a[1]), { status: a[0] }); };
+  const post = (o, p, b) => postLocalAct(o, p, b, { fetch }), pl = { identity, lane, gate, otherwise: 'general', deps: { allowed: gate, identity: () => identity, rulesetHash: () => HASH, signer: () => signer, lane, post, postSubmit: (o, b) => postSponsoredAct(o, b, { fetch }) } }, none = () => null;
+  const names = { FS, L, ORDERS_MAX: 12, orderHere: () => true, orderScope: () => 'me', gatewaySilent: () => false, afterAnswer: null, playLane: () => pl, localPlay: null, localPlayReadOnly: none, browserKeyNow: () => ({ session: { address: SESSION, sign: async () => new Uint8Array(64) } }), browserKeyPays: () => true,
+    localAct: { ...localAct, followLocalAct: (s, o) => localAct.followLocalAct(s, { ...o, post, tries: 2, wait: async () => {} }), localActRead: o => localAct.localActRead({ ...o, post }) }, localActLedger: localAct.createLocalActLedger(), localActScopeNow: () => localAct.localActScope({ identity, relay: ORIGIN }), sending: new Set(), sendKey: null,
+    recovery: {}, keyRenewal: { over: () => false }, keyWait: null, fwide: { wideRefusal: none }, io: { pinned: () => ({}) }, devnetPlay: { sponsoredActs: ['Harvest', 'Build', 'Train', 'Muster'] }, submitSponsoredAct, againTexts, waitNamed, failureText, readHome: none, saveHomePatch: none, DONE_TEXT: {}, fxAction: name => ({ name }), retryAfterCatchUp: () => false,
+    fxEmit: (e, a) => { if (e.startsWith('action:')) fx.push(a.unknown ? `${e}, not known` : e); }, setNotice: n => { FS.notice = n; }, busy: text => { FS.notice = { busy: true, text }; }, done: text => { FS.notice = { ok: true, text }; }, failed: r => { FS.notice = { ok: false, ...r, guest: true, text: r.text ?? null }; return r; }, refresh: async () => {}, refreshSoon: none };
+  const act = new Function(...Object.keys(names), `${piece('const OPEN_ANSWER = ', ';\n')}${piece('const localActUnconfirmedText = ', ';\n')}${['function orderAnswered(', 'function orderUnconfirmed(', 'async function localActAsk(', 'async function actOnce(', 'async function act(name, {'].map(f => piece(f)).join('')}return act;`)(...Object.values(names));
+  let n = 0; return { got, asked, fx, FS, press: (name, fields) => { asked.length = fx.length = 0; return act(name, { v: { holding: RIM }, fields, order: { id: `o${++n}`, kind: name.toLowerCase(), name, turn: 7, say: () => 'DONE' } }); },
+    told: () => String(renderStatus(statusOf({ ...FS, lastAct: { kind: 'act', name: 'train' } }, { canRetry: true }), { phone: false })).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() };
+}
+
+test('the page of a player without a wallet: an order arrives and its answer is lost on the way. It is followed and told as what it is, and a press meanwhile asks about it: the village pays once. It was called failed, and the next press paid again', async () => {
+  for (const [name, fields] of [['Harvest', {}], ['Build', { item: 0 }], ['Train', { unit: 0, n: 5 }], ['Muster', { unit: 0, troops: 5, tile: 3 }]]) {
+    const net = { line: 'repeated', names: true, known: true }, p = guestPage(net); await p.press(name, fields);
+    assert.deepEqual([p.asked, p.told(), p.fx, p.FS.orders.map(o => o.state), p.got.size], [['context', 'sponsored', 'sponsored', 'status'], 'DONE', ['action:busy', 'action:sent', 'action:landed'], ['accepted'], 1], name);
+    // the world has not got it yet: not known, neither at the map nor in the turn's list called refused; the next press asks, by its name, and sends nothing
+    net.known = false; await p.press(name, fields); const words = p.told();
+    assert.match(words, /^命令は送りましたが、結果をまだ確認できません。/, name); assert.deepEqual([p.fx, p.FS.orders.map(o => o.state), p.got.size], [['action:busy', 'action:sent'], ['unconfirmed', 'accepted'], 2], name);
+    await p.press(name, fields); assert.deepEqual([p.asked, p.told(), p.got.size], [['status'], words, 2], `${name}: asked, not sent`);
+    net.known = true; await p.press(name, fields); assert.deepEqual([p.asked, p.told(), p.got.size], [['status'], 'DONE', 2], name);
+  }
+  // nobody can name it — an older gateway has it already, or the line behind the herald broke —: said as that, with the advice not to press at once; no refusal at the map
+  for (const net of [{ line: 'repeated', names: false }, { line: 'broken' }]) { const p = guestPage(net); await p.press('Train', { unit: 0, n: 5 });
+    assert.match(p.told(), /命令を送りましたが、返事がありませんでした。.*同じ命令をすぐに押し直さないでください。/, net.line); assert.doesNotMatch(p.told(), /不明なエラー/); assert.deepEqual([p.fx, p.got.size], [['action:busy', 'action:refused, not known'], 1], net.line); }
 });
 
 // ------------------------------------------------------------------ the first village
