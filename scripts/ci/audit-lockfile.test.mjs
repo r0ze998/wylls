@@ -8,9 +8,9 @@
 //   B the wrapper end to end: real `npm audit` against a stub registry — advisory → 1, none → 0, registry 500 → 2;
 //   C the CI wiring: npm ci and the audit come before the Rust build in the receipt job; every npm audit goes through
 //     the wrapper; the wrapper's own test runs there;
-//   D the receipt-spike lockfile itself: in step with package.json, and no ws in GHSA-37g9-w4hg-h9qr's ranges (a revert of
-//     #420 is red even before the registry answers);
-//   todo: permutation-gateway's lockfile still has the vulnerable ws (verify-pr420 F-1) and no CI job audits it.
+//   D the two lockfiles with ws: the receipt spike's in step with its package.json, and in neither of them a ws older than its
+//     repairs (taking those back is red even before the registry answers). The gateway's lockfile, and the public MCP's, are
+//     audited in the same step since 2026-12-31.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
@@ -140,13 +140,14 @@ const CI = read('.github/workflows/ci.yml');
 const job = name => { const i = CI.indexOf(`\n  ${name}:\n`); assert.ok(i >= 0, name); const rest = CI.slice(i + 1); const j = rest.slice(3).search(/\n  [\w-]+:\n/); return j < 0 ? rest : rest.slice(0, j + 3); };
 
 test('C: the receipt job installs with npm ci and audits through the wrapper BEFORE the Rust build (fails fast), runs the wrapper\'s own test, and never lets the audit pass on error', () => {
-  const j = job('receipt-tests');
+  const j = job('receipt-tests').replace(/^\s*#.*$/gm, '');   // (a line that is only commented out asks nothing)
   const at = s => { const k = j.indexOf(s); assert.ok(k >= 0, `receipt-tests has ${s}`); return k; };
   const ci = at('run: npm ci --ignore-scripts');
   const unit = at('scripts/ci/node-keyfree.sh scripts/ci audit-lockfile.test.mjs');
   const audit = at(`node scripts/ci/audit-lockfile.mjs ${RS} --level moderate`);
   const cargo = at('cargo fmt -- --check');
   assert.ok(ci < audit && unit < audit && audit < cargo, 'npm ci → audit test → audit → Rust build');
+  for (const d of ['permutation-gateway', 'workstreams/03-composability/mcp']) { const k = at(`node scripts/ci/audit-lockfile.mjs ${d} --level moderate`); assert.ok(audit < k && k < cargo, `${d}, a program that strangers reach, is asked about too`); }
   assert.deepEqual(j.split('\n').filter(l => /npm install\b/.test(l) && !/^\s*#/.test(l)), [], 'never npm install (no drift check)');
   assert.doesNotMatch(j, /continue-on-error/);
   assert.doesNotMatch(j, /audit-lockfile\.mjs[^\n]*(\|\|\s*true|;\s*true|\|\s*tee)/, 'no exit swallowed');
@@ -160,16 +161,16 @@ test('C: every npm audit in every workflow goes through scripts/ci/audit-lockfil
   }
 });
 
-// ------------------------------------------------------------------ D: the receipt-spike lockfile, offline
+// ------------------------------------------------------------------ D: the two lockfiles with ws, offline
 const semver = v => String(v).split('-')[0].split('.').map(Number);
 const lt = (a, b) => { const x = semver(a), y = semver(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i]; return false; };
-/** Whether `v` is in GHSA-37g9-w4hg-h9qr's vulnerable ranges (<5.2.8, 6.0.0–<6.2.7, 7.0.0–<7.5.14, 8.0.0–<8.23.0). */
-const wsVulnerable = v => { const [M] = semver(v); return M < 5 ? true : M === 5 ? lt(v, '5.2.8') : M === 6 ? lt(v, '6.2.7') : M === 7 ? lt(v, '7.5.14') : M === 8 ? lt(v, '8.23.0') : false; };
+/** Whether `v` is older than ws's repairs of December 2026: GHSA-37g9-w4hg-h9qr, -rx28-c24h-x234, -w7p6-25gg-jppr, -25qv-j4h4-x525, -8862-65x6-997w (<5.2.10, 6.0.0–<6.2.9, 7.0.0–<7.5.16, 8.0.0–<8.23.4). */
+const wsVulnerable = v => { const [M] = semver(v); return M < 5 ? true : M === 5 ? lt(v, '5.2.10') : M === 6 ? lt(v, '6.2.9') : M === 7 ? lt(v, '7.5.16') : M === 8 ? lt(v, '8.23.4') : false; };
 const wsIn = lock => Object.entries(lock.packages ?? {}).filter(([k]) => /(^|\/)node_modules\/ws$/.test(k)).map(([k, p]) => [k, p.version]);
 
-test('D: the receipt-spike lockfile is in step with its package.json (what npm ci checks) and holds no ws inside GHSA-37g9-w4hg-h9qr\'s ranges', () => {
-  assert.equal(wsVulnerable('8.21.3'), true); assert.equal(wsVulnerable('7.5.13'), true); assert.equal(wsVulnerable('8.22.2'), true);
-  assert.equal(wsVulnerable('8.23.0'), false); assert.equal(wsVulnerable('8.23.1'), false); assert.equal(wsVulnerable('7.5.14'), false);
+test('D: the receipt-spike lockfile is in step with its package.json (what npm ci checks) and holds no ws older than its repairs', () => {
+  assert.equal(wsVulnerable('8.21.3'), true); assert.equal(wsVulnerable('7.5.13'), true); assert.equal(wsVulnerable('8.23.1'), true); assert.equal(wsVulnerable('7.5.14'), true); assert.equal(wsVulnerable('8.23.3'), true);
+  assert.equal(wsVulnerable('8.23.4'), false); assert.equal(wsVulnerable('8.24.0'), false); assert.equal(wsVulnerable('7.5.16'), false);
   const pkg = JSON.parse(read(`${RS}/package.json`)), lock = JSON.parse(read(`${RS}/package-lock.json`));
   assert.ok(lock.lockfileVersion >= 2, 'a lockfile npm audit --package-lock-only can read');
   for (const f of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) assert.deepEqual(lock.packages[''][f] ?? {}, pkg[f] ?? {}, `package-lock.json packages[""].${f} = package.json ${f}`);
@@ -178,6 +179,8 @@ test('D: the receipt-spike lockfile is in step with its package.json (what npm c
   assert.deepEqual(ws.filter(([, v]) => wsVulnerable(v)), [], '#420 reverted?');
 });
 
-test('D: permutation-gateway\'s lockfile holds no ws inside GHSA-37g9-w4hg-h9qr\'s ranges', { todo: 'verify-pr420 F-1: it still pins ws 8.21.3 / 7.5.13 and no CI job audits that lockfile (Q-TG30-1)' }, () => {
-  assert.deepEqual(wsIn(JSON.parse(read('permutation-gateway/package-lock.json'))).filter(([, v]) => wsVulnerable(v)), []);
+test('D: permutation-gateway\'s lockfile holds no ws older than its repairs', () => {
+  const ws = wsIn(JSON.parse(read('permutation-gateway/package-lock.json')));
+  assert.ok(ws.length >= 2, `ws entries: ${JSON.stringify(ws)}`);
+  assert.deepEqual(ws.filter(([, v]) => wsVulnerable(v)), []);
 });
