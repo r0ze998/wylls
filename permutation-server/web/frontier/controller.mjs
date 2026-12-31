@@ -1335,7 +1335,6 @@ const Buffer2hex = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join
 let herald = null, refreshTimer = null, cursor = 0, conquestRefresh = 0, homesRefresh = 0, viewerRefresh = 0;
 let walletSyncEpoch = 0, connectingWallet = false, guestJoining = false;
 let guestAnew = false;   // (launch-lane7, 2026-12-30: who comes back without their own key app asked to begin anew all the same — `guest-anew`; until another key comes)
-let startFrom = 0;   // (launch-lane7, 2026-12-31: before this time on the page's clock the start takes no press — `guest-anew`)
 /**
  * (launch-lane7, 2026-12-31) The key app somebody had used here before they began without one, for as long as nothing of theirs may have left this page; else null. The browser keeps one name, that of the key used
  * last, and looks for that one when the page is opened again (web/wallet.mjs lastWalletName). The page's own key wrote its name over the app's as it was made, so a start that was refused — the day's places
@@ -1345,8 +1344,17 @@ let startFrom = 0;   // (launch-lane7, 2026-12-31: before this time on the page'
 let appThen = null;
 /** (launch-lane7, 2026-12-30) That person, for the nation screen (realworld.mjs guestEntry's `before`), with where their app keeps its network where the page knows it (web/wallet.mjs); null for everybody else. */
 function readAppBefore() {
-  const b = localPlay || guestAnew ? null : appBefore(FS.walletList, wallet.lastWalletName());
+  const b = localPlay || guestAnew ? null : appBefore(FS.walletList, wallet.lastWalletName(), FS.arrival);
   return b && { ...b, how: b.why === 'net' && Object.hasOwn(wallet.DEVNET_HINTS, b.name) ? () => wallet.DEVNET_HINTS[b.name] : null };
+}
+/**
+ * (launch-lane7, 2026-12-31) A press has changed the start card: for 0.7 s what may have come up under the finger takes none (`FS.flagsWait`: the start and "begin anew" below, the flags in screens/join.mjs), so that the second of two
+ * quick presses does nothing. Not one wait of 0.7 s but seven short ones, one after the other: a slow phone may draw the card for longer than that, the second press stood in line all the while, the time was up when its turn came, and it
+ * began. However long the page is busy, only the one wait that is running then is used up.
+ */
+function pressedOnce() {
+  const wait = more => setTimeout(() => { if (more) return wait(more - 1); FS.flagsWait = false; invalidate('panel'); }, 100);
+  FS.flagsWait = true; invalidate('panel'); wait(6);
 }
 
 function refreshSoon(ms = 1500) {
@@ -5567,17 +5575,16 @@ export const ACTIONS = {
   // (launch-lane7, 2026-12-30) somebody who used a key app of their own here and comes back without it asks for a newcomer's start (screens/join.mjs `backKeys`): the ordinary card of a visitor without an app.
   // Nothing is made or sent, and the app's name is kept: the page opened again says the same as before.
   // (2026-12-31: pressed twice in quick succession on a phone, the second press fell on "Start as <nation>", which now stood where this key had been: one person had two villages, and no key led back to the first.
-  //  The start takes no press for 0.7 s, nor do the flags (`FS.flagsWait`, screens/join.mjs): on a low phone it is they that come up there, and the second press chose another nation)
-  'guest-anew': () => {
-    guestAnew = true; FS.appBefore = null; startFrom = performance.now() + 700; FS.flagsWait = true; invalidate('panel');
-    setTimeout(() => { FS.flagsWait = false; invalidate('panel'); }, 700);
-  },
+  //  The start takes no press for 0.7 s, nor do the flags: on a low phone it is they that come up there, and the second press chose another nation: `pressedOnce`)
+  'guest-anew': () => { if (FS.flagsWait) return; guestAnew = true; FS.appBefore = null; pressedOnce(); },
+  // (2026-12-31) The first key of the same card where an app can be used: the list of them in its place. On a computer "begin anew" may come up to where it was
+  'guest-keys': () => { FS.guestWallet = true; pressedOnce(); },
   // (p2-w4-guest-join-jp-audit, r0ze 2026-12-24 Q-P2F5-1 (a), Q-P1AO-6) START WITHOUT A KEY APP: this browser makes and
   // keeps the player's key (fbrowserkey.mjs), it becomes the page's connected key through the ordinary Wallet Standard
   // path, and the press goes on as the ordinary Start — the operator-paid Join and first village of this devnet world.
   // Only on a verified devnet world whose gateway pays both; nothing is made, kept or sent anywhere else.
   'guest-join': async () => {
-    if (guestJoining || performance.now() < startFrom) return;
+    if (guestJoining || FS.flagsWait) return;
     const faction = FS.joinDraft?.faction;
     if (!Number.isInteger(faction)) return failed({ code: 'PickFaction' });
     const start = () => (instantHomeEnabled(FS.season) ? confirmHome() : ACTIONS.join());

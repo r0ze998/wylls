@@ -29,6 +29,8 @@ const gate = { pays: true, answers: true, waiting: [] };
 const info = () => ({ schema: DEVNET_ACT_INFO_SCHEMA, cluster: 'devnet', program: PROGRAM, season: io.pinned().addresses.season, season_id: SEASON_ID, ruleset_hash: HASH, commands: DEVNET_ACT_NAMES,
   join: { sponsored: gate.pays }, first_village: { sponsored: gate.pays }, actions: { sponsored: false, commands: [] }, feeds: { prize: false } });
 
+/** The short waits after a press that changes the start card (controller.mjs `pressedOnce`: seven of 0.1 s, one after the other): each is held until a test lets it run out. */
+const waits = [], runOut = (n = 1) => { while (n-- > 0) waits.shift()(); };
 const was = {}, saved = {}, local = new Map(), turnOf = () => new Promise(r => setImmediate(r)), settled = async () => { for (let i = 0; i < 40; i++) await turnOf(); };
 const json = (status, v) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
 before(() => {
@@ -43,7 +45,7 @@ before(() => {
     if (!gate.answers) await new Promise(r => { gate.waiting.push(r); }); return json(200, info());
   });
   was.now = Date.now; Date.now = () => (GENESIS + TURN * 600 + 300) * 1000;
-  was.later = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...a) => (ms >= 700 ? 0 : was.later(f, ms, ...a));   // (what the page does later by itself, its polls, is not part of this test)
+  was.later = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...a) => (ms >= 700 ? 0 : ms === 100 ? waits.push(f) : was.later(f, ms, ...a));   // (what the page does later by itself, its polls, is not part of this test)
   Object.assign(saved, FS); io.setRelay(`${ORIGIN}/gw`);
 });
 after(() => { Date.now = was.now; globalThis.setTimeout = was.later; delete was.now; delete was.later; for (const [k, d] of Object.entries(was)) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; } for (const k of Object.keys(FS)) if (!(k in saved)) delete FS[k]; Object.assign(FS, saved); setLang('ja'); });
@@ -57,8 +59,8 @@ function come(app) {
 const here = [];
 /** The page is opened: `last` the name this browser keeps of the key used last, `apps` those in the browser, `from` how the visitor came. */
 async function open({ last = null, apps = [], from = null, pays = true, answers = true, lang = 'ja' } = {}) {
-  for (const go of here.splice(0)) go(); await wallet.disconnect(); await settled(); if (FS.wallet) C.adoptConnectedWallet(null);
-  Object.assign(gate, { pays, answers, waiting: [] }); setLang(lang); local.clear(); if (last !== null) local.set('ps-wallet', last);
+  for (const go of here.splice(0)) go(); await wallet.disconnect(); await settled(); C.adoptConnectedWallet({ address: PROGRAM }); C.adoptConnectedWallet(null);   // (a page just opened: nobody has asked it for anything)
+  waits.length = 0; Object.assign(gate, { pays, answers, waiting: [] }); setLang(lang); local.clear(); if (last !== null) local.set('ps-wallet', last);
   const pin = io.setPin({ programId: PROGRAM, cluster: 'devnet', seasonId: Number(SEASON_ID) });
   Object.assign(FS, { mode: 'play', pin, record: { cluster: 'devnet', programId: PROGRAM, season: Number(SEASON_ID), seasonAddress: pin.addresses.season, rings: [0, 1, 2, 3, 4].map(d => ({ d, seed: 'ab'.repeat(32) })) }, season: SEASON, clock: seasonClock(SEASON),
     chain: { now: () => Date.now() / 1000, accelerated: false, behind: () => 0 }, beacon: { ok: false }, kernel: { call: () => ({ ok: false }) }, land: { stage: 'final' }, provinces: new Map(), overviews: new Map(), marches: [], book: [], orders: [], compose: null, notice: null, inFlight: 0,
@@ -113,6 +115,31 @@ test('their app comes later: its own key at once, whether the gateway has answer
   await open({ last: 'Phantom', apps: [phantom({ net: 'mainnet' }), keyApp('Solflare', { byte: 0x43 })] }); assert.deepEqual(card(), { says: null, keys: ['connect: Phantom (off)', 'connect: Solflare'], off: [] });
 });
 
+// (2026-12-31) By the demo's link, while an app could be used, they were offered the start: at once, or as soon as one said that it was there. Pressed once, it founded a second village.
+test('by the demo\'s link, while their app is there and locked, or another can be used, or one comes later: never the start; "choose your key", then all the apps, and "begin anew", with the nation of the demo', async () => {
+  const from = { from: 'demo', nation: 2, lang: 'ja' }, ASK = ['前に Phantom を使っていました。', '始めるには、先に自分の鍵を選びます。'], CHOOSE = 'guest-keys: 自分の鍵を選ぶ', OTHER = 'guest-wallet: 代わりに自分の鍵で参加する', mine = () => phantom({ trusts: false }), sol = () => keyApp('Solflare', { byte: 0x43, trusts: false }), sees = () => [card(), guestOf(FS).show, FS.joinDraft.faction, local.get('ps-wallet') ?? null];
+  for (const [name, apps, says, list] of [
+    ['theirs, locked', () => [mine()], ASK, ['connect: Phantom']], ['theirs, locked, and one that cannot be used', () => [meta(), mine()], ASK, ['connect: MetaMask (off)', 'connect: Phantom']],
+    ['theirs on another network, and another', () => [phantom({ net: 'mainnet' }), sol()], NET, ['connect: Phantom (off)', 'connect: Solflare']], ['theirs not there, and another', () => [sol()], GONE, ['connect: Solflare']],
+  ]) {
+    const CARD = [{ says, keys: [CHOOSE, ANEW], off: [] }, false, 2, 'Phantom'];
+    await open({ last: 'Phantom', apps: apps(), from }); assert.deepEqual(sees(), CARD, name); C.ACTIONS['guest-keys'](); const LIST = [{ says, keys: [...list, ANEW], off: [] }, false, 2, 'Phantom']; assert.deepEqual(sees(), LIST, `${name}: the first key pressed`);
+    // (on a computer "begin anew" may come up to where that key was: it takes the second of two quick presses no more than the start does)
+    runOut(6); C.ACTIONS['guest-anew'](); assert.deepEqual(sees(), LIST, `${name}: pressed twice`); runOut(); assert.equal(waits.length, 0);
+    C.ACTIONS['guest-anew'](); assert.deepEqual(sees(), [{ says: null, keys: [START, ...list], off: [] }, true, 2, 'Phantom'], `${name}: "begin anew"`); FS.guestWallet = false; assert.deepEqual(card().keys, [START, OTHER]);
+    // they come one by one while the card stands, and go again
+    await open({ last: 'Phantom', from }); assert.deepEqual(sees(), [{ says: GONE, keys: [RELOAD, ANEW], off: [] }, false, 2, 'Phantom']);
+    for (const app of apps()) { here.push(come(app)); await settled(); assert.equal(guestOf(FS).show, false, `${name}: later`); } assert.deepEqual(sees(), CARD, `${name}: later`);
+    for (const go of here.splice(0)) { go(); await settled(); assert.equal(guestOf(FS).show, false); } assert.deepEqual(sees(), [{ says: GONE, keys: [RELOAD, ANEW], off: [] }, false, 2, 'Phantom'], `${name}: gone again`);
+    // the gateway has not answered
+    await open({ last: 'Phantom', apps: apps(), from, answers: false }); assert.deepEqual(sees(), [{ says, keys: [CHOOSE], off: [] }, false, 2, 'Phantom'], `${name}: no answer yet`); for (const go of gate.waiting) go(); await settled(); assert.deepEqual(sees(), CARD, name);
+    // a newcomer from the demo, and whoever comes to a world that starts nobody without an app: as before
+    await open({ apps: apps(), from }); assert.deepEqual(sees(), [{ says: null, keys: [START, OTHER], off: [] }, true, 2, null], `${name}: a newcomer`); await open({ last: 'Phantom', apps: apps(), from, pays: false }); assert.deepEqual(sees(), [{ says: null, keys: [`${START} (off)`, OTHER], off: [] }, true, 2, 'Phantom']);
+  }
+  const app = mine(); await open({ last: 'Phantom', apps: [app], from, lang: 'en' }); assert.deepEqual(card(), { says: ['You used Phantom here before.', 'To begin, choose your key first.'], keys: ['guest-keys: Choose your key', 'guest-anew: Begin anew without Phantom'], off: [] });
+  await C.ACTIONS.connect({ i: '0' }); await settled(); assert.equal(FS.wallet?.address, app.address, 'their key: one press in the list');
+});
+
 test('their app is there and trusts the page: they are in without a press; it changes its network while they play: the same sentence, never the start', async () => {
   const app = phantom(); await open({ last: 'Phantom', apps: [app] }); assert.deepEqual([FS.wallet?.address, app.asked], [app.address, ['silent']]);
   app.move('mainnet'); await settled();
@@ -151,25 +178,25 @@ test('"begin anew": the card of a visitor without an app, with the nation they c
 });
 
 test('"begin anew" pressed twice in quick succession: the second press falls on the start, which now stands there, and is not taken; from 0.7 s on it is', async () => {
-  const clock = Object.getOwnPropertyDescriptor(performance, 'now'), press = async () => { FS.notice = null; await C.ACTIONS['guest-join'](); return FS.notice?.code ?? null; };
+  const press = async () => { FS.notice = null; await C.ACTIONS['guest-join'](); return FS.notice?.code ?? null; };
   await open({ last: 'Phantom' }); FS.joinDraft = {};   // (no nation: a press that is taken is answered with that, and no key is made)
-  let at = performance.now() + 1_000; Object.defineProperty(performance, 'now', { value: () => at, configurable: true, writable: true });
-  try {
-    assert.equal(await press(), 'PickFaction', 'the start takes a press');
-    C.ACTIONS['guest-anew'](); assert.deepEqual([card().keys, await press()], [['guest-join: 国を選んで始める (off)'], null], 'at once');
-    at += 690; assert.equal(await press(), null, '0.69 s later'); at += 20; assert.equal(await press(), 'PickFaction', '0.71 s later');
-  } finally { if (clock) Object.defineProperty(performance, 'now', clock); else delete performance.now; }
+  assert.equal(await press(), 'PickFaction', 'the start takes a press');
+  C.ACTIONS['guest-anew'](); assert.deepEqual([card().keys, await press()], [['guest-join: 国を選んで始める (off)'], null], 'at once');
+  // (2026-12-31: a slow phone is busy for five seconds with drawing the card, and the second press stands in line meanwhile. One wait of 0.7 s was over when its turn came, and it founded a village)
+  const clock = Object.getOwnPropertyDescriptor(performance, 'now'), now = performance.now(); Object.defineProperty(performance, 'now', { value: () => now + 5_000, configurable: true, writable: true });
+  try { runOut(); assert.equal(await press(), null, 'the first of the seven waits has run out, and no other'); } finally { if (clock) Object.defineProperty(performance, 'now', clock); else delete performance.now; }
+  runOut(5); assert.equal(await press(), null, '0.6 s later'); runOut(); assert.deepEqual([await press(), waits.length], ['PickFaction', 0], '0.7 s later');
 });
 
 // (2026-12-31: on low phones held upright, 320x480 to 375x553, it is the flags that come up where the small key was: the second press chose another nation, and the next press on the start founded a village there)
 test('"begin anew" pressed twice in quick succession: the flags take no press for 0.7 s either; what the page chooses by itself is chosen', async () => {
-  const later = globalThis.setTimeout, waits = [], drawn = [], still = () => /^<section class="nations"[^>]* data-flags-wait>/.test(String(renderNations(FS)));   // (what that does to a press: devnetnotice.css, held in web-frontier-devnet-notice.test.mjs; with a finger: screens/w4-sideways.screen.mjs)
-  await open({ last: 'Phantom' }); globalThis.setTimeout = (f, ms, ...a) => (ms >= 100 && ms < 5_000 ? waits.push([ms, f]) : later(f, ms, ...a)); registerRenderers([['panel', () => { drawn.push(still()); }]]);
+  const drawn = [], still = () => /^<section class="nations"[^>]* data-flags-wait>/.test(String(renderNations(FS)));   // (what that does to a press: devnetnotice.css, held in web-frontier-devnet-notice.test.mjs; with a finger: screens/w4-sideways.screen.mjs)
+  await open({ last: 'Phantom' }); registerRenderers([['panel', () => { drawn.push(still()); }]]);
   try {
-    assert.equal(still(), false); C.ACTIONS['guest-anew'](); assert.deepEqual([still(), waits.map(w => w[0])], [true, [700]]);
+    assert.equal(still(), false); C.ACTIONS['guest-anew'](); assert.equal(still(), true);
     await C.ACTIONS['pick-faction']({ f: '3' }); assert.deepEqual([FS.joinDraft.faction, still()], [3, true], 'the page\'s own choice for who comes from the demo');
-    await settled(); assert.equal(drawn.at(-1), true); waits[0][1](); await settled(); assert.deepEqual([still(), drawn.at(-1)], [false, false], 'they take presses again, by themselves: the page is drawn anew');
-  } finally { globalThis.setTimeout = later; registerRenderers([['panel', () => {}]]); }
+    runOut(6); await settled(); assert.deepEqual([still(), drawn.at(-1)], [true, true]); runOut(); await settled(); assert.deepEqual([still(), drawn.at(-1), waits.length], [false, false, 0], 'they take presses again, by themselves: the page is drawn anew');
+  } finally { registerRenderers([['panel', () => {}]]); }
 });
 
 // (2026-12-31) The start itself makes a key, so these two parts of controller.mjs run here from their own lines, with stand-ins for the key, the page's reading of who it is, and the order's way to the relay; the name kept is

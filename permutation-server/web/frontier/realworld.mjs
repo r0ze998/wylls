@@ -104,12 +104,15 @@ const PAGE_KEY = /^(?:WYLLS browser key|Dev Wallet \(localnet\)|Local Play .*)$/
  * (launch-lane7, 2026-12-30) WHO USED A KEY APP OF THEIR OWN HERE AND COMES BACK WITHOUT IT, while no other can be used: `{name, why}`; null for everybody else. `last`: the name this browser keeps
  * (web/wallet.mjs lastWalletName). `why`: 'gone' = the page does not find the app, 'net' = it is not on this world's network, 'no' = it cannot be used for another reason.
  * They were offered a newcomer's start: one press gave them a second village, the page opened with that one from then on, and no key led back to the first.
+ * (2026-12-31) By the demo's link (`arrival`) that start came also while an app could be used, their own (locked) or another, or came later. There such a person is told of too: `any` true; `why` null: it is their own app that can be used.
+ * Without the link they are asked for a key, as before.
  */
-export function appBefore(list, last) {
-  if (!last || PAGE_KEY.test(last) || keyAppCount(list) !== 0) return null;
+export function appBefore(list, last, arrival = null) {
+  const can = keyAppCount(list);
+  if (!last || PAGE_KEY.test(last) || can === null || (can && arrival?.from !== ARRIVAL_FROM)) return null;
   // (an app may be there twice under one name, once for another chain; web/wallet.mjs `unsupported`, in the page's language: only the network's reason names a network)
   const whys = list.filter(w => w?.name === last).map(w => w.why);
-  return { name: last, why: !whys.length ? 'gone' : whys.some(w => /solana:/.test(w)) ? 'net' : 'no' };
+  return { name: last, why: !whys.length ? 'gone' : whys.some(w => !w) ? null : whys.some(w => /solana:/.test(w)) ? 'net' : 'no', ...(can ? { any: true } : {}) };
 }
 /**
  * (launch-lane7, 2026-12-31) Whether after a refused start `r` (the relay's answer, frontier/fchainio.mjs request) the key has no village for certain: the relay's own "no" before it sends. Not where nobody can say — no answer,

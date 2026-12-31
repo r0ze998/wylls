@@ -59,7 +59,7 @@ test('the markup: the join card\'s note and the More sheet\'s foot, stable hooks
 test('its own words: lang/en-frontier-live.mjs has exactly the module\'s keys and those of the nation card that only this page can show, English only, merged at the module\'s load', () => {
   const keys = [...mod.matchAll(/L`([^`]+)`/g)].map(m => m[1]), join = src(`${W}frontier/screens/join.mjs`), from = (a, b) => join.slice(join.indexOf(a), join.indexOf(b, join.indexOf(a)));
   // (launch-lane7, 2026-12-30: who used a key app of their own here before and comes back without it; an app that cannot be used from a page. Its own reason, web/wallet.mjs, and the lines every page has are in the lists of all pages)
-  const card = [from('const backSays =', '\n\n'), from('const offKeys =', '\n};')].flatMap(s => [...s.matchAll(/L`((?:[^`$]|\$\{[^}]*\})+)`/g)]).map(m => m[1].replace(/\$\{[^}]*\}/g, '{0}')).filter(k => !/^(?:読み込み直す|このページからは使えません|・|\{0\}は使えません：\{0\})$/.test(k)); assert.ok(card.length >= 7);
+  const card = [from('const backSays =', '\n\n'), from('const offKeys =', '\n};')].flatMap(s => [...s.matchAll(/L`((?:[^`$]|\$\{[^}]*\})+)`/g)]).map(m => m[1].replace(/\$\{[^}]*\}/g, '{0}')).filter(k => !/^(?:読み込み直す|始めるには、先に自分の鍵を選びます。|自分の鍵を選ぶ|このページからは使えません|・|\{0\}は使えません：\{0\})$/.test(k)); assert.ok(card.length >= 7);
   assert.deepEqual([...new Set([...keys, ...card])].sort(), Object.keys(LIVE_EN).sort());
   for (const v of Object.values(LIVE_EN)) assert.doesNotMatch(v, /[぀-ヿ㐀-鿿]/);
   assert.match(mod, /addEnglish\(\{ 'frontier-live': liveEn \}\);/);
@@ -161,9 +161,9 @@ test('a phone held sideways, who comes back without their key app: the sentence 
   for (const [sel] of rules) assert.ok(sel.includes(BACK), `${sel}: nobody else's card`);
   const all = mine.find(([when]) => when === '(orientation: landscape) and (max-height: 500px)')[1], what = part => { const r = all.filter(([sel]) => sel.endsWith(part)); assert.equal(r.length, 1, part); return r[0][1]; };
   assert.equal(what(`.nations:has(${BACK}) > .banners`), 'display: none;'); assert.match(what(`.nation-confirm:has(${BACK})`), /^grid-template-areas: 'what go' 'what anew'; grid-template-rows: auto 1fr;/);
-  assert.match(what(`.nc-guest${BACK} > :nth-child(2)`), /^grid-area: anew;/); assert.equal(what(`.nc-guest${BACK} > .btn`), 'min-height: 44px;'); assert.equal(what(`.nc-guest${BACK} > :is(#nc-shut, #nc-anew)`), 'grid-column: 1 / -1;'); assert.ok(!rules.some(([sel]) => sel.includes('dn-notice')));
-  // the markup these are written for: the reload key first, "begin anew" (or the line until it is known whether one can) second
-  assert.match(src(`${W}frontier/screens/join.mjs`), /data-guest-entry="back">\n  <button [^\n]*data-act="reload">[^\n]*<\/button>\n  \$\{FS\.devnetPlayPending \? html`<p [^\n]*<\/p>` : html`<button [^\n]*data-act="guest-anew"[^\n]*<\/button>\n  [^\n]*<p [^\n]*id="nc-shut"[^\n]*<p [^\n]*id="nc-anew">/);
+  assert.match(what(`.nc-guest${BACK} > :nth-child(2)`), /^grid-area: anew;/); assert.equal(what(`.nc-guest${BACK} > .btn`), 'min-height: 44px;'); assert.match(what(`.nc-guest${BACK} > .nc-wallet`), /^grid-area: go;/, 'the list where the first key was'); assert.equal(what('.wallet-list > li > .btn'), 'min-height: 44px;'); assert.match(src(`${W}frontier/devnetnotice.css`), /\n\.nc-guest\[data-guest-entry="back"\] \.wallet-list > li:has\(> :disabled\) \{ order: 1; \}\n/, 'the apps that can be used first, in every window'); assert.equal(what(`.nc-guest${BACK} > :is(#nc-shut, #nc-anew)`), 'grid-column: 1 / -1;'); assert.ok(!rules.some(([sel]) => sel.includes('dn-notice')));
+  // the markup these are written for: the reload key first (from the demo, while an app can be used: "choose your key", and once it is pressed the list of them), "begin anew" (or the line until it is known whether one can) second
+  assert.match(src(`${W}frontier/screens/join.mjs`), /data-guest-entry="back">\n  \$\{!any \? html`<button [^\n]*data-act="reload">[^\n]*<\/button>` : FS\.guestWallet \? html`<div class="nc-wallet">\$\{walletButtons\(FS\)\}<\/div>` : html`<button [^\n]*data-act="guest-keys">[^\n]*<\/button>`\}\n  \$\{FS\.devnetPlayPending \? html`<p [^\n]*<\/p>` : html`<button [^\n]*data-act="guest-anew"[^\n]*<\/button>\n  [^\n]*<p [^\n]*id="nc-shut"[^\n]*<p [^\n]*id="nc-anew">/);
   // (on a computer that last line is kept narrow: as wide as it would be it took the sentence's room)
   assert.match(src(`${W}frontier/devnetnotice.css`), /\n@media \(min-width: 760px\) and \(min-height: 501px\) \{[^\n]* #nc-anew \{ max-width: 28em; \} \}\n/);
   // (2026-12-31) on a low phone held upright the flags took 200 px and the small key lay under the tabs (360x640): that person sees none there either. From 720 px on there is room for both
@@ -188,6 +188,27 @@ test('the lowest windows of a phone held sideways, while the gateway has not ans
   const [card, line] = rules; assert.equal(rules.length, 2); assert.equal(card[0], `.panel[data-kind="nation"] .nation-confirm:has(> .nc-go > ${WAIT})`); assert.match(card[1], /^position: static; .*grid-template-areas: 'wait' 'what';/); assert.deepEqual(line, [`.panel[data-kind="nation"] .nc-go > ${WAIT}`, 'grid-area: wait;']);
   // the markup these are written for: that line is the only thing beside the nation's words then (with an app in the browser the card is another one)
   assert.match(src(`${W}frontier/screens/join.mjs`), /html`<p class="nc-early" role="status" data-guest-entry="pending">\$\{waitingLine\(FS\)\}<\/p>`/);
+});
+
+// ---- (launch-lane7, 2026-12-31) While the places of the nation just chosen are read, from half a second on, a line of the card says so (home.mjs homesLoadingLine). The card stands on its foot: with that line every key went
+// up, by as much as 40 px, and down again as it went, and a press aimed at one met another or none: on every computer, and on an upright phone wherever the sheet did not fill its height. Measured on the page itself, in every frame:
+// screens/w4-sideways.screen.mjs, part 8
+test('the line "the places are being read" takes no height on the card, so no key moves as it comes and goes; it stands between the flags and the card\'s first words, and takes no press', () => {
+  const css = src(`${W}frontier/devnetnotice.css`).replace(/\/\*[\s\S]*?\*\//g, ''), mine = css.split('\n').filter(l => l.includes('data-homes')); assert.equal(mine.length, 2, 'two rules');
+  const read = (line, head) => { assert.ok(line.startsWith(head) && line.endsWith('; } }'), line); return Object.fromEntries(line.slice(head.length, -5).split(';').map(x => x.trim().split(/: (.*)/).slice(0, 2))); };
+  // (not in a window that is wider than high and at most 500 px high: there the card's first words begin 2 to 4 px under its edge)
+  const has = read(mine[0], '@media (min-height: 501px), (orientation: portrait) { .nation-confirm > [data-homes="loading"] { ');
+  assert.equal(has.position, 'absolute', 'out of the flow'); assert.equal(has['pointer-events'], 'none'); assert.equal(has['white-space'], 'nowrap', 'one line'); assert.match(has.background, /plate-bg/, 'the card\'s own ground under its words'); assert.ok(!('display' in has) && !('visibility' in has), 'it is still said');
+  // as much over the card's edge as under it, and no more than there is: the edge and the space inside it (frontier.css, a computer's card and a phone's), the flags' distance and 2 px of their tips (people/leaders.css)
+  const sheet = src(`${W}frontier/frontier.css`), cards = [/\n\.nation-confirm \{ (display: grid;[^}]*)\}/, /\n  \.nation-confirm \{ (position: sticky;[^}]*)\}/].map(x => x.exec(sheet)?.[1]), flags = Number(/\n\.nation-confirm \{ margin-top: (\d+)px; \}/.exec(src(`${W}frontier/people/leaders.css`))[1]);
+  for (const card of cards) { const px = what => Number(new RegExp(`(?:^|; )${what}: (\\d+)px `).exec(card)?.[1]), edge = px('border(?:-width)?'); assert.equal(has.top, `-${flags + 2 + edge}px`); assert.equal(has['line-height'], `${flags + 2 + px('padding')}px`); }
+  assert.equal(has.margin, '0 auto'); assert.match(has.padding, /^0 \d+px$/);
+  // on a phone the card with a list or lines of its own is not positioned: the same place, told from where its words begin
+  assert.match(sheet, /\n  \.nation-confirm:has\(\.nc-wallet\) \{ position: static; \}\n  \.nation-confirm:has\(\.nc-guest\) \{ position: static; \}/);
+  const free = read(mine[1], '@media (max-width: 759px) and (min-height: 501px), (max-width: 759px) and (orientation: portrait) { .nation-confirm:has(.nc-guest, .nc-wallet) > [data-homes="loading"] { ');
+  assert.deepEqual(free, { top: 'auto', 'align-self': 'start', 'margin-top': `${parseInt(has.top) - Number(/; padding: (\d+)px /.exec(cards[1])[1])}px` });
+  // and it is a child of the card (screens/join.mjs)
+  assert.match(src(`${W}frontier/screens/join.mjs`), /\n    \$\{instant && homesLoadingLine\(FS\.homeChoice\) \? html`<p class="muted" role="status" data-homes="loading">/);
 });
 
 test('the guest\'s words follow exactly the nation screen\'s own guest reading (screens/join.mjs guestOf)', () => {
