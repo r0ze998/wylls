@@ -652,17 +652,24 @@ function ownMarchesTold(host = null) {
   }
   return told;
 }
-/** The press on a host held by an earlier march: ONE read of each of its held signatures; told when one is settled. `sender`: whose march it is (the devnet page's own wallet: marchBlocked). */
+/**
+ * The press on a host held by an earlier march: ONE read of each of its held signatures; told when one is settled. `sender`: whose march it is (the devnet page's own wallet: marchBlocked).
+ * (2026-12-31) While it asks, somebody else may find out what became of the march (a second press, the page's own question, the player's record, another tab). It is told once, and the words of this press go: they
+ * stayed when its own question got no answer and no march was open any more, and beside them the page asks and tells nothing. Only its own words: another order may have been given since.
+ */
 async function askHeldMarches(hostId, { told = false, sender = localMarchSender } = {}) {
   if (!sender) return;
   busy(() => L`送信済みの進軍の結果を確認しています…`);
+  const mine = FS.notice;
   let last = 'unconfirmed', answered = null;
-  for (const sig of sender.held(hostId)) { try { last = await sender.ask(sig); } catch { last = 'unconfirmed'; } if (last !== 'unconfirmed') { answered = sig; break; } }
+  for (const sig of sender.held(hostId)) { heldSaid.add(sig); try { last = await sender.ask(sig); } catch { last = 'unconfirmed'; } if (last !== 'unconfirmed') { answered = sig; break; } }
   invalidate('panel');
   if (last === 'landed' && String(FS.compose?.host?.id) === String(hostId)) FS.compose = null;   // (on its way: its card goes, as after every march that leaves)
+  if (answered && !heldSaid.has(answered)) return;   // (told meanwhile)
   if (heldTold(last, answered)) return;
   const sig = sender.held(hostId)[0];
   if (told && sig) { heldSaid.add(sig); setNotice({ busy: false, text: localMarchUnconfirmedText(sig), code: 'LocalActUnconfirmed', unsent: 'march-send' }); }
+  else if (!sig && FS.notice === mine && !ownMarchesTold(hostId)) setNotice(null);
 }
 /** A press on an order that is held as sent-and-unconfirmed: ONE question about its signature; nothing is built or sent. */
 async function localActAsk(name, lo, { order, say, after }) {
