@@ -531,6 +531,20 @@ test('own actions: a ring turns while it is tracked; landed bursts in the nation
   } finally { r.done(); }
 });
 
+test('own actions: an order that is out, or may be, and is not known yet is no refusal: its ring, its tag and its ribbon go, and nothing on the map or by ear says that it was not sent', () => {
+  for (const motion of ['full', 'reduced']) {
+    const s = staged(motion), tile = { p: 2, q: 0, tile: 7 };
+    try {
+      for (const a of [{ id: 'Harvest#1', name: 'Harvest', faction: 0, tile }, { id: 'Depart#2', name: 'Depart', faction: 0, unit: 0, tile, dest: { p: 2, q: 0, tile: 32 }, route: { ...tile, dirs: [0, 0, 1] } }, { id: 'Join#3', name: 'Join', faction: 0, tile: null }]) {
+        s.bus.emit('action:busy', a); s.run(400); assert.equal(s.fx.playing().includes('waiting'), a.tile !== null);
+        s.bus.emit('action:refused', { ...a, unknown: true }); assert.deepEqual(s.fx.playing(), [], a.id); s.run(1000); assert.deepEqual([s.fx.playing(), s.sounds.filter(x => x[0] === 'refuse')], [[], []], a.id);
+        // the same order, given again and refused: said as ever
+        s.bus.emit('action:busy', a); s.bus.emit('action:refused', { ...a }); assert.deepEqual([s.fx.playing(), s.sounds.filter(x => x[0] === 'refuse').length], [a.tile ? ['pulse', 'mark', 'tag', 'pip'] : [], 1], a.id); s.run(2500); s.sounds.length = 0;
+      }
+    } finally { s.done(); }
+  }
+});
+
 test('seal and depart: the route draws on while the order is sent, the seal stamps at 56 px, the column sets off, and the sealed ribbon rests for the owner until the turn without keeping a frame loop awake', () => {
   assert.equal(SEAL_PX, 56);
   const s = staged('full');

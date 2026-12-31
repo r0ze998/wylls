@@ -379,6 +379,12 @@ function fxAction(name, v, order = null) {
 }
 
 /**
+ * (launch-lane3, 2026-12-31) What an order is answered with that is out, or may be, while nobody knows yet what became of it: no refusal, so the map plays none for it (`unknown`: fx/stage.mjs). A red "not sent"
+ * and its sound stood at the army beside the notice "sent, not confirmed yet".
+ */
+const OPEN_ANSWER = /^((LocalAct)?Unconfirmed|TxUnqueryable|SponsoredActNoAnswer|(Relay|Send)OutcomeUnknown|RelayMessageChanged|Duplicate|AlreadyProcessed|AlreadySent)$/;
+
+/**
  * Own orders (UX design 14.2): every order the player places is said on the effects bus once it is answered,
  * with its kind and the tile it is about, and kept for the list of this turn (hud/turnlist.mjs).
  *
@@ -593,7 +599,7 @@ export const LOCAL_MARCH_ANSWERED = Object.freeze(['TransactionFailed', 'LocalMa
 const heldRechecks = new Set();
 /**
  * (launch-lane3, 2026-12-30) The marches of the player's own wallet that this devnet page has called sent and not known yet, by their signatures. What became of one is told once, whoever finds it: a press
- * that asks (askHeldMarches), the village's record, another tab (ownMarchesTold).
+ * that asks (askHeldMarches), the page that asks by itself (ownMarchLook), the village's record, another tab (ownMarchesTold).
  */
 const heldSaid = new Set();
 /** The book of those marches as it stands (a guest's marches have their own look: fguest-march.mjs). */
@@ -845,6 +851,7 @@ function guestMarchHeld() {
 async function marchBlocked(dm, c, fxa) {
   const guest = browserKeyNow(), told = !guest && ownMarchesTold(c.host.id), held = dm?.sender.held(c.host.id).length;
   if (!told && (guest ? dm && !held : !held)) return false;
+  fxa.unknown = !guest || !!dm;   // (it is about the march before: no refusal at the map)
   fxEmit('action:refused', fxa);
   if (told) return true;
   if (!guest) await askHeldMarches(c.host.id, { told: true, sender: dm.sender }); else if (dm) guestMarchHeld(); else failed({ ...guestMarch?.guestMarchAnswer({ ok: false, step: 'saved', code: 'NoIndexedDB' }) ?? { code: 'PagePart' }, unsent: 'march-send' });
@@ -873,12 +880,26 @@ async function guestMarchLook(record) {
   s.sender.look(record, { nowBell: nowBell(), behind: FS.stale?.stale === true })
     .then(found => { if (found.length && s === devnetMarchSender) { guestLookTold(found); refreshSoon(300); } }, e => console.error('frontier guest march:', e));
 }
-/** (2026-12-30) … and of a wallet's own marches: what the record shows on its way has left, whatever became of the answer; what this page has called "not known yet" is told (not while an order is being sent, whose own words stand there: at the next refresh, or at the next press). */
+/** (2026-12-31) How long after one answer the page asks again by itself (ownMarchLook). */
+const OWN_ASK_EVERY_MS = 20_000;
+let ownAskAt = 0;
+/**
+ * (2026-12-30) … and of a wallet's own marches: what the record shows on its way has left, whatever became of the answer; what this page has called "not known yet" is told (not while an order is being sent, whose own words stand there: at the next refresh, or at the next press).
+ * (2026-12-31: and what is still open is asked again, now and then, while the page is in front. The notice says that the page keeps checking, and it asked at a press only. Told as soon as it is known, also by a page opened since, whose list has the march on its way.
+ * A question may wait half a minute for its answer: the refresh does not wait with it.)
+ */
 async function ownMarchLook(record) {
   const s = devnetOwn() && await devnetMarchSenderNow().catch(() => null);
   if (!s || s.guest) return;
   s.sender.seen(record?.transits);
-  if (!FS.inFlight && !FS.notice?.busy) ownMarchesTold();
+  if (FS.inFlight || FS.notice?.busy) return;
+  ownMarchesTold();
+  const open = s.sender.held(null);
+  if (!open.length || globalThis.document?.hidden || Date.now() < ownAskAt) return;
+  ownAskAt = Infinity;
+  for (const sig of open) heldSaid.add(sig);
+  (async () => { for (const sig of open) if (HELD_TOLD[await s.sender.ask(sig)]) refreshSoon(300); })()
+    .catch(e => console.error('frontier own march:', e)).finally(() => { ownAskAt = Date.now() + OWN_ASK_EVERY_MS; });
 }
 /** The scope this page's browser key is kept under: this origin, the pinned devnet program and its Season account; null elsewhere. */
 function browserKeyScopeNow() {
@@ -1166,6 +1187,7 @@ async function actOnce(name, { v, fields, signer, requester, label, after, onSen
     if (moved()) { console.error('frontier order of another viewer or world:', e); quiet(); return { ok: false, code, scopeChanged: true, sent }; }
     throw e;
   } finally {
+    if (OPEN_ANSWER.test(code)) fxa.unknown = true;
     if (!fxDone) { fxEmit('action:refused', fxa); if (!unconfirmed) orderAnswered(order, false, { code, sent }); }
     FS.inFlight -= 1;
     refreshSoon();
@@ -4298,6 +4320,7 @@ async function sendTheMarch() {
     });
     // (launch-lane3: the browser key's march — its answer with what the submit said, in this player's words)
     if (dm?.guest) Object.assign(r, guestMarch.guestMarchAnswer(r, said));   // (`said`: the submit's own answer)
+    if (OPEN_ANSWER.test(r.code) || (dm && r.code === 'HostInTransit')) fxa.unknown = true;   // (… or the army is out already)
     fxEmit(r.ok ? 'march:sealed' : 'action:refused', fxa);
     // (launch-lane3: taken back before it was signed. No order was given, so the village's list has none)
     if (r.code === 'MarchStopped') return setNotice({ ok: true, text: r.text });
