@@ -35,6 +35,8 @@ from the demo, you can press "Join <nation>" at once, but only while the operato
 But if a wallet you used in this browser before is missing now or cannot be used, and you have no other, the page first names it
 and says what to do. To go on with the village you had, do that and press "Reload". "Begin anew without <name>" does not remove
 that village, but after you start, this browser has no button back to it: open it in another browser where that wallet works.
+If you came from the demo and used a wallet in this browser before, the page shows "Choose your key" first, also when that
+wallet works now. To go on with the village you had, choose it there.
 
 - The browser makes your key and keeps it: "This browser makes your key and keeps it. Open this page in the same browser to
   carry on."
