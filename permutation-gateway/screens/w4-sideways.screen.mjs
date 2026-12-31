@@ -62,11 +62,13 @@ async function open(lang, apps = [], { net = 'devnet', desk = false, from = '', 
   await page.goto(`http://127.0.0.1:${new URL(srv.url).port}/frontier/index.html?devWallet=off${from ? `#wylls-from=${from}&nation=2` : ''}`);
   if (silent) await page.waitForFunction(() => document.querySelector('#panel-body .nations > .dn-notice') && document.querySelector('#panel-body [data-guest-entry="pending"]'), null, { timeout: 60_000 });
   else await page.waitForFunction(() => document.querySelector('#panel-body .nations > .dn-notice') && document.querySelector('#panel-body :is([data-act="guest-join"], [data-act="guest-anew"], .wallet-list)') && document.querySelector('#panel-body [data-recovery="way"]') && globalThis.w4Answer, null, { timeout: 60_000 });   // (the start, or the keys to choose from: before the gateway has answered there is neither)
-  await page.waitForTimeout(1500);
+  await page.waitForTimeout(1500); if (!silent) await read(page);
   await page.evaluate(() => { for (const id of ['panel', 'panel-body']) document.getElementById(id).style.scrollbarWidth = 'none'; });   // (Safari's own scroll bar comes and goes over the last 3 px of a line)
   return { ctx, page, errors };
 }
-const choose = async page => { await page.locator('.banner-pick[data-f="2"]').tap(); await page.waitForTimeout(400); };
+/** The places of the nation just chosen are read. While that takes longer than half a second a line under the card says so (home.mjs `homesLoadingLine`), and as it goes the keys move by its height: a press in that moment meets the wrong one. */
+const read = async page => { await page.waitForTimeout(600); await page.waitForFunction(() => !document.querySelector('[data-homes="loading"]'), null, { timeout: 30_000 }); };
+const choose = async page => { await page.locator('.banner-pick[data-f="2"]').tap(); await read(page); };
 /** The window at this size, scrolled to its top, nothing pressed yet. */
 const size = async (page, width, height) => { await page.setViewportSize({ width, height }); await page.waitForTimeout(450); await page.evaluate(() => { for (const id of ['panel', 'panel-body']) document.getElementById(id).scrollTop = 0; globalThis.w4Asked.length = 0; }); await page.waitForTimeout(150); };
 /** Of the words and the keys that `sel` names, those which are not drawn, or not on top, whole, where they stand; with `to`, once each is scrolled to (true: as little as it takes; 'center': to the middle). */
@@ -117,7 +119,7 @@ for (const lang of ['ja', 'en']) {
       const APPS = ['MetaMask', 'Rabby Wallet'], desk = where !== 'a phone', { ctx, page, errors } = await open(lang, APPS, { net: 'mainnet', desk }), out = {};
       try {
         for (const nation of ['none yet', 'chosen']) {
-          if (nation === 'chosen') { await page.setViewportSize(desk ? { width: 1366, height: 657 } : { width: 844, height: 390 }); if (desk) { await page.locator('.banner-pick[data-f="2"]').click(); await page.waitForTimeout(400); } else await choose(page); }
+          if (nation === 'chosen') { await page.setViewportSize(desk ? { width: 1366, height: 657 } : { width: 844, height: 390 }); if (desk) { await page.locator('.banner-pick[data-f="2"]').click(); await read(page); } else await choose(page); }
           for (const [width, height] of windows) {
             const at = `${width}x${height}, ${nation}`; await size(page, width, height);
             if (SHOTS) await page.screenshot({ path: `${SHOTS}/off-${width}x${height}-${nation.slice(0, 4)}-${lang}.png` });
@@ -142,14 +144,14 @@ for (const lang of ['ja', 'en']) {
         const { ctx, page, errors } = await open(lang, apps, { net: 'mainnet', desk, last: 'Phantom' }), out = {}, KEYS = '.nc-guest[data-guest-entry="back"] > button', SAID = '.nc-what [role="status"] > :is(strong, span)';
         try {
           for (const nation of ['none yet', 'chosen']) {
-            if (nation === 'chosen') { await size(page, ...(desk ? [1366, 657] : [390, 844])); await page.locator('.banner-pick[data-f="2"]').click(); await page.waitForTimeout(400); }   // (a phone held sideways shows this person no flags)
+            if (nation === 'chosen') { await size(page, ...(desk ? [1366, 657] : [390, 844])); await page.locator('.banner-pick[data-f="2"]').click(); await read(page); }   // (a phone held sideways shows this person no flags)
             for (const [width, height] of windows) {
               const at = `${who}, ${width}x${height}, ${nation}`; await size(page, width, height);
               if (SHOTS) await page.screenshot({ path: `${SHOTS}/back-${width}x${height}-${who.slice(0, 3)}-${nation.slice(0, 4)}-${lang}.png` });
               const no = await page.evaluate(hidden, { words: `.nation${desk ? '-confirm' : 's'} > .dn-notice, ${SAID}`, keys: KEYS }); if (no.length) { out[at] = no; continue; }
               const keys = await middle(page, KEYS); if (!desk && width > height && keys.some(k => k[2] < 43.9)) out[`${at}: height`] = keys.map(k => k[2]);
-              for (const k of keys) await press(page, k);
-              const asked = await page.evaluate(() => globalThis.w4Asked); if (asked.join() !== 'reload,guest-anew') out[`${at}: pressed`] = asked;
+              for (const i of keys.keys()) await press(page, (await middle(page, KEYS))[i]);   // (where it stands at that moment)
+              const asked = await page.evaluate(() => globalThis.w4Asked); if (asked.join() !== 'reload,guest-anew') out[`${at}: pressed`] = { asked, stood: keys, stand: await middle(page, KEYS) };
               const lost = await page.evaluate(hidden, { words: `${SAID}, ${desk ? '.nation-confirm' : '.nc-guest'} p`, keys: '.nation-confirm button', to: 'center' }); if (lost.length) out[`${at}: out of reach`] = lost;   // (568 x 320: scrolled back to by as little as it takes, the first key stood right under the sheet's own handle)
             }
           }
@@ -241,7 +243,7 @@ for (const lang of ['ja', 'en']) {
     for (const from of ['', 'demo']) {
       const { ctx, page, errors } = await open(lang, [], { desk: true, from }), out = {};
       try {
-        if (!from) { await page.locator('.banner-pick[data-f="2"]').click(); await page.waitForTimeout(400); }
+        if (!from) { await page.locator('.banner-pick[data-f="2"]').click(); await read(page); }
         for (const [width, height] of [...LOW, ...DESK]) {
           const at = `${width}x${height}${from && `, from the ${from}`}`; await size(page, width, height);
           if (SHOTS) await page.screenshot({ path: `${SHOTS}/low-${width}x${height}-${from || 'straight'}-${lang}.png` });
