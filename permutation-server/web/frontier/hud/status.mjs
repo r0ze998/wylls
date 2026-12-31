@@ -66,10 +66,11 @@ const UNSENT = {
 /**
  * (2026-11-17) A notice of an order that was SENT and whose outcome is not known: local play's (`LocalActUnconfirmed`,
  * controller localActAsk / actOnce), or the ordinary path's answer of `tx.track` (fplay.mjs: `unknown` → `Unconfirmed`,
- * `unqueryable` → `TxUnqueryable`). A refusal before sending carries neither.
+ * `unqueryable` → `TxUnqueryable`). A refusal before sending carries neither. (launch-lane3, 2026-12-31: and an order of a player
+ * without a wallet that the gateway was given and never answered for, `SponsoredActNoAnswer`.)
  */
 export const unconfirmedNotice = n => !!n && !n.ok && !n.busy && !n.waiting
-  && (n.code === 'LocalActUnconfirmed' || ((n.code === 'Unconfirmed' || n.code === 'TxUnqueryable') && (n.state === 'unknown' || n.state === 'unqueryable')));
+  && (n.code === 'LocalActUnconfirmed' || n.code === 'SponsoredActNoAnswer' || ((n.code === 'Unconfirmed' || n.code === 'TxUnqueryable') && (n.state === 'unknown' || n.state === 'unqueryable')));
 
 /** The line for a refused action: what was not done (null for an action this table does not know). */
 export const unsentText = FS => UNSENT[FS?.lastAct?.name]?.(FS) ?? null;

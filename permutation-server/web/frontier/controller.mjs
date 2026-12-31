@@ -1160,6 +1160,8 @@ async function actOnce(name, { v, fields, signer, requester, label, after, onSen
     if (!r.ok && moved()) { code = r.code ?? null; quiet(); return { ...r, scopeChanged: true }; }
     // (launch-lane3: a refusal that says when to ask again says it in the turn's list and on the village's card too)
     if (!r.ok && order && waitNamed(r)) order = { ...order, why: failureText({ ...r, guest: FS.guest }) };
+    // (launch-lane3, 2026-12-31: without a wallet, given to the gateway and never answered: SENT and not known, so no refusal, here or in the turn's list. Its words say not to press the same order again at once: no "again" beside them)
+    if (r.code === 'SponsoredActNoAnswer') { code = r.code; unconfirmed = true; orderUnconfirmed(order, undefined, code); return setNotice({ busy: false, code, retry: false }); }
     if (!r.ok) { code = r.code ?? null; return failed(r); }
     // sent, and the chain says it failed or it expired: definitely not landed (an unknown outcome is neither)
     if (!t.ok && (t.state === 'failed' || t.state === 'expired')) onLost?.(t);
@@ -3563,7 +3565,7 @@ export async function confirmHome() {
       if (fv && !filed?.ok) noteVillageRefusal(filed);
       if (!mine()) return;
       // (launch-lane3, 2026-12-30: one that is out, or may be, and is not known yet: its notice says so. The card said beside it that it could not be sent)
-      const no = villageRefusal(filed), open = filed?.sent || /^(InFlight|(LocalAct)?Unconfirmed|TxUnqueryable|(Relay|Send)OutcomeUnknown|RelayMessageChanged|Duplicate|AlreadyProcessed)$/.test((filed ?? FS.notice)?.code);
+      const no = villageRefusal(filed), open = filed?.sent || /^(InFlight|(LocalAct)?Unconfirmed|SponsoredActNoAnswer|TxUnqueryable|(Relay|Send)OutcomeUnknown|RelayMessageChanged|Duplicate|AlreadyProcessed)$/.test((filed ?? FS.notice)?.code);
       if (await goOn(no)) { tries--; continue; }
       if (!filed?.ok) { await refresh(); if (mine() && !ticketShown() && (no || !open)) error(filed?.code ?? FS.notice?.code ?? 'PlaceFailed', no ? null : L`村の申し込みを送れませんでした。候補を更新してください。`, no); onceOnly(no); return; }
       // (fix-loop6, LP6-9: a rim ticket is settled by the world's runner at a turn's end; under load that took ~60 turns

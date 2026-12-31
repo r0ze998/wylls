@@ -31,6 +31,9 @@ test('the turn list: an unconfirmed order says it was sent and is not confirmed,
   // the other states are said as before
   assert.match(rows['t-a'].text, /訓練しました/); assert.equal(rows['t-a'].unconfirmed, undefined);
   assert.match(rows['t-r'].text, /訓練は送られていません/); assert.equal(rows['t-r'].refused, true);
+  // (launch-lane3, 2026-12-31: an order without a wallet that the gateway never answered for has no signature to show: its code's own words stand in the line, and no empty 「署名」)
+  const [none] = turnModel({ nowBell: 40, orders: [order({ id: 't-n', state: 'unconfirmed', sent: true, signature: undefined, code: 'SponsoredActNoAnswer' })] }, { now: 100 }).orders;
+  assert.deepEqual([none.refused, none.unconfirmed, none.why], [false, true, '']); assert.match(none.text, /^訓練 — 命令を送りましたが、返事がありませんでした。/); assert.doesNotMatch(none.text, /署名|undefined|訓練しました/);
 });
 
 test('the status toast: an unknown outcome is its own state, not a refusal and not "not sent"; retry as before', () => {
@@ -57,6 +60,9 @@ test('the status toast: an unknown outcome is its own state, not a refusal and n
   const local = { busy: false, text: () => '送信済みの線', code: 'LocalActUnconfirmed' };
   const st = statusOf({ notice: local, lastAct }, { canRetry: true });
   assert.deepEqual([st.state, st.text, st.what], ['unconfirmed', '送信済みの線', null]);
+  // (launch-lane3, 2026-12-31: without a wallet, given to the gateway and never answered: the same card. Its words say not to press the same order again at once, so the controller leaves "again" out — there only)
+  const lost = statusOf({ notice: { busy: false, code: 'SponsoredActNoAnswer', retry: false }, lastAct }, { canRetry: true }), card = String(renderStatus(lost));
+  assert.deepEqual([lost.state, lost.what, lost.retry], ['unconfirmed', null, false]); assert.match(card, /命令を送りましたが、返事がありませんでした。/); assert.doesNotMatch(card, /role="alert"|toast-kind|tx-refused|tx-what|notice-retry/);
   // a refusal is still a refusal: before sending (no state), or a failure the chain reported
   for (const n of [{ ok: false, code: 'NotOwner' }, { ok: false, code: 'TransactionFailed', state: 'failed' }, { ok: false, code: 'Unconfirmed' }]) {
     assert.equal(unconfirmedNotice(n), false, JSON.stringify(n));

@@ -294,7 +294,7 @@ test('every refusal the gateway makes of such an order before its send is "not s
 /**
  * The page of a player without a wallet, from the press to the last word: controller.mjs `act`, `actOnce` and `localActAsk` as they stand there, the page's own sender and book of orders, over a gateway of a few lines that
  * remembers what it was given, as the real one does. `net.line`, the answer to an order that has arrived: 'repeated' (the connection broke, and the browser posts the same bytes again by itself), 'broken' (the herald in front of
- * the gateway lost its line), or whole. `net.names`: whether the gateway names what it has already. `net.known`: whether the world has the order yet. No key: the "signature" is 64 zero bytes.
+ * the gateway lost its line), or whole. `net.refuse`: `[status, body]` of a refusal before the send. `net.names`: whether the gateway names what it has already. `net.known`: whether the world has the order yet. No key: the "signature" is 64 zero bytes.
  */
 function guestPage(net) {
   const piece = (from, to = '\n}\n') => { const a = CTL.indexOf(from), b = CTL.indexOf(to, a); assert.ok(a > 0 && b > a, from); return CTL.slice(a, b + to.length); };
@@ -303,7 +303,7 @@ function guestPage(net) {
     asked.push(what);
     if (what === 'context') return [200, { wallet: OWN, blockhash: { hash: addr(++block), last_valid_block_height: '300', context_slot: '90' }, fee_payer: PAYER }];
     if (what === 'status') return [200, { signature: body.signature, status: net.known ? 'confirmed' : 'pending' }];
-    const b = body.transaction_b64; if (got.has(b)) return [409, { error: 'x', code: 'LocalActMessageUsed', ...(net.names ? { detail: { signature: got.get(b) } } : {}) }];
+    if (net.refuse) return net.refuse; const b = body.transaction_b64; if (got.has(b)) return [409, { error: 'x', code: 'LocalActMessageUsed', ...(net.names ? { detail: { signature: got.get(b) } } : {}) }];
     got.set(b, encode(new Uint8Array(64).fill(got.size + 1))); return [200, { status: 'submitted', name: body.name, signature: got.get(b), sponsored: true }];
   };
   const fetch = async (url, init) => { const what = new URL(url).pathname.split('/').at(-1), body = JSON.parse(init.body); let a = gateway(what, body);
@@ -315,8 +315,9 @@ function guestPage(net) {
     recovery: {}, keyRenewal: { over: () => false }, keyWait: null, fwide: { wideRefusal: none }, io: { pinned: () => ({}) }, devnetPlay: { sponsoredActs: ['Harvest', 'Build', 'Train', 'Muster'] }, submitSponsoredAct, againTexts, waitNamed, failureText, readHome: none, saveHomePatch: none, DONE_TEXT: {}, fxAction: name => ({ name }), retryAfterCatchUp: () => false,
     fxEmit: (e, a) => { if (e.startsWith('action:')) fx.push(a.unknown ? `${e}, not known` : e); }, setNotice: n => { FS.notice = n; }, busy: text => { FS.notice = { busy: true, text }; }, done: text => { FS.notice = { ok: true, text }; }, failed: r => { FS.notice = { ok: false, ...r, guest: true, text: r.text ?? null }; return r; }, refresh: async () => {}, refreshSoon: none };
   const act = new Function(...Object.keys(names), `${piece('const OPEN_ANSWER = ', ';\n')}${piece('const localActUnconfirmedText = ', ';\n')}${['function orderAnswered(', 'function orderUnconfirmed(', 'async function localActAsk(', 'async function actOnce(', 'async function act(name, {'].map(f => piece(f)).join('')}return act;`)(...Object.values(names));
-  let n = 0; return { got, asked, fx, FS, press: (name, fields) => { asked.length = fx.length = 0; return act(name, { v: { holding: RIM }, fields, order: { id: `o${++n}`, kind: name.toLowerCase(), name, turn: 7, say: () => 'DONE' } }); },
-    told: () => String(renderStatus(statusOf({ ...FS, lastAct: { kind: 'act', name: 'train' } }, { canRetry: true }), { phone: false })).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() };
+  const card = (phone = false) => String(renderStatus(statusOf({ ...FS, lastAct: { kind: 'form', name: 'train' } }, { canRetry: true }), { phone }));
+  let n = 0; return { got, asked, fx, FS, press: (name, fields) => { asked.length = fx.length = 0; return act(name, { v: { holding: RIM }, fields, order: { id: `o${++n}`, kind: name.toLowerCase(), name, turn: 7, tile: { p: 2, q: 1, tile: 5 }, say: () => 'DONE' } }); }, card,
+    told: () => card().replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() };
 }
 
 test('the page of a player without a wallet: an order arrives and its answer is lost on the way. It is followed and told as what it is, and a press meanwhile asks about it: the village pays once. It was called failed, and the next press paid again', async () => {
@@ -332,6 +333,25 @@ test('the page of a player without a wallet: an order arrives and its answer is 
   // nobody can name it — an older gateway has it already, or the line behind the herald broke —: said as that, with the advice not to press at once; no refusal at the map
   for (const net of [{ line: 'repeated', names: false }, { line: 'broken' }]) { const p = guestPage(net); await p.press('Train', { unit: 0, n: 5 });
     assert.match(p.told(), /命令を送りましたが、返事がありませんでした。.*同じ命令をすぐに押し直さないでください。/, net.line); assert.doesNotMatch(p.told(), /不明なエラー/); assert.deepEqual([p.fx, p.got.size], [['action:busy', 'action:refused, not known'], 1], net.line); }
+});
+
+test('nobody can say what became of an order without a wallet: the card is the one of every order that is sent and not known yet — no "did not work", read politely, the pressed key does not shake its head — and no "again" stands under "do not press the same order again at once"; the turn\'s list and the village say sent, not "not sent". A refusal is told as ever', async () => {
+  const HOME = { p: 2, q: 1, tile: 5, tier: 0 }, seen = html => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  for (const [name, fields, was, called] of [['Harvest', {}, /収穫は送られていません/, '収穫'], ['Build', { item: 0 }, /建設は送られていません/, '建設'], ['Train', { unit: 0, n: 5 }, /訓練は送られていません/, '訓練'], ['Muster', { unit: 0, troops: 5, tile: 3 }, /編成は送られていません/, '編成']]) {
+    for (const net of [{ line: 'repeated', names: false }, { line: 'broken' }]) {
+      const p = guestPage(net); await p.press(name, fields); const say = `${name}, ${net.line}`;
+      for (const phone of [false, true]) { const card = ja(() => p.card(phone)); assert.match(card, /tx-unconfirmed/, say); assert.doesNotMatch(card, /role="alert"|toast-kind|tx-refused|tx-what|data-act="notice-retry"/, say); assert.match(card, /data-act="notice-close"/, say);
+        assert.equal(seen(card), '命令を送りましたが、返事がありませんでした。届いたかどうかは、村の様子で確かめてください。同じ命令をすぐに押し直さないでください。', say); assert.doesNotMatch(en(() => p.card(phone)), /That did not work|Try again|[ぁ-んァ-ン]/, `${say}, the other language at once`); }
+      assert.notEqual(p.FS.notice.ok, false, `${say}: app.mjs shakes the pressed key for \`ok: false\``);
+      const row = ja(() => turnModel(p.FS, { now: 1_000 }).orders); assert.equal(row.length, 1, say); assert.deepEqual([row[0].refused, row[0].unconfirmed, row[0].why], [false, true, ''], say); assert.doesNotMatch(row[0].text, was, say); assert.doesNotMatch(row[0].text, /署名/, `${say}: it has no name to show`);
+      assert.equal(row[0].text, `${called} — 命令を送りましたが、返事がありませんでした。届いたかどうかは、村の様子で確かめてください。同じ命令をすぐに押し直さないでください。`, say);
+      assert.match(seen(ja(() => String(renderVillageOrders(p.FS, HOME, 1_000)))), /：送信済みです。この命令の結果は、まだ確認できていません（送られていない、という意味ではありません）。もう一度命じると、二重になることがあります。/, say);
+    }
+    // refused before the send: the heading, an alert, "again", the list's "not sent", and the key shakes
+    const p = guestPage({ refuse: [409, { error: 'x', code: 'LocalActHolding' }] }); await p.press(name, fields); const card = ja(() => p.card());
+    assert.match(card, /role="alert"/); assert.match(card, /<span class="toast-kind">できませんでした<\/span>/); assert.match(card, /data-act="notice-retry"/, name); assert.equal(p.FS.notice.ok, false);
+    assert.match(ja(() => turnModel(p.FS, { now: 1_000 }).orders[0].text), was); assert.deepEqual([p.fx, p.got.size], [['action:busy', 'action:refused'], 0], name);
+  }
 });
 
 // ------------------------------------------------------------------ the first village
