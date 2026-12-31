@@ -90,8 +90,13 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 });
     for (let i = 0; i < 40 && await page.evaluate(() => !!document.getElementById('demo-cover')); i++) await sleep(250);
     for (let i = 0; i < 6 && phone && vw > vh && await page.locator('#demo-upright button').first().isVisible().catch(() => false); i++) { await page.locator('#demo-upright button').first().click({ timeout: 3_000 }).catch(() => {}); await sleep(400); }
-    // (the join is not what is judged: a DOM click — at 667x375 the bottom sheet covers the banner's centre, verify-pr460)
-    await page.locator('[data-act="pick-faction"]').nth(Number(opt.nation)).evaluate(e => e.click());
+    // (the join is not what is judged: a DOM click — at 667x375 the bottom sheet covers the banner's centre, verify-pr460.
+    //  The flag is found and pressed in ONE step in the page, as in smoke-recs-a11y.mjs: between Playwright's two the drawer was
+    //  written anew, the press fell on a flag that was no longer there, and "join-go" never came (once on GitHub, 2026-12-31).
+    //  No flag chosen 5 s later: once more, and the log says so. That ONE press is heard is judged in smoke-recs-a11y.mjs.)
+    const flag = () => page.waitForFunction(n => { const b = document.querySelectorAll('[data-act="pick-faction"]')[n]; b?.click(); return !!b; }, Number(opt.nation), { timeout: 30_000 });
+    await flag();
+    if (!await page.locator('[data-act="pick-faction"][aria-pressed="true"]').first().waitFor({ state: 'attached', timeout: 5_000 }).then(() => true, () => false)) { say(`  --   ${TAG}: no flag chosen 5 s after the press: pressed once more (not judged)`); await flag(); }
     await page.locator('[data-stable="join-go"]:not([disabled])').first().click({ timeout: 30_000 });
     for (let i = 0; i < 120; i++) { if (await page.evaluate(async () => (await globalThis.__wyllsDemo.world()).goal()?.posted != null)) break; await sleep(250); }
     await sleep(2500);
@@ -99,7 +104,8 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     for (let i = 0; i < 4 && await page.evaluate(() => document.getElementById('panel')?.dataset.drawer === 'open' || document.body.dataset.drawer === 'open'); i++) {
       await page.locator('[data-act="drawer-close"]').first().click({ timeout: 2_000 }).catch(() => {}); await sleep(600);
     }
-    if (await page.evaluate(() => document.getElementById('demo-goal')?.classList.contains('folded'))) { await page.locator('#demo-goal [data-dg="fold"]').evaluate(e => e.click()); await sleep(400); }
+    // (looked at and pressed in one step, for the cause told at the flag: the card, too, is written anew all the while)
+    if (await page.evaluate(() => { const card = document.getElementById('demo-goal'), folded = !!card?.classList.contains('folded'); if (folded) card.querySelector('[data-dg="fold"]').click(); return folded; })) await sleep(400);
     // (the focus off the fold button. Not by a press at the window's top edge, as before: the map lies there, the press
     //  chose a tile, and on a phone the sheet it opened folds the card, so no Tab reached a vote)
     await page.evaluate(() => { document.activeElement?.blur?.(); globalThis.__cardWrites = 0; new MutationObserver(() => { globalThis.__cardWrites++; }).observe(document.getElementById('demo-goal'), { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'disabled', 'aria-pressed', 'data-amount', 'data-load', 'hidden'] }); globalThis.__focusins = 0; document.addEventListener('focusin', () => { globalThis.__focusins++; }, true); });

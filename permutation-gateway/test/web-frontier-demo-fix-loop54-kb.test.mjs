@@ -266,3 +266,12 @@ test('fix-460: render patches only while the focus is on a card control — the 
   assert.match(body, /if \(\(next !== html \|\| force\) && wasIn && was !== card && cardMorph\(card, next, doc\)\) \{ html = next; force = false; \}\n    if \(next !== html \|\| force\) \{ card\.innerHTML = next; html = next; \}/);
   assert.equal(typeof cardMorph(null, ''), 'boolean');
 });
+
+// (2026-12-31) The browser half turned red by chance on GitHub: it found the flag in one step and pressed it in the next, and between the two the drawer was written anew (smoke-recs-a11y.mjs had had the same: web-frontier-recs-a11y.test.mjs). The card's "Show" was lost the same way on a slow page.
+test('the browser half presses the flag and the card\'s "Show" in the step that finds them; the flag once more only when no flag is chosen', () => {
+  const play = readFileSync(new URL('../demo/smoke-card-focus.mjs', import.meta.url), 'utf8');
+  assert.match(play, /const flag = \(\) => page\.waitForFunction\(n => \{ const b = document\.querySelectorAll\('\[data-act="pick-faction"\]'\)\[n\]; b\?\.click\(\); return !!b; \}, Number\(opt\.nation\), [^\n]*\n    await flag\(\);\n    if \(!await page\.locator\('\[data-act="pick-faction"\]\[aria-pressed="true"\]'\)[^\n]* await flag\(\); \}\n/);
+  assert.equal(play.split('flag();').length, 3, 'twice at the most');
+  assert.match(play, /if \(await page\.evaluate\(\(\) => \{ const card = document\.getElementById\('demo-goal'\), folded = !!card\?\.classList\.contains\('folded'\); if \(folded\) card\.querySelector\('\[data-dg="fold"\]'\)\.click\(\); return folded; \}\)\) await sleep\(400\);\n/);
+  assert.doesNotMatch(play, /\.evaluate\(\(?\w+\)? => \w+\.click\(\)\)|locator\('\[data-act="pick-faction"\]'\)[^\n]*\.(?:click|evaluate)\(/, 'not in two');
+});
