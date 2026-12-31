@@ -5535,8 +5535,11 @@ export const ACTIONS = {
   // (launch-lane7, 2026-12-30) somebody who used a key app of their own here and comes back without it asks for a newcomer's start (screens/join.mjs `backKeys`): the ordinary card of a visitor without an app.
   // Nothing is made or sent, and the app's name is kept: the page opened again says the same as before.
   // (2026-12-31: pressed twice in quick succession on a phone, the second press fell on "Start as <nation>", which now stood where this key had been: one person had two villages, and no key led back to the first.
-  //  The start takes no press for 0.7 s)
-  'guest-anew': () => { guestAnew = true; FS.appBefore = null; startFrom = performance.now() + 700; invalidate('panel'); },
+  //  The start takes no press for 0.7 s, nor do the flags (`FS.flagsWait`, screens/join.mjs): on a low phone it is they that come up there, and the second press chose another nation)
+  'guest-anew': () => {
+    guestAnew = true; FS.appBefore = null; startFrom = performance.now() + 700; FS.flagsWait = true; invalidate('panel');
+    setTimeout(() => { FS.flagsWait = false; invalidate('panel'); }, 700);
+  },
   // (p2-w4-guest-join-jp-audit, r0ze 2026-12-24 Q-P2F5-1 (a), Q-P1AO-6) START WITHOUT A KEY APP: this browser makes and
   // keeps the player's key (fbrowserkey.mjs), it becomes the page's connected key through the ordinary Wallet Standard
   // path, and the press goes on as the ordinary Start — the operator-paid Join and first village of this devnet world.

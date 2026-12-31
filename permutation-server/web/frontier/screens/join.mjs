@@ -202,7 +202,7 @@ export function renderNations(FS) {
     ${renderWorldLines(FS)}
     ${FS.prize && !FS.citizen ? renderJoinTerms(FS) : ''}
   </div>`;
-  return html`<section class="nations" aria-labelledby="join-faction">
+  return html`<section class="nations" aria-labelledby="join-faction"${raw(FS.flagsWait ? ' data-flags-wait' : '')}>
     <header class="nations-head"><h3 id="join-faction">${L`国を選ぶ`}</h3></header>
     ${keepNotes.above?.(guest) ?? ''}
     <ul class="banners" data-stable="join-banners">${banners}</ul>

@@ -237,7 +237,7 @@ test('an app that cannot be used from this page is said to be so once', () => {
   const pays = { ...base, devnetPlay: { sponsoredJoin: true, sponsoredVillage: true }, sponsor: { open: true, left: null, code: null }, joinDraft: { faction: 2 } }, line = why => /<p class="nc-early nc-guest-off">([^<]*)<\/p>/.exec(String(renderNations({ ...pays, walletList: [{ name: 'Keyring', why }, { name: 'Suiet', why }] })))[1];
   setLang('ja'); assert.equal(line(NOPAGE), 'Keyring・Suietは、このページからは使えません');
   setLang('en'); assert.equal(line(L`このページからは使えません`), 'Keyring, Suiet cannot be used from this page');
-  setLang('ja'); assert.match(web('wallet.mjs'), new RegExp(`return L\`${NOPAGE}\`;`), 'the reason, as web/wallet.mjs `unsupported` gives it'); assert.match(web('wallet.mjs'), /return L`このネットワーク（\$\{chain\}）に対応していません`;/);
+  setLang('ja'); assert.match(web('wallet.mjs'), new RegExp(`return \\(\\) => L\`${NOPAGE}\`;`), 'the reason, as web/wallet.mjs `unsupported` gives it'); assert.match(web('wallet.mjs'), /return \(\) => L`このネットワーク（\$\{chain\}）に対応していません`;/);
 });
 
 test('guestJoin: open (once wired) enables "Join <nation>"; a nation not the demo\'s, or none, changes the welcome; the cap says come back tomorrow', () => {

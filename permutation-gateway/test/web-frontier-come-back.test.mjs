@@ -10,7 +10,7 @@ import { encode } from '../client/src/base58.mjs';
 import * as C from '../../permutation-server/web/frontier/controller.mjs';
 import * as io from '../../permutation-server/web/frontier/fchainio.mjs';
 import * as wallet from '../../permutation-server/web/wallet.mjs';
-import { FS } from '../../permutation-server/web/frontier/fstate.mjs';
+import { FS, registerRenderers } from '../../permutation-server/web/frontier/fstate.mjs';
 import { seasonClock } from '../../permutation-server/web/frontier/clock.mjs';
 import { DEVNET_ACT_CONTEXT_PATH, DEVNET_ACT_INFO_SCHEMA, DEVNET_ACT_NAMES } from '../../permutation-server/web/frontier/flocalplay-act.mjs';
 import { BROWSER_KEY_NAME, SPONSOR_PATH, appBefore, nothingLeft } from '../../permutation-server/web/frontier/realworld.mjs';
@@ -43,7 +43,7 @@ before(() => {
     if (!gate.answers) await new Promise(r => { gate.waiting.push(r); }); return json(200, info());
   });
   was.now = Date.now; Date.now = () => (GENESIS + TURN * 600 + 300) * 1000;
-  was.later = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...a) => (ms >= 1_000 ? 0 : was.later(f, ms, ...a));   // (what the page does seconds later, its polls, is not part of this test)
+  was.later = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...a) => (ms >= 700 ? 0 : was.later(f, ms, ...a));   // (what the page does later by itself, its polls, is not part of this test)
   Object.assign(saved, FS); io.setRelay(`${ORIGIN}/gw`);
 });
 after(() => { Date.now = was.now; globalThis.setTimeout = was.later; delete was.now; delete was.later; for (const [k, d] of Object.entries(was)) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; } for (const k of Object.keys(FS)) if (!(k in saved)) delete FS[k]; Object.assign(FS, saved); setLang('ja'); });
@@ -62,7 +62,7 @@ async function open({ last = null, apps = [], from = null, pays = true, answers 
   const pin = io.setPin({ programId: PROGRAM, cluster: 'devnet', seasonId: Number(SEASON_ID) });
   Object.assign(FS, { mode: 'play', pin, record: { cluster: 'devnet', programId: PROGRAM, season: Number(SEASON_ID), seasonAddress: pin.addresses.season, rings: [0, 1, 2, 3, 4].map(d => ({ d, seed: 'ab'.repeat(32) })) }, season: SEASON, clock: seasonClock(SEASON),
     chain: { now: () => Date.now() / 1000, accelerated: false, behind: () => 0 }, beacon: { ok: false }, kernel: { call: () => ({ ok: false }) }, land: { stage: 'final' }, provinces: new Map(), overviews: new Map(), marches: [], book: [], orders: [], compose: null, notice: null, inFlight: 0,
-    conquest: { status: 'ready', keeps: new Map(), history: new Map(), standings: null, final: null, events: [] }, arrival: from, joinDraft: { faction: 2 }, sponsor: undefined, devnetPlay: undefined, guestWallet: false });
+    conquest: { status: 'ready', keeps: new Map(), history: new Map(), standings: null, final: null, events: [] }, arrival: from, joinDraft: { faction: 2 }, sponsor: undefined, devnetPlay: undefined, guestWallet: false, flagsWait: false });
   for (const app of apps) here.push(come(app));
   const started = C.startPlay({ herald, cfg: { dev: false, herald: ORIGIN } }); if (answers) await started; await settled();
 }
@@ -127,6 +127,21 @@ test('the language changed while the card stands: the reason why an app cannot b
   await open({ last: 'Keyring', apps: [other] }); assert.deepEqual(card().off, []); setLang('en'); assert.deepEqual([card().says[0], card().off], ['You used Keyring here before. It cannot be used from this page now.', []]);
 });
 
+// (2026-12-31: which of the kept apps can be used was asked anew at each look, and who comes back without theirs was read once, beside it: somebody with a village was asked for the key of their app, which was locked,
+// the app changed its network, and at the next look the card was a newcomer's: one press founded a second village)
+test('an app changes its network, or puts it right, while the card stands, and tells the page nothing: the card stays what it was, in the language of the page; the next time the page looks for apps, it says what is so then', async () => {
+  const PRESS = { says: null, keys: ['connect: Phantom'], off: [] }, sees = () => [card(), guestOf(FS).show];
+  const mine = phantom({ trusts: false }); await open({ last: 'Phantom', apps: [mine] }); assert.deepEqual(sees(), [PRESS, false], 'their app is there, and locked');
+  mine.chains = ['solana:mainnet']; assert.deepEqual(sees(), [PRESS, false], 'no newcomer\'s start'); delete mine.features['standard:connect']; assert.deepEqual(sees(), [PRESS, false]);
+  await C.ACTIONS.connect({ i: '0' }); assert.deepEqual([FS.notice.ok, FS.notice.code, FS.wallet ?? null, sees()], [false, 'WalletUnsupported', null, [PRESS, false]], 'the key pressed: refused, with the reason');
+  const other = keyApp('Solflare', { byte: 0x43, trusts: false }); await open({ last: 'Phantom', apps: [other] }); other.chains = ['solana:mainnet']; assert.deepEqual(sees(), [{ ...PRESS, keys: ['connect: Solflare'] }, false], 'another app than the one they used');
+  here.push(come(meta())); await settled(); assert.deepEqual(sees(), [{ says: GONE, keys: [RELOAD, ANEW], off: [NOTNET('Solflare・MetaMask')] }, false], 'one more app comes: the page looks again');
+  // the other way round
+  const wrong = phantom({ net: 'mainnet', trusts: false }); await open({ last: 'Phantom', apps: [wrong] }); wrong.chains = ['solana:devnet']; assert.deepEqual(sees(), [{ says: NET, keys: [RELOAD, ANEW], off: [] }, false], '"switch it, then reload" stays: nothing else is said under the small key');
+  const theirs = meta(); await open({ apps: [theirs] }); theirs.chains = ['solana:devnet']; assert.deepEqual(sees(), [{ says: null, keys: [START], off: [NOTNET('MetaMask')] }, true], 'a newcomer');
+  setLang('en'); assert.deepEqual(card().off, ['MetaMask cannot be used: This network (solana:devnet) not supported']);
+});
+
 test('"begin anew": the card of a visitor without an app, with the nation they chose; the name is kept, so that the page opened again says the same; their app comes all the same: its own key', async () => {
   await open({ last: 'Phantom' }); C.ACTIONS['guest-anew']();
   assert.deepEqual([card(), local.get('ps-wallet'), FS.joinDraft.faction], [{ says: null, keys: [START], off: [] }, 'Phantom', 2]);
@@ -144,6 +159,17 @@ test('"begin anew" pressed twice in quick succession: the second press falls on 
     C.ACTIONS['guest-anew'](); assert.deepEqual([card().keys, await press()], [['guest-join: 国を選んで始める (off)'], null], 'at once');
     at += 690; assert.equal(await press(), null, '0.69 s later'); at += 20; assert.equal(await press(), 'PickFaction', '0.71 s later');
   } finally { if (clock) Object.defineProperty(performance, 'now', clock); else delete performance.now; }
+});
+
+// (2026-12-31: on low phones held upright, 320x480 to 375x553, it is the flags that come up where the small key was: the second press chose another nation, and the next press on the start founded a village there)
+test('"begin anew" pressed twice in quick succession: the flags take no press for 0.7 s either; what the page chooses by itself is chosen', async () => {
+  const later = globalThis.setTimeout, waits = [], drawn = [], still = () => /^<section class="nations"[^>]* data-flags-wait>/.test(String(renderNations(FS)));   // (what that does to a press: devnetnotice.css, held in web-frontier-devnet-notice.test.mjs; with a finger: screens/w4-sideways.screen.mjs)
+  await open({ last: 'Phantom' }); globalThis.setTimeout = (f, ms, ...a) => (ms >= 100 && ms < 5_000 ? waits.push([ms, f]) : later(f, ms, ...a)); registerRenderers([['panel', () => { drawn.push(still()); }]]);
+  try {
+    assert.equal(still(), false); C.ACTIONS['guest-anew'](); assert.deepEqual([still(), waits.map(w => w[0])], [true, [700]]);
+    await C.ACTIONS['pick-faction']({ f: '3' }); assert.deepEqual([FS.joinDraft.faction, still()], [3, true], 'the page\'s own choice for who comes from the demo');
+    await settled(); assert.equal(drawn.at(-1), true); waits[0][1](); await settled(); assert.deepEqual([still(), drawn.at(-1)], [false, false], 'they take presses again, by themselves: the page is drawn anew');
+  } finally { globalThis.setTimeout = later; registerRenderers([['panel', () => {}]]); }
 });
 
 // (2026-12-31) The start itself makes a key, so these two parts of controller.mjs run here from their own lines, with stand-ins for the key, the page's reading of who it is, and the order's way to the relay; the name kept is
