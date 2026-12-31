@@ -696,7 +696,7 @@ function filesFor(ctx, commit) {
   if (!c.same.length && !c.other.length) return []; // (nothing is installed yet: `install`)
   for (const n of c.here) say('NOTE', 'units', `${n} stays installed, but ${short} does not have it: what it starts may be missing there (switch it off until a release has it again: systemctl disable --now ${n})`);
   for (const n of c.there.filter((x) => !WORLDS[ctx.o.world ?? 4].skipUnits.includes(x))) say('NOTE', 'units', `${short} has ${n}, which is not installed here: \`install\` from that release puts it there`);
-  if (c.other.some((x) => x.name === 'wylls-tunnel.service')) say('NOTE', 'units', 'wylls-tunnel.service changes too but is not restarted, it would cut the players off for a moment: systemctl restart wylls-tunnel.service when it suits');
+  if (c.other.some((x) => x.name === 'wylls-tunnel.service')) say('NOTE', 'units', 'wylls-tunnel.service changes too but is not restarted, it would cut the players off for a moment: systemctl try-restart wylls-tunnel.service when it suits (one that is switched off stays off: the door stays closed)');
   if (ctx.dry) for (const x of c.other) say('PLAN', 'units', `${x.name}: ${short}'s own (the old one → ${ETC}/backup/)`);
   return c.other;
 }

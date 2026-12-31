@@ -268,7 +268,7 @@ test('cut-over dry run: the shipped World 4 templates are GO; without the sponso
     assert.ok(go.findings.every(f => f.id === 'F-2') && go.findings.length <= 1, 'F-2 (no World 4 judges unit) until the templates ship one');
     assert.match(go.checks.find(c => c.id === 'parity.sponsor-budget-arithmetic').detail, /300000000 lamports = 30 full onboardings .* count cap 60 = 30 onboardings/);
     assert.match(go.checks.find(c => c.id === 'state.without-the-state-file-the-caps-reset').detail, /gives the same wallet a second free Join/);
-    assert.match(go.checks.find(c => c.id === 'config.start-order').detail, /^herald → keeper → world-goals → gateway → mcp-public → ai-supervisor → tunnel → status\.timer( → backup\.timer)?$/);
+    assert.match(go.checks.find(c => c.id === 'config.start-order').detail, /^herald → keeper → world-goals → gateway → mcp-public → ai-supervisor → status\.timer → backup\.timer → tunnel$/);
     assert.match(dryMarkdown(go), /^# World 4 VPS cut-over dry run \(zero VPS\) — GO/);
     assert.ok(go.notReal.some(x => /not permission to cut over/.test(x)));
     assert.deepEqual(fs.readdirSync(tmpRoot), [], 'the staging directories are removed');

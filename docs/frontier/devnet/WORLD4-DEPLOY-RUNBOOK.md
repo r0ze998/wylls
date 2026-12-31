@@ -330,9 +330,15 @@ minute before the start); the gateway at most 1 getMultipleAccounts per 15 s whi
 
 ## 10. World 4 stands still since 2026-12-21: the repair **[r0ze, 2026-12-26: repair it. The merge, the SOL, the stop and the start are asked one by one; nothing in this section has been run on the chain]**
 
+**After World 4 has moved to a server ([VPS runbook §11](PRODUCTION-VPS-RUNBOOK.md#11-first-cut-over-from-the-mac-when-r0ze-says-go)),
+nobody starts the loops of this section on the old machine again**: the file `MOVED-TO-SERVER` holds back only its restart jobs,
+not a loop that is started by hand, and a second keeper would spend from the same wallets. (Only the way back starts them again:
+the move's guide, ["If it goes wrong"](../../../scripts/devnet/production/bootstrap/README.md#if-it-goes-wrong).)
+
 > **要約（日本語、2026-12-26）**
 >
 > World 4 は 12 月 21 日からターンの決着が止まっています。2026-12-26 に r0ze が「直す」と決めました。新しいワールドは作りません。
+> **サーバーへ引っ越したあとは、元のマシンで、この章のプログラムを起動してはいけません。** 起動すると keeper が 2 つになり、同じ財布を取り合います。
 >
 > - **直し方**：直した keeper に入れかえて動かします。止まったターンを 1 つも飛ばさず、古い順に全部決着させます。特別な動かし方はありません。
 > - **時間**：試験用の模型では、1,049 ターン（12 月 28 日の朝に始める場合）を 8 時間で取り戻しました。自分の RPC を使うと 2 時間です。

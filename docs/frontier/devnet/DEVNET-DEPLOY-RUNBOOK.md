@@ -1120,7 +1120,9 @@ run's file with the profile's three wide rings; unknown keys are refused):
 
 (World 3: `season = 3`, `api = "127.0.0.1:41150"` on the live host, and `"territory"` appended to `roles` — the
 profile `devnet-new-world-profile.json` `services.keeperA.roles` has 17; the live file also carries
-`send_spare_lamports` / `reveal_floor` lines added 2026-11-29 — check with the operator for its exact content.)
+`send_spare_lamports` / `reveal_floor` lines added 2026-11-29 — check with the operator for its exact content. The keeper
+that runs there was built before 2026-12-25 and still needs them. A newer one does not: leave both out, as said below the
+file.)
 
 ```toml
 program = "<PROGRAM_ID>"
@@ -1168,13 +1170,19 @@ the node: `feed_shared_check_every`, default 16) and call `getTransaction` only 
 (`config.rs` `check_wide`); `expeditions` needs `beacon`, `gather` and `resolve`; `wide-resolve` needs `beacon`;
 `provinces_reach` (at most 8, `PROVINCES_REACH_MAX`; 3 is the preset's `outpost_range`) and `wide_rings` (at most 8) need `rings`. Unknown keys are refused.
 
-`delay_floor` (lamports) sets the delay pool's band: a delay payer is drawn only at or above the floor (when none is,
-the draw is over all of them), payer care tops a payer below it up to 1.5 × the floor and sweeps one above 2 × the floor
-back down to 1.5 × (`frontier-node/crates/fclient/src/payers.rs` `Pool::draw`, `plan_care`; `keeper/src/pools.rs`).
-At 0.05 SOL the first care pass moves about 2.4 SOL (32 × 0.075) into the delay pool and about 1.8 SOL (150 × 1.5 × F_r,
-F_r ≈ 0.008 SOL at `r99_reveals = 150` and 5,080 lamports/byte) into the reveal pool; §4b's "delay 32 × up to 0.1" assumes
-this line. Left out, the default 0.5 SOL floor asks 24 SOL of the funders (32 × 0.75) and a 12-SOL funding leaves 19
-delay payers empty (devnet-s2-readiness RISK-1).
+`delay_floor` (lamports) sets the delay pool's band: a delay payer is drawn at or above the floor first (when none is,
+the draw is over all of them; one that cannot pay for the write at hand gives way to one that can), payer care tops a payer
+below it up to 1.5 × the floor and sweeps one above 2 × the floor back down to 1.5 ×
+(`frontier-node/crates/fclient/src/payers.rs` `Pool::draw`, `plan_care`; `keeper/src/pools.rs`). At 0.05 SOL payer care
+moves about 2.4 SOL (32 × 0.075) into the delay pool and about 1.2 SOL into the reveal pool: 150 × 1.5 × F_r, with
+F_r ≈ 0.0055 SOL at `r99_reveals = 150`, wide land and devnet's 2,575 lamports/byte (2026-12; at 5,080 it is ≈ 0.0106,
+about 2.4 SOL together). It fills both pools side by side, first the one that has the smaller share of its payers filled.
+§4b's "delay 32 × up to 0.1" assumes this line. Left out, the default 0.5 SOL floor asks 24 SOL of the funders
+(32 × 0.75), and a 12-SOL funding leaves more than half of the delay payers empty (devnet-s2-readiness RISK-1).
+
+**`reveal_floor` and `send_spare_lamports` do not belong in the file.** The keeper works out for each write what the
+paying wallet has to keep back; the two lines only hold SOL in wallets where no write can spend it. What each wallet needs,
+with the numbers: [WORLD4-DEPLOY-RUNBOOK.md §6b](WORLD4-DEPLOY-RUNBOOK.md#6b-what-the-keepers-wallets-need-keeper-reserve).
 
 Notes on what is **not** tested as written:
 
