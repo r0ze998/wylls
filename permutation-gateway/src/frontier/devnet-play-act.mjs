@@ -254,7 +254,7 @@ const OLD_BLOCKS = 400;
 const LATE_PROOF_MS = 10_000;
 /** How long an order on a blockhash not handed out here is held back for what `lifeOf` needs, at most. */
 const LIFE_WAIT_MS = 2_000;
-/** A node that answers here is fewer blocks than this behind the others (one that is 128 slots behind no longer calls itself healthy). */
+/** A node that answers here is fewer blocks than this behind the others, where no read shows how many (one that is 128 slots behind no longer calls itself healthy). */
 const BEHIND_BLOCKS = 400;
 /** How long a display read that has a kept good answer waits for a newer one. */
 export const DEVNET_DISPLAY_WAIT_MS = 2_500;
@@ -439,9 +439,10 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
    * For a blockhash not handed out here (this gateway was started while the order was being signed): those of a NEWER one, read
    * before the order leaves. The order is good for no longer than that one, so the proof comes a little later, never too soon. It is
    * newer for sure when its node is as far as one that knows the order's own. When not, that node may be behind and call an older one
-   * the latest: then the order may land up to `spare` blocks after its end, and `lastValid` says so. When it cannot be read in time:
-   * nothing, and the order leaves all the same. (Asked once the order has its place to send, not before: one that is told to come back
-   * costs the RPC no more than it did.)
+   * the latest: then the order may land up to `spare` blocks after its end, and `lastValid` says so. So many are they as that node is
+   * slots behind the other (the order's own is of no later slot than one at which it is known, and a slot has one block at most), or
+   * BEHIND_BLOCKS when nobody says that it is known. When the newer one cannot be read in time: nothing, and the order leaves all the
+   * same. (Asked once the order has its place to send, not before: one that is told to come back costs the RPC no more than it did.)
    */
   const lifeOf = async hash => {
     if (handed.has(hash)) return { ...handed.get(hash) };
@@ -449,7 +450,8 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
     const newer = async () => {
       const known = await ask('isBlockhashValid', [hash, { commitment: 'confirmed' }], wait).then(r => r.result, () => null);
       const { lastValid, slot } = await latestBlockhash(wait, lifeShare), from = known?.value === true ? known.context?.slot : null;
-      return Number.isSafeInteger(from) && slot >= from ? { lastValid, slot } : { lastValid: lastValid + BEHIND_BLOCKS, slot, spare: BEHIND_BLOCKS };
+      const spare = Number.isSafeInteger(from) ? Math.max(0, from - slot) : BEHIND_BLOCKS;
+      return { lastValid: lastValid + spare, slot, ...(spare ? { spare } : {}) };
     };
     let timer; const late = new Promise(r => { timer = setTimeout(r, LIFE_WAIT_MS, {}); });
     return Promise.race([newer().catch(() => ({})), late]).finally(() => clearTimeout(timer));

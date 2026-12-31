@@ -347,7 +347,7 @@ async function sentAndLost(kind, { between = null } = {}) {
 }
 const KNOWS = 'isBlockhashValid', STATUS = 'getSignatureStatuses', FINAL = 'getLatestBlockhash', BLOCK = 'getBlock', LIST = 'getBlocksWithLimit', LATE_READS = [STATUS, FINAL, BLOCK, LIST, BLOCK, STATUS];
 /** What the nodes say when it can never land any more; `n`: the blockhash the proof stands on is of so many blocks later; `spare`: and it may land so many after that one's end. */
-const gone = (n = 0) => ({ sig: [[273 + n, null]], final: [241 + n, 301 + n] }), goneLongAgo = (n = 0, spare = 0) => ({ good: 150 + spare, sig: [[9_000, null], [9_000, null, { ...LATE, slot: 90 + n }, { ...AFTER, slot: 241 + n + spare }]], final: [8_960, 701 + n + spare] }), GONE = gone(), GONE_LONG_AGO = goneLongAgo();
+const gone = (n = 0, spare = 0) => ({ sig: [[273 + n + spare, null]], final: [241 + n + spare, 301 + n + spare] }), goneLongAgo = (n = 0, spare = 0) => ({ good: 150 + spare, sig: [[9_000, null], [9_000, null, { ...LATE, slot: 90 + n }, { ...AFTER, slot: 241 + n + spare }]], final: [8_960, 701 + n + spare] }), GONE = gone(), GONE_LONG_AGO = goneLongAgo();
 
 test('an order that never reached the chain: `expired` once it can never land any more, never before; also from the next gateway, over the saved file', async () => {
   for (const kind of KINDS) for (const again of [false, true]) {
@@ -464,22 +464,27 @@ test('an order that never reached the chain, whose gateway was started again whi
 });
 
 const NO = [() => { throw new Error('429'); }, () => { throw Object.assign(new Error('busy'), { code: 'RpcBusy', retryInMs: 2_000 }); }, () => ({ error: { code: -32601, message: 'Method not found' } }), () => null, () => ({ result: null }), () => ({ result: 0 }), () => ({ result: {} })];
-test('an order over a restart: a node may be behind and call an older blockhash than the order\'s own the latest; unless it is seen to be newer, the order counts as good for 400 blocks more', async () => {
+test('an order over a restart: a node may be behind and call an older blockhash than the order\'s own the latest; the order counts as good for as many blocks more as that node is slots behind, and for 400 when nobody can say', async () => {
   const known = (slot, value) => ({ knows: () => ({ result: { context: { slot }, value } }) });
-  for (const kind of KINDS) for (const [between, slot, newer, reads = [KNOWS, FINAL]] of [
-    [{ latest: [[99, 309]] }, 99, true],
-    [{ latest: [[95, 305], [100, 310]], context: true }, 100, true, [FINAL, KNOWS, FINAL]],   // (not the one that is kept for the players who ask for a context)
-    [{ latest: [[98, 308]] }, 98, false],
-    [{ knows: [99, false] }, 100, false],   // (it has run out, or that node is behind)
-    ...[known(99, 'true'), known(99, null), known(null, true), known('99', true), known(undefined, true), { knows: () => ({ result: { value: true } }) }, ...NO.map(knows => ({ knows }))].map(odd => [odd, 100, false]),
+  for (const kind of KINDS) for (const [between, slot, spare, reads = [KNOWS, FINAL]] of [
+    [{ latest: [[99, 309]] }, 99, 0],
+    [{ latest: [[95, 305], [100, 310]], context: true }, 100, 0, [FINAL, KNOWS, FINAL]],   // (not the one that is kept for the players who ask for a context)
+    [{ knows: [90, true], latest: [[79, 289]] }, 79, 11],   // (just what it needs: its own blockhash is of slot 90, and good up to block 300)
+    [{ latest: [[98, 308]] }, 98, 1], [{ knows: [217, true] }, 100, 117], [{ knows: [218, true] }, 100, 118], [{ knows: [1_100, true] }, 100, 1_000],
+    [{ knows: [99, false] }, 100, 400],   // (it has run out, or that node is behind)
+    ...[known(99, 'true'), known(99, null), known(null, true), known('99', true), known(undefined, true), { knows: () => ({ result: { value: true } }) }, ...NO.map(knows => ({ knows }))].map(odd => [odd, 100, 400]),
   ]) {
-    const h = await sentAndLost(kind, { between }), n = slot - 90, name = `${kind}: ${JSON.stringify(between)} ${between.knows ?? ''}`, spare = newer ? {} : { spare: 400 }, is = async (say, want, asks, flow) => { assert.deepEqual([(await h.ask(say, flow)).status, h.reads()], [want, asks], `${name}: ${JSON.stringify(say)}`); };
-    assert.deepEqual([h.kept(), h.before.map(b => b[0])], [{ slot, lastValid: slot + (newer ? 210 : 610), ...spare }, reads], name);
-    if (newer) { await is(gone(n), 'expired', [STATUS, FINAL]); continue; }
-    const last = goneLongAgo(n, 400), landed = { ...LANDED, slot: slot + 550 };
-    await is(gone(n), 'pending', [STATUS]); await is({ ...last, sig: [[slot + 549, null]] }, 'pending', [STATUS]);
-    await is({ ...last, sig: [[slot + 583, null]], final: [slot + 551, slot + 611] }, 'pending', [STATUS, FINAL]);   // (its 400 blocks more are over, but by now a node may have forgotten what landed early: that it does not know the order is no proof)
-    await is(goneLongAgo(n), 'pending', [STATUS, FINAL]); await is({ ...last, final: [8_960, 1_100 + n] }, 'pending', [STATUS, FINAL]);
+    const h = await sentAndLost(kind, { between }), n = slot - 90, name = `${kind}: ${JSON.stringify(between)} ${between.knows ?? ''}`, is = async (say, want, asks, flow) => { assert.deepEqual([(await h.ask(say, flow)).status, h.reads()], [want, asks], `${name}: ${JSON.stringify(say)}`); };
+    assert.deepEqual([h.kept(), h.before.map(b => b[0])], [{ slot, lastValid: slot + 210 + spare, ...(spare ? { spare } : {}) }, reads], name);
+    const end = slot + 150 + spare, landed = { ...LANDED, slot: end }, over = gone(n, spare), last = goneLongAgo(n, spare);   // (`end`: the last slot it could be in)
+    await is({ ...over, sig: [[end - 1, null]] }, 'pending', [STATUS]);
+    if (spare <= 117) {   // (so many blocks more, and the proof still comes within the 300 slots that every node remembers)
+      await is({ ...over, final: [end, end + 60] }, 'pending', [STATUS, FINAL]); await is({ ...over, sig: [[end + 32, null]] }, 'pending', [STATUS, FINAL]);
+      await is({ ...over, sig: [[end + 33, landed]] }, 'confirmed', [STATUS]); await is(over, 'expired', [STATUS, FINAL], h.next()); await is(over, 'expired', [STATUS]);
+      continue;
+    }
+    await is(over, 'pending', [STATUS, FINAL]);   // (its blocks more are over, but by now a node may have forgotten what landed early: that it does not know the order is no proof)
+    await is(goneLongAgo(n), 'pending', [STATUS, FINAL]); await is({ ...last, final: [8_960, 700 + n + spare] }, 'pending', [STATUS, FINAL]);
     await is({ ...last, sig: [[9_000, landed]] }, 'confirmed', [STATUS]); await is({ ...last, sig: [[9_000, null], [9_000, landed, ...last.sig[1].slice(2)]] }, 'confirmed', LATE_READS);
     await is({ ...last, not: 'z1' }, 'pending', [STATUS, STATUS]);   // (the blocks it has to know are read once; and by the first gateway only: the next one reads them itself)
     await is(last, 'expired', LATE_READS, h.next()); await is(last, 'expired', [STATUS, STATUS]);

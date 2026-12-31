@@ -404,10 +404,12 @@ blockhash was handed out (45 seconds at 0.24 s a slot), and the player can order
 it of a march by the same proof. Until that is proven they say `pending`;
 the proof is one answer of the RPC that does not know the order although it would have to (`devnet-play-act.mjs` `wordOf`). If the
 gateway was started again while the wallet's window was open, the order's blockhash is not one that this run handed out. Then it
-reads a newer one as it sends the order (two reads), and the 185 slots count from there; when these do not show that it is newer (the
-order's own has run out, or a node that answers is behind), the order counts as good for 400 blocks more, and the proof comes from
-about 1,000 slots on (4 minutes). The order stays `pending` when the newer one cannot be read within 2 seconds (it leaves all the
-same), and when a version before this sent it. Only a march has an older, weaker rule for these two cases: `expired` once
+reads a newer one as it sends the order (two reads), and the 185 slots count from there. The first read says at which slot a node
+knew the order's own blockhash. When the node of the second is not that far, the order counts as good for as many blocks more as it
+is slots behind: the proof comes no later for up to about 110 of them, and from about 600 slots on (2.5 minutes) for more. When the
+first read does not say it (it failed, that node is behind, or the blockhash has run out), the order counts as good for 400 blocks
+more, and the proof comes from about 1,000 slots on (4 minutes). The order stays `pending` when the newer one cannot be read within 2
+seconds (it leaves all the same), and when a version before this sent it. Only a march has an older, weaker rule for these two cases: `expired` once
 `isBlockhashValid` says that its own blockhash has run out and the RPC does not know the march.
 An order nobody asked about in its first 300 slots is proven from about 600 slots on (2.5 minutes), and needs
 an `--rpc` that serves `getBlock` and `getBlocksWithLimit` and keeps its whole history; without that it stays `pending` too.
@@ -422,14 +424,14 @@ one is refused, the orders of the others go on.
   network changes: a number that is too high only leaves lost orders `pending`.
 - What an RPC node knows of the orders is less than 32 slots behind the slot its answer names.
 - It has not forgotten what landed in its last 300 blocks, also when it has just started again.
-- Its history has no hole that lies within the 150 blocks in which a late order could be (550 for an order that counts as good for
-  400 blocks more).
+- Its history has no hole that lies within the 150 blocks in which a late order could be (as many more as the order counts as good
+  for: 550 with those 400).
 - It is not cut off with a minority of the network for more than 32 slots.
 - A block that it calls `confirmed` is never dropped: the blockhashes are read from such blocks.
 - The slots it names with a blockhash are right: with `getLatestBlockhash` that of the blockhash's own block, with a `true` of
   `isBlockhashValid` that one or a later one.
-- For an order sent just after a restart: the node that gave the newer blockhash (the second of the two reads, whatever the first
-  one said) was less than 400 blocks behind the others.
+- For an order sent just after a restart, when the first of the two reads did not say that a node knew its blockhash: the node of the
+  second one was less than 400 blocks behind the others.
 
 **Before the gateway moves to another `--rpc`, check that one once, by reading only.** Ask `getSignatureStatuses` as the gateway
 does, with `searchTransactionHistory`, for transactions of final blocks 32 to 300 slots old, an hour old and 22 hours old; some
