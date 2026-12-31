@@ -224,11 +224,17 @@ export const guestOf = FS => guestEntry({ arrival: FS.arrival ?? null, mode: FS.
  * village is waiting either; the line under that key says what becomes of one that there may be. The other apps that cannot be used are named last, as to a newcomer, and theirs too where the reason is neither of the
  * two said above.
  * (Only the live devnet page has this card: its layout is in devnetnotice.css and its English in lang/en-frontier-live.mjs, which the walletless demo does not load.)
- * (2026-12-31) From the demo the same card stands while an app can be used (`any`): its first key is "choose your key", with all of them in its place once it is pressed; `why` null: theirs is among them, and the card asks for it.
+ * (2026-12-31) From the demo the same card stands while an app can be used (`any`): its first key is "choose your key", with all of them in its place once it is pressed; `why` null: theirs is among them. The card says first, as in the other states, that they used it here before, and then asks for it.
  */
-const backSays = ({ name, why, how }) => html`<span class="nc-hint">${icon('seal')}</span><div class="nc-text" role="status">
-  <strong class="nc-name">${why === null ? L`始めるには、先に自分の鍵を選びます。` : why === 'gone' ? L`前に使っていた ${name} が、いまは見つかりません。` : why === 'net' ? L`前に使っていた ${name} が、いまは devnet になっていません。` : L`前に使っていた ${name} が、いまはこのページから使えません。`}</strong>
-  ${why === null ? '' : html`<span class="nc-pitch">${why === 'net' ? L`devnet に切り替えてから、ページを読み込み直してください。` : L`${name} を開いてから、ページを読み込み直してください。`}</span>`}${how ? html`<span class="nc-title">${how()}</span>` : ''}</div>`;
+const backSays = ({ name, why, how }) => {
+  const was = why === null ? L`前に ${name} を使っていました。` : why === 'gone' ? L`前に使っていた ${name} が、いまは見つかりません。` : why === 'net' ? L`前に使っていた ${name} が、いまは devnet になっていません。` : L`前に使っていた ${name} が、いまはこのページから使えません。`;
+  const now = why === null ? L`始めるには、先に自分の鍵を選びます。` : why === 'net' ? L`devnet に切り替えてから、ページを読み込み直してください。` : L`${name} を開いてから、ページを読み込み直してください。`;
+  // (their app can be used and has a very long name: only what to do. From 44 letters without a space on, the first line took the second key 21 px down and more in a small window on a computer, under the note; up to 40 it moves nothing there. A wide letter counts as two)
+  const only = why === null && name.replace(/[^ -~]/g, 'xx').length > 40;
+  return html`<span class="nc-hint">${icon('seal')}</span><div class="nc-text" role="status">
+  <strong class="nc-name">${only ? now : was}</strong>
+  ${only ? '' : html`<span class="nc-pitch">${now}</span>`}${how ? html`<span class="nc-title">${how()}</span>` : ''}</div>`;
+};
 const backKeys = (FS, { name, why, any }) => {
   // (2026-12-31: while nobody can begin without an app — the day's places are used up — it is said here too, right under "begin anew": it stood only on the card that comes after that key)
   const g = guestOf({ ...FS, appBefore: null }), shut = !g.open && !g.asking;

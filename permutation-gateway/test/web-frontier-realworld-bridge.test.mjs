@@ -233,14 +233,14 @@ test('their card: which app it is and what to do, "Reload" first and "Begin anew
   setLang('ja');
 });
 // (2026-12-31) By the demo's link, while an app can be used: they read "Welcome from the demo" and one press gave them a second village; their own app stood unnamed behind a small key. (From the page's start on: web-frontier-come-back.test.mjs.)
-test('the same person by the demo\'s link while an app can be used: their card, in words that were there already: "choose your key" first, all the apps in its place once it is pressed, "begin anew" under it, and no start', () => {
+test('the same person by the demo\'s link while an app can be used: their card: that they used it here before, "choose your key" first, all the apps in its place once it is pressed, "begin anew" under it, and no start', () => {
   const app = '<i>Phantom', kept = '&lt;i&gt;Phantom', mine = { name: app, why: null }, sol = { name: 'Solflare', why: null }, off = { name: app, why: NET }, mm = { name: 'MetaMask', why: NET };
   const pays = { ...base, devnetPlay: { sponsoredJoin: true, sponsoredVillage: true }, sponsor: { open: true, left: null, code: null }, joinDraft: { faction: 2 } }, draw = o => String(renderNations({ ...pays, ...o }));
   const text = s => s.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim(), card = page => page.slice(page.indexOf('<div class="nation-confirm')), says = page => [.../<div class="nc-text" role="status">([\s\S]*?)<\/div>/.exec(page)[1].matchAll(/<(strong|span)[^>]*>([\s\S]*?)<\/\1>/g)].map(m => text(m[2]));
   const keys = page => [...card(page).matchAll(/<button type="button" class="([^"]*)" data-act="([^"]*)"([^>]*)>([\s\S]*?)<\/button>/g)].filter(m => /^(?:reload|guest-|connect)/.test(m[2])).map(m => `${m[1]}|${m[2]}|${text(m[4])}${/disabled/.test(m[3]) ? '|off' : ''}`);
   for (const l of ['ja', 'en']) {
     setLang(l); const en = l === 'en', arrival = { from: 'demo', nation: 2, lang: l }, ANEW = `btn small nc-guest-alt|guest-anew|${en ? `Begin anew without ${kept}` : `${kept} を使わずに新しく始める`}`, CHOOSE = `btn primary nc-btn|guest-keys|${en ? 'Choose your key' : '自分の鍵を選ぶ'}`;
-    const ASK = [en ? 'To begin, choose your key first.' : '始めるには、先に自分の鍵を選びます。'], GONE = en ? [`You used ${kept} here before. It is not found now.`, `Open ${kept}, then reload the page.`] : [`前に使っていた ${kept} が、いまは見つかりません。`, `${kept} を開いてから、ページを読み込み直してください。`];
+    const ASK = en ? [`You used ${kept} here before.`, 'To begin, choose your key first.'] : [`前に ${kept} を使っていました。`, '始めるには、先に自分の鍵を選びます。'], GONE = en ? [`You used ${kept} here before. It is not found now.`, `Open ${kept}, then reload the page.`] : [`前に使っていた ${kept} が、いまは見つかりません。`, `${kept} を開いてから、ページを読み込み直してください。`];
     for (const [why, walletList, words, list] of [[null, [mm, mine], ASK, ['0|MetaMask|off', `1|${kept}`]], ['gone', [sol], GONE, ['0|Solflare']], ['net', [off, sol], null, [`0|${kept}|off`, '1|Solflare']]]) {
       const o = { walletList, arrival, appBefore: { name: app, why, any: true } }, page = draw(o), asked = draw({ ...o, guestWallet: true }), at = `${l} ${why}`;
       if (words) assert.deepEqual(says(page), words, at); assert.deepEqual(says(asked), says(page), at); assert.deepEqual(keys(page), [CHOOSE, ANEW], at); assert.doesNotMatch(page + asked, /guest-join|nc-guest-hi|nc-guest-off|join-go/, at); assert.match(page, /id="nc-anew"/);
@@ -250,6 +250,10 @@ test('the same person by the demo\'s link while an app can be used: their card, 
       const wait = draw({ ...o, devnetPlay: undefined, devnetPlayPending: true, sponsor: undefined }); assert.deepEqual(keys(wait), [CHOOSE], at); assert.match(card(wait), en ? /Preparing to join…/ : /参加の準備をしています…/);
       assert.match(draw({ ...o, appBefore: null }), /nc-guest-hi[\s\S]*data-act="guest-join" >/, at); assert.equal(draw({ ...o, sponsor: { open: false, left: 0, code: 'SponsorCapReached' } }).includes('id="nc-shut"'), true, at);
     }
+    // a name that leaves no room for both lines in a small window on a computer (measured there: from 44 letters without a space on): only the asking, where the other states, which have to say what became of the app, still say all
+    const named = (name, why, walletList) => says(draw({ walletList, arrival, appBefore: { name, why, any: true } })), told = name => [en ? `You used ${name} here before.` : `前に ${name} を使っていました。`, ASK[1]];
+    for (const name of ['MetaMask Flask Developer Preview', 'W'.repeat(40), 'あ'.repeat(20)]) assert.deepEqual(named(name, null, [{ name, why: null }]), told(name), name);
+    for (const name of ['W'.repeat(41), 'あ'.repeat(21), `${'W'.repeat(39)}あ`]) { assert.deepEqual(named(name, null, [{ name, why: null }]), [ASK[1]], name); assert.deepEqual([named(name, 'gone', [sol]).length, named(name, 'gone', [sol])[0].includes(name)], [2, true], name); }
   }
   setLang('ja');
 });

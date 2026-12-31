@@ -170,7 +170,7 @@ for (const lang of ['ja', 'en']) {
     const middle = (page, sel) => page.evaluate(sel => [...document.querySelectorAll(sel)].map(b => { const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.height]; }), sel);
     const KEYS = '.nc-guest[data-guest-entry="back"] > button', SAID = '.nc-what [role="status"] > :is(strong, span)', OTHER = [['Phantom', 'mainnet'], 'Solflare'];
     test(`${lang}: ${where}, who used a key app here before and comes back while it cannot be used, or by the demo's link: what to do and both keys are in sight when the card opens, and a press reaches them; the start only once they ask for it`, async () => {
-      for (const [who, apps, lines, o = { net: 'mainnet' }] of [['on another network', ['Phantom'], 3], ['not there', ['MetaMask'], 2], ['demo, there', ['Phantom'], 1, { from: 'demo' }], ['demo, on another network, another can be used', OTHER, 3, { from: 'demo' }]]) {
+      for (const [who, apps, lines, o = { net: 'mainnet' }] of [['on another network', ['Phantom'], 3], ['not there', ['MetaMask'], 2], ['demo, there', ['Phantom'], 2, { from: 'demo' }], ['demo, on another network, another can be used', OTHER, 3, { from: 'demo' }]]) {
         const { ctx, page, errors } = await open(lang, apps, { ...o, desk, last: 'Phantom' }), first = o.from ? 'guest-keys' : 'reload', out = {};
         try {
           for (const nation of o.from ? ['chosen'] : ['none yet', 'chosen']) {   // (by the demo's link it is chosen already)
@@ -185,7 +185,7 @@ for (const lang of ['ja', 'en']) {
               const lost = await page.evaluate(hidden, { words: `${SAID}, ${desk ? '.nation-confirm' : '.nc-guest'} p`, keys: '.nation-confirm button', to: 'center' }); if (lost.length) out[`${at}: out of reach`] = lost;   // (568 x 320: scrolled back to by as little as it takes, the first key stood right under the sheet's own handle)
             }
           }
-          const said = [...await page.locator(SAID).allTextContents(), ...lines === 1 ? await page.locator(KEYS).allTextContents() : []]; if (said.length !== (lines === 1 ? 3 : lines) || !said.at(lines === 1 ? 2 : 0).includes('Phantom')) out['said of the app'] = said;   // (their own app is there: only the second key names it)
+          const said = await page.locator(SAID).allTextContents(); if (said.length !== lines || !said[0].includes('Phantom')) out['said of the app'] = said;
           const start = await page.locator('.nation-confirm :is([data-act="guest-join"], [data-act="connect"])').count(); if (start) out['a start, or a key that leads nowhere'] = start;
           await size(page, ...(desk ? [1366, 657] : [844, 390])); await page.evaluate(() => { globalThis.w4Let = 'guest-anew'; }); await press(page, (await middle(page, KEYS))[1]); await page.waitForTimeout(800);   // (neither the flags nor the start take a press for 0.7 s after it)
           const then = await page.evaluate(hidden, { words: '.banner-pick .bn-name', keys: '[data-act="guest-join"]' }); if (then.length || await page.locator(KEYS).count()) out['after "Begin anew"'] = then;

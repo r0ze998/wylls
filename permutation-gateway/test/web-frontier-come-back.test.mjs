@@ -117,7 +117,7 @@ test('their app comes later: its own key at once, whether the gateway has answer
 
 // (2026-12-31) By the demo's link, while an app could be used, they were offered the start: at once, or as soon as one said that it was there. Pressed once, it founded a second village.
 test('by the demo\'s link, while their app is there and locked, or another can be used, or one comes later: never the start; "choose your key", then all the apps, and "begin anew", with the nation of the demo', async () => {
-  const from = { from: 'demo', nation: 2, lang: 'ja' }, ASK = ['始めるには、先に自分の鍵を選びます。'], CHOOSE = 'guest-keys: 自分の鍵を選ぶ', OTHER = 'guest-wallet: 代わりに自分の鍵で参加する', mine = () => phantom({ trusts: false }), sol = () => keyApp('Solflare', { byte: 0x43, trusts: false }), sees = () => [card(), guestOf(FS).show, FS.joinDraft.faction, local.get('ps-wallet') ?? null];
+  const from = { from: 'demo', nation: 2, lang: 'ja' }, ASK = ['前に Phantom を使っていました。', '始めるには、先に自分の鍵を選びます。'], CHOOSE = 'guest-keys: 自分の鍵を選ぶ', OTHER = 'guest-wallet: 代わりに自分の鍵で参加する', mine = () => phantom({ trusts: false }), sol = () => keyApp('Solflare', { byte: 0x43, trusts: false }), sees = () => [card(), guestOf(FS).show, FS.joinDraft.faction, local.get('ps-wallet') ?? null];
   for (const [name, apps, says, list] of [
     ['theirs, locked', () => [mine()], ASK, ['connect: Phantom']], ['theirs, locked, and one that cannot be used', () => [meta(), mine()], ASK, ['connect: MetaMask (off)', 'connect: Phantom']],
     ['theirs on another network, and another', () => [phantom({ net: 'mainnet' }), sol()], NET, ['connect: Phantom (off)', 'connect: Solflare']], ['theirs not there, and another', () => [sol()], GONE, ['connect: Solflare']],
@@ -136,7 +136,7 @@ test('by the demo\'s link, while their app is there and locked, or another can b
     // a newcomer from the demo, and whoever comes to a world that starts nobody without an app: as before
     await open({ apps: apps(), from }); assert.deepEqual(sees(), [{ says: null, keys: [START, OTHER], off: [] }, true, 2, null], `${name}: a newcomer`); await open({ last: 'Phantom', apps: apps(), from, pays: false }); assert.deepEqual(sees(), [{ says: null, keys: [`${START} (off)`, OTHER], off: [] }, true, 2, 'Phantom']);
   }
-  const app = mine(); await open({ last: 'Phantom', apps: [app], from, lang: 'en' }); assert.deepEqual(card(), { says: ['To begin, choose your key first.'], keys: ['guest-keys: Choose your key', 'guest-anew: Begin anew without Phantom'], off: [] });
+  const app = mine(); await open({ last: 'Phantom', apps: [app], from, lang: 'en' }); assert.deepEqual(card(), { says: ['You used Phantom here before.', 'To begin, choose your key first.'], keys: ['guest-keys: Choose your key', 'guest-anew: Begin anew without Phantom'], off: [] });
   await C.ACTIONS.connect({ i: '0' }); await settled(); assert.equal(FS.wallet?.address, app.address, 'their key: one press in the list');
 });
 
