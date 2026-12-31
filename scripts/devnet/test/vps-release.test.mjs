@@ -18,6 +18,7 @@ import { BUILD_COMMANDS, DEVNET_GENESIS, ENTRY_POINTS, ENV_TARGETS, HOST_SCRIPTS
   rollback, rpcUrlProblems, stage, status, tomlTopString, verifySums, writeSums } from '../production/vps-release.mjs';
 import { DEVNET_GENESIS_HASH } from '../production/unit-lint.mjs';
 import { bringUp, main as move, tools as moveTools } from '../production/bootstrap/world-move.mjs';
+import { madeUpBundle } from '../production/bootstrap/rehearsal/made-up-state.mjs';
 
 const TOOL = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'production', 'vps-release.mjs');
 const PROD = path.dirname(TOOL);
@@ -82,12 +83,14 @@ function makeNode(node = elf(62, 'node')) {
 /** A stand-in systemctl: `active` = the set of running units; `failOn(release)` = units that die on that release. */
 function fakeSystemd(root, { active = RESTART_ORDER.filter((u) => u !== 'wylls-world-goals.service'), dieOn = {} } = {}) {
   const calls = [];
-  const up = new Set(active), waits = new Set(); // waits: died, and systemd starts it again in some minutes
+  const up = new Set(active), boots = new Set(active), waits = new Set(); // boots: starts at every boot; waits: died, and systemd starts it again in some minutes
   const cur = () => { try { return path.basename(fs.readlinkSync(path.join(root, 'opt/wylls/current'))); } catch { return null; } };
   const spawn = (cmd, args) => {
     calls.push(args.join(' '));
     const [verb] = args, unit = args.at(-1), begins = verb === 'start' || (verb === 'enable' && args.includes('--now')), ends = verb === 'stop' || (verb === 'disable' && args.includes('--now'));
     if (verb === 'is-active') return { status: up.has(unit) ? 0 : 3, stdout: up.has(unit) ? 'active' : waits.has(unit) ? 'activating' : 'failed' };
+    if (verb === 'is-enabled') return { status: boots.has(unit) ? 0 : 1, stdout: boots.has(unit) ? 'enabled' : 'disabled' };
+    if (verb === 'enable') boots.add(unit); if (verb === 'disable') boots.delete(unit);
     if (begins && waits.has(unit)) return { status: 1, stdout: '' }; // (such a start only waits for the end of the pause: service_start() in systemd says EAGAIN)
     if (ends || verb === 'restart') waits.delete(unit);
     if (ends) up.delete(unit);
@@ -95,7 +98,7 @@ function fakeSystemd(root, { active = RESTART_ORDER.filter((u) => u !== 'wylls-w
     if (begins || verb === 'restart') { if ((dieOn[cur()] ?? []).includes(unit)) up.delete(unit); else up.add(unit); }
     return { status: 0, stdout: '' };
   };
-  return { spawn, calls, up, waits };
+  return { spawn, calls, up, boots, waits };
 }
 const ctxOf = (root, o = {}) => context({ root, quiet: true, sleep: () => {}, ...o });
 const levels = (ctx, level) => ctx.lines.filter((l) => l.level === level).map((l) => `${l.key}: ${l.detail}`);
@@ -831,12 +834,43 @@ test('world-move settings (install.sh ends with it): a world.env without the wor
   for (const to of ['', 'HERALD_ORIGIN_ARGS=', 'HERALD_ORIGIN_ARGS=--origin another']) { fs.writeFileSync(file, whole.replace(line, to)); const [code, todo] = said(); assert.equal(code, 3, to); assert.equal(todo.length, 1, to); assert.ok(todo[0].endsWith(`: ${line}`), todo[0]); }
 });
 
+test('world-move settings: a backup.env that names a program or settings that are not on this server is said while the old machine still runs', () => {
+  const { root, c3 } = readyHost(), at = (f) => path.join(root, f), put = (f, t, mode = 0o600) => { fs.mkdirSync(path.dirname(at(f)), { recursive: true }); fs.writeFileSync(at(f), t, { mode }); };
+  const said = (line) => { put('etc/wylls/backup.env', `WYLLS_BACKUP_SEND=${line}\n`); const r = spawnSync(process.execPath, [path.join(PROD, 'bootstrap/world-move.mjs'), 'settings', '--commit', c3, '--go', '--root', root], { encoding: 'utf8' }); return [r.status, r.stdout.split('\n').filter((l) => l.startsWith('TODO') && l.includes('backup.env'))]; };
+  const line = '/opt/made-up/send --config /var/lib/wylls/backup/made-up.conf {} away:b', [code, both] = said(line);
+  assert.equal(code, 3); assert.equal(both.length, 2); assert.match(both[0], /\/etc\/wylls\/backup\.env, WYLLS_BACKUP_SEND: \/opt\/made-up\/send is not on this server/); assert.match(both[1], /\/var\/lib\/wylls\/backup\/made-up\.conf is not there/);
+  put('opt/made-up/send', '#!/bin/sh\n'); assert.equal(said(line)[1].length, 2, 'a file that nobody can start is no program');
+  fs.chmodSync(at('opt/made-up/send'), 0o755); assert.equal(said(line)[1].length, 1); put('var/lib/wylls/backup/made-up.conf', ''); assert.match(said(line)[1].join(), /made-up\.conf is not there, or it is empty/, 'step 8 makes it empty before it is filled in');
+  put('var/lib/wylls/backup/made-up.conf', '[away]\n'); assert.deepEqual(said(line)[1], []);
+  for (const l of ['none', '']) assert.deepEqual(said(l)[1], [], l);
+});
+
+test('world-move: the opened copy that `cutover state` was given has every wallet\'s key in it: `where` names it for as long as it lies there', () => {
+  const { root } = readyHost(), dir = mk('opened'), at = '2026-12-30T00:00:00.000Z';
+  const said = (state, more) => { fs.writeFileSync(path.join(root, 'etc/wylls/move.json'), JSON.stringify({ state, ...more })); const r = spawnSync(process.execPath, [path.join(PROD, 'bootstrap/world-move.mjs'), 'where', '--root', root], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout.split('\n').filter((l) => /^TODO +opened/.test(l)); };
+  const state = { at, takenAt: at, lastCopy: true, residents: false };
+  const [line, ...more] = said({ ...state, from: dir }); assert.ok(line.includes(dir) && /every wallet's key/.test(line), line); assert.deepEqual(more, []);
+  assert.deepEqual(said(state), [], 'one from before this line');
+  // (what `back` leaves of a try that was given up; and a second try beside it)
+  assert.equal(said(undefined, { before: at, opened: [dir] }).length, 1); const two = mk('opened'); assert.equal(said({ ...state, from: two }, { before: at, opened: [dir] }).length, 2);
+  fs.rmSync(dir, { recursive: true }); assert.deepEqual(said({ ...state, from: dir }, { opened: [dir] }), []);
+});
+
+test('world-move: `cutover state` remembers which opened copy it was given and names it at once, asked again too; `back` keeps it', () => {
+  const { root } = readyHost(), dir = madeUpBundle(path.join(mk('bundle'), 'opened')), memory = () => JSON.parse(fs.readFileSync(path.join(root, 'etc/wylls/move.json'), 'utf8'));
+  fs.rmSync(path.join(root, 'etc/wylls/credentials/keeper.toml')); // (the one of this file's made-up server; on a real one step 7 has written it, and this step replaces it)
+  const named = (...a) => { const r = spawnSync(process.execPath, [path.join(PROD, 'bootstrap/world-move.mjs'), ...a, '--go', '--root', root], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stdout + r.stderr); return r.stdout.split('\n').filter((l) => /^TODO +opened/.test(l) && l.includes(dir)).length; };
+  const state = ['cutover', 'state', '--from', dir]; assert.equal(named(...state), 1); assert.equal(memory().state.from, dir); assert.equal(named(...state), 1, 'done already');
+  assert.equal(named('back'), 1); assert.deepEqual([memory().state, memory().opened], [undefined, [dir]]);
+  fs.rmSync(dir, { recursive: true }); assert.equal(named('back'), 0);
+});
+
 test('world-move: the tunnel\'s program lies in the release, on no PATH, and the tool is started out of the stage directory: settings and `cutover public` ask it there, and without it neither goes on. Then the door opens, and the first backup and the first look may take as long as their units allow', async () => {
   const { root, c3 } = readyHost(), at = (f) => path.join(root, f), [w, m] = ['world4.example.org', 'mcp.example.org'], asked = at('asked'), program = at(`opt/wylls/releases/${c3}/bin/cloudflared`), current = at('opt/wylls/current'), link = fs.readlinkSync(current);
   // (in the real one's words: `cloudflared tunnel --config F ingress validate`, and `… ingress rule URL`)
   fs.writeFileSync(program, `#!/bin/sh\necho "$*" >> '${asked}'\ncase "$*" in *' ingress validate') echo OK ;; *' https://${m}/public/mcp') echo 'Matched rule #1' ;; *' https://${w}/'*) echo 'Matched rule #0' ;; *) echo 'Matched rule #2' ;; esac\n`, { mode: 0o755 });
   const sd = fakeSystemd(root, { active: [...RESTART_ORDER, 'nginx.service', 'wylls-tunnel.service', 'wylls-status.timer', 'wylls-backup.timer'] }), limit = {}, units = ['wylls-backup.service', 'wylls-status.service'];
-  const spawn = (cmd, args, more) => { if (args[0] === 'start') { limit[args[1]] = more.timeout / 1000; if (args[1] === units[1]) fs.writeFileSync(at('var/lib/wylls/status/last.json'), '{"overall":"OK"}'); } return sd.spawn(cmd, args); };
+  const spawn = (cmd, args, more) => { if (args[0] === 'start') { limit[args[1]] = more.timeout / 1000; if (args[1] === units[1]) fs.writeFileSync(at('var/lib/wylls/status/last.json'), JSON.stringify({ overall: 'OK', at: new Date().toISOString() })); } return sd.spawn(cmd, args); };
   const bare = mk('bare'), run = async (...a) => { fs.rmSync(asked, { force: true }); const was = process.env.PATH; process.env.PATH = bare; try { return (await move([...a, '--go', '--root', root, '--systemctl', 'x', '--port-shift', String(shift)], { spawn, quiet: true })).ok; } catch (e) { return e.message; } finally { process.env.PATH = was; } };
   let shift = 9000 + (process.pid % 9000); const tunnel = http.createServer((q, a) => { a.writeHead(q.url === '/ready' ? 200 : 404).end(); });
   const settings = () => run('settings', '--commit', c3, '--world-host', w, '--mcp-host', m, '--tunnel-id', '00000000-0000-4000-8000-000000000000'), door = () => run('cutover', 'public'), times = () => fs.existsSync(asked) && fs.readFileSync(asked, 'utf8').trim().split('\n').length;
@@ -844,12 +878,68 @@ test('world-move: the tunnel\'s program lies in the release, on no PATH, and the
   fs.rmSync(current); assert.equal(await settings(), true); assert.equal(times(), 7); fs.symlinkSync(link, current);
   // step 14 (as far as this made-up server can come)
   fs.writeFileSync(at('etc/wylls/move.json'), '{"writers":"2026-12-27T00:00:00.000Z"}'); assert.match(await door(), /cloudflared-tunnel\.json is missing/); assert.equal(times(), 7);
-  fs.renameSync(program, `${program}.away`); assert.equal(await settings(), false); assert.equal(await door(), 'the edge files are not right: the door stays closed'); fs.renameSync(`${program}.away`, program);
+  fs.renameSync(program, `${program}.away`); assert.equal(await settings(), false); assert.match(await door(), /^the edge files are not right\. The door /); fs.renameSync(`${program}.away`, program);
+  // (a backup that cannot leave is said before anything of the door is started, not after)
+  for (const [f, t] of [['credentials/cloudflared-tunnel.json', '{}'], ['backup-recipient.pem', 'made up'], ['backup.env', 'WYLLS_BACKUP_SEND=/opt/made-up/send {} away\n']]) fs.writeFileSync(at(`etc/wylls/${f}`), t);
+  { const before = sd.calls.length; assert.match(await door(), /backup\.env, WYLLS_BACKUP_SEND: \/opt\/made-up\/send is not on this server/); assert.deepEqual(sd.calls.slice(before).filter((c) => !c.startsWith('is-active')), []); }
   // … and to its end
   for (const [f, t] of [['credentials/cloudflared-tunnel.json', '{}'], ['backup-recipient.pem', 'made up'], ['backup.env', 'WYLLS_BACKUP_SEND=none\n']]) fs.writeFileSync(at(`etc/wylls/${f}`), t); fs.mkdirSync(at('var/lib/wylls/status'), { recursive: true });
   while (!await new Promise((ok) => { tunnel.once('error', () => ok(false)).listen(41160 + shift, '127.0.0.1', () => ok(true)); })) shift += 1; // (its port is a fixed one: any distance that is free)
   try { assert.equal(await door(), true); } finally { await new Promise((ok) => { tunnel.close(ok); }); }
   for (const u of units) { const own = Number(/^TimeoutStartSec=(\d+)$/m.exec(fs.readFileSync(path.join(PROD, 'systemd', u), 'utf8'))[1]); assert.ok(limit[u] > own, `${u}: systemd gives it ${own} s, the tool ${limit[u]}`); }
+});
+
+test('world-move cutover public: the door opens last. Whatever stops the step before is said with the door closed, and a stop after it says that the door IS open, and how it is closed; `where` asks systemd too', async () => {
+  const { root, c3 } = readyHost(), at = (f) => path.join(root, f), [w, m] = ['world4.example.org', 'mcp.example.org'], T = 'wylls-tunnel.service', program = at(`opt/wylls/releases/${c3}/bin/cloudflared`), CLOSE = 'systemctl disable --now wylls-tunnel';
+  fs.writeFileSync(program, `#!/bin/sh\ncase "$*" in *' ingress validate') echo OK ;; *' https://${m}/public/mcp') echo 'Matched rule #1' ;; *' https://${w}/'*) echo 'Matched rule #0' ;; *) echo 'Matched rule #2' ;; esac\n`, { mode: 0o755 });
+  // (what runs already is not waited for: here all but the tunnel)
+  const sd = fakeSystemd(root, { active: [...RESTART_ORDER, 'nginx.service', 'wylls-status.timer', 'wylls-backup.timer'] }), last = at('var/lib/wylls/status/last.json'); let sent = false, sees = null, silent = [], shift = 9000 + (process.pid % 9000);
+  const spawn = (cmd, args) => { if (silent.includes(args[0])) return { status: 1, stdout: '' }; const r = sd.spawn(cmd, args); if (args[0] !== 'start') return r; if (args[1] === 'wylls-backup.service' && !sent) return { status: 1, stdout: '' }; const look = args[1] === 'wylls-status.service' && sees?.(); if (look) fs.writeFileSync(last, JSON.stringify(look)); return r; };
+  /** → [how it ended, what a person reads meanwhile]. (An empty PATH: this machine may have a cloudflared of its own) */
+  const bare = mk('bare'), run = async (...a) => { const out = [], was = console.log, dirs = process.env.PATH; console.log = (l) => { out.push(l); }; process.env.PATH = bare; try { return [(await move([...a, '--root', root, '--systemctl', 'x', '--wait-s', '1', '--port-shift', String(shift)], { spawn })).ok, out]; } catch (e) { return [e.message, out]; } finally { console.log = was; process.env.PATH = dirs; } };
+  const door = async () => (await run('cutover', 'public', '--go'))[0], where = async () => (await run('where'))[1].filter((l) => /^\S+ +(public|door) /.test(l)).map((l) => l.replace(/ +/g, ' '));
+  for (const [f, t] of [['credentials/cloudflared-tunnel.json', '{}'], ['backup-recipient.pem', 'made up'], ['backup.env', 'WYLLS_BACKUP_SEND=none\n'], ['move.json', '{"writers":"2026-12-27T00:00:00.000Z"}']]) fs.writeFileSync(at(`etc/wylls/${f}`), t); fs.mkdirSync(path.dirname(last), { recursive: true });
+  assert.equal((await run('settings', '--commit', c3, '--world-host', w, '--mcp-host', m, '--tunnel-id', '00000000-0000-4000-8000-000000000000', '--go'))[0], true);
+  // the first backup cannot be sent: nobody has come in yet
+  assert.equal(await door(), 'the first backup failed: journalctl -u wylls-backup.service -n 50. The door is closed'); assert.ok(!sd.calls.some((c) => c.includes(T) && !c.startsWith('is-')), 'the tunnel was not touched');
+  assert.deepEqual(await where(), ['NOTE public not done', 'NOTE door the door is closed']);
+  // it is sent; the tunnel runs and says nothing: only a clear answer makes a door "closed", or "not open yet"
+  const MAYBE = `The door may be open: nothing here says for certain that it is closed. To close it: ${CLOSE}`, maybe = `WARN door ${MAYBE.replace('T', 't')}`;
+  sent = true; const waits = await door(); assert.match(waits, /^wylls-tunnel\.service: it is not connected to Cloudflare yet\. /); assert.ok(waits.endsWith(`. ${MAYBE}`), waits);
+  let ready = 503;
+  const tunnel = http.createServer((q, a) => { a.writeHead(q.url === '/ready' ? ready : 404).end(); }); while (!await new Promise((ok) => { tunnel.once('error', () => ok(false)).listen(41160 + shift, '127.0.0.1', () => ok(true)); })) shift += 1;
+  try {
+    // it says that it does not reach Cloudflare
+    assert.equal((await where())[1], `WARN door the door is not open yet, but it opens by itself as soon as the tunnel reaches Cloudflare. To keep it closed: ${CLOSE}`);
+    // it does, and the watch writes nothing: strangers can come in although the step has stopped
+    ready = 200;
+    const OPEN = `the door IS open. To close it: ${CLOSE}`; assert.equal(await door(), `the watch has written nothing new: journalctl -u wylls-status.service -n 50. T${OPEN.slice(1)}`);
+    fs.writeFileSync(last, JSON.stringify({ overall: 'OK', at: new Date(Date.now() - 60_000).toISOString() })); assert.match(await door(), /^the watch has written nothing new: /, 'a look from before the door opened is no look at an open door');
+    assert.deepEqual(await where(), ['NOTE public not finished: `cutover public --go`, once more', `WARN door ${OPEN}`]);
+    // (a look that is under way began with the door closed: it is waited for, and does not count)
+    let looks = 0, ends = 1; const LOOK = 'wylls-status.service', busy = () => { looks = 0; sd.up.delete(LOOK); sd.waits.add(LOOK); };
+    sees = () => { sd.waits.delete(LOOK); looks += 1; if (looks === 1) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); const at = Date.now() - (looks === 1 ? 5 : 0); return looks > ends ? null : { overall: looks === 1 ? 'OK' : 'WARN', at: new Date(at).toISOString() }; };
+    busy(); assert.match(await door(), /^the watch has written nothing new: /, 'only the old one ended well, and what it wrote still lies there'); assert.equal(looks, 2);
+    ends = 2; busy(); { const [ok, out] = await run('cutover', 'public', '--go'); assert.equal(ok, true); assert.equal(looks, 2); assert.match(out.join('\n'), /the watch says WARN/); }
+    sees = () => ({ overall: 'OK', at: new Date().toISOString() }); assert.equal(await door(), true); assert.match((await where()).join('\n'), /^OK public \S+\nOK door the door IS open\. To close it: /);
+    // given once more while the door is open, with settings that are wrong by now: it does not say that the door is closed
+    fs.writeFileSync(program, '#!/bin/sh\necho made up: no >&2\nexit 1\n'); assert.equal(await door(), `the edge files are not right. T${OPEN.slice(1)}`);
+    // systemd does not answer, or only one of the two questions: nobody knows, and it is not called closed
+    silent = ['is-active']; assert.equal((await where())[1], maybe); silent = ['is-active', 'is-enabled']; assert.equal((await where())[1], maybe); assert.equal(await door(), `the edge files are not right. ${MAYBE}`); silent = [];
+    // switched off by hand, for this moment only and for good
+    sd.spawn('systemctl', ['stop', T]); assert.match((await where())[1], /^WARN door the door is closed, but it opens by itself when this server starts anew\. .*: systemctl disable --now wylls-tunnel$/);
+    sd.spawn('systemctl', ['disable', '--now', T]); assert.equal((await where())[1], 'NOTE door the door is closed');
+    silent = ['is-enabled']; assert.equal((await where())[1], `WARN door the door is closed, but it may open by itself when this server starts anew. To keep it closed: ${CLOSE}`);
+  } finally { await new Promise((ok) => { tunnel.close(ok); }); }
+});
+
+test('activate: a tunnel whose unit differs is named and left alone, and the line for it does not open a door that is closed', () => {
+  const r = makeRepo(), root = mk('root'), T = 'wylls-tunnel.service', old = fs.readFileSync(path.join(PROD, 'systemd', T), 'utf8'), etc = path.join(root, 'etc/systemd/system');
+  const [c3, c4] = [old, `${old}# newer\n`].map((text) => { r.w(`scripts/devnet/production/systemd/${T}`, text); r.git('add', 'scripts'); r.git('commit', '-q', '-m', 'another'); const c = r.git('rev-parse', 'HEAD'); stageOne(root, r, c); return c; });
+  fs.mkdirSync(etc, { recursive: true }); fs.writeFileSync(path.join(etc, T), old); const sd = fakeSystemd(root), o = { spawn: sd.spawn, systemctl: 'x', waitS: 4 }; // (it does not run: between the walk-through and the opening day)
+  activate(ctxOf(root, { ...o, release: c3 })); const ctx = ctxOf(root, { ...o, release: c4 }); assert.equal(activate(ctx).switched, true);
+  const [line, ...more] = levels(ctx, 'NOTE').filter((l) => l.includes(T)); assert.deepEqual(more, []); assert.match(line, /: systemctl try-restart wylls-tunnel\.service /, '`restart` starts one that is off');
+  assert.equal(fs.readFileSync(path.join(etc, T), 'utf8'), `${old}# newer\n`); assert.ok(!sd.calls.some((c) => c.includes(T)));
 });
 
 test('the units follow the release: activate, an activate that fails, rollback; install leaves the running release\'s own alone', () => {
