@@ -13,7 +13,8 @@
 //   5  Low windows on a computer or a tablet: the note and the start whole when the card opens, and every line and key of the card whole where it stands or once it is scrolled to.
 //   6  Who used a key app of their own here and comes back while it cannot be used (on another network; not there, and another that cannot be used either) is not offered a newcomer's start: which app it is and what
 //      to do, "Reload" and "Begin anew without it", whole when the card opens, and a press reaches both keys, on a phone in both positions and on a computer; pressed, "Begin anew" gives the start.
-//      Pressed twice in quick succession it begins nothing: the second press, which falls on the start in its place, is not taken; one a second later is. On low phones held upright it falls on a flag: the nation stays.
+//      Pressed twice in quick succession it begins nothing: the second press, which falls on the start in its place, is not taken, however long the page needs to draw that start; one a second later is. On low phones held
+//      upright it falls on a flag: the nation stays.
 //   7  The lowest windows held sideways while the gateway has not answered: the note and the line that says so, whole. And an app whose name is 60 letters without a space: the card stays as wide as its window;
 //      an ordinary name is not broken inside a word, also where an app that can be used stands beside one that cannot.
 //   8  A nation is chosen and the answers come late, on a computer and on a phone held upright: while its places are read a line says so, over no word and no key, and no key moves as it comes and goes.
@@ -191,14 +192,18 @@ for (const lang of ['ja', 'en']) {
     });
   }
 
-  test(`${lang}: "Begin anew" pressed twice in quick succession begins nothing: the start, which has come in its place, does not take the second press; it takes one a second later`, async () => {
-    for (const [width, height] of [[390, 844], [844, 340], [568, 320]]) {
-      const { ctx, page, errors } = await open(lang, [], { from: 'demo', last: 'Phantom' }), at = `${width}x${height}`;   // (by the demo's link: the nation is chosen already)
+  test(`${lang}: "Begin anew" pressed twice in quick succession begins nothing: the start, which has come in its place, does not take the second press, however long the page needs to draw it; it takes one a second later`, async () => {
+    for (const [width, height, busy = 0] of [[390, 844], [844, 340], [568, 320], [390, 844, 1500]]) {
+      const { ctx, page, errors } = await open(lang, [], { from: 'demo', last: 'Phantom' }), at = `${width}x${height}${busy ? ', a busy page' : ''}`;   // (by the demo's link: the nation is chosen already)
       try {
         await size(page, width, height);
         await page.evaluate(() => { globalThis.w4Let = 'guest-anew guest-join'; crypto.subtle.generateKey = async () => { if (!globalThis.w4Asked.includes('the start')) globalThis.w4Asked.push('the start'); throw new Error('no key is made in this check'); }; });   // (a start that is taken makes the visitor's key first: here it is told that this browser cannot)
-        const tap = async act => { const [x, y] = await page.evaluate(act => { const r = document.querySelector(`.nation-confirm [data-act="${act}"]:not(:disabled)`).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, act); await page.touchscreen.tap(x, y); }, asked = () => page.evaluate(() => globalThis.w4Asked.join());
-        await tap('guest-anew'); await page.waitForTimeout(100); await tap('guest-join'); await page.waitForTimeout(1200); assert.equal(await asked(), '', `${at}: the second press of two`);
+        const place = act => page.evaluate(act => { const r = document.querySelector(`.nation-confirm [data-act="${act}"]:not(:disabled)`).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, act), tap = async act => page.touchscreen.tap(...await place(act)), asked = () => page.evaluate(() => globalThis.w4Asked.join());
+        if (busy) {   // (a slow phone: with the new card the page's one thread stands still for longer than the start waits, and the second press, at the same place, stands in line all the while)
+          await page.evaluate(ms => { const card = new MutationObserver(() => { if (!document.querySelector('.nation-confirm [data-act="guest-join"]')) return; card.disconnect(); for (const t = performance.now(); performance.now() - t < ms;); }); card.observe(document.getElementById('panel-body'), { subtree: true, childList: true }); addEventListener('click', e => { (globalThis.w4On ??= []).push(e.target.closest?.('[data-act]')?.dataset.act); }, true); }, busy);
+          const spot = await place('guest-anew'), one = page.touchscreen.tap(...spot); await page.waitForTimeout(300); await Promise.all([one, page.touchscreen.tap(...spot)]); await page.waitForTimeout(1200); assert.deepEqual(await page.evaluate(() => globalThis.w4On), ['guest-anew', 'guest-join'], 'where the two presses fell');
+        } else { await tap('guest-anew'); await page.waitForTimeout(100); await tap('guest-join'); await page.waitForTimeout(1200); }
+        assert.equal(await asked(), '', `${at}: the second press of two`);
         await tap('guest-join'); await page.waitForTimeout(500); assert.equal(await asked(), 'the start', `${at}: a press by itself`);
       } finally { await ctx.close(); }
       assert.deepEqual(errors, []);
