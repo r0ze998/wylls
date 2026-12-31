@@ -16,6 +16,7 @@
 //      Pressed twice in quick succession it begins nothing: the second press, which falls on the start in its place, is not taken; one a second later is. On low phones held upright it falls on a flag: the nation stays.
 //   7  The lowest windows held sideways while the gateway has not answered: the note and the line that says so, whole. And an app whose name is 60 letters without a space: the card stays as wide as its window;
 //      an ordinary name is not broken inside a word, also where an app that can be used stands beside one that cannot.
+//   8  A nation is chosen and the answers come late, on a computer and on a phone held upright: while its places are read a line says so, over no word and no key, and no key moves as it comes and goes.
 // Muted; nothing leaves this machine.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -40,22 +41,35 @@ after(async () => { await browser?.close(); await srv?.close(); });
 
 /** The page as a visitor without a wallet opens it; `apps`: the names of the key apps in the browser (globalThis.w4Asked: which of them a press reached; none ever answers, as while its own window is open).
     `net`: the network those apps know (one with its own: [name, network]); `desk`: a computer; `from`: 'demo' = by the demo's link; `last`: the app this browser was used with before. A press on the start is noted in w4Asked too and goes no further,
-    nor does one on the two keys of who comes back without their app, until the page is told to let it through (globalThis.w4Let: their names). `silent`: the gateway does not answer. */
-async function open(lang, apps = [], { net = 'devnet', desk = false, from = '', last = null, silent = false } = {}) {
-  const ctx = await browser.newContext({ ...(desk ? { viewport: { width: 1366, height: 657 } } : { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }), locale: lang === 'ja' ? 'ja-JP' : 'en-US', reducedMotion: 'reduce' });
+    nor does one on the two keys of who comes back without their app, until the page is told to let it through (globalThis.w4Let: their names). `silent`: the gateway does not answer.
+    `gives`: a pressed app gives its address at once (and signs nothing); `at`: the window from the start; `late`: { ms }, by how much every answer comes late. With it the page notes, from its first frame on, how often the line "the places are
+    being read" came or went, and which keys stood elsewhere in the frame after (globalThis.w4Line). */
+async function open(lang, apps = [], { net = 'devnet', desk = false, from = '', last = null, silent = false, gives = false, at = null, late = null } = {}) {
+  const ctx = await browser.newContext({ ...(desk ? { viewport: { width: 1366, height: 657 } } : { viewport: { width: at?.[0] ?? 844, height: at?.[1] ?? 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }), locale: lang === 'ja' ? 'ja-JP' : 'en-US', reducedMotion: 'reduce' });
   await ctx.addInitScript(([lang, ahead]) => {
     for (const [k, v] of [['ps-lang', lang], ['ps-fintro:v1', '1'], ['wylls-bgm:v1', '{"v":1,"on":false}'], ['ps-ffx:v1', '{"muted":true}'], ['wylls-bell:v1', '{"v":1,"on":false}']]) localStorage.setItem(k, v);
     const wall = Date.now; Date.now = () => wall() + ahead;   // (the player's clock shows the world's hour)
   }, [lang, Math.round(srv.clock.t * 1000 - Date.now())]);
-  await ctx.addInitScript(([apps, net, last]) => {
+  await ctx.addInitScript(([apps, net, last, gives]) => {
     if (last) localStorage.setItem('ps-wallet', last);
     addEventListener('click', e => { const what = e.target.closest?.('.nation-confirm :is([data-act="guest-join"], [data-act="guest-anew"], [data-act="reload"])')?.dataset.act; if (what && !globalThis.w4Let?.includes(what)) { globalThis.w4Asked.push(what === 'guest-join' ? 'start' : what); e.stopImmediatePropagation(); e.preventDefault(); } }, true);
-    globalThis.w4Asked = []; const no = async () => { throw new Error('a stand-in: it has no key'); };
+    globalThis.w4Asked = []; const no = async () => { throw new Error('a stand-in: it has no key'); }, account = { address: '9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin', publicKey: new Uint8Array(32).fill(7), chains: ['solana:devnet'], features: ['solana:signTransaction', 'solana:signMessage'] };
     for (const x of apps) {
-      const [name, on = net] = [x].flat(), app = { version: '1.0.0', name, icon: 'data:image/svg+xml;base64,PHN2Zy8+', chains: [`solana:${on}`], accounts: [], features: { 'standard:connect': { version: '1.0.0', connect: () => { globalThis.w4Asked.push(name); return new Promise(() => {}); } }, 'standard:events': { version: '1.0.0', on: () => () => {} }, 'solana:signTransaction': { version: '1.0.0', supportedTransactionVersions: ['legacy', 0], signTransaction: no }, 'solana:signMessage': { version: '1.0.0', signMessage: no } } };
+      const [name, on = net] = [x].flat(), app = { version: '1.0.0', name, icon: 'data:image/svg+xml;base64,PHN2Zy8+', chains: [`solana:${on}`], accounts: [], features: { 'standard:connect': { version: '1.0.0', connect: () => { globalThis.w4Asked.push(name); return gives ? Promise.resolve({ accounts: app.accounts = [account] }) : new Promise(() => {}); } }, 'standard:events': { version: '1.0.0', on: () => () => {} }, 'solana:signTransaction': { version: '1.0.0', supportedTransactionVersions: ['legacy', 0], signTransaction: no }, 'solana:signMessage': { version: '1.0.0', signMessage: no } } };
       addEventListener('wallet-standard:app-ready', e => e.detail.register(app));
     }
-  }, [apps, net, last]);
+  }, [apps, net, last, gives]);
+  if (late) {
+    await ctx.route(/\/(h|gw)\//, async r => { await new Promise(go => setTimeout(go, late.ms)); await r.continue().catch(() => {}); });
+    await ctx.addInitScript(() => {
+      globalThis.w4Line = { times: 0, moved: [] }; let last = null;
+      const tick = () => {
+        const line = !!document.querySelector('.nation-confirm > [data-homes="loading"]'), at = new Map([...document.querySelectorAll('.nations button')].filter(e => e.checkVisibility()).map(e => [e.textContent.trim().slice(0, 24), e.getBoundingClientRect().top]));
+        if (last && last.line !== line) { globalThis.w4Line.times++; for (const [key, y] of at) if (Math.abs(y - (last.at.get(key) ?? y)) > .5) globalThis.w4Line.moved.push(`${key}: ${Math.round(last.at.get(key))} -> ${Math.round(y)}`); }
+        last = { line, at }; requestAnimationFrame(tick);
+      }; requestAnimationFrame(tick);
+    });
+  }
   await ctx.route('**/frontier/frecovery-ui.mjs*', async r => { const x = await r.fetch(); await r.fulfill({ response: x, body: `${await x.text()}\nglobalThis.w4Answer = x => { back = x; if (x) tell(); else P.draw(); };\n` }); });
   if (silent) await ctx.route(/\/gw\/f\/devnet-play\/act\/context/, () => {});
   const page = await ctx.newPage(), errors = []; page.on('pageerror', e => errors.push(e.message));
@@ -66,9 +80,21 @@ async function open(lang, apps = [], { net = 'devnet', desk = false, from = '', 
   await page.evaluate(() => { for (const id of ['panel', 'panel-body']) document.getElementById(id).style.scrollbarWidth = 'none'; });   // (Safari's own scroll bar comes and goes over the last 3 px of a line)
   return { ctx, page, errors };
 }
-/** The places of the nation just chosen are read. While that takes longer than half a second a line under the card says so (home.mjs `homesLoadingLine`), and as it goes the keys move by its height: a press in that moment meets the wrong one. */
+/** The places of the nation just chosen are read. While that takes longer than half a second a line of the card says so (home.mjs `homesLoadingLine`): what is looked at and pressed below is the card after that. (With that line: part 8) */
 const read = async page => { await page.waitForTimeout(600); await page.waitForFunction(() => !document.querySelector('[data-homes="loading"]'), null, { timeout: 30_000 }); };
 const choose = async page => { await page.locator('.banner-pick[data-f="2"]').tap(); await read(page); };
+/** (a page opened with `late`) In this window nation `n` is chosen: what the line "the places are being read" stands over, and which keys moved as it came and went. {} = nothing. */
+async function whileRead(page, [width, height], n, name) {
+  const out = {}, flag = page.locator(`.banner-pick[data-f="${n}"]`); await size(page, width, height); await page.evaluate(() => { globalThis.w4Line = { times: 0, moved: [] }; });
+  await (width < 760 ? flag.tap() : flag.click()); await page.waitForSelector('.nation-confirm > [data-homes="loading"]'); if (SHOTS) await page.screenshot({ path: `${SHOTS}/late-${name.replaceAll(/[ ,]+/g, '-')}.png` });
+  const over = await page.evaluate(() => {
+    const line = document.querySelector('.nation-confirm > [data-homes="loading"]'), a = line.getBoundingClientRect(), R = document.createRange(), T = document.createTreeWalker(document.querySelector('.nations'), NodeFilter.SHOW_TEXT), out = [], meets = r => r.width > 1 && Math.min(a.right, r.right) - Math.max(a.left, r.left) > 1 && Math.min(a.bottom, r.bottom) - Math.max(a.top, r.top) > 1;
+    for (let t = T.nextNode(); t; t = T.nextNode()) if (!line.contains(t) && t.data.trim() && t.parentElement.checkVisibility()) { R.selectNodeContents(t); if ([...R.getClientRects()].some(meets)) out.push(t.data.trim().slice(0, 24)); }
+    for (const e of document.querySelectorAll('.nation-confirm button')) if (e.checkVisibility() && meets(e.getBoundingClientRect())) out.push(`key: ${e.textContent.trim().slice(0, 24)}`);
+    return a.width > 100 && a.height > 10 ? out : ['the line is not drawn'];
+  });
+  await read(page); const { times, moved } = await page.evaluate(() => globalThis.w4Line); if (over.length) out[`${name}: over`] = over; if (moved.length) out[`${name}: moved`] = moved; if (times !== 2) out[`${name}: the line came and went`] = times; return out;
+}
 /** The window at this size, scrolled to its top, nothing pressed yet. */
 const size = async (page, width, height) => { await page.setViewportSize({ width, height }); await page.waitForTimeout(450); await page.evaluate(() => { for (const id of ['panel', 'panel-body']) document.getElementById(id).scrollTop = 0; globalThis.w4Asked.length = 0; }); await page.waitForTimeout(150); };
 /** Of the words and the keys that `sel` names, those which are not drawn, or not on top, whole, where they stand; with `to`, once each is scrolled to (true: as little as it takes; 'center': to the middle). */
@@ -252,6 +278,30 @@ for (const lang of ['ja', 'en']) {
         }
       } finally { await ctx.close(); }
       assert.deepEqual([out, errors], [{}, []]);
+    }
+  });
+
+  test(`${lang}: the answers late, a computer: no key moves as the line "the places are being read" comes and goes, and it stands over no word and no key`, async () => {
+    for (const [who, apps, o, sizes] of [['a newcomer', [], {}, [[1366, 600], [1920, 1080]]], ['with apps that can be used', ['Phantom', 'Solflare'], {}, [[1366, 768], [1024, 768]]], ['who comes back', ['Phantom'], { net: 'mainnet', last: 'Phantom' }, [[1366, 600], [1024, 768]]]]) {
+      const late = { ms: 0 }, { ctx, page, errors } = await open(lang, apps, { ...o, desk: true, late }), out = {}; late.ms = 700;
+      try { for (const [i, at] of sizes.entries()) Object.assign(out, await whileRead(page, at, [0, 5][i], `${who}, ${at.join('x')}, ${lang}`)); } finally { await ctx.close(); }
+      assert.deepEqual([out, errors], [{}, []]);
+    }
+  });
+
+  test(`${lang}: the answers late, a phone held upright: no key moves as the line "the places are being read" comes and goes, and it stands over no word and no key`, async () => {
+    for (const [who, apps, o, sizes] of [['with apps that can be used', ['Phantom', 'Solflare'], {}, [[390, 844], [412, 700]]], ['whose app gave its address', ['Phantom'], { gives: true }, [[390, 844], [360, 640]]]]) {
+      const late = { ms: 0 }, { ctx, page, errors } = await open(lang, apps, { ...o, at: sizes[0], late }), out = {};
+      try {
+        if (o.gives) { await page.locator('.nation-confirm .wallet-list button').first().tap(); await page.waitForSelector('.nation-confirm [data-act="home-confirm"]'); await read(page); }
+        late.ms = 700; for (const [i, at] of sizes.entries()) Object.assign(out, await whileRead(page, at, [2, 0][i], `${who}, ${at.join('x')}, ${lang}`));
+      } finally { await ctx.close(); }
+      assert.deepEqual([out, errors], [{}, []]);
+    }
+    // who comes back without their app, by the demo's link: the nation is chosen already, so its places are read as the card opens
+    for (const at of [[360, 640], [412, 700]]) {
+      const { ctx, page, errors } = await open(lang, [], { from: 'demo', last: 'Phantom', at, late: { ms: 700 } });
+      try { assert.deepEqual([at.join('x'), await page.evaluate(() => globalThis.w4Line), errors], [at.join('x'), { times: 2, moved: [] }, []]); } finally { await ctx.close(); }
     }
   });
 

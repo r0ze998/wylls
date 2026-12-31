@@ -141,6 +141,13 @@
 @media (min-width: 1100px) and (min-height: 560px) and (max-height: 719px), (min-width: 760px) and (max-width: 1099px) and (min-height: 560px) and (max-height: 759px) {
   .panel[data-kind="nation"] .nation-confirm > .dn-notice { position: sticky; bottom: 0; z-index: 1; padding-bottom: 4px; background: #0e1f1b; }
 }
+/* (2026-12-31) The places of the nation just chosen are read; from half a second on a line of the card says so, until they are. The card stands on its foot, so with that line every key went up, by 36 px on a computer and up to
+   40 on a phone, and down again as it went, and a press aimed at one met another, or none: on every computer, and on an upright phone wherever the sheet did not fill its height (a key app is there; back by the demo's link). It
+   takes no height now: a small plate over the card's upper edge, 8 px on each side of it, from the flags' tips to just above the card's first words, over none of them whatever the card says; and it takes no press. A window that
+   is wider than high and at most 500 px high has no such room: there the line stands where it stood */
+@media (min-height: 501px), (orientation: portrait) { .nation-confirm > [data-homes="loading"] { position: absolute; z-index: 2; top: -9px; left: 0; right: 0; width: fit-content; margin: 0 auto; padding: 0 10px; border-radius: 8px; background: var(--plate-bg); line-height: 16px; white-space: nowrap; pointer-events: none; } }
+/* (a phone's card with a list or lines of its own is not positioned, frontier.css: the same place, told from where its words begin) */
+@media (max-width: 759px) and (min-height: 501px), (max-width: 759px) and (orientation: portrait) { .nation-confirm:has(.nc-guest, .nc-wallet) > [data-homes="loading"] { top: auto; align-self: start; margin-top: -17px; } }
 /* the More sheet's foot (an "About" line, as a site footer): the sheet's own section rule stands above it (frontier.css) */
 #panel-body > .dn-foot { font-size: var(--t1); line-height: 1.5; color: var(--ink-2); }
 #panel-body > .dn-foot h3 { margin: 0 0 2px; font-size: var(--t2); }
