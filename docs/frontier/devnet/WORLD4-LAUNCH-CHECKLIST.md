@@ -42,7 +42,7 @@ host>/public/mcp`). No address is announced. Which name serves what, and why Wor
 
 ## 1. Gate: what must be on `main` first
 
-State on 2026-12-26 (`main` at `b964b02bc`). Re-read with `gh pr view <n>` before using this table.
+State on 2026-12-31 (`main` at `7ecaf1151`). Re-read with `gh pr view <n>` before using this table.
 
 | What | Where | State |
 |---|---|---|
@@ -64,10 +64,10 @@ State on 2026-12-26 (`main` at `b964b02bc`). Re-read with `gh pr view <n>` befor
 | **Start without a wallet** on the World 4 page (the browser makes the key; the operator pays the join and the first village) | #916 | merged |
 | No prize line on the demo's start screen; buildings visibly at work; AI residents' diplomatic memory | #917, #918, #919 | merged |
 | Public MCP before strangers reach it: no address in the docs that nobody owns, limits that one caller cannot use up for the others, an audit log that one caller cannot flood, a guide for an AI that arrives cold, one smoke pass, one way to play | #985, #992, #993, #994, #1002, #1004, #1006 | merged |
-| Fixes for the launch itself: keeper and herald, gateway, the page, the edge, watching and moving the world, backups, the public texts | `gh pr list --repo r0ze998/wylls --state open --limit 200 --search "head:claude/ created:>=2026-12-25"` lists them | drafts on 2026-12-26, **not on `main`** |
+| Fixes for the launch itself: keeper and herald, gateway, the page, the edge, watching and moving the world, backups, the public texts | `gh pr list --repo r0ze998/wylls --state merged --limit 200 --search "head:claude/ created:>=2026-12-25"` lists them; the big ones are #1038 and #1055 to #1060 | merged, but **World 4 still runs the programs from before them**: it gets the new ones with its repair and with the move (§2). The terms and the privacy page (#998) are still a draft (§8) |
 | A march without SOL of one's own: the page sends it for a player who started without a wallet, while the gateway pays it (`--sponsor-marches`, off in World 4) | #1025, #1054 | merged together with this line |
 | A village started without a wallet: a recovery file that brings its player back, and a key that the page renews by itself | in the same pull request | merged together with this line |
-| A domain of our own: the names, the demo's move, a build for it | [OWN-DOMAIN.md](../../ops/OWN-DOMAIN.md) | the guide and the build are ready; **nothing is set or switched**. The named tunnel's steps come with the server work |
+| A domain of our own: the names, the demo's move, a build for it | [OWN-DOMAIN.md](../../ops/OWN-DOMAIN.md) | the guide and the build are ready; **nothing is set or switched**. The named tunnel's steps are in the guide (§2) |
 
 - [ ] Each pull request the launch depends on is merged with CI green and an independent verification (a browser
       play-through for anything that changes play or the page).
@@ -98,51 +98,81 @@ GO here is not permission to launch or to cut over (§10). It does not replace `
 
 ## 2. VPS release and cut-over (`vps-release.mjs`)
 
-Runbook: [PRODUCTION-VPS-RUNBOOK.md](PRODUCTION-VPS-RUNBOOK.md) §1–§6 (machine, users, firewall, binaries, keys,
-install), §11 (first cut-over), §12 (upgrade and rollback). Tool: `scripts/devnet/production/vps-release.mjs`. World 4's
+**The steps stand in one place: [`scripts/devnet/production/bootstrap/README.md`](../../../scripts/devnet/production/bootstrap/README.md)**
+("the guide" below). Three programs do the work: `harden.sh` makes a fresh server ready, `install.sh` puts one commit on it,
+`world-move.mjs` moves World 4 and starts one service after the other. Each only says what it would do until `--go`, and
+each may be run again. What stands here is what has to be true, in that order.
+
+What goes where, and why: [PRODUCTION-VPS-RUNBOOK.md](PRODUCTION-VPS-RUNBOOK.md) §1–§6 (machine, users, firewall, binaries,
+keys, install), §11 (first cut-over), §12 (upgrade and rollback: `scripts/devnet/production/vps-release.mjs`). World 4's
 templates: `scripts/devnet/production/env/world4/` (its `README.md` lists what differs).
 
-**Rehearse first, on any machine** (no VPS, no key, nothing started): every command takes `--root DIR` and `--dry-run`.
+**Rehearse first, on any machine** (no VPS, no real key, no running world touched). `vps-release.mjs` takes `--root DIR` and
+`--dry-run` with every command.
 
 - [ ] `node scripts/devnet/production/unit-lint.mjs` passes (the unit templates, offline).
 - [ ] `node --test scripts/devnet/test/vps-release.test.mjs scripts/devnet/test/production-ops.test.mjs` passes (the
       whole install → activate → rollback cycle in a temp directory, with stand-in binaries).
 - [ ] The cut-over dry run says GO: `node scripts/devnet/load/vps-cutover-dryrun.mjs` (the templates carry the live
       gateway's operator-paid switches and caps, §4; GO is not permission to cut over).
+- [ ] The three programs themselves, the move and the way back, with made-up secrets in one temporary directory: `node
+      scripts/devnet/production/bootstrap/rehearse.mjs`, and once more with `--restore` (a server is lost and rebuilt from
+      its backup). Both end with exit code 0. What they need, and what only a real server can prove: the guide,
+      "Rehearsal".
 
-**On the VPS** (Ubuntu Server 24.04, x86_64; runbook §1–§3 done by hand: users, directories, firewall):
+**On the server** (Ubuntu Server 24.04, x86_64). None of this touches World 4 on the Mac: it can be done while the world runs
+there, or is being repaired.
 
 1. - [ ] **Build** the Linux binaries from `<C>`: the `linux-release.yml` workflow started by hand, or
-         `vps-release.mjs build --commit <C>` on the VPS. Check `SHA256SUMS` (runbook §4).
-2. - [ ] **Stage**: `vps-release.mjs stage --commit <C> --artefact <dir> --node-tarball <file> --node-shasums <file>
-         [--cloudflared <binary> --cloudflared-sha256 <hex>]` → `/opt/wylls/releases/<C>/`. Verify the GPG signature of
-         Node's `SHASUMS256.txt` yourself.
-3. - [ ] **Install**: `vps-release.mjs install --world 4` (the World 4 judge unit, `env/world4/` over `env/`; never over
-         an existing env or credential file).
-4. - [ ] Fill every `CHANGE-ME` under `/etc/wylls` (`world.env`'s ruleset hash, hosts, `rpc.env`). Credentials by path
-         only, mode 0400, never in a repository, a log or a chat (runbook §5).
+         `vps-release.mjs build --commit <C>` on the VPS (runbook §4).
+2. - [ ] **`harden.sh --go`** has run to its end: users, directories, firewall, SSH with keys only (runbook §1–§3). A
+         second login works before the first window is closed.
+3. - [ ] **`install.sh … --go`** has run for `<C>`: it checks the build, Node and `cloudflared` against their sha256, makes
+         `/opt/wylls/releases/<C>/`, and puts World 4's units and settings in place (`env/world4/` over `env/`; never over
+         an existing env or credential file). Verify the GPG signature of Node's `SHASUMS256.txt` yourself: no program
+         here does.
+4. - [ ] What only the owner knows is in its place: `rpc.env`, `alert.env` (who is told), `watch-wallets.json`, `backup.env`,
+         the tunnel's credentials and the public half of the backup key. Credentials by path only, mode 0400, never in a
+         repository, a log or a chat (runbook §5). Run once more, `install.sh … --go` ends with "all settings are filled",
+         and a test alert has arrived (`alert.mjs --test`).
 5. - [ ] **Preflight**: `vps-release.mjs preflight --world 4 --rpc-genesis` exits 0 (units lint, no placeholder left,
          `world.env` equals World 4's profile, RPC URL rules, devnet's genesis from every URL, credential modes, the
-         release's sums, x86_64 ELF binaries). **Exit 1 = do not start anything.**
-6. - [ ] `install -d -o wylls-mcp -g wylls -m 0700 /var/lib/wylls/mcp` and its `keys.json` (0600) before the first
-         start of `wylls-mcp-public` (runbook §6).
-7. - [ ] **Activate**: `vps-release.mjs activate --release <C>`; then start in order: herald → keeper → judges →
-         gateway → mcp-public → ai-supervisor → tunnel → status timer → backup timer (it comes with #1019, before that there
-         is none to start). **The tunnel after every server.**
-8. - [ ] Checks before the tunnel (runbook §6): `curl -s http://127.0.0.1:41240/h/season` names World 4's program and
-         world; the keeper's `/v1/status` answers 401 on 41250; `curl -s http://127.0.0.1:41233/f/goals/state` serves
-         the judges' answer; the MCP smoke test against loopback (§5).
+         release's sums, x86_64 ELF binaries). **Exit 1 = do not start anything.** It needs a current release. So
+         `world-move.mjs cutover readers` (step 6) makes `<C>` the current one, runs it, and starts nothing when it fails;
+         `cutover writers` runs it again.
+6. - [ ] **The world's history, then the herald**: `world-move.mjs cutover history --from <dir> --go`, `cutover readers
+         --commit <C> --go`, and `cutover history` says yes. The world still runs on the Mac, and no page is open to the
+         outside.
 
-**First cut-over from the Mac [r0ze]** (runbook §11; the order matters):
+**First cut-over from the Mac [r0ze]** (runbook §11). Follow the guide from "The move" on, and nothing else: the last copy,
+the start order and the way back are in it.
 
-- [ ] **Never two keepers or two gateways on one seed.** On the Mac stop World 4's supervisors, then its gateway and keeper
-      (saved PIDs only; World 3's stay). Then make both lists of runbook §11 again: World 3's are there, every line names a
-      program, none names World 4's. Only then may the VPS keeper or gateway start.
-- [ ] Back up the keeper journal on the Mac (`sqlite3 … .backup`), copy seeds, tokens and the journal over SSH.
-- [ ] The gateway's state file, invite secret and `resident-turns/` move **together with its seed** (a gateway started
-      on an empty state file gives a returning player a second free join that day).
-- [ ] Start keeper → gateway on the VPS, then the named tunnel; check the page, `/h/season` and one join.
-- [ ] Keep the Mac's files untouched until the VPS has run a week (the way back, §9).
+- [ ] **The world is repaired and keeps up.** On the Mac `node scripts/devnet/world-catchup.mjs --world 4 --en` says "It is
+      done" (exit code 0 alone can also mean that it goes well so far), and `frontier-keeper --config keeper-a/keeper.toml
+      --check-funding` in the run directory ends with 0. In the two days after the repair it may end with 3 although nothing
+      is wrong: what the late turns hold comes back 48 hours after each was written, and only while a keeper runs.
+- [ ] **The backup key opens a copy**, tried while everything still runs: that a passphrase is wrong must not turn up when the
+      world already stands still.
+- [ ] **Never two keepers or two gateways on one seed.** Make both lists of runbook §11 before anything is stopped, and again
+      after it. World 3's programs are there both times, every line names a program, and the second time none names World
+      4's. Only then is it true what `cutover writers --old-machine-stopped` says.
+- [ ] The last copy comes from `state-backup.mjs pack --last`, and nothing is copied by hand. It refuses while a program of
+      World 4 still writes, and it keeps together what belongs together: the seeds, the keeper's journal, the gateway's
+      state file with its invite secret and `resident-turns/` (a gateway started on an empty state file gives a returning
+      player a second free join that day).
+- [ ] `cutover state`, then `cutover writers`: keeper → judges → gateway → MCP server → AI residents, and each has to answer
+      before the next one starts (runbook §6). By hand after it: one turn is settled while you watch. (The MCP smoke test of §5
+      comes later, with the AI players: it needs a key that was made for it.)
+- [ ] `cutover public` comes last: the watch, the first backup, and **the tunnel after everything else**. Until here the way
+      back is easy, from here on it is not (§9).
+- [ ] The page, `/h/season` and one join, on a phone that has never been there and with mobile data. Then restart the server
+      once and look again.
+- [ ] **After this walk-through the door is closed again: `systemctl disable --now wylls-tunnel`.** The world goes on behind it,
+      and the watch stays quiet about it. Then, in this order: the release with the terms comes, behind the closed door; only
+      after it the trial with AI players (§5), because a door that is opened for them is open to everybody; then the door is closed
+      once more. On the opening day: `systemctl enable --now wylls-tunnel`.
+- [ ] Keep the Mac's files untouched until the VPS has run a week: the way back (§9) needs its programs and its settings. One
+      exception: what the old programs wrote down about visitors goes before the privacy page comes out.
 
 ## 3. RPC primary + fallback: verify the failover
 
@@ -164,9 +194,9 @@ URL is a secret and lives in `rpc.env` only.
       failure, 3 failed reads open a URL's circuit for 5 s (doubling to 60 s); `sendTransaction`,
       `simulateTransaction`, the reads that settle a send and `getBalance` **stay on the primary** (a send is never
       made twice); with the primary down, play answers "unavailable" and nothing is paid.
-- [ ] Health reads the same pair: `health.mjs --host linux --profile scripts/devnet/devnet-world4-profile.json
-      --rpc-url-env WYLLS_RPC_PRIMARY --rpc-fallback-public` (as `env/world4/status.env.example` sets it); the status
-      view shows no `rpc` FAIL.
+- [ ] The watch asks the same primary: `WATCH_EXTRA_ARGS` in `/etc/wylls/status.env` has `--rpc-url-env WYLLS_RPC_PRIMARY
+      --rpc-fallback-public` (the template in `env/world4/` does). When the primary fails, it reads the public devnet endpoint and
+      says so. While it works, no entry of `alerts` in `/var/lib/wylls/status/status.jsonl` has a `key` that begins with `rpc.`.
 - [ ] Judges: `--rpc` twice (primary, fallback) and `--cluster devnet` (the unit does).
 - [ ] The RPC failover drill (injected 429 storm, timeout, 502, non-JSON, reset) passes on the release commit:
       `node scripts/devnet/load/rpc-failover-drill.mjs` (also part of the one-command preflight, §1).
@@ -224,7 +254,10 @@ widen it, both off in that template: `WYLLS_MCP_PUBLIC_WORLD_TOOLS=1` adds nine 
       valid devnet setting" (it refuses reading without a key unless `WYLLS_MCP_DEVNET_OPEN_READS=1`, a bind that is not
       loopback, a missing pin, a missing audit log, a key file that is not 0600).
 - [ ] Keys: `bin/wylls-mcp-key.mjs add --file … --label … --kind ai|human|service --operator …`; the token is shown
-      once and handed over privately; `revoke --id …` works without a restart.
+      once and handed over privately; `revoke --id …` works without a restart. On the VPS run both as the MCP server's user,
+      `cd / && runuser -u wylls-mcp -- …` (the whole line is in
+      [the guide](../../../scripts/devnet/production/bootstrap/README.md)): root would leave a key file that the server cannot
+      read.
 - [ ] Smoke test: `node workstreams/03-composability/mcp/e2e/devnet-smoke.mjs --url <origin> --token-file <file>
       --expect-program Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes --expect-cluster devnet` → 17 pass, 0 fail; first
       against loopback, then through the tunnel. (It expects 401 without a key and exactly the six
@@ -294,7 +327,9 @@ supervisor). Program: `scripts/devnet/ai-supervisor.mjs`; template: `scripts/dev
 - [ ] Its state directory (the residents' devnet keys, budgets) is in the encrypted daily backup (runbook §10).
 - [ ] The status view reads `supervisor-health.json` (`wylls-ai-supervisor-health-v1`): stale over 20 min or
       `haltedFatal` = FAIL.
-- [ ] Stop: `touch <stateRoot>/HALT`, or SIGTERM to the supervisor's own saved PID.
+- [ ] Stop: `touch <stateRoot>/HALT` (on the VPS `/var/lib/wylls/ai-supervisor/HALT`). Every resident stops; on the VPS the
+      supervisor itself stays up. To let them act again: `rm` that file, then `systemctl restart wylls-ai-supervisor`. (A
+      supervisor that was started by hand also ends by SIGTERM to its own saved PID.)
 
 ## 8. Edge, address and announcement
 
@@ -316,12 +351,12 @@ Runbook: [PRODUCTION-VPS-RUNBOOK.md §8](PRODUCTION-VPS-RUNBOOK.md#8-tls--tunnel
       visitor in one bucket).
 - [ ] An edge rate limit on `/gw/` is in place (layout A's one Cloudflare rule, or layout B's nginx zones).
 - [ ] `wylls-status.timer` runs; `status.jsonl` shows `overall` OK for a full day before the address is given out.
-- [ ] **The world moves.** `node scripts/devnet/health.mjs --profile scripts/devnet/devnet-world4-profile.json --season
-      9uW8wKQrdVrUMNgFTCW7Rk6spALbeppocbc3cBBG5nwx` (on the VPS: `wylls-status.timer` with the arguments of
-      `env/world4/status.env.example`) reports `keeper.resolve` as OK with "all caught up": every province it reads is at
-      most 6 turns behind the chain's turn. It stays so for that same day. OK without those words is not enough (up to 24
-      turns behind is still OK), and more than 144 turns behind is FAIL. On 2026-12-25 the 67 inner provinces were about
-      700 turns behind; `keeper.resolve` does not read the wide provinces.
+- [ ] **The world moves.** `node scripts/devnet/world-watch.mjs --world 4 --state <file>`, given twice with some minutes between
+      (one look alone cannot see that anything advances), says OK in each of its `turns.` lines. On the VPS `wylls-status.timer`
+      looks every 5 minutes: no entry of `alerts` in `status.jsonl` has a `key` that begins with `turns.`. And in the herald's
+      `/h/status`, `settling.state` is `ok` and `settling.lateProvinces` is 0: no province is more than 3 turns behind, the wide
+      ones included, which the watch does not count itself. It stays so for that same day. (`health.mjs`, World 3's older
+      monitor, is not enough. While the world is being repaired, `world-catchup.mjs --world 4` says how far it is.)
 - [ ] **Terms, privacy and contact [r0ze].** The owner decided on 2026-12-19 (Q-OPS-1 (a)): the short notice first, full
       terms and a privacy text after a legal review and **before an announced launch**. So: r0ze approved both texts and
       filled every blank (who runs it, how to reach them, age, region), a lawyer has read them, the page links them, and
@@ -340,16 +375,19 @@ Runbook: [PRODUCTION-VPS-RUNBOOK.md §8](PRODUCTION-VPS-RUNBOOK.md#8-tls--tunnel
 
 ## 9. Rollback, layer by layer
 
+**To stop a service on the server: `systemctl disable --now <unit>`.** To start it again: `systemctl enable --now <unit>`.
+After `stop` alone, the next restart of the server starts it by itself.
+
 | Layer | Way back | Where | Limits |
 |---|---|---|---|
 | A release on the VPS | `vps-release.mjs rollback [--to <C>]`; `activate` already rolls back by itself when a unit does not come back within `--wait-s` | runbook §12 | the keeper journal is **not** restored: the backup's path is printed, restoring it is the operator's decision (an old journal forgets what the newer keeper sent) |
-| The first cut-over | stop the VPS keeper and gateway, then start the Mac's again from its untouched files | runbook §11 | never both at once on one seed; the gateway state written on the VPS since the cut-over must go back with the seed |
+| The first cut-over | on the server `world-move.mjs back --go`, always first: it switches off everything there that writes or lets people in. What comes then depends on how far the move was | [the guide, "If it goes wrong"](../../../scripts/devnet/production/bootstrap/README.md#if-it-goes-wrong), runbook §11 | never both at once on one seed. Once `cutover writers` has run, the server's state is the newer one: it is carried back before anything starts on the Mac, whose own files are too old by then. Once `cutover public` has run, the way is forward: a village started without a wallet is kept by its player's browser under the new address |
 | Operator-paid joins and acts | restart the gateway without the `--sponsor-*` switches (VPS: empty `GATEWAY_SPONSOR_ARGS` in `gateway.env`) | SPONSORED-JOIN-RUNBOOK §3 | the day's counts stay in the state file |
 | MCP play (#902) | `touch` the halt file (at once, no restart); or `on` → `dry-run` / `off` and a restart | §5 | the server's own caps live in memory: a restart starts its day again; the gateway's book is the money bound |
 | MCP read-only | revoke a key (live, about 5 s); stop `wylls-mcp-public`; the world is not affected | DEVNET-RUNBOOK §2, §4 | — |
-| AI residents | `touch <stateRoot>/HALT` | RESIDENT-DEVNET-RUNBOOK §8 | their villages stay in the world |
+| AI residents | `touch <stateRoot>/HALT` (on the server `/var/lib/wylls/ai-supervisor/HALT`) | RESIDENT-DEVNET-RUNBOOK §8 | their villages stay in the world |
 | Judges | stop the unit; the gateway keeps serving the last `answer.json`; `--replay` rebuilds it | WORLD4-JUDGES | — |
-| The public address | stop the tunnel unit: nothing is public, every service keeps running on loopback | runbook §6 | — |
+| The public address | `systemctl disable --now wylls-tunnel`: nothing is public, every service keeps running on loopback | [the guide](../../../scripts/devnet/production/bootstrap/README.md), "To close the door" | the watch knows a tunnel that is switched off like this and stays quiet about it; after `stop` alone it raises an alarm |
 | The program | separate, and only with r0ze's OK | [WORLD4-DEPLOY-RUNBOOK.md §8](WORLD4-DEPLOY-RUNBOOK.md#8-rollback--stop) | a world that players joined is not undone by a rollback of services |
 
 - [ ] The release rollback was rehearsed (`--root <temp dir>`, or the test file of §2).
