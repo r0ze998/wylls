@@ -660,12 +660,13 @@ function ownMarchesTold(host = null) {
 async function askHeldMarches(hostId, { told = false, sender = localMarchSender } = {}) {
   if (!sender) return;
   busy(() => L`送信済みの進軍の結果を確認しています…`);
-  const mine = FS.notice;
+  const mine = Object.assign(FS.notice, { asks: true });
   let last = 'unconfirmed', answered = null;
   for (const sig of sender.held(hostId)) { heldSaid.add(sig); try { last = await sender.ask(sig); } catch { last = 'unconfirmed'; } if (last !== 'unconfirmed') { answered = sig; break; } }
   invalidate('panel');
   if (last === 'landed' && String(FS.compose?.host?.id) === String(hostId)) FS.compose = null;   // (on its way: its card goes, as after every march that leaves)
   if (answered && !heldSaid.has(answered)) return;   // (told meanwhile)
+  if (FS.notice?.busy && !FS.notice.asks && !localPlay) return;   // (2027-01-02: another order is being sent since, and its own words stand there. What is known by now is told at a later refresh, ownMarchLook)
   if (heldTold(last, answered)) return;
   const sig = sender.held(hostId)[0];
   if (told && sig) { heldSaid.add(sig); setNotice({ busy: false, text: localMarchUnconfirmedText(sig), code: 'LocalActUnconfirmed', unsent: 'march-send' }); }
@@ -885,11 +886,20 @@ async function guestMarchLook(record) {
   const s = await devnetMarchSenderNow().catch(() => null);
   if (!s?.guest) return;
   s.sender.look(record, { nowBell: nowBell(), behind: FS.stale?.stale === true })
-    .then(found => { if (found.length && s === devnetMarchSender) { guestLookTold(found); refreshSoon(300); } }, e => console.error('frontier guest march:', e));
+    .then(async found => {
+      for (let n = 0; found.length && n < 60 && !marchMayTell(); n++) await new Promise(r => setTimeout(r, 500));
+      if (found.length && s === devnetMarchSender) { guestLookTold(found); refreshSoon(300); }
+    }).catch(e => console.error('frontier guest march:', e));
 }
 /** (2026-12-31) How long after one answer the page asks again by itself (ownMarchLook). */
 const OWN_ASK_EVERY_MS = 20_000;
 let ownAskAt = 0;
+/** (2027-01-02) Whether a refresh may tell now what became of an earlier march: not while another order is being sent, whose own words stand there, and the answer to that one is read first (3 s). */
+let wordsSeen = null, wordsSince = 0;
+const marchMayTell = () => {
+  if (FS.notice !== wordsSeen) { wordsSeen = FS.notice; wordsSince = Date.now(); }
+  return !FS.inFlight && !FS.notice?.busy && (!FS.notice || !!FS.notice.unsent || Date.now() - wordsSince >= 3_000);
+};
 /**
  * (2026-12-30) … and of a wallet's own marches: what the record shows on its way has left, whatever became of the answer; what this page has called "not known yet" is told (not while an order is being sent, whose own words stand there: at the next refresh, or at the next press).
  * (2026-12-31: and what is still open is asked again, now and then, while the page is in front. The notice says that the page keeps checking, and it asked at a press only. Told as soon as it is known, also by a page opened since, whose list has the march on its way.
@@ -899,7 +909,7 @@ async function ownMarchLook(record) {
   const s = devnetOwn() && await devnetMarchSenderNow().catch(() => null);
   if (!s || s.guest) return;
   s.sender.seen(record?.transits);
-  if (FS.inFlight || FS.notice?.busy) return;
+  if (!marchMayTell()) return;
   ownMarchesTold();
   const open = s.sender.held(null);
   if (!open.length || globalThis.document?.hidden || Date.now() < ownAskAt) return;

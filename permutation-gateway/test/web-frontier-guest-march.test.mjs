@@ -815,7 +815,8 @@ test('the page, a wallet of the player\'s own: what another tab has found out of
   }
   // (the answer for another army is not taken for the one that is pressed: its order goes, and the answer is told at the refresh after it)
   const { p, net, open } = await unheardOf(), q = await open(), other = p.card(); other.host = { ...other.host, id: '99' }; assert.deepEqual(q.books(), [['landed', 20]]); Object.assign(net, { leaves: false, takes: true, fails: null }); await p.press();
-  assert.deepEqual([net.signed.length, toldOf(p.FS).map, p.FS.compose, p.FS.orders.map(o => o.state)], [2, '封をして出発しました。ターン 20 に着きます', null, ['accepted', 'unconfirmed']]); await p.refresh(); assert.deepEqual([toldOf(p.FS).map, p.FS.orders.map(o => o.state)], [ONWAY, ['accepted', 'accepted']]);
+  assert.deepEqual([net.signed.length, toldOf(p.FS).map, p.FS.compose, p.FS.orders.map(o => o.state)], [2, '封をして出発しました。ターン 20 に着きます', null, ['accepted', 'unconfirmed']]);
+  const sent = p.FS.notice; for (const ms of [0, 2_999]) { net.ms = ms; await p.refresh(); assert.equal(p.FS.notice, sent, 'its answer is read first (3 s)'); } net.ms = 3_000; await p.refresh(); assert.deepEqual([toldOf(p.FS).map, p.FS.orders.map(o => o.state)], [ONWAY, ['accepted', 'accepted']]);
 });
 
 // ---- (2026-12-31) a press asks about a march, and somebody else finds out meanwhile
@@ -845,6 +846,27 @@ test('the page, a wallet of the player\'s own: a press asks about a march and ge
 test('the page, a wallet of the player\'s own: a press that asked about a march takes away its own words only: those of another order given meanwhile stay, and what became of the march is told after them', async () => {
   const { p, net, pass } = await notKnown(); pass(301); net.ms = 0; const own = await asking(net, p.refresh), press = await asking(net, p.press), other = p.FS.notice = { busy: true, text: 'an order' }; await own(); await press('status'); assert.equal(p.FS.notice, other);
   await p.refresh(); assert.equal(p.FS.notice, other); p.FS.notice = null; await p.refresh(); assert.equal(toldOf(p.FS).map, OVER);
+});
+
+test('the page, a wallet of the player\'s own: another order is given while a press still asks about a march, and that one is answered first: the words of the order that is being sent stay, its answer is read (3 s), then what became of the march is told, once', async () => {
+  for (const [left, says, order] of [[true, ONWAY, 'accepted'], [false, OVER, 'refused'], [null, null, 'unconfirmed']]) {
+    const { p, net, pass } = await notKnown(); net.ms = 0; if (left) net.heard[net.signed[0]] = 'confirmed'; if (left === false) pass(301);
+    const press = await asking(net, p.press), other = p.FS.notice = { busy: true, text: 'an order' }; await press(); assert.equal(p.FS.notice, other, 'the order that is being sent keeps its words'); assert.equal(p.FS.orders[0].state, 'unconfirmed');
+    for (const ms of [0, 5_000]) { net.ms = ms; await p.refresh(); assert.equal(p.FS.notice, other, `however long it takes, ${ms}`); } const done = p.FS.notice = { ok: true, text: 'done' };
+    for (const ms of [10_000, 12_999]) { net.ms = ms; await p.refresh(); assert.equal(p.FS.notice, done, `its answer, ${ms}`); }
+    net.ms = 13_000; await p.refresh(); await soon(); assert.deepEqual([says === null ? p.FS.notice === done : toldOf(p.FS).map === says, p.FS.orders[0].state, net.signed.length], [true, order, 1], `${left}`);
+    if (says) { p.FS.notice = null; net.ms = 60_000; await p.refresh(); await soon(); assert.equal(p.FS.notice, null, 'told once'); }
+  }
+});
+
+test('the page, a player without a wallet: a look finds what became of a march while another order is being sent: that one keeps its words, and its answer is read (3 s) before the march is told; half a minute at most, and nothing on a page that is another player\'s by then', async () => {
+  const at = async then => { const s = armyStory(), clock = { ms: 0, waits: 0 }, other = { busy: true, text: 'an order' }, done = { ok: true, text: 'done' }, seen = []; let p = null;
+    p = s.open(s.w.make(), true, { src: 'function leave() { devnetMarchSender = null; }', out: 'leave', names: FS => ({ Date: { now: () => clock.ms }, setTimeout: (f, ms) => { clock.ms += ms; seen.push(FS.notice === other ? 'sending' : FS.notice === done ? 'done' : 'told'); if (++clock.waits === 2) then(FS, p, done); setImmediate(f); } }) });
+    await p.refresh(); s.lose(); await p.press(); assert.equal(p.said(), guestHeldText()); p.FS.notice = other; p.FS.inFlight = 1; await p.refresh(); for (let n = 0; n < 150; n++) await soon(); return { p, clock, seen: seen.join() }; };
+  const answered = (FS, _p, done) => { FS.notice = done; FS.inFlight = 0; }, says = '送信済みだった進軍は記録されました。軍勢は進軍中です。', end = p => [p.said(), p.FS.orders[0].state, p.FS.compose];
+  { const { p, clock, seen } = await at(answered); assert.deepEqual([...end(p), clock.ms, seen], [says, 'accepted', null, 4_000, `sending,sending${',done'.repeat(6)}`]); }
+  { const { p, clock, seen } = await at(() => {}); assert.deepEqual([...end(p), clock.ms, seen], [says, 'accepted', null, 30_000, `sending${',sending'.repeat(59)}`]); }
+  const theirs = { ok: true, text: 'of the player who is here now' }, { p } = await at((FS, page) => { page.leave(); FS.inFlight = 0; FS.notice = theirs; }); assert.equal(p.FS.notice, theirs); assert.equal(p.FS.orders[0].state, 'unconfirmed');
 });
 
 test('the page: two quick presses that ask about one march tell what became of it once; the later answer does not cover what was said or sent since', async () => {
@@ -879,10 +901,14 @@ test('the page of a devnet world: an army that has left by another order (anothe
 
 test('the page: once a march asked about is known to be recorded its card goes, and no other: not the card of another army opened meanwhile, and not while it is not known or when the army stayed', async () => {
   for (const [answer, id, stays] of [['landed', 7n, false], ['landed', '7', false], ['landed', '8', true], ['failed', '7', true], ['expired', '7', true], ['unconfirmed', '7', true], [null, '7', true]]) {
-    const FS = { compose: { host: { id } } }, names = { FS, busy: () => {}, L: String, invalidate: () => {}, heldTold: x => x === 'landed', localMarchSender: null, localMarchUnconfirmedText: String, setNotice: () => {}, heldSaid: new Set() };
+    const FS = { compose: { host: { id } } }, names = { FS, busy: () => { FS.notice = { busy: true }; }, L: String, invalidate: () => {}, heldTold: x => x === 'landed', localMarchSender: null, localMarchUnconfirmedText: String, setNotice: () => {}, heldSaid: new Set() };
     await new Function(...Object.keys(names), `${cut('async function askHeldMarches(')}return askHeldMarches;`)(...Object.values(names))('7', { sender: { held: () => ['s'], ask: async () => { if (answer === null) throw new Error('no answer'); return answer; } } });
     assert.equal(FS.compose !== null, stays, `${answer} ${id}`);
   }
+  // (2027-01-02) another order is being sent by the time the answer comes: told at a later refresh (ownMarchLook). The local test world has no such refresh: told at once there
+  for (const [localPlay, words, tells] of [[null, { busy: true }, 0], [null, { busy: true, asks: true }, 1], [null, { ok: true }, 1], [null, null, 1], [{}, { busy: true }, 1]]) { let told = 0;
+    const FS = { compose: null }, names = { FS, localPlay, busy: () => { FS.notice = { busy: true }; }, L: String, invalidate: () => {}, heldTold: () => { told++; return true; }, localMarchSender: null, localMarchUnconfirmedText: String, setNotice: () => {}, heldSaid: new Set() };
+    await new Function(...Object.keys(names), `${cut('async function askHeldMarches(')}return askHeldMarches;`)(...Object.values(names))('7', { sender: { held: () => ['s'], ask: async () => { FS.notice = words; return 'landed'; } } }); assert.equal(told, tells, `${JSON.stringify(localPlay)} ${JSON.stringify(words)}`); }
   // (one that did not leave: the local test world tells it in its own words, as before)
   for (const [answer, says] of [['failed', /^送信済みだった進軍はチェーンで断られました。/], ['expired', /^送信済みだった進軍は期限までに記録されませんでした/]]) {
     let n = null; const names = { FS: { orders: [] }, L: String.raw, localPlay: {}, heldMarchAnswer: () => null, orderAnswered: () => {}, done: () => {}, setNotice: x => { n = x; }, refresh: async () => {}, heldSaid: new Set(), ownMarches: () => [] };
