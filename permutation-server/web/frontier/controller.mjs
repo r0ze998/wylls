@@ -956,14 +956,15 @@ function playLane() {
   const own = devnetOwn();
   if (!own) return null;
   const sign = async wire => wallet.signTransaction(wire);
-  return { lane: browserKeyNow() ? devnetPlay.lane : { ...devnetPlay.lane, lost: lostOrder }, identity: own.identity, gate: devnetGate, otherwise: 'general',
+  return { lane: { ...devnetPlay.lane, lost: lostOrder }, identity: own.identity, gate: devnetGate, otherwise: 'general',
     deps: { allowed: devnetGate, identity: () => devnetOwn()?.identity ?? null, rulesetHash: seasonRulesetHex, signer: () => devnetOwn()?.signer ?? null, lane: devnetPlay.lane, sign } };
 }
 
 /**
- * (launch-lane3, 2026-12-30) An order of the player's own wallet that its gateway has never heard of (flocalplay-act.mjs `unheard`): what became of it, by the chain and the world's
- * record (fagain-text.mjs `lostSend`), or null: not known, and it stays held. `march`: its entry in the book; any other order's note, if it is one of the start's, is in the home record.
- * (What the operator pays for has ways of its own: playLane and devnetMarchSenderNow hand this to no player without a wallet.)
+ * (launch-lane3, 2026-12-30) An order that its gateway has never heard of, or has forgotten (flocalplay-act.mjs `unheard`): what became of it, by the chain and the world's record
+ * (fagain-text.mjs `lostSend`), or null: not known, and it stays held. `march`: its entry in the book; any other order's note, if it is one of the start's, is in the home record.
+ * (2027-01-02: also one that the operator pays. The gateway names it while it waits there, and forgets it when it refuses it: held by that name, it was "not known yet" until the page was opened anew. A march of a player
+ * without a wallet has a way of its own: fguest-march.mjs `look`.)
  */
 async function lostOrder(signature, march = null) {
   const at = orderScope(), a = FS.wallet?.address, lane = devnetPlay?.lane;

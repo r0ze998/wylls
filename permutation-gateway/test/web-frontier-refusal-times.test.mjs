@@ -222,13 +222,13 @@ const addr = b => encode(new Uint8Array(32).fill(b));
 const PROGRAM = addr(0x61), ORIGIN = 'https://world4.example', HASH = rulesetFor(3), RIM = { p: 128, q: -60, site: 3 };
 const lane = devnetLane('1', { extra: [] }), OWN = addr(0x21), SESSION = addr(0x22), PAYER = addr(0x55);
 const dp = { programId: PROGRAM, seasonAddress: seasonAddresses(PROGRAM, '1').season };
-/** The page's own sender with stand-ins: `context` and `send` answer the two requests. The "signature" is 64 zero bytes: no key. */
-function order({ context, send }) {
+/** The page's own sender with stand-ins: `context` and `send` answer the two requests, `wait` is the pause before the same bytes are posted again. The "signature" is 64 zero bytes: no key. */
+function order({ context, send, wait = async () => {} }) {
   const identity = devnetIdentityOf(dp, OWN), signer = Object.freeze({ address: OWN, destroyed: false });
   const good = answer(200, { wallet: OWN, blockhash: { hash: addr(0x09), last_valid_block_height: '300', context_slot: '90' }, fee_payer: PAYER });
   return { allowed: () => ({ ok: true, relay: ORIGIN }), identity: () => identity, rulesetHash: () => HASH, signer: () => signer, lane,
     session: { address: SESSION, sign: async () => new Uint8Array(64) }, names: ['Harvest'],
-    post: (o, p, b) => postLocalAct(o, p, b, { fetch: context ?? good }), postSubmit: (o, b) => postSponsoredAct(o, b, { fetch: send }) };
+    post: (o, p, b) => postLocalAct(o, p, b, { fetch: context ?? good }), postSubmit: (o, b) => postSponsoredAct(o, b, { fetch: send }), wait };
 }
 const HARVEST = { name: 'Harvest', v: { holding: RIM }, fields: {} };
 
@@ -280,6 +280,56 @@ test('an order of a player without a wallet that has reached the gateway: only w
     assert.deepEqual(await says(status, body), { ok: false, code: body.code, error: body.code, httpStatus: status, ...more });
 });
 
+/** One order of such a player over the answers `list` to its posts, one after the other (the last one stays): what the page makes of it, how often it posted, whether always the same bytes, and the pauses between (they alone move the clock). */
+async function posted(list, { over = () => ({}), takes = 0 } = {}) {
+  const was = Date.now, waits = [], bodies = []; let t = NOW; Date.now = () => t;
+  const send = async (_url, init) => { const a = list[Math.min(bodies.length, list.length - 1)]; bodies.push(init.body); t += takes; if (a instanceof Error) throw a; const [status, body, headers = {}] = a; return new Response(JSON.stringify(status === 200 ? body : { error: 'x', ...body }), { status, headers }); };
+  const deps = order({ send, wait: async ms => { waits.push(ms); t += ms; } });
+  try { const r = await submitSponsoredAct(HARVEST, { ...deps, ...over(bodies, deps) }); return { r, posts: bodies.length, same: new Set(bodies).size === 1, waits, ms: t - NOW }; } finally { Date.now = was; }
+}
+const USED = detail => [409, { code: 'LocalActMessageUsed', detail }], HAS = USED({ signature: NAME }), WAITS = USED({ signature: NAME, sent: false }), TAKEN = [200, { status: 'submitted', name: 'Harvest', signature: NAME }], SLOW = [429, { code: 'RateLimited' }, { 'retry-after': '1' }], BLIND = [503, { code: 'LocalActRpcUnavailable' }], BROKE = new Error('the line broke');
+const followed = (r, say) => assert.deepEqual([r.ok, r.signature, r.outcome, r.sponsored, r.lastValidBlockHeight], [true, NAME, 'unknown', true, 300], say);
+
+test('the answer to a second copy that a browser posts by itself may leave open what became of the first: the same bytes are posted again, and it is said then. An order that is out is never called "not sent"; one that was refused while it waited is told with its reason, or goes out', async () => {
+  // the relay did not look at the bytes, or could not read the chain: it has them, so it is followed by its name; nothing is paid twice
+  for (const [open, pause] of [[SLOW, 1_000], [BLIND, 1_000], [[429, { code: 'RateLimited' }, { 'retry-after': '4' }], 4_000], [[429, { code: 'RateLimited' }, { 'retry-after': '60' }], 1_000], [[429, { code: 'RateLimited' }], 1_000]]) for (const before of [1, 2]) {
+    const x = await posted([...Array(before).fill(open), HAS]); followed(x.r); assert.deepEqual([x.posts, x.same, x.waits], [before + 1, true, Array(before).fill(pause)]); }
+  // … it has not: the order goes out, or the reason is told as ever, with the time where there is one
+  { const x = await posted([SLOW, BLIND, TAKEN]); assert.deepEqual([x.r.ok, x.r.signature, x.r.outcome, x.posts, x.same], [true, NAME, undefined, 3, true]); }
+  assert.deepEqual((({ r, posts }) => [r, posts])(await posted([SLOW])), [{ ok: false, code: 'RateLimited', error: 'RateLimited', httpStatus: 429, retryIn: 1 }, 3]);
+  assert.deepEqual((({ r, posts }) => [r, posts])(await posted([BLIND])), [{ ok: false, code: 'LocalActRpcUnavailable', error: 'LocalActRpcUnavailable', httpStatus: 503 }, 3]);
+  assert.deepEqual((({ r, posts }) => [r.code, posts])(await posted([SLOW, [409, { code: 'LocalActHolding' }]])), ['LocalActHolding', 2]);
+  // … and the answer to that is lost on its way: asked on, and not taken for "not sent" when the relay does not look any more
+  for (const lost of [BROKE, [502, { code: 'RelayUnavailable' }], [504, { code: 'RelayTimeout' }], [500, '<html>']]) for (const first of [SLOW, BLIND]) { const say = `${first[1].code}, ${lost[1]?.code}`;
+    for (const list of [[first, lost, HAS], [first, lost, SLOW, lost, HAS]]) { const x = await posted(list); followed(x.r, say); assert.deepEqual([x.posts, x.same], [list.length, true], say); }
+    { const x = await posted([first, lost, TAKEN]); assert.deepEqual([x.r.ok, x.r.signature, x.posts], [true, NAME, 3], say); }
+    for (const then of [SLOW, [503, { code: 'OperatorLowFunds' }], lost]) { const x = await posted([first, lost, then]); assert.deepEqual([x.r, x.posts], [{ ok: false, code: 'SponsoredActNoAnswer', error: 'SponsoredActNoAnswer', sent: true }, 16], say); }
+    { const x = await posted([first, lost, [409, { code: 'LocalActHolding' }]]); assert.deepEqual([x.r.code, x.posts], ['LocalActHolding', 3], `${say}: it looked, and has it not`); } }
+  // the first copy waits for its place: asked until it is known. It went out; it was refused, and this copy goes out, or is refused too
+  for (const n of [1, 2, 7]) { const x = await posted([...Array(n).fill(WAITS), HAS]); followed(x.r); assert.deepEqual([x.posts, x.same, x.waits], [n + 1, true, Array(n).fill(1_500)]); }
+  { const x = await posted([WAITS, WAITS, TAKEN]); assert.deepEqual([x.r.ok, x.r.signature, x.r.outcome, x.posts, x.same], [true, NAME, undefined, 3, true]); }
+  for (const [status, body, more] of [[422, { code: 'LocalActRejected', detail: { program_code: 21 } }, { programCode: 21 }], [503, { code: 'SponsorActBookUnavailable' }, {}], [429, { code: 'SponsorActWalletLimit', retryAt: at(9, 12) }, { retryAt: at(9, 12) }]])
+    assert.deepEqual((({ r, posts }) => [r, posts])(await posted([WAITS, [status, body]])), [{ ok: false, code: body.code, error: body.code, httpStatus: status, ...more }, 2], body.code);
+  assert.deepEqual((({ r, posts }) => [r.ok, r.code, posts])(await posted([WAITS, BLIND])), [false, 'LocalActRpcUnavailable', 4], 'it looked, and has it no more');
+});
+
+test('a name that the gateway gave is not taken back by an answer that does not look at the order, nor by none: it stays followed by that name. Nobody is asked for ever: 14 times, 25 seconds; and nothing more is posted from a page that is another player\'s by then', async () => {
+  for (const blind of [SLOW, [503, { code: 'OperatorLowFunds' }], [404, { code: 'NotFound' }], [403, { code: 'SponsorActOff' }], [403, { code: 'SponsorActPayer' }], [502, { code: 'RelayUnavailable' }], [504, { code: 'RelayTimeout' }], [418, { code: 'SomethingNew' }], [500, '<html>'], BROKE]) {
+    const say = blind instanceof Error ? 'no answer' : `${blind[1].code}`, x = await posted([WAITS, blind, WAITS, blind, HAS]); followed(x.r, say); assert.deepEqual([x.posts, x.same], [5, true], say);
+    const y = await posted([WAITS, blind]); followed(y.r, say); assert.deepEqual([y.posts, y.same, y.waits.length], [15, true, 14], say); }
+  const still = await posted([WAITS]); followed(still.r); assert.deepEqual([still.posts, still.ms], [15, 21_000]);
+  // (each answer takes its time: no further post later than 25 s after the first answer)
+  const slow = await posted([WAITS], { takes: 9_000 }); followed(slow.r); assert.deepEqual([slow.posts, slow.ms], [4, 4 * 9_000 + 3 * 1_500]);
+  // everything else stands at the first word: a refusal that is one, a name that is out, and no answer at all, which stays "sent, and not known"
+  for (const [a, end] of [[HAS, true], [USED({}), 'SponsoredActNoAnswer'], [USED(undefined), 'SponsoredActNoAnswer'], [USED({ sent: false }), 'SponsoredActNoAnswer'], [USED({ signature: 'x', sent: false }), 'SponsoredActNoAnswer'], [[502, { code: 'LocalActSendRefused', detail: { signature: NAME } }], true], [BROKE, 'SponsoredActNoAnswer'], [[502, { code: 'RelayUnavailable' }], 'SponsoredActNoAnswer'],
+    [[502, { code: 'constructor' }], 'SponsoredActNoAnswer'], [[503, { code: 'OperatorLowFunds' }], 'OperatorLowFunds'], [[422, { code: 'LocalActRejected' }], 'LocalActRejected'], [[403, { code: 'SponsorActNotSession' }], 'SponsorActNotSession'], [[200, { status: 'submitted', name: 'Build', signature: NAME }], 'SponsoredActNoAnswer']]) {
+    const x = await posted([a, HAS]); assert.deepEqual([x.posts, end === true ? [x.r.ok, x.r.signature] : x.r.code], [1, end === true ? [true, NAME] : end], JSON.stringify(a)); }
+  // the page changes during the pause (another player, another world, its gate closed): that answer stands, and is held for the one who sent it
+  const other = Object.freeze({ address: addr(0x31), destroyed: false }), identity = devnetIdentityOf(dp, other.address);
+  for (const change of [{ signer: () => other }, { identity: () => identity }, { allowed: () => ({ ok: true, relay: 'https://another.example' }) }, { allowed: () => ({ ok: false, code: 'NoWallet' }) }, { allowed: deps => ({ ...deps.allowed(), ok: false }) }, { allowed: () => null }])
+    { const x = await posted([WAITS, HAS], { over: (bodies, deps) => Object.fromEntries(Object.entries(change).map(([k, f]) => [k, () => (bodies.length ? f(deps) : deps[k]())])) }); followed(x.r, Object.keys(change)[0]); assert.deepEqual([x.posts, x.waits], [1, [1_500]]); }
+});
+
 test('every refusal the gateway makes of such an order before its send is "not sent" to this page, read from the gateway\'s source; the two that may be an order that has left are not, nor is anything the herald says of its own line', async () => {
   const act = readFileSync(new URL('../src/frontier/devnet-play-act.mjs', import.meta.url), 'utf8'), part = (from, to) => { const a = act.indexOf(from), b = act.indexOf(to, a); assert.ok(a > 0 && b > a, from); return act.slice(a, b); };
   const source = [part('async sponsoredSubmit(', '\n    },'), part('const sponsoredSend = async', '\n  };'), part('const requireSponsor =', '\n'), part('const balanceOf =', '\n'), part('const readChecked =', '\n  };')].join('\n');
@@ -295,6 +345,8 @@ test('every refusal the gateway makes of such an order before its send is "not s
  * The page of a player without a wallet, from the press to the last word: controller.mjs `act`, `actOnce` and `localActAsk` as they stand there, the page's own sender and book of orders, over a gateway of a few lines that
  * remembers what it was given, as the real one does. `net.line`, the answer to an order that has arrived: 'repeated' (the connection broke, and the browser posts the same bytes again by itself), 'broken' (the herald in front of
  * the gateway lost its line), or whole. `net.refuse`: `[status, body]` of a refusal before the send. `net.names`: whether the gateway names what it has already. `net.known`: whether the world has the order yet. No key: the "signature" is 64 zero bytes.
+ * `net.second`: the answers to such second copies, one after the other, that do not look at the order (then the gateway's own). `net.waits`: how often it says of the order that it still waits for its place there; then it is refused and forgotten, and `net.then` is its answer to every copy that comes after.
+ * `net.lost`: what the chain and the world's record say of an order that the gateway never heard of (controller.mjs lostOrder; its own tests: web-frontier-home).
  */
 function guestPage(net) {
   const piece = (from, to = '\n}\n') => { const a = CTL.indexOf(from), b = CTL.indexOf(to, a); assert.ok(a > 0 && b > a, from); return CTL.slice(a, b + to.length); };
@@ -302,17 +354,18 @@ function guestPage(net) {
   const gateway = (what, body) => {
     asked.push(what);
     if (what === 'context') return [200, { wallet: OWN, blockhash: { hash: addr(++block), last_valid_block_height: '300', context_slot: '90' }, fee_payer: PAYER }];
-    if (what === 'status') return [200, { signature: body.signature, status: net.known ? 'confirmed' : 'pending' }];
-    if (net.refuse) return net.refuse; const b = body.transaction_b64; if (got.has(b)) return [409, { error: 'x', code: 'LocalActMessageUsed', ...(net.names ? { detail: { signature: got.get(b) } } : {}) }];
+    if (what === 'status') return net.lost && ![...got.values()].includes(body.signature) ? [404, { error: 'x', code: 'LocalActUnknownSignature' }] : [200, { signature: body.signature, status: net.known ? 'confirmed' : 'pending' }];
+    const b = body.transaction_b64; if (got.has(b) && net.waits > 0) { const signature = got.get(b); if (--net.waits === 0) { got.delete(b); net.refuse = net.then; } return [409, { error: 'x', code: 'LocalActMessageUsed', detail: { signature, sent: false } }]; }
+    if (net.refuse) return net.refuse; if (got.has(b)) return [409, { error: 'x', code: 'LocalActMessageUsed', ...(net.names ? { detail: { signature: got.get(b) } } : {}) }];
     got.set(b, encode(new Uint8Array(64).fill(got.size + 1))); return [200, { status: 'submitted', name: body.name, signature: got.get(b), sponsored: true }];
   };
   const fetch = async (url, init) => { const what = new URL(url).pathname.split('/').at(-1), body = JSON.parse(init.body); let a = gateway(what, body);
-    if (what === 'sponsored') a = net.line === 'repeated' ? gateway(what, body) : net.line === 'broken' ? [502, { error: 'RelayUnavailable', code: 'RelayUnavailable' }] : a;
+    if (what === 'sponsored') a = net.line === 'repeated' ? net.second?.shift() ?? gateway(what, body) : net.line === 'broken' ? [502, { error: 'RelayUnavailable', code: 'RelayUnavailable' }] : a;
     return new Response(JSON.stringify(a[1]), { status: a[0] }); };
-  const post = (o, p, b) => postLocalAct(o, p, b, { fetch }), pl = { identity, lane, gate, otherwise: 'general', deps: { allowed: gate, identity: () => identity, rulesetHash: () => HASH, signer: () => signer, lane, post, postSubmit: (o, b) => postSponsoredAct(o, b, { fetch }) } }, none = () => null;
+  const post = (o, p, b) => postLocalAct(o, p, b, { fetch }), pl = { identity, lane: net.lost ? { ...lane, lost: async signature => net.lost(signature) } : lane, gate, otherwise: 'general', deps: { allowed: gate, identity: () => identity, rulesetHash: () => HASH, signer: () => signer, lane, post, postSubmit: (o, b) => postSponsoredAct(o, b, { fetch }), wait: async () => {} } }, none = () => null;
   const names = { FS, L, ORDERS_MAX: 12, orderHere: () => true, orderScope: () => 'me', gatewaySilent: () => false, afterAnswer: null, playLane: () => pl, localPlay: null, localPlayReadOnly: none, browserKeyNow: () => ({ session: { address: SESSION, sign: async () => new Uint8Array(64) } }), browserKeyPays: () => true,
     localAct: { ...localAct, followLocalAct: (s, o) => localAct.followLocalAct(s, { ...o, post, tries: 2, wait: async () => {} }), localActRead: o => localAct.localActRead({ ...o, post }) }, localActLedger: localAct.createLocalActLedger(), localActScopeNow: () => localAct.localActScope({ identity, relay: ORIGIN }), sending: new Set(), sendKey: null,
-    recovery: {}, keyRenewal: { over: () => false }, keyWait: null, fwide: { wideRefusal: none }, io: { pinned: () => ({}) }, devnetPlay: { sponsoredActs: ['Harvest', 'Build', 'Train', 'Muster'] }, submitSponsoredAct, againTexts, waitNamed, failureText, readHome: none, saveHomePatch: none, DONE_TEXT: {}, fxAction: name => ({ name }), retryAfterCatchUp: () => false,
+    recovery: {}, keyRenewal: { over: () => false }, keyWait: null, fwide: { wideRefusal: none }, io: { pinned: () => ({}) }, devnetPlay: { sponsoredActs: ['Harvest', 'Build', 'Train', 'Muster'] }, submitSponsoredAct, againTexts, waitNamed, failureText, readHome: () => ({ pending: null }), saveHomePatch: none, DONE_TEXT: {}, fxAction: name => ({ name }), retryAfterCatchUp: () => false,
     fxEmit: (e, a) => { if (e.startsWith('action:')) fx.push(a.unknown ? `${e}, not known` : e); }, setNotice: n => { FS.notice = n; }, busy: text => { FS.notice = { busy: true, text }; }, done: text => { FS.notice = { ok: true, text }; }, failed: r => { FS.notice = { ok: false, ...r, guest: true, text: r.text ?? null }; return r; }, refresh: async () => {}, refreshSoon: none };
   const act = new Function(...Object.keys(names), `${piece('const OPEN_ANSWER = ', ';\n')}${piece('const localActUnconfirmedText = ', ';\n')}${['function orderAnswered(', 'function orderUnconfirmed(', 'async function localActAsk(', 'async function actOnce(', 'async function act(name, {'].map(f => piece(f)).join('')}return act;`)(...Object.values(names));
   const card = (phone = false) => String(renderStatus(statusOf({ ...FS, lastAct: { kind: 'form', name: 'train' } }, { canRetry: true }), { phone }));
@@ -333,6 +386,27 @@ test('the page of a player without a wallet: an order arrives and its answer is 
   // nobody can name it — an older gateway has it already, or the line behind the herald broke —: said as that, with the advice not to press at once; no refusal at the map
   for (const net of [{ line: 'repeated', names: false }, { line: 'broken' }]) { const p = guestPage(net); await p.press('Train', { unit: 0, n: 5 });
     assert.match(p.told(), /命令を送りましたが、返事がありませんでした。.*同じ命令をすぐに押し直さないでください。/, net.line); assert.doesNotMatch(p.told(), /不明なエラー/); assert.deepEqual([p.fx, p.got.size], [['action:busy', 'action:refused, not known'], 1], net.line); }
+});
+
+test('the page of a player without a wallet: the browser\'s second copy is refused for a reason of its own, or is told that the first still waits: the order that is out is followed and told as done, one that was refused goes out or is told with its reason, and the village pays once', async () => {
+  const slow = [429, { error: 'x', code: 'RateLimited' }], blind = [503, { error: 'x', code: 'LocalActRpcUnavailable' }], words = p => ja(() => p.told());
+  for (const [name, fields] of [['Harvest', {}], ['Build', { item: 0 }], ['Train', { unit: 0, n: 5 }], ['Muster', { unit: 0, troops: 5, tile: 3 }]]) {
+    // the first copy is out: it was called "did not work" (a red card, its sound, "again"), and the next press paid again
+    for (const second of [[slow], [blind], [slow, blind]]) { const p = guestPage({ line: 'repeated', names: true, known: true, second: [...second] }); await p.press(name, fields);
+      assert.deepEqual([p.told(), p.fx, p.FS.orders.map(o => o.state), p.got.size], ['DONE', ['action:busy', 'action:sent', 'action:landed'], ['accepted'], 1], `${name} ${second.map(x => x[1].code)}`); }
+    // the first copy waited for its place, and was refused there: this one goes out. It was "not known yet" for good
+    for (const waits of [1, 2, 5]) { const p = guestPage({ line: 'repeated', names: true, known: true, waits }); await p.press(name, fields); assert.deepEqual([p.told(), p.fx.at(-1), p.FS.orders.map(o => o.state), p.got.size], ['DONE', 'action:landed', ['accepted'], 1], `${name}, ${waits}`); }
+    // … and this one is refused too: the reason, in red, with "again"; the next press sends it
+    { const net = { line: 'repeated', names: true, known: true, waits: 1, then: [409, { error: 'x', code: 'LocalActHolding' }] }, p = guestPage(net); await p.press(name, fields); const card = ja(() => p.card());
+      assert.match(card, /role="alert"/, name); assert.match(card, /data-act="notice-retry"/); assert.deepEqual([p.fx, p.FS.orders.map(o => o.state), p.got.size], [['action:busy', 'action:refused'], ['refused'], 0], name);
+      net.refuse = null; await p.press(name, fields); assert.deepEqual([p.told(), p.got.size], ['DONE', 1], `${name}, the next press`); }
+    // the gateway has not said by then what becomes of it, and has never heard of it afterwards: asked about by its name. Nobody knows: it stays as it is, and nothing is sent; it never will be recorded: told, with "again", and the next press sends it
+    { let over = false; const net = { line: 'repeated', names: true, known: false, waits: 99, lost: signature => over && { signature, status: 'expired' } }, p = guestPage(net); await p.press(name, fields); const first = words(p); p.got.clear(); net.waits = 0;
+      assert.match(first, /^命令は送りましたが、結果をまだ確認できません。/, name); assert.deepEqual([p.fx, p.FS.orders.map(o => o.state)], [['action:busy', 'action:sent'], ['unconfirmed']]);
+      await p.press(name, fields); assert.deepEqual([p.asked, words(p), p.got.size], [['status'], first, 0], name);
+      over = true; await p.press(name, fields); assert.match(words(p), /^できませんでした .*いまは送れませんでした。少し待ってから、もう一度押してください。 もう一度$/, name); assert.deepEqual([p.asked, p.fx, p.FS.orders.map(o => o.state), p.got.size], [['status'], [], ['refused', 'unconfirmed', 'unconfirmed'], 0], name);
+      net.known = true; await p.press(name, fields); assert.deepEqual([p.told(), p.got.size], ['DONE', 1], `${name}, the next press`); }
+  }
 });
 
 test('nobody can say what became of an order without a wallet: the card is the one of every order that is sent and not known yet — no "did not work", read politely, the pressed key does not shake its head — and no "again" stands under "do not press the same order again at once"; the turn\'s list and the village say sent, not "not sent". A refusal is told as ever', async () => {

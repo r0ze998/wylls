@@ -9,8 +9,9 @@
 //            gateway rebuilds), turned into its two-signer form by the shared `sponsoredActMessage`: actor = the
 //            Citizen's session key, payer and fee payer = the pool payer. No command, account or field is changed.
 //   sign     the browser key's SESSION key signs that message (the second signature slot; the payer's stays empty)
-//   submit   POST /gw/f/devnet-play/act/sponsored  ONE POST, the intent stated beside the transaction. The relay checks
+//   submit   POST /gw/f/devnet-play/act/sponsored  ONE transaction, the intent stated beside it. The relay checks
 //            everything again, co-signs as payer, simulates (the payer may lose the fee and nothing more) and sends once.
+//            (The same bytes are posted again only where its answer may not be about them: ONCE_MORE.)
 // The transaction's signature is the PAYER's, so it is known only from the relay's answer: it is then followed by the
 // ordinary devnet act status route. When the POST gets no answer at all there is nothing to follow — that is said as
 // such (`SponsoredActNoAnswer`), never as "not sent".
@@ -68,6 +69,33 @@ export async function postSponsored(origin, path, body, { fetch: fetcher = (...a
  */
 const NOT_SENT = [...LOCAL_ACT_PRESEND_REFUSALS, ...LOCAL_ACT_REJECTED, 'NotFound', 'RateLimited', 'OperatorLowFunds', 'SponsorActOff', 'SponsorActNotAllowed', 'SponsorActPaysRent', 'SponsorActPayer', 'SponsorActNotSession',
   'SponsorActSessionExpired', 'SponsorActBookUnavailable', 'SponsorActDailyCount', 'SponsorActDailySol', 'SponsorActWalletLimit', 'SponsorActIpLimit'];
+/** Those of them that come before the relay looks whether it has these bytes: they say nothing of an order that may be there. */
+const UNSEEN = ['NotFound', 'RateLimited', 'OperatorLowFunds', 'SponsorActOff', 'SponsorActPayer'];
+
+/**
+ * (launch-lane3, 2027-01-02) THE SAME BYTES AGAIN: after which answer, how often, and how long after it (ms). When the connection breaks before the answer, a browser posts them a second time by itself, and what comes back
+ * is the answer to that copy. It may leave open what became of the first: the relay did not look at the bytes (`RateLimited`); it could not read the chain, maybe while it was still reading for the first one
+ * (`LocalActRpcUnavailable`); the first one waits for its place there and may yet be refused (`open`: it is named, with `sent: false`). Called "not sent", an order that was out was paid a second time at the next press;
+ * followed by its name, one that nobody sent stayed "not known yet" until the page was opened anew. So the relay is asked with what it can compare: it names the bytes when it has them, and takes them when it has not. They
+ * are one transaction, signed once: it lands, and is paid, once, however often it arrives.
+ */
+const ONCE_MORE = new Map([['open', [14, 1_500]], ['RateLimited', [2, 1_000]], ['LocalActRpcUnavailable', [2, 1_000]]]);
+/** … and no longer than this after the first answer (ms): the relay keeps an order waiting for 18 s at most, and a dead line must not keep the player. */
+const ONCE_MORE_FOR = 25_000;
+/**
+ * How long after the answer `e` they are posted again (ms), or null: that answer stands. `at` is what all answers so far have left. `open`: the order may be there, and no answer since has looked for it; `named`: the relay's
+ * name for it; `times`: how often it was posted again, by the reason; `until`: how long that may go on. An answer that is lost later leaves it open too; the first one lost, without a name, is "sent and not known" as before.
+ */
+function onceMore(e, at) {
+  const code = codeOf(e, ''), refused = e?.refused === true, not = refused && NOT_SENT.includes(code);
+  const looked = refused && (code === 'LocalActMessageUsed' ? e.detail?.sent !== false : code === 'LocalActSendRefused' || (not && !UNSEEN.includes(code)));
+  if (signatureText(e?.detail?.signature)) at.named = e.detail.signature;
+  at.open = !looked && (at.open || !not);
+  const why = at.open && (at.named || at.until) ? 'open' : refused ? code : '', [most, ms] = ONCE_MORE.get(why) ?? [0, 0];
+  if (!most || (at.times[why] ?? 0) >= most || Date.now() > (at.until ??= Date.now() + ONCE_MORE_FOR)) return null;
+  at.times[why] = (at.times[why] ?? 0) + 1;
+  return code === 'RateLimited' && e.retryIn <= 5 ? e.retryIn * 1000 : ms;
+}
 
 /**
  * Send one fee-paid act, answering as flocalplay-act.mjs `submitLocalAct`: `{ok: true, signature, message, feePayer,
@@ -75,12 +103,13 @@ const NOT_SENT = [...LOCAL_ACT_PRESEND_REFUSALS, ...LOCAL_ACT_REJECTED, 'NotFoun
  * `deps`: `allowed()` → the devnet gate (`{ok, relay}`), `identity()` → the wallet's devnet identity, `rulesetHash()`,
  * `signer()` → the connected key's handle (`{address, destroyed: false}`), `lane` (devnetLane), `session` →
  * `{address, sign(bytes) → 64 bytes}` (the browser key's session key), `names` (what the gateway lists), `post` /
- * `postSubmit` (tests).
+ * `postSubmit` / `wait` (tests).
  */
-export async function submitSponsoredAct({ name, v, fields }, { allowed, identity, rulesetHash, signer, lane, session, names = DEVNET_SPONSORED_ACT_COMMANDS, post = postLocalAct, postSubmit = postSponsoredAct } = {}) {
+export async function submitSponsoredAct({ name, v, fields }, { allowed, identity, rulesetHash, signer, lane, session, names = DEVNET_SPONSORED_ACT_COMMANDS, post = postLocalAct, postSubmit = postSponsoredAct, wait = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
   const no = (code, extra = {}) => ({ ok: false, code, error: code, ...extra });
   const statusOf = e => (e?.refused === true && Number.isInteger(e.status) ? { httpStatus: e.status } : codeOf(e, '') === 'LocalActNoAnswer' ? { httpStatus: 503 } : {});
-  let attempted = false;
+  const at = { open: false, named: null, times: {}, until: null };
+  let attempted = false, height = null;
   try {
     const gate = () => { const a = allowed(); if (!a?.ok) fail(a?.code ?? 'LocalActNotAllowed'); return a.relay; };
     const origin = gate();
@@ -97,7 +126,7 @@ export async function submitSponsoredAct({ name, v, fields }, { allowed, identit
       && address(ctx.fee_payer) && ctx.fee_payer !== wallet && ctx.fee_payer !== s.address, 'BadLocalActContext');
     const walletMessage = localActMessage(intent, i, hash, ctx.blockhash.hash, lane);
     let message; try { message = sponsoredActMessage(walletMessage, { programId: i.programId, wallet, session: s.address, feePayer: ctx.fee_payer }); } catch { fail('SponsorActNotSession'); }
-    const height = Number(ctx.blockhash.last_valid_block_height);
+    height = Number(ctx.blockhash.last_valid_block_height);
     // (the context was awaited: the page, the identity and the key are asked again before anything is signed)
     check(gate() === origin && signer() === w && identity() === i, 'LocalActChanged');
     const sig = Uint8Array.from(await s.sign(message));
@@ -105,9 +134,19 @@ export async function submitSponsoredAct({ name, v, fields }, { allowed, identit
     // the payer's slot (the first signer) stays empty: the relay fills it
     const wire = wireTransaction(message, { [s.address]: sig });
     check(gate() === origin && signer() === w && identity() === i, 'LocalActChanged');
-    // from here the transaction may reach the chain: ONE POST
+    // from here the transaction may reach the chain: nothing else is built or signed
     attempted = true;
-    const answer = await postSubmit(origin, { schema: DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, wallet, name: intent.name, subject: intent.subject, fields: intent.fields, transaction_b64: toBase64(wire) });
+    const body = { schema: DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, wallet, name: intent.name, subject: intent.subject, fields: intent.fields, transaction_b64: toBase64(wire) };
+    let answer;
+    for (;;) {
+      try { answer = await postSubmit(origin, body); break; } catch (e) {
+        const ms = onceMore(e, at);
+        if (ms === null) throw e;
+        await wait(ms);
+        const g = allowed();   // (the page is another player's or world's by now: nothing more is posted from it, and that answer stands)
+        if (!g?.ok || g.relay !== origin || signer() !== w || identity() !== i) throw e;
+      }
+    }
     check(object(answer) && ['submitted', 'unknown'].includes(answer.status) && signatureText(answer.signature) && answer.name === intent.name, 'SponsoredActNoAnswer');
     return { ok: true, signature: answer.signature, message, feePayer: ctx.fee_payer, lastValidBlockHeight: height, bytes: wire.length, sponsored: true };
   } catch (e) {
@@ -115,14 +154,13 @@ export async function submitSponsoredAct({ name, v, fields }, { allowed, identit
     if (!attempted) return no(code, { ...statusOf(e), ...againPart(e) });
     // A refusal the relay states before its one send (the validation, the caps, the simulation, the book): not sent. The
     // runner's definite "not taken" carries the program's code.
-    if (e?.refused === true && NOT_SENT.includes(code)) {
+    if (e?.refused === true && NOT_SENT.includes(code) && !at.open) {
       const pc = e.detail?.program_code;
       return no(code, { ...statusOf(e), ...againPart(e), ...(Number.isInteger(pc) && pc >= 0 && pc <= 0xffffffff ? { programCode: pc } : {}) });
     }
     // It may be out — the relay has it already, its send was attempted, or no believable answer came —: with the relay's
     // signature the act is followed, without it nothing can be asked — said as that, and never built again by this call.
-    const known = e?.detail?.signature;
-    if (signatureText(known)) return { ok: true, signature: known, message: null, feePayer: null, lastValidBlockHeight: null, bytes: 0, outcome: 'unknown', relayCode: code, sponsored: true };
+    if (at.named) return { ok: true, signature: at.named, message: null, feePayer: null, lastValidBlockHeight: height, bytes: 0, outcome: 'unknown', relayCode: code, sponsored: true };
     return no('SponsoredActNoAnswer', { sent: true });
   }
 }

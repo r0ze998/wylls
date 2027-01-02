@@ -709,7 +709,7 @@ test('a press that finds the note of a request whose draw was lost while the pag
   waits(await pressAgain({ texts: {} }));
 });
 
-// ---- (launch-lane3, 2026-12-30) an order that the player's own wallet signed and that was lost before it reached the gateway
+// ---- (launch-lane3, 2026-12-30) an order that the player's own wallet signed and that was lost before it reached the gateway; (2027-01-02) and one that the operator pays (`page({ guest: true })`), which the gateway named while it waited there, and forgot when it refused it
 /**
  * A chain, the world's record and the gateway's two questions in a few numbers, and pages that ask them with their own lines: controller.mjs `playLane`, `lostOrder`, the moment an order has left (actOnce) and the
  * press that finds its note (confirmHome); flocalplay-act.mjs; fagain-text.mjs. `left(kind)`: the wallet signed, the gateway never saw it: it answers 404, as the real one does of a signature it has not sent. `pass(n)`:
@@ -782,16 +782,16 @@ test('an order lost before the gateway stays held as long as anything is missing
     'the record does not come': w => { w.record = () => ({ ok: false, code: 'network' }); }, 'it comes, and is not good': w => { const r = w.record(); w.record = () => ({ ...r, ok: false }); }, 'that reading fails': w => { w.record = () => { throw new Error('x'); }; }, 'it names no slot': w => { w.me = { ...w.me, record: { latestSlot: null } }; },
     'it is as old as the send': w => { w.folded = 5_000; }, 'it was written last in the slot of that last block': w => { w.folded = w.slot - 151; },
   };
-  for (const kind of ['Join', 'FileTicket', 'PlaceHome', 'Train']) {
+  for (const [kind, guest] of [['Join'], ['FileTicket'], ['PlaceHome'], ['Train'], ['Train', true]]) {
     const start = kind !== 'Train', ask = p => (start ? p.again() : p.settle(kind).then(x => x.state)), [held, over] = start ? ['PendingHome', 'goes on'] : ['unconfirmed', 'failed'];
     for (const [what, spoil] of Object.entries(missing)) { const w = lostStory(); if (kind !== 'Join') w.me = { citizen: JOINED };
-      await asked(w, async () => { const p = await w.page(), was = { ...w }; p.sent(kind); w.pass(OVER); spoil(w); assert.equal(await ask(p), held, `${kind}: ${what}`); assert.equal(p.held()[0], 1, what);
+      await asked(w, async () => { const p = await w.page({ guest }), was = { ...w }; p.sent(kind); w.pass(OVER); spoil(w); assert.equal(await ask(p), held, `${kind}: ${what}`); assert.equal(p.held()[0], 1, what);
         // (and once it is there, it is over)
         Object.assign(w, { answer: null, tx: was.tx, record: was.record, me: was.me, folded: w.slot - 150 }); assert.equal(await ask(p), over, `${kind}: ${what}, and then it is there`); assert.equal(p.held()[0], 0); }); }
     // the gateway says anything else, or nothing: that is not "never heard of it", and nobody else is asked
     for (const [status, body] of [[404, { code: 'NotFound' }], [404, 'Not Found'], [404, {}], [410, { code: 'LocalActUnknownSignature' }], [409, { code: 'LocalActUnknownSignature' }], [429, { code: 'RateLimited' }], [500, { code: 'LocalActUnknownSignature' }], [502, '<html>'], [503, { code: 'LocalActRpcUnavailable' }], [200, {}], [200, { code: 'LocalActUnknownSignature' }], []]) {
       const w = lostStory(); if (kind !== 'Join') w.me = { citizen: JOINED }; (body => (status ? no('status', status, body) : broke('status')))(body)(w);
-      await asked(w, async () => { const p = await w.page(); p.sent(kind); w.pass(10_000); assert.equal(await ask(p), held, `${kind}: ${status} ${JSON.stringify(body)}`); assert.deepEqual(w.asked, ['status']); assert.equal(p.held()[0], 1); });
+      await asked(w, async () => { const p = await w.page({ guest }); p.sent(kind); w.pass(10_000); assert.equal(await ask(p), held, `${kind}: ${status} ${JSON.stringify(body)}`); assert.deepEqual(w.asked, ['status']); assert.equal(p.held()[0], 1); });
     }
   }
 });
@@ -816,9 +816,9 @@ test('an order lost before the gateway, as this browser believes, but the chain 
     await asked(w, async () => { const p = await w.page(); p.sent(kind); w.pass(OVER); assert.equal((await p.again()).split(',')[0], end, `${kind} ${tx.state}`); assert.ok(!w.asked.includes('me')); });
   }
   // an order that is not one of the start's (the record does not name it): by the chain's word, and by the record's age
-  for (const [tx, is] of [[{ ok: true, state: 'landed', slot: 5_010 }, { state: 'landed', slot: 5_010 }], [{ ok: true, state: 'failed', programCode: 26 }, { state: 'failed', code: 'TransactionFailed', programCode: 26 }], [{ ok: true, state: 'failed', programCode: null }, { state: 'failed', code: 'TransactionFailed' }], [{ ok: true, state: 'unknown' }, { state: 'failed', code: 'Expired' }]]) {
+  for (const guest of [false, true]) for (const [tx, is] of [[{ ok: true, state: 'landed', slot: 5_010 }, { state: 'landed', slot: 5_010 }], [{ ok: true, state: 'failed', programCode: 26 }, { state: 'failed', code: 'TransactionFailed', programCode: 26 }], [{ ok: true, state: 'failed', programCode: null }, { state: 'failed', code: 'TransactionFailed' }], [{ ok: true, state: 'unknown' }, { state: 'failed', code: 'Expired' }]]) {
     const w = lostStory(); w.me = { citizen: JOINED, holdings: [VILLAGE] }; w.tx = () => tx;
-    await asked(w, async () => { const p = await w.page(), signature = p.sent('Train'); assert.deepEqual(await p.settle('Train'), { state: 'unconfirmed', signature }); w.pass(OVER); assert.deepEqual(await p.settle('Train'), { ...is, signature }); assert.equal(p.held()[0], 0); });
+    await asked(w, async () => { const p = await w.page({ guest }), signature = p.sent('Train'); assert.deepEqual(await p.settle('Train'), { state: 'unconfirmed', signature }); w.pass(OVER); assert.deepEqual(await p.settle('Train'), { ...is, signature }); assert.equal(p.held()[0], 0); });
   }
   assert.equal(failureText({ code: 'Expired' }), '取引は期限までに記録されませんでした');
   // (the note on the device is of the order it names, and of no other: it neither answers for the one sent after it, nor takes that one's last block)
@@ -828,27 +828,27 @@ test('an order lost before the gateway, as this browser believes, but the chain 
 
 test('an order lost before the gateway whose last block nobody noted (a page of before, or one opened anew): the first question notes how far the chain is, a later one ends it', async () => {
   await loadAgainTexts();
-  for (const kind of ['Join', 'FileTicket', 'PlaceHome', 'Train']) { const w = lostStory(), start = kind !== 'Train'; if (kind !== 'Join') w.me = { citizen: JOINED };
+  for (const [kind, guest] of [['Join'], ['FileTicket'], ['PlaceHome'], ['Train'], ['Train', true]]) { const w = lostStory(), start = kind !== 'Train'; if (kind !== 'Join') w.me = { citizen: JOINED };
     await asked(w, async () => {
-      const before = await w.page(), signature = before.sent(kind), forget = p => { for (const [k, v] of w.store) { const x = JSON.parse(v); delete x.pending?.height; w.store.set(k, JSON.stringify(x)); } return p; };
-      const p = forget(await w.page({ fresh: true })), ask = () => (start ? p.again() : p.settle(kind).then(x => x.state)), [held, over] = start ? ['PendingHome', 'goes on'] : ['unconfirmed', 'failed']; if (!start) p.ledger.hold(p.lo(kind).scope, p.lo(kind).key, { name: kind, signature });
+      const before = await w.page({ guest }), signature = before.sent(kind), forget = p => { for (const [k, v] of w.store) { const x = JSON.parse(v); delete x.pending?.height; w.store.set(k, JSON.stringify(x)); } return p; };
+      const p = forget(await w.page({ fresh: true, guest })), ask = () => (start ? p.again() : p.settle(kind).then(x => x.state)), [held, over] = start ? ['PendingHome', 'goes on'] : ['unconfirmed', 'failed']; if (!start) p.ledger.hold(p.lo(kind).scope, p.lo(kind).key, { name: kind, signature });
       w.pass(50_000); assert.equal(await ask(), held, 'hours later: it could have been sent just now, for all this page knows');
       w.pass(300); assert.equal(await ask(), held); w.pass(1); assert.equal(await ask(), over, kind);
     });
   }
 });
 
-test('who is asked nothing of the kind: a player whose orders the operator pays for, the local test world, the page that has just sent and follows; and an answer of another player\'s or world\'s page counts for nothing', async () => {
+test('who is asked nothing of the kind: the local test world, the page that has just sent and follows; and an answer of another player\'s or world\'s page counts for nothing', async () => {
   await loadAgainTexts();
-  for (const [who, more] of [['the operator pays', { guest: true }], ['the local test world', { local: { identity: 1 } }]]) { const w = lostStory();
-    await asked(w, async () => { const p = await w.page(more), { lane } = p.playLane(); assert.equal(lane.lost, undefined, who); p.sent('Train'); w.pass(100_000); const read = localAct.localActRead({ allowed: () => ({ ok: true, relay: GW }), lane });
-      assert.deepEqual([await read('Train 1'), w.asked], [{ ok: false, code: 'LocalActUnknownSignature' }, ['status']], who); }); }
-  const w = lostStory();
-  await asked(w, async () => { const p = await w.page(), signature = p.sent('Train'), { lane } = p.playLane(), follow = tries => localAct.followLocalAct(signature, { origin: GW, still: () => true, lane, tries, every: 0, wait: async () => {} }); assert.equal(typeof lane.lost, 'function'); w.pass(OVER);
-    assert.deepEqual([await follow(40), w.asked], [{ state: 'unconfirmed' }, Array(40).fill('status')]); w.asked.length = 0; assert.deepEqual([await follow(1), w.asked], [{ state: 'failed', code: 'Expired' }, ['status', 'context', 'tx', 'me']]);
-    for (const leave of [() => { p.FS.wallet = { address: PROG }; }, () => { p.world = 'another'; }, () => { p.FS.wallet = null; }]) { p.FS.wallet = { address: ME }; p.world = 'this'; const read = w.record; w.record = () => { leave(); w.record = read; return read(); }; assert.equal((await p.settle('Train')).state, 'unconfirmed'); }
-    p.FS.wallet = { address: ME }; p.world = 'this'; assert.equal((await p.settle('Train')).state, 'failed');
-  });
+  { const w = lostStory();
+    await asked(w, async () => { const p = await w.page({ local: { identity: 1 } }), { lane } = p.playLane(); assert.equal(lane.lost, undefined); p.sent('Train'); w.pass(100_000); const read = localAct.localActRead({ allowed: () => ({ ok: true, relay: GW }), lane });
+      assert.deepEqual([await read('Train 1'), w.asked], [{ ok: false, code: 'LocalActUnknownSignature' }, ['status']]); }); }
+  for (const guest of [false, true]) { const w = lostStory();
+    await asked(w, async () => { const p = await w.page({ guest }), signature = p.sent('Train'), { lane } = p.playLane(), follow = tries => localAct.followLocalAct(signature, { origin: GW, still: () => true, lane, tries, every: 0, wait: async () => {} }); assert.equal(typeof lane.lost, 'function'); w.pass(OVER);
+      assert.deepEqual([await follow(40), w.asked], [{ state: 'unconfirmed' }, Array(40).fill('status')]); w.asked.length = 0; assert.deepEqual([await follow(1), w.asked], [{ state: 'failed', code: 'Expired' }, ['status', 'context', 'tx', 'me']]);
+      for (const leave of [() => { p.FS.wallet = { address: PROG }; }, () => { p.world = 'another'; }, () => { p.FS.wallet = null; }]) { p.FS.wallet = { address: ME }; p.world = 'this'; const read = w.record; w.record = () => { leave(); w.record = read; return read(); }; assert.equal((await p.settle('Train')).state, 'unconfirmed'); }
+      p.FS.wallet = { address: ME }; p.world = 'this'; assert.equal((await p.settle('Train')).state, 'failed');
+    }); }
 });
 
 test('how many requests the operator pays for is the gateway\'s to say, and the page hands it on', () => {
